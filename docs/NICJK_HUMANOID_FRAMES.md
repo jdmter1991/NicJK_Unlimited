@@ -1,6 +1,6 @@
 # NicJK humanoid (_humanoid.gla) frame map
 
-## Current clean humanoid (22438 frames, 12.4 MB)
+## Current humanoid (28927 frames, 15.9 MB)
 
 Rebuilt with `tools/animremap/gla_build.py` from the stock JKA humanoid (`gla_merge/basejka humanoid`,
 identical to the game's assets1.pk3), then Niksata's custom animations and the Yoda attacks copied frame for frame
@@ -15,6 +15,7 @@ custom frame number moved down by 26273 (old 47649 = new 21376).
 | 21376 - 21965 | Niksata custom animations (old 47649 - 48238) |
 | 21966 - 22317 | Yoda attacks (old 48239 - 48590) |
 | 22318 - 22437 | 23.04.2019 versions: Palpatine stance 2 + overhead, l_r, tr_bl, full 40-frame t_rl |
+| 22438 - 28926 | MovieDuels movement sets: saber stances, idle stands, walk, run, jump of _humanoid_ani, ben, df2, galen, gon, kotor, luke, mace, maul, obi, obi3, pal, ren, rey, vader, dooku and yoda (67 animations each, identical animations stored once: 221 distinct). Per character: `md_<name>.cfg` next to the GLA. |
 
 `animation.cfg` is now the stock one (plus stock stand-ins for NicJK's three extra names, BOTH_SABERTAVION_STANCE,
 BOTH_SABERDESANN_STANCE and BOTH_A1_SPECIAL_YODA), with every custom animation listed as comments at the end.
