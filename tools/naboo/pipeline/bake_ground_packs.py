@@ -115,28 +115,89 @@ sel = None
 if "--tiles" in sys.argv:
     i = sys.argv.index("--tiles"); sel = [int(v) for v in sys.argv[i + 1:i + 5]]
 n_pack = 0; n_single = 0; combos = {}
-for key in sorted(GJ["tiles"], key=lambda k: tuple(int(v) for v in k.split(","))):
+EDGE_MIN = float(cfg.get("pack_edge_share", 0.03))
+KEYS = sorted(GJ["tiles"], key=lambda k: tuple(int(v) for v in k.split(",")))
+
+# pass 1, every tile: each layer's share of the tile's light, its score, and its share in a strip along each edge.
+# The 32 x 32 samples reach PAD/32 of the way past each edge, so an 8-sample strip holds 4 m on either side of it.
+# Edges: N = row 0 (largest y, the tile at ty + CELLS), S = last row, W = column 0, E = last column (tx + CELLS).
+MEAS = {}
+for key in KEYS:
     tx, ty = (int(v) for v in key.split(","))
-    if sel and not (sel[0] <= tx // CELLS <= sel[2] and sel[1] <= ty // CELLS <= sel[3]):
-        continue
-    t = GJ["tiles"][key]
     Xg, Yg = tile_grid(tx, ty, 32)
     fullmap = np.maximum(evaluate(Xg, Yg) @ LUM, 1e-6); full = float(fullmap.mean())
-    sh = []; score = {}
+    sh = []; score = {}; edge = {}
+    strips = {"N": (slice(0, 8), slice(None)), "S": (slice(24, 32), slice(None)), "W": (slice(None), slice(0, 8)), "E": (slice(None), slice(24, 32))}
     for n in layers:
         dmap = np.maximum(fullmap - evaluate(Xg, Yg, n) @ LUM, 0.0)
         s_ = float(dmap.mean()) / full
         # share of the light inside each 8 m block (4 x 4 samples): a layer that fills a small patch still counts
         peak = float((dmap.reshape(8, 4, 8, 4).mean((1, 3)) / fullmap.reshape(8, 4, 8, 4).mean((1, 3))).max())
         sh.append((s_, n)); score[n] = contrast(n) * (0.5 * s_ + 0.5 * peak) if s_ >= 0.003 else 0.0
+        edge[n] = {e: float(dmap[s].mean() / fullmap[s].mean()) for e, s in strips.items()}
     sh.sort(reverse=True)
+    MEAS[key] = (sh, score, edge)
+    if len(MEAS) % 100 == 0:
+        print("  measured %d tiles, %.0f s" % (len(MEAS), time.time() - t0), flush=True)
+
+# pass 2: a layer that matters along a shared edge - on either side of it - goes into both tiles' packs, so both
+# draw it with the same weights there (the weights come from the same continuous formula) and no edge shows.
+# Every tile is a pack tile: the one-layer path of bake_ground.py draws colour another way and left seams beside them.
+OPP = {"N": "S", "S": "N", "W": "E", "E": "W"}
+STEP = {"N": (0, CELLS), "S": (0, -CELLS), "W": (-CELLS, 0), "E": (CELLS, 0)}
+n_over = 0
+NAMES = {}
+for key in KEYS:
+    tx, ty = (int(v) for v in key.split(","))
+    sh, score, edge = MEAS[key]
+    need = {}
+    for e, (dx, dy) in STEP.items():
+        nk = "%d,%d" % (tx + dx, ty + dy)
+        if nk not in MEAS:
+            continue
+        for n in layers:
+            v = max(edge[n][e], MEAS[nk][2][n][OPP[e]])
+            if v >= EDGE_MIN:
+                need[n] = max(need.get(n, 0.0), v)
+    names = sorted(need, key=lambda n: -need[n])
+    if len(names) > 4:
+        n_over += 1
+        names = names[:4]
+    for n in sorted((n for n in layers if score[n] > 0.0 and n not in names), key=lambda n: -score[n]):
+        if len(names) >= 4:
+            break
+        names.append(n)
+    NAMES[key] = names if names else [sh[0][1]]
+
+# where a tile had more edge layers than four, a layer that matters along an edge may be in one tile's pack only:
+# the neighbour takes it too while it has a free slot (adding a layer never breaks another edge: where it has no
+# share its weight is zero on both sides). Taking layers out instead cascaded over the map and made it worse.
+n_dropped = 0                                                   # (layers added for a match)
+changed = True
+while changed:
+    changed = False
+    for key in KEYS:
+        tx, ty = (int(v) for v in key.split(","))
+        for e, (dx, dy) in STEP.items():
+            nk = "%d,%d" % (tx + dx, ty + dy)
+            if nk not in MEAS:
+                continue
+            for n in list(NAMES[key]):
+                if n in NAMES[nk] or len(NAMES[nk]) >= 4:
+                    continue
+                if max(MEAS[key][2][n][e], MEAS[nk][2][n][OPP[e]]) >= EDGE_MIN:
+                    NAMES[nk].append(n); n_dropped += 1; changed = True
+
+for key in KEYS:
+    tx, ty = (int(v) for v in key.split(","))
+    if sel and not (sel[0] <= tx // CELLS <= sel[2] and sel[1] <= ty // CELLS <= sel[3]):
+        continue
+    t = GJ["tiles"][key]
+    sh, score, edge = MEAS[key]
     t["shares"] = {n: round(s, 3) for s, n in sh if s >= 0.005}
     for k_ in ("pack", "pack_scale", "weights", "layers", "covered"):
         t.pop(k_, None)
-    if sh[1][0] < MIN2 and max(score[n] for s, n in sh[1:]) < 0.01:
-        n_single += 1
-        continue
-    names = sorted(sorted((n for n in layers if score[n] > 0.0), key=lambda n: -score[n])[:4])
+    names = sorted(NAMES[key])
     pname, pscale, pmeans, psize = make_pack(names)
     Xg, Yg = tile_grid(tx, ty, int(t["size"]))
     M = evaluate(Xg, Yg); Ml = np.maximum(M @ LUM, 1e-6)
@@ -156,5 +217,5 @@ for key in sorted(GJ["tiles"], key=lambda k: tuple(int(v) for v in k.split(","))
     if n_pack % 10 == 0:
         print("  %d pack tiles, %d single, %.0f s" % (n_pack, n_single, time.time() - t0), flush=True)
 json.dump(GJ, open(os.path.join(out_dir, "ground.json"), "w"), indent=0)
-print(json.dumps({"seconds": round(time.time() - t0, 1), "tiles_with_blended_layers": n_pack, "single_layer_tiles": n_single, "packs": combos,
+print(json.dumps({"seconds": round(time.time() - t0, 1), "tiles_with_blended_layers": n_pack, "tiles_with_more_than_4_edge_layers": n_over, "edge_layers_added_for_a_match": n_dropped, "packs": combos,
                   "pack_sizes": {v[0]: v[3] for v in PACKS.values()}}, indent=1))
