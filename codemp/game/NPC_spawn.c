@@ -69,6 +69,8 @@ gentity_t *NPC_SpawnType( gentity_t *ent, char *npc_type, char *targetname, qboo
 
 extern void Rancor_SetBolts( gentity_t *self );
 extern void Wampa_SetBolts( gentity_t *self );
+extern void Creature_SetBolts( gentity_t *self );
+extern void NPC_Creature_Pain( gentity_t *self, gentity_t *attacker, int damage );
 
 #define	NSF_DROP_TO_FLOOR	16
 
@@ -190,6 +192,9 @@ PAIN_FUNC *NPC_PainFunc( gentity_t *ent )
 		case CLASS_WAMPA:
 			func = NPC_Wampa_Pain;
 			break;
+		case CLASS_CREATURE:
+			func = NPC_Creature_Pain;
+			break;
 		// everyone else gets the normal pain func
 		default:
 			func = NPC_Pain;
@@ -260,6 +265,11 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
 		ent->mass = 300;//???
 		ent->flags |= FL_NO_KNOCKBACK;
 		ent->pain = NPC_Wampa_Pain;
+	}
+	if ( ent->client->NPC_class == CLASS_CREATURE )
+	{//its attacks' tags, their defaults
+		Creature_SetBolts( ent );
+		ent->pain = NPC_Creature_Pain;
 	}
 	if ( ent->client->NPC_class == CLASS_RANCOR )
 	{
@@ -1041,7 +1051,13 @@ void NPC_Begin (gentity_t *ent)
 	//client->ps.friction = 6;
 	//rwwFIXMEFIXME: per ent friction?
 
-	if ( ent->client->ps.weapon == WP_NONE )
+	if ( ent->client->NPC_class == CLASS_CREATURE )
+	{//NicJK: a creature fights with what its file describes (NPC_AI_Creature.c) - no weapon (else its team's
+	 //default one, a blaster floating over it)
+		ent->client->ps.stats[STAT_WEAPONS] = 0;
+		ent->client->ps.weapon = WP_NONE;
+	}
+	else if ( ent->client->ps.weapon == WP_NONE )
 	{//not set by the NPCs.cfg
 		NPC_SetWeapons(ent);
 	}

@@ -44,6 +44,8 @@ XCVAR_DEF( d_noroam,					"0",			NULL,				CVAR_CHEAT,										qfalse )
 XCVAR_DEF( d_npcai,						"0",			NULL,				CVAR_CHEAT,										qfalse )
 XCVAR_DEF( d_npcaiming,					"0",			NULL,				CVAR_CHEAT,										qfalse )
 XCVAR_DEF( d_npcfreeze,					"0",			NULL,				CVAR_CHEAT,										qfalse )
+XCVAR_DEF( g_npcSmart,					"1",			NULL,				CVAR_ARCHIVE,									qtrue )	// NicJK: NPCs lead their shots and cut their enemy off (0: as the game's own)
+XCVAR_DEF( g_ownSkeletons,				"1",			NULL,				CVAR_ARCHIVE|CVAR_SERVERINFO|CVAR_LATCH,		qtrue )	// NicJK: player models on their own skeleton and animations (behavior.beh beside them); 0: the game's _humanoid only
 XCVAR_DEF( d_noIntermissionWait,		"0",			NULL,				CVAR_NONE,										qfalse )
 XCVAR_DEF( d_patched,					"0",			NULL,				CVAR_CHEAT,										qfalse )
 XCVAR_DEF( d_perPlayerGhoul2,			"0",			NULL,				CVAR_CHEAT,										qtrue )

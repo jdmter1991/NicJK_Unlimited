@@ -2358,11 +2358,18 @@ int Pickup_Weapon (gentity_t *ent, gentity_t *other) {
 		}
 	}
 
+	if ( WEAPONDEF_OF( ent->s.time2 ) && BG_WeaponDefNet( WEAPONDEF_OF( ent->s.time2 ) ) )
+	{	// NicJK: a weapon of its own lying there - that one is its own now (not the game's gun it rides on)
+		G_PickupWeaponDef( other, WEAPONDEF_OF( ent->s.time2 ), quantity );
+	}
+	else
+	{
 	// add the weapon
 	other->client->ps.stats[STAT_WEAPONS] |= ( 1 << ent->item->giTag );
 
 	//Add_Ammo( other, ent->item->giTag, quantity );
 	Add_Ammo( other, weaponData[ent->item->giTag].ammoIndex, quantity );
+	}
 
 	G_LogWeaponPickup(other->s.number, ent->item->giTag);
 

@@ -2086,6 +2086,7 @@ static void CG_Item( centity_t *cent ) {
 	int				msec;
 	float			scale;
 	weaponInfo_t	*wi;
+	void			*defItem = NULL;	// NicJK: a weapon of its own lying there - its model
 
 	es = &cent->currentState;
 	if ( es->modelindex >= bg_numItems ) {
@@ -2288,12 +2289,17 @@ Ghoul2 Insert End
 	}
 
 	wi = NULL;
+	defItem = ( item->giType == IT_WEAPON ) ? CG_WeaponDefItemModel( cent, item->giTag ) : NULL;	// NicJK: one of its own
 	// the weapons have their origin where they attatch to player
 	// models, so we need to offset them or they will rotate
 	// eccentricly
 	if (!(cent->currentState.eFlags & EF_DROPPEDWEAPON))
 	{
-		if ( item->giType == IT_WEAPON ) {
+		if ( defItem ) {	// NicJK: its pickup model turns round its own middle
+			wi = &cg_weapons[item->giTag];
+			cent->lerpOrigin[2] += 8;
+		}
+		else if ( item->giType == IT_WEAPON ) {
 			wi = &cg_weapons[item->giTag];
 			cent->lerpOrigin[0] -=
 				wi->weaponMidpoint[0] * ent.axis[0][0] +
@@ -2359,6 +2365,14 @@ Ghoul2 Insert Start
 */
 	ent.ghoul2 = cg_items[es->modelindex].g2Models[0];
 	ent.radius = cg_items[es->modelindex].radius[0];
+	if ( defItem )
+	{	// NicJK: a weapon of its own - its own model (the game's gun's for clients without NicJK)
+		ent.ghoul2 = defItem;
+		if ( ent.radius < 40 )
+		{
+			ent.radius = 40;
+		}
+	}
 	VectorCopy (cent->lerpAngles, ent.angles);
 /*
 Ghoul2 Insert End
@@ -2883,6 +2897,11 @@ static void CG_Missile( centity_t *cent ) {
 //	int	col;
 
 	centity_t *owner = &cg_entities[cent->currentState.owner]; //this relies on server mod setting .owner in createmissile, along with r.ownerNum
+
+	if ( CG_WeaponDefMissile( cent ) )
+	{	// NicJK: a bolt of a weapon of its own
+		return;
+	}
 	//Com_Printf("Owner is %i, we are %i, his bolt1 is %i, ours is %i\n", cent->currentState.owner, cg.clientNum, owner->currentState.bolt1, cg_entities[cg.clientNum].currentState.bolt1);
 
 	if (cgs.serverMod == SVMOD_JAPRO && cg.predictedPlayerState.clientNum != owner->currentState.number) { //Never skip our own projectiles

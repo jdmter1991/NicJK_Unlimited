@@ -1976,7 +1976,7 @@ void SetupGameGhoul2Model(gentity_t *ent, char *modelname, char *skinName)
 
 	if (ent->s.number >= MAX_CLIENTS)
 	{ //some extra NPC stuff
-		if (trap->G2API_AddBolt(ent->ghoul2, 0, "lower_lumbar") == -1)
+		if (trap->G2API_AddBolt(ent->ghoul2, 0, BG_TorsoBone(ent->localAnimIndex)) == -1)	// NicJK: its upper body's bone
 		{ //check now to see if we have this bone for setting anims and such
 			ent->noLumbar = qtrue;
 		}
@@ -2680,6 +2680,13 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 	Q_strncpyz(model, Info_ValueForKey(userinfo, "model"), sizeof(model));
 
 	if (d_perPlayerGhoul2.integer && Q_stricmp(model, client->modelname)) {
+		Q_strncpyz(client->modelname, model, sizeof(client->modelname));
+		modelChanged = qtrue;
+	}
+	// NicJK: a model on its own skeleton has its own Ghoul2 model on the server too (its bones, its animations for the
+	// saber's traces and pmove's timing) - and one going back to an ordinary model gets the shared one again
+	else if (g_ownSkeletons.integer && Q_stricmp(model, client->modelname)
+		&& (BG_OwnSkeletonModel(model) || BG_OwnSkeletonModel(client->modelname))) {
 		Q_strncpyz(client->modelname, model, sizeof(client->modelname));
 		modelChanged = qtrue;
 	}
@@ -3653,7 +3660,7 @@ tryTorso:
 			lastFrame = remapAnims[f].firstFrame + remapAnims[f].numFrames;
 		}
 
-		trap->G2API_SetBoneAnim(self->ghoul2, 0, "lower_lumbar", firstFrame, lastFrame, aFlags, lAnimSpeedScale, level.time, /*firstFrame why was it this before?*/-1, 150);
+		trap->G2API_SetBoneAnim(self->ghoul2, 0, BG_TorsoBone(self->localAnimIndex), firstFrame, lastFrame, aFlags, lAnimSpeedScale, level.time, /*firstFrame why was it this before?*/-1, 150);	// NicJK: its upper body's bone
 
 		self->client->torsoAnimExecute = torsoAnim;
 		self->client->torsoLastFlip = self->client->ps.torsoFlip;
@@ -4477,6 +4484,11 @@ void ClientSpawn(gentity_t *ent) {
 	}
 
 	client->ps.clientNum = index;
+	if ( client->pers.weaponDefsSent )
+	{	// NicJK: its weapons of their own went with its death - its client told so
+		G_WeaponDefsSend( ent );
+		client->pers.weaponDefsSent = qfalse;
+	}
 	//give default weapons
 	client->ps.stats[STAT_WEAPONS] = ( 1 << WP_NONE );
 

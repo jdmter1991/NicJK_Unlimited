@@ -2828,6 +2828,20 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 
 	case EV_DISRUPTOR_MAIN_SHOT:
 		DEBUGNAME("EV_DISRUPTOR_MAIN_SHOT");
+		if ( WEAPONDEF_OF( es->time2 ) )
+		{	// NicJK: a beam of a weapon of its own - drawn here for everyone (its shooter too: never simulated locally)
+			vec3_t wdStart, wdEnd;
+			if ( cent->currentState.eventParm != cg.snap->ps.clientNum || cg.renderingThirdPerson )
+			{
+				CG_GetClientWeaponMuzzleBoltPoint( cent->currentState.eventParm, cent->currentState.origin2 );
+			}
+			VectorCopy( cent->currentState.origin2, wdStart );
+			VectorCopy( cent->lerpOrigin, wdEnd );
+			if ( CG_WeaponDefBeam( es, wdStart, wdEnd ) )
+			{
+				break;
+			}
+		}
 		if (cgs.serverMod == SVMOD_JAPRO && cg.predictedPlayerState.stats[STAT_RACEMODE] && cg.predictedPlayerState.stats[STAT_MOVEMENTSTYLE] == MV_COOP_JKA) {
 		}
 		else if (cg.predictedPlayerState.duelInProgress &&
@@ -2854,6 +2868,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			}
             VectorCopy(cent->currentState.origin2, start);
             VectorCopy(cent->lerpOrigin, end);
+            if ( CG_WeaponDefBeam( es, start, end ) ) break;	// NicJK: a weapon of its own
             mainTime = cg_disruptorMainTime.integer;
             if (cg_disruptorSpiral.integer && cg_disruptorNew.integer)
                 CG_RailSpiral(&cgs.clientinfo[cent->currentState.eventParm], start, end, mainTime);
@@ -3380,6 +3395,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		}
 
 		ByteToDir( es->eventParm, dir );
+		if ( CG_WeaponDefImpact( es, position, dir, qtrue ) ) break;	// NicJK: a weapon of its own
 		if ( es->emplacedOwner )
 		{//hack: this is an index to a custom effect to use
 			trap->FX_PlayEffectID(cgs.gameEffects[es->emplacedOwner], position, dir, -1, -1, qfalse);
@@ -3459,6 +3475,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		//
 
 		ByteToDir( es->eventParm, dir );
+		if ( CG_WeaponDefImpact( es, position, dir, qfalse ) ) break;	// NicJK: a weapon of its own
 		if ( es->emplacedOwner )
 		{//hack: this is an index to a custom effect to use
 			trap->FX_PlayEffectID(cgs.gameEffects[es->emplacedOwner], position, dir, -1, -1, qfalse);
@@ -3521,6 +3538,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			break;
 		}
 		ByteToDir( es->eventParm, dir );
+		if ( CG_WeaponDefImpact( es, position, dir, qfalse ) ) break;	// NicJK: a weapon of its own
 		if ( es->emplacedOwner )
 		{//hack: this is an index to a custom effect to use
 			trap->FX_PlayEffectID(cgs.gameEffects[es->emplacedOwner], position, dir, -1, -1, qfalse);
@@ -3936,6 +3954,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		{
 			CG_PainEvent( cent, es->eventParm );
 		}
+		CG_PoseFlinch( cent, es->eventParm );	// NicJK: its flinch layer
 		break;
 
 	case EV_DEATH1:

@@ -571,6 +571,22 @@ void TossClientWeapon(gentity_t *self, vec3_t direction, float speed)
 	launched->s.generic1 = self->s.number;
 	launched->s.powerups = level.time + 1500;
 
+	{	// NicJK: a weapon of its own thrown away - the pickup is that one; it no longer has it, the game's gun it rides
+		// on stays as it was (owned or not)
+		int net_ = G_HeldWeaponDef( self );
+		if ( net_ )
+		{
+			qboolean hadBase = (qboolean)( ( self->client->ps.stats[STAT_WEAPONS] & ( 1 << weapon ) ) != 0 );
+			launched->s.time2 = WEAPONDEF_BITS( net_ );
+			launched->count = bg_itemlist[BG_GetItemIndexByTag(weapon, IT_WEAPON)].quantity;
+			G_TakeWeaponDef( self, net_ );
+			if ( hadBase )
+			{	// (its own game gun: switched to, nothing else taken)
+				return;
+			}
+		}
+	}
+
 	launched->count = bg_itemlist[BG_GetItemIndexByTag(weapon, IT_WEAPON)].quantity;
 
 	self->client->ps.ammo[weaponData[weapon].ammoIndex] -= bg_itemlist[BG_GetItemIndexByTag(weapon, IT_WEAPON)].quantity;
@@ -691,6 +707,10 @@ void TossClientItems( gentity_t *self ) {
 
 		// spawn the item
 		drop = Drop_Item( self, item, 0 );
+		if ( drop && G_HeldWeaponDef( self ) )
+		{	// NicJK: it died holding a weapon of its own - that one lies there
+			drop->s.time2 = WEAPONDEF_BITS( G_HeldWeaponDef( self ) );
+		}
 		if ((JK2O_TWEAKWEAPONS & WT_FIX_MINEAMMO) && ((weapon == WP_TRIP_MINE) || (weapon == WP_DET_PACK)) && (self->client->ps.ammo[weaponData[weapon].ammoIndex] < bg_itemlist[BG_GetItemIndexByTag(weapon, IT_WEAPON)].quantity)) { //Quantity is always 3 for mines i guess
 			drop->count = self->client->ps.ammo[weaponData[weapon].ammoIndex];
 			if (drop->count < 1)

@@ -36,6 +36,7 @@ static vec3_t muzzle;
 // Bryar Pistol
 //--------
 #define BRYAR_PISTOL_VEL			1600 * JK2O_PROJVELOCITYSCALE
+float NPC_ShotSpeed( gentity_t *self );
 #define BRYAR_PISTOL_DAMAGE			10 * JK2O_WEAPONDAMAGESCALE
 #define BRYAR_CHARGE_UNIT			200.0f	// bryar charging gives us one more unit every 200ms--if you change this, you'll have to do the same in bg_pmove
 #define BRYAR_ALT_SIZE				1.0f
@@ -6513,6 +6514,383 @@ FireWeapon
 */
 int BG_EmplacedView(vec3_t baseAngles, vec3_t angles, float *newYaw, float constraint);
 
+/*
+======================================================================
+
+NicJK: weapons as files (bg_weapondefs.c) - one of its own fired, given, and its number on the player
+
+======================================================================
+*/
+static int G_WeaponDefMOD( int base, qboolean splash )
+{	// (deaths, obituaries: as its base's)
+	switch ( base )
+	{
+	case WP_BRYAR_PISTOL:
+	case WP_BRYAR_OLD:			return MOD_BRYAR_PISTOL;
+	case WP_DISRUPTOR:			return MOD_DISRUPTOR;
+	case WP_BOWCASTER:			return MOD_BOWCASTER;
+	case WP_REPEATER:			return splash ? MOD_REPEATER_ALT_SPLASH : MOD_REPEATER;
+	case WP_DEMP2:				return MOD_DEMP2;
+	case WP_FLECHETTE:			return MOD_FLECHETTE;
+	case WP_ROCKET_LAUNCHER:	return splash ? MOD_ROCKET_SPLASH : MOD_ROCKET;
+	case WP_CONCUSSION:			return MOD_CONC;
+	default:					return MOD_BLASTER;
+	}
+}
+
+static void G_WeaponDefBolt( gentity_t *ent, const weaponMode_t *m, int base, int net, vec3_t start, vec3_t dir )
+{	// (not as an alt-fire: the base's own alt-fire impacts - bouncing flechettes, DEMP2 - are not its)
+	gentity_t *b = CreateMissileNew( start, dir, m->speed, m->life, ent, qfalse, qtrue, qtrue );
+
+	b->classname = "weapondef_proj";
+	b->s.weapon = base;						// (what clients without NicJK draw)
+	b->s.time2 = WEAPONDEF_BITS( net );		// (what NicJK clients draw)
+	b->damage = m->damage;
+	b->dflags = DAMAGE_DEATH_KNOCKBACK;
+	b->methodOfDeath = G_WeaponDefMOD( base, qfalse );
+	b->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+	if ( m->splashDamage > 0 && m->splashRadius > 0 )
+	{
+		b->splashDamage = m->splashDamage;
+		b->splashRadius = m->splashRadius;
+		b->splashMethodOfDeath = G_WeaponDefMOD( base, qtrue );
+	}
+	if ( m->size > 0 )
+	{
+		VectorSet( b->r.maxs, m->size, m->size, m->size );
+		VectorScale( b->r.maxs, -1, b->r.mins );
+	}
+	if ( m->gravity )
+	{
+		b->s.pos.trType = TR_GRAVITY;
+	}
+	if ( m->bounce > 0 )
+	{
+		b->flags |= FL_BOUNCE_HALF;
+		b->bounceCount = m->bounce;
+	}
+	else
+	{
+		b->bounceCount = 8;
+	}
+}
+
+static void G_WeaponDefHitscan( gentity_t *ent, const weaponMode_t *m, int base, int net, vec3_t from, vec3_t dir )
+{
+	trace_t		tr;
+	vec3_t		start, end;
+	gentity_t	*traceEnt, *tent;
+	int			ignore = ent->s.number, traces = 0;
+
+	VectorCopy( ent->client->ps.origin, start );	// (by its eyes)
+	start[2] += ent->client->ps.viewheight;
+	VectorMA( start, 8192, dir, end );
+	memset( &tr, 0, sizeof( tr ) );
+	while ( traces < 10 )
+	{
+		trap->Trace( &tr, start, NULL, NULL, end, ignore, MASK_SHOT, qfalse, 0, 0 );
+		traceEnt = &g_entities[tr.entityNum];
+		if ( tr.entityNum < ENTITYNUM_WORLD && Jedi_DodgeEvasion( traceEnt, ent, &tr, G_GetHitLocation( traceEnt, tr.endpos ) ) )
+		{
+			VectorCopy( tr.endpos, start );
+			ignore = tr.entityNum;
+			traces++;
+			continue;
+		}
+		break;
+	}
+	tent = G_TempEntity( tr.endpos, EV_DISRUPTOR_MAIN_SHOT );	// (clients without NicJK: the disruptor's beam)
+	VectorCopy( from, tent->s.origin2 );
+	tent->s.eventParm = ent->s.number;
+	tent->s.time2 = WEAPONDEF_BITS( net );
+	traceEnt = &g_entities[tr.entityNum];
+	if ( !( tr.surfaceFlags & SURF_NOIMPACT ) && tr.entityNum < ENTITYNUM_WORLD && traceEnt->takedamage )
+	{
+		G_Damage( traceEnt, ent, ent, dir, tr.endpos, m->damage, DAMAGE_NORMAL, G_WeaponDefMOD( base, qfalse ) );
+	}
+}
+
+/* fired: one of its own, as its file says - qfalse: its base's own (none of its own) */
+static qboolean G_FireWeaponDef( gentity_t *ent, qboolean altFire )
+{
+	const weaponDef_t	*wd;
+	const weaponMode_t	*m;
+	vec3_t				from;
+	int					net, i;
+
+	if ( !ent->client || !( wd = BG_PlayerWeaponDef( &ent->client->ps ) ) )
+	{
+		return qfalse;
+	}
+	net = WEAPONDEF_OF( ent->client->ps.holocronBits );
+	m = &wd->mode[altFire ? 1 : 0];
+	{	// (two of them: every other shot from the other hand - its alt fire from both at once, one bolt each)
+		int hands[2], nh = 1, h;
+		hands[0] = ( wd->dual && ( ent->client->weaponDefShots++ & 1 ) ) ? 1 : 0;
+		if ( wd->dual && altFire )
+		{
+			hands[0] = 0;
+			hands[1] = 1;
+			nh = 2;
+		}
+		for ( h = 0; h < nh; h++ )
+		{
+			int		hand = hands[h];
+			vec3_t	eye;
+
+			VectorCopy( ent->client->ps.origin, eye );
+			eye[2] += ent->client->ps.viewheight;
+			VectorCopy( muzzle, from );
+			if ( wd->hasMuzzleOwn && G_PlayerHasCustomSkeleton( ent ) )
+			{	// (a SWTOR skeleton holds it where SWTOR's animation does - its shots leave its muzzle)
+				const float *mo = wd->muzzleOwn[hand];
+				float side = mo[1];
+				if ( hand == 1 && mo[0] == 0 && mo[1] == 0 && mo[2] == 0 )
+				{	// (no left muzzle given: the right one mirrored)
+					mo = wd->muzzleOwn[0];
+					side = -mo[1];
+				}
+				VectorMA( eye, mo[0], forward, from );
+				VectorMA( from, side, vright, from );
+				VectorMA( from, mo[2], up, from );
+			}
+			else if ( hand == 1 )
+			{	// (the game's skeleton: its left hand's - the muzzle mirrored across its eyes)
+				vec3_t d;
+				VectorSubtract( from, eye, d );
+				VectorMA( from, -2.0f * DotProduct( d, vright ), vright, from );
+			}
+			for ( i = 0; i < m->count; i++ )
+			{
+				vec3_t angs, dir;
+				vectoangles( forward, angs );
+				if ( m->spread > 0 )
+				{
+					angs[PITCH] += flrand( -1.0f, 1.0f ) * m->spread;
+					angs[YAW] += flrand( -1.0f, 1.0f ) * m->spread;
+				}
+				AngleVectors( angs, dir, NULL, NULL );
+				if ( m->type == WDT_HITSCAN )
+				{
+					G_WeaponDefHitscan( ent, m, wd->base, net, from, dir );
+				}
+				else
+				{
+					G_WeaponDefBolt( ent, m, wd->base, net, from, dir );
+				}
+			}
+		}
+	}
+	return qtrue;
+}
+
+static qboolean G_OwnsWeaponDef( gclient_t *cl, int net )
+{
+	return (qboolean)( net >= 1 && net <= MAX_WEAPON_DEFS
+		&& ( cl->weaponDefsOwned[( net - 1 ) >> 5] & ( 1u << ( ( net - 1 ) & 31 ) ) ) );
+}
+
+/* a player's weapon of its own (its move sets which it holds: bg_pmove PM_FinishWeaponChange) - one it does not have
+   (any more) is put down */
+void G_SetWeaponDefBits( gentity_t *ent )
+{
+	gclient_t *cl = ent ? ent->client : NULL;
+
+	if ( cl && WEAPONDEF_OF( cl->ps.holocronBits ) && !G_OwnsWeaponDef( cl, WEAPONDEF_OF( cl->ps.holocronBits ) ) )
+	{
+		cl->ps.holocronBits &= HOLOCRON_BITS;
+	}
+}
+
+/* a command's weapon before its move: one of its own it does not have - it stays with what it holds */
+void G_WeaponDefCmd( gentity_t *ent, usercmd_t *cmd )
+{
+	gclient_t *cl = ent ? ent->client : NULL;
+
+	if ( cl && cmd->weapon >= WP_NUM_WEAPONS && !G_OwnsWeaponDef( cl, cmd->weapon - WP_NUM_WEAPONS + 1 ) )
+	{
+		int held = WEAPONDEF_OF( cl->ps.holocronBits );
+		cmd->weapon = held ? WP_NUM_WEAPONS + held - 1 : cl->ps.weapon;
+	}
+}
+
+/* (after its move: the command kept with its base - the game's own code reads it, 1 << weapon among it) */
+void G_WeaponDefCmdBase( usercmd_t *cmd )
+{
+	if ( cmd->weapon >= WP_NUM_WEAPONS )
+	{
+		const weaponDef_t *wd = BG_WeaponDefNet( cmd->weapon - WP_NUM_WEAPONS + 1 );
+		cmd->weapon = wd ? wd->base : WP_NONE;
+	}
+}
+
+/* its client told which weapons of their own it has (wdefs <hex words>) */
+void G_WeaponDefsSend( gentity_t *ent )
+{
+	gclient_t	*cl = ent->client;
+	char		msg[MAX_STRING_CHARS] = "wdefs";
+	int			i;
+
+	for ( i = 0; i < ( MAX_WEAPON_DEFS + 31 ) / 32; i++ )
+	{
+		Q_strcat( msg, sizeof( msg ), va( " %x", cl->weaponDefsOwned[i] ) );
+	}
+	trap->SendServerCommand( ent - g_entities, msg );
+	cl->pers.weaponDefsSent = qtrue;
+}
+
+/* ... and that it just picked this one up (its client switches to it, as to a new gun of the game's: cg_autoSwitch) */
+void G_WeaponDefsSendPicked( gentity_t *ent, int net )
+{
+	gclient_t	*cl = ent->client;
+	char		msg[MAX_STRING_CHARS] = "wdefs";
+	int			i;
+
+	for ( i = 0; i < ( MAX_WEAPON_DEFS + 31 ) / 32; i++ )
+	{
+		Q_strcat( msg, sizeof( msg ), va( " %x", cl->weaponDefsOwned[i] ) );
+	}
+	Q_strcat( msg, sizeof( msg ), va( " p%d", net ) );
+	trap->SendServerCommand( ent - g_entities, msg );
+	cl->pers.weaponDefsSent = qtrue;
+}
+
+/* give <name>: one of its own, added (the game's guns stay) - with its base's ammo */
+qboolean G_GiveWeaponDef( gentity_t *ent, const char *name )
+{
+	int					net = BG_WeaponDefByName( name );
+	const weaponDef_t	*wd = net ? BG_WeaponDefNet( net ) : NULL;
+
+	if ( !wd || !ent->client || wd->base <= WP_NONE || wd->base >= WP_NUM_WEAPONS )
+	{
+		return qfalse;
+	}
+	ent->client->weaponDefsOwned[( net - 1 ) >> 5] |= 1u << ( ( net - 1 ) & 31 );
+	if ( weaponData[wd->base].ammoIndex > AMMO_NONE && weaponData[wd->base].ammoIndex < AMMO_MAX )
+	{
+		ent->client->ps.ammo[weaponData[wd->base].ammoIndex] = ammoData[weaponData[wd->base].ammoIndex].max;
+	}
+	G_WeaponDefsSend( ent );
+	trap->SendServerCommand( ent - g_entities, va( "print \"%s - /wpn %s (or its slot's key, pressed again)\n\"",
+		wd->display, wd->name ) );
+	return qtrue;
+}
+
+/* the one of its own it holds (its number in the server's list), or 0 */
+int G_HeldWeaponDef( gentity_t *ent )
+{
+	int					net;
+	const weaponDef_t	*wd;
+
+	if ( !ent || !ent->client )
+	{
+		return 0;
+	}
+	net = WEAPONDEF_OF( ent->client->ps.holocronBits );
+	wd = BG_WeaponDefNet( net );
+	return ( wd && wd->base == ent->client->ps.weapon ) ? net : 0;
+}
+
+/* a pickup of one (a map's "weapon_<name>", dropped, wpnitem): owned from now on, its base's ammo topped up by
+   quantity (the base gun itself is not given - the game's own gun stays the game's) */
+void G_PickupWeaponDef( gentity_t *ent, int net, int quantity )
+{
+	const weaponDef_t *wd = BG_WeaponDefNet( net );
+
+	if ( !wd || !ent->client )
+	{
+		return;
+	}
+	ent->client->weaponDefsOwned[( net - 1 ) >> 5] |= 1u << ( ( net - 1 ) & 31 );
+	if ( weaponData[wd->base].ammoIndex > AMMO_NONE && weaponData[wd->base].ammoIndex < AMMO_MAX )
+	{
+		int *a = &ent->client->ps.ammo[weaponData[wd->base].ammoIndex];
+		*a += quantity;
+		if ( *a > ammoData[weaponData[wd->base].ammoIndex].max )
+		{
+			*a = ammoData[weaponData[wd->base].ammoIndex].max;
+		}
+	}
+	G_WeaponDefsSendPicked( ent, net );
+	trap->SendServerCommand( ent - g_entities, va( "print \"%s\n\"", wd->display ) );
+}
+
+/* no longer its own (dropped it) */
+void G_TakeWeaponDef( gentity_t *ent, int net )
+{
+	if ( !ent->client || net < 1 || net > MAX_WEAPON_DEFS )
+	{
+		return;
+	}
+	ent->client->weaponDefsOwned[( net - 1 ) >> 5] &= ~( 1u << ( ( net - 1 ) & 31 ) );
+	G_SetWeaponDefBits( ent );
+	G_WeaponDefsSend( ent );
+}
+
+/* a map's "weapon_<name>" for a weapon of its own: its base gun's pickup (what clients without NicJK see), carrying
+   which one in s.time2 bits 24-31 (NicJK clients draw its own model; touching it gives that one) */
+qboolean G_SpawnWeaponDefItem( gentity_t *ent )
+{
+	int					net;
+	const weaponDef_t	*wd;
+	gitem_t				*item;
+
+	if ( !ent->classname || Q_strncmp( ent->classname, "weapon_", 7 ) )
+	{
+		return qfalse;
+	}
+	net = BG_WeaponDefByName( ent->classname + 7 );
+	wd = net ? BG_WeaponDefNet( net ) : NULL;
+	if ( !wd || !( item = BG_FindItemForWeapon( (weapon_t)wd->base ) ) )
+	{
+		return qfalse;
+	}
+	G_SpawnItem( ent, item );
+	ent->s.time2 = WEAPONDEF_BITS( net );
+	return qtrue;
+}
+
+/* every one the server found (give all / give weapons) - each with its base's ammo full */
+void G_GiveAllWeaponDefs( gentity_t *ent )
+{
+	int net, n = 0;
+
+	if ( !ent->client )
+	{
+		return;
+	}
+	for ( net = 1; net <= bgNumWeaponDefs; net++ )
+	{
+		const weaponDef_t *wd = BG_WeaponDefNet( net );
+		if ( !wd || wd->base <= WP_NONE || wd->base >= WP_NUM_WEAPONS )
+		{
+			continue;
+		}
+		ent->client->weaponDefsOwned[( net - 1 ) >> 5] |= 1u << ( ( net - 1 ) & 31 );
+		if ( weaponData[wd->base].ammoIndex > AMMO_NONE && weaponData[wd->base].ammoIndex < AMMO_MAX )
+		{
+			ent->client->ps.ammo[weaponData[wd->base].ammoIndex] = ammoData[weaponData[wd->base].ammoIndex].max;
+		}
+		n++;
+	}
+	if ( n )
+	{
+		G_WeaponDefsSend( ent );
+		trap->SendServerCommand( ent - g_entities, va( "print \"%d weapons of their own too - /wpn lists them\n\"", n ) );
+	}
+}
+
+/* the server's list of them (at map start) */
+void G_InitWeaponDefs( void )
+{
+	BG_LoadWeaponDefs();
+	trap->SetConfigstring( CS_NICJK_WEAPONS, BG_WeaponDefsConfigString() );
+	if ( bgNumWeaponDefs )
+	{
+		trap->Print( "%d weapons of their own (ext_data/weapons)\n", bgNumWeaponDefs );
+	}
+}
+
 void FireWeapon( gentity_t *ent, qboolean altFire ) {
 	int seed = ent->client->pers.cmd.serverTime % 10000;// % 256; //JAPRO seed
 
@@ -6609,6 +6987,45 @@ void FireWeapon( gentity_t *ent, qboolean altFire ) {
 		}
 
 		CalcMuzzlePoint ( ent, forward, vright, up, muzzle );
+
+		if ( g_npcSmart.integer > 1 && ent->NPC && ent->enemy && ent->enemy->client && NPC_ShotSpeed( ent ) > 0 )
+		{//NicJK tests: how near this shot comes to its enemy, if its enemy keeps going as it goes now
+			float	s = NPC_ShotSpeed( ent ), best = 99999, bestT = 0, t, along = 0, upd = 0;
+			vec3_t	b, e, bb, ee, vdir;
+			VectorCopy( ent->enemy->client->ps.velocity, vdir );
+			vdir[2] = 0;
+			VectorNormalize( vdir );
+			for ( t = 0; t <= 1.5f; t += 0.01f )
+			{
+				float d;
+				VectorMA( muzzle, s * t, forward, b );
+				VectorMA( ent->enemy->r.currentOrigin, t, ent->enemy->client->ps.velocity, e );
+				e[2] += ent->enemy->r.maxs[2] * 0.5f;
+				d = Distance( b, e );
+				if ( d < best )
+				{
+					best = d;
+					bestT = t;
+					VectorCopy( b, bb );
+					VectorCopy( e, ee );
+				}
+			}
+			{
+				vec3_t miss;
+				VectorSubtract( bb, ee, miss );
+				upd = miss[2];
+				miss[2] = 0;
+				along = DotProduct( miss, vdir );
+			}
+			Com_Printf( "smart %s: shot passes %.0f from its enemy's middle (at %.2f s): %.0f ahead of it, %.0f above; enemy moving %.0f\n",
+				ent->NPC_type, best, bestT, along, upd, VectorLength( ent->enemy->client->ps.velocity ) );
+		}
+
+		// NicJK: one of its own (ext_data/weapons) - fired as its file says
+		if ( G_FireWeaponDef( ent, altFire ) )
+		{
+			return;
+		}
 
 		// fire the specific weapon
 		switch (ent->s.weapon) {
@@ -7123,4 +7540,40 @@ void SP_emplaced_gun( gentity_t *ent )
 	//ent->s.teamowner = 0;
 
 	trap->LinkEntity((sharedEntity_t *)ent);
+}
+
+/*
+NicJK: how fast an NPC's shot flies (units a second), 0 for one that hits at once or is no shot (sabers, fists, the
+disruptor) - what it leads its enemy by (NPC_LeadSpot)
+*/
+float NPC_ShotSpeed( gentity_t *self )
+{
+	if ( !self || !self->client )
+	{
+		return 0;
+	}
+	switch ( self->client->ps.weapon )
+	{
+	case WP_BRYAR_PISTOL:
+	case WP_BRYAR_OLD:
+		return BRYAR_PISTOL_VEL;
+	case WP_BLASTER:
+		return BLASTER_VELOCITY;
+	case WP_BOWCASTER:
+		return BOWCASTER_VELOCITY;
+	case WP_REPEATER:
+		return REPEATER_VELOCITY;
+	case WP_DEMP2:
+		return DEMP2_VELOCITY;
+	case WP_FLECHETTE:
+		return FLECHETTE_VEL;
+	case WP_ROCKET_LAUNCHER:
+		return ROCKET_VELOCITY;
+	case WP_CONCUSSION:
+		return CONC_VELOCITY;
+	case WP_THERMAL:
+		return TD_VELOCITY;
+	default:
+		return 0;
+	}
 }

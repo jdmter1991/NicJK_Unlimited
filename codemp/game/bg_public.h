@@ -393,9 +393,23 @@ typedef struct animevent_s
 	char			*stringData;		//we allow storage of one string, temporarily (in case we have to look up an index later, then make sure to set stringData to NULL so we only do the look-up once)
 } animevent_t;
 
+// NicJK: a model's own animations by name (SWTOR's names: mv_run_forward, cb_attack_1 ...), from its animation.cfg,
+// numbered from ANIM_NAMED_FIRST in the order the file lists them. Not for the humanoid set (its numbers are gameplay).
+#define MAX_NAMED_ANIMS			512
+#define ANIM_NAMED_FIRST		MAX_TOTALANIMATIONS
+#define MAX_NAMED_ANIM_LEN		48
+
+typedef struct namedAnim_s {
+	char			name[MAX_NAMED_ANIM_LEN];
+	float			speed;		// how fast it moves the model (units a second; 0: not given) - walks, runs
+	int				fallback;	// the stock animation (BOTH_*) clients without NicJK are sent in its place
+} namedAnim_t;
+
 typedef struct bgLoadedAnim_s {
 	char			filename[MAX_QPATH];
 	animation_t		*anims;
+	namedAnim_t		*named;		// NicJK: its named animations (numNamed of them), anims[ANIM_NAMED_FIRST + k]
+	int				numNamed;
 //	animsounds_t	torsoAnimSnds[MAX_ANIM_SOUNDS];
 //	animsounds_t	legsAnimSnds[MAX_ANIM_SOUNDS];
 //	qboolean		soundsCached;
@@ -410,6 +424,66 @@ typedef struct bgLoadedEvents_s {
 
 
 extern bgLoadedAnim_t bgAllAnims[MAX_ANIM_FILES];
+
+// NicJK: weapons as files (bg_weapondefs.c, ext_data/weapons/<name>.weapon) - each on a base weapon of the game's
+#define MAX_WEAPON_DEFS			64
+#define CS_NICJK_WEAPONS		35		// the server's weapon list: names, in its order (free since Raven)
+#define WEAPONDEF_OF( bits )	( ( (unsigned)( bits ) >> 24 ) & 0xff )	// a player's (holocronBits) / an entity's (time2)
+#define WEAPONDEF_BITS( net )	( (int)( (unsigned)( net ) << 24 ) )	// weapon of its own: its number + 1 in the list
+#define HOLOCRON_BITS			0x00ffffff
+typedef enum { WDT_BOLT, WDT_HITSCAN } weaponDefType_t;
+typedef struct weaponMode_s {
+	int		type, damage, fireTime, ammo, count, splashDamage, gravity, bounce, life, fireSounds;
+	float	speed, spread, splashRadius, size;
+	char	boltFx[MAX_QPATH], flashFx[MAX_QPATH], impactFx[MAX_QPATH], hitFx[MAX_QPATH], tracerFx[MAX_QPATH];
+	char	fireSound[MAX_QPATH];
+} weaponMode_t;
+typedef struct weaponDef_s {
+	char			name[MAX_QPATH], display[MAX_QPATH], cls[32];
+	int				base, dual, hasMuzzleOwn;
+	char			model[MAX_QPATH], modelOwn[MAX_QPATH], viewModel[MAX_QPATH], icon[MAX_QPATH];
+	char			itemModel[MAX_QPATH];	// NicJK: lying on the ground as a pickup (centred; two of them crossed); "": model
+	char			zoomOverlay[MAX_QPATH];	// NicJK: its scope zoomed in (a square picture, see-through in the middle); "": the game's
+	char			chargeFx[MAX_QPATH];	// NicJK: the glow on its gun(s) while its alt charges (in its colour); "": the game's
+	float			muzzleOwn[2][3];	// on a SWTOR skeleton: its muzzle from the eyes (forward, right, up), right / left
+	weaponMode_t	mode[2];		// primary, alt
+} weaponDef_t;
+extern weaponDef_t	bgWeaponDefs[MAX_WEAPON_DEFS];
+extern int			bgNumWeaponDefs;
+void BG_LoadWeaponDefs( void );
+const char *BG_WeaponDefsConfigString( void );
+void BG_WeaponDefsFromConfigString( const char *cs );
+const weaponDef_t *BG_WeaponDefNet( int net );
+int BG_WeaponDefByName( const char *name );
+const weaponDef_t *BG_PlayerWeaponDef( const playerState_t *ps );
+
+// NicJK: named animations (bg_panimate.c)
+int BG_NamedAnim( int animIndex, const char *name );			// its number, or -1
+int BG_NamedAnimOwn( int animIndex, const char *name );		// (its own only: not the game's matching one)
+const char *BG_AnimNameOf( int animIndex, int anim );		// a named one's name, a BOTH_* one's name, or ""
+float BG_NamedAnimSpeed( int animIndex, int anim );			// 0: not given / not named
+int BG_NamedAnimFallback( int animIndex, int anim );		// a stock animation in its place (anim itself when stock)
+// NicJK: SWTOR's action manager (bg_behavior.c) - its inputs, upper body and actions
+#define BEH_STANCE_NORMAL	0
+#define BEH_STANCE_READY	1
+#define BEH_STANCE_COMBAT	2
+#define BEH_ACT_FULLBODY	1			// the whole body (else the upper body: the legs go on moving)
+#define BEH_ACT_LOOP		2
+#define BEH_ACT_LOCKED		4			// it cannot move while it plays
+const char *BG_TorsoBone( int animIndex );					// the bone its upper body hangs from
+qboolean BG_OwnSkeletonModel( const char *modelName );		// a NicJK player model on its own skeleton (not _humanoid)
+int BG_ActionAnim( int animIndex, const char *action, const playerState_t *ps, int stance, int pick, int *flags,
+				   int *blendIn );							// an action's animation now, or -1
+int BG_ActionFlagsOf( int animIndex, int anim );			// the flags of the action that lists it, or -1
+qboolean BG_BehaviorCanStrafe( int animIndex );				// has it strafes of its own (it can lock on)
+qboolean BG_ValidAnim( int animIndex, int anim );			// a number this set has an entry for
+
+// NicJK: behaviors - what a body plays, from how it moves (bg_behavior.c)
+void BG_BehaviorLoad( int animIndex, const char *animCfg );
+int BG_BehaviorPick( int animIndex, int entNum, int time, const playerState_t *ps, float speed, qboolean alert,
+					 int waterLevel, int stance, int *once );
+int BG_BehaviorBlend( int animIndex );
+int BG_BehaviorWeapon( const playerState_t *ps );
 
 //In SP this is shared in with the anim stuff, and humanoid anim sets can be loaded
 //multiple times just for the sake of sounds being different. We probably wouldn't

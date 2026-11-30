@@ -897,6 +897,8 @@ static void CG_ConfigStringModified( void ) {
 		CG_StartMusic( qtrue );
 	} else if ( num == CS_SERVERINFO ) {
 		CG_ParseServerinfo();
+	} else if ( num == CS_NICJK_WEAPONS ) {
+		CG_WeaponDefsConfigString();	// NicJK: the server's weapons of their own
 	} else if ( num == CS_WARMUP ) {
 		CG_ParseWarmup();
 	} else if ( num == CS_SCORES1 ) {
@@ -1878,6 +1880,11 @@ static void CG_ServerCommand( void ) {
 
 	if ( !cmd[0] ) {
 		// server claimed the command
+		return;
+	}
+
+	if ( !strcmp( cmd, "wdefs" ) ) {	// NicJK: the weapons of their own it has
+		CG_WeaponDefsOwnedCmd();
 		return;
 	}
 

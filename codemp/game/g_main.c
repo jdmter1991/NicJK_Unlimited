@@ -386,6 +386,9 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	//Load sabers.cfg data
 	WP_SaberLoadParms();
 
+	// NicJK: weapons as files (ext_data/weapons)
+	G_InitWeaponDefs();
+
 	NPC_InitGame();
 
 	TIMER_Clear();

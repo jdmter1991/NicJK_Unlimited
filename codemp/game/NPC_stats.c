@@ -102,6 +102,7 @@ stringID_table_t ClassTable[] =
 	ENUM2STRING(CLASS_VEHICLE),
 	ENUM2STRING(CLASS_RANCOR),
 	ENUM2STRING(CLASS_WAMPA),
+	ENUM2STRING(CLASS_CREATURE),
 	{"",	-1}
 };
 
@@ -146,6 +147,7 @@ stringID_table_t BSETTable[] =
 };
 
 extern stringID_table_t WPTable[];
+extern qboolean NPC_ParseCreatureAttack( gentity_t *NPC, const char *token, const char **p, const char *NPCName );
 extern stringID_table_t FPTable[];
 
 char	*TeamNames[TEAM_NUM_TEAMS] =
@@ -3486,6 +3488,33 @@ qboolean NPC_ParseParms( const char *NPCName, gentity_t *NPC )
 				}
 				*/
 				continue;
+			}
+
+			// wander <radius>: how far a creature roams from home with no enemy (0: stands guard; NPC_AI_Creature.c)
+			if ( !parsingPlayer && !Q_stricmp( token, "wander" ) )
+			{
+				float wander;
+
+				if ( COM_ParseFloat( &p, &wander ) )
+				{
+					SkipRestOfLine( &p );
+					continue;
+				}
+				if ( NPC && NPC->NPC )
+				{
+					NPC->NPC->creatureWander = wander < 0 ? 0 : wander;
+					NPC->NPC->creatureWanderSet = 1;
+				}
+				continue;
+			}
+
+			// attack<N><Field>: a creature's attacks (CLASS_CREATURE, NPC_AI_Creature.c)
+			if ( !parsingPlayer && !Q_stricmpn( token, "attack", 6 ) && token[6] >= '0' && token[6] <= '9' )
+			{
+				if ( NPC_ParseCreatureAttack( NPC, token, &p, NPCName ) )
+				{
+					continue;
+				}
 			}
 
 			if ( !parsingPlayer )

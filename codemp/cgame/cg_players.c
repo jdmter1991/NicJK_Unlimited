@@ -460,6 +460,22 @@ CG_RegisterClientModelname
 qboolean BG_IsValidCharacterModel(const char *modelName, const char *skinName);
 qboolean BG_ValidateSkinForTeam( const char *modelName, char *skinName, int team, float *colors );
 
+/*
+CG_OwnSkeletonPlayer
+
+NicJK: is this player model shown on its own skeleton (its own GLA, animation.cfg, actions - BG_OwnSkeletonModel)? Only
+when the server plays it so too (g_ownSkeletons in its serverinfo): a stock server gives that player the game's stand-in,
+and its timing and saber traces with it - this client then shows the stand-in as well.
+*/
+qboolean CG_OwnSkeletonPlayer( const char *modelName )
+{
+	if ( !atoi( Info_ValueForKey( CG_ConfigString( CS_SERVERINFO ), "g_ownSkeletons" ) ) )
+	{
+		return qfalse;
+	}
+	return BG_OwnSkeletonModel( modelName );
+}
+
 static qboolean CG_RegisterClientModelname( clientInfo_t *ci, const char *modelName, const char *skinName, const char *teamName, int clientNum ) {
 	int handle;
 	char		afilename[MAX_QPATH];
@@ -559,7 +575,8 @@ retryModel:
 	{
 		if (!strstr(GLAName, "players/_humanoid/") /*&&
 			(!strstr(GLAName, "players/rockettrooper/") || cgs.gametype != GT_SIEGE)*/ //only allow rockettrooper in siege
-			&& !(cg_permodelanims.integer && BG_AnimRemap_OwnSkeleton(GLAName))) // NicJK: a model's own humanoid skeleton (animremap)
+			&& !(cg_permodelanims.integer && BG_AnimRemap_OwnSkeleton(GLAName)) // NicJK: a model's own humanoid skeleton (animremap)
+			&& !CG_OwnSkeletonPlayer(modelName)) // NicJK: a model on its own skeleton, when the server plays it so too
 		{ //Bad!
 			badModel = qtrue;
 			goto retryModel;
@@ -586,6 +603,10 @@ retryModel:
 
 		// NicJK animremap: a model on its own humanoid skeleton still plays the humanoid game table
 		if (cg_permodelanims.integer && BG_AnimRemap_OwnSkeleton(GLAName))
+			Q_strncpyz( afilename, "models/players/_humanoid/animation.cfg", sizeof( afilename ) );
+		// NicJK: a model on its own skeleton - the humanoid table is loaded here all the same (the game's own; its own
+		// table comes with its entity, CG_G2SkelForModel)
+		if (CG_OwnSkeletonPlayer(modelName))
 			Q_strncpyz( afilename, "models/players/_humanoid/animation.cfg", sizeof( afilename ) );
 
 		//rww - All player models must use humanoid, no matter what.
@@ -666,12 +687,14 @@ retryModel:
 		badModel = qtrue;
 	}
 
-	if (!trap->G2API_SetBoneAngles(ci->ghoul2Model, 0, "upper_lumbar", tempVec, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y, NEGATIVE_Z, NULL, 0, cg.time))
+	// (NicJK: a model on its own skeleton has SWTOR's bones, not these - its look and lean come from cg_pose.c, as the
+	// NicJK NPCs')
+	if (!CG_OwnSkeletonPlayer(modelName) && !trap->G2API_SetBoneAngles(ci->ghoul2Model, 0, "upper_lumbar", tempVec, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y, NEGATIVE_Z, NULL, 0, cg.time))
 	{
 		badModel = qtrue;
 	}
 
-	if (!trap->G2API_SetBoneAngles(ci->ghoul2Model, 0, "cranium", tempVec, BONE_ANGLES_POSTMULT, POSITIVE_Z, NEGATIVE_Y, POSITIVE_X, NULL, 0, cg.time))
+	if (!CG_OwnSkeletonPlayer(modelName) && !trap->G2API_SetBoneAngles(ci->ghoul2Model, 0, "cranium", tempVec, BONE_ANGLES_POSTMULT, POSITIVE_Z, NEGATIVE_Y, POSITIVE_X, NULL, 0, cg.time))
 	{
 		badModel = qtrue;
 	}
@@ -696,6 +719,20 @@ retryModel:
 
 	//We need a lower lumbar bolt for footsteps
 	ci->bolt_llumbar = trap->G2API_AddBolt(ci->ghoul2Model, 0, "lower_lumbar");
+
+	if (CG_OwnSkeletonPlayer(modelName))
+	{//NicJK: SWTOR's bones for these on a model on its own skeleton
+		if (ci->bolt_motion == -1)
+			ci->bolt_motion = trap->G2API_AddBolt(ci->ghoul2Model, 0, "Root");
+		if (ci->bolt_motion == -1)
+			ci->bolt_motion = trap->G2API_AddBolt(ci->ghoul2Model, 0, "model_root");
+		if (ci->bolt_llumbar == -1)
+			ci->bolt_llumbar = trap->G2API_AddBolt(ci->ghoul2Model, 0, "LowerBack");
+		if (ci->bolt_llumbar == -1)
+			ci->bolt_llumbar = trap->G2API_AddBolt(ci->ghoul2Model, 0, "Pelvis");
+		if (ci->bolt_llumbar == -1)
+			ci->bolt_llumbar = trap->G2API_AddBolt(ci->ghoul2Model, 0, "Root");
+	}
 
 	if (ci->bolt_rhand == -1 || ci->bolt_lhand == -1 || ci->bolt_head == -1 || ci->bolt_motion == -1 || ci->bolt_llumbar == -1)
 	{
@@ -2574,10 +2611,13 @@ void CG_NewClientInfo( int clientNum, qboolean entitiesInitialized ) {
 	{	// Copy the new ghoul2 model to the centity.
 		animation_t *anim;
 		centity_t *cent = &cg_entities[clientNum];
+		// NicJK: a model on its own skeleton - the game's frame numbers mean other animations in its GLA (and it has no
+		// lower_lumbar): it took a stray pose until it moved. Its own are set below, from its own set
+		qboolean ownSkel = (qboolean)( CG_G2SkelForModel( ci->ghoul2Model ) > 1 );
 
 		anim = &bgHumanoidAnimations[ (cg_entities[clientNum].currentState.legsAnim) ];
 
-		if (anim)
+		if (anim && !ownSkel)
 		{
 			int flags = BONE_ANIM_OVERRIDE_FREEZE;
 			int firstFrame = anim->firstFrame;
@@ -2602,7 +2642,7 @@ void CG_NewClientInfo( int clientNum, qboolean entitiesInitialized ) {
 
 		anim = &bgHumanoidAnimations[ (cg_entities[clientNum].currentState.torsoAnim) ];
 
-		if (anim)
+		if (anim && !ownSkel)
 		{
 			int flags = BONE_ANIM_OVERRIDE_FREEZE;
 			int firstFrame = anim->firstFrame;
@@ -2645,6 +2685,9 @@ void CG_NewClientInfo( int clientNum, qboolean entitiesInitialized ) {
 
 		cg_entities[clientNum].localAnimIndex = CG_G2SkelForModel(cg_entities[clientNum].ghoul2);
 		cg_entities[clientNum].eventAnimIndex = CG_G2EvIndexForModel(cg_entities[clientNum].ghoul2, cg_entities[clientNum].localAnimIndex);
+		// NicJK: what it is doing now set again on the new model this frame, from its own animation set - it takes
+		// that pose at once (idle, walking, running ...), its own variant of it
+		cent->pe.legs.animationNumber = cent->pe.torso.animationNumber = -1;
 
 		if (cg_entities[clientNum].currentState.number != cg.predictedPlayerState.clientNum &&
 			cg_entities[clientNum].currentState.weapon == WP_SABER)
@@ -3557,6 +3600,7 @@ CG_SetLerpFrameAnimation
 */
 qboolean BG_SaberStanceAnim( int anim );
 qboolean PM_RunningAnim( int anim );
+extern int bgNumAllAnims;
 static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFrame_t *lf, int newAnimation, float animSpeedMult, qboolean torsoOnly, qboolean flipState) {
 	animation_t	*anim;
 	float animSpeed;
@@ -3572,9 +3616,30 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 
 	oldAnim = lf->animationNumber;
 
+	if ( newAnimation >= ANIM_NAMED_FIRST && newAnimation < ANIM_NAMED_FIRST + MAX_NAMED_ANIMS
+		&& !BG_ValidAnim( cent->localAnimIndex, newAnimation ) )
+	{	// NicJK: a named animation its set (here) doesn't have - stand instead of dropping the game
+		static int warned[MAX_GENTITIES];
+		if ( warned[cent->currentState.number] != newAnimation )
+		{
+			char gla[MAX_QPATH];
+			gla[0] = 0;
+			if ( cent->ghoul2 )
+			{
+				trap->G2API_GetGLAName( cent->ghoul2, 0, gla );
+			}
+			warned[cent->currentState.number] = newAnimation;
+			Com_Printf( "^3named animation %i not in the set of entity %i (set %i: %i named, class %i, GLA %s, eType %i, npc %i)\n",
+				newAnimation, cent->currentState.number, cent->localAnimIndex,
+				( cent->localAnimIndex >= 0 && cent->localAnimIndex < bgNumAllAnims ) ? bgAllAnims[cent->localAnimIndex].numNamed : -1,
+				cent->currentState.NPC_class, gla, cent->currentState.eType, cent->npcClient ? 1 : 0 );
+		}
+		newAnimation = BOTH_STAND1;
+	}
+
 	lf->animationNumber = newAnimation;
 
-	if ( newAnimation < 0 || newAnimation >= MAX_TOTALANIMATIONS ) {
+	if ( newAnimation < 0 || ( newAnimation >= MAX_TOTALANIMATIONS && !BG_ValidAnim( cent->localAnimIndex, newAnimation ) ) ) {
 		trap->Error( ERR_DROP, "Bad animation number: %i", newAnimation );
 	}
 
@@ -3613,7 +3678,7 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 	if (cent->ghoul2)
 	{
 		qboolean resumeFrame = qfalse;
-		int beginFrame = -1;
+		float beginFrame = -1;	// NicJK: the frame it is on as it is (an int dropped the part between frames: a hitch)
 		int firstFrame;
 		int lastFrame;
 #if 0 //disabled for now
@@ -3651,6 +3716,11 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 		{
 			flags &= ~BONE_ANIM_BLEND;
 		}
+		else if ( oldAnim == -1 )
+		{	// NicJK: a model just put on, or come into view: it takes the pose at once (blended from nothing, it showed
+			// its bind pose turning into it)
+			flags &= ~BONE_ANIM_BLEND;
+		}
 
 		if (flags & BONE_ANIM_BLEND)
 		{
@@ -3663,6 +3733,11 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 			{
 				blendTime = 200;
 			}
+		}
+
+		if ( ( flags & BONE_ANIM_BLEND ) && ( newAnimation >= ANIM_NAMED_FIRST || oldAnim >= ANIM_NAMED_FIRST ) )
+		{//NicJK animation system: named animations crossfade (as long as its behavior says)
+			blendTime = BG_BehaviorBlend( cent->localAnimIndex );
 		}
 
 		animSpeed *= animSpeedMult;
@@ -3687,6 +3762,10 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 			}
 			lf->animationSpeed = animSpeedMult;
 		}
+		if ( resumeFrame && cent->localAnimIndex > 1 )
+		{	// NicJK: only its pace changed - on from the same frame, no crossfade into itself
+			blendTime = 0;
+		}
 
 		//vehicles may have torso etc but we only want to animate the root bone
 		if ( cent->currentState.NPC_class == CLASS_VEHICLE )
@@ -3700,7 +3779,7 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 			float GBAcFrame = 0;
 			if (resumeFrame)
 			{ //we already checked, and this is the same anim, same flip state, but different speed, so we want to resume with the new speed off of the same frame.
-				trap->G2API_GetBoneFrame(cent->ghoul2, "lower_lumbar", cg.time, &GBAcFrame, NULL, 0);
+				trap->G2API_GetBoneFrame(cent->ghoul2, BG_TorsoBone(cent->localAnimIndex), cg.time, &GBAcFrame, NULL, 0);
 				beginFrame = GBAcFrame;
 			}
 
@@ -3717,7 +3796,7 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 				beginFrame = -1;
 			}
 
-			trap->G2API_SetBoneAnim(cent->ghoul2, 0, "lower_lumbar", firstFrame, lastFrame, flags, animSpeed,cg.time, beginFrame, blendTime);
+			trap->G2API_SetBoneAnim(cent->ghoul2, 0, BG_TorsoBone(cent->localAnimIndex), firstFrame, lastFrame, flags, animSpeed,cg.time, beginFrame, blendTime);	// NicJK: its upper body's bone
 
 			// Update the torso frame with the new animation
 			cent->pe.torso.frame = firstFrame;
@@ -3745,9 +3824,9 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 				(ci->legsAnim != newAnimation || oldSpeed != animSpeed))
 			{ //alright, we are starting an anim on the legs, and that same anim is already playing on the toro, so pick up the frame.
 				float GBAcFrame = 0;
-				int oldBeginFrame = beginFrame;
+				float oldBeginFrame = beginFrame;
 
-				trap->G2API_GetBoneFrame(cent->ghoul2, "lower_lumbar", cg.time, &GBAcFrame, NULL, 0);
+				trap->G2API_GetBoneFrame(cent->ghoul2, BG_TorsoBone(cent->localAnimIndex), cg.time, &GBAcFrame, NULL, 0);
 				beginFrame = GBAcFrame;
 				if ((beginFrame < firstFrame) || (beginFrame > lastFrame))
 				{ //out of range, don't use it then.
@@ -3983,8 +4062,123 @@ Sets cg.snap, cg.oldFrame, and cg.backlerp
 cg.time should be between oldFrameTime and frameTime after exit
 ===============
 */
+// NicJK animation system: a named walk / run plays at the speed the model really moves - its natural speed (the
+// 5th value on its animation.cfg line) against the entity's speed now; in steps of a tenth (no restart for every
+// wobble), between half and three times as fast
+qboolean PM_RunningAnim( int anim );
+
+// (the game's own walk / run on a model's own animations - BOTH_WALK2 playing SWTOR's mv_walk_forward: the natural speed
+// of the named animation on its frames; 0: none)
+static float CG_StockAnimNatural( int animIndex, int anim )
+{
+	static struct { int animIndex, anim; float speed; } cache[64];
+	static int	numCache;
+	const bgLoadedAnim_t	*set;
+	const animation_t		*a;
+	float	speed = 0;
+	int		i, k;
+
+	for ( i = 0; i < numCache; i++ )
+	{
+		if ( cache[i].animIndex == animIndex && cache[i].anim == anim )
+		{
+			return cache[i].speed;
+		}
+	}
+	if ( animIndex > 1 && animIndex < bgNumAllAnims && bgAllAnims[animIndex].anims && bgAllAnims[animIndex].named )
+	{
+		set = &bgAllAnims[animIndex];
+		a = &set->anims[anim];
+		for ( k = 0; k < set->numNamed; k++ )
+		{
+			const animation_t *b = &set->anims[ANIM_NAMED_FIRST + k];
+			if ( b->firstFrame == a->firstFrame && b->numFrames == a->numFrames && set->named[k].speed > 0 )
+			{
+				speed = set->named[k].speed;
+				break;
+			}
+		}
+	}
+	if ( numCache < 64 )
+	{
+		cache[numCache].animIndex = animIndex;
+		cache[numCache].anim = anim;
+		cache[numCache].speed = speed;
+		numCache++;
+	}
+	return speed;
+}
+
+static float CG_NamedAnimPace( centity_t *cent, int anim )
+{
+	float	natural, v, pace;
+
+	if ( anim < ANIM_NAMED_FIRST )
+	{	// NicJK: the game's own walks and runs on a model's own animations paced too - SWTOR's walk is made for 47
+		// units a second, the game walks faster: its feet slid and it looked slowed down
+		if ( cent->localAnimIndex <= 1 || anim < 0 || !( PM_WalkingAnim( anim ) || PM_RunningAnim( anim ) ) )
+		{
+			return 1.0f;
+		}
+		natural = CG_StockAnimNatural( cent->localAnimIndex, anim );
+		if ( natural <= 0 )
+		{	// (a walk / run of its own without a speed - the saber stance's BOTH_WALK2 / BOTH_RUN2 on SWTOR's frames: it
+			// played at its own pace and slid, 2026-11-30 - its plain walk's / run's)
+			natural = BG_NamedAnimSpeed( cent->localAnimIndex,
+				BG_NamedAnim( cent->localAnimIndex, PM_WalkingAnim( anim ) ? "mv_walk_forward" : "mv_run_forward" ) );
+		}
+	}
+	else
+	{
+		natural = BG_NamedAnimSpeed( cent->localAnimIndex, anim );
+		if ( natural <= 0 )
+		{	// (SWTOR's walks / runs holding a gun - mv_rifle_walk_forward ... - came without one: played at their own
+			// pace whatever its speed, its feet slid. Its plain walk's / run's, the same stride)
+			const char *nm = BG_AnimNameOf( cent->localAnimIndex, anim );
+			if ( !Q_strncmp( nm, "mv_", 3 ) && ( strstr( nm, "_walk" ) || strstr( nm, "_run" ) ) )
+			{
+				natural = BG_NamedAnimSpeed( cent->localAnimIndex,
+					BG_NamedAnim( cent->localAnimIndex, strstr( nm, "_walk" ) ? "mv_walk_forward" : "mv_run_forward" ) );
+			}
+		}
+	}
+	if ( natural <= 0 )
+	{
+		return 1.0f;
+	}
+	v = sqrt( cent->currentState.pos.trDelta[0] * cent->currentState.pos.trDelta[0]
+			  + cent->currentState.pos.trDelta[1] * cent->currentState.pos.trDelta[1] );
+	if ( v < 5 )
+	{
+		return 1.0f;
+	}
+	pace = v / natural;
+	if ( pace < 0.5f )
+	{
+		pace = 0.5f;
+	}
+	else if ( pace > 3.0f )
+	{	// (the game walks at about 125 units a second, SWTOR's walk is made for 47: up to three times as fast)
+		pace = 3.0f;
+	}
+	return floor( pace * 10.0f + 0.5f ) / 10.0f;
+}
+
 static void CG_RunLerpFrame( centity_t *cent, clientInfo_t *ci, lerpFrame_t *lf, qboolean flipState, int newAnimation, float speedScale, qboolean torsoOnly)
 {
+	{	// NicJK: paced to its speed - and kept at the pace it plays while the new one is near it: each change sets the
+		// animation again (from the frame it is on), its speed wobbling round a step set it again and again - a stutter
+		float pace = CG_NamedAnimPace( cent, newAnimation );
+		speedScale *= pace;
+		if ( pace != 1.0f && newAnimation == lf->animationNumber && lf->animation )
+		{
+			float cur = torsoOnly ? lf->animationTorsoSpeed : lf->animationSpeed;
+			if ( cur > 0 && fabs( speedScale - cur ) < 0.12f * cur )
+			{
+				speedScale = cur;
+			}
+		}
+	}
 	// debugging tool to get no animations
 	if ( cg_animSpeed.integer == 0 ) {
 		lf->oldFrame = lf->frame = lf->backlerp = 0;
@@ -4011,8 +4205,42 @@ static void CG_RunLerpFrame( centity_t *cent, clientInfo_t *ci, lerpFrame_t *lf,
 	{
 		lf->lastForcedFrame = -1;
 
+		static int	fireStart[MAX_GENTITIES];
+		if ( torsoOnly && newAnimation >= ANIM_NAMED_FIRST && newAnimation != lf->animationNumber
+			 && cent->currentState.number >= 0 && cent->currentState.number < MAX_GENTITIES )
+		{	// (a gun's fire starting fresh: from now)
+			fireStart[cent->currentState.number] = cg.time;
+		}
+		if ( torsoOnly && newAnimation >= ANIM_NAMED_FIRST && newAnimation == lf->animationNumber && lf->animation
+			 && lf->lastFlip != flipState && cent->currentState.number >= 0 && cent->currentState.number < MAX_GENTITIES )
+		{	// NicJK: SWTOR's gun fire (cb_*_fire_*: a second of its guns going off, both of a pair) plays on through the
+			// shots - set again only once it is over (each shot set it again from its start: only its first steps
+			// showed, its hands barely moved, 2026-11-30)
+			const char	*nm = BG_AnimNameOf( cent->localAnimIndex, newAnimation );
+			if ( ( !Q_strncmp( nm, "cb_pistol_", 10 ) || !Q_strncmp( nm, "cb_2pistol_", 11 ) || !Q_strncmp( nm, "cb_rifle_", 9 )
+				   || !Q_strncmp( nm, "cb_bfg_", 7 ) ) && ( strstr( nm, "_fire_" ) || strstr( nm, "_attack_" ) ) )
+			{
+				float	sp = lf->animationTorsoSpeed > 0 ? lf->animationTorsoSpeed : 1.0f;
+				int		len = (int)( lf->animation->numFrames * abs( lf->animation->frameLerp ) / sp );
+				if ( cg.time - fireStart[cent->currentState.number] < len - 50 )
+				{
+					lf->lastFlip = flipState;
+				}
+				else
+				{
+					fireStart[cent->currentState.number] = cg.time;
+				}
+			}
+		}
 		if ( (newAnimation != lf->animationNumber || cent->currentState.brokenLimbs != ci->brokenLimbs || lf->lastFlip != flipState || !lf->animation) || (CG_FirstAnimFrame(lf, torsoOnly, speedScale)) )
 		{
+			if ( cg_poseDebug.integer == 13 && !torsoOnly && cent->currentState.number == cg.predictedPlayerState.clientNum )
+			{//(tests: each time its legs' animation is set - a walk set again and again stutters)
+				Com_Printf( "legs set %d: %s pace %.2f (speed %.0f)%s\n", cg.time, BG_AnimNameOf( cent->localAnimIndex, newAnimation ),
+					speedScale, sqrt( cent->currentState.pos.trDelta[0] * cent->currentState.pos.trDelta[0]
+									  + cent->currentState.pos.trDelta[1] * cent->currentState.pos.trDelta[1] ),
+					newAnimation == lf->animationNumber ? " (same animation: its pace)" : "" );
+			}
 			CG_SetLerpFrameAnimation( cent, ci, lf, newAnimation, speedScale, torsoOnly, flipState);
 		}
 	}
@@ -4076,7 +4304,7 @@ static void CG_UpdateNPCBoneAvailability( centity_t *cent ) {
 		return;
 	}
 
-	if ( trap->G2API_AddBolt( cent->ghoul2, 0, "lower_lumbar" ) == -1 )
+	if ( trap->G2API_AddBolt( cent->ghoul2, 0, BG_TorsoBone( cent->localAnimIndex ) ) == -1 )	// NicJK: its upper body's bone
 	{
 		cent->noLumbar = qtrue;
 	}
@@ -4093,6 +4321,242 @@ CG_PlayerAnimation
 ===============
 */
 qboolean PM_WalkingAnim( int anim );
+
+/*
+CG_TorsoAnimShown
+
+NicJK: the upper body animation drawn. Unarmed - fists, no weapon, or its sabers put away - force lightning is cast with
+both hands: the game's two-handed lightning (when its model has it). Only how it looks: the server's lightning, and so
+its damage, stay as they are.
+*/
+/*
+CG_GunAnimShown
+
+NicJK: a model on its own SWTOR skeleton holding a gun - SWTOR's set for that kind of gun in place of the game's own
+(it held a gun at its hip, its arms hanging): its class from its weapon of its own (ext_data/weapons: pistol, 2pistol,
+rifle, bfg), else from the game's gun. Only where its model has the animation.
+*/
+static int CG_GunAnimShown( centity_t *cent, int anim )
+{
+	static struct { int animIndex, anim, weapon, def, shown; } cache[128];
+	static int			numCache, next;
+	const weaponDef_t	*wd;
+	const char			*cls, *suffix;
+	int					w = cent->currentState.weapon, i, def, shown;
+	qboolean			alt = qfalse;
+
+	if ( cent->localAnimIndex <= 1 || cent->localAnimIndex >= bgNumAllAnims || !bgAllAnims[cent->localAnimIndex].numNamed
+		 || anim < 0 || anim >= MAX_TOTALANIMATIONS )
+	{
+		return anim;
+	}
+	wd = CG_EntWeaponDef( cent );
+	{	// (its alt fire: SWTOR's big shot, kept while that plays - the flag is only up the moment it fires)
+		static int altUntil[MAX_GENTITIES];
+		int n_ = cent->currentState.number;
+		if ( n_ >= 0 && n_ < MAX_GENTITIES )
+		{
+			if ( cent->currentState.eFlags & EF_ALT_FIRING )
+			{
+				altUntil[n_] = cg.time + 1000;
+			}
+			alt = (qboolean)( cg.time < altUntil[n_] );
+		}
+	}
+	def = ( wd ? (int)( wd - bgWeaponDefs ) + 1 : 0 ) | ( alt ? 0x10000 : 0 );	// (cache key: alt fire shows another)
+	for ( i = 0; i < numCache; i++ )
+	{
+		if ( cache[i].animIndex == cent->localAnimIndex && cache[i].anim == anim && cache[i].weapon == w && cache[i].def == def )
+		{
+			return cache[i].shown;
+		}
+	}
+	if ( wd && wd->cls[0] )
+	{
+		cls = wd->cls;
+	}
+	else switch ( w )
+	{
+	case WP_BRYAR_PISTOL: case WP_BRYAR_OLD:									cls = "pistol"; break;
+	case WP_BLASTER: case WP_DISRUPTOR: case WP_BOWCASTER: case WP_DEMP2:
+	case WP_FLECHETTE: case WP_CONCUSSION:										cls = "rifle"; break;
+	case WP_REPEATER: case WP_ROCKET_LAUNCHER:									cls = "bfg"; break;
+	default:																	cls = NULL; break;
+	}
+	switch ( anim )
+	{
+	case TORSO_WEAPONREADY1: case TORSO_WEAPONREADY2: case TORSO_WEAPONREADY3: case TORSO_WEAPONREADY4:
+	case TORSO_WEAPONREADY10: case TORSO_WEAPONIDLE2: case TORSO_WEAPONIDLE3: case TORSO_WEAPONIDLE4:
+	case TORSO_WEAPONIDLE10: case BOTH_STAND1:									suffix = "cb_%s_idle_1"; break;
+	case BOTH_ATTACK1: case BOTH_ATTACK2: case BOTH_ATTACK3: case BOTH_ATTACK4:	// (its alt fire: SWTOR's big shot)
+		// (a pair: SWTOR's attack - both guns going off, its hands moving 27 - 35; its "fire" barely moves them, 4)
+		suffix = alt ? "cb_%s_fire_big_1" : ( cls && !strcmp( cls, "2pistol" ) ) ? "cb_%s_attack_1" : "cb_%s_fire_1"; break;
+	case TORSO_RAISEWEAP1: case TORSO_RAISEWEAP4:								suffix = "cb_%s_normal_to_combat"; break;
+	case BOTH_WALK1: case BOTH_WALK2: case BOTH_WALK_STAFF: case BOTH_WALK_DUAL:	suffix = "mv_%s_walk_forward"; break;
+	case BOTH_WALKBACK1: case BOTH_WALKBACK2: case BOTH_WALKBACK_STAFF:
+	case BOTH_WALKBACK_DUAL:													suffix = "mv_%s_walk_back"; break;
+	case BOTH_RUN1: case BOTH_RUN2: case BOTH_RUN_STAFF: case BOTH_RUN_DUAL:		suffix = "mv_%s_run_forward"; break;
+	case BOTH_RUNBACK1: case BOTH_RUNBACK2: case BOTH_RUNBACK_STAFF:
+	case BOTH_RUNBACK_DUAL:														suffix = "mv_%s_run_back"; break;
+	case BOTH_JUMP1: case BOTH_FORCEJUMP1:										suffix = "mv_%s_jump_start"; break;
+	case BOTH_INAIR1: case BOTH_FORCEINAIR1:									suffix = "mv_%s_jump_mid_idle"; break;
+	case BOTH_LAND1: case BOTH_FORCELAND1:										suffix = "mv_%s_jump_end"; break;
+	default:																	suffix = NULL; break;
+	}
+	shown = anim;
+	if ( cls && suffix )
+	{
+		int named = BG_NamedAnimOwn( cent->localAnimIndex, va( suffix, cls ) );
+		if ( named >= 0 )
+		{
+			shown = named;
+		}
+	}
+	i = numCache < 128 ? numCache++ : ( next++ & 127 );
+	cache[i].animIndex = cent->localAnimIndex;
+	cache[i].anim = anim;
+	cache[i].weapon = w;
+	cache[i].def = def;
+	cache[i].shown = shown;
+	return shown;
+}
+
+/* NicJK: the legs' animation drawn (a gun's SWTOR set: CG_GunAnimShown) */
+int CG_LegsAnimShown( centity_t *cent )
+{
+	int anim = cent->currentState.legsAnim, run = -1;
+
+	switch ( anim )
+	{	// NicJK: a walk too fast for its model's own walk - SWTOR's is made for 47 units a second, the game walks at ~125
+		// (it played three times as fast and still slid) - its run instead, slowed to a jog: above the speed between
+		// the two (their naturals' geometric mean), back below 85 % of it
+	case BOTH_WALK1:			run = BOTH_RUN1;			break;
+	case BOTH_WALK2:			run = BOTH_RUN2;			break;
+	case BOTH_WALK_STAFF:		run = BOTH_RUN_STAFF;		break;
+	case BOTH_WALK_DUAL:		run = BOTH_RUN_DUAL;		break;
+	case BOTH_WALKBACK1:		run = BOTH_RUNBACK1;		break;
+	case BOTH_WALKBACK2:		run = BOTH_RUNBACK2;		break;
+	case BOTH_WALKBACK_STAFF:	run = BOTH_RUNBACK_STAFF;	break;
+	case BOTH_WALKBACK_DUAL:	run = BOTH_RUNBACK_DUAL;	break;
+	default:					break;
+	}
+	if ( run >= 0 && cent->localAnimIndex > 1 && cent->localAnimIndex < bgNumAllAnims && bgAllAnims[cent->localAnimIndex].numNamed
+		 && cent->currentState.number >= 0 && cent->currentState.number < MAX_GENTITIES )
+	{
+		static qboolean	jog[MAX_GENTITIES];
+		float			w = BG_NamedAnimSpeed( cent->localAnimIndex, BG_NamedAnim( cent->localAnimIndex, "mv_walk_forward" ) );
+		float			r = BG_NamedAnimSpeed( cent->localAnimIndex, BG_NamedAnim( cent->localAnimIndex, "mv_run_forward" ) );
+		float			v = sqrt( cent->currentState.pos.trDelta[0] * cent->currentState.pos.trDelta[0]
+								  + cent->currentState.pos.trDelta[1] * cent->currentState.pos.trDelta[1] );
+		qboolean		*j = &jog[cent->currentState.number];
+
+		if ( w > 0 && r > w )
+		{
+			float split = sqrt( w * r );
+			if ( v > split * 1.08f )
+			{
+				*j = qtrue;
+			}
+			else if ( v < split * 0.85f )
+			{
+				*j = qfalse;
+			}
+			if ( *j && bgAllAnims[cent->localAnimIndex].anims[run].numFrames > 0 )
+			{
+				anim = run;
+			}
+		}
+	}
+	return CG_GunAnimShown( cent, anim );
+}
+
+/*
+NicJK: a SWTOR skeleton charging its gun's alt (the pistols' charged shot: SWTOR's Power Shot / Charged Burst): SWTOR's
+charge - its class's fire_special start, then its loop while it holds, its end once let go. -1: none
+*/
+static int CG_GunChargeAnim( centity_t *cent )
+{
+	static int		chargeFrom[MAX_GENTITIES], endUntil[MAX_GENTITIES];
+	static qboolean	was[MAX_GENTITIES];
+	const weaponDef_t *wd;
+	const char		*cls = NULL;
+	int				n = cent->currentState.number, idx = cent->localAnimIndex, a;
+	qboolean		charging = (qboolean)( cent->currentState.modelindex2 == WEAPON_CHARGING_ALT );
+
+	if ( n < 0 || n >= MAX_GENTITIES || idx <= 1 || idx >= bgNumAllAnims || !bgAllAnims[idx].numNamed )
+	{
+		return -1;
+	}
+	wd = CG_EntWeaponDef( cent );
+	if ( wd && wd->cls[0] )
+	{
+		cls = wd->cls;
+	}
+	else if ( cent->currentState.weapon == WP_BRYAR_PISTOL || cent->currentState.weapon == WP_BRYAR_OLD )
+	{
+		cls = "pistol";
+	}
+	if ( !cls )
+	{
+		was[n] = qfalse;
+		return -1;
+	}
+	if ( charging )
+	{
+		int start = BG_NamedAnimOwn( idx, va( "cb_%s_fire_special_start_1", cls ) );
+		int loop = BG_NamedAnimOwn( idx, va( "cb_%s_fire_special_loop_1", cls ) );
+		if ( !was[n] )
+		{
+			chargeFrom[n] = cg.time;
+			was[n] = qtrue;
+		}
+		if ( start >= 0 && cg.time - chargeFrom[n] < bgAllAnims[idx].anims[start].numFrames * abs( bgAllAnims[idx].anims[start].frameLerp ) )
+		{
+			return start;
+		}
+		return loop >= 0 ? loop : start;
+	}
+	if ( was[n] )
+	{
+		was[n] = qfalse;
+		a = BG_NamedAnimOwn( idx, va( "cb_%s_fire_special_end_1", cls ) );
+		endUntil[n] = a >= 0 ? cg.time + bgAllAnims[idx].anims[a].numFrames * abs( bgAllAnims[idx].anims[a].frameLerp ) : 0;
+	}
+	if ( cg.time < endUntil[n] )
+	{
+		return BG_NamedAnimOwn( idx, va( "cb_%s_fire_special_end_1", cls ) );
+	}
+	return -1;
+}
+
+int CG_TorsoAnimShown( centity_t *cent )
+{
+	const entityState_t	*s = &cent->currentState;
+	int					two;
+
+	{	// NicJK: charging its gun's alt on a SWTOR skeleton - SWTOR's charge
+		int ch = CG_GunChargeAnim( cent );
+		if ( ch >= 0 )
+		{
+			return ch;
+		}
+	}
+	switch ( s->torsoAnim )
+	{
+	case BOTH_FORCELIGHTNING:			two = BOTH_FORCE_2HANDEDLIGHTNING;			break;
+	case BOTH_FORCELIGHTNING_START:		two = BOTH_FORCE_2HANDEDLIGHTNING_START;	break;
+	case BOTH_FORCELIGHTNING_HOLD:		two = BOTH_FORCE_2HANDEDLIGHTNING_HOLD;		break;
+	case BOTH_FORCELIGHTNING_RELEASE:	two = BOTH_FORCE_2HANDEDLIGHTNING_RELEASE;	break;
+	default:							return CG_GunAnimShown( cent, s->torsoAnim );
+	}
+	if ( !( s->weapon == WP_MELEE || s->weapon == WP_NONE || ( s->weapon == WP_SABER && s->saberHolstered >= 2 ) )
+		|| cent->localAnimIndex < 0 || cent->localAnimIndex >= bgNumAllAnims || !bgAllAnims[cent->localAnimIndex].anims
+		|| bgAllAnims[cent->localAnimIndex].anims[two].numFrames <= 0 )
+	{
+		return s->torsoAnim;
+	}
+	return two;
+}
 
 static void CG_PlayerAnimation( centity_t *cent, int *legsOld, int *legs, float *legsBackLerp,
 						int *torsoOld, int *torso, float *torsoBackLerp ) {
@@ -4135,7 +4599,7 @@ static void CG_PlayerAnimation( centity_t *cent, int *legsOld, int *legs, float 
 		ci = &cgs.clientinfo[ clientNum ];
 	}
 
-	CG_RunLerpFrame( cent, ci, &cent->pe.legs, cent->currentState.legsFlip, cent->currentState.legsAnim, speedScale, qfalse);
+	CG_RunLerpFrame( cent, ci, &cent->pe.legs, cent->currentState.legsFlip, CG_LegsAnimShown( cent ), speedScale, qfalse);
 
 	if (!(cent->currentState.forcePowersActive & (1 << FP_RAGE)))
 	{ //don't affect torso anim speed unless raged
@@ -4153,7 +4617,7 @@ static void CG_PlayerAnimation( centity_t *cent, int *legsOld, int *legs, float 
 	// If this is not a vehicle, you may lerm the frame (since vehicles never have a torso anim). -AReis
 	if ( cent->currentState.NPC_class != CLASS_VEHICLE )
 	{
-		CG_RunLerpFrame( cent, ci, &cent->pe.torso, cent->currentState.torsoFlip, cent->currentState.torsoAnim, speedScale, qtrue );
+		CG_RunLerpFrame( cent, ci, &cent->pe.torso, cent->currentState.torsoFlip, CG_TorsoAnimShown( cent ), speedScale, qtrue );
 
 		*torsoOld = cent->pe.torso.oldFrame;
 		*torso = cent->pe.torso.frame;
@@ -5253,9 +5717,21 @@ static void CG_G2PlayerAngles( centity_t *cent, matrix3_t legs, vec3_t legsAngle
 			}
 			else
 			{
-				VectorSet(nhAngles, 0, cent->lerpAngles[YAW], 0);
+				VectorSet(nhAngles, 0, CG_PoseLegsYaw( cent ), 0);	// NicJK: its legs' own heading (they step round)
 			}
 			AnglesToAxis( nhAngles, legs );
+			// NicJK: the angles it is drawn with, for everything placed by its bolts - its saber blades above all (they
+			// were left unset here: CG_Player's rootAngles was whatever its stack held, and a SWTOR player's blade came
+			// out of its hilt turned that far)
+			VectorCopy( nhAngles, legsAngles );
+			// ... and the ones the force effects read (BG_G2PlayerAngles sets them for the game's own skeleton): bolts
+			// asked for with turAngles - the hand that grips, pushes, casts lightning or drains - as it is drawn, and
+			// the torso's aim the way it looks (the lightning, the drain go there). Left stale, the effects stood
+			// behind or beside the body and the lightning kept one heading.
+			VectorCopy( nhAngles, cent->turAngles );
+			cent->pe.legs.yawAngle = nhAngles[YAW];
+			cent->pe.torso.yawAngle = cent->lerpAngles[YAW];
+			cent->pe.torso.pitchAngle = cent->lerpAngles[PITCH];
 		}
 	}
 
@@ -15390,6 +15866,35 @@ skipTrail:
 	CG_PlayerAnimation( cent, &legs.oldframe, &legs.frame, &legs.backlerp,
 		 &torso.oldframe, &torso.frame, &torso.backlerp );
 	CGP_MARK(4);
+	if ( cent->localAnimIndex > 1 && !cent->noLumbar && cent->currentState.torsoAnim == cent->currentState.legsAnim
+		&& Q_stricmp( BG_TorsoBone( cent->localAnimIndex ), "lower_lumbar" ) )
+	{	// NicJK: its upper body plays what its legs play - in step with them, frame for frame (its own upper-body
+		// bone - SWTOR's RootSpine - would drift off them whenever the walk's pace changes)
+		const char	*tb = BG_TorsoBone( cent->localAnimIndex );
+		float		rf, tf, rsp, tsp;
+		int			rs, re, rfl, ts, te, tfl;
+
+		if ( trap->G2API_GetBoneAnim( cent->ghoul2, "model_root", cg.time, &rf, &rs, &re, &rfl, &rsp, cgs.gameModels, 0 ) )
+		{
+			qboolean have = trap->G2API_GetBoneAnim( cent->ghoul2, tb, cg.time, &tf, &ts, &te, &tfl, &tsp, cgs.gameModels, 0 );
+
+			if ( !have || ts != rs || te != re )
+			{	// (a new animation: crossfaded as the legs are - none yet, a model just put on: at once)
+				trap->G2API_SetBoneAnim( cent->ghoul2, 0, tb, rs, re, have ? ( rfl | BONE_ANIM_BLEND ) : ( rfl & ~BONE_ANIM_BLEND ),
+					rsp, cg.time, rf, have ? 150 : 0 );
+			}
+			else if ( tsp != rsp || fabs( tf - rf ) > 0.5f )
+			{
+				trap->G2API_SetBoneAnim( cent->ghoul2, 0, tb, rs, re, rfl & ~BONE_ANIM_BLEND, rsp, cg.time, rf, 0 );
+			}
+		}
+	}
+	{	// NicJK: look-at, additive layers, physics bones (on its own skeleton) - turned as it is drawn: (0, yaw, 0)
+		vec3_t poseAngles;
+		VectorSet( poseAngles, 0, CG_PoseLegsYaw( cent ), 0 );
+		CG_PoseThink( cent, poseAngles );
+		CG_PoseArmIK( cent, poseAngles );	// NicJK: the game's skeleton: its other hand onto a SWTOR gun
+	}
 
 	// add the talk baloon or disconnect icon
 	CG_PlayerSprites( cent );
@@ -15514,6 +16019,32 @@ skipTrail:
 			//trap->FX_PlayEffectID( cgs.effects.forceLightning, efOrg, fxDir );
 			//trap->FX_PlayEntityEffectID(cgs.effects.forceLightning, efOrg, axis, cent->boltInfo, cent->currentState.number, -1, -1);
 			trap->FX_PlayEntityEffectID(cgs.effects.forceLightning, efOrg, axis, -1, -1, -1, -1);
+		}
+
+		// NicJK: cast with both hands (unarmed: CG_TorsoAnimShown) - from its right hand as well, the same lightning (the
+		// server's one bolt does the damage, as from one hand)
+		{
+			int shown = CG_TorsoAnimShown( cent );
+			if ( ( shown == BOTH_FORCE_2HANDEDLIGHTNING || shown == BOTH_FORCE_2HANDEDLIGHTNING_START
+				   || shown == BOTH_FORCE_2HANDEDLIGHTNING_HOLD )
+				 && !( cgs.serverMod == SVMOD_JAPLUS && ( cent->currentState.eFlags & EF_JAPLUS_FLAMETHROWER ) ) )
+			{
+				mdxaBone_t rHandMatrix;
+				if ( trap->G2API_GetBoltMatrix( cent->ghoul2, 0, ci->bolt_rhand, &rHandMatrix, cent->turAngles, cent->lerpOrigin,
+						cg.time, cgs.gameModels, cent->modelScale ) )
+				{
+					vec3_t rOrg;
+					VectorSet( rOrg, rHandMatrix.matrix[0][3], rHandMatrix.matrix[1][3], rHandMatrix.matrix[2][3] );
+					trap->FX_PlayEntityEffectID( cent->currentState.activeForcePass > FORCE_LEVEL_2 ? cgs.effects.forceLightningWide
+						: cgs.effects.forceLightning, rOrg, axis, -1, -1, -1, -1 );
+				}
+			}
+			if ( cg_poseDebug.integer == 10 && !( cg.clientFrame % 10 ) )
+			{
+				Com_Printf( "lightning %i: shown anim %i, aimed yaw %.0f pitch %.0f (its yaw %.0f, view %.0f, drawn at %.0f)\n",
+					cent->currentState.number, shown, fAng[YAW], fAng[PITCH], cent->lerpAngles[YAW],
+					cg.predictedPlayerState.viewangles[YAW], cent->turAngles[YAW] );
+			}
 		}
 
 		/*
@@ -16448,6 +16979,46 @@ stillDoSaber:
 	{
 		BG_SI_SetLengthGradual(&ci->saber[0], cg.time);
 		BG_SI_SetLengthGradual(&ci->saber[1], cg.time);
+	}
+
+	if ( cent->currentState.weapon == WP_SABER && !cent->currentState.saberInFlight
+		&& CG_OwnSkeletonPlayer( ci->modelName ) )
+	{ // NicJK: an own-skeleton player's saber hangs on its belt (SWTOR's sockets: bolts *holster_r / *holster_l) once
+	  // it is off and its blades are in - in the hand again the moment it is lit. The hilt follows the bolt it is
+	  // linked to (G2 model link), so the blade code below finds it wherever it is.
+		int s, b;
+		for ( s = 0; s < MAX_SABERS; s++ )
+		{
+			int holster, link;
+			qboolean off;
+
+			if ( !ci->saber[s].model[0] || !trap->G2API_HasGhoul2ModelOnIndex( &(cent->ghoul2), s + 1 ) )
+			{
+				continue;
+			}
+			off = ( cent->currentState.saberHolstered == 2 || ( s == 1 && cent->currentState.saberHolstered == 1 ) );
+			for ( b = 0; off && b < ci->saber[s].numBlades; b++ )
+			{
+				if ( ci->saber[s].blade[b].length > 0 )
+				{
+					off = qfalse;
+				}
+			}
+			holster = trap->G2API_AddBolt( cent->ghoul2, 0, s ? "*holster_l" : "*holster_r" );
+			link = ( off && holster >= 0 ) ? holster : ( ( ci->saber[s].saberFlags & SFL_BOLT_TO_WRIST ) ? 3 + s : s );
+			if ( cg_poseDebug.integer == 8 )
+			{	// (tests: each change of where a saber hangs)
+				static int lastLink[MAX_GENTITIES][MAX_SABERS];
+				if ( lastLink[cent->currentState.number][s] != link + 1 )
+				{
+					lastLink[cent->currentState.number][s] = link + 1;
+					Com_Printf( "holster: ent %d saber %d link %d (holster bolt %d, holstered %d, length %.1f) t %d\n",
+						cent->currentState.number, s, link, holster, cent->currentState.saberHolstered,
+						ci->saber[s].blade[0].length, cg.time );
+				}
+			}
+			trap->G2API_SetBoltInfo( cent->ghoul2, s + 1, link );
+		}
 	}
 
 	if (drawPlayerSaber)

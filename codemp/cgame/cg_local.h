@@ -1163,6 +1163,8 @@ typedef struct cg_s {
 
 	// input state sent to server
 	int			weaponSelect;
+	int			weaponDefSelect;		// NicJK: which weapon of its own on weaponSelect's base (0: the game's own)
+	unsigned	weaponDefsOwned[( MAX_WEAPON_DEFS + 31 ) / 32];	// NicJK: the weapons of their own it has
 
 	short		lastWeaponSelect[2];//japro
 
@@ -2913,6 +2915,36 @@ void CG_CreateBBRefEnts(entityState_t *s1, vec3_t origin );
 
 void CG_InitG2Weapons(void);
 void CG_ShutDownG2Weapons(void);
+// NicJK pose layers (cg_pose.c)
+void CG_PoseThink( centity_t *cent, const vec3_t rootAngles );
+void CG_PoseArmIK( centity_t *cent, const vec3_t rootAngles );
+void CG_PoseFlinch( centity_t *cent, int health );
+void CG_PoseClear( void );
+float CG_PoseLegsYaw( centity_t *cent );
+int CG_TorsoAnimShown( centity_t *cent );
+int CG_LegsAnimShown( centity_t *cent );				// NicJK: the legs' animation drawn (cg_players.c)
+// NicJK: weapons as files (cg_weapondefs.c)
+void CG_InitWeaponDefs( void );
+void CG_WeaponDefsConfigString( void );
+const weaponDef_t *CG_EntWeaponDef( centity_t *cent );
+void *CG_WeaponDefInstance( centity_t *cent, int weapon, int which );
+qboolean CG_DrawWeaponDefIcon( int net, float x, float y, float w, float h, qboolean ammo );
+void *CG_WeaponDefItemModel( centity_t *cent, int itemWeapon );
+qboolean CG_DrawWeaponDefScope( void );
+qhandle_t CG_WeaponDefChargeShader( centity_t *cent, int *guns );
+void CG_WeaponDefBolts( centity_t *cent );
+qboolean CG_WeaponDefFire( centity_t *cent, qboolean altFire );
+qboolean CG_WeaponDefMissile( centity_t *cent );
+qboolean CG_WeaponDefImpact( entityState_t *es, vec3_t pos, vec3_t dir, qboolean flesh );
+qboolean CG_WeaponDefBeam( entityState_t *es, vec3_t start, vec3_t end );
+qboolean CG_OwnsWeaponDef( int net );
+int CG_NextOwnedDef( int base, int after );
+int CG_PrevOwnedDef( int base, int before );
+void CG_WeaponDefsOwnedCmd( void );
+int CG_WeaponCmdValue( void );
+void CG_Wpn_f( void );
+const char *CG_WeaponDefSelectName( void );				// NicJK: the upper body animation drawn (cg_players.c)
+qboolean CG_OwnSkeletonPlayer( const char *modelName );	// NicJK: a player model on its own skeleton (cg_players.c)
 void CG_CopyG2WeaponInstance(centity_t *cent, int weaponNum, void *toGhoul2);
 void *CG_G2WeaponInstance(centity_t *cent, int weapon);
 void CG_CheckPlayerG2Weapons(playerState_t *ps, centity_t *cent);

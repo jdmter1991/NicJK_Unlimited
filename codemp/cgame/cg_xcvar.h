@@ -310,6 +310,22 @@ XCVAR_DEF( cg_fovAspectAdjust,					"1",					NULL,					CVAR_ARCHIVE ) //fixed sky
 XCVAR_DEF( cg_fovViewmodel,						"80",					NULL,					CVAR_ARCHIVE )
 XCVAR_DEF( cg_fovViewmodelAdjust,				"1",					NULL,					CVAR_ARCHIVE ) // shifts viewmodels down above cg_fov 90
 XCVAR_DEF( cg_headTurn,							"1",					NULL,					CVAR_NONE )
+XCVAR_DEF( cg_pose,								"1",					NULL,					CVAR_ARCHIVE )	// NicJK: pose layers (look-at, additive layers, physics bones)
+XCVAR_DEF( cg_swtorAnims,							"1",					NULL,					CVAR_ARCHIVE )	// NicJK: 0 = show the stock animations a NicJK server sends every client (as a client without NicJK)
+XCVAR_DEF( cg_poseTest,							"0",					NULL,					CVAR_NONE )		// NicJK tests: 1 = look at cg_poseTestYaw / cg_poseTestPitch
+XCVAR_DEF( cg_poseTestYaw,							"0",					NULL,					CVAR_NONE )
+XCVAR_DEF( cg_poseTestPitch,						"0",					NULL,					CVAR_NONE )
+XCVAR_DEF( cg_poseLayers,							"8191",					NULL,					CVAR_NONE )		// 1 head yaw, 2 head pitch, 4 body yaw, 8 body pitch, 16 moving yaw, 32 flinch, 64 physics, 128 by hand, 256 force arm aimed, 512 upper body to its own hips / its aim, 1024 a player's legs the way it runs, 2048 a gun aimed, 4096 its other hand on a two-handed gun
+XCVAR_DEF( cg_poseDebug,							"0",					NULL,					CVAR_NONE )
+XCVAR_DEF( cg_clothDamping,							"0",					NULL,					CVAR_NONE )		// SWTOR cloth: speed kept each 60th of a second (0: the model's pose.cfg)
+XCVAR_DEF( cg_clothFollow,							"1",					NULL,					CVAR_NONE )		// SWTOR cloth: how much it keeps to its animation each 60th (0: the model's own; the owner's choice 1, 2026-11-29)
+XCVAR_DEF( cg_clothSim,								"1",					NULL,					CVAR_ARCHIVE )	// SWTOR cloth: 1 simulated (swings, trails, kept off the body), 0 as its animation has it (owner 2026-11-30: on again, now that the exporter hangs each chain from its top)
+XCVAR_DEF( cg_hudStyle,							"jka",					NULL,					CVAR_ARCHIVE )	// NicJK: the HUD's look - jka, swtor (weapons of their own: SWTOR's item icons)
+XCVAR_DEF( cg_wiconBg,							"",						NULL,					CVAR_ARCHIVE )	// NicJK: one picture under every weapon icon of its own (a HUD look sets it; "": none, the game's look)
+XCVAR_DEF( cg_wiconGlow,						"1 0.55 0.15 0.9",		NULL,					CVAR_ARCHIVE )	// NicJK: their glow's colour (r g b a; the game's icons glow orange; alpha 0: none)
+XCVAR_DEF( cg_poseFrame,							"0",					NULL,					CVAR_NONE )		// (tests) a turn as the engine is given it: 0 X^T R X (right: the engine turns bones in their GLA frame), 1 R as it is (the old, wrong way), 2 X R X^T (X: a quarter round z)
+XCVAR_DEF( cg_clothThickness,						"3",					NULL,					CVAR_ARCHIVE )	// SWTOR cloth: units added to the body's colliders (the cloth kept further off the body)
+XCVAR_DEF( cg_clothTest,							"0",					NULL,					CVAR_NONE )		// SWTOR cloth tests: 1 bones not turned, 2 no colliders, 4 no links, 8 no reach limit, 16 no chain lengths
 XCVAR_DEF( cg_fpls,								"0",					NULL,					CVAR_NONE )
 XCVAR_DEF( cg_g2TraceLod,						"2",					NULL,					CVAR_NONE )
 XCVAR_DEF( cg_ghoul2Marks,						"16",					NULL,					CVAR_NONE )

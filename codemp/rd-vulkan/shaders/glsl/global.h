@@ -94,7 +94,7 @@ STRUCT(
 
 // bones
 STRUCT(
-    MAT3X4( boneMatrices[72] )
+    MAT3X4( boneMatrices[256] )	// NicJK: up to 256 bones a model (was 72, the stock humanoid's count - SWTOR skeletons have more)
 , vkUniformBones_t)
 
 // camera
