@@ -2658,8 +2658,9 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 	static char BGPAFtext[262144]; // NicJK: was 60000; per-model animation.cfg files (MovieDuels) are up to 122 KB
 	static namedAnim_t named[MAX_NAMED_ANIMS];	// NicJK: its named animations, while it is read
 	int				numNamed = 0;
-	static animVariant_t variants[MAX_NAMED_ANIMS];	// NicJK: its variations ("NAME@2" lines), while it is read
+	static animVariant_t variants[MAX_ANIM_VARIANT_LINES];	// NicJK: its variations ("NAME@2" lines), while it is read
 	int				numVariants = 0;
+	qboolean		variantsFull = qfalse;
 	fileHandle_t	f;
 	int				animNum;
 
@@ -2804,7 +2805,7 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 					vfps = atof( token );
 				}
 			}
-			if ( f == 4 && a >= 0 && v >= 2 && v <= MAX_ANIM_VARIANTS && numVariants < MAX_NAMED_ANIMS )
+			if ( f == 4 && a >= 0 && v >= 2 && v <= MAX_ANIM_VARIANTS && numVariants < MAX_ANIM_VARIANT_LINES )
 			{
 				animVariant_t *va = &variants[numVariants++];
 				va->anim = a;
@@ -2816,6 +2817,12 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 					vfps = 1;
 				}
 				va->a.frameLerp = vfps < 0 ? floor( 1000.0f / vfps ) : ceil( 1000.0f / vfps );
+			}
+			else if ( f == 4 && a >= 0 && numVariants >= MAX_ANIM_VARIANT_LINES && !variantsFull )
+			{	// (said once: the rest of its variations are not shown)
+				variantsFull = qtrue;
+				Com_Printf( S_COLOR_YELLOW "%s: more than %d variation lines - the rest are left out\n", filename,
+					MAX_ANIM_VARIANT_LINES );
 			}
 			while ( token && token[0] )
 			{

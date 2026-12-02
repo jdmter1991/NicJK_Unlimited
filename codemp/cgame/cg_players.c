@@ -3686,9 +3686,15 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 			}
 			if ( cg_animVariants.integer > 1 )
 			{
-				trap->Print( "AnimVariant: client %d %s %s: variation %d of %d (frames %d-%d)\n", cent->currentState.number,
+				char pred[48] = "";
+				if ( cent->currentState.number == cg.predictedPlayerState.clientNum && !cg.demoPlayback
+					 && !( cg.snap && ( cg.snap->ps.pm_flags & PMF_FOLLOW ) ) )
+				{	// (the local player's own pick: from the command it predicted, to compare with the server's)
+					Com_sprintf( pred, sizeof( pred ), " predicted, start %d", cg.animVarStart[part] );
+				}
+				trap->Print( "AnimVariant: client %d %s %s: variation %d of %d (frames %d-%d)%s\n", cent->currentState.number,
 					part ? "torso" : "legs", GetStringForID( animTable, newAnimation ), v, n, anim->firstFrame,
-					anim->firstFrame + anim->numFrames - 1 );
+					anim->firstFrame + anim->numFrames - 1, pred );
 			}
 		}
 	}

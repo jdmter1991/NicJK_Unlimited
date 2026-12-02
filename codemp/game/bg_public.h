@@ -468,6 +468,7 @@ float BG_NamedAnimSpeed( int animIndex, int anim );			// 0: not given / not name
 // the client shows one of them in its place (fitted to its length: gameplay plays the animation itself). The pick is
 // the same everywhere: a hash of the client, the animation and the game time of the command that started it.
 #define MAX_ANIM_VARIANTS 4
+#define MAX_ANIM_VARIANT_LINES 4096	// (a model's "NAME@k" lines: every attack, return, parry, stance and move - one export has over 1000)
 typedef struct animVariant_s {
 	int				anim;		// the animation it varies
 	animation_t		a;

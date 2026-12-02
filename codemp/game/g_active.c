@@ -5268,6 +5268,24 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 		{
 			ent->client->animVarStart[1] = pmove.cmd.serverTime;
 		}
+		if ( g_debugAnimVariants.integer && ent->localAnimIndex > 1 )
+		{	// (what it picks, to compare with the client's AnimVariant lines)
+			extern stringID_table_t animTable[MAX_ANIMATIONS + 1];
+			int part;
+			for ( part = 0; part < 2; part++ )
+			{
+				const int a = part ? ent->client->ps.torsoAnim : ent->client->ps.legsAnim;
+				const int n = BG_AnimVariants( ent->localAnimIndex, a );
+				if ( n > 1 && ( part ? ( a != oldTorso || ent->client->ps.torsoFlip != oldTF )
+									 : ( a != oldLegs || ent->client->ps.legsFlip != oldLF ) ) )
+				{
+					trap->Print( "SV AnimVariant: client %d %s %s: variation %d of %d (start %d)\n", ent->s.number,
+						part ? "torso" : "legs", GetStringForID( animTable, a ),
+						BG_PickAnimVariant( ent->s.number, a, ent->client->animVarStart[part], n ), n,
+						ent->client->animVarStart[part] );
+				}
+			}
+		}
 	}
 	G_SetWeaponDefBits( ent );
 	G_WeaponDefCmdBase( ucmd );			// (the game's own code: its command with the base)
