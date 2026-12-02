@@ -1143,9 +1143,14 @@ typedef struct cg_s {
 	// prediction state
 	qboolean	hyperspace;				// true if prediction has hit a trigger_teleport
 	playerState_t	predictedPlayerState;
-	// NicJK: the predicted player's legs [0] / torso [1] animation, its flip, and the game time of the command that
-	// began it - the same time the server picks its variation from (bg_panimate.c BG_PickAnimVariant)
-	int				animVarAnim[2], animVarFlip[2], animVarStart[2];
+	// NicJK: the game time of the command that began the predicted player's legs [0] / torso [1] animation - the same time
+	// the server picks its variation from (bg_panimate.c BG_PickAnimVariant) - and what it was after each command: a
+	// command predicted again goes on from where it was then, not from what came after it
+	int				animVarStart[2];
+	struct {
+		int			time;
+		int			anim[2], flip[2], start[2];
+	}				animVarHist[1024];	// (by its time)
 	playerState_t	predictedVehicleState;
 
 	//centity_t		predictedPlayerEntity;
@@ -2928,6 +2933,7 @@ void CG_PoseFlinch( centity_t *cent, int health );
 void CG_PoseClear( void );
 float CG_PoseLegsYaw( centity_t *cent );
 int CG_TorsoAnimShown( centity_t *cent );
+int CG_DualLightningAnim( centity_t *cent, int anim );
 int CG_LegsAnimShown( centity_t *cent );				// NicJK: the legs' animation drawn (cg_players.c)
 // NicJK: weapons as files (cg_weapondefs.c)
 void CG_InitWeaponDefs( void );

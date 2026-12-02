@@ -4581,6 +4581,33 @@ static int CG_GunChargeAnim( centity_t *cent )
 	return -1;
 }
 
+/* NicJK: two sabers, both lit: force lightning cast with both blades held out (SWTOR's Devastating Blast), on a model
+   that has it - the animation drawn in anim's place, or -1 */
+int CG_DualLightningAnim( centity_t *cent, int anim )
+{
+	const entityState_t	*s = &cent->currentState;
+	const clientInfo_t	*ci = s->eType == ET_NPC ? cent->npcClient
+						: ( s->number >= 0 && s->number < MAX_CLIENTS ) ? &cgs.clientinfo[s->number] : NULL;
+
+	if ( !ci || cent->localAnimIndex <= 1 || s->weapon != WP_SABER || s->saberHolstered || s->saberInFlight
+		|| !ci->saber[0].model[0] || !ci->saber[1].model[0] )
+	{
+		return -1;
+	}
+	switch ( anim )
+	{
+	case BOTH_FORCELIGHTNING_START:
+		return BG_NamedAnimOwn( cent->localAnimIndex, "nj_2saber_lightning_start" );
+	case BOTH_FORCELIGHTNING:
+	case BOTH_FORCELIGHTNING_HOLD:
+		return BG_NamedAnimOwn( cent->localAnimIndex, "nj_2saber_lightning_loop" );
+	case BOTH_FORCELIGHTNING_RELEASE:
+		return BG_NamedAnimOwn( cent->localAnimIndex, "nj_2saber_lightning_end" );
+	default:
+		return -1;
+	}
+}
+
 int CG_TorsoAnimShown( centity_t *cent )
 {
 	const entityState_t	*s = &cent->currentState;
@@ -4592,6 +4619,11 @@ int CG_TorsoAnimShown( centity_t *cent )
 		{
 			return ch;
 		}
+	}
+	two = CG_DualLightningAnim( cent, s->torsoAnim );
+	if ( two >= 0 )
+	{
+		return two;
 	}
 	switch ( s->torsoAnim )
 	{
@@ -16131,7 +16163,8 @@ skipTrail:
 		{
 			int shown = CG_TorsoAnimShown( cent );
 			if ( ( shown == BOTH_FORCE_2HANDEDLIGHTNING || shown == BOTH_FORCE_2HANDEDLIGHTNING_START
-				   || shown == BOTH_FORCE_2HANDEDLIGHTNING_HOLD )
+				   || shown == BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+				   || CG_DualLightningAnim( cent, cent->currentState.torsoAnim ) >= 0 )
 				 && !( cgs.serverMod == SVMOD_JAPLUS && ( cent->currentState.eFlags & EF_JAPLUS_FLAMETHROWER ) ) )
 			{
 				mdxaBone_t rHandMatrix;
