@@ -12980,6 +12980,11 @@ void CG_G2AnimEntModelLoad(centity_t *cent)
 
 					cent->localAnimIndex = BG_ParseAnimationFile(GLAName, NULL, qfalse);
 				}
+				//NicJK: a held weapon hangs on the first bolt, a second one on the next (a droid's blaster from SWTOR)
+				if ( trap->G2API_AddBolt( cent->ghoul2, 0, "*r_hand" ) != -1 )
+				{
+					trap->G2API_AddBolt( cent->ghoul2, 0, "*l_hand" );
+				}
 			}
 			else
 			{ //humanoid index.

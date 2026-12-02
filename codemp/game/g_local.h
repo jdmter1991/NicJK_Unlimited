@@ -1861,6 +1861,7 @@ void G_WeaponDefCmd( gentity_t *ent, usercmd_t *cmd );
 void G_WeaponDefCmdBase( usercmd_t *cmd );
 void G_WeaponDefsSend( gentity_t *ent );
 qboolean G_GiveWeaponDef( gentity_t *ent, const char *name );
+qboolean G_NPCWeaponDef( gentity_t *ent, const char *name );	// NicJK: an NPC's weapon of its own (.npc weaponOwn)
 void G_GiveAllWeaponDefs( gentity_t *ent );
 int G_HeldWeaponDef( gentity_t *ent );
 void G_PickupWeaponDef( gentity_t *ent, int net, int quantity );
