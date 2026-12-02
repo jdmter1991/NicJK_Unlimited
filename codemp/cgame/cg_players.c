@@ -4378,7 +4378,8 @@ CG_TorsoAnimShown
 
 NicJK: the upper body animation drawn. Unarmed - fists, no weapon, or its sabers put away - force lightning is cast with
 both hands: the game's two-handed lightning (when its model has it). Only how it looks: the server's lightning, and so
-its damage, stay as they are.
+its damage, stay as they are. Models on their own skeleton only: the game's own two-handed lightning stands with its hips
+34 degrees to the left - its upper body alone, on legs that stand straight, faced 40 degrees to the right.
 */
 /*
 CG_GunAnimShown
@@ -4601,7 +4602,7 @@ int CG_TorsoAnimShown( centity_t *cent )
 	default:							return CG_GunAnimShown( cent, s->torsoAnim );
 	}
 	if ( !( s->weapon == WP_MELEE || s->weapon == WP_NONE || ( s->weapon == WP_SABER && s->saberHolstered >= 2 ) )
-		|| cent->localAnimIndex < 0 || cent->localAnimIndex >= bgNumAllAnims || !bgAllAnims[cent->localAnimIndex].anims
+		|| cent->localAnimIndex <= 1 || cent->localAnimIndex >= bgNumAllAnims || !bgAllAnims[cent->localAnimIndex].anims
 		|| bgAllAnims[cent->localAnimIndex].anims[two].numFrames <= 0 )
 	{
 		return s->torsoAnim;
@@ -14514,6 +14515,7 @@ void CG_Player( centity_t *cent ) {
 	mdxaBone_t 		headMatrix; //fpls
 	int				doAlpha = 0;
 	qboolean		gotLHandMatrix = qfalse;
+	qboolean		castRaised = qtrue;
 	qboolean		g2HasWeapon = qfalse;
 	qboolean		drawPlayerSaber = qfalse;
 	qboolean		checkDroidShields = qfalse;
@@ -15982,11 +15984,36 @@ skipTrail:
 		ci->frame = cent->pe.torso.frame;
 	}
 
+	// NicJK: a model on its own skeleton: its hands as this frame's pose has them - read above, before the pose was set,
+	// the lightning came from where they were (up to 20 units off while it turned, looked up or landed). And nothing
+	// from them until they are up: the first moments of a cast still come from its hip
+	if ( cent->localAnimIndex > 1 && cent->currentState.number >= 0 && cent->currentState.number < MAX_GENTITIES )
+	{
+		static int	castFrom[MAX_GENTITIES], castLast[MAX_GENTITIES];
+		const int	n = cent->currentState.number;
+
+		if ( cent->currentState.activeForcePass && cent->currentState.NPC_class != CLASS_VEHICLE )
+		{
+			if ( cg.time - castLast[n] > 200 || cg.time < castLast[n] )
+			{
+				castFrom[n] = cg.time;
+			}
+			castLast[n] = cg.time;
+			castRaised = (qboolean)( cg.time - castFrom[n] >= 100 );
+			if ( castRaised )
+			{	// (one ms on: a skeleton built for this frame already is not built again)
+				trap->G2API_GetBoltMatrix( cent->ghoul2, 0, ci->bolt_lhand, &lHandMatrix, cent->turAngles, cent->lerpOrigin,
+					cg.time + 1, cgs.gameModels, cent->modelScale );
+				gotLHandMatrix = qtrue;
+			}
+		}
+	}
+
 	// The lightning / drain effect used to be started on every rendered frame. Each start spawns
 	// bolts with collision traces, impact effects, an emitter and several dynamic lights that live
 	// 50-80 ms, so the number alive at once (and the cost) grew with the frame rate. Start it at
 	// most once every cg_forceFxInterval ms per player instead (16 ms = what a 60 fps client shows).
-	if (cent->currentState.activeForcePass && !CG_ForceFxDue(cent->currentState.number))
+	if (cent->currentState.activeForcePass && (!castRaised || !CG_ForceFxDue(cent->currentState.number)))
 	{
 		// not time for a new burst yet; the bursts already playing keep animating
 	}
@@ -16109,7 +16136,7 @@ skipTrail:
 			{
 				mdxaBone_t rHandMatrix;
 				if ( trap->G2API_GetBoltMatrix( cent->ghoul2, 0, ci->bolt_rhand, &rHandMatrix, cent->turAngles, cent->lerpOrigin,
-						cg.time, cgs.gameModels, cent->modelScale ) )
+						cg.time + 1, cgs.gameModels, cent->modelScale ) )
 				{
 					vec3_t rOrg;
 					VectorSet( rOrg, rHandMatrix.matrix[0][3], rHandMatrix.matrix[1][3], rHandMatrix.matrix[2][3] );
