@@ -1554,17 +1554,17 @@ void CG_PredictPlayerState( void ) {
 		Pmove (&cg_pmove);
 
 		// NicJK: an animation begun by this command: its time, for its variation (as the server records it)
-		if ( cg.predictedPlayerState.legsAnim != cg.animVarAnim[0] || cg.predictedPlayerState.legsFlip != cg.animVarFlip[0] )
 		{
-			cg.animVarAnim[0] = cg.predictedPlayerState.legsAnim;
-			cg.animVarFlip[0] = cg.predictedPlayerState.legsFlip;
-			cg.animVarStart[0] = cg_pmove.cmd.serverTime;
-		}
-		if ( cg.predictedPlayerState.torsoAnim != cg.animVarAnim[1] || cg.predictedPlayerState.torsoFlip != cg.animVarFlip[1] )
-		{
-			cg.animVarAnim[1] = cg.predictedPlayerState.torsoAnim;
-			cg.animVarFlip[1] = cg.predictedPlayerState.torsoFlip;
-			cg.animVarStart[1] = cg_pmove.cmd.serverTime;
+			const playerState_t *pps = &cg.predictedPlayerState;
+
+			BG_AnimVariantTimes( cg.animVarStart, pps->legsAnim, pps->torsoAnim,
+				(qboolean)( pps->legsAnim != cg.animVarAnim[0] || pps->legsFlip != cg.animVarFlip[0] ),
+				(qboolean)( pps->torsoAnim != cg.animVarAnim[1] || pps->torsoFlip != cg.animVarFlip[1] ),
+				cg_pmove.cmd.serverTime );
+			cg.animVarAnim[0] = pps->legsAnim;
+			cg.animVarFlip[0] = pps->legsFlip;
+			cg.animVarAnim[1] = pps->torsoAnim;
+			cg.animVarFlip[1] = pps->torsoFlip;
 		}
 
 		if (CG_Piloting(cg.predictedPlayerState.m_iVehicleNum) &&

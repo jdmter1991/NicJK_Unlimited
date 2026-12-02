@@ -476,6 +476,7 @@ typedef struct animVariant_s {
 int BG_AnimVariants( int animIndex, int anim );					// how many it has, itself counted (1: none)
 const animation_t *BG_AnimVariant( int animIndex, int anim, int v );	// v 2..: that variation (NULL: none)
 int BG_PickAnimVariant( int clientNum, int anim, int startTime, int count );	// 1..count
+void BG_AnimVariantTimes( int start[2], int legsAnim, int torsoAnim, qboolean legsNew, qboolean torsoNew, int time );
 int BG_NamedAnimFallback( int animIndex, int anim );		// a stock animation in its place (anim itself when stock)
 // NicJK: SWTOR's action manager (bg_behavior.c) - its inputs, upper body and actions
 #define BEH_STANCE_NORMAL	0

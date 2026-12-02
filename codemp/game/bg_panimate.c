@@ -2599,6 +2599,19 @@ int BG_PickAnimVariant( int clientNum, int anim, int startTime, int count )
 	return 1 + (int)( h % (unsigned int)count );
 }
 
+void BG_AnimVariantTimes( int start[2], int legsAnim, int torsoAnim, qboolean legsNew, qboolean torsoNew, int time )
+{//NicJK: when the legs [0] and the torso [1] began theirs - the half that joins the other in the same animation (a walk,
+ //a stance: the torso often begins it a few commands after the legs) takes its time, so both show the same variation
+	if ( legsNew )
+	{
+		start[0] = ( !torsoNew && torsoAnim == legsAnim ) ? start[1] : time;
+	}
+	if ( torsoNew )
+	{
+		start[1] = ( torsoAnim == legsAnim ) ? start[0] : time;
+	}
+}
+
 int BG_NamedAnimFallback( int animIndex, int anim )
 {
 	if ( anim < ANIM_NAMED_FIRST )
