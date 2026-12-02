@@ -996,8 +996,11 @@ IDENT = np.array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], np.float32)
 terrain_tiles = 0
 
 
-def build_terrain(g, tile, strides, mat_for_tile, uv_for_tile, prefix, hole=None, carved=None):
-    """g: (side, side, 3) metres indexed [y][x]. hole = (x0, y0, x1, y1) metres: triangles entirely inside are left out."""
+def build_terrain(g, tile, strides, mat_for_tile, uv_for_tile, prefix, hole=None, carved=None, diag=None):
+    """g: (side, side, 3) metres indexed [y][x]. hole = (x0, y0, x1, y1) metres: triangles entirely inside are left out.
+    Each grid cell a b / c d (a = low x, low y) is split along b-c, as the source mesh's quads are in Blender;
+    diag[y][x] true marks the few cells the source splits along a-d (tools/audit_blender.py, terrain_near_diag.npy).
+    The other diagonal folds every uneven cell the wrong way: up to 6.5 m at a cell centre, over 5 cm in 5 % of cells."""
     side = g.shape[0]
     dzdx = np.gradient(g[:, :, 2], axis=1) / np.gradient(g[:, :, 0], axis=1)
     dzdy = np.gradient(g[:, :, 2], axis=0) / np.gradient(g[:, :, 1], axis=0)
@@ -1036,7 +1039,11 @@ def build_terrain(g, tile, strides, mat_for_tile, uv_for_tile, prefix, hole=None
                 T = uv_for_tile(uv_g[np.ix_(ys, xs)].reshape(-1, 2).astype(np.float64), tx, ty, side).astype(np.float32)
                 idx = np.arange(h * w).reshape(h, w)
                 a_ = idx[:-1, :-1].ravel(); b_ = idx[:-1, 1:].ravel(); c_ = idx[1:, :-1].ravel(); d_ = idx[1:, 1:].ravel()
-                tris = np.concatenate([np.stack([a_, b_, d_], 1), np.stack([a_, d_, c_], 1)]).astype(np.int64)
+                ad = diag[np.ix_(ys[:-1], xs[:-1])].ravel() if (diag is not None and st_ == 1) else np.zeros(len(a_), bool)
+                if not cfg.get("terrain_source_diagonals", True):
+                    ad = np.ones(len(a_), bool)                 # the old split, for comparison
+                tris = np.concatenate([np.where(ad[:, None], np.stack([a_, b_, d_], 1), np.stack([a_, b_, c_], 1)),
+                                       np.where(ad[:, None], np.stack([a_, d_, c_], 1), np.stack([b_, d_, c_], 1))]).astype(np.int64)
                 if hole is not None:
                     inside = (Pm[:, 0] > hole[0]) & (Pm[:, 0] < hole[2]) & (Pm[:, 1] > hole[1]) & (Pm[:, 1] < hole[3])
                     tris = tris[~inside[tris].all(1)]
@@ -1053,6 +1060,8 @@ def build_terrain(g, tile, strides, mat_for_tile, uv_for_tile, prefix, hole=None
 
 
 terr = scene.get("terrain_grid")
+_nd = os.path.join(dump, "meshes", "terrain_near_diag.npy")
+NEAR_DIAG = np.load(_nd) if os.path.exists(_nd) else None
 near_bounds = None
 if terr:
     g = np.load(os.path.join(dump, "meshes", terr["file"]))["grid"].astype(np.float64)
@@ -1108,7 +1117,7 @@ if terr:
     if WATER is not None:
         np.savez(os.path.join(dump, "extras", "water_final.npz"), water=WATER[0].astype(np.float32), x0=WATER[1], y0=WATER[2], cell=WATER[3],
                  fill=(WATER_FILL[0] if WATER_FILL is not None else np.zeros(WATER[0].shape, bool)))
-    terrain_tiles += build_terrain(g, int(GROUND["tile_cells"]) if GROUND else int(terr.get("tile_cells", 128)), cfg.get("near_strides", terr.get("strides", [2, 8, 32])), near_mat, near_uv, "__terrain", carved=near_carved)
+    terrain_tiles += build_terrain(g, int(GROUND["tile_cells"]) if GROUND else int(terr.get("tile_cells", 128)), cfg.get("near_strides", terr.get("strides", [2, 8, 32])), near_mat, near_uv, "__terrain", carved=near_carved, diag=NEAR_DIAG)
 else:
     tc_info = scene.get("terrain_crop")
     if tc_info:

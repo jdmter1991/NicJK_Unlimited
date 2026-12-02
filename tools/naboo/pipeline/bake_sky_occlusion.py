@@ -151,6 +151,20 @@ if len(small) and len(sel):
             if d_[j_] < G_:
                 occ[ii] = occ[sel[cand[j_]]]; n_inh += 1
     print("small placements that inherit a neighbour's value: %d of %d" % (n_inh, len(small)), flush=True)
+# Interior lighting (dim, warm ambient, no sun, room reflections) starts at 0.80 in the shaders. Only placements
+# inside a declared interior (sky_occlusion.interior_boxes_units, default the palace box of write_portals.py, grown
+# by `interior_margin` units) may reach it: the ray test alone flags a quarter of the outdoor city as closed in
+# (props against walls, pieces under cornices, ground litter whose rays start in the ground), each to a different
+# degree, which showed as brightness and tint steps between neighbouring pieces and ground tiles.
+# Everything else is capped at `outdoor_cap` (0.78): the lower bands (lamp glow, window panes, wind) keep working.
+IBOX = sk.get("interior_boxes_units", [cfg.get("palace_interior_box_units", [-2600.0, 7800.0, 250.0, 3300.0, 13850.0, 1400.0])])
+IMARG = float(sk.get("interior_margin", 120.0)); OCAP = int(round(255.0 * float(sk.get("outdoor_cap", 0.78))))
+ic = insts["c"].astype(np.float64); interior = np.zeros(ninst, bool)
+for bx in IBOX:
+    interior |= ((ic > np.array(bx[:3]) - IMARG) & (ic < np.array(bx[3:]) + IMARG)).all(1)
+n_capped = int(((occ > OCAP) & ~interior).sum())
+occ[~interior] = np.minimum(occ[~interior], OCAP)
+print("interior placements %d; outdoor placements capped at %d: %d" % (int(interior.sum()), OCAP, n_capped), flush=True)
 with open(os.path.join(game, "maps", mapname + ".tsky"), "wb") as f:
     f.write(struct.pack("<4sII", b"TSKY", 1, ninst)); f.write(occ.tobytes())
 h = np.histogram(occ[sel], bins=[0, 26, 77, 128, 179, 230, 256])[0]

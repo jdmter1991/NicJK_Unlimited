@@ -88,7 +88,11 @@ void main() {
 	float animf = floor( in_params.z + 0.005 );
 	int anim = int( animf + 0.5 );
 	float occ = clamp( ( in_params.z - animf ) / 0.98, 0.0, 1.0 );
-	float ambShare = mix( 1.0, u_tw.lightColor[0].a, occ * occ );		// partly open streets keep most of their sky light
+	// interior lighting only for placements that are all but closed in (0.80 .. 0.97, the band of the sun cut-off below).
+	// It used to grow from zero (occ * occ): every outdoor placement got its own share of the darkening and of the warm
+	// cast, so neighbouring ground tiles and paving pieces differed in brightness and tint along straight edges
+	float enc = smoothstep( 0.80, 0.97, occ );
+	float ambShare = mix( 1.0, u_tw.lightColor[0].a, enc );
 	// the mesh's own occlusion (reveals, cornices, arcades), strength in lightColor[2].a
 	float vao = mix( 1.0, clamp( in_position4.w, 0.0, 1.0 ), u_tw.lightColor[2].a );
 	ambShare *= vao;
@@ -121,12 +125,17 @@ void main() {
 	// ambient: sky light from above, a weaker warm bounce from the ground below (walls get 0.85, floors 1.15,
 	// undersides 0.5), with a slight lean towards the sun side
 	float hemi = mix( 0.5, 1.15, n.z * 0.5 + 0.5 ) * ( 0.92 + 0.08 * ndl );
-	vec3 ambLight = u_entity.ambientLight.rgb * ( 1.7 * hemi * ambShare ) * mix( vec3( 1.06, 1.0, 0.92 ), vec3( 1.0 ), clamp( n.z + 1.0, 0.0, 1.0 ) );
+	// Colour of the ambient light by facing, measured in the source scene (tools/audit_light.py, Cycles light passes
+	// at 21 cameras): the ambient colour itself is what an upward face gets in shade (71 % blue sky light). A wall in
+	// shade gets 62 % of its light as warm bounce off stone and ground (R/G 1.27, B/G 0.83 against the sky's 0.77,
+	// 1.43), an underside 56 %. Without this, shaded walls came out greyer and cooler than the source.
+	vec3 ambFacing = n.z > 0.0 ? mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.0 ), n.z ) : mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.15, 1.0, 0.89 ), -n.z );
+	vec3 ambLight = u_entity.ambientLight.rgb * ( 1.7 * hemi * ambShare ) * ambFacing;
 
 	// enclosed placements: the baked sun shadow map does not know the roofs above them well enough, so the direct
 	// sun is faded out there, and the ambient light turns warm (light that has bounced off stone and wood)
-	sunLight *= 1.0 - smoothstep( 0.8, 0.97, occ );
-	ambLight *= mix( vec3( 1.0 ), vec3( 1.22, 1.0, 0.80 ), occ * occ );
+	sunLight *= 1.0 - enc;
+	ambLight *= mix( vec3( 1.0 ), vec3( 1.22, 1.0, 0.80 ), enc );
 
 	if ( anim == 2 || anim == 6 ) {
 		ambLight *= u_tw.spare.y;

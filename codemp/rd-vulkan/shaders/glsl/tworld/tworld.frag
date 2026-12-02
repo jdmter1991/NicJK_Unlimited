@@ -282,14 +282,15 @@ void main() {
 		float ndh = max( dot( N, H ), 0.0 ), vdh = max( dot( V, H ), 0.0 );
 
 		vec3 albedo = pow( min( base.rgb * frag_tint, vec3( 1.0 ) ), vec3( 2.2 ) );
-		float ambShare = mix( 1.0, u_tw.lightColor[0].a, frag_amb * frag_amb ) * frag_ao;
-		vec3 ambL = u_entity.ambientLight.rgb * ( 1.7 * ambShare ) * mix( vec3( 1.0 ), vec3( 1.22, 1.0, 0.80 ), frag_amb * frag_amb );
-		vec3 sunL = u_entity.directedLight.rgb * ( 1.2 * ( 1.0 - smoothstep( 0.8, 0.97, frag_amb ) ) );
+		float enc = smoothstep( 0.80, 0.97, frag_amb );		// interior lighting: see tworld.vert
+		float ambShare = mix( 1.0, u_tw.lightColor[0].a, enc ) * frag_ao;
+		vec3 ambL = u_entity.ambientLight.rgb * ( 1.7 * ambShare ) * mix( vec3( 1.0 ), vec3( 1.22, 1.0, 0.80 ), enc );
+		vec3 sunL = u_entity.directedLight.rgb * ( 1.2 * ( 1.0 - enc ) );
 		// the classic path's light, split into its ambient and sun parts in linear terms: a rough non-metal ends up
 		// exactly as bright as there
 		// the same sky / ground hemisphere as the vertex shader, here with the normal map's normal
 		float hemi = mix( 0.5, 1.15, N.z * 0.5 + 0.5 ) * ( 0.92 + 0.08 * dot( N, L ) );
-		vec3 ambF = ambL * hemi * mix( vec3( 1.06, 1.0, 0.92 ), vec3( 1.0 ), clamp( N.z + 1.0, 0.0, 1.0 ) );
+		vec3 ambF = ambL * hemi * ( N.z > 0.0 ? mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.0 ), N.z ) : mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.15, 1.0, 0.89 ), -N.z ) );		// as the vertex shader
 		vec3 Eamb = pow( ambF, vec3( 2.2 ) );
 		vec3 Esun = pow( ambF + sunL * ( ndl * vis ), vec3( 2.2 ) ) - Eamb;
 
@@ -308,14 +309,14 @@ void main() {
 		vec3 env = pow( skyc * ( 0.7 * ambShare ), vec3( 2.2 ) );		// enclosed placements do not mirror the sky
 		// ... they mirror a room instead: warm walls with a broad band of window light on two opposite sides, which
 		// gives polished columns and floors the streaks of light the source's interiors show
-		if ( frag_amb > 0.01 ) {
+		if ( enc > 0.0 ) {
 			float az = atan( R.y, R.x );
 			float win = smoothstep( 0.45 - 0.35 * rough, 0.98, cos( az * 2.0 + 0.6 ) ) * smoothstep( -0.15, 0.1, R.z ) * ( 1.0 - smoothstep( 0.55, 0.85, R.z ) );
 			vec3 room = vec3( 0.20, 0.15, 0.11 ) + vec3( 0.95, 0.86, 0.72 ) * win;
-			env = mix( env, pow( room, vec3( 2.2 ) ) * ( 0.35 + u_tw.lightColor[0].a ), frag_amb * frag_amb );
+			env = mix( env, pow( room, vec3( 2.2 ) ) * ( 0.35 + u_tw.lightColor[0].a ), enc );
 		}
 		vec3 Fr = F0 + ( max( vec3( 1.0 - rough ), F0 ) - F0 ) * pow( 1.0 - ndv, 5.0 );
-		vec3 specAmb = env * Fr * mix( ( 1.0 - rough ) * ( 1.0 - rough ), ( 1.0 - rough ) * 0.4, frag_amb * frag_amb );		// rough surfaces show no sky reflection
+		vec3 specAmb = env * Fr * mix( ( 1.0 - rough ) * ( 1.0 - rough ), ( 1.0 - rough ) * 0.4, enc );		// rough surfaces show no sky reflection
 
 		// a mirror-smooth metal shows only reflections; a rough one scatters the light around it, which here is the
 		// same light a non-metal receives, tinted by the metal's colour (without this, rough metals came out black)

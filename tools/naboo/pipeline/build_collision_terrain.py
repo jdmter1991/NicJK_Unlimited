@@ -79,7 +79,7 @@ Z = g[j0:j1 + 1, i0:i1 + 1, 2]; X = g[j0:j1 + 1, i0:i1 + 1, 0]; Y = g[j0:j1 + 1,
 c00 = Z[0:-2:2, 0:-2:2]; c10 = Z[0:-2:2, 2::2]; c01 = Z[2::2, 0:-2:2]; c11 = Z[2::2, 2::2]
 mid_b = Z[0:-2:2, 1:-1:2]; mid_t = Z[2::2, 1:-1:2]; mid_l = Z[1:-1:2, 0:-2:2]; mid_r = Z[1:-1:2, 2::2]; mid_c = Z[1:-1:2, 1:-1:2]
 dev = np.maximum.reduce([np.abs(mid_b - (c00 + c10) / 2), np.abs(mid_t - (c01 + c11) / 2), np.abs(mid_l - (c00 + c01) / 2), np.abs(mid_r - (c10 + c11) / 2),
-                         np.abs(mid_c - (c00 + c11) / 2)])          # the block's diagonal runs from corner 00 to corner 11
+                         np.abs(mid_c - (c10 + c01) / 2)])          # the block's diagonal runs from corner 10 to corner 01, as the source mesh's quads split
 fine = dev > TOL
 nby, nbx = fine.shape
 
@@ -89,7 +89,7 @@ def quad_tris(jj, ii, step):
     def v(j_, i_):
         return np.stack([X[j_, i_], Y[j_, i_], Z[j_, i_]], -1)
     a = v(jj, ii); b = v(jj, ii + step); c = v(jj + step, ii + step); d = v(jj + step, ii)
-    return np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)])
+    return np.concatenate([np.stack([a, b, d], 1), np.stack([b, c, d], 1)])     # split b-d: the drawn terrain's (and Blender's) diagonal
 
 
 bj, bi = np.nonzero(~fine)
@@ -234,7 +234,8 @@ if cc.get("drop_terrain_under_floors", True) and len(terr):
     terr = terr.reshape(-1, 3, 3)[~drop].reshape(-1, *terr.shape[1:]) if terr.ndim == 3 else terr[~drop]
     under_info.update({"terrain_tris_dropped_under_floors": int(drop.sum()), "terrain_tris_kept": int(len(terr))})
 print("terrain under floors:", under_info)
-out = np.concatenate([objects.astype(np.float32), terr, skirts.reshape(-1, *objects.shape[1:])])
+out = np.concatenate([objects.astype(np.float32), terr, skirts.reshape(-1, *objects.shape[1:])])
+
 np.save(os.path.join(cdir, "collision_tris.npy"), out)
 
 # ---- water volumes
