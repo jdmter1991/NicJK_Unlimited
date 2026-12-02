@@ -488,6 +488,9 @@ typedef struct centity_s {
 
 	//from here up must be unified with bgEntity_t -rww
 
+	void			*animSetG2;		// NicJK: the Ghoul2 instance localAnimIndex was looked up for (CG_Player looks it up
+									// again when they differ - a map_restart set every player's to the humanoid one)
+
 	entityState_t	nextState;		// from cg.nextFrame, if available
 	qboolean		interpolate;	// true if next is valid to interpolate to
 	qboolean		currentValid;	// true if cg.frame holds this entity
@@ -1140,6 +1143,9 @@ typedef struct cg_s {
 	// prediction state
 	qboolean	hyperspace;				// true if prediction has hit a trigger_teleport
 	playerState_t	predictedPlayerState;
+	// NicJK: the predicted player's legs [0] / torso [1] animation, its flip, and the game time of the command that
+	// began it - the same time the server picks its variation from (bg_panimate.c BG_PickAnimVariant)
+	int				animVarAnim[2], animVarFlip[2], animVarStart[2];
 	playerState_t	predictedVehicleState;
 
 	//centity_t		predictedPlayerEntity;

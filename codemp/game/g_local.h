@@ -992,6 +992,8 @@ struct gclient_s {
 
 	saberInfo_t	saber[MAX_SABERS];
 	void		*weaponGhoul2[MAX_SABERS];
+	// NicJK: when its legs [0] and torso [1] animations began (the command's game time) - their variation's pick
+	int			animVarStart[2];
 
 	unsigned	weaponDefsOwned[( MAX_WEAPON_DEFS + 31 ) / 32];	// NicJK: the weapons of their own it has (bit: its
 	int			weaponDefShots;					// number - 1 in the server's list); its shots (two guns: in turn)

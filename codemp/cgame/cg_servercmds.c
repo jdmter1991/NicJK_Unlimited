@@ -1155,6 +1155,7 @@ void CG_KillCEntityG2(int entNum)
 	cent->ikStatus = qfalse;
 
 	cent->localAnimIndex = 0;
+	cent->animSetG2 = NULL;
 }
 
 void CG_KillCEntityInstances(void)
@@ -1198,6 +1199,7 @@ void CG_KillCEntityInstances(void)
 		cent->numLoopingSounds = 0;
 
 		cent->localAnimIndex = 0;
+		cent->animSetG2 = NULL;	// (NicJK: CG_Player looks its set up again for the model it keeps)
 
 		i++;
 	}

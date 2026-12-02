@@ -410,6 +410,8 @@ typedef struct bgLoadedAnim_s {
 	animation_t		*anims;
 	namedAnim_t		*named;		// NicJK: its named animations (numNamed of them), anims[ANIM_NAMED_FIRST + k]
 	int				numNamed;
+	struct animVariant_s *variants;	// NicJK: variations of its animations ("BOTH_A1_T__B_@2" lines), numVariants of them
+	int				numVariants;
 //	animsounds_t	torsoAnimSnds[MAX_ANIM_SOUNDS];
 //	animsounds_t	legsAnimSnds[MAX_ANIM_SOUNDS];
 //	qboolean		soundsCached;
@@ -462,6 +464,17 @@ int BG_NamedAnim( int animIndex, const char *name );			// its number, or -1
 int BG_NamedAnimOwn( int animIndex, const char *name );		// (its own only: not the game's matching one)
 const char *BG_AnimNameOf( int animIndex, int anim );		// a named one's name, a BOTH_* one's name, or ""
 float BG_NamedAnimSpeed( int animIndex, int anim );			// 0: not given / not named
+// NicJK: variations of one animation - its own line plus "NAME@2" .. "NAME@4" lines in an own-skeleton animation.cfg;
+// the client shows one of them in its place (fitted to its length: gameplay plays the animation itself). The pick is
+// the same everywhere: a hash of the client, the animation and the game time of the command that started it.
+#define MAX_ANIM_VARIANTS 4
+typedef struct animVariant_s {
+	int				anim;		// the animation it varies
+	animation_t		a;
+} animVariant_t;
+int BG_AnimVariants( int animIndex, int anim );					// how many it has, itself counted (1: none)
+const animation_t *BG_AnimVariant( int animIndex, int anim, int v );	// v 2..: that variation (NULL: none)
+int BG_PickAnimVariant( int clientNum, int anim, int startTime, int count );	// 1..count
 int BG_NamedAnimFallback( int animIndex, int anim );		// a stock animation in its place (anim itself when stock)
 // NicJK: SWTOR's action manager (bg_behavior.c) - its inputs, upper body and actions
 #define BEH_STANCE_NORMAL	0
