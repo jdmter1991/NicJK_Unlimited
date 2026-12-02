@@ -1626,6 +1626,47 @@ static qboolean Creature_LostEnemy( gentity_t *self, gentity_t *enemy )
 	return qtrue;
 }
 
+/*
+-------------------------
+Creature_Shoot
+A creature holding a gun (its .npc file's weapon / weaponOwn: a droid's blaster, as it holds it in SWTOR) shoots its
+enemy in sight - in bursts, at its chest; further off than it shoots from well (1024) it comes nearer, shooting. qtrue:
+its gun is what it fights with now
+-------------------------
+*/
+static qboolean Creature_Shoot( gentity_t *enemy, float dist )
+{
+	gentity_t	*self = NPCS.NPC;
+	int			w = self->client->ps.weapon;
+	vec3_t		spot;
+	qboolean	facing;
+
+	if ( w <= WP_NONE || w >= WP_NUM_WEAPONS || w == WP_SABER || w == WP_MELEE || w == WP_STUN_BATON
+		|| dist > 2048.0f )
+	{
+		return qfalse;
+	}
+	CalcEntitySpot( enemy, SPOT_CHEST, spot );
+	facing = NPC_FacePosition( spot, qtrue );
+	if ( TIMER_Done( self, "creatureGunRest" ) )
+	{//(a burst, then a rest)
+		int burst = Q_irand( 600, 1400 );
+
+		TIMER_Set( self, "creatureGunBurst", burst );
+		TIMER_Set( self, "creatureGunRest", burst + Q_irand( 500, 1500 ) );
+	}
+	if ( facing && !TIMER_Done( self, "creatureGunBurst" ) )
+	{
+		NPCS.ucmd.buttons |= BUTTON_ATTACK;
+	}
+	if ( dist > 1024.0f )
+	{
+		NPCS.NPCInfo->combatMove = qtrue;
+		Creature_Move( 768.0f );
+	}
+	return qtrue;
+}
+
 static void Creature_Combat( void )
 {
 	gentity_t	*self = NPCS.NPC;
@@ -1698,6 +1739,10 @@ static void Creature_Combat( void )
 	if ( index >= 0 && Q_irand( 0, 3 ) )
 	{//(not every think: a moment between attacks)
 		Creature_StartAttack( index );
+		return;
+	}
+	if ( Creature_Shoot( enemy, dist ) )
+	{//(a gun in its hand: what it fights with when no attack of its own would land)
 		return;
 	}
 	{//nothing it has would land from here: in closer - smoothly. It stopped dead at the line and ran again the moment its

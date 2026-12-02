@@ -178,7 +178,7 @@ static const char *behDefault =
 	"state walk { if speed > 10 anim mv_{weapon}_walk_forward mv_walk_forward mv_run_forward }\n"
 	"state turnLeft { if turn > 120 anim mv_cb_{weapon}_turn_ccw_90 mv_cb_turn_ccw_90 mv_{weapon}_turn_ccw_90 mv_turn_ccw_90 }\n"
 	"state turnRight { if turn < -120 anim mv_cb_{weapon}_turn_cw_90 mv_cb_turn_cw_90 mv_{weapon}_turn_cw_90 mv_turn_cw_90 }\n"
-	"state ready { if alert == 1 anim cb_ready_1 cb_{weapon}_ready_1 cb_{weapon}_idle_right_1 ex_idle_1 dl_idle fidget 7000 cb_ready_2 cb_ready_3 }\n"
+	"state ready { if alert == 1 anim cb_ready_1 cb_{weapon}_ready_1 cb_{weapon}_idle_right_1 cb_{weapon}_idle_1 ex_idle_1 dl_idle fidget 7000 cb_ready_2 cb_ready_3 }\n"
 	"state idle { anim ex_idle_1 dl_idle cb_ready_1 fidget 9000 ex_idle_2 ex_idle_3 ex_idle_4 }\n"
 	"transition idle ready { anim cb_enter }\n"
 	"transition ready idle { anim cb_exit }\n"

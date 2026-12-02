@@ -6702,6 +6702,28 @@ void G_SetWeaponDefBits( gentity_t *ent )
 	}
 }
 
+/* the one of its own an NPC has on this gun of the game's (its .npc file's weaponOwn), or 0 */
+static int G_NPCWeaponDefOn( gclient_t *cl, int weapon )
+{
+	int net;
+
+	for ( net = 1; net <= MAX_WEAPON_DEFS; net++ )
+	{
+		const weaponDef_t *wd;
+
+		if ( !G_OwnsWeaponDef( cl, net ) )
+		{
+			continue;
+		}
+		wd = BG_WeaponDefNet( net );
+		if ( wd && wd->base == weapon )
+		{
+			return net;
+		}
+	}
+	return 0;
+}
+
 /* a command's weapon before its move: one of its own it does not have - it stays with what it holds */
 void G_WeaponDefCmd( gentity_t *ent, usercmd_t *cmd )
 {
@@ -6712,6 +6734,38 @@ void G_WeaponDefCmd( gentity_t *ent, usercmd_t *cmd )
 		int held = WEAPONDEF_OF( cl->ps.holocronBits );
 		cmd->weapon = held ? WP_NUM_WEAPONS + held - 1 : cl->ps.weapon;
 	}
+	else if ( cl && ent->NPC && cmd->weapon > WP_NONE && cmd->weapon < WP_NUM_WEAPONS )
+	{	// (an NPC: its AI picks the game's guns - the one of its own on that gun is the one it holds)
+		int net = G_NPCWeaponDefOn( cl, cmd->weapon );
+
+		if ( net )
+		{
+			cmd->weapon = WP_NUM_WEAPONS + net - 1;
+		}
+	}
+}
+
+/* an NPC's weapon of its own, from its .npc file (weaponOwn <name>, NPC_stats.c): owned and in its hands, its base
+   gun's ammo full - qfalse: no weapon of its own by that name */
+qboolean G_NPCWeaponDef( gentity_t *ent, const char *name )
+{
+	int					net = BG_WeaponDefByName( name );
+	const weaponDef_t	*wd = net ? BG_WeaponDefNet( net ) : NULL;
+	gclient_t			*cl = ent ? ent->client : NULL;
+
+	if ( !wd || !cl || wd->base <= WP_NONE || wd->base >= WP_NUM_WEAPONS )
+	{
+		return qfalse;
+	}
+	cl->weaponDefsOwned[( net - 1 ) >> 5] |= 1u << ( ( net - 1 ) & 31 );
+	cl->ps.stats[STAT_WEAPONS] |= ( 1 << wd->base );
+	cl->ps.weapon = wd->base;
+	cl->ps.holocronBits = ( cl->ps.holocronBits & HOLOCRON_BITS ) | WEAPONDEF_BITS( net );
+	if ( weaponData[wd->base].ammoIndex > AMMO_NONE && weaponData[wd->base].ammoIndex < AMMO_MAX )
+	{
+		cl->ps.ammo[weaponData[wd->base].ammoIndex] = ammoData[weaponData[wd->base].ammoIndex].max;
+	}
+	return qtrue;
 }
 
 /* (after its move: the command kept with its base - the game's own code reads it, 1 << weapon among it) */
@@ -7548,9 +7602,15 @@ disruptor) - what it leads its enemy by (NPC_LeadSpot)
 */
 float NPC_ShotSpeed( gentity_t *self )
 {
+	const weaponDef_t *wd;
+
 	if ( !self || !self->client )
 	{
 		return 0;
+	}
+	if ( ( wd = BG_PlayerWeaponDef( &self->client->ps ) ) != NULL )
+	{	// (a weapon of its own: its primary's bolt as its file says - a hitscan one hits at once)
+		return wd->mode[0].type == WDT_HITSCAN ? 0 : wd->mode[0].speed;
 	}
 	switch ( self->client->ps.weapon )
 	{

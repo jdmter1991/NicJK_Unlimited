@@ -1052,10 +1052,13 @@ void NPC_Begin (gentity_t *ent)
 	//rwwFIXMEFIXME: per ent friction?
 
 	if ( ent->client->NPC_class == CLASS_CREATURE )
-	{//NicJK: a creature fights with what its file describes (NPC_AI_Creature.c) - no weapon (else its team's
-	 //default one, a blaster floating over it)
-		ent->client->ps.stats[STAT_WEAPONS] = 0;
-		ent->client->ps.weapon = WP_NONE;
+	{//NicJK: a creature fights with what its file describes (NPC_AI_Creature.c) - no weapon unless its file gives it
+	 //one (weapon / weaponOwn: a droid's blaster from SWTOR, in its hand); never its team's default one (a blaster
+	 //floating over it)
+		if ( ent->client->ps.weapon == WP_NONE )
+		{
+			ent->client->ps.stats[STAT_WEAPONS] = 0;
+		}
 	}
 	else if ( ent->client->ps.weapon == WP_NONE )
 	{//not set by the NPCs.cfg

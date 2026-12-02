@@ -2571,6 +2571,21 @@ qboolean NPC_ParseParms( const char *NPCName, gentity_t *NPC )
 				continue;
 			}
 
+			// NicJK: a weapon of its own (ext_data/weapons/<name>.weapon) in its hands - the "weapon WP_..." before it
+			// names its base gun, what other clients give it
+			if ( !Q_stricmp( token, "weaponOwn" ) )
+			{
+				if ( COM_ParseString( &p, &value ) )
+				{
+					continue;
+				}
+				if ( !G_NPCWeaponDef( NPC, value ) )
+				{
+					Com_Printf( S_COLOR_YELLOW "WARNING: NPC %s: no weapon of its own named %s\n", NPCName, value );
+				}
+				continue;
+			}
+
 			if ( !parsingPlayer )
 			{
 				//altFire
