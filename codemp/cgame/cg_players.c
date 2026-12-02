@@ -3788,6 +3788,10 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 		if ( ( flags & BONE_ANIM_BLEND ) && ( newAnimation >= ANIM_NAMED_FIRST || oldAnim >= ANIM_NAMED_FIRST ) )
 		{//NicJK animation system: named animations crossfade (as long as its behavior says)
 			blendTime = BG_BehaviorBlend( cent->localAnimIndex );
+			if ( lf == &cent->pe.torso && newAnimation == CG_DualLightningAnim( cent, cent->currentState.torsoAnim ) )
+			{	// (the two-saber cast: its arms out as quick as its lightning starts)
+				blendTime = 120;
+			}
 		}
 
 		animSpeed *= animSpeedMult;
@@ -14548,6 +14552,7 @@ void CG_Player( centity_t *cent ) {
 	int				doAlpha = 0;
 	qboolean		gotLHandMatrix = qfalse;
 	qboolean		castRaised = qtrue;
+	vec3_t			castLead = { 0, 0, 0 };
 	qboolean		g2HasWeapon = qfalse;
 	qboolean		drawPlayerSaber = qfalse;
 	qboolean		checkDroidShields = qfalse;
@@ -16031,12 +16036,20 @@ skipTrail:
 				castFrom[n] = cg.time;
 			}
 			castLast[n] = cg.time;
-			castRaised = (qboolean)( cg.time - castFrom[n] >= 100 );
+			// (its arms out: the game's own animations crossfade in 100 ms, the two-saber cast's arms go further)
+			castRaised = (qboolean)( cg.time - castFrom[n]
+				>= ( CG_DualLightningAnim( cent, cent->currentState.torsoAnim ) >= 0 ? 150 : 100 ) );
 			if ( castRaised )
 			{	// (one ms on: a skeleton built for this frame already is not built again)
 				trap->G2API_GetBoltMatrix( cent->ghoul2, 0, ci->bolt_lhand, &lHandMatrix, cent->turAngles, cent->lerpOrigin,
 					cg.time + 1, cgs.gameModels, cent->modelScale );
 				gotLHandMatrix = qtrue;
+				// (what it starts stays where it started for 50 - 80 ms: a moving caster's hands left it behind them - so
+				// it starts where they are in the middle of that)
+				VectorScale( cent->currentState.pos.trDelta, 0.04f, castLead );
+				lHandMatrix.matrix[0][3] += castLead[0];
+				lHandMatrix.matrix[1][3] += castLead[1];
+				lHandMatrix.matrix[2][3] += castLead[2];
 			}
 		}
 	}
@@ -16173,6 +16186,7 @@ skipTrail:
 				{
 					vec3_t rOrg;
 					VectorSet( rOrg, rHandMatrix.matrix[0][3], rHandMatrix.matrix[1][3], rHandMatrix.matrix[2][3] );
+					VectorAdd( rOrg, castLead, rOrg );
 					trap->FX_PlayEntityEffectID( cent->currentState.activeForcePass > FORCE_LEVEL_2 ? cgs.effects.forceLightningWide
 						: cgs.effects.forceLightning, rOrg, axis, -1, -1, -1, -1 );
 				}
