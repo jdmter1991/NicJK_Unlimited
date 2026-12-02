@@ -368,7 +368,8 @@ static snapshot_t *CG_ReadNextSnapshot( void ) {
 				}
 				if ( ( es->eType == ET_PLAYER || es->eType == ET_NPC ) && es->time )
 				{
-					int legs = es->time & 0xffff, torso = ( es->time >> 16 ) & 0xffff;
+					int legs = es->time & 0x3ff, torso = ( es->time >> 16 ) & 0x3ff;
+					int legsV = ( es->time >> 10 ) & 63, torsoV = ( es->time >> 26 ) & 63;
 					if ( legs > 0 && legs <= MAX_NAMED_ANIMS )
 					{
 						es->legsAnim = ANIM_NAMED_FIRST + legs - 1;
@@ -377,7 +378,8 @@ static snapshot_t *CG_ReadNextSnapshot( void ) {
 					{
 						es->torsoAnim = ANIM_NAMED_FIRST + torso - 1;
 					}
-					es->time = 0;
+					// (the variations the server picked, kept here for the drawing: legs low byte, torso the next)
+					es->time = legsV | ( torsoV << 8 );
 				}
 			}
 			CG_AddLagometerSnapshotInfo( dest );

@@ -1882,6 +1882,8 @@ animation_t *BG_AnimsetAlloc(void)
 	bgAllAnims[bgNumAllAnims].anims = (animation_t *) BG_Alloc(sizeof(animation_t)*(MAX_TOTALANIMATIONS + MAX_NAMED_ANIMS));
 	bgAllAnims[bgNumAllAnims].named = NULL;
 	bgAllAnims[bgNumAllAnims].numNamed = 0;
+	bgAllAnims[bgNumAllAnims].variants = NULL;
+	bgAllAnims[bgNumAllAnims].numVariants = 0;
 
 	return bgAllAnims[bgNumAllAnims].anims;
 }
@@ -2546,6 +2548,57 @@ int BG_NamedAnim( int animIndex, const char *name )
 	return -1;
 }
 
+int BG_AnimVariants( int animIndex, int anim )
+{//NicJK: how many ways it has to look (itself and its variations)
+	int k, n = 1;
+
+	if ( animIndex < 0 || animIndex >= bgNumAllAnims || !bgAllAnims[animIndex].variants )
+	{
+		return 1;
+	}
+	for ( k = 0; k < bgAllAnims[animIndex].numVariants; k++ )
+	{
+		if ( bgAllAnims[animIndex].variants[k].anim == anim && n < MAX_ANIM_VARIANTS )
+		{
+			n++;
+		}
+	}
+	return n;
+}
+
+const animation_t *BG_AnimVariant( int animIndex, int anim, int v )
+{//NicJK: its variation v (2: the first "@" line of it in the file, 3: the next ...)
+	int k, n = 1;
+
+	if ( v < 2 || animIndex < 0 || animIndex >= bgNumAllAnims || !bgAllAnims[animIndex].variants )
+	{
+		return NULL;
+	}
+	for ( k = 0; k < bgAllAnims[animIndex].numVariants; k++ )
+	{
+		if ( bgAllAnims[animIndex].variants[k].anim == anim && ++n == v )
+		{
+			return &bgAllAnims[animIndex].variants[k].a;
+		}
+	}
+	return NULL;
+}
+
+int BG_PickAnimVariant( int clientNum, int anim, int startTime, int count )
+{//NicJK: the same pick on the server and every client - nothing random, nothing local
+	unsigned int h;
+
+	if ( count <= 1 )
+	{
+		return 1;
+	}
+	h = (unsigned int)clientNum * 2654435761u ^ (unsigned int)anim * 40503u ^ (unsigned int)startTime * 2246822519u;
+	h ^= h >> 15;
+	h *= 2654435761u;
+	h ^= h >> 13;
+	return 1 + (int)( h % (unsigned int)count );
+}
+
 int BG_NamedAnimFallback( int animIndex, int anim )
 {
 	if ( anim < ANIM_NAMED_FIRST )
@@ -2605,6 +2658,8 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 	static char BGPAFtext[262144]; // NicJK: was 60000; per-model animation.cfg files (MovieDuels) are up to 122 KB
 	static namedAnim_t named[MAX_NAMED_ANIMS];	// NicJK: its named animations, while it is read
 	int				numNamed = 0;
+	static animVariant_t variants[MAX_NAMED_ANIMS];	// NicJK: its variations ("NAME@2" lines), while it is read
+	int				numVariants = 0;
 	fileHandle_t	f;
 	int				animNum;
 
@@ -2718,6 +2773,55 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 		if ( !token || !token[0])
 		{
 			break;
+		}
+
+		if ( strchr( token, '@' ) )
+		{//NicJK: "NAME@2" .. "NAME@4": a variation of NAME (first frame, frames, loop, fps); kept apart from it
+			char		base[MAX_QPATH];
+			const char	*at = strchr( token, '@' );
+			int			v = atoi( at + 1 ), a = -1, n[3], f;
+			float		vfps = 0;
+
+			Q_strncpyz( base, token, sizeof( base ) );
+			base[at - token < (int)sizeof( base ) ? at - token : (int)sizeof( base ) - 1] = 0;
+			if ( !isHumanoid && animset != bgHumanoidAnimations )
+			{
+				a = GetIDForString( animTable, base );
+			}
+			for ( f = 0; f < 4; f++ )
+			{
+				token = COM_ParseExt( (const char **)&text_p, qfalse );
+				if ( !token || !token[0] )
+				{
+					break;
+				}
+				if ( f < 3 )
+				{
+					n[f] = atoi( token );
+				}
+				else
+				{
+					vfps = atof( token );
+				}
+			}
+			if ( f == 4 && a >= 0 && v >= 2 && v <= MAX_ANIM_VARIANTS && numVariants < MAX_NAMED_ANIMS )
+			{
+				animVariant_t *va = &variants[numVariants++];
+				va->anim = a;
+				va->a.firstFrame = n[0];
+				va->a.numFrames = n[1];
+				va->a.loopFrames = n[2];
+				if ( vfps == 0 )
+				{
+					vfps = 1;
+				}
+				va->a.frameLerp = vfps < 0 ? floor( 1000.0f / vfps ) : ceil( 1000.0f / vfps );
+			}
+			while ( token && token[0] )
+			{
+				token = COM_ParseExt( (const char **)&text_p, qfalse );
+			}
+			continue;
 		}
 
 		animNum = GetIDForString(animTable, token);
@@ -2853,6 +2957,18 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 					animset[both] = animset[ANIM_NAMED_FIRST + k];
 					break;
 				}
+			}
+		}
+		//NicJK: its variations
+		bgAllAnims[nextIndex].numVariants = 0;
+		bgAllAnims[nextIndex].variants = NULL;
+		if ( numVariants )
+		{
+			bgAllAnims[nextIndex].variants = (animVariant_t *) BG_Alloc( sizeof( animVariant_t ) * numVariants );
+			if ( bgAllAnims[nextIndex].variants )
+			{
+				memcpy( bgAllAnims[nextIndex].variants, variants, sizeof( animVariant_t ) * numVariants );
+				bgAllAnims[nextIndex].numVariants = numVariants;
 			}
 		}
 		//NicJK: its named animations

@@ -3101,6 +3101,25 @@ void BG_PlayerStateToEntityState( playerState_t *ps, entityState_t *s, qboolean 
 			s->torsoAnim = BG_NamedAnimFallback( set, ps->torsoAnim );
 		}
 	}
+	// NicJK: which variation of each animation the client shows (bits 10-15 of each half: the named index takes 10 at
+	// most) - the server's pick from when it began; a client without variations reads nothing there
+	if ( ps->clientNum >= 0 && ps->clientNum < MAX_CLIENTS && g_entities[ps->clientNum].client
+		&& g_entities[ps->clientNum].localAnimIndex > 1 )
+	{
+		const int set = g_entities[ps->clientNum].localAnimIndex;
+		gclient_t *vc = g_entities[ps->clientNum].client;
+		int n = BG_AnimVariants( set, ps->legsAnim );
+
+		if ( n > 1 )
+		{
+			s->time |= ( ( BG_PickAnimVariant( ps->clientNum, ps->legsAnim, vc->animVarStart[0], n ) - 1 ) & 63 ) << 10;
+		}
+		n = BG_AnimVariants( set, ps->torsoAnim );
+		if ( n > 1 )
+		{
+			s->time |= ( ( BG_PickAnimVariant( ps->clientNum, ps->torsoAnim, vc->animVarStart[1], n ) - 1 ) & 63 ) << 26;
+		}
+	}
 #endif
 
 	s->legsFlip = ps->legsFlip;

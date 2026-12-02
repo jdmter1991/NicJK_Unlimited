@@ -1553,6 +1553,20 @@ void CG_PredictPlayerState( void ) {
 
 		Pmove (&cg_pmove);
 
+		// NicJK: an animation begun by this command: its time, for its variation (as the server records it)
+		if ( cg.predictedPlayerState.legsAnim != cg.animVarAnim[0] || cg.predictedPlayerState.legsFlip != cg.animVarFlip[0] )
+		{
+			cg.animVarAnim[0] = cg.predictedPlayerState.legsAnim;
+			cg.animVarFlip[0] = cg.predictedPlayerState.legsFlip;
+			cg.animVarStart[0] = cg_pmove.cmd.serverTime;
+		}
+		if ( cg.predictedPlayerState.torsoAnim != cg.animVarAnim[1] || cg.predictedPlayerState.torsoFlip != cg.animVarFlip[1] )
+		{
+			cg.animVarAnim[1] = cg.predictedPlayerState.torsoAnim;
+			cg.animVarFlip[1] = cg.predictedPlayerState.torsoFlip;
+			cg.animVarStart[1] = cg_pmove.cmd.serverTime;
+		}
+
 		if (CG_Piloting(cg.predictedPlayerState.m_iVehicleNum) &&
 			cg.predictedPlayerState.pm_type != PM_INTERMISSION)
 		{ //we're riding a vehicle, let's predict it

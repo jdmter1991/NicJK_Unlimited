@@ -5252,9 +5252,23 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 
 	G_WeaponDefCmd( ent, &pmove.cmd );	// NicJK: a weapon of its own it picks - one it has
 	G_SetWeaponDefBits( ent );
-	GPZ_PUSH( GPZ_PMOVE );
-	Pmove (&pmove);
-	GPZ_POP();
+	{
+		const int oldLegs = ent->client->ps.legsAnim, oldTorso = ent->client->ps.torsoAnim;
+		const int oldLF = ent->client->ps.legsFlip, oldTF = ent->client->ps.torsoFlip;
+		GPZ_PUSH( GPZ_PMOVE );
+		Pmove (&pmove);
+		GPZ_POP();
+		// NicJK: an animation begun by this command - its variation is picked from this command's time (the
+		// predicting client sees the same command and picks the same)
+		if ( ent->client->ps.legsAnim != oldLegs || ent->client->ps.legsFlip != oldLF )
+		{
+			ent->client->animVarStart[0] = pmove.cmd.serverTime;
+		}
+		if ( ent->client->ps.torsoAnim != oldTorso || ent->client->ps.torsoFlip != oldTF )
+		{
+			ent->client->animVarStart[1] = pmove.cmd.serverTime;
+		}
+	}
 	G_SetWeaponDefBits( ent );
 	G_WeaponDefCmdBase( ucmd );			// (the game's own code: its command with the base)
 

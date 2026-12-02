@@ -312,6 +312,7 @@ XCVAR_DEF( cg_fovViewmodelAdjust,				"1",					NULL,					CVAR_ARCHIVE ) // shifts
 XCVAR_DEF( cg_headTurn,							"1",					NULL,					CVAR_NONE )
 XCVAR_DEF( cg_pose,								"1",					NULL,					CVAR_ARCHIVE )	// NicJK: pose layers (look-at, additive layers, physics bones)
 XCVAR_DEF( cg_swtorAnims,							"1",					NULL,					CVAR_ARCHIVE )	// NicJK: 0 = show the stock animations a NicJK server sends every client (as a client without NicJK)
+XCVAR_DEF( cg_animVariants,						"1",					NULL,					CVAR_ARCHIVE )	// NicJK: 0 = always the animation itself, never one of its variations (only what is shown)
 XCVAR_DEF( cg_poseTest,							"0",					NULL,					CVAR_NONE )		// NicJK tests: 1 = look at cg_poseTestYaw / cg_poseTestPitch
 XCVAR_DEF( cg_poseTestYaw,							"0",					NULL,					CVAR_NONE )
 XCVAR_DEF( cg_poseTestPitch,						"0",					NULL,					CVAR_NONE )

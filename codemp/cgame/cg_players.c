@@ -3645,6 +3645,55 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 
 	anim = (animation_t *)&CG_AnimRemapVisual( cent->currentState.number, cent->localAnimIndex, ci )[ newAnimation ];
 
+	if ( cent->localAnimIndex > 1 && cent->currentState.number >= 0 && cent->currentState.number < MAX_CLIENTS
+		&& cg_animVariants.integer )
+	{	// NicJK: one of its variations in its place (the server's pick; the predicted player picks the same itself),
+		// fitted to its length - the game plays the animation itself, this is only what is shown
+		const int part = ( lf == &cent->pe.legs ) ? 0 : 1;
+		const int n = BG_AnimVariants( cent->localAnimIndex, newAnimation );
+
+		if ( n > 1 )
+		{
+			int v;
+			const animation_t *va;
+
+			if ( cent->currentState.number == cg.predictedPlayerState.clientNum && !cg.demoPlayback
+				&& !( cg.snap && ( cg.snap->ps.pm_flags & PMF_FOLLOW ) ) )
+			{
+				v = BG_PickAnimVariant( cent->currentState.number, newAnimation, cg.animVarStart[part], n );
+			}
+			else
+			{
+				v = 1 + ( ( cent->currentState.time >> ( part ? 8 : 0 ) ) & 63 );
+			}
+			va = BG_AnimVariant( cent->localAnimIndex, newAnimation, v );
+			if ( va && va->numFrames > 0 )
+			{
+				static animation_t fitted[MAX_CLIENTS][2];
+				animation_t *f = &fitted[cent->currentState.number][part];
+				const int whole = anim->numFrames * abs( anim->frameLerp );
+
+				*f = *va;
+				f->frameLerp = whole / va->numFrames;
+				if ( f->frameLerp < 1 )
+				{
+					f->frameLerp = 1;
+				}
+				if ( va->frameLerp < 0 )
+				{
+					f->frameLerp = -f->frameLerp;
+				}
+				anim = f;
+			}
+			if ( cg_animVariants.integer > 1 )
+			{
+				trap->Print( "AnimVariant: client %d %s %s: variation %d of %d (frames %d-%d)\n", cent->currentState.number,
+					part ? "torso" : "legs", GetStringForID( animTable, newAnimation ), v, n, anim->firstFrame,
+					anim->firstFrame + anim->numFrames - 1 );
+			}
+		}
+	}
+
 	lf->animation = anim;
 	lf->animationTime = lf->frameTime + abs(anim->frameLerp);
 

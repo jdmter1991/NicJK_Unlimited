@@ -1140,6 +1140,9 @@ typedef struct cg_s {
 	// prediction state
 	qboolean	hyperspace;				// true if prediction has hit a trigger_teleport
 	playerState_t	predictedPlayerState;
+	// NicJK: the predicted player's legs [0] / torso [1] animation, its flip, and the game time of the command that
+	// began it - the same time the server picks its variation from (bg_panimate.c BG_PickAnimVariant)
+	int				animVarAnim[2], animVarFlip[2], animVarStart[2];
 	playerState_t	predictedVehicleState;
 
 	//centity_t		predictedPlayerEntity;
