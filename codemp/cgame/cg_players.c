@@ -4115,6 +4115,7 @@ cg.time should be between oldFrameTime and frameTime after exit
 // NicJK animation system: a named walk / run plays at the speed the model really moves - its natural speed (the
 // 5th value on its animation.cfg line) against the entity's speed now; in steps of a tenth (no restart for every
 // wobble), between half and three times as fast
+qboolean PM_WalkingAnim( int anim );
 qboolean PM_RunningAnim( int anim );
 
 // (the game's own walk / run on a model's own animations - BOTH_WALK2 playing SWTOR's mv_walk_forward: the natural speed
