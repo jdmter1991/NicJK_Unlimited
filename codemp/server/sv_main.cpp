@@ -1503,6 +1503,23 @@ static void SV_ProfileReport( uint64_t nowNs ) {
 				svProf.partNs[p] / f / 1e6, SV_ProfilePercentile( svProf.histPart[p], svProf.frames, 99 ) / 10.0, svProf.maxPartNs[p] / 1e6, calls / f );
 		}
 	}
+	{
+		// Ghoul2 skeleton work per frame, by the part that asked for it
+		static const char *ctxNames[CPP_NUM_PARTS + 1] = { "bolts", "collision", "anim state", "-", "-", "-", "other" };
+		for ( int c = 0; c <= CPP_NUM_PARTS; c++ ) {
+			const uint64_t con = com_prof.g2Construct[c] - svProf.base.g2Construct[c];
+			const uint64_t ev = com_prof.g2BoneEval[c] - svProf.base.g2BoneEval[c];
+			const uint64_t ru = com_prof.g2BoneReuse[c] - svProf.base.g2BoneReuse[c];
+			const uint64_t same = com_prof.g2BoneSame[c] - svProf.base.g2BoneSame[c];
+			const uint64_t vt = com_prof.g2Verts[c] - svProf.base.g2Verts[c];
+			const uint64_t vr = com_prof.g2VertsReused[c] - svProf.base.g2VertsReused[c];
+			if ( !con && !ev && !ru && !vt && !vr ) {
+				continue;
+			}
+			Com_Printf( "SVPROF g2skel %-10s per frame: skeleton builds %.1f  bones posed %.1f (same result as before %.1f)  reused %.1f  verts %.0f (reused %.0f)\n",
+				ctxNames[c], con / f, ev / f, same / f, ru / f, vt / f, vr / f );
+		}
+	}
 	for ( int ph = 0; ph < CPROF_NUM_PHASES; ph++ ) {
 		const uint64_t tr = com_prof.svTraces[ph] - svProf.base.svTraces[ph];
 		const uint64_t trNs = com_prof.svTraceNs[ph] - svProf.base.svTraceNs[ph];
@@ -1599,6 +1616,10 @@ Player movement occurs as a result of packet events, which
 happen before SV_Frame is called
 ==================
 */
+#ifdef DEDICATED
+void G2_FastBonesReport( const char *why );	// rd-dedicated/tr_ghoul2.cpp
+#endif
+
 void SV_Frame( int msec ) {
 	int		frameMsec;
 	int		startTime;
@@ -1633,6 +1654,19 @@ void SV_Frame( int msec ) {
 	if ( !com_sv_running->integer ) {
 		return;
 	}
+
+#ifdef DEDICATED
+	{	// g2_fastBones counters (poses reused, verify checks / differences) once a minute
+		static int g2FastNextReport = 0;
+		const int now = Sys_Milliseconds();
+		if ( now - g2FastNextReport >= 0 ) {
+			if ( g2FastNextReport ) {
+				G2_FastBonesReport( "periodic" );
+			}
+			g2FastNextReport = now + 60000;
+		}
+	}
+#endif
 
 	// allow pause if only the local client is connected
 	if ( SV_CheckPaused() ) {

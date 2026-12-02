@@ -1757,7 +1757,7 @@ anim while force speeding (as an example) and whatnot into account.
 =============
 */
 int BG_AnimLength( int index, animNumber_t anim ) {
-	if ( (int)anim < 0 || anim >= MAX_ANIMATIONS ) {
+	if ( (int)anim < 0 || ( anim >= MAX_ANIMATIONS && !BG_ValidAnim( index, anim ) ) ) {
 		return 0;
 	}
 
@@ -1766,7 +1766,8 @@ int BG_AnimLength( int index, animNumber_t anim ) {
 
 //just use whatever pm->animations is
 int PM_AnimLength( int index, animNumber_t anim ) {
-	if ( !pm->animations || (int)anim < 0 || anim >= MAX_ANIMATIONS ) {
+	if ( !pm->animations || (int)anim < 0 || ( anim >= MAX_ANIMATIONS
+		&& ( pm->animations == bgHumanoidAnimations || anim >= ANIM_NAMED_FIRST + MAX_NAMED_ANIMS ) ) ) {
 		return 0;
 	}
 
@@ -1878,7 +1879,11 @@ void BG_ClearAnimsets(void)
 animation_t *BG_AnimsetAlloc(void)
 {
 	assert (bgNumAllAnims < MAX_ANIM_FILES);
-	bgAllAnims[bgNumAllAnims].anims = (animation_t *) BG_Alloc(sizeof(animation_t)*MAX_TOTALANIMATIONS);
+	bgAllAnims[bgNumAllAnims].anims = (animation_t *) BG_Alloc(sizeof(animation_t)*(MAX_TOTALANIMATIONS + MAX_NAMED_ANIMS));
+	bgAllAnims[bgNumAllAnims].named = NULL;
+	bgAllAnims[bgNumAllAnims].numNamed = 0;
+	bgAllAnims[bgNumAllAnims].variants = NULL;
+	bgAllAnims[bgNumAllAnims].numVariants = 0;
 
 	return bgAllAnims[bgNumAllAnims].anims;
 }
@@ -2470,6 +2475,175 @@ models/players/visor/animation.cfg, etc
 
 ======================
 */
+// NicJK: SWTOR's names and the game's own for the same moves - both ways (BG_NamedAnim, BG_ParseAnimationFile)
+static const char *bgSwtorAlias[][2] = {
+	{ "ex_idle_1", "BOTH_STAND1" },			{ "dl_idle", "BOTH_STAND1" },
+	{ "cb_ready_1", "BOTH_STAND2" },		{ "cb_enter", "BOTH_STAND1TO2" },		{ "cb_exit", "BOTH_STAND2TO1" },
+	{ "mv_walk_forward", "BOTH_WALK1" },	{ "mv_walk_back", "BOTH_WALKBACK1" },
+	{ "mv_run_forward", "BOTH_RUN1" },		{ "mv_run_back", "BOTH_RUNBACK1" },
+	{ "mv_turn_cw_90", "BOTH_TURNSTAND1" },
+	{ "mv_jump_start", "BOTH_JUMP1" },		{ "mv_jump_mid_idle", "BOTH_INAIR1" },	{ "mv_fall", "BOTH_INAIR1" },
+	{ "mv_jump_end", "BOTH_LAND1" },
+	{ "cb_attack_1", "BOTH_ATTACK1" },		{ "cb_attack_2", "BOTH_ATTACK2" },		{ "cb_attack_3", "BOTH_ATTACK3" },
+	{ "cb_attack_4", "BOTH_ATTACK4" },		{ "cb_attack_5", "BOTH_ATTACK5" },
+	{ "cb_crit_attack_1", "BOTH_MELEE1" },	{ "cb_crit_attack_2", "BOTH_MELEE2" },
+	{ "dl_roar", "BOTH_GESTURE1" },			{ "cb_roar_loop_01", "BOTH_GESTURE1" },
+	{ "dg_damage_1", "BOTH_PAIN1" },		{ "dg_damage_2", "BOTH_PAIN2" },
+	{ "dg_death_1", "BOTH_DEATH1" },		{ "dg_death_2", "BOTH_DEATH2" },
+	{ "dg_death_pose_1", "BOTH_DEAD1" },	{ "dg_death_pose_2", "BOTH_DEAD2" },
+	{ "dg_knock_down", "BOTH_KNOCKDOWN1" },	{ "dg_getup_1", "BOTH_GETUP1" },
+	{ NULL, NULL }
+};
+
+/*
+-------------------------
+NicJK: named animations - a model's own, by name (SWTOR's names), next to the game's BOTH_* ones
+-------------------------
+*/
+int BG_NamedAnimOwn( int animIndex, const char *name )
+{
+	int k;
+
+	if ( animIndex < 0 || animIndex >= bgNumAllAnims || !name || !name[0] )
+	{
+		return -1;
+	}
+	for ( k = 0; k < bgAllAnims[animIndex].numNamed; k++ )
+	{
+		if ( !Q_stricmp( bgAllAnims[animIndex].named[k].name, name ) )
+		{
+			return ANIM_NAMED_FIRST + k;
+		}
+	}
+	return -1;
+}
+
+int BG_NamedAnim( int animIndex, const char *name )
+{
+	int k;
+
+	if ( animIndex < 0 || animIndex >= bgNumAllAnims || !name || !name[0] )
+	{
+		return -1;
+	}
+	for ( k = 0; k < bgAllAnims[animIndex].numNamed; k++ )
+	{
+		if ( !Q_stricmp( bgAllAnims[animIndex].named[k].name, name ) )
+		{
+			return ANIM_NAMED_FIRST + k;
+		}
+	}
+	for ( k = 0; bgSwtorAlias[k][0]; k++ )
+	{//not its own: the game's matching animation, when the set has it (every stock model answers to SWTOR names)
+		if ( !Q_stricmp( bgSwtorAlias[k][0], name ) )
+		{
+			int anim = GetIDForString( animTable, bgSwtorAlias[k][1] );
+
+			if ( anim >= 0 && bgAllAnims[animIndex].anims && bgAllAnims[animIndex].anims[anim].numFrames > 0 )
+			{
+				return anim;
+			}
+		}
+	}
+	return -1;
+}
+
+int BG_AnimVariants( int animIndex, int anim )
+{//NicJK: how many ways it has to look (itself and its variations)
+	int k, n = 1;
+
+	if ( animIndex < 0 || animIndex >= bgNumAllAnims || !bgAllAnims[animIndex].variants )
+	{
+		return 1;
+	}
+	for ( k = 0; k < bgAllAnims[animIndex].numVariants; k++ )
+	{
+		if ( bgAllAnims[animIndex].variants[k].anim == anim && n < MAX_ANIM_VARIANTS )
+		{
+			n++;
+		}
+	}
+	return n;
+}
+
+const animation_t *BG_AnimVariant( int animIndex, int anim, int v )
+{//NicJK: its variation v (2: the first "@" line of it in the file, 3: the next ...)
+	int k, n = 1;
+
+	if ( v < 2 || animIndex < 0 || animIndex >= bgNumAllAnims || !bgAllAnims[animIndex].variants )
+	{
+		return NULL;
+	}
+	for ( k = 0; k < bgAllAnims[animIndex].numVariants; k++ )
+	{
+		if ( bgAllAnims[animIndex].variants[k].anim == anim && ++n == v )
+		{
+			return &bgAllAnims[animIndex].variants[k].a;
+		}
+	}
+	return NULL;
+}
+
+int BG_PickAnimVariant( int clientNum, int anim, int startTime, int count )
+{//NicJK: the same pick on the server and every client - nothing random, nothing local
+	unsigned int h;
+
+	if ( count <= 1 )
+	{
+		return 1;
+	}
+	h = (unsigned int)clientNum * 2654435761u ^ (unsigned int)anim * 40503u ^ (unsigned int)startTime * 2246822519u;
+	h ^= h >> 15;
+	h *= 2654435761u;
+	h ^= h >> 13;
+	return 1 + (int)( h % (unsigned int)count );
+}
+
+int BG_NamedAnimFallback( int animIndex, int anim )
+{
+	if ( anim < ANIM_NAMED_FIRST )
+	{
+		return anim;
+	}
+	if ( BG_ValidAnim( animIndex, anim ) )
+	{
+		return bgAllAnims[animIndex].named[anim - ANIM_NAMED_FIRST].fallback;
+	}
+	return BOTH_STAND1;
+}
+
+const char *BG_AnimNameOf( int animIndex, int anim )
+{
+	if ( anim >= 0 && anim < MAX_ANIMATIONS )
+	{
+		return animTable[anim].name ? animTable[anim].name : "";
+	}
+	if ( BG_ValidAnim( animIndex, anim ) )
+	{
+		return bgAllAnims[animIndex].named[anim - ANIM_NAMED_FIRST].name;
+	}
+	return "";
+}
+
+float BG_NamedAnimSpeed( int animIndex, int anim )
+{
+	if ( anim >= ANIM_NAMED_FIRST && BG_ValidAnim( animIndex, anim ) )
+	{
+		return bgAllAnims[animIndex].named[anim - ANIM_NAMED_FIRST].speed;
+	}
+	return 0;
+}
+
+qboolean BG_ValidAnim( int animIndex, int anim )
+{
+	if ( anim >= 0 && anim < MAX_ANIMATIONS )
+	{
+		return qtrue;
+	}
+	return (qboolean)( animIndex >= 0 && animIndex < MAX_ANIM_FILES && anim >= ANIM_NAMED_FIRST
+					   && anim < ANIM_NAMED_FIRST + bgAllAnims[animIndex].numNamed );
+}
+
 int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean isHumanoid)
 {
 	char		*text_p;
@@ -2482,6 +2656,11 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 	qboolean	dynAlloc = qfalse;
 	///qboolean	wasLoaded = qfalse;
 	static char BGPAFtext[262144]; // NicJK: was 60000; per-model animation.cfg files (MovieDuels) are up to 122 KB
+	static namedAnim_t named[MAX_NAMED_ANIMS];	// NicJK: its named animations, while it is read
+	int				numNamed = 0;
+	static animVariant_t variants[MAX_ANIM_VARIANT_LINES];	// NicJK: its variations ("NAME@2" lines), while it is read
+	int				numVariants = 0;
+	qboolean		variantsFull = qfalse;
 	fileHandle_t	f;
 	int				animNum;
 
@@ -2579,7 +2758,7 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 	//FIXME: have some way of playing anims backwards... negative numFrames?
 
 	//initialize anim array so that from 0 to MAX_ANIMATIONS, set default values of 0 1 0 100
-	for(i = 0; i < MAX_ANIMATIONS; i++)
+	for(i = 0; i < ( animset == bgHumanoidAnimations ? MAX_ANIMATIONS : ANIM_NAMED_FIRST + MAX_NAMED_ANIMS ); i++)
 	{
 		animset[i].firstFrame = 0;
 		animset[i].numFrames = 0;
@@ -2597,7 +2776,79 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 			break;
 		}
 
+		if ( strchr( token, '@' ) )
+		{//NicJK: "NAME@2" .. "NAME@4": a variation of NAME (first frame, frames, loop, fps); kept apart from it
+			char		base[MAX_QPATH];
+			const char	*at = strchr( token, '@' );
+			int			v = atoi( at + 1 ), a = -1, n[3], f;
+			float		vfps = 0;
+
+			Q_strncpyz( base, token, sizeof( base ) );
+			base[at - token < (int)sizeof( base ) ? at - token : (int)sizeof( base ) - 1] = 0;
+			if ( !isHumanoid && animset != bgHumanoidAnimations )
+			{
+				a = GetIDForString( animTable, base );
+			}
+			for ( f = 0; f < 4; f++ )
+			{
+				token = COM_ParseExt( (const char **)&text_p, qfalse );
+				if ( !token || !token[0] )
+				{
+					break;
+				}
+				if ( f < 3 )
+				{
+					n[f] = atoi( token );
+				}
+				else
+				{
+					vfps = atof( token );
+				}
+			}
+			if ( f == 4 && a >= 0 && v >= 2 && v <= MAX_ANIM_VARIANTS && numVariants < MAX_ANIM_VARIANT_LINES )
+			{
+				animVariant_t *va = &variants[numVariants++];
+				va->anim = a;
+				va->a.firstFrame = n[0];
+				va->a.numFrames = n[1];
+				va->a.loopFrames = n[2];
+				if ( vfps == 0 )
+				{
+					vfps = 1;
+				}
+				va->a.frameLerp = vfps < 0 ? floor( 1000.0f / vfps ) : ceil( 1000.0f / vfps );
+			}
+			else if ( f == 4 && a >= 0 && numVariants >= MAX_ANIM_VARIANT_LINES && !variantsFull )
+			{	// (said once: the rest of its variations are not shown)
+				variantsFull = qtrue;
+				Com_Printf( S_COLOR_YELLOW "%s: more than %d variation lines - the rest are left out\n", filename,
+					MAX_ANIM_VARIANT_LINES );
+			}
+			while ( token && token[0] )
+			{
+				token = COM_ParseExt( (const char **)&text_p, qfalse );
+			}
+			continue;
+		}
+
 		animNum = GetIDForString(animTable, token);
+		if ( animNum == -1 && !isHumanoid && animset != bgHumanoidAnimations && Q_stricmp( token, "ROOT" )
+			&& numNamed < MAX_NAMED_ANIMS && strlen( token ) < MAX_NAMED_ANIM_LEN
+			&& ( ( token[0] >= 'a' && token[0] <= 'z' ) || ( token[0] >= 'A' && token[0] <= 'Z' ) ) )
+		{//NicJK: a name of its own (SWTOR's names) - numbered after the game's, in the file's order
+			int k;
+
+			for ( k = 0; k < numNamed && Q_stricmp( named[k].name, token ); k++ )
+			{
+			}
+			if ( k == numNamed )
+			{
+				Q_strncpyz( named[numNamed].name, token, sizeof( named[0].name ) );
+				named[numNamed].speed = 0;
+				numNamed++;
+			}
+			animNum = ANIM_NAMED_FIRST + k;
+		}
 		if(animNum == -1)
 		{
 //#ifndef FINAL_BUILD
@@ -2653,6 +2904,14 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 		{
 			animset[animNum].frameLerp = ceil(1000.0f / fps);
 		}
+		if ( animNum >= ANIM_NAMED_FIRST )
+		{//NicJK: an optional 5th value on its line - how fast it moves the model (units a second)
+			token = COM_ParseExt( (const char **) &text_p, qfalse );
+			if ( token && token[0] )
+			{
+				named[animNum - ANIM_NAMED_FIRST].speed = atof( token );
+			}
+		}
 	}
 /*
 #ifdef _DEBUG
@@ -2687,6 +2946,86 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 	{
 		bgAllAnims[nextIndex].anims = animset;
 		strcpy(bgAllAnims[nextIndex].filename, filename);
+
+		//NicJK: the game's own entries it left empty, from its SWTOR-named ones (deaths, knockdowns ... keep working)
+		for ( i = 0; bgSwtorAlias[i][0]; i++ )
+		{
+			int both = GetIDForString( animTable, bgSwtorAlias[i][1] );
+			int k;
+
+			if ( both < 0 || animset[both].numFrames > 0 )
+			{
+				continue;
+			}
+			for ( k = 0; k < numNamed; k++ )
+			{
+				if ( !Q_stricmp( named[k].name, bgSwtorAlias[i][0] ) )
+				{
+					animset[both] = animset[ANIM_NAMED_FIRST + k];
+					break;
+				}
+			}
+		}
+		//NicJK: its variations
+		bgAllAnims[nextIndex].numVariants = 0;
+		bgAllAnims[nextIndex].variants = NULL;
+		if ( numVariants )
+		{
+			bgAllAnims[nextIndex].variants = (animVariant_t *) BG_Alloc( sizeof( animVariant_t ) * numVariants );
+			if ( bgAllAnims[nextIndex].variants )
+			{
+				memcpy( bgAllAnims[nextIndex].variants, variants, sizeof( animVariant_t ) * numVariants );
+				bgAllAnims[nextIndex].numVariants = numVariants;
+			}
+		}
+		//NicJK: its named animations
+		bgAllAnims[nextIndex].numNamed = 0;
+		bgAllAnims[nextIndex].named = NULL;
+		if ( numNamed )
+		{
+			bgAllAnims[nextIndex].named = (namedAnim_t *) BG_Alloc( sizeof( namedAnim_t ) * numNamed );
+			if ( bgAllAnims[nextIndex].named )
+			{
+				memcpy( bgAllAnims[nextIndex].named, named, sizeof( namedAnim_t ) * numNamed );
+				bgAllAnims[nextIndex].numNamed = numNamed;
+				int k;
+				for ( k = 0; k < numNamed; k++ )
+				{	// the stock animation others are shown in its place: one on the same frames, its alias, by its kind
+					animation_t	*me = &animset[ANIM_NAMED_FIRST + k];
+					const char	*nm = named[k].name;
+					int			fb = -1, a, m;
+
+					for ( a = 0; a < MAX_ANIMATIONS && fb < 0; a++ )
+					{
+						if ( animset[a].numFrames > 0 && animset[a].firstFrame == me->firstFrame && animset[a].numFrames == me->numFrames )
+						{
+							fb = a;
+						}
+					}
+					for ( m = 0; fb < 0 && bgSwtorAlias[m][0]; m++ )
+					{
+						if ( !Q_stricmp( bgSwtorAlias[m][0], nm ) )
+						{
+							a = GetIDForString( animTable, bgSwtorAlias[m][1] );
+							if ( a >= 0 && animset[a].numFrames > 0 )
+							{
+								fb = a;
+							}
+						}
+					}
+					if ( fb < 0 )
+					{
+						a = Q_stristr( nm, "death" ) ? BOTH_DEATH1 : ( Q_stristr( nm, "damage" ) || Q_stristr( nm, "pain" ) ) ? BOTH_PAIN1
+							: Q_stristr( nm, "attack" ) || Q_stristr( nm, "kick" ) || Q_stristr( nm, "punch" ) ? BOTH_ATTACK1
+							: Q_stristr( nm, "jump" ) ? BOTH_JUMP1 : Q_stristr( nm, "run" ) ? BOTH_RUN1
+							: Q_stristr( nm, "walk" ) ? BOTH_WALK1 : BOTH_STAND1;
+						fb = animset[a].numFrames > 0 ? a : BOTH_STAND1;
+					}
+					bgAllAnims[nextIndex].named[k].fallback = fb;
+				}
+			}
+			BG_BehaviorLoad( nextIndex, filename );	//its behavior (bg_behavior.c)
+		}
 
 		usedIndex = bgNumAllAnims;
 
@@ -3216,7 +3555,7 @@ qboolean BG_HasAnimation(int animIndex, int animation)
 	animation_t *animations;
 
 	//must be a valid anim number
-	if ( animation < 0 || animation >= MAX_ANIMATIONS )
+	if ( animation < 0 || ( animation >= MAX_ANIMATIONS && !BG_ValidAnim( animIndex, animation ) ) )
 	{
 		return qfalse;
 	}

@@ -482,6 +482,11 @@ void G_Give( gentity_t *ent, const char *name, const char *args, int argc )
 	gentity_t	*it_ent;
 	trace_t		trace;
 
+	if ( G_GiveWeaponDef( ent, name ) )
+	{	// NicJK: a weapon of its own (ext_data/weapons), by its name
+		return;
+	}
+
 	if ( !Q_stricmp( name, "all" ) )
 		give_all = qtrue;
 
@@ -536,6 +541,7 @@ void G_Give( gentity_t *ent, const char *name, const char *args, int argc )
 	if ( give_all || !Q_stricmp( name, "weapons" ) )
 	{
 		ent->client->ps.stats[STAT_WEAPONS] = (1 << (LAST_USEABLE_WEAPON+1)) - ( 1 << WP_NONE );
+		G_GiveAllWeaponDefs( ent );		// NicJK: every weapon of its own the server found too
 		if ( !give_all )
 			return;
 	}
@@ -597,6 +603,45 @@ void G_Give( gentity_t *ent, const char *name, const char *args, int argc )
 		Touch_Item( it_ent, ent, &trace );
 		if ( it_ent->inuse )
 			G_FreeEntity( it_ent );
+	}
+}
+
+/*
+==================
+Cmd_WpnItem_f
+
+NicJK: wpnitem <name> - a pickup of a weapon of its own put down in front of it (as a map's "weapon_<name>" would be;
+cheats). wpnitem: the list.
+==================
+*/
+void Cmd_WpnItem_f( gentity_t *ent )
+{
+	char		name[MAX_TOKEN_CHARS];
+	gentity_t	*it;
+	vec3_t		fwd;
+	int			i;
+
+	trap->Argv( 1, name, sizeof( name ) );
+	if ( !name[0] || !BG_WeaponDefByName( name ) )
+	{
+		for ( i = 1; i <= bgNumWeaponDefs; i++ )
+		{
+			trap->SendServerCommand( ent - g_entities, va( "print \"  %s\n\"", BG_WeaponDefNet( i )->name ) );
+		}
+		trap->SendServerCommand( ent - g_entities, "print \"wpnitem <name>: one of these lying in front of you\n\"" );
+		return;
+	}
+	it = G_Spawn( qtrue );
+	it->classname = G_NewString( va( "weapon_%s", name ) );
+	AngleVectors( ent->client->ps.viewangles, fwd, NULL, NULL );
+	fwd[2] = 0;
+	VectorNormalize( fwd );
+	VectorMA( ent->client->ps.origin, 96, fwd, it->s.origin );
+	it->s.origin[2] += 16;
+	VectorCopy( it->s.origin, it->r.currentOrigin );
+	if ( !G_SpawnWeaponDefItem( it ) )
+	{
+		G_FreeEntity( it );
 	}
 }
 
@@ -9148,6 +9193,7 @@ command_t commands[] = {
 
 	{ "gc",					Cmd_GameCommand_f,			CMD_NOINTERMISSION },
 	{ "give",				Cmd_Give_f,					CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },
+	{ "wpnitem",			Cmd_WpnItem_f,				CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },	// NicJK
 	{ "giveother",			Cmd_GiveOther_f,			CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },
 	{ "god",				Cmd_God_f,					CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },
 

@@ -2253,6 +2253,10 @@ qboolean NPC_CheckCanAttack (float attack_scale, qboolean stationary)
 	}
 	//Yaw to enemy
 	CalcEntitySpot( NPCS.NPC->enemy, SPOT_HEAD, enemy_org );
+	{//NicJK: where it will be when the shot gets there
+		extern void NPC_LeadSpot( gentity_t *self, gentity_t *enemy, vec3_t spot );
+		NPC_LeadSpot( NPCS.NPC, NPCS.NPC->enemy, enemy_org );
+	}
 	NPC_AimWiggle( enemy_org );
 
 	CalcEntitySpot( NPCS.NPC, SPOT_WEAPON, muzzle );

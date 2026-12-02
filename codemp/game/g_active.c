@@ -3041,6 +3041,7 @@ void G_HeldByMonster( gentity_t *ent, usercmd_t *ucmd )
 {
 	if ( ent
 		&& ent->client
+		&& ( ent->client->ps.eFlags2 & EF2_HELD_BY_MONSTER )	// NicJK: (creatures look at things too - cg_pose.c)
 		&& ent->client->ps.hasLookTarget )//NOTE: lookTarget is an entity number, so this presumes that client 0 is NOT a Rancor...
 	{
 		gentity_t *monster = &g_entities[ent->client->ps.lookTarget];
@@ -4305,6 +4306,13 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 
 			client->ps.speed = ent->NPC->desiredSpeed;
 		}
+		if ( g_npcSmart.integer > 2 && ent->s.NPC_class == CLASS_CREATURE && ent->enemy && !( level.time % 100 ) )
+		{//NicJK tests: what the movement gets
+			Com_Printf( "move %s: combatMove %d speed %d fwd %d right %d vel %.0f legsTimer %d pm_type %d ground %d\n", ent->NPC_type,
+				ent->NPC->combatMove, ent->client->ps.speed, ucmd->forwardmove, ucmd->rightmove,
+				VectorLength( ent->client->ps.velocity ), ent->client->ps.legsTimer, ent->client->ps.pm_type,
+				ent->client->ps.groundEntityNum );
+		}
 
 		if (ucmd->buttons & BUTTON_WALKING)
 		{ //sort of a hack I guess since MP handles walking differently from SP (has some proxy cheat prevention methods)
@@ -5242,9 +5250,45 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 #endif
 	}
 
-	GPZ_PUSH( GPZ_PMOVE );
-	Pmove (&pmove);
-	GPZ_POP();
+	G_WeaponDefCmd( ent, &pmove.cmd );	// NicJK: a weapon of its own it picks - one it has
+	G_SetWeaponDefBits( ent );
+	{
+		const int oldLegs = ent->client->ps.legsAnim, oldTorso = ent->client->ps.torsoAnim;
+		const int oldLF = ent->client->ps.legsFlip, oldTF = ent->client->ps.torsoFlip;
+		GPZ_PUSH( GPZ_PMOVE );
+		Pmove (&pmove);
+		GPZ_POP();
+		// NicJK: an animation begun by this command - its variation is picked from this command's time (the
+		// predicting client sees the same command and picks the same)
+		if ( ent->client->ps.legsAnim != oldLegs || ent->client->ps.legsFlip != oldLF )
+		{
+			ent->client->animVarStart[0] = pmove.cmd.serverTime;
+		}
+		if ( ent->client->ps.torsoAnim != oldTorso || ent->client->ps.torsoFlip != oldTF )
+		{
+			ent->client->animVarStart[1] = pmove.cmd.serverTime;
+		}
+		if ( g_debugAnimVariants.integer && ent->localAnimIndex > 1 )
+		{	// (what it picks, to compare with the client's AnimVariant lines)
+			extern stringID_table_t animTable[MAX_ANIMATIONS + 1];
+			int part;
+			for ( part = 0; part < 2; part++ )
+			{
+				const int a = part ? ent->client->ps.torsoAnim : ent->client->ps.legsAnim;
+				const int n = BG_AnimVariants( ent->localAnimIndex, a );
+				if ( n > 1 && ( part ? ( a != oldTorso || ent->client->ps.torsoFlip != oldTF )
+									 : ( a != oldLegs || ent->client->ps.legsFlip != oldLF ) ) )
+				{
+					trap->Print( "SV AnimVariant: client %d %s %s: variation %d of %d (start %d)\n", ent->s.number,
+						part ? "torso" : "legs", GetStringForID( animTable, a ),
+						BG_PickAnimVariant( ent->s.number, a, ent->client->animVarStart[part], n ), n,
+						ent->client->animVarStart[part] );
+				}
+			}
+		}
+	}
+	G_SetWeaponDefBits( ent );
+	G_WeaponDefCmdBase( ucmd );			// (the game's own code: its command with the base)
 
 	if (ent->client->solidHack)
 	{
@@ -6313,6 +6357,8 @@ void ClientEndFrame( gentity_t *ent ) {
 	int			i;
 	qboolean isNPC = qfalse;
 	int frames; //japro smoothclients
+
+	G_SetWeaponDefBits( ent );		// NicJK: its weapon of its own, as it goes out
 
 	if (ent->s.eType == ET_NPC)
 	{

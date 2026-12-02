@@ -93,6 +93,7 @@ typedef enum
 	CLASS_VEHICLE,
 	CLASS_RANCOR,
 	CLASS_WAMPA,
+	CLASS_CREATURE,			// NicJK: a creature whose attacks its .npc file describes (NPC_AI_Creature.c)
 
 	CLASS_NUM_CLASSES
 } class_t;

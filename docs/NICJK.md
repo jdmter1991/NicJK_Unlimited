@@ -17,6 +17,7 @@ World traces on huge maps were dominated by leafs holding tens of thousands of b
 - `com_jobs` worker threads for parallel server work (`-1` = one per hardware thread beyond the first, `0` = off, every loop serial); `sv_traceBench` times collision traces on the main thread and on the job threads (see [the multithreading report](reports/ENGINE_MULTITHREADING.md))
 - `g_fastJPTrace 1` (default): the duel/race-mode trace trick only looks at entities that can have a client (same results, less work on every trace)
 - `sv_botSnapshots -1` (default): no snapshots for bots until the game module reads one (the NicJK bots never do); `1` = always build them, with the number and cost of traces in it.
+- `g2_fastBones 1` (default, dedicated server): Ghoul2 bone poses, saber hit-test vertex transforms and model handles are reused when every input is bit-identical (same results, 5-9% less server frame time with 31 bots); `0` = original code. `g2_fastBonesVerify 1` computes the reused results anyway and compares them bit by bit (`G2FAST` lines). See [the Ghoul2 skeleton report](reports/G2_SKELETON_SPEEDUP.md).
 - `bot_profile <seconds>` prints the bot AI's cost per function and the `BOTEVAL` counters described in the bot document.
 - A client that is still loading the map is no longer sent transient commands (chat, prints, kill messages). With a full server these filled its command queue and dropped it at "awaiting gamestate".
 - Team spawning: when no spawn point was free, the game handed out the first one of that kind, enabled or not, so a whole wave of players spawned on one spot. It now picks a random enabled one.
@@ -34,7 +35,7 @@ Measured uncapped on the earlier Korriban map: 94 to 159 frames per second at th
 
 ## Per-model animations
 
-`per-model-anims-config.cfg` lets the same move play a different animation per player model (for example a Sith model's stance, taunt or kata), off unless `g_permodelanims` / `cg_permodelanims` is set. Gameplay timing stays the same unless a line asks for it. See [NICJK_ANIMREMAP.md](NICJK_ANIMREMAP.md).
+`per-model-anims-config.cfg` lets the same move play a different animation per player model (for example a Sith model's stance, taunt or kata), on by default (`g_permodelanims 1` / `cg_permodelanims 1`; 0 turns it off). Models or animations the files do not cover, or whose animation files are missing, play the normal animations. Gameplay timing stays the same unless a line asks for it. See [NICJK_ANIMREMAP.md](NICJK_ANIMREMAP.md).
 
 ## Bots
 

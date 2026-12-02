@@ -184,6 +184,9 @@ cvar_t	*r_noPrecacheGLA;
 
 cvar_t	*r_noServerGhoul2;
 cvar_t	*r_Ghoul2AnimSmooth=0;
+extern cvar_t	*g2_fastBones;
+extern cvar_t	*g2_fastBonesVerify;
+void G2_FastBonesReport( const char *why );
 cvar_t	*r_Ghoul2UnSqashAfterSmooth=0;
 //cvar_t	*r_Ghoul2UnSqash;
 //cvar_t	*r_Ghoul2TimeBase=0; from single player
@@ -533,6 +536,8 @@ void RE_Shutdown( qboolean destroyWindow, qboolean restarting ) {
 
 //	Com_Printf ("RE_Shutdown( %i )\n", destroyWindow );
 
+	G2_FastBonesReport( "shutdown" );
+
 	for ( size_t i = 0; i < numCommands; i++ )
 		ri.Cmd_RemoveCommand( commands[i].cmd );
 
@@ -558,6 +563,10 @@ refexport_t *GetRefAPI ( int apiVersion, refimport_t *rimp ) {
 
 	assert( rimp );
 	ri = *rimp;
+
+	// the dedicated server never calls R_Init / R_Register
+	g2_fastBones						= ri.Cvar_Get( "g2_fastBones",						"1",						CVAR_NONE, "Ghoul2: reuse bone poses, collision vertex transforms and model handles whose inputs are bit-identical (0 = original code)" );
+	g2_fastBonesVerify					= ri.Cvar_Get( "g2_fastBonesVerify",				"0",						CVAR_NONE, "With g2_fastBones: compute reusable poses anyway and compare them bit by bit (counts printed as G2FAST lines)" );
 
 	memset( &re, 0, sizeof( re ) );
 

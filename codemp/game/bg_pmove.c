@@ -8215,6 +8215,64 @@ static qboolean BG_AreRunWalkAnimsFixed(void) {
 PM_Footsteps
 ===============
 */
+/*
+-------------------------
+NicJK: movement by name
+
+An NPC whose own animation set has names of its own (SWTOR's) plays what its behavior picks from how it moves
+(bg_behavior.c: its folder's behavior.beh, else the built-in one). Players keep the game's own (their animation
+numbers are gameplay). An action that holds its animation (an attack, pain, a transition, a fidget) plays out first.
+-------------------------
+*/
+extern int bgNumAllAnims;
+
+static qboolean PM_NamedLocomotion( void )
+{
+	int idx, anim, once;
+
+	if ( !pm_entSelf || pm->ps->clientNum < MAX_CLIENTS )
+	{
+		return qfalse;
+	}
+	idx = pm_entSelf->localAnimIndex;
+	if ( idx <= 1 || idx >= bgNumAllAnims || !bgAllAnims[idx].numNamed )
+	{
+		return qfalse;
+	}
+	if ( pm->ps->legsTimer > 0 )
+	{//an action plays out
+		return qtrue;
+	}
+	{//SWTOR's Stance: Combat with an enemy close, Ready with one about, else Normal
+		int stance = ( pm->ps->eFlags2 & EF2_ALERTED ) ? BEH_STANCE_READY : BEH_STANCE_NORMAL;
+		int parts = pm->ps->torsoTimer > 0 ? SETANIM_LEGS : SETANIM_BOTH;	// (an upper-body action: the legs only)
+#ifdef _GAME
+		gentity_t *self = &g_entities[pm->ps->clientNum];
+
+		if ( self->enemy && self->enemy->inuse )
+		{
+			stance = Distance( self->r.currentOrigin, self->enemy->r.currentOrigin ) < 512 ? BEH_STANCE_COMBAT
+																						  : BEH_STANCE_READY;
+		}
+#endif
+		anim = BG_BehaviorPick( idx, pm->ps->clientNum, pm->cmd.serverTime, pm->ps, pm->xyspeed,
+								(qboolean)( ( pm->ps->eFlags2 & EF2_ALERTED ) != 0 ), pm->waterlevel, stance, &once );
+		if ( anim < 0 )
+		{//(its behavior has nothing for this: the game's own choice)
+			return qfalse;
+		}
+		if ( once )
+		{
+			PM_SetAnim( parts, anim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD );
+		}
+		else if ( pm->ps->legsAnim != anim || ( parts == SETANIM_BOTH && pm->ps->torsoAnim != anim ) )
+		{
+			PM_SetAnim( parts, anim, SETANIM_FLAG_NORMAL );
+		}
+	}
+	return qtrue;
+}
+
 static void PM_Footsteps( void ) {
 	float		bobmove;
 	int			old;
@@ -8253,6 +8311,11 @@ static void PM_Footsteps( void ) {
 	//
 	pm->xyspeed = sqrt( pm->ps->velocity[0] * pm->ps->velocity[0]
 		+  pm->ps->velocity[1] * pm->ps->velocity[1] );
+
+	if ( PM_NamedLocomotion() )
+	{//NicJK: its own named movement animations
+		return;
+	}
 
 	if (pm->ps->saberMove == LS_SPINATTACK)
 	{
@@ -9067,12 +9130,56 @@ void BG_ClearRocketLock( playerState_t *ps )
 PM_BeginWeaponChange
 ===============
 */
+/*
+NicJK: weapons of their own (bg_weapondefs.c) - each its own weapon, added to the game's: a command picks one with
+WP_NUM_WEAPONS + its number in the server's list - 1 (the server took out those it does not have). It is held on its base
+(ps->weapon, everything the game's own code does with it) with its number in holocronBits; changing to it - from
+another, or from the game's own gun of the same base - drops one and raises the other, as the game does. Its base need
+not be had itself.
+*/
+static int pm_wantDef;				// the weapon of its own this command picks, 0: the game's own
+
+static void PM_WeaponDefCmd( void )
+{
+	int w = pm->cmd.weapon;
+
+	pm_wantDef = 0;
+	if ( w >= WP_NUM_WEAPONS && pm->ps->clientNum < MAX_CLIENTS )
+	{
+		const weaponDef_t *wd = BG_WeaponDefNet( w - WP_NUM_WEAPONS + 1 );
+		if ( wd && wd->base > WP_NONE && wd->base < WP_NUM_WEAPONS )
+		{
+			pm_wantDef = w - WP_NUM_WEAPONS + 1;
+			pm->cmd.weapon = wd->base;
+		}
+		else
+		{	// (one we lack: stay as we are)
+			pm->cmd.weapon = pm->ps->weapon;
+			pm_wantDef = (int)WEAPONDEF_OF( pm->ps->holocronBits );
+		}
+	}
+}
+
+/* the base it changes to may be had as one of its own, not itself */
+static qboolean PM_HasWeaponOrDef( int weapon )
+{
+	const weaponDef_t *wd = pm_wantDef ? BG_WeaponDefNet( pm_wantDef ) : NULL;
+	return (qboolean)( ( pm->ps->stats[STAT_WEAPONS] & ( 1 << weapon ) ) || ( wd && wd->base == weapon ) );
+}
+
+/* a change wanted: another weapon, or the same base another of its own (or its own the game's) */
+static qboolean PM_WeaponChangeWanted( void )
+{
+	return (qboolean)( pm->ps->weapon != pm->cmd.weapon
+		|| ( pm->ps->clientNum < MAX_CLIENTS && (int)WEAPONDEF_OF( pm->ps->holocronBits ) != pm_wantDef ) );
+}
+
 void PM_BeginWeaponChange( int weapon ) {
 	if ( weapon <= WP_NONE || weapon >= WP_NUM_WEAPONS ) {
 		return;
 	}
 
-	if ( !( pm->ps->stats[STAT_WEAPONS] & ( 1 << weapon ) ) ) {
+	if ( !PM_HasWeaponOrDef( weapon ) ) {	// NicJK: (or one of its own on that base)
 		return;
 	}
 
@@ -9122,8 +9229,14 @@ void PM_FinishWeaponChange( void ) {
 		weapon = WP_NONE;
 	}
 
-	if ( !( pm->ps->stats[STAT_WEAPONS] & ( 1 << weapon ) ) ) {
+	if ( !PM_HasWeaponOrDef( weapon ) ) {	// NicJK: (or one of its own on that base)
 		weapon = WP_NONE;
+	}
+	if ( pm->ps->clientNum < MAX_CLIENTS )
+	{	// NicJK: which of its own it now holds (0: the game's own)
+		const weaponDef_t *wd_ = pm_wantDef ? BG_WeaponDefNet( pm_wantDef ) : NULL;
+		pm->ps->holocronBits = ( pm->ps->holocronBits & HOLOCRON_BITS )
+			| WEAPONDEF_BITS( ( wd_ && wd_->base == weapon ) ? pm_wantDef : 0 );
 	}
 
 	if (weapon == WP_SABER)
@@ -10700,7 +10813,7 @@ if (pm->ps->duelInProgress)
 #if _GAME
 #if _SPECIFICWEAPONTIME
 	if ((JK2O_TWEAKWEAPONS & WT_TRIBES) && !pm->ps->stats[STAT_RACEMODE]) {
-		if (pm->ps->weapon != pm->cmd.weapon) {
+		if (PM_WeaponChangeWanted()) {
 			if (((gentity_t *)pm_entSelf)->client->specificWeaponTime[pm->ps->weapon] <= 0)
 			PM_BeginWeaponChange(pm->cmd.weapon);
 		}
@@ -10709,7 +10822,7 @@ if (pm->ps->duelInProgress)
 #endif
 #endif
 	if ( pm->ps->weaponTime <= 0 || pm->ps->weaponstate != WEAPON_FIRING ) {
-		if ( pm->ps->weapon != pm->cmd.weapon ) {
+		if ( PM_WeaponChangeWanted() ) {	// NicJK: (or another of its own)
 			PM_BeginWeaponChange( pm->cmd.weapon );
 		}
 	}
@@ -10719,7 +10832,7 @@ if (pm->ps->duelInProgress)
 	if ((JK2O_TWEAKWEAPONS & WT_TRIBES) && !pm->ps->stats[STAT_RACEMODE])
 	{
 		if (((gentity_t *)pm_entSelf)->client->specificWeaponTime[pm->ps->weapon] > 0) {
-			if (pm->ps->weapon != pm->cmd.weapon) {
+			if (PM_WeaponChangeWanted()) {
 				PM_FinishWeaponChange();
 			}
 			return;
@@ -11153,6 +11266,14 @@ if (pm->ps->duelInProgress)
 #endif
 	}
 
+	{	// NicJK: a weapon of its own: its own ammo a shot
+		const weaponDef_t *wd_ = BG_PlayerWeaponDef( pm->ps );
+		if ( wd_ && amount > 0 )
+		{
+			amount = wd_->mode[( pm->cmd.buttons & BUTTON_ALT_ATTACK ) ? 1 : 0].ammo;
+		}
+	}
+
 	pm->ps->weaponstate = WEAPON_FIRING;
 
 	// take an ammo away if not infinite
@@ -11357,6 +11478,13 @@ if (pm->ps->duelInProgress)
 	}
 #endif
 
+	{	// NicJK: a weapon of its own (ext_data/weapons): its own rate of fire - server and client alike
+		const weaponDef_t *wd_ = BG_PlayerWeaponDef( pm->ps );
+		if ( wd_ )
+		{
+			addTime = wd_->mode[( pm->cmd.buttons & BUTTON_ALT_ATTACK ) ? 1 : 0].fireTime;
+		}
+	}
 
 	if (JK2PM())
 	{ // JK2 1.02 (mv bg_pmove.c:3877-3884): rage fire rate on both sides, so the cgame predicts it
@@ -14210,6 +14338,7 @@ void PmoveSingle (pmove_t *pmove) {
 	int savedGravity = 0;
 
 	pm = pmove;
+	PM_WeaponDefCmd();	// NicJK: a weapon of its own picked: its base, and which
 
 	// MB2-style manual block (g_mb2manualblock): alt attack held with a lit saber is the guard.
 	// While guarding there is no saber throw, kick or kata from alt attack, and no running.
@@ -15987,8 +16116,12 @@ void Pmove (pmove_t *pmove) {
 
 	// chop the move up if it is too long, to prevent framerate
 	// dependent behavior
+	{
+	const int cmdWeapon = pmove->cmd.weapon;	// NicJK: (each step reads the weapon as sent - a step turns one of its own into its base)
 	while ( pmove->ps->commandTime != finalTime ) {
 		int		msec;
+
+		pmove->cmd.weapon = cmdWeapon;
 
 		msec = finalTime - pmove->ps->commandTime;
 		if (IsRacemode(pmove->ps)) { //Using float now
@@ -16018,6 +16151,7 @@ void Pmove (pmove_t *pmove) {
 		if ( pmove->ps->pm_flags & PMF_JUMP_HELD ) {
 			pmove->cmd.upmove = 20;
 		}
+	}
 	}
 }
 

@@ -1132,6 +1132,10 @@ Called when each game quits,
 before Sys_Quit or Sys_Error
 ================
 */
+#ifdef DEDICATED
+void G2_FastBonesReport( const char *why );	// rd-dedicated/tr_ghoul2.cpp
+#endif
+
 void SV_Shutdown( char *finalmsg )
 {
 	if ( !com_sv_running || !com_sv_running->integer )
@@ -1140,6 +1144,10 @@ void SV_Shutdown( char *finalmsg )
 	}
 
 //	Com_Printf( "----- Server Shutdown -----\n" );
+
+#ifdef DEDICATED
+	G2_FastBonesReport( "shutdown" );
+#endif
 
 	if ( svs.clients && !com_errorEntered ) {
 		SV_FinalMessage( finalmsg );

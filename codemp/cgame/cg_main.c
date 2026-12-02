@@ -3225,6 +3225,7 @@ Ghoul2 Insert End
 	CG_RegisterCvars();
 
 	CG_InitConsoleCommands();
+	CG_PoseClear();	// NicJK
 
 	// chatlogs
 	if (cg_logChat.integer & JAPRO_CHATLOG_ENABLE) {
@@ -3293,6 +3294,8 @@ Ghoul2 Insert End
 	cgs.levelStartTime = atoi( s );
 
 	CG_ParseServerinfo();
+
+	CG_InitWeaponDefs();	// NicJK: weapons as files (ext_data/weapons) and the server's list of them
 
 	// load the new map
 //	CG_LoadingString( "collision map" );

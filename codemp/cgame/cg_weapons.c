@@ -663,6 +663,35 @@ Ghoul2 Insert End
 			shader = cgs.media.lightningFlash;
 			scale = 1.75f;
 		}
+		{	// NicJK: a weapon of its own - its own glow (SWTOR's Power Shot cast, in its colour), on both guns of a pair
+			int			guns_ = 1;
+			qhandle_t	own_ = CG_WeaponDefChargeShader( cent, &guns_ );
+			if ( own_ )
+			{
+				shader = own_;
+				if ( guns_ == 2 && thirdPerson && trap->G2API_HasGhoul2ModelOnIndex( &( cent->ghoul2 ), 2 ) )
+				{
+					mdxaBone_t	bm;
+					int			b2 = trap->G2API_AddBolt( cent->ghoul2, 2, "*flash" );
+					float		v2 = ( cg.time - cent->currentState.constantLight ) * 0.001f;
+					if ( b2 >= 0 && trap->G2API_GetBoltMatrix( cent->ghoul2, 2, b2, &bm, newAngles, cent->lerpOrigin, cg.time,
+							cgs.gameModels, cent->modelScale ) )
+					{
+						addspriteArgStruct_t a2;
+						v2 = ( v2 < 0 ? 0 : v2 > 1 ? 1 : v2 ) + Q_flrand( 0.0f, 1.0f ) * 0.5f;
+						memset( &a2, 0, sizeof( a2 ) );
+						BG_GiveMeVectorFromMatrix( &bm, ORIGIN, a2.origin );
+						a2.scale = 3.0f * v2;
+						a2.sAlpha = a2.eAlpha = 0.7f;
+						a2.rotation = Q_flrand( 0.0f, 1.0f ) * 360;
+						a2.life = 1.0f;
+						a2.shader = own_;
+						a2.flags = 0x08000000;
+						trap->FX_AddSprite( &a2 );
+					}
+				}
+			}
+		}
 
 		if ( val < 0.0f )
 		{
@@ -1156,8 +1185,8 @@ qboolean CG_WeaponSelectable( int i ) {
 		return qfalse;
 	}
 
-	if ( ! (cg.predictedPlayerState.stats[ STAT_WEAPONS ] & ( 1 << i ) ) ) {
-		return qfalse;
+	if ( ! (cg.predictedPlayerState.stats[ STAT_WEAPONS ] & ( 1 << i ) ) && !CG_NextOwnedDef( i, 0 ) ) {
+		return qfalse;	// NicJK: (a slot with only a weapon of its own on it is had too)
 	}
 
 	return qtrue;
@@ -1179,6 +1208,189 @@ int weaponIcon(int i) {
 CG_DrawWeaponSelect
 ===================
 */
+/* NicJK: the weapons in the order the game cycles them (CG_NextWeapon_f: the concussion rifle after the flechette, the
+   old bryar after the det pack), each of its own right after the game's gun it rides on - what the bar shows and what
+   next / prev go through, the same list (they went different ways, 2026-11-30). selectable: only what can be picked
+   now (else: what the bar shows - the game's guns it has, out of ammo too, but no empty thermals / trip mines) */
+static int CG_WeaponEntries( int *ew, int *ed, qboolean selectable )
+{
+	static const int order[] = { WP_STUN_BATON, WP_MELEE, WP_SABER, WP_BRYAR_PISTOL, WP_BLASTER, WP_DISRUPTOR,
+		WP_BOWCASTER, WP_REPEATER, WP_DEMP2, WP_FLECHETTE, WP_CONCUSSION, WP_ROCKET_LAUNCHER, WP_THERMAL, WP_TRIP_MINE,
+		WP_DET_PACK, WP_BRYAR_OLD };
+	int bits = cg.predictedPlayerState.stats[STAT_WEAPONS], n = 0, k, i, d;
+
+	for ( k = 0; k < (int)ARRAY_LEN( order ); k++ )
+	{
+		i = order[k];
+		if ( selectable ? ( ( bits & ( 1 << i ) ) && CG_WeaponSelectable( i ) )
+						: ( ( bits & ( 1 << i ) ) && ( CG_WeaponSelectable( i ) || ( i != WP_THERMAL && i != WP_TRIP_MINE ) ) ) )
+		{
+			ew[n] = i;
+			ed[n++] = 0;
+		}
+		for ( d = CG_NextOwnedDef( i, 0 ); d; d = CG_NextOwnedDef( i, d ) )
+		{
+			if ( !selectable || CG_WeaponSelectable( i ) )
+			{
+				ew[n] = i;
+				ed[n++] = d;
+			}
+		}
+	}
+	return n;
+}
+
+/* NicJK: next (dir 1) / prev (-1) along that list when it has weapons of its own - qfalse: the game's way */
+static qboolean CG_WeaponEntryStep( int dir )
+{
+	static int	ew[WP_NUM_WEAPONS + MAX_WEAPON_DEFS], ed[WP_NUM_WEAPONS + MAX_WEAPON_DEFS];
+	int			n, cur = -1, k, i;
+	qboolean	own = qfalse;
+
+	for ( i = 0; i < ( MAX_WEAPON_DEFS + 31 ) / 32; i++ )
+	{
+		own = (qboolean)( own || cg.weaponDefsOwned[i] );
+	}
+	if ( !own || !( n = CG_WeaponEntries( ew, ed, qtrue ) ) )
+	{
+		return qfalse;
+	}
+	for ( k = 0; k < n; k++ )
+	{
+		if ( ew[k] == cg.weaponSelect && ( ed[k] == cg.weaponDefSelect || ( cur < 0 && !ed[k] ) ) )
+		{
+			cur = k;
+		}
+	}
+	k = cur < 0 ? 0 : ( cur + dir + n ) % n;
+	if ( ew[k] != cg.weaponSelect )
+	{
+		trap->S_MuteSound( cg.snap->ps.clientNum, CHAN_WEAPON );
+	}
+	cg.weaponSelectTime = cg.time;
+	cg.weaponSelect = ew[k];
+	cg.weaponDefSelect = ed[k];
+	CG_SetFireMode( cg.weaponSelect );
+	return qtrue;
+}
+
+/* NicJK: one weapon of the bar at x, y (its own icon, or the game's), its ammo above it */
+static void CG_DrawWeaponSelectEntry( int w, int def, float x, float y, float size, float ammoScale )
+{
+	qboolean	ammo = CG_WeaponCheck( w );
+
+	CG_RegisterWeapon( w );
+	if ( w != WP_SABER && w != WP_MELEE && w != WP_STUN_BATON && w != WP_BRYAR_PISTOL && cg_weaponCycleAmmo.integer )
+	{
+		char ammoStr[16];
+		Com_sprintf( ammoStr, sizeof( ammoStr ), "%i", cg.predictedPlayerState.ammo[weaponData[w].ammoIndex] );
+		CG_Text_Paint( x + ( size * cgs.widthRatioCoef - CG_Text_Width( ammoStr, ammoScale, FONT_SMALL2 ) ) / 2, y - 10,
+			ammoScale, colorTable[CT_YELLOW], ammoStr, 0.0f, 0, 3, FONT_SMALL2 );
+	}
+	trap->R_SetColor( colorTable[CT_WHITE] );
+	if ( !def || !CG_DrawWeaponDefIcon( def, x, y, size * cgs.widthRatioCoef, size, ammo ) )
+	{
+		CG_DrawPic( x, y, size * cgs.widthRatioCoef, size, ammo ? weaponIcon( w ) : cgs.media.weaponIcons_NA[w] );
+	}
+	trap->R_SetColor( colorTable[CT_WHITE] );
+}
+
+/*
+NicJK: the bar when it has weapons of their own - every one in it, each after the game's gun it rides on (the game's
+order), the chosen one big in the middle, the others to either side as many as fit (before: they only took the middle
+picture over at their gun's place). qfalse: none of its own - the game's bar.
+*/
+static qboolean CG_DrawWeaponSelectList( int yOffset )
+{
+	static int	ew[WP_NUM_WEAPONS + MAX_WEAPON_DEFS], ed[WP_NUM_WEAPONS + MAX_WEAPON_DEFS];
+	int			bits = cg.predictedPlayerState.stats[STAT_WEAPONS], n = 0, cur = -1, i, d, k, sideMax, left, right;
+	int			smallIconSize = 40, bigIconSize = 80, pad = 12, x = 320, y = 410;
+	float		holdX;
+	qboolean	own = qfalse;
+
+	for ( i = 0; i < ( MAX_WEAPON_DEFS + 31 ) / 32; i++ )
+	{
+		own = (qboolean)( own || cg.weaponDefsOwned[i] );
+	}
+	if ( !own )
+	{
+		return qfalse;
+	}
+	n = CG_WeaponEntries( ew, ed, qfalse );
+	(void)bits;
+	(void)d;
+	for ( k = 0; k < n; k++ )
+	{
+		if ( ew[k] == cg.weaponSelect && ( ed[k] == cg.weaponDefSelect || ( cur < 0 && !ed[k] ) ) )
+		{
+			cur = k;
+		}
+	}
+	if ( !n || cur < 0 )
+	{
+		return qfalse;
+	}
+	if ( cgs.widthRatioCoef >= 0.8f )
+	{
+		sideMax = cg_hudFiles.integer != 1 ? 3 : 4;
+	}
+	else if ( cgs.widthRatioCoef >= 0.625f )
+	{
+		sideMax = cg_hudFiles.integer != 1 ? 5 : 6;
+	}
+	else
+	{
+		sideMax = 7;
+	}
+	if ( n - 1 > 2 * sideMax )
+	{
+		left = right = sideMax;
+	}
+	else
+	{
+		left = ( n - 1 ) / 2;
+		right = ( n - 1 ) - left;
+	}
+	holdX = x - ( bigIconSize / 2 + pad + smallIconSize ) * cgs.widthRatioCoef;
+	for ( k = 1; k <= left; k++ )
+	{
+		int e = ( cur - k + n ) % n;
+		CG_DrawWeaponSelectEntry( ew[e], ed[e], holdX, y + 10 + yOffset, smallIconSize, 0.6f );
+		holdX -= ( smallIconSize + pad ) * cgs.widthRatioCoef;
+	}
+	CG_DrawWeaponSelectEntry( ew[cur], ed[cur], x - bigIconSize / 2 * cgs.widthRatioCoef,
+		( y - ( bigIconSize - smallIconSize ) / 2 ) + 10 + yOffset, bigIconSize, 0.8f );
+	holdX = x + ( bigIconSize / 2 + pad ) * cgs.widthRatioCoef;
+	for ( k = 1; k <= right; k++ )
+	{
+		int e = ( cur + k ) % n;
+		CG_DrawWeaponSelectEntry( ew[e], ed[e], holdX, y + 10 + yOffset, smallIconSize, 0.6f );
+		holdX += ( smallIconSize + pad ) * cgs.widthRatioCoef;
+	}
+	{	// its name
+		vec4_t textColor = { .875f, .718f, .121f, 1.0f };
+		if ( ed[cur] && BG_WeaponDefNet( ed[cur] ) )
+		{
+			CG_DrawProportionalString( 320, y + 45 + yOffset, (char *)BG_WeaponDefNet( ed[cur] )->display, UI_CENTER | UI_SMALLFONT, textColor );
+		}
+		else if ( cg_weapons[ew[cur]].item )
+		{
+			char text[1024], upperKey[1024];
+			Q_strncpyz( upperKey, cg_weapons[ew[cur]].item->classname, sizeof( upperKey ) );
+			if ( trap->SE_GetStringTextString( va( "SP_INGAME_%s", Q_strupr( upperKey ) ), text, sizeof( text ) ) )
+			{
+				CG_DrawProportionalString( 320, y + 45 + yOffset, text, UI_CENTER | UI_SMALLFONT, textColor );
+			}
+			else
+			{
+				CG_DrawProportionalString( 320, y + 45 + yOffset, cg_weapons[ew[cur]].item->classname, UI_CENTER | UI_SMALLFONT, textColor );
+			}
+		}
+	}
+	trap->R_SetColor( NULL );
+	return qtrue;
+}
+
 void CG_DrawWeaponSelect( void ) {
 	int				i;
 	int				bits, value;
@@ -1210,6 +1422,11 @@ void CG_DrawWeaponSelect( void ) {
 
 	// showing weapon select clears pickup item display, but not the blend blob
 	cg.itemPickupTime = 0;
+
+	if ( CG_DrawWeaponSelectList( yOffset ) )
+	{	// NicJK: weapons of their own in the bar, each in its place
+		return;
+	}
 
 	bits = cg.predictedPlayerState.stats[ STAT_WEAPONS ];
 
@@ -1404,7 +1621,13 @@ void CG_DrawWeaponSelect( void ) {
         }
         trap->R_SetColor(colorTable[CT_WHITE]);
 
-		if (!CG_WeaponCheck(cg.weaponSelect))
+		if ( cg.weaponDefSelect && CG_DrawWeaponDefIcon( cg.weaponDefSelect, x-(bigIconSize/2 * cgs.widthRatioCoef),
+				(y-((bigIconSize-smallIconSize)/2))+10+yOffset, bigIconSize * cgs.widthRatioCoef, bigIconSize,
+				CG_WeaponCheck(cg.weaponSelect) ) )
+		{	// NicJK: a weapon of its own - its own icon
+			trap->R_SetColor(colorTable[CT_WHITE]);
+		}
+		else if (!CG_WeaponCheck(cg.weaponSelect))
 		{
 			CG_DrawPic( x-(bigIconSize/2 * cgs.widthRatioCoef), (y-((bigIconSize-smallIconSize)/2))+10+yOffset, bigIconSize * cgs.widthRatioCoef, bigIconSize, cgs.media.weaponIcons_NA[cg.weaponSelect] ); //JAPRO - Clientside - Ratio fix
 		}
@@ -1508,7 +1731,12 @@ void CG_DrawWeaponSelect( void ) {
 	}
 
 	// draw the selected name
-	if ( cg_weapons[ cg.weaponSelect ].item )
+	if ( CG_WeaponDefSelectName() )
+	{	// NicJK: a weapon of its own - its name
+		vec4_t textColor = { .875f, .718f, .121f, 1.0f };
+		CG_DrawProportionalString( 320, y+45+yOffset, (char *)CG_WeaponDefSelectName(), UI_CENTER|UI_SMALLFONT, textColor );
+	}
+	else if ( cg_weapons[ cg.weaponSelect ].item )
 	{
 		vec4_t			textColor = { .875f, .718f, .121f, 1.0f };
 		char	text[1024];
@@ -1557,6 +1785,18 @@ void CG_NextWeapon_f( void ) {
 	}
 
 	cg.weaponSelectTime = cg.time;
+	if ( CG_WeaponEntryStep( 1 ) )
+	{	// NicJK: weapons of its own - along the bar's own list
+		return;
+	}
+	{	// NicJK: its weapons of their own on this slot first (after the game's own gun)
+		int net_ = CG_NextOwnedDef( cg.weaponSelect, cg.weaponDefSelect );
+		if ( net_ && CG_WeaponSelectable( cg.weaponSelect ) )
+		{
+			cg.weaponDefSelect = net_;
+			return;
+		}
+	}
 	original = cg.weaponSelect;
 
 	for ( i = 0 ; i < WP_NUM_WEAPONS ; i++ ) {
@@ -1594,6 +1834,10 @@ void CG_NextWeapon_f( void ) {
 	{
 		trap->S_MuteSound(cg.snap->ps.clientNum, CHAN_WEAPON);
 	}
+	{	// NicJK: on a new slot - the game's own gun there first, else its first of its own
+		int stock_ = cg.predictedPlayerState.stats[STAT_WEAPONS] & ( 1 << cg.weaponSelect );
+		cg.weaponDefSelect = stock_ ? 0 : CG_NextOwnedDef( cg.weaponSelect, 0 );
+	}
 	CG_SetFireMode(cg.weaponSelect);
 }
 
@@ -1625,6 +1869,19 @@ void CG_PrevWeapon_f( void ) {
 	}
 
 	cg.weaponSelectTime = cg.time;
+	if ( CG_WeaponEntryStep( -1 ) )
+	{	// NicJK: weapons of its own - along the bar's own list
+		return;
+	}
+	if ( cg.weaponDefSelect )
+	{	// NicJK: the one before on this slot (the game's own gun last back)
+		int net_ = CG_PrevOwnedDef( cg.weaponSelect, cg.weaponDefSelect );
+		if ( net_ || ( cg.predictedPlayerState.stats[STAT_WEAPONS] & ( 1 << cg.weaponSelect ) ) )
+		{
+			cg.weaponDefSelect = net_;
+			return;
+		}
+	}
 	original = cg.weaponSelect;
 
 	for ( i = 0 ; i < WP_NUM_WEAPONS ; i++ ) {
@@ -1661,6 +1918,9 @@ void CG_PrevWeapon_f( void ) {
 	else
 	{
 		trap->S_MuteSound(cg.snap->ps.clientNum, CHAN_WEAPON);
+	}
+	{	// NicJK: on a new slot - its last of its own, else the game's own gun there
+		cg.weaponDefSelect = CG_PrevOwnedDef( cg.weaponSelect, 0 );
 	}
 	CG_SetFireMode(cg.weaponSelect);
 }
@@ -1728,8 +1988,9 @@ void CG_Weapon_f( void ) {
 
 		if (num == WP_BRYAR_PISTOL)
 		{
-			if (!(cg.snap->ps.stats[STAT_WEAPONS] & (1<<WP_BRYAR_PISTOL)) && !(cg.snap->ps.stats[STAT_WEAPONS] & (1<<WP_BRYAR_OLD)))
-			{ //can't use either pistol
+			if (!(cg.snap->ps.stats[STAT_WEAPONS] & (1<<WP_BRYAR_PISTOL)) && !(cg.snap->ps.stats[STAT_WEAPONS] & (1<<WP_BRYAR_OLD))
+				&& !CG_NextOwnedDef( WP_BRYAR_PISTOL, 0 ) && !CG_NextOwnedDef( WP_BRYAR_OLD, 0 ))
+			{ //can't use either pistol (NicJK: nor a pistol of its own)
 				if ((cg.snap->ps.stats[STAT_WEAPONS] & (1<<WP_MELEE)))//switch to melee
 					num = WP_MELEE;
 				else if (cg.snap->ps.stats[STAT_WEAPONS] & (1<<WP_STUN_BATON)) //switch to stun baton if melee isnt available
@@ -1741,6 +2002,10 @@ void CG_Weapon_f( void ) {
 					num = WP_BRYAR_OLD;
 				else if (cg.snap->ps.weapon == WP_BRYAR_OLD)
 					num = WP_BRYAR_PISTOL;
+			}
+			if (num == WP_BRYAR_PISTOL && !CG_WeaponSelectable(WP_BRYAR_PISTOL) && CG_WeaponSelectable(WP_BRYAR_OLD))
+			{ //NicJK: only the old bryar's guns (a pistol of its own on it) - the cycle below takes it from there
+				num = WP_BRYAR_OLD;
 			}
 		}
 		else if (num == WP_BLASTER && !(cg.snap->ps.stats[STAT_WEAPONS] & (1<<WP_BLASTER)) && (cg.snap->ps.stats[STAT_WEAPONS] & (1<<WP_STUN_BATON)))
@@ -1796,7 +2061,7 @@ void CG_Weapon_f( void ) {
 
 	cg.weaponSelectTime = cg.time;
 
-	if ( ! ( cg.snap->ps.stats[STAT_WEAPONS] & ( 1 << num ) ) )
+	if ( ! ( cg.snap->ps.stats[STAT_WEAPONS] & ( 1 << num ) ) && !CG_NextOwnedDef( num, 0 ) )
 	{
 		if (num == WP_SABER)
 		{ //don't have saber, try melee on the same slot
@@ -1818,6 +2083,51 @@ void CG_Weapon_f( void ) {
 		trap->S_MuteSound(cg.snap->ps.clientNum, CHAN_WEAPON);
 	}
 
+	{	// NicJK: the slot's guns in turn, the key again going on to the next - each base the game's own gun first,
+		// then its weapons of their own. The pistol key holds two bases: the bryar, then the old bryar (the dual
+		// pistols are on it) - the game's own hack above only went there when the old bryar itself was owned
+		int			bases[2], nb = 1, k, d, cnt = 0, cur = -1, pick;
+		static int	ew[2 * ( MAX_WEAPON_DEFS + 1 )], ed[2 * ( MAX_WEAPON_DEFS + 1 )];
+
+		bases[0] = num;
+		if ( num == WP_BRYAR_PISTOL || num == WP_BRYAR_OLD )
+		{
+			bases[0] = WP_BRYAR_PISTOL;
+			bases[1] = WP_BRYAR_OLD;
+			nb = 2;
+		}
+		for ( k = 0; k < nb; k++ )
+		{
+			if ( cg.snap->ps.stats[STAT_WEAPONS] & ( 1 << bases[k] ) )
+			{
+				ew[cnt] = bases[k];
+				ed[cnt++] = 0;
+			}
+			for ( d = CG_NextOwnedDef( bases[k], 0 ); d; d = CG_NextOwnedDef( bases[k], d ) )
+			{
+				ew[cnt] = bases[k];
+				ed[cnt++] = d;
+			}
+		}
+		if ( !cnt )
+		{
+			return;
+		}
+		for ( k = 0; k < cnt; k++ )
+		{
+			if ( ew[k] == cg.weaponSelect && ed[k] == cg.weaponDefSelect )
+			{
+				cur = k;
+			}
+		}
+		pick = cur >= 0 ? ( cur + 1 ) % cnt : 0;
+		if ( ew[pick] != cg.weaponSelect )
+		{
+			trap->S_MuteSound( cg.snap->ps.clientNum, CHAN_WEAPON );
+		}
+		num = ew[pick];
+		cg.weaponDefSelect = ed[pick];
+	}
 	cg.weaponSelect = num;
 	CG_SetFireMode(cg.weaponSelect);
 }
@@ -2525,6 +2835,11 @@ void CG_FireWeapon( centity_t *cent, qboolean altFire ) {
 		return;
 	}
 
+	if ( CG_WeaponDefFire( cent, altFire ) )
+	{	// NicJK: a weapon of its own - its flash, its sound
+		return;
+	}
+
 	weap = &cg_weapons[ ent->weapon ];
 
 	// mark the entity as muzzle flashing, so when it is added it will
@@ -3204,6 +3519,11 @@ void *CG_G2WeaponInstance(centity_t *cent, int weapon)
 
 	if (weapon != WP_SABER)
 	{
+		void *own = CG_WeaponDefInstance( cent, weapon, 0 );	// NicJK: a weapon of its own (ext_data/weapons)
+		if ( own )
+		{
+			return own;
+		}
 		return g2WeaponInstances[weapon];
 	}
 
@@ -3313,7 +3633,13 @@ void CG_CopyG2WeaponInstance(centity_t *cent, int weaponNum, void *toGhoul2)
 			}
 			else
 			{
+				void *left = CG_WeaponDefInstance( cent, weaponNum, 1 );
+
 				trap->G2API_CopySpecificGhoul2Model(CG_G2WeaponInstance(cent, weaponNum/*-1*/), 0, toGhoul2, 1);
+				if ( left )
+				{	// NicJK: two of them - the other in its left hand
+					trap->G2API_CopySpecificGhoul2Model( left, 0, toGhoul2, 2 );
+				}
 			}
 		}
 	}

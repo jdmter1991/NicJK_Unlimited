@@ -358,6 +358,30 @@ static snapshot_t *CG_ReadNextSnapshot( void ) {
 
 		// if it succeeded, return
 		if ( r ) {
+			int i;
+			for ( i = 0; i < dest->numEntities; i++ )
+			{	// NicJK: its SWTOR animations (a NicJK server sends them in time; a vanilla one never does)
+				entityState_t *es = &dest->entities[i];
+				if ( ( es->eType == ET_PLAYER || es->eType == ET_NPC ) && es->time && !cg_swtorAnims.integer )
+				{
+					es->time = 0;
+				}
+				if ( ( es->eType == ET_PLAYER || es->eType == ET_NPC ) && es->time )
+				{
+					int legs = es->time & 0x3ff, torso = ( es->time >> 16 ) & 0x3ff;
+					int legsV = ( es->time >> 10 ) & 63, torsoV = ( es->time >> 26 ) & 63;
+					if ( legs > 0 && legs <= MAX_NAMED_ANIMS )
+					{
+						es->legsAnim = ANIM_NAMED_FIRST + legs - 1;
+					}
+					if ( torso > 0 && torso <= MAX_NAMED_ANIMS )
+					{
+						es->torsoAnim = ANIM_NAMED_FIRST + torso - 1;
+					}
+					// (the variations the server picked, kept here for the drawing: legs low byte, torso the next)
+					es->time = legsV | ( torsoV << 8 );
+				}
+			}
 			CG_AddLagometerSnapshotInfo( dest );
 			return dest;
 		}

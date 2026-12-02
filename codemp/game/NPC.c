@@ -1318,6 +1318,7 @@ extern void NPC_BSEmplaced( void );
 extern qboolean NPC_CheckSurrender( void );
 extern void Boba_FlyStop( gentity_t *self );
 extern void NPC_BSWampa_Default( void );
+extern void NPC_BSCreature_Default( void );
 extern qboolean Jedi_CultistDestroyer( gentity_t *self );
 void NPC_RunBehavior( int team, int bState )
 {
@@ -1351,6 +1352,10 @@ void NPC_RunBehavior( int team, int bState )
 	else if ( NPCS.NPC->client->NPC_class == CLASS_RANCOR )
 	{//rancor
 		NPC_BehaviorSet_Rancor( bState );
+	}
+	else if ( NPCS.NPC->client->NPC_class == CLASS_CREATURE )
+	{//a creature whose attacks its .npc file describes (NPC_AI_Creature.c)
+		NPC_BSCreature_Default();
 	}
 	else if ( NPCS.NPC->client->NPC_class == CLASS_REMOTE )
 	{
@@ -1763,6 +1768,68 @@ Main NPC AI - called once per frame
 #if	AI_TIMERS
 extern int AITime;
 #endif//	AI_TIMERS
+/*
+-------------------------
+NPC_SmartSense
+
+NicJK (g_npcSmart): an NPC does not only see what is before its eyes - it hears and feels what is about it: an enemy
+right by it (any way it faces), one moving or fighting nearer than it can hear (nothing solid between them). The
+game's own NPCs notice only what is in their field of view.
+-------------------------
+*/
+static void NPC_SmartSense( gentity_t *self )
+{
+	int i, best = -1;
+	float bestD = 0;
+
+	if ( !g_npcSmart.integer || !self->NPC || self->enemy || self->health <= 0
+		|| !( self->NPC->scriptFlags & SCF_LOOK_FOR_ENEMIES )
+		|| self->s.NPC_class == CLASS_VEHICLE || self->s.NPC_class == CLASS_CREATURE || !TIMER_Done( self, "smartSense" ) )
+	{
+		return;
+	}
+	TIMER_Set( self, "smartSense", 250 );
+	for ( i = 0; i < level.num_entities; i++ )
+	{
+		gentity_t	*e = &g_entities[i];
+		float		d, hear;
+		trace_t		tr;
+
+		if ( !e->inuse || !e->client || e == self || e->health <= 0 || ( e->flags & FL_NOTARGET ) || !NPC_ValidEnemy( e ) )
+		{
+			continue;
+		}
+		d = Distance( self->r.currentOrigin, e->r.currentOrigin );
+		hear = 250.0f;										// (right by it: felt)
+		if ( VectorLengthSquared( e->client->ps.velocity ) > 150 * 150 )
+		{
+			hear = 700.0f;									// (running: heard)
+		}
+		if ( e->client->ps.weaponTime > 0 || ( e->client->ps.weapon == WP_SABER && !e->client->ps.saberHolstered ) )
+		{
+			hear = 1000.0f;									// (fighting, a lit saber humming: heard further)
+		}
+		if ( d > hear || ( best >= 0 && d >= bestD ) )
+		{
+			continue;
+		}
+		if ( d > 250.0f )
+		{//(heard through the air - not through walls)
+			trap->Trace( &tr, self->r.currentOrigin, NULL, NULL, e->r.currentOrigin, self->s.number, MASK_SOLID, qfalse, 0, 0 );
+			if ( tr.fraction < 1.0f && tr.entityNum != e->s.number )
+			{
+				continue;
+			}
+		}
+		best = i;
+		bestD = d;
+	}
+	if ( best >= 0 )
+	{
+		G_SetEnemy( self, &g_entities[best] );
+	}
+}
+
 void NPC_Think ( gentity_t *self)//, int msec )
 {
 	vec3_t	oldMoveDir;
@@ -1883,6 +1950,7 @@ void NPC_Think ( gentity_t *self)//, int msec )
 		if (self->s.NPC_class != CLASS_VEHICLE ||
 			!self->m_pVehicle)
 		{ //ok, let's not do this at all for vehicles.
+			NPC_SmartSense( self );	// NicJK: it hears and feels what is about it, not only what it sees
 			NPC_ExecuteBState( self );
 		}
 

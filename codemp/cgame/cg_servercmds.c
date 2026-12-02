@@ -897,6 +897,8 @@ static void CG_ConfigStringModified( void ) {
 		CG_StartMusic( qtrue );
 	} else if ( num == CS_SERVERINFO ) {
 		CG_ParseServerinfo();
+	} else if ( num == CS_NICJK_WEAPONS ) {
+		CG_WeaponDefsConfigString();	// NicJK: the server's weapons of their own
 	} else if ( num == CS_WARMUP ) {
 		CG_ParseWarmup();
 	} else if ( num == CS_SCORES1 ) {
@@ -1153,6 +1155,7 @@ void CG_KillCEntityG2(int entNum)
 	cent->ikStatus = qfalse;
 
 	cent->localAnimIndex = 0;
+	cent->animSetG2 = NULL;
 }
 
 void CG_KillCEntityInstances(void)
@@ -1196,6 +1199,7 @@ void CG_KillCEntityInstances(void)
 		cent->numLoopingSounds = 0;
 
 		cent->localAnimIndex = 0;
+		cent->animSetG2 = NULL;	// (NicJK: CG_Player looks its set up again for the model it keeps)
 
 		i++;
 	}
@@ -1878,6 +1882,11 @@ static void CG_ServerCommand( void ) {
 
 	if ( !cmd[0] ) {
 		// server claimed the command
+		return;
+	}
+
+	if ( !strcmp( cmd, "wdefs" ) ) {	// NicJK: the weapons of their own it has
+		CG_WeaponDefsOwnedCmd();
 		return;
 	}
 

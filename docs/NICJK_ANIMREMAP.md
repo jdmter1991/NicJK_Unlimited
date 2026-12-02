@@ -5,14 +5,16 @@ chosen by a text file you can edit without recompiling. Example: a Sith model
 stands in the strong-style stance and uses the strong-style kata, while a Jedi
 model with the same saber style keeps the normal ones.
 
-It is off by default. Nothing changes unless `g_permodelanims 1` (server) and/or
-`cg_permodelanims 1` (client) is set and a cfg exists.
+It is on by default (`g_permodelanims 1` on the server, `cg_permodelanims 1` on the
+client; set 0 to turn it off). Nothing changes for a model the cfg does not name. A
+line whose animset file, animation or skeleton cannot be found prints a yellow
+warning, and that model plays its normal (vanilla) animations.
 
 ## Setup
 
 1. Copy `docs/per-model-anims-config.cfg` to `GameData/nicjk/per-model-anims-config.cfg` and remove the
    `//` in front of the lines you want (the file explains the format).
-2. Server: `g_permodelanims 1`. Client: `cg_permodelanims 1`. On a local game set both.
+2. Both switches are on by default (`g_permodelanims 1`, `cg_permodelanims 1`).
 3. `cg_permodelanims 2` = on, plus a console line every time a player's animation
    starts, with the frames really shown and "(remapped)" when they are not the
    stock ones - the quickest way to check what a model plays.

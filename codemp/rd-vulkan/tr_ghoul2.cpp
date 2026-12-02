@@ -3635,6 +3635,14 @@ void RB_TransformBones( const trRefEntity_t *ent, const trRefdef_t *refdef )
 		size_t boneSize = PAD(sizeof(mat3x4_t) * bc->mBones.size(), (VkDeviceSize)vk.uniform_alignment);
 		mat3x4_t *dst = (mat3x4_t *)vk_reserve_uniform( boneSize, &bc->uboOffset);
 
+		// NicJK: the shader's bone block (vkUniformBones_t, 256 now) is bound from this offset - it must lie inside the
+		// buffer even when this model has fewer bones
+		if ( dst && bc->uboOffset + sizeof( vkUniformBones_t ) > vk.geometry_buffer_size )
+		{
+			bc->uboOffset = ~0U;
+			dst = NULL;
+		}
+
 		if (!dst)
 			return;
 

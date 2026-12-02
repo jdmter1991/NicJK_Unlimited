@@ -2491,6 +2491,7 @@ static consoleCommand_t	commands[] = {
 	{ "testmodel",					CG_TestModel_f },
 	{ "viewpos",					CG_Viewpos_f },
 	{ "weapnext",					CG_NextWeapon_f },
+	{ "wpn",						CG_Wpn_f },
 	{ "weapon",						CG_Weapon_f },
 	{ "selectfiremode",				CG_ToggleSingleFire_f },
 	{ "+singlefire",				CG_SingleFireDown_f },

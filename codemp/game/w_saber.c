@@ -5985,8 +5985,11 @@ void WP_SaberStartMissileBlockCheck_GProfBody( gentity_t *self, usercmd_t *ucmd 
 	qboolean	doFullRoutine = qtrue;
 
 	//keep this updated even if we don't get below
-	if ( !(self->client->ps.eFlags2&EF2_HELD_BY_MONSTER) )
+	if ( !(self->client->ps.eFlags2&EF2_HELD_BY_MONSTER)
+		&& !( self->s.eType == ET_NPC && self->localAnimIndex > 1 ) )
 	{//lookTarget is set by and to the monster that's holding you, no other operations can change that
+	 //(NicJK: nor a creature's - its own AI keeps it on what it looks at; cleared here every frame and set again only on
+	 //its thinks, the snapshots had it on and off: its head nodded up to it and back)
 		self->client->ps.hasLookTarget = qfalse;
 	}
 

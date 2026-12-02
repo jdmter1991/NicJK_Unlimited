@@ -882,6 +882,7 @@ typedef struct clientPersistant_s {
 	short		activeCapRoute;
 
 	stats_t		stats;
+	qboolean	weaponDefsSent;			// NicJK: its client was told it has weapons of their own (told again at a spawn)
 } clientPersistant_t;
 
 typedef struct renderInfo_s
@@ -991,6 +992,11 @@ struct gclient_s {
 
 	saberInfo_t	saber[MAX_SABERS];
 	void		*weaponGhoul2[MAX_SABERS];
+	// NicJK: when its legs [0] and torso [1] animations began (the command's game time) - their variation's pick
+	int			animVarStart[2];
+
+	unsigned	weaponDefsOwned[( MAX_WEAPON_DEFS + 31 ) / 32];	// NicJK: the weapons of their own it has (bit: its
+	int			weaponDefShots;					// number - 1 in the server's list); its shots (two guns: in turn)
 
 	int			tossableItemDebounce;
 
@@ -1852,6 +1858,19 @@ qboolean G_FilterPacket (char *from);
 // g_weapon.c
 //
 void FireWeapon( gentity_t *ent, qboolean altFire );
+void G_SetWeaponDefBits( gentity_t *ent );					// NicJK: weapons as files (g_weapon.c)
+void G_WeaponDefCmd( gentity_t *ent, usercmd_t *cmd );
+void G_WeaponDefCmdBase( usercmd_t *cmd );
+void G_WeaponDefsSend( gentity_t *ent );
+qboolean G_GiveWeaponDef( gentity_t *ent, const char *name );
+qboolean G_NPCWeaponDef( gentity_t *ent, const char *name );	// NicJK: an NPC's weapon of its own (.npc weaponOwn)
+void G_GiveAllWeaponDefs( gentity_t *ent );
+int G_HeldWeaponDef( gentity_t *ent );
+void G_PickupWeaponDef( gentity_t *ent, int net, int quantity );
+void G_TakeWeaponDef( gentity_t *ent, int net );
+qboolean G_SpawnWeaponDefItem( gentity_t *ent );
+void G_WeaponDefsSendPicked( gentity_t *ent, int net );
+void G_InitWeaponDefs( void );
 void BlowDetpacks(gentity_t *ent);
 void RemoveDetpacks(gentity_t *ent);
 

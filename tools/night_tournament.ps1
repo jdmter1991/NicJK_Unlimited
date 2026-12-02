@@ -8,6 +8,7 @@ param(
     [string]$Name = "night_tournament",   # output folder prefix
     [switch]$Uncapped,     # client com_maxfps 0
     [switch]$FullGames,    # record each map from the client entering it until the next map loads
+    [switch]$ShadowPlay,   # record with NVIDIA ShadowPlay (Alt+F9, the user's own NVIDIA App settings) instead of ffmpeg
     [int]$RecordAfterSec = 240,     # wait after a map has loaded before recording
     [int]$ClipSec = 120,
     [int]$ServerTimeoutMin = 75
@@ -27,7 +28,30 @@ function Log($m) { $l = "{0}  {1}" -f (Get-Date -Format "HH:mm:ss"), $m; Add-Con
 # Both note their real start time; when the map ends they are joined with that offset into one MP4.
 $loopback = Join-Path $W "tools\loopback_capture\LoopbackCapture.exe"
 $inv = [Globalization.CultureInfo]::InvariantCulture
+# the user's own ShadowPlay "record" hotkey (NVIDIA App settings), default Alt+F9
+function Get-RecordHotkey {
+    $k = "HKCU:\Software\NVIDIA Corporation\Global\ShadowPlay\NVSPCAPS"
+    try {
+        $p = Get-ItemProperty $k -ErrorAction Stop
+        $n = [BitConverter]::ToInt32($p.ManualHKeyCount, 0)
+        $keys = @(); for ($i = 0; $i -lt $n; $i++) { $keys += [byte]($p.("ManualHKey$i")[0]) }
+        if ($keys.Count -gt 0) { return $keys }
+    } catch {}
+    return @([byte]0x12, [byte]0x78)
+}
+$recordKeys = Get-RecordHotkey
+function Send-AltF9($hwnd) {
+    [void][Night.Win]::ShowWindow($hwnd, 9); [void][Night.Win]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 700
+    foreach ($vk in $recordKeys) { [Night.Win]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+    Start-Sleep -Milliseconds 80
+    for ($i = $recordKeys.Count - 1; $i -ge 0; $i--) { [Night.Win]::keybd_event($recordKeys[$i], 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+}
 function Start-Recording($file, $name, $x, $y, $w, $h, $clientPid) {
+    if ($ShadowPlay) {
+        $hwnd = (Get-Process -Id $clientPid).MainWindowHandle
+        Send-AltF9 $hwnd
+        return @{ shadow = $true; hwnd = $hwnd; file = $file; name = $name; t = Get-Date; aStart = "ShadowPlay"; proc = (Get-Process -Id $clientPid); k = -1 }
+    }
     $base = [IO.Path]::ChangeExtension($file, $null).TrimEnd('.')
     $vfile = "$base.video.mp4"; $afile = "$base.audio.f32"; $report = "$base.video_report.log"
     $apsi = New-Object Diagnostics.ProcessStartInfo -ArgumentList $loopback, "-pid $clientPid"
@@ -46,6 +70,15 @@ function Start-Recording($file, $name, $x, $y, $w, $h, $clientPid) {
     return @{ proc = $vproc; aproc = $aproc; afs = $afs; acopy = $acopy; aStart = $aStart; file = $file; name = $name; vfile = $vfile; afile = $afile; report = $report; t = Get-Date; k = -1 }
 }
 function Stop-Recording($rec) {
+    if ($rec.shadow) {
+        if (-not $rec.proc.HasExited) { Send-AltF9 $rec.hwnd } else { Log "client gone before ShadowPlay stop: $($rec.name) (ShadowPlay stops its recording when the game closes)" }
+        Start-Sleep 8
+        $new = Get-ChildItem ([Environment]::GetFolderPath("MyVideos")) -Recurse -Filter *.mp4 -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $rec.t } | Sort-Object LastWriteTime | Select-Object -Last 1
+        $where = if ($new) { "{0} ({1:n0} MB)" -f $new.FullName, ($new.Length / 1MB) } else { "file not found under Videos; check the NVIDIA App gallery" }
+        Log ("ShadowPlay recording {0}: {1:n1} min, {2}" -f $rec.name, ((Get-Date) - $rec.t).TotalMinutes, $where)
+        Add-Content (Join-Path $out "recordings.txt") ("{0}`t{1:HH:mm:ss}-{2:HH:mm:ss}`t{3}" -f $rec.name, $rec.t, (Get-Date), $where)
+        return
+    }
     if (-not $rec.proc.HasExited) { try { $rec.proc.StandardInput.Write("q"); $rec.proc.StandardInput.Flush() } catch {}; if (-not $rec.proc.WaitForExit(60000)) { $rec.proc.Kill() } }
     if (-not $rec.aproc.HasExited) { $rec.aproc.Kill(); $null = $rec.aproc.WaitForExit(10000) }
     try { $null = $rec.acopy.Wait(10000) } catch {}
@@ -75,6 +108,7 @@ Add-Type -Namespace Night -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool ClientToScreen(System.IntPtr h, ref POINT p);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
 public struct RECT { public int Left, Top, Right, Bottom; }
 public struct POINT { public int X, Y; }
 '@

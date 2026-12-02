@@ -82,7 +82,7 @@ typedef struct vehWeaponInfo_s {
 
 #define	VWFOFS(x) offsetof(vehWeaponInfo_t, x)
 
-#define MAX_VEH_WEAPONS	16	//sigh... no more than 16 different vehicle weapons
+#define MAX_VEH_WEAPONS	64	//NicJK: was 16 - every .vwp is loaded at start (creatures fire them too)
 #define VEH_WEAPON_BASE	0
 #define VEH_WEAPON_NONE	-1
 

@@ -248,6 +248,10 @@ qboolean NPC_UpdateAngles ( qboolean doPitch, qboolean doYaw )
 	else
 	{
 		yawSpeed = NPCS.NPCInfo->stats.yawSpeed;
+		if ( g_npcSmart.integer && NPCS.NPC->enemy && yawSpeed < 200 )
+		{//NicJK: fighting, it turns to what it fights as a person would - quickly, not at its strolling pace
+			yawSpeed = 200;
+		}
 	}
 
 	if ( NPCS.NPC->s.weapon == WP_SABER && NPCS.NPC->client->ps.fd.forcePowersActive&(1<<FP_SPEED) )
@@ -1567,12 +1571,94 @@ NPC_FaceEntity
 -------------------------
 */
 
+/*
+-------------------------
+NPC_LeadSpot
+
+NicJK: where to aim at a moving enemy so the shot meets it - where it will be when a shot at its speed gets there
+(the meeting point of the two: |D + V t| = s t). The better its aim, the more of the lead it takes. Off with
+g_npcSmart 0 (the game's own: at where it is).
+-------------------------
+*/
+float NPC_ShotSpeed( gentity_t *self );
+void NPC_LeadSpot( gentity_t *self, gentity_t *enemy, vec3_t spot )
+{
+	vec3_t	muzzle, D, V;
+	float	s, a, b, c, t = -1, disc, share;
+
+	if ( !g_npcSmart.integer || !self || !self->NPC || !enemy || !enemy->client || enemy != self->enemy )
+	{
+		return;
+	}
+	s = NPC_ShotSpeed( self );
+	if ( s <= 0 )
+	{
+		return;
+	}
+	CalcEntitySpot( self, SPOT_WEAPON, muzzle );
+	VectorSubtract( spot, muzzle, D );
+	VectorCopy( enemy->client->ps.velocity, V );
+	if ( enemy->client->ps.groundEntityNum != ENTITYNUM_NONE )
+	{//(on the ground: it stays on it)
+		V[2] = 0;
+	}
+	else
+	{//(in the air it falls again: half its climb)
+		V[2] *= 0.5f;
+	}
+	if ( VectorLengthSquared( V ) < 20 * 20 )
+	{
+		return;
+	}
+	a = DotProduct( V, V ) - s * s;
+	b = 2 * DotProduct( D, V );
+	c = DotProduct( D, D );
+	if ( fabs( a ) < 1e-3f )
+	{
+		t = b != 0 ? -c / b : -1;
+	}
+	else
+	{
+		disc = b * b - 4 * a * c;
+		if ( disc >= 0 )
+		{
+			float t1 = ( -b - sqrt( disc ) ) / ( 2 * a ), t2 = ( -b + sqrt( disc ) ) / ( 2 * a );
+			t = ( t1 > 0 && ( t1 < t2 || t2 <= 0 ) ) ? t1 : t2;
+		}
+	}
+	if ( t <= 0 )
+	{//(it outruns the shot: no meeting point)
+		return;
+	}
+	// (its aim is set when it shoots - measured: the shot's flight alone is the lead; a reaction time on top put the
+	// shots 35 ahead of a runner)
+	if ( t > 2.0f )
+	{
+		t = 2.0f;
+	}
+	share = 1.0f;		// (all of it: where its enemy will be - its aim's own skill still scatters the shot)
+	VectorMA( spot, t * share, V, spot );
+	{//(and a hair more - the owner's tests: up to 10 units further the way its enemy goes)
+		float	sp = VectorLength( V );
+		vec3_t	dir;
+		VectorScale( V, 1.0f / sp, dir );
+		VectorMA( spot, sp * 0.04f > 10.0f ? 10.0f : sp * 0.04f, dir, spot );
+	}
+	if ( g_npcSmart.integer > 1 && TIMER_Done( self, "smartLeadDebug" ) )
+	{
+		TIMER_Set( self, "smartLeadDebug", 1000 );
+		Com_Printf( "smart %s: its shot flies %.0f u/s, its enemy moves %.0f u/s - aims %.0f ahead (meets in %.2f s)\n",
+			self->NPC_type, s, VectorLength( V ), t * share * VectorLength( V ), t );
+	}
+}
+
 qboolean NPC_FaceEntity( gentity_t *ent, qboolean doPitch )
 {
 	vec3_t		entPos;
 
 	//Get the positions
 	CalcEntitySpot( ent, SPOT_HEAD_LEAN, entPos );
+	NPC_LeadSpot( NPCS.NPC, ent, entPos );	// NicJK: where it will be when the shot gets there
 
 	return NPC_FacePosition( entPos, doPitch );
 }

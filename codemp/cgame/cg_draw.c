@@ -326,6 +326,9 @@ static void CG_DrawZoomMask( void )
 			flip = !flip;
 		}
 	}
+	else if ( cg.predictedPlayerState.zoomMode && CG_DrawWeaponDefScope() )
+	{	// NicJK: a weapon of its own with a scope of its own (zoomOverlay) - that one alone, not the disruptor's
+	}
 	else if ( cg.predictedPlayerState.zoomMode )
 	{
 		float xOffset = 0.5f * (SCREEN_WIDTH - SCREEN_WIDTH*cgs.widthRatioCoef);
@@ -373,7 +376,7 @@ static void CG_DrawZoomMask( void )
 		// Draw rotating insert
         if( cg_crossHairScope.integer == 0 )
         {
-            CG_DrawRotatePic2( SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2, SCREEN_WIDTH, SCREEN_HEIGHT, -level, cgs.media.disruptorInsert );
+            CG_DrawRotatePic2( SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2, SCREEN_WIDTH * cgs.widthRatioCoef, SCREEN_HEIGHT, -level, cgs.media.disruptorInsert );	// NicJK: as wide as the mask (stretched over a wide screen it was a second ring)
         }
 
 		// Increase the light levels under the center of the target
@@ -11631,7 +11634,7 @@ static void CG_Draw2D( void ) {
 			CG_DrawRocketLocking(cg.snap->ps.rocketLockIndex, cg.snap->ps.rocketLockTime);
 		}
 
-		if (cg.snap->ps.holocronBits) {
+		if (cg.snap->ps.holocronBits & HOLOCRON_BITS) {	// NicJK: (its high bits: a weapon of its own)
 			CG_DrawHolocronIcons();
 		}
 		if (cg.snap->ps.fd.forcePowersActive || cg.snap->ps.fd.forceRageRecoveryTime > cg.time) {

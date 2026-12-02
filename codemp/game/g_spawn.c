@@ -762,6 +762,9 @@ qboolean G_CallSpawn( gentity_t *ent ) {
 	}
 
 	// check item spawn functions
+	if ( G_SpawnWeaponDefItem( ent ) ) {	// NicJK: "weapon_<name>" - a weapon of its own (ext_data/weapons)
+		return qtrue;
+	}
 	//TODO: cant reorder items because compat so....?
 	for ( item=bg_itemlist+1 ; item->classname ; item++ ) {
 		if ( !strcmp(item->classname, ent->classname) ) {

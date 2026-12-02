@@ -31,6 +31,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #endif
 
 #include "qcommon/disablewarnings.h"
+#include "qcommon/com_profile.h"
+#include <stddef.h>
 
 #define	LL(x) x=LittleLong(x)
 
@@ -166,26 +168,6 @@ public:
 
 };
 
-class CTransformBone
-{
-public:
-	int				touch; // for minimal recalculation
-	//rww - RAGDOLL_BEGIN
-	int				touchRender;
-	//rww - RAGDOLL_END
-	mdxaBone_t		boneMatrix; //final matrix
-	int				parent; // only set once
-
-	CTransformBone()
-	{
-		touch=0;
-	//rww - RAGDOLL_BEGIN
-		touchRender = 0;
-	//rww - RAGDOLL_END
-	}
-
-};
-
 struct SBoneCalc
 {
 	int				newFrame;
@@ -197,8 +179,105 @@ struct SBoneCalc
 	float			blendLerp;
 };
 
+/*
+g2_fastBones: pose reuse
+
+G2_TransformBone is a pure function of: the bone's incoming SBoneCalc (the root's is reset by
+G2_TransformGhoulBones, every other bone's is its parent's outgoing one), the parent's final matrix
+(the root uses the cache's rootMatrix), the first bone-list entry for the bone (the fields from
+boneNumber up to lastTime, and newMatrix), the evaluation time (read only when there is an entry),
+the animation file (header) and HackadelicOnClient. Its outputs are the final matrix and the
+outgoing SBoneCalc; its one side effect is G2_TimingModel clearing BONE_ANIM_TOTAL from the
+entry's flags when a non-looping, non-freezing animation has run out.
+
+So every evaluated bone stores those inputs (its "key") next to its outputs, and a version number
+that changes whenever its outputs change bitwise. When the bone is asked for again (a new touch
+after G2_ConstructGhoulSkeleton) and every input is bit-identical - the parent's version included -
+the stored outputs are exactly what the original code would compute again, and they are reused.
+A bone whose evaluation changed its entry (the side effect above) stores no key. All comparisons
+are bitwise (memcmp / integer), never float compares.
+*/
+#define G2_KEY_ENTRY_BYTES	((int)offsetof(boneInfo_t, lastTime))	// boneNumber .. boneBlendStart
+
+class CTransformBone
+{
+public:
+	int				touch; // for minimal recalculation
+	//rww - RAGDOLL_BEGIN
+	int				touchRender;
+	//rww - RAGDOLL_END
+	mdxaBone_t		boneMatrix; //final matrix
+	int				parent; // only set once
+
+	// g2_fastBones (see above)
+	unsigned int	outVer;			// changes when boneMatrix / outCalc change bitwise
+	bool			outValid;		// boneMatrix / outCalc hold a pose made under g2_fastBones
+	bool			keyValid;		// the key below describes the inputs of that pose
+	bool			keyHasEntry;
+	bool			keyHackadelic;
+	unsigned int	keyParentVer;
+	int				keyTime;
+	SBoneCalc		outCalc;		// outgoing SBoneCalc of that pose
+	SBoneCalc		keyInCalc;		// incoming SBoneCalc (root only; others are covered by keyParentVer)
+	mdxaBone_t		keyRoot;		// rootMatrix (root only)
+	unsigned char	keyEntry[G2_KEY_ENTRY_BYTES];
+	mdxaBone_t		keyNewMatrix;
+
+	CTransformBone()
+	{
+		touch=0;
+	//rww - RAGDOLL_BEGIN
+		touchRender = 0;
+	//rww - RAGDOLL_END
+		outVer = 0;
+		outValid = false;
+		keyValid = false;
+		keyHasEntry = false;
+		keyHackadelic = false;
+		keyParentVer = 0;
+		keyTime = 0;
+	}
+
+};
+
+// bitwise compare of two SBoneCalc, field by field (the struct has padding)
+static inline bool G2_SameCalc(const SBoneCalc &a, const SBoneCalc &b)
+{
+	return a.newFrame == b.newFrame && a.currentFrame == b.currentFrame &&
+		!memcmp(&a.backlerp, &b.backlerp, sizeof(float)) && !memcmp(&a.blendFrame, &b.blendFrame, sizeof(float)) &&
+		a.blendOldFrame == b.blendOldFrame && a.blendMode == b.blendMode && !memcmp(&a.blendLerp, &b.blendLerp, sizeof(float));
+}
+
+static inline void G2_CopyCalc(SBoneCalc &to, const SBoneCalc &from)
+{
+	to.newFrame = from.newFrame;
+	to.currentFrame = from.currentFrame;
+	to.backlerp = from.backlerp;
+	to.blendFrame = from.blendFrame;
+	to.blendOldFrame = from.blendOldFrame;
+	to.blendMode = from.blendMode;
+	to.blendLerp = from.blendLerp;
+}
+
+cvar_t	*g2_fastBones;
+cvar_t	*g2_fastBonesVerify;
+
+// counters of the fast path (always kept, printed by G2_FastBonesReport)
+static struct {
+	uint64_t	evals;		// bones posed (original code) while g2_fastBones was on
+	uint64_t	reused;		// bones whose stored pose was reused
+	uint64_t	checks;		// g2_fastBonesVerify: reusable poses that were computed again and compared
+	uint64_t	diffs;		// ... of which differed (must stay 0)
+	uint64_t	diffWords;	// floats / fields that differed
+	uint64_t	surfMade;	// collision surfaces transformed while g2_fastBones was on
+	uint64_t	surfReused;	// collision surfaces copied from the last identical transform
+	uint64_t	surfChecks;	// g2_fastBonesVerify: reusable surfaces transformed again and compared
+	uint64_t	surfDiffs;	// ... of which differed (must stay 0)
+} g2Fast;
+
 class CBoneCache;
 void G2_TransformBone(int index,CBoneCache &CB);
+void G2_TransformBoneIndex(int index,CBoneCache &CB,int boneListIndex);
 
 class CBoneCache
 {
@@ -224,8 +303,156 @@ class CBoneCache
 				mBones[index].blendMode=par.blendMode;
 				mBones[index].blendLerp=par.blendLerp;
 			}
-			G2_TransformBone(index,*this);
+			if (mFastMode)
+			{
+				EvalFast(index);
+			}
+			else
+			{
+				const int ctx = Com_ProfG2Ctx();
+				com_prof.g2BoneEval[ctx]++;
+				if (com_prof.enabled)
+				{	// profiling: would reusing the last pose of this bone have given the same result?
+					const mdxaBone_t old = mFinalBones[index].boneMatrix;
+					G2_TransformBone(index,*this);
+					if (!memcmp(&old, &mFinalBones[index].boneMatrix, sizeof(mdxaBone_t)))
+					{
+						com_prof.g2BoneSame[ctx]++;
+					}
+				}
+				else
+				{
+					G2_TransformBone(index,*this);
+				}
+			}
 			mFinalBones[index].touch=mCurrentTouch;
+		}
+	}
+
+	// g2_fastBones: evaluate one bone (its parent is already evaluated), reusing its stored pose
+	// when every input is bit-identical to the inputs of that pose
+	void EvalFast(int index)
+	{
+		CTransformBone &fb = mFinalBones[index];
+		const int parent = fb.parent;
+		const int entryIndex = G2_Find_Bone_In_List(*rootBoneList, index);
+		const boneInfo_t *entry = entryIndex >= 0 ? &(*rootBoneList)[entryIndex] : NULL;
+		const unsigned int parentVer = parent >= 0 ? mFinalBones[parent].outVer : 0;
+		const bool hackadelic = HackadelicOnClient;
+		const int ctx = Com_ProfG2Ctx();
+
+		bool reusable = fb.keyValid && fb.outValid &&
+			fb.keyParentVer == parentVer &&
+			fb.keyHackadelic == hackadelic &&
+			fb.keyHasEntry == (entry != NULL);
+		if (reusable && entry)
+		{
+			reusable = fb.keyTime == incomingTime &&
+				!memcmp(fb.keyEntry, entry, G2_KEY_ENTRY_BYTES) &&
+				!memcmp(&fb.keyNewMatrix, &entry->newMatrix, sizeof(mdxaBone_t));
+		}
+		if (reusable && index == 0)
+		{
+			reusable = !memcmp(&fb.keyRoot, &rootMatrix, sizeof(mdxaBone_t)) && G2_SameCalc(fb.keyInCalc, mBones[index]);
+		}
+
+		if (reusable && !mVerify)
+		{
+			G2_CopyCalc(mBones[index], fb.outCalc);
+			g2Fast.reused++;
+			com_prof.g2BoneReuse[ctx]++;
+			return;
+		}
+
+		// capture the inputs before the evaluation (G2_TimingModel may change the entry)
+		SBoneCalc inCalc;
+		G2_CopyCalc(inCalc, mBones[index]);
+		unsigned char entryBefore[G2_KEY_ENTRY_BYTES];
+		mdxaBone_t newMatrixBefore;
+		if (entry)
+		{
+			memcpy(entryBefore, entry, G2_KEY_ENTRY_BYTES);
+			newMatrixBefore = entry->newMatrix;
+		}
+		const mdxaBone_t oldMatrix = fb.boneMatrix;
+
+		G2_TransformBoneIndex(index, *this, entryIndex);
+		g2Fast.evals++;
+		com_prof.g2BoneEval[ctx]++;
+
+		const bool sameOut = fb.outValid &&
+			!memcmp(&oldMatrix, &fb.boneMatrix, sizeof(mdxaBone_t)) && G2_SameCalc(fb.outCalc, mBones[index]);
+		if (reusable)
+		{	// g2_fastBonesVerify: the pose would have been reused; it must be bit-identical
+			g2Fast.checks++;
+			if (!sameOut)
+			{
+				int words = 0;
+				for (int k = 0; k < 12; k++)
+				{
+					if (memcmp(&((const float *)&oldMatrix)[k], &((const float *)&fb.boneMatrix)[k], sizeof(float)))
+					{
+						words++;
+					}
+				}
+				if (!G2_SameCalc(fb.outCalc, mBones[index]))
+				{
+					words++;
+				}
+				g2Fast.diffs++;
+				g2Fast.diffWords += words;
+				if (g2Fast.diffs <= 10)
+				{
+					Com_Printf("G2FAST verify DIFF: model %s bone %d time %d (%d values differ)\n", mod ? mod->name : "?", index, incomingTime, words);
+				}
+			}
+		}
+		else if (com_prof.enabled && sameOut)
+		{
+			com_prof.g2BoneSame[ctx]++;
+		}
+		if (!sameOut)
+		{
+			fb.outVer++;
+		}
+		fb.outValid = true;
+		G2_CopyCalc(fb.outCalc, mBones[index]);
+
+		// store the key, unless the evaluation changed the entry (then a repeat would not be a no-op)
+		if (entry && (memcmp(entryBefore, entry, G2_KEY_ENTRY_BYTES) || memcmp(&newMatrixBefore, &entry->newMatrix, sizeof(mdxaBone_t))))
+		{
+			fb.keyValid = false;
+			return;
+		}
+		fb.keyValid = true;
+		fb.keyParentVer = parentVer;
+		fb.keyHackadelic = hackadelic;
+		fb.keyHasEntry = entry != NULL;
+		fb.keyTime = incomingTime;
+		if (entry)
+		{
+			memcpy(fb.keyEntry, entryBefore, G2_KEY_ENTRY_BYTES);
+			fb.keyNewMatrix = newMatrixBefore;
+		}
+		if (index == 0)
+		{
+			fb.keyRoot = rootMatrix;
+			G2_CopyCalc(fb.keyInCalc, inCalc);
+		}
+	}
+
+public:
+	// forget every stored pose (made by the original code since, or for another animation file)
+	void InvalidateKeys()
+	{
+		for (size_t i = 0; i < mFinalBones.size(); i++)
+		{
+			mFinalBones[i].keyValid = false;
+			mFinalBones[i].outValid = false;
+		}
+		for (size_t i = 0; i < mVertCache.size(); i++)
+		{
+			mVertCache[i].valid = false;
 		}
 	}
 //rww - RAGDOLL_BEGIN
@@ -339,6 +566,26 @@ public:
 	bool			mUnsquash;
 	float			mSmoothFactor;
 
+	// g2_fastBones state, set by G2_TransformGhoulBones for the evaluations of this touch
+	bool			mFastMode;		// reuse poses whose inputs are unchanged
+	bool			mVerify;		// ... but compute them anyway and compare (g2_fastBonesVerify)
+	bool			mKeysUsable;	// false after a touch evaluated by the original code
+	const mdxaHeader_t *mKeyHeader;	// animation file the stored poses belong to
+	const model_t	*mKeyMod;
+
+	// g2_fastBones: the last collision transform of each surface (index = thisSurfaceIndex)
+	struct SVertCache
+	{
+		const mdxmSurface_t	*surface;		// mesh the entry belongs to (NULL = empty)
+		std::vector<int>	bones;			// bones the vertex weights read
+		std::vector<unsigned int> boneVers;	// their outVer when verts were made
+		float				scale[3];
+		bool				valid;			// verts / boneVers / scale describe one transform
+		std::vector<float>	verts;			// numVerts * 5, as R_TransformEachSurface writes them
+		SVertCache() : surface(NULL), valid(false) { scale[0] = scale[1] = scale[2] = 0.0f; }
+	};
+	std::vector<SVertCache> mVertCache;
+
 	CBoneCache(const model_t *amod,const mdxaHeader_t *aheader) :
 		header(aheader),
 		mod(amod)
@@ -348,6 +595,11 @@ public:
 		mSmoothingActive=false;
 		mUnsquash=false;
 		mSmoothFactor=0.0f;
+		mFastMode=false;
+		mVerify=false;
+		mKeysUsable=false;
+		mKeyHeader=NULL;
+		mKeyMod=NULL;
 
 		int numBones=header->numBones;
 		mBones.resize(numBones);
@@ -1310,23 +1562,30 @@ void G2_RagGetAnimMatrix(CGhoul2Info &ghoul2, const int boneNum, mdxaBone_t &mat
 
 void G2_TransformBone (int child,CBoneCache &BC)
 {
+	// should this bone be overridden by a bone in the bone list?
+	G2_TransformBoneIndex(child, BC, G2_Find_Bone_In_List(*BC.rootBoneList, child));
+}
+
+// G2_TransformBone with the bone-list lookup done by the caller. The scratch matrices and loop
+// variables used to be function statics; as locals they give the same results and keep the bone
+// code free of shared scratch (a step towards posing on several threads).
+void G2_TransformBoneIndex (int child,CBoneCache &BC,int boneListIndex)
+{
 	SBoneCalc &TB=BC.mBones[child];
-	static mdxaBone_t		tbone[6];
+	mdxaBone_t		tbone[6];
 // 	mdxaFrame_t		*aFrame=0;
 //	mdxaFrame_t		*bFrame=0;
 //	mdxaFrame_t		*aoldFrame=0;
 //	mdxaFrame_t		*boldFrame=0;
-	static mdxaSkel_t		*skel;
-	static mdxaSkelOffsets_t *offsets;
+	mdxaSkel_t		*skel;
+	mdxaSkelOffsets_t *offsets;
 	boneInfo_v		&boneList = *BC.rootBoneList;
-	static int				j, boneListIndex;
+	int				j;
 	int				angleOverride = 0;
 
 #if DEBUG_G2_TIMING
 	bool printTiming=false;
 #endif
-	// should this bone be overridden by a bone in the bone list?
-	boneListIndex = G2_Find_Bone_In_List(boneList, child);
 	if (boneListIndex != -1)
 	{
 		// we found a bone in the list - we need to override something here.
@@ -1567,7 +1826,7 @@ void G2_TransformBone (int child,CBoneCache &BC)
 			// this is crazy, we are gonna drive the animation to ID while we are doing post mults to compensate.
 			Multiply_3x4Matrix(&temp,&firstPass, &skel->BasePoseMat);
 			float	matrixScale = VectorLength((float*)&temp);
-			static mdxaBone_t		toMatrix =
+			mdxaBone_t		toMatrix =
 			{
 				{
 					{ 1.0f, 0.0f, 0.0f, 0.0f },
@@ -1972,6 +2231,29 @@ void G2_TransformGhoulBones(boneInfo_v &rootBoneList,mdxaBone_t &rootMatrix, CGh
 	}
 
 	ghoul2.mBoneCache->mCurrentTouch++;
+
+	// g2_fastBones: decided per touch, so every bone of one skeleton build follows one mode
+	{
+		CBoneCache &bc = *ghoul2.mBoneCache;
+		const bool fast = g2_fastBones && g2_fastBones->integer;
+		if (fast)
+		{
+			if (!bc.mKeysUsable || bc.mKeyHeader != aHeader || bc.mKeyMod != currentModel)
+			{
+				bc.InvalidateKeys();
+				bc.mKeysUsable = true;
+				bc.mKeyHeader = aHeader;
+				bc.mKeyMod = currentModel;
+			}
+			bc.mVerify = g2_fastBonesVerify && g2_fastBonesVerify->integer;
+		}
+		else
+		{
+			bc.mKeysUsable = false;
+			bc.mVerify = false;
+		}
+		bc.mFastMode = fast;
+	}
 
 //rww - RAGDOLL_BEGIN
 	if (HackadelicOnClient)
@@ -2897,6 +3179,8 @@ void G2_ConstructGhoulSkeleton( CGhoul2Info_v &ghoul2,const int frameNum,bool ch
 	int modelList[256];
 	assert(ghoul2.size()<=255);
 	modelList[255]=548;
+
+	com_prof.g2Construct[Com_ProfG2Ctx()]++;
 
 	if (checkForNewOrigin)
 	{
@@ -3983,3 +4267,134 @@ qboolean R_LoadMDXA( model_t *mod, void *buffer, const char *mod_name, qboolean 
 
 
 
+
+/*
+==============
+G2_FastBonesReport
+
+g2_fastBones counters: bones posed, poses reused, and with g2_fastBonesVerify the reusable poses
+that were computed again and compared bit by bit (differences must stay 0).
+==============
+*/
+/*
+==============
+G2_VertCacheBegin / G2_VertCacheEnd
+
+g2_fastBones for the collision transform (R_TransformEachSurface). The transformed vertices of a
+surface are a pure function of the mesh, the scale and the final matrices of the bones its vertex
+weights read. Every final matrix made under g2_fastBones carries a version that changes whenever
+the matrix changes bitwise, so if the surface, the scale bits and the versions of all those bones
+equal the ones of the stored transform, the stored vertices are exactly what the transform would
+write again, and they are copied into the freshly allocated vertex space (allocation unchanged).
+
+G2_VertCacheBegin first evaluates exactly the bones the vertex loop would evaluate (in another
+order, which cannot change a pose: each bone depends only on its parent chain and its own entry).
+Returns 0: transform as usual (call G2_VertCacheEnd after), 1: dest was filled, 2: reusable but
+g2_fastBonesVerify is on (transform as usual, G2_VertCacheEnd compares), -1: g2_fastBones off.
+==============
+*/
+int G2_VertCacheBegin( CBoneCache *bc, const mdxmSurface_t *surface, const float *scale, float *dest )
+{
+	if ( !bc || !bc->mFastMode ) {
+		return -1;
+	}
+	const int si = surface->thisSurfaceIndex;
+	if ( si < 0 ) {
+		return -1;
+	}
+	if ( (int)bc->mVertCache.size() <= si ) {
+		bc->mVertCache.resize( si + 1 );
+	}
+	CBoneCache::SVertCache &vc = bc->mVertCache[si];
+	if ( vc.surface != surface ) {
+		// bones read by the vertex weights (static mesh data), each once
+		const int *piBoneReferences = (const int *)( (const byte *)surface + surface->ofsBoneReferences );
+		const mdxmVertex_t *v = (const mdxmVertex_t *)( (const byte *)surface + surface->ofsVerts );
+		std::vector<char> seen( bc->mFinalBones.size(), 0 );
+		vc.bones.clear();
+		for ( int j = 0; j < surface->numVerts; j++, v++ ) {
+			const int n = G2_GetVertWeights( v );
+			for ( int k = 0; k < n; k++ ) {
+				const int b = piBoneReferences[G2_GetVertBoneIndex( v, k )];
+				if ( b >= 0 && b < (int)seen.size() ) {
+					if ( !seen[b] ) {
+						seen[b] = 1;
+						vc.bones.push_back( b );
+					}
+				} else {
+					vc.bones.push_back( b );	// out of range: the original would read it as well; never reused
+				}
+			}
+		}
+		vc.boneVers.assign( vc.bones.size(), 0 );
+		vc.surface = surface;
+		vc.valid = false;
+	}
+	bool reusable = vc.valid && !memcmp( vc.scale, scale, sizeof( vc.scale ) );
+	for ( size_t i = 0; i < vc.bones.size(); i++ ) {
+		const int b = vc.bones[i];
+		if ( b < 0 || b >= (int)bc->mFinalBones.size() ) {
+			reusable = false;
+			continue;	// left to the original loop
+		}
+		bc->Eval( b );
+		if ( bc->mFinalBones[b].outVer != vc.boneVers[i] || !bc->mFinalBones[b].outValid ) {
+			reusable = false;
+		}
+	}
+	if ( !reusable ) {
+		return 0;
+	}
+	if ( bc->mVerify ) {
+		return 2;
+	}
+	memcpy( dest, &vc.verts[0], vc.verts.size() * sizeof( float ) );
+	g2Fast.surfReused++;
+	com_prof.g2VertsReused[Com_ProfG2Ctx()] += surface->numVerts;
+	return 1;
+}
+
+void G2_VertCacheEnd( CBoneCache *bc, const mdxmSurface_t *surface, const float *scale, const float *verts, int begin )
+{
+	CBoneCache::SVertCache &vc = bc->mVertCache[surface->thisSurfaceIndex];
+	const size_t n = (size_t)surface->numVerts * 5;
+	g2Fast.surfMade++;
+	if ( begin == 2 ) {
+		g2Fast.surfChecks++;
+		if ( vc.verts.size() != n || memcmp( &vc.verts[0], verts, n * sizeof( float ) ) ) {
+			g2Fast.surfDiffs++;
+			if ( g2Fast.surfDiffs <= 10 ) {
+				Com_Printf( "G2FAST verify DIFF: collision surface %d of %s\n", surface->thisSurfaceIndex, bc->mod ? bc->mod->name : "?" );
+			}
+		}
+	}
+	vc.verts.assign( verts, verts + n );
+	memcpy( vc.scale, scale, sizeof( vc.scale ) );
+	bool ok = true;
+	for ( size_t i = 0; i < vc.bones.size(); i++ ) {
+		const int b = vc.bones[i];
+		if ( b < 0 || b >= (int)bc->mFinalBones.size() || !bc->mFinalBones[b].outValid ) {
+			ok = false;
+			break;
+		}
+		vc.boneVers[i] = bc->mFinalBones[b].outVer;
+	}
+	vc.valid = ok && n > 0;
+}
+
+extern uint64_t g2FastLookupChecks, g2FastLookupDiffs;
+void G2_FastBonesReport( const char *why )
+{
+	if ( !g2Fast.evals && !g2Fast.reused ) {
+		return;
+	}
+	const uint64_t total = g2Fast.evals + g2Fast.reused;
+	Com_Printf( "G2FAST %s: bone poses %llu, reused %llu (%.1f%%), verify checks %llu, differences %llu (%llu values); model lookups checked %llu, differences %llu\n",
+		why, (unsigned long long)total, (unsigned long long)g2Fast.reused, total ? 100.0 * g2Fast.reused / total : 0.0,
+		(unsigned long long)g2Fast.checks, (unsigned long long)g2Fast.diffs, (unsigned long long)g2Fast.diffWords,
+		(unsigned long long)g2FastLookupChecks, (unsigned long long)g2FastLookupDiffs );
+	Com_Printf( "G2FAST %s: collision surfaces %llu, reused %llu (%.1f%%), verify checks %llu, differences %llu\n",
+		why, (unsigned long long)( g2Fast.surfMade + g2Fast.surfReused ), (unsigned long long)g2Fast.surfReused,
+		( g2Fast.surfMade + g2Fast.surfReused ) ? 100.0 * g2Fast.surfReused / ( g2Fast.surfMade + g2Fast.surfReused ) : 0.0,
+		(unsigned long long)g2Fast.surfChecks, (unsigned long long)g2Fast.surfDiffs );
+}

@@ -67,6 +67,16 @@ typedef struct comProfile_s {
 	// engine-side parts (comProfPart_e): time in the current frame and calls since start
 	uint64_t	partFrameNs[CPP_NUM_PARTS];
 	uint64_t	partCalls[CPP_NUM_PARTS];
+
+	// Ghoul2 skeleton work (dedicated server), split by the engine-side part that asked for it
+	// (index = CPP_G2BOLT / CPP_G2COLL / CPP_G2ANIM, CPP_NUM_PARTS = anything else); always counted
+	int			g2Ctx;								// part being timed now + 1 (0 = none, see Com_ProfG2Ctx)
+	uint64_t	g2Construct[CPP_NUM_PARTS + 1];		// G2_ConstructGhoulSkeleton calls
+	uint64_t	g2BoneEval[CPP_NUM_PARTS + 1];		// bones posed by the original code (G2_TransformBone)
+	uint64_t	g2BoneReuse[CPP_NUM_PARTS + 1];		// bones whose stored pose was reused (g2_fastBones)
+	uint64_t	g2BoneSame[CPP_NUM_PARTS + 1];		// posed again with a bit-identical result (profiling only)
+	uint64_t	g2Verts[CPP_NUM_PARTS + 1];			// vertices transformed for Ghoul2 collision
+	uint64_t	g2VertsReused[CPP_NUM_PARTS + 1];	// ... copied from the last identical transform (g2_fastBones)
 } comProfile_t;
 
 extern comProfile_t com_prof;
@@ -90,13 +100,20 @@ static inline uint64_t Com_ProfNowNs( void ) {
 		std::chrono::steady_clock::now().time_since_epoch() ).count();
 }
 
+// index of the Ghoul2 counters for the part being timed now (CPP_NUM_PARTS = none)
+static inline int Com_ProfG2Ctx( void ) {
+	return com_prof.g2Ctx ? com_prof.g2Ctx - 1 : CPP_NUM_PARTS;
+}
+
 // times one engine-side part while profiling is on (main thread only: the parallel jobs book their
 // own counters)
 struct ComProfPart {
 	int			part;
+	int			prevCtx;
 	uint64_t	t0;
-	explicit ComProfPart( int p ) : part( p ), t0( com_prof.enabled ? Com_ProfNowNs() : 0 ) {}
+	explicit ComProfPart( int p ) : part( p ), prevCtx( com_prof.g2Ctx ), t0( com_prof.enabled ? Com_ProfNowNs() : 0 ) { com_prof.g2Ctx = p + 1; }
 	~ComProfPart() {
+		com_prof.g2Ctx = prevCtx;
 		if ( t0 ) {
 			com_prof.partFrameNs[part] += Com_ProfNowNs() - t0;
 			com_prof.partCalls[part]++;

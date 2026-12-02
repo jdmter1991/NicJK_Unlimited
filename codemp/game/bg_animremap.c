@@ -59,7 +59,7 @@ a whole group by prefix, e.g. "BOTH_A1_* BOTH_A5_*".
 
 extern stringID_table_t animTable[MAX_ANIMATIONS + 1];
 
-#define AR_MAX_ENTRIES		2048
+#define AR_MAX_ENTRIES		16384	// remap lines after wildcard expansion (a "MODEL * set:*" line adds ~67)
 #define AR_MAX_MODELFILES	256
 #define AR_MAX_SETS			64
 #define AR_MAX_TABLES		48

@@ -2668,6 +2668,64 @@ extern timing_c G2PerformanceTimer_G2_SetupModelPointers;
 extern int G2Time_G2_SetupModelPointers;
 #endif
 
+/*
+g2_fastBones: model handle lookup cache for G2_SetupModelPointers
+
+The original looks the model up by file name on every call (Cvar "dedicated" by name, then
+RE_RegisterServerModel: a case-insensitive hash and string compare), several times for every
+Ghoul2 API call. For a name that is already registered RE_RegisterServerModel only returns the
+handle from its table, so a handle it returned for exactly the same name (byte for byte) while the
+table has not changed since (tr_modelHashGeneration) is what it would return again. Entries are
+picked by the address of the name and checked by content, so a reused slot just misses.
+*/
+extern int tr_modelHashGeneration;
+extern cvar_t *g2_fastBones;
+extern cvar_t *g2_fastBonesVerify;
+uint64_t g2FastLookupChecks, g2FastLookupDiffs;	// g2_fastBonesVerify: cached handles checked / wrong
+
+typedef struct {
+	int			generation;	// tr_modelHashGeneration when stored (0 = empty)
+	qhandle_t	handle;
+	qboolean	server;		// looked up with RE_RegisterServerModel
+	char		name[MAX_QPATH];
+} g2ModelLookup_t;
+
+#define G2_MODEL_LOOKUP_SIZE 1024
+static g2ModelLookup_t g2ModelLookup[G2_MODEL_LOOKUP_SIZE];
+
+static qhandle_t G2_RegisterModelForSetup(const char *fileName)
+{
+	// same choice as the original: ri.Cvar_VariableIntegerValue( "dedicated" ) is com_dedicated->integer
+	const qboolean server = (qboolean)((com_dedicated && com_dedicated->integer) || G2_ShouldRegisterServer());
+	g2ModelLookup_t *e = &g2ModelLookup[((size_t)fileName >> 4) & (G2_MODEL_LOOKUP_SIZE - 1)];
+
+	if (e->generation == tr_modelHashGeneration && e->server == server && !strcmp(e->name, fileName))
+	{
+		if (g2_fastBonesVerify && g2_fastBonesVerify->integer)
+		{	// look it up the original way as well and compare
+			const qhandle_t orig = (ri.Cvar_VariableIntegerValue( "dedicated" ) || G2_ShouldRegisterServer()) ?
+				RE_RegisterServerModel(fileName) : RE_RegisterModel(fileName);
+			g2FastLookupChecks++;
+			if (orig != e->handle)
+			{
+				g2FastLookupDiffs++;
+				Com_Printf("G2FAST verify DIFF: model lookup %s cached %d original %d\n", fileName, e->handle, orig);
+				return orig;
+			}
+		}
+		return e->handle;
+	}
+	const qhandle_t h = server ? RE_RegisterServerModel(fileName) : RE_RegisterModel(fileName);
+	if (h && strlen(fileName) < sizeof(e->name))
+	{	// only names that are now in the table (a failed load is tried again next time, as before)
+		e->generation = tr_modelHashGeneration;
+		e->handle = h;
+		e->server = server;
+		Q_strncpyz(e->name, fileName, sizeof(e->name));
+	}
+	return h;
+}
+
 qboolean G2_SetupModelPointers(CGhoul2Info *ghlInfo) // returns true if the model is properly set up
 {
 #ifdef G2_PERFORMANCE_ANALYSIS
@@ -2698,7 +2756,12 @@ qboolean G2_SetupModelPointers(CGhoul2Info *ghlInfo) // returns true if the mode
 		G2ERROR(ghlInfo->mFileName[0],"empty ghlInfo->mFileName");
 
 		// RJ - experimental optimization!
-		if (!ghlInfo->mModel || 1)
+		if (g2_fastBones && g2_fastBones->integer)
+		{
+			ghlInfo->mModel = G2_RegisterModelForSetup(ghlInfo->mFileName);
+			ghlInfo->currentModel = R_GetModelByHandle(ghlInfo->mModel);
+		}
+		else if (!ghlInfo->mModel || 1)
 		{
 			if (ri.Cvar_VariableIntegerValue( "dedicated" ) ||
 				(G2_ShouldRegisterServer())) //supreme hackery!

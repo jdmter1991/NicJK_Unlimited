@@ -2445,6 +2445,87 @@ NPC_BSST_Attack
 -------------------------
 */
 
+/*
+-------------------------
+ST_CutOff
+
+NicJK (g_npcSmart): its enemy is running off - it stands and shoots (leading its shots) while that still works, or
+moves to cut it off: to where it is going, not along the way it went. It decides by where its enemy will be in a
+second: still in its sight and in range - it holds and fires; out of range or round a corner - it goes.
+-------------------------
+*/
+static void ST_CutOff( void )
+{
+	gentity_t	*self = NPCS.NPC, *enemy = self->enemy;
+	vec3_t		vel, toEnemy, ahead, eye, spot;
+	float		speed, range;
+	trace_t		tr;
+
+	if ( !g_npcSmart.integer || !enemy || !enemy->client || enemy->health <= 0
+		|| ( !enemyLOS && level.time - NPCS.NPCInfo->enemyLastSeenTime > 3000 ) )
+	{//(it saw its enemy go, a moment ago at most)
+		return;
+	}
+	if ( !( NPCS.NPCInfo->scriptFlags & SCF_CHASE_ENEMIES ) && NPCS.NPCInfo->behaviorState == BS_STAND_AND_SHOOT )
+	{//(told to hold its ground)
+		return;
+	}
+	VectorCopy( enemy->client->ps.velocity, vel );
+	vel[2] = 0;
+	speed = VectorLength( vel );
+	VectorSubtract( enemy->r.currentOrigin, self->r.currentOrigin, toEnemy );
+	toEnemy[2] = 0;
+	if ( speed < 80 )
+	{//(standing still: nothing to cut off)
+		return;
+	}
+	if ( move && NPCS.NPCInfo->goalEntity && NPCS.NPCInfo->goalEntity != enemy && NPCS.NPCInfo->goalEntity != NPCS.NPCInfo->tempGoal )
+	{//(going for cover, a combat point: its own plan - a good one)
+		return;
+	}
+	if ( !move )
+	{//holding: does it have to go? - where its enemy will be in a second: out of range, or out of its sight
+		VectorMA( enemy->r.currentOrigin, 1.0f, vel, ahead );
+		range = NPCS.NPCInfo->stats.shootDistance > 0 ? NPCS.NPCInfo->stats.shootDistance * 0.75f : 900.0f;
+		CalcEntitySpot( self, SPOT_HEAD, eye );
+		VectorCopy( ahead, spot );
+		spot[2] += enemy->client->ps.viewheight;
+		trap->Trace( &tr, eye, NULL, NULL, spot, self->s.number, MASK_OPAQUE, qfalse, 0, 0 );
+		if ( Distance( self->r.currentOrigin, ahead ) < range && tr.fraction >= 1.0f )
+		{//still in sight and in range then: it holds and shoots (leading its shots)
+			return;
+		}
+	}
+	{//where it meets its enemy, running at its own speed while its enemy keeps on its way: |D + V t| = s t
+		float	s = NPCS.NPCInfo->stats.runSpeed > 0 ? NPCS.NPCInfo->stats.runSpeed : 200.0f;
+		float	a = DotProduct( vel, vel ) - s * s, b = 2 * DotProduct( toEnemy, vel ), c = DotProduct( toEnemy, toEnemy );
+		float	t = -1, disc = b * b - 4 * a * c;
+
+		if ( fabs( a ) > 1e-3f && disc >= 0 )
+		{
+			float t1 = ( -b - sqrt( disc ) ) / ( 2 * a ), t2 = ( -b + sqrt( disc ) ) / ( 2 * a );
+			t = ( t1 > 0 && ( t1 < t2 || t2 <= 0 ) ) ? t1 : t2;
+		}
+		if ( t <= 0 )
+		{//(it cannot catch it: towards where it will be in a while)
+			t = sqrt( c ) / s;
+		}
+		if ( t > 2.0f )
+		{
+			t = 2.0f;
+		}
+		VectorMA( enemy->r.currentOrigin, t, vel, ahead );
+		if ( g_npcSmart.integer > 1 )
+		{
+			Com_Printf( "smart %s: cuts its enemy off - meets it in %.1f s, %.0f ahead of it\n", self->NPC_type, t, t * speed );
+		}
+	}
+	NPC_SetMoveGoal( self, ahead, 48, qtrue, -1, NULL );
+	NPCS.NPCInfo->goalEntity = NPCS.NPCInfo->tempGoal;
+	NPCS.NPCInfo->goalRadius = 48;
+	move = qtrue;
+}
+
 void NPC_BSST_Attack( void )
 {
 	vec3_t	enemyDir, shootDir;
@@ -2643,6 +2724,7 @@ void NPC_BSST_Attack( void )
 
 	//Check for movement to take care of
 	ST_CheckMoveState();
+	ST_CutOff();	// NicJK: an enemy getting away - stand and shoot, or cut it off
 
 	//See if we should override shooting decision with any special considerations
 	ST_CheckFireState();

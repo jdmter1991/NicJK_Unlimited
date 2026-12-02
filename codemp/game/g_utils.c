@@ -205,7 +205,18 @@ qboolean G_PlayerHasCustomSkeleton(gentity_t *ent)
 
 	return qtrue;
 	*/
-	return qfalse;
+	// NicJK: a player model on its own skeleton - its own GLA, animation.cfg and actions, as the NicJK NPCs (the
+	// Studio's NicJK exports: behavior.beh beside it). Its name, not its loaded model: this is asked before it is
+	// loaded. A server with g_ownSkeletons 0 (and a stock one) gives it the game's stand-in instead, as before
+	if ( !g_ownSkeletons.integer || !ent || ent->s.number >= MAX_CLIENTS || !ent->client )
+	{
+		return qfalse;
+	}
+	{
+		char userinfo[MAX_INFO_STRING];
+		trap->GetUserinfo( ent->s.number, userinfo, sizeof( userinfo ) );
+		return BG_OwnSkeletonModel( Info_ValueForKey( userinfo, "model" ) );
+	}
 }
 
 /*

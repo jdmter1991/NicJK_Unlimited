@@ -132,6 +132,42 @@ typedef struct gNPCstats_e
 #define	MAX_ENEMY_POS_LAG	2400
 #define	ENEMY_POS_LAG_INTERVAL	100
 #define	ENEMY_POS_LAG_STEPS	(MAX_ENEMY_POS_LAG/ENEMY_POS_LAG_INTERVAL)
+// CLASS_CREATURE (NicJK): one attack of a creature, from its .npc file - attack<N><Field>, N = 1..8:
+//   Anim (BOTH_ATTACK1 ...), Damage, Range (starts it when the enemy is this close), MinRange, Reach (melee: hits
+//   what is this close to the tag), Hit (ms after the start), Hit2 (a second hit), Tag (*r_hand, *head_mouth ...;
+//   none: in front of it), Knockback, Chance (weight), Cooldown (ms), Leap (forward speed when it starts),
+//   Missile (a vehicle weapon, ext_data/vehicles/weapons/*.vwp: fired from the tag at the hit), Sound (at the hit)
+#define MAX_CREATURE_ATTACKS	8
+#define CREATURE_TRAIL			24	// the enemy positions a creature remembers (its trail)
+#define MAX_CREATURE_TAGS		4	// the parts one attack hits with (both claws, the tongue's tip and middle ...)
+#define MAX_CREATURE_PATH		48	// samples of where those parts go during the attack (written by the add-on)
+typedef struct creatureAttack_s
+{
+	int		anim;		// animation it plays (0 = none)
+	char	animName[48];	// (a name of the model's own, SWTOR's: cb_attack_1 ... - its number found at spawn)
+	int		damage;
+	float	range;		// (a first check: further off, it does not consider this attack)
+	float	minRange;
+	float	reach;		// the thickness of the parts it hits with: a hit within this of a tag's path
+	int		hit;		// ms: its hits count from here ...
+	int		hitEnd;		// ... to here (0: the animation's end); a missile leaves at hit
+	int		hit2;		// ms: a second blow - what it hit can be hit again from here
+	char	tags[MAX_CREATURE_TAGS][32];
+	int		bolts[MAX_CREATURE_TAGS];	// (-1: no such tag - a point in front of it)
+	int		numTags;
+	float	knockback;
+	int		chance;
+	int		cooldown;
+	float	leap;		// a pounce: its greatest leap speed; it aims at where its enemy will be when it lands
+	int		missile;	// vehicle weapon index plus one (0 = melee)
+	int		sound;
+	int		nextTime;	// (not before this)
+	int		numPath;	// where its tags go: ms after the start, which tag, forward / left / up from its origin
+	short	pathMs[MAX_CREATURE_PATH];
+	signed char	pathTag[MAX_CREATURE_PATH];
+	short	path[MAX_CREATURE_PATH][3];
+} creatureAttack_t;
+
 typedef struct
 {
 	//FIXME: Put in playerInfo or something
@@ -280,6 +316,43 @@ typedef struct
 	int			ffireCount;		//sigh... you'd think I'd be able to find a way to do this without having to use 3 int fields, but...
 	int			ffireDebounce;
 	int			ffireFadeDebounce;
+
+	// CLASS_CREATURE (NicJK, NPC_AI_Creature.c): the attacks its .npc file describes
+	creatureAttack_t	creatureAttacks[MAX_CREATURE_ATTACKS];
+	int			numCreatureAttacks;
+	int			creatureAttack;		// the attack playing, plus one (0 = none)
+	int			creatureAttackStart;	// (level.time it started)
+	int			creatureAttackLength;
+	int				creatureAttackUpper;	// (that attack plays on the upper body: it goes on moving)
+	int				creatureStrafe;		// 0: not known yet, 1: it cannot, 2: it can (it locks on)
+	int			creatureHitEnts[8];	// what this attack has hit (each once a blow)
+	int			creatureNumHit;
+	int			creatureHit2Done;
+	int			creatureFired;
+	vec3_t		creaturePrevTag[MAX_CREATURE_TAGS];	// its tags last frame (a hit sweeps from there)
+	int			creaturePrevValid;
+	int			creaturePrevTime;	// (when its tags were there: their speed)
+	// its way without waypoints (Creature_Chase): the enemy's trail (feet positions, oldest first) and its own progress
+	vec3_t		creatureTrail[CREATURE_TRAIL];
+	int			creatureTrailCount;
+	int			creatureTrailTime;
+	vec3_t		creatureNavPos;		// where it was at creatureNavTime (stuck check)
+	int			creatureNavTime;
+	int			creatureDodgeUntil;	// stuck: off to its side until then
+	int			creatureSide;		// the side it last went round an obstacle (1 left, -1 right)
+	// with no enemy: it roams round its home (the .npc file's "wander" radius; 0 = stands guard)
+	float		creatureWander;
+	int			creatureWanderSet;	// (the file gave one; else CREATURE_WANDER_DEFAULT)
+	vec3_t		creatureHome;
+	int			creatureHomeSet;
+	vec3_t		creatureWanderPos;	// where it is walking to
+	int			creatureWanderGoal;
+	int			creatureWanderUntil;	// resting until then / giving up the walk then
+	// a lost enemy: searched for round where its trail ended
+	int			creatureEnemyNum;	// the enemy it saw last (another one: seen anew)
+	int			creatureSeenTime;
+	vec3_t		creatureSearchPos;
+	int			creatureSearchUntil;
 } gNPC_t;
 
 void G_SquadPathsInit(void);

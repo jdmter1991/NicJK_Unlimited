@@ -1941,8 +1941,10 @@ void ForceLightningDamage(gentity_t* self, gentity_t* traceEnt, vec3_t dir, vec3
 				{//2-handed lightning
 					//jackin' 'em up, Palpatine-style
 //[JAPRO - Serverside - Saber - Tweak force lightning - Start]
-					if (JK2O_FIXLIGHTNING < 3)//0,1,2 has buffed melee dmg
-						dmg *= 2;
+					// NicJK: two hands do what one hand does (the owner, 2026-11-29: unarmed lightning comes from both hands,
+					// its damage as from one) - the doubling for fists left out
+					//if (JK2O_FIXLIGHTNING < 3)//0,1,2 has buffed melee dmg
+					//	dmg *= 2;
 					//[JAPRO - Serverside - Saber - Tweak force lightning - End]
 				}
 

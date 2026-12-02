@@ -367,7 +367,7 @@ int VEH_VehWeaponIndexForName( const char *vehWeaponName )
 	//haven't loaded it yet
 	if ( vw >= MAX_VEH_WEAPONS )
 	{//no more room!
-		Com_Printf( S_COLOR_RED"ERROR: Too many Vehicle Weapons (max 16), aborting load on %s!\n", vehWeaponName );
+		Com_Printf( S_COLOR_RED"ERROR: Too many Vehicle Weapons (max %d), aborting load on %s!\n", MAX_VEH_WEAPONS, vehWeaponName );
 		return VEH_WEAPON_NONE;
 	}
 	//we have room for another one, load it up and return the index
@@ -1334,6 +1334,33 @@ void BG_VehWeaponLoadParms( void )
 	BG_TempFree(MAX_VEH_WEAPON_DATA_SIZE);
 }
 
+// NicJK: every vehicle weapon loaded now, in the files' order - on the server and the client alike, so a weapon's
+// index (sent with every shot) means the same weapon on both, whichever vehicles load later; creatures
+// (NPC_AI_Creature.c) fire weapons no vehicle has loaded
+static void BG_VehWeaponLoadAll( void )
+{
+	char		names[MAX_VEH_WEAPONS][64];
+	int			n = 0, i;
+	const char	*p = VehWeaponParms;
+	const char	*token;
+
+	COM_BeginParseSession( "vehWeaponNames" );
+	while ( p && n < MAX_VEH_WEAPONS )
+	{
+		token = COM_ParseExt( &p, qtrue );
+		if ( !token[0] )
+		{
+			break;
+		}
+		Q_strncpyz( names[n++], token, sizeof( names[0] ) );
+		SkipBracedSection( &p, 0 );
+	}
+	for ( i = 0; i < n; i++ )
+	{//(each loads with its own parse session)
+		VEH_VehWeaponIndexForName( names[i] );
+	}
+}
+
 void BG_VehicleLoadParms( void )
 {//HMM... only do this if there's a vehicle on the level?
 	int			len, totallen, vehExtFNLen, fileCnt, i;
@@ -1410,6 +1437,7 @@ void BG_VehicleLoadParms( void )
 
 	//Load the Vehicle Weapons data, too
 	BG_VehWeaponLoadParms();
+	BG_VehWeaponLoadAll();
 }
 
 int BG_VehicleGetIndex( const char *vehicleName )
