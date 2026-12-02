@@ -13,7 +13,8 @@ most of the detail stayed in the blurred baked map. For every tile whose second 
 The renderer draws colour = base x (1 + sum_i w_i x (2 x pack_i - 1)), the pack projected from world position.
 Only the layers' brightness pattern is kept, their hue comes from the base map: within these textures the
 colour varies by about 0.01 around brightness x mean colour, the brightness by 0.03 - 0.18.
-Tiles with a single layer keep the colour path of bake_ground.py. Updates dump/ground/ground.json.
+A tile has four slots. Further layers lend their weight to the kept layer most like them (see below).
+Updates dump/ground/ground.json.
 """
 import sys, os, json, time, math
 import numpy as np
@@ -111,6 +112,13 @@ def make_pack(names):
     return PACKS[key]
 
 
+def family(n):
+    """stone tiles, grass, gravel ...: the leading letters of the texture's own name"""
+    x = n.replace("T_Naboo_", "").replace("T_NAT_TAK_TakodanaBase_", "")
+    return "".join(ch for ch in x.split("_")[0].lower() if ch.isalpha())[:5]
+
+
+n_borrow = 0
 sel = None
 if "--tiles" in sys.argv:
     i = sys.argv.index("--tiles"); sel = [int(v) for v in sys.argv[i + 1:i + 5]]
@@ -204,6 +212,25 @@ for key in KEYS:
     W = np.zeros(Xg.shape + (4,), np.float32)
     for c, n in enumerate(names):
         W[..., c] = np.clip(np.maximum(M - evaluate(Xg, Yg, n), 0.0) @ LUM / Ml, 0.0, 1.0)
+    # Layers that did not get one of the four slots (a fifth and sixth texture in the tile): their patches would be
+    # drawn from the base map alone, flat, with the mask's stepped outline around them. Each lends its weight to the
+    # kept layer most like it (same family first, then closest contrast and grain), scaled to its own contrast, so
+    # the patch gets a similar grain; its colour still comes from the base map, as for every layer.
+    borrowed = {}
+    for s_, n in sh:
+        if n in names or s_ < 0.002:
+            continue
+        cn = contrast(n)
+        m = min(names, key=lambda k: (0.0 if family(k) == family(n) else 1.0) + abs(math.log(max(cn, 1e-4) / max(contrast(k), 1e-4)))
+                + 0.5 * abs(math.log(layers[n] / layers[k])))
+        wn = np.clip(np.maximum(M - evaluate(Xg, Yg, n), 0.0) @ LUM / Ml, 0.0, 1.0)
+        c = names.index(m)
+        W[..., c] = np.clip(W[..., c] + wn * min(cn / max(contrast(m), 1e-4), 1.5), 0.0, 1.0)
+        borrowed[n] = m
+    if borrowed:
+        t["borrowed_detail"] = borrowed; n_borrow += 1
+    else:
+        t.pop("borrowed_detail", None)
     corr = 1.0 + (W * (2.0 * np.array(pmeans, np.float32) - 1.0)).sum(-1)
     base = np.clip(linear_to_srgb(M) / corr[..., None], 0.0, 1.0)
     rgba = np.concatenate([base, np.ones(Xg.shape + (1,), np.float32)], -1)
@@ -217,5 +244,5 @@ for key in KEYS:
     if n_pack % 10 == 0:
         print("  %d pack tiles, %d single, %.0f s" % (n_pack, n_single, time.time() - t0), flush=True)
 json.dump(GJ, open(os.path.join(out_dir, "ground.json"), "w"), indent=0)
-print(json.dumps({"seconds": round(time.time() - t0, 1), "tiles_with_blended_layers": n_pack, "tiles_with_more_than_4_edge_layers": n_over, "edge_layers_added_for_a_match": n_dropped, "packs": combos,
+print(json.dumps({"seconds": round(time.time() - t0, 1), "tiles_with_blended_layers": n_pack, "tiles_with_more_than_4_edge_layers": n_over, "edge_layers_added_for_a_match": n_dropped, "tiles_with_borrowed_detail": n_borrow, "packs": combos,
                   "pack_sizes": {v[0]: v[3] for v in PACKS.values()}}, indent=1))

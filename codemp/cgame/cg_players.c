@@ -11122,6 +11122,11 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 							float markDistance = Distance(client->saber[saberNum].blade[bladeNum].trail.oldPos[i], trace.endpos);
 							if (markDistance > 8.0f)
 							{ // Let's do some cool burn/glowing mark bits!!!
+								// The old point is stale when the player respawned, was moved or was not drawn for a while with
+								// the blade still against something: the mark then ran from there to here, a dark strip tens of
+								// metres long hanging on whatever lay along it (two per blade: tip-first and base-first trace).
+								// A blade does not travel this far along a surface in one frame, so only shorter marks are drawn.
+								if (markDistance < 128.0f)
 								CG_CreateSaberMarks( client->saber[saberNum].blade[bladeNum].trail.oldPos[i], trace.endpos, trace.plane.normal );
 								// stash point so we can connect-the-dots later
 								VectorCopy(trace.endpos, client->saber[saberNum].blade[bladeNum].trail.oldPos[i]);

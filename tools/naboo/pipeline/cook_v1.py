@@ -633,6 +633,11 @@ def foliage_lod(lod0, lodk, keep, seed, solid=False):
     return (npos, nnrm, nst, ntris, ntk), nu, int(pick.sum())
 
 
+from lod_quality import lod_badness
+LOD_GATE = tuple(cfg.get("lod_quality_max", [0.01, 0.02]))      # share of outline cells that may differ: level 1, level 2
+lod_gate_stats = {"meshes": 0, "level1_rejected": 0, "level2_rejected": 0}
+
+
 def build_scene_mesh(name, info, mat_names, out_name):
     """one source mesh with the given material per slot -> a cooked mesh called out_name"""
     slot = np.array([(mat_of.get(mn, NOMAT) if mn else NOMAT) for mn in (mat_names)] + [NOMAT], dtype=np.int64)
@@ -660,6 +665,30 @@ def build_scene_mesh(name, info, mat_names, out_name):
                 foliage_stats["cards_lod0"] += nu_
         foliage_stats["meshes"] += 1
         lods = new
+    elif len(lods) > 1 and cfg.get("lod_quality_gate", True):
+        # The exporter's simplified levels (Blender's Decimate at fixed ratios) tear meshes made of thin loose shells:
+        # limbs become shards and holes. A level is used only if its outline stays that of the full mesh at the size
+        # it has on screen when the renderer switches to it (tools/lod_quality.py); otherwise the level before it.
+        def _bad(lk_, level_):
+            k0 = lods[0][4] >= 0; kk = lk_[4] >= 0
+            return lod_badness(lods[0][0], lods[0][3][k0], lk_[0], lk_[3][kk], level_)
+        l1 = lods[1] if _bad(lods[1], 1) <= LOD_GATE[0] else lods[0]
+        l2 = None
+        if len(lods) > 2 and _bad(lods[2], 2) <= LOD_GATE[1]:
+            l2 = lods[2]
+        elif l1 is not lods[0]:
+            l2 = l1
+        elif _bad(lods[1], 2) <= LOD_GATE[1]:
+            l2 = lods[1]
+        lod_gate_stats["meshes"] += 1
+        lod_gate_stats["level1_rejected"] += l1 is lods[0]
+        lod_gate_stats["level2_rejected"] += len(lods) > 2 and l2 is not lods[2]
+        if l1 is lods[0] and (l2 is None or l2 is lods[0]):
+            lods = [lods[0]]
+        elif l2 is None or l2 is l1:
+            lods = [lods[0], l1]
+        else:
+            lods = [lods[0], l1, l2]
     if lods:
         add_mesh(out_name, lods[:3])
 
@@ -825,11 +854,18 @@ if os.path.exists(sj_) and cfg.get("scatter", True):
         if it["parent"] != "Terrain_Near":
             continue
         lod0 = (pos, nrm, st, tris, tk)
-        saved = set(FOLIAGE_MATS); FOLIAGE_MATS.update(int(x) for x in np.unique(tk))
         lods_ = [lod0]
-        for li_, keep_ in enumerate(cfg.get("scatter_lod_keep", [0.25, 0.06])):
-            lods_.append(foliage_lod(lod0, None, float(keep_), 977 + it["index"] * 3 + li_)[0])
-        FOLIAGE_MATS.clear(); FOLIAGE_MATS.update(saved)
+        # Detail levels by dropping loose pieces suit plants (leaf cards): a solid thing scattered on the ground -
+        # droid wreckage, rubble, fruit - lost three quarters of its parts a few metres away and looked shredded.
+        # Solid scatter keeps its full mesh at every distance (the size cull removes it when it is too small to see).
+        plant_ = any(mats.get(mn, {}).get("cls") == "cutout" or mats.get(mn, {}).get("builder") == "vegetation" for mn in mnames)
+        if plant_:
+            saved = set(FOLIAGE_MATS); FOLIAGE_MATS.update(int(x) for x in np.unique(tk))
+            for li_, keep_ in enumerate(cfg.get("scatter_lod_keep", [0.25, 0.06])):
+                lods_.append(foliage_lod(lod0, None, float(keep_), 977 + it["index"] * 3 + li_)[0])
+            FOLIAGE_MATS.clear(); FOLIAGE_MATS.update(saved)
+        else:
+            scatter_stats.setdefault("solid_full_detail", {})[it["mesh"]] = int(len(tris))
         mname = "__scatter_%d_%s" % (it["index"], it["mesh"])
         if not add_mesh(mname, lods_):
             continue
@@ -1327,7 +1363,7 @@ size = os.path.getsize(out)
 rep = {"seconds": round(time.time() - t0, 1), "file": out, "bytes": size, "under_2GB": size < 2 ** 31 - 1,
        "blender_materials": len(mats), "classes": cls_count, "engine_materials": len(materials), "engine_shaders": len(shader_text),
        "textures": len(tex_used), "missing_textures": missing_tex, "blended_materials": sum(1 for m_ in materials if m_[2] & 1),
-       "scatter": scatter_stats, "foliage_detail_levels": foliage_stats, "second_uv_set": {"materials": len(BASE_UV1), "tiled_materials": len(BASE_SCALE), **uv1_stats}, "pbr": pbr_stats, "water_nrm": water_nrm_info, "sky_zenith_horizon_rgb": ["%06x" % x for x in sky_rgb], "foam_vertex_colour_hits": vcol_stats,
+       "scatter": scatter_stats, "lod_quality_gate": lod_gate_stats, "foliage_detail_levels": foliage_stats, "second_uv_set": {"materials": len(BASE_UV1), "tiled_materials": len(BASE_SCALE), **uv1_stats}, "pbr": pbr_stats, "water_nrm": water_nrm_info, "sky_zenith_horizon_rgb": ["%06x" % x for x in sky_rgb], "foam_vertex_colour_hits": vcol_stats,
        "animated_materials": {"foam": sum(1 for m_ in materials if (m_[2] >> 1) & 7 == 4), "water": sum(1 for m_ in materials if (m_[2] >> 1) & 7 == 1), "sway": sum(1 for m_ in materials if (m_[2] >> 1) & 7 == 2), "cloth": sum(1 for m_ in materials if (m_[2] >> 1) & 7 == 3)},
        "water_carving": carve_stats,
        "sky_faces": sky_faces, "terrain_bake_tiles": len(TERRAIN_Q), "extra_meshes": extras_n, "far_terrain_tiles": far_tiles, "far_meshes": far_meshes,
