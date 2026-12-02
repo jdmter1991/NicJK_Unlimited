@@ -181,7 +181,23 @@ float sun_visibility() {
 	return 1.0 - strength * ( 1.0 - lit / 9.0 );
 }
 
+layout(location = 18) in vec4 frag_gi;		// rgb: baked sky and bounce light (source units), a > 0.5: source light
+
 layout(location = 0) out vec4 out_color;
+
+// The source scene's view transform (Blender "AgX", look None, exposure 0), measured on a ramp and on random colours
+// pushed through the scene's own display settings (tools/audit_agx_probe.py): an inset matrix, one curve over
+// log2 of each channel (-12.5 .. 4.1, a degree-8 fit), an outset matrix in linear light. Against Blender itself:
+// 0.9 / 255 on greys, 1.2 / 255 on colours of moderate saturation.
+vec3 agx( vec3 c ) {
+	const mat3 inset = mat3( 0.701989, 0.083298, 0.067865, 0.198952, 0.808587, 0.139768, 0.077342, 0.095611, 0.770925 );
+	const mat3 outset = mat3( 1.398845, -0.073589, -0.096968, -0.225354, 1.084129, -0.160073, -0.136791, 0.000204, 1.281611 );
+	vec3 v = max( inset * c, vec3( 1e-10 ) );
+	vec3 t = clamp( ( log2( v ) - ( -12.5000 ) ) * ( 1.0 / 16.6000 ), 0.0, 1.0 );
+	vec3 p = clamp( ( ( ( ( ( ( ( ( vec3( -257.069643 ) * t + 1028.28066 ) * t + -1644.30613 ) * t + 1341.89753 ) * t + -597.783529 ) * t + 147.009299 ) * t + -17.8990166 ) * t + 0.879824114 ) * t + -0.0101581229 ), 0.0, 1.0 );
+	return pow( max( outset * pow( p, vec3( 2.2 ) ), vec3( 0.0 ) ), vec3( 1.0 / 2.2 ) );
+}
+
 
 layout (constant_id = 0) const int alpha_test_func = 0;
 layout (constant_id = 1) const float alpha_test_value = 0.0;
@@ -235,6 +251,16 @@ void main() {
 		lamps += vec3( 4.0, 0.0, 0.0 );
 	vec3 lit = frag_color.rgb + frag_sun * vis + frag_tint * lamps;
 	vec4 color = vec4( base.rgb * lit, base.a * frag_color.a );
+	// Source light: linear light in the source scene's units (baked sky and bounce, the source sun where the shadow map
+	// lets it through), the texture decoded to linear, the scene's own tone curve at the end. The lamps keep their
+	// tuned strength: the older model's light to the power 2.2 is 2.25 times the source units (shaded ground matches).
+	bool srcLight = frag_gi.a > 0.5;
+	vec3 sunSrc = u_tw.lightPos[3].xyz * clamp( dot( normalize( frag_normal ), u_entity.localLightOrigin.xyz ), 0.0, 1.0 );
+	if ( srcLight ) {
+		vec3 ad = min( base.rgb * frag_tint, vec3( 1.0 ) );
+		vec3 alb = mix( ad * ( 1.0 / 12.92 ), pow( ( ad + 0.055 ) * ( 1.0 / 1.055 ), vec3( 2.4 ) ), step( vec3( 0.04045 ), ad ) );
+		color.rgb = agx( alb * ( frag_gi.rgb + sunSrc * vis + pow( lamps, vec3( 2.2 ) ) * ( 1.0 / 2.25 ) ) );
+	}
 
 	if ( pbr ) {
 		float rough = 0.85, metal = 0.0;
@@ -293,6 +319,11 @@ void main() {
 		vec3 ambF = ambL * hemi * ( N.z > 0.0 ? mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.0 ), N.z ) : mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.15, 1.0, 0.89 ), -N.z ) );		// as the vertex shader
 		vec3 Eamb = pow( ambF, vec3( 2.2 ) );
 		vec3 Esun = pow( ambF + sunL * ( ndl * vis ), vec3( 2.2 ) ) - Eamb;
+		if ( srcLight ) {
+			// the baked light belongs to the geometric normal: follow the normal map by the facing factor's ratio
+			Eamb = frag_gi.rgb * ( mix( 0.5, 1.15, N.z * 0.5 + 0.5 ) / mix( 0.5, 1.15, Ng.z * 0.5 + 0.5 ) );
+			Esun = u_tw.lightPos[3].xyz * ( ndl * vis );
+		}
 
 		vec3 F0 = mix( vec3( 0.04 ), albedo, metal );
 		float a2 = rough * rough; a2 *= a2;
@@ -324,8 +355,15 @@ void main() {
 		vec3 lampN = local_lights( N ) + baked_lamps( N );
 		if ( u_tw.lightPos[0].z > 1.5 && frag_lamps.x > 0.5 )
 			lampN += vec3( 4.0, 0.0, 0.0 );		// lamp debug view 2
-		vec3 lin = kd * albedo * ( Eamb + Esun + pow( lampN, vec3( 2.2 ) ) ) + specSun + specAmb;
-		color.rgb = pow( lin, vec3( 1.0 / 2.2 ) );
+		if ( srcLight ) {
+			// reflections of the sky in the older model's units, dimmed where the baked light says the sky is hidden
+			specAmb *= clamp( frag_gi.g * 2.5, 0.0, 1.0 ) * ( 1.0 / 2.25 );
+			vec3 lin = kd * albedo * ( Eamb + Esun + pow( lampN, vec3( 2.2 ) ) * ( 1.0 / 2.25 ) ) + specSun + specAmb;
+			color.rgb = agx( lin );
+		} else {
+			vec3 lin = kd * albedo * ( Eamb + Esun + pow( lampN, vec3( 2.2 ) ) ) + specSun + specAmb;
+			color.rgb = pow( lin, vec3( 1.0 / 2.2 ) );
+		}
 	}
 
 	if ( frag_anim.x > 0.5 && frag_anim.x < 1.5 ) {

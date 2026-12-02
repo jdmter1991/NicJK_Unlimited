@@ -3,6 +3,8 @@
 #   audit_shots.sh <tag> <cams.json> [renderer_dll] [tsky_file]
 # cams.json: [{"pos": [x, y, z], "yaw": deg, "down": 0|1}, ...]  game units; down = 1 looks straight down (the
 # pitch is held against its stop, so it does not depend on the frame rate); otherwise the view is level.
+# AUDIT_CMDS="cvar value; ..." in the environment: extra console commands before the shots.
+# AUDIT_PLAYER=1 in the environment: joins the game and shoots in third person (how player models are lit).
 # Output: naboo/export/audit/shots_<tag>/NN.jpg. The renderer and .tsky given are used for the run and put back after.
 TAG=$1; CAMS=$(realpath "$2"); RDLL=$3; TSKY=$4; [ -n "$RDLL" ] && RDLL=$(realpath "$RDLL"); [ -n "$TSKY" ] && TSKY=$(realpath "$TSKY")
 R="/e/jedi academy modding archive/TaystJK_AI_Claude_Code_improvements"; D="$R/devgame_naboo"; O="$R/naboo/export/audit/shots_$TAG"
@@ -14,7 +16,11 @@ for i, c in enumerate(C):
     x, y, z = c["pos"]; nxt = "vstr a%d" % (i + 1) if i + 1 < len(C) else "wait 50; quit"
     look = "+lookdown; wait 220; -lookdown; wait 10; " if c.get("down") else "centerview; wait 30; "
     L.append('set a%d "setviewpos %d %d %d %d; wait 40; %swait 150; screenshot; wait 30; %s"' % (i, x, y, z, c.get("yaw", 90), look, nxt))
-L.append('set go "com_maxfps 125; r_tworldLight 1; wait 1500; team s; wait 600; noclip; cg_thirdPerson 0; cg_draw2D 0; cg_drawCrosshair 0; con_notifytime 0; cg_fov 90; wait 300; ui_openmenu none_x; wait 20; vstr a0"')
+import os
+if os.environ.get("AUDIT_PLAYER"):      # a player in third person instead of a free camera: how models are lit
+    L.append('set go "com_maxfps 125; r_tworldLight 1; wait 1500; team f; wait 900; cg_thirdPerson 1; cg_thirdPersonRange 110; cg_draw2D 0; cg_drawCrosshair 0; con_notifytime 0; cg_fov 90; wait 300; ui_openmenu none_x; wait 20; vstr a0"')
+else:
+    L.append('set go "com_maxfps 125; r_tworldLight 1; ' + os.environ.get("AUDIT_CMDS", "") + ' wait 1500; team s; wait 600; noclip; cg_thirdPerson 0; cg_draw2D 0; cg_drawCrosshair 0; con_notifytime 0; cg_fov 90; wait 300; ui_openmenu none_x; wait 20; vstr a0"')
 L.append("vstr go")
 open(sys.argv[2], "w").write("\n".join(L) + "\n")
 PY

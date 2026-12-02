@@ -206,6 +206,10 @@ typedef struct {
 	uint32_t	flags;			// TWMAT_*
 } twMaterial_t;				// 80 bytes
 
+#define TW_GI_CELL		96.0f
+#define TW_GI_SLOT		160.0f
+#define TW_GI_EMPTY		-32768
+
 #define TWMAT_BLEND		1		// drawn in the blended pass
 // flags bits 1-3: animation (0 none, 1 water ripples, 2 vegetation sway, 3 cloth); the instanced path only.
 // flags bits 8-15: opacity * 255 (0 = opaque); bits 16-31: detail texture repeats per unit of UV (0 = none).
@@ -342,6 +346,12 @@ typedef struct tworld_s {
 
 	// sky occlusion per placement (maps/<name>.tsky): 0 = open sky .. 255 = enclosed; NULL without the file
 	byte			*skyOcc;
+	byte			*giInst;		// baked sky and bounce light per placement (maps/<name>.tgi), 4 bytes each, or NULL
+	vec3_t			giSun;			// the source sun's light on a surface facing it, in the bake's units
+	// light for models: the baked light of upward-facing vertices on a grid, up to four heights per cell
+	short			*giGridZ;		// height slot (world z / TW_GI_SLOT), TW_GI_EMPTY = unused
+	byte			*giGridRGB;		// 255 * sqrt( light / 2 )
+	int				giGridW, giGridH;
 
 	// local lights (maps/<name>.tlights): lamps that light their surroundings
 	int				numLights;
@@ -389,6 +399,7 @@ static cvar_t	*r_tworldLampDebug;
 static cvar_t	*r_tworldLampDistance;
 static cvar_t	*r_tworldIndoor;
 static cvar_t	*r_tworldAO;
+static cvar_t	*r_tworldSourceLight;
 static cvar_t	*r_tworldPortal;
 static cvar_t	*r_tworldBench;
 
@@ -776,6 +787,8 @@ void R_LoadTWorld( const char *bspName )
 	const float			**uv2Table = NULL;
 	byte				*aoBuf = NULL;
 	const byte			*aoVerts = NULL;		// one byte per vertex of the file, or NULL
+	byte				*giBuf = NULL;
+	const byte			*giVerts = NULL;		// four bytes per vertex of the file, or NULL
 	uint32_t			numInstFile = 0;
 	byte				*uv2Buf = NULL;
 	const uint32_t		*findex;
@@ -805,6 +818,7 @@ void R_LoadTWorld( const char *bspName )
 	r_tworldBench = ri.Cvar_Get( "r_tworldBench", "0", CVAR_TEMP, "Cooked world: benchmark section label; every change prints the frame-time figures of the section that ended (0 = off)" );
 	r_tworldPortal = ri.Cvar_Get( "r_tworldPortal", "1", CVAR_ARCHIVE_ND, "Cooked world: inside an interior, draw the outside only through its openings (0 = draw everything)" );
 	r_tworldAO = ri.Cvar_Get( "r_tworldAO", "0.6", CVAR_ARCHIVE_ND, "Cooked world: strength of the baked ambient occlusion of each mesh (0 = off)" );
+	r_tworldSourceLight = ri.Cvar_Get( "r_tworldSourceLight", "1", CVAR_ARCHIVE_ND, "Cooked world: light it with the source scene's baked sky and bounce light, its sun and its tone curve (needs maps/<name>.tgi; 0 = the older lighting)" );
 	r_tworldIndoor = ri.Cvar_Get( "r_tworldIndoor", "0.55", CVAR_ARCHIVE_ND, "Cooked world: share of the ambient light inside fully enclosed spaces (1 = no darkening)" );
 	r_tworldLamps = ri.Cvar_Get( "r_tworldLamps", "1", CVAR_ARCHIVE_ND, "Cooked world: brightness of the local lights (lamps), 0 = off" );
 	r_tworldLampDistance = ri.Cvar_Get( "r_tworldLampDistance", "4000", CVAR_ARCHIVE_ND, "Cooked world: lamp light is drawn up to this distance from the camera (world units), fading over the last quarter; 0 = no limit" );
@@ -1005,6 +1019,83 @@ void R_LoadTWorld( const char *bspName )
 		}
 	}
 
+	{
+		// optional baked sky and bounce light (tools/bake_vertex_gi.cpp): "TGI1", version 1, vertex count, placement
+		// count, sun light RGB (3 floats), then 4 bytes per vertex and 4 per placement: r, g, b = 255 * sqrt( light / 2 ),
+		// a = 255 where baked
+		char gname[MAX_QPATH];
+		long glen;
+		COM_StripExtension( bspName, gname, sizeof( gname ) );
+		Q_strcat( gname, sizeof( gname ), ".tgi" );
+		glen = ri.FS_ReadFile( gname, (void **)&giBuf );
+		if ( glen >= 28 && giBuf && !memcmp( giBuf, "TGI1", 4 ) && ( (const uint32_t *)giBuf )[1] == 1
+			&& ( (const uint32_t *)giBuf )[2] == h->numVerts && ( (const uint32_t *)giBuf )[3] == h->numInstances
+			&& (size_t)glen == 28 + (size_t)h->numVerts * 4 + (size_t)h->numInstances * 4 ) {
+			giVerts = giBuf + 28;
+			Com_Memcpy( tw->giSun, giBuf + 16, 12 );
+			tw->giInst = (byte *)ri.Hunk_Alloc( h->numInstances * 4 + 4, h_low );
+			Com_Memcpy( tw->giInst, giVerts + (size_t)h->numVerts * 4, (size_t)h->numInstances * 4 );
+			{
+				// the grid for models: upward-facing baked vertices of meshes placed once, by cell and height slot
+				const int gw = (int)( ( h->maxs[0] - h->mins[0] ) / TW_GI_CELL ) + 1, gh = (int)( ( h->maxs[1] - h->mins[1] ) / TW_GI_CELL ) + 1;
+				if ( gw > 0 && gh > 0 && gw <= 4096 && gh <= 4096 ) {
+					const size_t slots = (size_t)gw * gh * 4;
+					float *acc = (float *)Z_Malloc( (int)( slots * 4 * sizeof( float ) ), TAG_TEMP_WORKSPACE, qtrue );
+					int *one = (int *)Z_Malloc( (int)( ( h->numMeshes + 1 ) * sizeof( int ) ), TAG_TEMP_WORKSPACE, qtrue );
+					uint32_t mi, vi, ii;
+					size_t e;
+					tw->giGridZ = (short *)ri.Hunk_Alloc( (int)( slots * sizeof( short ) ), h_low );
+					tw->giGridRGB = (byte *)ri.Hunk_Alloc( (int)( slots * 3 ), h_low );
+					tw->giGridW = gw; tw->giGridH = gh;
+					for ( e = 0; e < slots; e++ )
+						tw->giGridZ[e] = TW_GI_EMPTY;
+					for ( ii = 0; ii < h->numInstances; ii++ )		// 0: unused, -1: several placements, else placement + 1
+						if ( finst[ii].mesh < h->numMeshes )
+							one[finst[ii].mesh] = one[finst[ii].mesh] ? -1 : (int)ii + 1;
+					for ( mi = 0; mi < h->numMeshes; mi++ ) {
+						const float *M;
+						if ( one[mi] <= 0 )
+							continue;
+						M = finst[one[mi] - 1].m;
+						for ( vi = fmesh[mi].firstVert; vi < fmesh[mi].firstVert + fmesh[mi].numVerts; vi++ ) {
+							const twVertex_t *v = &fvert[vi];
+							const byte *g = giVerts + (size_t)vi * 4;
+							float w[3];
+							int cx, cy, zs, k;
+							if ( !g[3] || g[1] < 10 || M[8] * v->normal[0] + M[9] * v->normal[1] + M[10] * v->normal[2] < 0.7f )
+								continue;
+							w[0] = M[0] * v->xyz[0] + M[1] * v->xyz[1] + M[2] * v->xyz[2] + M[3];
+							w[1] = M[4] * v->xyz[0] + M[5] * v->xyz[1] + M[6] * v->xyz[2] + M[7];
+							w[2] = M[8] * v->xyz[0] + M[9] * v->xyz[1] + M[10] * v->xyz[2] + M[11];
+							cx = (int)( ( w[0] - h->mins[0] ) / TW_GI_CELL ); cy = (int)( ( w[1] - h->mins[1] ) / TW_GI_CELL );
+							zs = (int)floorf( w[2] / TW_GI_SLOT );
+							if ( cx < 0 || cy < 0 || cx >= gw || cy >= gh || zs <= TW_GI_EMPTY || zs > 32767 )
+								continue;
+							for ( k = 0; k < 4; k++ ) {
+								e = ( (size_t)cy * gw + cx ) * 4 + k;
+								if ( tw->giGridZ[e] == TW_GI_EMPTY )
+									tw->giGridZ[e] = (short)zs;
+								if ( tw->giGridZ[e] == zs ) {
+									acc[e * 4] += g[0]; acc[e * 4 + 1] += g[1]; acc[e * 4 + 2] += g[2]; acc[e * 4 + 3] += 1.0f;
+									break;
+								}
+							}
+						}
+					}
+					for ( e = 0; e < slots; e++ ) {
+						if ( acc[e * 4 + 3] > 0.0f ) {
+							tw->giGridRGB[e * 3] = (byte)( acc[e * 4] / acc[e * 4 + 3] + 0.5f );
+							tw->giGridRGB[e * 3 + 1] = (byte)( acc[e * 4 + 1] / acc[e * 4 + 3] + 0.5f );
+							tw->giGridRGB[e * 3 + 2] = (byte)( acc[e * 4 + 2] / acc[e * 4 + 3] + 0.5f );
+						}
+					}
+					Z_Free( acc ); Z_Free( one );
+				}
+			}
+			ri.Printf( PRINT_ALL, "R_LoadTWorld: %s: baked sky and bounce light for %u vertices, %u placements\n", gname, h->numVerts, h->numInstances );
+		}
+	}
+
 	// one vertex buffer and one index buffer per mesh (all detail levels), in the MD3 VBO layout
 	for ( i = 0; i < h->numMeshes; i++ ) {
 		const twMesh_t *m = &fmesh[i];
@@ -1024,6 +1115,11 @@ void R_LoadTWorld( const char *bspName )
 			if ( v->xyz[2] > tw->meshes[i].zmax ) tw->meshes[i].zmax = v->xyz[2];
 			out[0] = v->xyz[0]; out[1] = v->xyz[1]; out[2] = v->xyz[2];
 			out[3] = aoVerts ? aoVerts[m->firstVert + j] * ( 1.0f / 255.0f ) : 1.0f;
+			if ( giVerts && giVerts[( m->firstVert + j ) * 4 + 3] ) {
+				// a baked vertex carries its light instead of its openness: -( 1 + r + 256 g + 65536 b ), exact in a float
+				const byte *g = giVerts + (size_t)( m->firstVert + j ) * 4;
+				out[3] = -( 1.0f + (float)g[0] + 256.0f * (float)g[1] + 65536.0f * (float)g[2] );
+			}
 			out[4] = v->normal[0]; out[5] = v->normal[1]; out[6] = v->normal[2]; out[7] = 0.0f;
 			out[8] = v->st[0]; out[9] = v->st[1];
 			if ( uv2Table[i] ) {
@@ -1101,6 +1197,8 @@ void R_LoadTWorld( const char *bspName )
 	ri.FS_FreeFile( buffer );
 	if ( aoBuf )
 		ri.FS_FreeFile( aoBuf );
+	if ( giBuf )
+		ri.FS_FreeFile( giBuf );
 	if ( uv2Buf )
 		ri.FS_FreeFile( uv2Buf );
 	ri.Hunk_FreeTempMemory( uv2Table );
@@ -1170,6 +1268,43 @@ void R_LoadTWorld( const char *bspName )
 	s_tworld = tw;
 }
 
+// the baked sky and bounce light at a point (source units), from the nearest height slot of its grid cell
+static qboolean TW_GridLight( const tworld_t *tw, const vec3_t p, vec3_t out )
+{
+	const int cx0 = (int)floorf( ( p[0] - tw->mins[0] ) / TW_GI_CELL ), cy0 = (int)floorf( ( p[1] - tw->mins[1] ) / TW_GI_CELL );
+	float best = 200.0f;		// further than this above or below: no value (a hall above buried terrain keeps the interior light)
+	int ring, dx, dy, k, found = -1;
+
+	if ( !tw->giGridZ )
+		return qfalse;
+	for ( ring = 0; ring < 2 && found < 0; ring++ ) {
+		for ( dy = -ring; dy <= ring; dy++ ) {
+			for ( dx = -ring; dx <= ring; dx++ ) {
+				const int cx = cx0 + dx, cy = cy0 + dy;
+				if ( cx < 0 || cy < 0 || cx >= tw->giGridW || cy >= tw->giGridH )
+					continue;
+				for ( k = 0; k < 4; k++ ) {
+					const int e = ( cy * tw->giGridW + cx ) * 4 + k;
+					float d;
+					if ( tw->giGridZ[e] == TW_GI_EMPTY )
+						continue;
+					d = fabsf( ( tw->giGridZ[e] + 0.5f ) * TW_GI_SLOT - p[2] );
+					if ( d < best ) {
+						best = d; found = e;
+					}
+				}
+			}
+		}
+	}
+	if ( found < 0 )
+		return qfalse;
+	for ( k = 0; k < 3; k++ ) {
+		const float v = tw->giGridRGB[found * 3 + k] * ( 1.0f / 255.0f );
+		out[k] = v * v * 2.0f;
+	}
+	return qtrue;
+}
+
 /*
 =================
 R_TWorldEntityLight
@@ -1191,6 +1326,20 @@ qboolean R_TWorldEntityLight( trRefEntity_t *ent )
 	VectorScale( s_tworld->ambientColor, scale, ent->ambientLight );
 	VectorScale( s_tworld->sunColor, scale, ent->directedLight );
 	VectorCopy( s_tworld->sunDir, ent->lightDir );
+	if ( r_tworldSourceLight->integer && s_tworld->giInst ) {
+		// source light: the ambient part from the baked light around the model. The ambient colour stands for
+		// open shade on the ground, which the bake gives 0.199 (green) in source units: 0.74 * light ^ ( 1 / 2.2 ).
+		vec3_t l;
+		const float *o = ent->e.origin, *mn = s_tworld->portalMins, *mx = s_tworld->portalMaxs;
+		// not inside (or in a doorway of) the interior: its floors stand above buried, unlit ground
+		const qboolean interior = (qboolean)( s_tworld->hasPortal && o[0] > mn[0] - 200.0f && o[1] > mn[1] - 200.0f && o[2] > mn[2] - 200.0f
+			&& o[0] < mx[0] + 200.0f && o[1] < mx[1] + 200.0f && o[2] < mx[2] + 200.0f );
+		if ( !interior && TW_GridLight( s_tworld, ent->e.origin, l ) ) {
+			ent->ambientLight[0] = 0.74f * powf( l[0], 1.0f / 2.2f ) * scale;
+			ent->ambientLight[1] = 0.74f * powf( l[1], 1.0f / 2.2f ) * scale;
+			ent->ambientLight[2] = 0.74f * powf( l[2], 1.0f / 2.2f ) * scale;
+		}
+	}
 
 	if ( s_tworld->shadowImage && r_tworldShadows->value > 0.0f ) {
 		static const float ofs[5][3] = { { 0, 0, 24 }, { 20, 0, 8 }, { -20, 0, 8 }, { 0, 20, 40 }, { 0, -20, 40 } };
@@ -1244,7 +1393,8 @@ typedef struct {
 	float	tint[4];
 	float	params[4];		// x: detail repeats per unit of UV
 	float	lamps[4];		// lamps that reach the placement: two indices + 1 per value (a + 4096 * b), 0 = none
-} twInstData_t;				// 96 bytes (vk_pipelines.cpp: the instance binding's stride)
+	float	gi[4];			// baked sky and bounce light of the placement per unit of the facing factor; a = 1: valid
+} twInstData_t;				// 112 bytes (vk_pipelines.cpp: the instance binding's stride)
 
 // r_tworldThreadsCheck: the threaded results compared with the one-thread path every frame (a debug aid; the scratch
 // buffers exist only while it is on)
@@ -1300,6 +1450,13 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 		out->lamps[0] = il[0]; out->lamps[1] = il[1]; out->lamps[2] = il[2]; out->lamps[3] = il[3];
 	} else {
 		out->lamps[0] = out->lamps[1] = out->lamps[2] = out->lamps[3] = 0.0f;
+	}
+	if ( tw->giInst && tw->giInst[instIndex * 4 + 3] ) {
+		const byte *g = tw->giInst + instIndex * 4;
+		out->gi[0] = g[0] * g[0] * ( 2.0f / 65025.0f ); out->gi[1] = g[1] * g[1] * ( 2.0f / 65025.0f ); out->gi[2] = g[2] * g[2] * ( 2.0f / 65025.0f );
+		out->gi[3] = 1.0f;
+	} else {
+		out->gi[0] = out->gi[1] = out->gi[2] = out->gi[3] = 0.0f;
 	}
 	// animation type, plus the placement's sky occlusion in the fraction (0 .. 0.98)
 	out->params[2] = (float)tw->anims[sub->tintIndex] + ( tw->skyOcc ? tw->skyOcc[instIndex] * ( 0.98f / 255.0f ) : 0.0f );
@@ -1734,6 +1891,11 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 		f[14] = ( r_tworldHaze->value > 1.0f ) ? 0.693147f / r_tworldHaze->value : 0.0f;
 		f[35] = Com_Clamp( 0.0f, 1.0f, r_tworldIndoor->value );
 		f[43] = Com_Clamp( 0.0f, 1.0f, r_tworldAO->value );
+		// source light: lightPos[3].xyz = the source sun (its w stays 0, so the lamp loop skips it), lightColor[3].a = on
+		if ( tw->giInst && r_tworldSourceLight->integer && ( tw->instLamps || !tw->numLights ) ) {
+			f[28] = tw->giSun[0] * light; f[29] = tw->giSun[1] * light; f[30] = tw->giSun[2] * light;
+			f[47] = 1.0f;
+		}
 		{
 			// how enclosed the viewer is: the sky occlusion of the small placements within 500 units, nearer ones
 			// counting more, eased over a few frames (window panes show daylight only to a viewer indoors)

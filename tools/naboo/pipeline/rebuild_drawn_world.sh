@@ -14,4 +14,8 @@ step vertex_ao; build_tools/bake_vertex_ao.exe $G/maps/naboo_theed.tworld $G/map
 step sky_occlusion; py tools/bake_sky_occlusion.py export/city $G naboo_theed city 2>&1 | tail -1 | cut -c1-200 | tee -a "$L"
 step glow_lights; py tools/glow_lights.py $G naboo_theed 2>&1 | tail -1 | tee -a "$L"
 step lamp_occlusion; py tools/bake_lamp_occlusion.py $G naboo_theed export/city 2>&1 | tail -1 | tee -a "$L"
+# sky and bounce light of the source scene per vertex and placement (needs export/audit/sky_probe.json from
+# tools/audit_sky_probe.py, once per source scene)
+step source_light; py tools/bake_gi_inputs.py $G naboo_theed export/audit/sky_probe.json export/city/gi_inputs.txt | cut -c1-200 | tee -a "$L"
+build_tools/bake_vertex_gi.exe $G/maps/naboo_theed.tworld export/city/gi_inputs.txt $G/maps/naboo_theed.tgi 64 $G/maps/naboo_theed.tsky 2>&1 | tail -2 | cut -c1-300 | tee -a "$L"
 step done

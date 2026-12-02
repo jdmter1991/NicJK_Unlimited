@@ -2,7 +2,7 @@
   blender -b --factory-startup --disable-autoexec <file.blend> --python audit_light.py -- <out_dir> <cams.json>
 Same cams.json as render_ref.py. Per camera, Cycles passes read back as scene-linear numbers and saved to
 <out_dir>/light_<name>.npz: combined, diffcol (surface colour), diffdir (direct light on diffuse, no colour),
-diffind (indirect light: sky and light bounced off the scene's own materials), normal (world).
+diffind (indirect light: sky and light bounced off the scene's own materials), normal and position (world).
 Also prints the scene's view settings, world and sun."""
 import bpy, sys, json, math, os
 import numpy as np
@@ -40,6 +40,7 @@ W, H = 480, 270
 sc.render.resolution_x, sc.render.resolution_y = W, H; sc.render.resolution_percentage = 100
 sc.render.use_persistent_data = True
 vl.use_pass_diffuse_color = vl.use_pass_diffuse_direct = vl.use_pass_diffuse_indirect = vl.use_pass_normal = True
+vl.use_pass_position = True
 try:
     sc.render.image_settings.media_type = "MULTI_LAYER_IMAGE"
 except Exception as e:

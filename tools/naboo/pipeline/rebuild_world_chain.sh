@@ -24,5 +24,9 @@ if [ -f q3base/base/maps/naboo_theed.tcol ]; then cp q3base/base/maps/naboo_thee
 cp export/city/botroutes/naboo_theed.wnt $G/botroutes/
 step glow_lights; py tools/glow_lights.py $G naboo_theed 2>&1 | tail -1 | tee -a "$L"
 step lamp_occlusion; py tools/bake_lamp_occlusion.py $G naboo_theed export/city 2>&1 | tail -1 | tee -a "$L"
+# sky and bounce light of the source scene per vertex and placement (needs export/audit/sky_probe.json from
+# tools/audit_sky_probe.py, once per source scene)
+step source_light; py tools/bake_gi_inputs.py $G naboo_theed export/audit/sky_probe.json export/city/gi_inputs.txt | cut -c1-200 | tee -a "$L"
+build_tools/bake_vertex_gi.exe $G/maps/naboo_theed.tworld export/city/gi_inputs.txt $G/maps/naboo_theed.tgi 64 $G/maps/naboo_theed.tsky 2>&1 | tail -2 | cut -c1-300 | tee -a "$L"
 step floorcheck; py tools/visual_vs_collision.py $G naboo_theed city 60000 2>&1 | grep -a "within_64\|no_collision" | tee -a "$L"
 step done

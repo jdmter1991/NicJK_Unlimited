@@ -1,6 +1,6 @@
 """Pack the cooked map into pk3 files for a release.
   py build_pk3.py <mod_dir> <mapname> <out_dir> [tag]
-Takes from <mod_dir>: maps/<mapname>.{bsp,tcol (shared collision, when the map has it),tworld,tpbr,tuv2,tao,tsky,tlights,tportal,tshadow}, maps/<mapname>_shadow.dds,
+Takes from <mod_dir>: maps/<mapname>.{bsp,tcol (shared collision, when the map has it),tworld,tpbr,tuv2,tao,tsky,tgi,tlights,tportal,tshadow}, maps/<mapname>_shadow.dds,
 the map's shader files, door models, music, arena script, level shot, the sky box, and every texture
 (textures/naboo/*.dds) named in the shader files, the PBR side file or the door models. PNG sources are left out.
 The engine's zip reader has no zip64, so each pk3 stays under 1.9 GB: one for the map files, the textures split
@@ -11,7 +11,7 @@ tag = sys.argv[4] if len(sys.argv) > 4 else "beta1"
 os.makedirs(out, exist_ok=True)
 LIMIT = 1900 * 1024 * 1024
 t0 = time.time()
-maps = [f for f in ("%s.bsp %s.tcol %s.tworld %s.tpbr %s.tuv2 %s.tao %s.tsky %s.tlights %s.tlampocc %s.tportal %s.tshadow %s_shadow.dds" % ((mapname,) * 12)).split()
+maps = [f for f in ("%s.bsp %s.tcol %s.tworld %s.tpbr %s.tuv2 %s.tao %s.tsky %s.tgi %s.tlights %s.tlampocc %s.tportal %s.tshadow %s_shadow.dds" % ((mapname,) * 13)).split()
         if os.path.exists(os.path.join(mod, "maps", f))]
 shaders = ["naboo_%s.shader" % mapname, "naboo_sys.shader", "naboo_doors.shader"]
 small = [("maps/" + f) for f in maps] + [("shaders/" + f) for f in shaders if os.path.exists(os.path.join(mod, "shaders", f))]

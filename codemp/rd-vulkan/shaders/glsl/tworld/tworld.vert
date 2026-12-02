@@ -71,6 +71,8 @@ layout(location = 14) out vec2 frag_tex_coord2;
 layout(location = 16) out float frag_ao;				// the vertex's ambient openness after the strength setting
 layout(location = 8) in vec4 in_lamps;		// lamps that reach the placement (two indices + 1 per value), see tworld.frag
 layout(location = 17) flat out vec4 frag_lamps;
+layout(location = 9) in vec4 in_gi;			// per instance: baked sky and bounce light per unit of the facing factor, a = 1: valid (maps/<name>.tgi)
+layout(location = 18) out vec4 frag_gi;		// rgb: sky and bounce light in the source scene's units, a = 1: light this fragment the source's way
 layout(location = 15) flat out float frag_amb;		// how much of the sky this placement cannot see (0 .. 1)		// second UV set (normal map)		// repeats of the tiling colour layer per unit of UV, 0 = none
 
 out gl_PerVertex {
@@ -94,7 +96,7 @@ void main() {
 	float enc = smoothstep( 0.80, 0.97, occ );
 	float ambShare = mix( 1.0, u_tw.lightColor[0].a, enc );
 	// the mesh's own occlusion (reveals, cornices, arcades), strength in lightColor[2].a
-	float vao = mix( 1.0, clamp( in_position4.w, 0.0, 1.0 ), u_tw.lightColor[2].a );
+	float vao = mix( 1.0, in_position4.w < 0.0 ? 1.0 : clamp( in_position4.w, 0.0, 1.0 ), u_tw.lightColor[2].a );		// w < 0: a baked light value instead
 	ambShare *= vao;
 
 	if ( anim == 2 ) {
@@ -140,6 +142,23 @@ void main() {
 	if ( anim == 2 || anim == 6 ) {
 		ambLight *= u_tw.spare.y;
 		sunLight *= 0.5 + 0.5 * u_tw.spare.y;
+	}
+
+	// Source light (u_tw.lightColor[3].a): what the surface receives besides direct sun, baked from the source scene's own
+	// sky, sun and surface colours (tools/bake_vertex_gi.cpp). A vertex of a mesh that is placed once carries its own
+	// value in position.w; other placements carry one value, shaped here by facing and the mesh's own occlusion.
+	// Interior placements, water, foam, glow and window panes keep the older lighting.
+	frag_gi = vec4( 0.0 );
+	if ( u_tw.lightColor[3].a > 0.5 && enc <= 0.0 && ( anim == 0 || anim == 2 || anim == 3 || anim == 6 ) ) {
+		if ( in_position4.w < -0.5 ) {
+			float pk = -in_position4.w - 1.0;
+			float pb = floor( pk / 65536.0 );
+			float pg = floor( ( pk - pb * 65536.0 ) / 256.0 );
+			vec3 e = vec3( pk - pb * 65536.0 - pg * 256.0, pg, pb ) * ( 1.0 / 255.0 );
+			frag_gi = vec4( e * e * 2.0, 1.0 );
+		} else if ( in_gi.a > 0.5 ) {
+			frag_gi = vec4( in_gi.rgb * ( mix( 0.5, 1.15, n.z * 0.5 + 0.5 ) * vao ), 1.0 );
+		}
 	}
 
 	frag_color = vec4( ambLight * in_tint.rgb, in_tint.a );
