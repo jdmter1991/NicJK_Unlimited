@@ -866,7 +866,6 @@ int CG_G2SkelForModel(void *g2)
 
 		animIndex = BG_ParseAnimationFile(GLAName, NULL, qfalse);
 	}
-
 	return animIndex;
 }
 
@@ -3714,14 +3713,10 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 	}
 
 	if ( cg_debugAnim.integer && (cg_debugAnim.integer < 0 || cg_debugAnim.integer == cent->currentState.clientNum) ) {
-		if (lf == &cent->pe.legs)
-		{
-			trap->Print( "%d: %d TORSO Anim: %i, '%s'\n", cg.time, cent->currentState.clientNum, newAnimation, GetStringForID(animTable, newAnimation));
-		}
-		else
-		{
-			trap->Print( "%d: %d LEGS Anim: %i, '%s'\n", cg.time, cent->currentState.clientNum, newAnimation, GetStringForID(animTable, newAnimation));
-		}
+		// (NicJK: which part it is - the two were swapped - and the frames it plays, its set)
+		trap->Print( "%d: %d %s Anim: %i, '%s' frames %d+%d (set %d)\n", cg.time, cent->currentState.clientNum,
+			lf == &cent->pe.legs ? "LEGS" : "TORSO", newAnimation, GetStringForID(animTable, newAnimation),
+			anim->firstFrame, anim->numFrames, cent->localAnimIndex );
 	}
 
 	if (cent->ghoul2)
@@ -14777,8 +14772,25 @@ void CG_Player( centity_t *cent ) {
 
 			cent->localAnimIndex = CG_G2SkelForModel(cent->ghoul2);
 			cent->eventAnimIndex = CG_G2EvIndexForModel(cent->ghoul2, cent->localAnimIndex);
+			cent->animSetG2 = cent->ghoul2;
 		}
 		return;
+	}
+
+	// NicJK: its animation set looked up for the model it has now. A map_restart (each duel round) set every player's
+	// to the humanoid one while keeping their models, and a model on its own skeleton then played the humanoid's frame
+	// numbers in its own GLA - a run showed a death, its stance some other clip
+	if ( cent->currentState.number < MAX_CLIENTS && cent->animSetG2 != cent->ghoul2 )
+	{
+		const int set = CG_G2SkelForModel( cent->ghoul2 );
+
+		if ( set >= 0 && set != cent->localAnimIndex )
+		{
+			cent->localAnimIndex = set;
+			cent->eventAnimIndex = CG_G2EvIndexForModel( cent->ghoul2, set );
+			cent->pe.legs.animationNumber = cent->pe.torso.animationNumber = -1;	// (set again from its own set)
+		}
+		cent->animSetG2 = cent->ghoul2;
 	}
 
 	if (ci->superSmoothTime)

@@ -488,6 +488,9 @@ typedef struct centity_s {
 
 	//from here up must be unified with bgEntity_t -rww
 
+	void			*animSetG2;		// NicJK: the Ghoul2 instance localAnimIndex was looked up for (CG_Player looks it up
+									// again when they differ - a map_restart set every player's to the humanoid one)
+
 	entityState_t	nextState;		// from cg.nextFrame, if available
 	qboolean		interpolate;	// true if next is valid to interpolate to
 	qboolean		currentValid;	// true if cg.frame holds this entity
