@@ -186,6 +186,7 @@ vec3 baked_lamps( vec3 n ) {
 // that texel's centre (ref: the receiver's depth at the lookup point, slope: depth per texel along the map's axes).
 // minDepth: the nearest of the four texels.
 float sun_fine_tap( ivec2 b2, vec2 f2, float ref, vec2 slope, float behindMargin, out float minDepth ) {
+	// (four fetches: textureGather returns nothing usable from these 16-bit data textures here)
 	vec2 t00 = texelFetch( texture6, b2, 0 ).rg, t10 = texelFetch( texture6, b2 + ivec2( 1, 0 ), 0 ).rg;
 	vec2 t01 = texelFetch( texture6, b2 + ivec2( 0, 1 ), 0 ).rg, t11 = texelFetch( texture6, b2 + ivec2( 1, 1 ), 0 ).rg;
 	vec4 d4 = vec4( t00.x, t10.x, t01.x, t11.x );
@@ -263,9 +264,13 @@ float sun_visibility() {
 			vec4 dm4 = vec4( texelFetch( texture2, bc, 0 ).r, texelFetch( texture2, bc + ivec2( 1, 0 ), 0 ).r,
 							 texelFetch( texture2, bc + ivec2( 0, 1 ), 0 ).r, texelFetch( texture2, bc + ivec2( 1, 1 ), 0 ).r );
 			float refc = frag_shadow.z - u_entity.modelMatrix[3].y;
-			bool open = v >= 1.0 && min( min( dm4.x, dm4.y ), min( dm4.z, dm4.w ) ) >= refc;
+			float dmNear = min( min( dm4.x, dm4.y ), min( dm4.z, dm4.w ) );
+			bool open = v >= 1.0 && dmNear >= refc;
 			bool deep = v <= 0.0 && max( max( dm4.x, dm4.y ), max( dm4.z, dm4.w ) ) < refc;
-			if ( !open && !deep ) {
+			// and where nothing near is high enough above this spot for its edge to be a texel wide (balusters,
+			// benches, kerbs): the single sharp lookup above is the answer
+			bool low = max( refc - dmNear, 0.0 ) / perUnit * 0.0101 * texels <= 1.0 && gap * 0.0101 * texels <= 1.0;
+			if ( !open && !deep && !low ) {
 				float tv[9];
 				float occ = 0.0, occN = 0.0;
 				for ( int k = 0; k < 9; k++ ) {
