@@ -8,7 +8,9 @@ Every second pixel of every pass is matched to the nearest baked vertex within 1
   bounce fit    source indirect ~ g1 * first bounce + g2 * second bounce   (least squares, all three channels together)
 The second bounce stands in for every later one, so g2 > 1 is expected; g1 is 1 when the first bounce is right.
 Output: the fit, its residuals, and the same per camera folder (so one place cannot hide another).
-FIT_MESHES=232,233 in the environment: only the samples of these meshes (one kind of object at a time)."""
+FIT_MESHES=232,233 in the environment: only the samples of these meshes (one kind of object at a time).
+FIT_INPUTS=<gi_inputs.txt> in the environment: the baker's 'nmkeep' lines (what each material's normal map keeps of
+the light, applied to everything the baker writes) are applied to the parts here too, so the factors fit what is drawn."""
 import sys, os, glob, json, struct
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -33,6 +35,22 @@ g = np.memmap(gixp, mode="r"); assert bytes(g[:4]) == b"TGX1"
 base = np.frombuffer(g, "<i4", ni, 20)
 ONLY = set(int(x) for x in os.environ.get("FIT_MESHES", "").split(",") if x)      # FIT_MESHES=232,233: only these meshes' samples
 placed = np.bincount(tw.inst["mesh"], minlength=len(tw.meshes))
+MATKEEP = np.ones(len(tw.shader))
+if os.environ.get("FIT_INPUTS"):
+    for ln in open(os.environ["FIT_INPUTS"]):
+        if ln.startswith("nmkeep "):
+            _a = ln.split(); MATKEEP[int(_a[1])] = float(_a[2])
+
+
+def mesh_keep(mi):
+    """per vertex of the mesh: the share of the material of the first triangle that uses it (as the baker does)"""
+    m = tw.meshes[mi]; out = np.ones(int(m["nv"])); done = np.zeros(int(m["nv"]), bool)
+    for l in range(min(int(m["nl"]), 3)):
+        for s_ in range(int(m["lf"][l]), int(m["lf"][l]) + int(m["ln"][l])):
+            sb = tw.subs[s_]; ix = np.asarray(tw.index[int(m["fi"]) + int(sb["first"]): int(m["fi"]) + int(sb["first"]) + int(sb["num"])])
+            ix = np.unique(ix[ix < len(out)]); new = ix[~done[ix]]
+            out[new] = MATKEEP[int(sb["mat"])]; done[new] = True
+    return out
 
 files = [(d, p) for d in ldirs for p in sorted(glob.glob(os.path.join(d, "*.exr")))]
 passes = []
@@ -42,7 +60,7 @@ for d, p in files:
     passes.append((d, pos[ok], G("Normal", "XYZ")[ok], G("Diffuse Direct", "RGB")[ok], G("Diffuse Indirect", "RGB")[ok]))
 cams = np.array([(np.median(q[1], 0) - ORG) * UPM for q in passes if len(q[1])])
 # baked samples near the cameras: position (metres), normal, and where the sample's parts are (kind 0: vertex, 1: placement sample)
-P = []; N = []; K = []; I = []
+P = []; N = []; K = []; I = []; KP = []
 T = tw.inst["c"].astype(np.float64); rad = tw.inst["r"].astype(np.float64)
 near = np.zeros(len(T), bool)
 for c in cams:
@@ -70,13 +88,14 @@ for k in np.nonzero(near)[0]:
     P.append(p[keep] / UPM + ORG); N.append((nn / np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9)).astype(np.float32))
     ids = (np.nonzero(okv)[0][keep] + (fv if single else int(base[k]))).astype(np.int64)
     K.append(np.full(len(ids), 0 if single else 1, np.int8)); I.append(ids)
-P = np.concatenate(P); N = np.concatenate(N); K = np.concatenate(K); I = np.concatenate(I)
+    KP.append(mesh_keep(mi)[okv][keep])
+P = np.concatenate(P); N = np.concatenate(N); K = np.concatenate(K); I = np.concatenate(I); KP = np.concatenate(KP)
 print("baked samples near the cameras", len(P), "cameras", len(cams), flush=True)
 CELL = 0.25
 def keys(p):
     q = np.floor(p / CELL).astype(np.int64) + (1 << 20)
     return (q[:, 0] << 42) | (q[:, 1] << 21) | q[:, 2]
-kv = keys(P); so = np.argsort(kv, kind="stable"); kv = kv[so]; P = P[so]; N = N[so]; K = K[so]; I = I[so]
+kv = keys(P); so = np.argsort(kv, kind="stable"); kv = kv[so]; P = P[so]; N = N[so]; K = K[so]; I = I[so]; KP = KP[so]
 
 rows = []          # folder index, sky, b1, b2, source direct, source indirect
 for fi, (d, pos, nr, dd, di) in enumerate(passes):
@@ -95,6 +114,7 @@ for fi, (d, pos, nr, dd, di) in enumerate(passes):
     S = np.where((kk == 0)[:, None], vS[np.minimum(ii, nv - 1)], xS[np.minimum(ii, max(nx - 1, 0))])
     B1 = np.where((kk == 0)[:, None], vB[np.minimum(ii, nv - 1)], xB[np.minimum(ii, max(nx - 1, 0))])
     B2 = np.where((kk == 0)[:, None], vB2[np.minimum(ii, nv - 1)], xB2[np.minimum(ii, max(nx - 1, 0))])
+    kp_ = KP[best[h]][:, None]; S = S * kp_; B1 = B1 * kp_; B2 = B2 * kp_
     rows.append(np.concatenate([np.full((len(h), 1), ldirs.index(d)), S, B1, B2, dd[h], di[h]], 1))
 A = np.concatenate(rows)
 if os.environ.get("FIT_ROWS"):                       # the matched pixels themselves, for a closer look

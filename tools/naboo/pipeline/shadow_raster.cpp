@@ -115,7 +115,12 @@ static void raster(const double p[3][3], const float (*uv)[2], const Mat *am, lo
 }
 
 int main(int argc, char **argv) {
-	if (argc < 4) { std::printf("usage: shadow_raster <world.tworld> <job> <out.raw>\n"); return 1; }
+	if (argc < 4) { std::printf("usage: shadow_raster <world.tworld> <job> <out.raw> [layers] [cards=<file>]\n"); return 1; }
+	// cards=<file> (tools/billboard_cards.py): where the vertices of the camera-facing backdrop trees and bushes are
+	// in the source scene. In the world file they all sit on their plant's axis, so those plants would cast nothing.
+	std::vector<float> cardXYZ; std::vector<uint8_t> hasCard; bool layersArg = false;
+	const char *cardsPath = NULL;
+	for (int a = 4; a < argc; a++) { if (!std::strcmp(argv[a], "layers")) layersArg = true; else if (!std::strncmp(argv[a], "cards=", 6)) cardsPath = argv[a] + 6; }
 	const std::vector<uint8_t> w = readAll(argv[1]), job = readAll(argv[2]);
 	if (w.size() < 112 || std::memcmp(w.data(), "TWLD", 4) || job.size() < 24 + 104 || std::memcmp(job.data(), "SJOB", 4)) { std::printf("cannot read the world or the job\n"); return 1; }
 	const uint32_t *wh = (const uint32_t *)w.data();
@@ -125,6 +130,18 @@ int main(int argc, char **argv) {
 	const Sub *subs = (const Sub *)(w.data() + o); o += (size_t)nsub * sizeof(Sub);
 	const Inst *insts = (const Inst *)(w.data() + o); o += (size_t)ninst * sizeof(Inst);
 	const Vert *verts = (const Vert *)(w.data() + o); o += (size_t)nvert * sizeof(Vert);
+	if (cardsPath) {
+		const std::vector<uint8_t> cb = readAll(cardsPath);
+		if (cb.size() < 12 || std::memcmp(cb.data(), "TBBC", 4)) { std::printf("cannot read %s\n", cardsPath); return 1; }
+		const uint32_t cn = *(const uint32_t *)(cb.data() + 8);
+		if (cb.size() < 12 + (size_t)cn * 16) { std::printf("%s is cut short\n", cardsPath); return 1; }
+		cardXYZ.assign((size_t)nvert * 3, 0.0f); hasCard.assign(nvert, 0);
+		for (uint32_t k = 0; k < cn; k++) {
+			const uint8_t *q = cb.data() + 12 + (size_t)k * 16; const uint32_t vi = *(const uint32_t *)q;
+			if (vi < nvert) { std::memcpy(&cardXYZ[(size_t)vi * 3], q + 4, 12); hasCard[vi] = 1; }
+		}
+		std::printf("cards: %u vertices placed as in the source\n", cn); std::fflush(stdout);
+	}
 	const uint32_t *indexes = (const uint32_t *)(w.data() + o);
 	const int32_t *jh = (const int32_t *)job.data();
 	const int W = jh[1], H = jh[2], S = jh[3], rank = jh[4];
@@ -168,7 +185,7 @@ int main(int argc, char **argv) {
 			}
 			sv.resize((size_t)me.nv * 3);
 			for (uint32_t v = 0; v < me.nv; v++) {
-				const float *x = verts[me.fv + v].xyz;
+				const float *x = (!hasCard.empty() && hasCard[me.fv + v]) ? &cardXYZ[(size_t)(me.fv + v) * 3] : verts[me.fv + v].xyz;
 				sv[v * 3 + 0] = (T[0] * x[0] + T[1] * x[1] + T[2] * x[2] + T[3]) * S;
 				sv[v * 3 + 1] = (T[4] * x[0] + T[5] * x[1] + T[6] * x[2] + T[7]) * S;
 				sv[v * 3 + 2] = T[8] * x[0] + T[9] * x[1] + T[10] * x[2] + T[11];
@@ -194,7 +211,7 @@ int main(int argc, char **argv) {
 	for (auto &t : pool) t.join();
 	std::printf("placements used %u, too small %u, triangles %lld, sub-cells written %lld M\n", nUsed.load(), nSmall.load(), nTris.load(), nCells.load() / 1000000); std::fflush(stdout);
 	// texel = rank-th smallest of its sub-cells
-	const bool layers = argc > 4 && !std::strcmp(argv[4], "layers");
+	const bool layers = layersArg;
 	const int unit3 = (int)std::ceil(3.0 * std::sqrt(R[8] * R[8] + R[9] * R[9] + R[10] * R[10]) * 65535.0);		// 3 units in depth steps
 	std::vector<uint16_t> out((size_t)W * H * (layers ? 2 : 1));
 	std::atomic<int> row(0);

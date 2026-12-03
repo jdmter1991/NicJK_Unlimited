@@ -70,8 +70,11 @@ lines = ["sun %s %s" % (" ".join("%.6f" % v for v in P["sun_dir"]), " ".join("%.
 # points in four places (tools/fit_gi_gains.py, export/audit/gi_fit_m.json): the first bounce is right as it is
 # (fit 1.00 - 1.02); the second stands in for every later one and needs 1.3 - 2.8 depending on the place, 2.0 matches
 # the mean of the source's indirect light over all four (ratio 0.98 / 1.00 / 0.93 in red / green / blue).
-lines.append("bouncegain %.3f" % float(P.get("bounce_gain", 1.0)))
-lines.append("bouncegain2 %.3f" % float(P.get("bounce_gain2", 2.0)))
+# Fitted again with the source's fog, every plant as a blocker and the normal maps' share in the bake
+# (export/audit/gi_fit_k.json, FIT_INPUTS set): the first bounce fits 1.08 - 1.13 in all four places, and with 1.10
+# the second needs 1.80 for the mean (ratio 0.93 / 1.00 / 1.01).
+lines.append("bouncegain %.3f" % float(P.get("bounce_gain", 1.10)))
+lines.append("bouncegain2 %.3f" % float(P.get("bounce_gain2", 1.80)))
 if fog_line:
     lines.append(fog_line)
 # what the glossy layer keeps from the diffuse layer (measured in Blender, export/audit/diffcol_grid/fit.json), for
@@ -91,6 +94,42 @@ for _bx in _sk.get("interior_boxes_units", [_cfg.get("palace_interior_box_units"
     lines.append("interior %.1f %.1f %.1f %.1f %.1f %.1f" % (_bx[0] - _mg, _bx[1] - _mg, _bx[2] - _mg, _bx[3] + _mg, _bx[4] + _mg, _bx[5] + _mg))
 if "sky_map" in P:
     lines.append("skymap %d %d " % tuple(P["sky_map_size"]) + " ".join("%.5f" % v for row in P["sky_map"] for px in row for v in px))
+# What each material's normal map keeps of the light its surface gets from all round, shaded the way the source
+# render shades it (Cycles): every texel takes the cosine on its own tilted normal, light comes only from the
+# surface's own hemisphere, and the diffuse light is damped on texels tilted towards it (bump shadowing term:
+# g = Ng.L / ( N.L * Ng.N ), factor -g^3 + g^2 + g below 1). By tilt this keeps 0.958 at 10 degrees, 0.895 at 20,
+# 0.831 at 30; a material's value is the mean over its normal map's texels. The source render with and without its
+# normal maps (export/audit/light_mix_*nonormal) differs by the same amounts: 0.90 - 0.93 at the canal balustrade
+# (0.94 here), 0.98 - 1.00 on street paving. The baker applies it to the light it writes ('nmkeep' lines).
+def _nm_table():
+    rng = np.random.default_rng(3); u = rng.random(60000); v = rng.random(60000); r = np.sqrt(u); ph = 2 * np.pi * v
+    L = np.stack([r * np.cos(ph), r * np.sin(ph), np.sqrt(1 - u)], 1)
+    th = np.radians(np.arange(0.0, 90.0, 2.5)); out = []
+    for t in th:
+        n = np.array([np.sin(t), 0.0, np.cos(t)]); nl = L @ n; gl = L[:, 2]
+        g = np.clip(gl / np.maximum(nl * n[2], 1e-9), 0, 1)
+        out.append(float((np.maximum(nl, 0) * np.where(nl * n[2] <= gl, 1.0, -g ** 3 + g ** 2 + g) / np.maximum(gl, 1e-9)).mean()))
+    return th, np.array(out)
+
+
+NM_KEEP = {}
+if CFG.get("normal_map_keep", True) and os.path.exists(_tp):
+    _th, _tab = _nm_table(); _seen = {}
+    for _i in range(len(tw.shader)):
+        _nm = _b[12 + _i * 152:12 + _i * 152 + 64].split(b"\0")[0].decode("ascii")
+        if not _nm or os.path.basename(_nm).startswith("gw_"):          # gw_*: the ground's blend weights, not a normal map
+            continue
+        if _nm not in _seen:
+            _q = os.path.join(game, _nm + ".png"); _seen[_nm] = None
+            if os.path.exists(_q):
+                _im = Image.open(_q).convert("RGB")
+                if max(_im.size) > 1024:
+                    _im = _im.resize((min(_im.width, 1024), min(_im.height, 1024)), Image.NEAREST)      # texels as they are, no averaging
+                _xy = np.asarray(_im, np.float64)[..., :2] / 255.0 * 2.0 - 1.0
+                _z = np.sqrt(np.maximum(1.0 - (_xy ** 2).sum(2), 0.0))
+                _seen[_nm] = float(np.interp(np.arccos(np.clip(_z, 0, 1)), _th, _tab).mean())
+        if _seen[_nm] is not None and _seen[_nm] < 0.9995:
+            NM_KEEP[_i] = max(_seen[_nm], 0.5)
 tiled = 0
 cache = {}; alpha_mean = {}; missing = 0; alb_all = []
 MAPN = 96                      # side of the texture maps the baker gets (<out>.maps): solid share and colour by place
@@ -142,6 +181,7 @@ for i, sh in enumerate(tw.shader):
     lines.append("m %.5f %.5f %.5f %.4f %d" % (rgb[0], rgb[1], rgb[2], cov, casts))
     if casts:
         alb_all.append(rgb)
+lines += ["nmkeep %d %.4f" % kv for kv in sorted(NM_KEEP.items())]
 open(outp, "w").write("\n".join(lines) + "\n")
 import struct
 # the source sky for reflections (maps/<mapname>.tenv, read by the renderer): its colour by height above the horizon,
@@ -158,5 +198,5 @@ with open(outp + ".maps", "wb") as f:
     for i, kind, data in maps:
         f.write(struct.pack("<4i", i, kind, MAPN, MAPN)); f.write(data)
 alb_all = np.array(alb_all)
-print(json.dumps({"materials": len(tw.shader), "textures_missing": missing, "casting": len(alb_all), "with_tiling_layer": tiled,
+print(json.dumps({"materials": len(tw.shader), "normal_map_keep": {"materials": len(NM_KEEP), "mean": round(float(np.mean(list(NM_KEEP.values()) or [1.0])), 4), "min": round(float(min(list(NM_KEEP.values()) or [1.0])), 4)}, "textures_missing": missing, "casting": len(alb_all), "with_tiling_layer": tiled,
                   "mean_albedo_linear": [round(float(v), 3) for v in alb_all.mean(0)]}))

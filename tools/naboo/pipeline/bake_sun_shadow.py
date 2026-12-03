@@ -1,5 +1,7 @@
 """Bake a static sun shadow map from a cooked world.
-  py bake_sun_shadow.py <game_dir>/taystjk <mapname> [--size 8192] [--bounds x0 y0 z0 x1 y1 z1] [--detail]
+  py bake_sun_shadow.py <game_dir>/taystjk <mapname> [--size 8192] [--bounds x0 y0 z0 x1 y1 z1] [--detail] [--cards <file>]
+--cards <file> (tools/billboard_cards.py): the backdrop trees and bushes as the fixed cards they are in the source.
+The game turns them towards the camera and stores every vertex on its plant's axis, so without this they cast nothing.
 --detail: a second, finer map over part of the world (shadow.detail_box_units = [x0, y0, x1, y1] and
 shadow.detail_scale in naboo_config.json): the same sun-space axes and depth as the main map, detail_scale texels
 per main texel, over the main-map rectangle that holds the box. Thin casters (balusters, lamp posts, railings)
@@ -212,7 +214,8 @@ if use_raster:
     del buf
     # the finer map also keeps how much of an edge texel its caster covers (see shadow_raster.cpp, "layers")
     LAYERS = bool(DETAIL) and int(cfg.get("detail_cover", 1)) != 0
-    r = subprocess.run([RASTER, os.path.join(game, "maps", mapname + ".tworld"), jobp, rawp] + (["layers"] if LAYERS else []), capture_output=True, text=True)
+    CARDS = sys.argv[sys.argv.index("--cards") + 1] if "--cards" in sys.argv else None
+    r = subprocess.run([RASTER, os.path.join(game, "maps", mapname + ".tworld"), jobp, rawp] + (["layers"] if LAYERS else []) + (["cards=" + CARDS] if CARDS else []), capture_output=True, text=True)
     print(r.stdout.strip(), flush=True)
     if r.returncode != 0:
         raise SystemExit("shadow_raster failed: " + r.stderr[-400:])

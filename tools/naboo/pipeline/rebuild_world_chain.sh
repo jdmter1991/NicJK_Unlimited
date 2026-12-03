@@ -25,9 +25,11 @@ cp export/city/botroutes/naboo_theed.wnt $G/botroutes/
 step glow_lights; py tools/glow_lights.py $G naboo_theed 2>&1 | tail -1 | tee -a "$L"
 # sun shadows: the main map and the finer one over the centre (build_tools/shadow_raster.exe, about a minute); the
 # lamp bake below reads the sun-only copy and appends its rows
-step sun_shadow; py tools/bake_sun_shadow.py $G naboo_theed 2>&1 | grep "placements used\|covered" | cut -c1-200 | tee -a "$L"
+# the backdrop trees and bushes as fixed cards for the two bakes (the game turns them towards the camera)
+py tools/billboard_cards.py $G naboo_theed export/city export/city/gi_inputs.txt.cards | tee -a "$L"
+step sun_shadow; py tools/bake_sun_shadow.py $G naboo_theed --cards export/city/gi_inputs.txt.cards 2>&1 | grep "placements used\|covered" | cut -c1-200 | tee -a "$L"
 cp $G/maps/naboo_theed_shadow.dds $G/maps/naboo_theed_shadow_sun.dds
-py tools/bake_sun_shadow.py $G naboo_theed --detail 2>&1 | grep "placements used\|edge over" | cut -c1-200 | tee -a "$L"
+py tools/bake_sun_shadow.py $G naboo_theed --detail --cards export/city/gi_inputs.txt.cards 2>&1 | grep "placements used\|edge over" | cut -c1-200 | tee -a "$L"
 step lamp_occlusion; py tools/bake_lamp_occlusion.py $G naboo_theed export/city 2>&1 | tail -1 | tee -a "$L"
 # sky and bounce light of the source scene per vertex and placement (needs export/audit/sky_probe.json from
 # tools/audit_sky_probe.py, once per source scene)

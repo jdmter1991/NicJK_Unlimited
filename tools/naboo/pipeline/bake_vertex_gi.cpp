@@ -58,6 +58,12 @@ static std::vector<int> order;
 static std::vector<int> meshRoot;			// -1: nothing to hit
 struct MatIn { V3 alb; float cov; int casts; };
 static std::vector<MatIn> matIn;
+// What a material's normal map keeps of the light its surface gets from all round ('nmkeep' lines of the inputs,
+// tools/bake_gi_inputs.py). The source render shades every texel with its own tilted normal: the cosine is smaller
+// on average, and Cycles damps the light on texels tilted towards it (its bump shadowing term), so a bumpy stone
+// gets 3 - 10 % less than the same surface without the map. The baked light is for the plain surface; the factor
+// is applied to what is written out.
+static std::vector<float> matKeep;
 // Texture maps by material (<inputs>.maps, tools/bake_gi_inputs.py): how solid a cutout material is at a point of its
 // texture, and a material's colour there. Without a map the material's mean (the 'm' line) is used. A leaf card is
 // then as solid as the part of the texture it shows, which on average is a good deal more than the whole texture's
@@ -284,8 +290,10 @@ static inline float hitKeep(float mu) {
 }
 static float skySH[9][3];
 static std::vector<float> skyMap; static int skyW = 0, skyH = 0;		// radiance by direction (rows: elevation -90 .. 90)
+static bool whiteSky = false;			// diagnostics (GI_WHITE_SKY): a sky of radiance 1 everywhere, so the sky part is how much sky a point sees
 static inline V3 skyRadiance(V3 w)
 {
+	if (whiteSky) return V3{ 1, 1, 1 };
 	if (skyW) {
 		// the source world as its light rays see it, the part below the horizon included: a ray that leaves the map
 		// downwards meets it in the source render too
@@ -560,6 +568,7 @@ int main(int argc, char **argv)
 
 	// inputs
 	matIn.assign(H.numMaterials, MatIn{ V3{ 0.3f, 0.3f, 0.3f }, 1.0f, 1 });
+	matKeep.assign(H.numMaterials, 1.0f);
 	{
 		FILE *g = std::fopen(argv[2], "r");
 		if (!g) { std::printf("cannot open %s\n", argv[2]); return 1; }
@@ -581,6 +590,10 @@ int main(int argc, char **argv)
 				if (std::fscanf(g, "%d %d", &skyW, &skyH) != 2) return 1;
 				skyMap.resize((size_t)skyW * skyH * 3);
 				for (float &v : skyMap) if (std::fscanf(g, "%f", &v) != 1) return 1;
+			}
+			else if (!std::strcmp(tag, "nmkeep")) {
+				int k = -1; float v = 1.0f; if (std::fscanf(g, "%d %f", &k, &v) != 2) return 1;
+				if (k >= 0 && (size_t)k < matKeep.size() && !std::getenv("GI_NO_NMKEEP")) matKeep[k] = v;
 			}
 			else if (!std::strcmp(tag, "m")) {
 				MatIn m; if (std::fscanf(g, "%f %f %f %f %d", &m.alb.x, &m.alb.y, &m.alb.z, &m.cov, &m.casts) != 5) return 1;
@@ -639,8 +652,31 @@ int main(int argc, char **argv)
 	}
 
 	gVerts = verts.data();
+	// <inputs>.cards (tools/billboard_cards.py): where the vertices of the camera-facing backdrop trees and bushes
+	// are in the source scene. In the world file they all sit on their plant's axis (the renderer turns the cards
+	// towards the camera), so their triangles have no area and would block nothing; the source render shades the
+	// ground with them. Only the blocking triangles use these positions, the light samples stay where they are.
+	std::vector<float> cardXYZ; std::vector<uint8_t> hasCard;
+	{
+		const std::string cp = std::string(argv[2]) + ".cards";
+		FILE *q = std::getenv("GI_NO_CARDS") ? NULL : std::fopen(cp.c_str(), "rb");
+		if (q) {
+			char mg[4]; uint32_t hd[2] = { 0, 0 };
+			if (std::fread(mg, 1, 4, q) != 4 || std::memcmp(mg, "TBBC", 4) || std::fread(hd, 4, 2, q) != 2) { std::printf("cannot read %s\n", cp.c_str()); return 1; }
+			cardXYZ.assign((size_t)H.numVerts * 3, 0.0f); hasCard.assign(H.numVerts, 0);
+			for (uint32_t k = 0; k < hd[1]; k++) {
+				uint32_t vi; float p[3];
+				if (std::fread(&vi, 4, 1, q) != 1 || std::fread(p, 4, 3, q) != 3) { std::printf("%s is cut short\n", cp.c_str()); return 1; }
+				if (vi < H.numVerts) { cardXYZ[(size_t)vi * 3] = p[0]; cardXYZ[(size_t)vi * 3 + 1] = p[1]; cardXYZ[(size_t)vi * 3 + 2] = p[2]; hasCard[vi] = 1; }
+			}
+			std::fclose(q);
+			std::printf("cards: %u vertices placed as in the source\n", hd[1]);
+		}
+	}
+	auto blockPos = [&](uint32_t vi) { return hasCard.empty() || !hasCard[vi] ? V3{ verts[vi].xyz[0], verts[vi].xyz[1], verts[vi].xyz[2] } : V3{ cardXYZ[(size_t)vi * 3], cardXYZ[(size_t)vi * 3 + 1], cardXYZ[(size_t)vi * 3 + 2] }; };
 	if (const char *e = std::getenv("GI_SMALL_CUTOUT")) smallCutout = (float)std::atof(e);
 	if (std::getenv("GI_CUTOUT_OPAQUE")) cutoutOpaque = 1;
+	whiteSky = std::getenv("GI_WHITE_SKY") != NULL;
 	if (const char *e = std::getenv("GI_CARD_LIMIT")) cardLimit = std::min(std::max(std::atoi(e), 0), 64);
 	std::printf("cutouts under radius %.0f block no light; a ray crosses at most %d cards\n", smallCutout, cardLimit);
 	placements.assign(H.numMeshes, 0);
@@ -661,8 +697,7 @@ int main(int argc, char **argv)
 			for (uint32_t k = 0; k + 2 < sb.numIndexes; k += 3) {
 				const uint32_t i0 = idx[m.firstIndex + sb.firstIndex + k], i1 = idx[m.firstIndex + sb.firstIndex + k + 1], i2 = idx[m.firstIndex + sb.firstIndex + k + 2];
 				if (i0 >= m.numVerts || i1 >= m.numVerts || i2 >= m.numVerts) continue;
-				const Vertex &a = verts[m.firstVert + i0], &b = verts[m.firstVert + i1], &c = verts[m.firstVert + i2];
-				const V3 pa = { a.xyz[0], a.xyz[1], a.xyz[2] }, pb = { b.xyz[0], b.xyz[1], b.xyz[2] }, pc = { c.xyz[0], c.xyz[1], c.xyz[2] };
+				const V3 pa = blockPos(m.firstVert + i0), pb = blockPos(m.firstVert + i1), pc = blockPos(m.firstVert + i2);
 				const V3 tn = cross(pb - pa, pc - pa); const float tl = std::sqrt(dot(tn, tn));
 				if (tl < 1e-9f) continue;
 				tris.push_back({ pa, pb - pa, pc - pa, tn * (1.0f / tl), sb.material, { m.firstVert + i0, m.firstVert + i1, m.firstVert + i2 } });
@@ -871,6 +906,26 @@ int main(int argc, char **argv)
 	};
 	for (uint32_t mi = 0; mi < H.numMeshes; mi++)
 		if (placements[mi] == 1) finish(meshes[mi], light.data() + meshes[mi].firstVert, vertBaked.data() + meshes[mi].firstVert);
+	// the normal map's share, by the material of the first triangle that uses a vertex (see matKeep)
+	std::vector<float> vertKeep(H.numVerts, 1.0f), meshKeep(H.numMeshes, 1.0f);
+	{
+		std::vector<uint8_t> set(H.numVerts, 0);
+		for (uint32_t mi = 0; mi < H.numMeshes; mi++) {
+			const Mesh &m = meshes[mi];
+			for (uint32_t l = 0; l < m.numLods && l < 3; l++)
+				for (uint32_t s = m.lodFirstSub[l]; s < m.lodFirstSub[l] + m.lodNumSubs[l]; s++) {
+					const Submesh &sb = subs[s]; const float kp = matKeep[sb.material];
+					for (uint32_t k = 0; k < sb.numIndexes; k++) {
+						const uint32_t vi = idx[m.firstIndex + sb.firstIndex + k];
+						if (vi < m.numVerts && !set[m.firstVert + vi]) { set[m.firstVert + vi] = 1; vertKeep[m.firstVert + vi] = kp; }
+					}
+				}
+			double sum = 0.0;
+			for (uint32_t j = 0; j < m.numVerts; j++) sum += vertKeep[m.firstVert + j];
+			if (m.numVerts) meshKeep[mi] = (float)(sum / m.numVerts);
+		}
+		for (uint32_t i = 0; i < H.numVerts; i++) light[i] = light[i] * vertKeep[i];
+	}
 	// repeated meshes: each placement's own values, the same welding and smoothing; vertices no opaque triangle uses
 	// get the placement's value for their direction. Written next to the .tgi as <name>.tgix: "TGX1", version 1,
 	// placements, samples, row width, then the first sample of every placement (int32, -1 = none) and 4 bytes per sample.
@@ -889,6 +944,7 @@ int main(int argc, char **argv)
 				V3 n = { v.normal[0], v.normal[1], v.normal[2] };
 				L[j] = dot(n, n) < 1e-8f ? il : il * facing(norm(mulRT(in.Ri, n)));
 			}
+			for (uint32_t j = 0; j < m.numVerts; j++) L[j] = L[j] * vertKeep[m.firstVert + j];
 		}
 		const uint32_t W = 8192;
 		std::string xn = std::string(argv[3]) + "x";
@@ -922,7 +978,7 @@ int main(int argc, char **argv)
 	out.assign((size_t)H.numInstances * 4, 0);
 	long long ni = 0;
 	for (uint32_t i = 0; i < H.numInstances; i++) {
-		const V3 l = iS[i] + iB[i] * bounceGain + iB2[i] * bounceGain2;
+		const V3 l = (iS[i] + iB[i] * bounceGain + iB2[i] * bounceGain2) * meshKeep[insts[i].mesh];
 		out[i * 4] = enc(l.x); out[i * 4 + 1] = enc(l.y); out[i * 4 + 2] = enc(l.z); out[i * 4 + 3] = instValid[i] ? 255 : 0;
 		ni += instValid[i];
 	}

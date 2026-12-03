@@ -447,12 +447,21 @@ void main() {
 		// the same sky / ground hemisphere as the vertex shader, here with the normal map's normal
 		float hemi = mix( 0.5, 1.15, N.z * 0.5 + 0.5 ) * ( 0.92 + 0.08 * dot( N, L ) );
 		vec3 ambF = ambL * hemi * ( N.z > 0.0 ? mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.0 ), N.z ) : mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.15, 1.0, 0.89 ), -N.z ) );		// as the vertex shader
+		float sunBump = 1.0;
 		vec3 Eamb = pow( ambF, vec3( 2.2 ) );
 		vec3 Esun = pow( ambF + sunL * ( ndl * vis ), vec3( 2.2 ) ) - Eamb;
 		if ( srcLight ) {
 			// the baked light belongs to the geometric normal: follow the normal map by the facing factor's ratio
 			Eamb = frag_gi.rgb * ( mix( 0.5, 1.15, N.z * 0.5 + 0.5 ) / mix( 0.5, 1.15, Ng.z * 0.5 + 0.5 ) );
 			Esun = u_tw.lightPos[3].xyz * ( ndl * vis );
+			// The source render damps the diffuse sunlight on texels that the normal map tilts towards the sun (Cycles'
+			// bump shadowing term, so a lit bump never looks brighter than its geometry allows at a grazing sun):
+			// g = Ng.L / ( N.L * Ng.N ), factor -g^3 + g^2 + g below 1. The glossy part is not damped there either.
+			float bd = ndl * dot( Ng, N );
+			if ( bd > 1e-4 ) {
+				float g = clamp( dot( Ng, L ) / bd, 0.0, 1.0 );
+				sunBump = g + g * g * ( 1.0 - g );
+			}
 		}
 
 		vec3 F0 = mix( vec3( 0.04 ), albedo, metal );
@@ -518,11 +527,11 @@ void main() {
 				// reflections of the sky in the older model's units, dimmed where the baked light says the sky is hidden
 				specAmb *= clamp( frag_gi.g * 2.5, 0.0, 1.0 ) * ( 1.0 / 2.25 );
 			}
-			lightLin = Eamb + Esun + pow( max( lampN, vec3( 1e-5 ) ), vec3( 2.2 ) ) * ( 1.0 / 2.25 );
+			lightLin = Eamb + Esun * sunBump + pow( max( lampN, vec3( 1e-5 ) ), vec3( 2.2 ) ) * ( 1.0 / 2.25 );
 			vec3 lin = kd * albedo * lightLin + specSun + specAmb;
 			color.rgb = agx( lin );
 		} else {
-			vec3 lin = kd * albedo * ( Eamb + Esun + pow( max( lampN, vec3( 1e-5 ) ), vec3( 2.2 ) ) ) + specSun + specAmb;
+			vec3 lin = kd * albedo * ( Eamb + Esun * sunBump + pow( max( lampN, vec3( 1e-5 ) ), vec3( 2.2 ) ) ) + specSun + specAmb;
 			color.rgb = pow( lin, vec3( 1.0 / 2.2 ) );
 		}
 	}
