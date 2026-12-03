@@ -9,6 +9,8 @@ step() { echo "== $(date +%H:%M:%S) $*" | tee -a "$L"; }
 step cook
 py tools/cook_v1.py export/city naboo_theed $G > export/city/cook_$TAG.log 2>&1 || { tail -5 export/city/cook_$TAG.log | tee -a "$L"; exit 1; }
 grep -o '"gap_fill": {[^}]*}' export/city/cook_$TAG.log | head -2 | cut -c1-300 | tee -a "$L"
+# five normal maps the source reads as sRGB, and the boardwalk fence cut-out, stored as the source uses them
+py tools/normal_maps_as_source_reads.py $G export/city | cut -c1-200 | tee -a "$L"
 step dds; py tools/convert_textures_dds.py $G 2>&1 | tail -1 | cut -c1-100 | tee -a "$L"
 step vertex_ao; build_tools/bake_vertex_ao.exe $G/maps/naboo_theed.tworld $G/maps/naboo_theed.tao 96 24 | cut -c1-90 | tee -a "$L"
 step sky_occlusion; py tools/bake_sky_occlusion.py export/city $G naboo_theed city 2>&1 | tail -1 | cut -c1-200 | tee -a "$L"

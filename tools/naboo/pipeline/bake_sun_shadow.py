@@ -74,15 +74,19 @@ rowD = np.array([-sun[0] / d_range, -sun[1] / d_range, -sun[2] / d_range, d_near
 print("map %d x %d, %.2f units per texel, depth range %.0f units (%.2f units per step)" % (W, H, 1 / scale, d_range, d_range / 65535))
 DETAIL = None
 if "--detail" in sys.argv:
-    x0, y0, x1, y1 = [float(v) for v in cfg["detail_box_units"]]; K = int(cfg.get("detail_scale", 3))
-    c2 = np.array([[x, y, z, 1.0] for x in (x0, x1) for y in (y0, y1) for z in (bb[0][2], bb[1][2])])
+    # The finer map covers every place a player can stand, with a margin (the box and the heights of what receives
+    # the shadows there: detail_box_units, detail_z_range_units). detail_scale may be a fraction: the map may not be
+    # wider than 16384 texels.
+    x0, y0, x1, y1 = [float(v) for v in cfg["detail_box_units"]]; K = float(cfg.get("detail_scale", 3))
+    zr = cfg.get("detail_z_range_units", [bb[0][2], bb[1][2]])
+    c2 = np.array([[x, y, z, 1.0] for x in (x0, x1) for y in (y0, y1) for z in (float(zr[0]), float(zr[1]))])
     du = c2 @ rowU; dv = c2 @ rowV
     du0 = max(0, int(np.floor(du.min()))); dv0 = max(0, int(np.floor(dv.min())))
     du1 = min(W, int(np.ceil(du.max()))); dv1 = min(H, int(np.ceil(dv.max())))
     DETAIL = (du0, dv0, K)
     rowU = rowU * K; rowU[3] -= du0 * K
     rowV = rowV * K; rowV[3] -= dv0 * K
-    W = (du1 - du0) * K; H = (dv1 - dv0) * K; scale *= K
+    W = int(round((du1 - du0) * K)); H = int(round((dv1 - dv0) * K)); scale *= K
     # the main map leaves out placements smaller than min_caster_radius_units (their shadows would be single blurred
     # texels); here balustrade pieces, benches, lamp posts and pots are exactly what the finer texels are for
     MIN_R = float(cfg.get("detail_min_caster_radius_units", 16.0))

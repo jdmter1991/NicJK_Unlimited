@@ -124,13 +124,8 @@
   "sample_step_texels": 0.5,
   "raster_sub": 3,
   "raster_rank": 5,
-  "detail_box_units": [
-   -5036,
-   -8904,
-   5400,
-   8200
-  ],
-  "detail_scale": 3,
+  "detail_box_units": [-11611, -19879, 13939, 16471], "detail_z_range_units": [-600, 1200],
+  "detail_scale": 2.37,
   "detail_min_caster_radius_units": 16.0,
   "bounds_units": [
    [
@@ -161,6 +156,7 @@
   0.25
  ],
  "foliage_alpha_gain_overrides": {
+    "t_backdropcanalboardwalk_01_cs": 1.0,
   "t_nat_nab_tree_branches_01_ca": 2.0,
   "t_nat_nab_tree_branches_02_ca": 2.0,
   "t_nat_nab_treepoplarbranch_01_ca": 2.0,

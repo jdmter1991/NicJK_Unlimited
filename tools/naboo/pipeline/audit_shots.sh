@@ -16,7 +16,7 @@ C = json.load(open(sys.argv[1])); L = []
 for i, c in enumerate(C):
     x, y, z = c["pos"]; nxt = "vstr a%d" % (i + 1) if i + 1 < len(C) else "wait 50; quit"
     look = "+lookdown; wait 220; -lookdown; wait 10; " if c.get("down") else "centerview; wait 30; "
-    shot = "" if c.get("noshot") else "screenshot; wait 30; "
+    shot = "" if c.get("noshot") else "viewpos; wait 2; screenshot; wait 30; "
     L.append('set a%d "setviewpos %d %d %d %d; wait 40; %s%swait 150; %s%s"' % (i, x, y, z, c.get("yaw", 90), look, c.get("pre", ""), shot, nxt))
 import os
 if os.environ.get("AUDIT_PLAYER"):      # a player in third person instead of a free camera: how models are lit
@@ -43,5 +43,16 @@ rm -f nicjk/gfx/menus/cursor1.tga nicjk/gfx/menus/cursor2.jpg nicjk/gfx/menus/cu
 cp /tmp/audit_cfg_keep.cfg nicjk/nicjk.cfg
 [ -n "$RDLL" ] && cp /tmp/audit_rd_keep.dll rd-vulkant_x86_64.dll
 [ -n "$TSKY" ] && cp /tmp/audit_tsky_keep.tsky nicjk/maps/naboo_theed.tsky
-n=0; for f in $(ls nicjk/screenshots/*.jpg 2>/dev/null | sort); do cp "$f" "$O/$(printf %02d $n).jpg"; n=$((n+1)); done
+# Where the camera really was at each shot (the game's "viewpos": eye position and yaw). The game moves a camera
+# that it is told to put too close to something, and under load it can settle elsewhere: reference renders are
+# made from these positions (tools/cams_from_viewpos.py), not from the requested ones.
+TOTAL=$(ls nicjk/screenshots/*.jpg 2>/dev/null | wc -l); FMT=%02d; [ "$TOTAL" -gt 100 ] && FMT=%03d
+n=0; for f in $(ls nicjk/screenshots/*.jpg 2>/dev/null | sort); do cp "$f" "$O/$(printf $FMT $n).jpg"; n=$((n+1)); done
+py - "$D/nicjk/qconsole.log" "$O/viewpos.json" "$n" <<'PY'
+import sys, re, json
+L = re.findall(r"\((-?\d+) (-?\d+) (-?\d+)\) : (-?\d+)", open(sys.argv[1], errors="replace").read())
+n = int(sys.argv[3]); L = L[-n:] if n else []
+json.dump([{"eye": [int(a), int(b), int(c)], "yaw": int(y)} for a, b, c, y in L], open(sys.argv[2], "w"))
+print("view positions recorded:", len(L), "of", n)
+PY
 echo "$TAG: $n shots in $O"

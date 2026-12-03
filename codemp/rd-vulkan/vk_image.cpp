@@ -1175,8 +1175,9 @@ static void allocate_and_bind_image_memory( VkImage image ) {
 	qvkGetImageMemoryRequirements(vk.device, image, &memory_requirements);
 
 	// Up to double the chunk size shares a chunk with other images; a larger image gets a chunk of its own size
-	// (NicJK: the cooked world's data textures - light per placement, the finer shadow map - are 130 to 170 MB).
-	if ( memory_requirements.size > (VkDeviceSize)512 * 1024 * 1024 ) {
+	// (NicJK: the cooked world's data textures - light per placement, the finer shadow map over every walkable
+	// place - are 250 to 570 MB).
+	if ( memory_requirements.size > (VkDeviceSize)1024 * 1024 * 1024 ) {
 		Com_Error(ERR_DROP, "Vulkan: could not allocate memory, image is too large (%ikbytes).",
 			(int)(memory_requirements.size / 1024));
 	}

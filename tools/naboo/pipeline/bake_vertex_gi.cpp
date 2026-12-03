@@ -676,6 +676,9 @@ int main(int argc, char **argv)
 	auto blockPos = [&](uint32_t vi) { return hasCard.empty() || !hasCard[vi] ? V3{ verts[vi].xyz[0], verts[vi].xyz[1], verts[vi].xyz[2] } : V3{ cardXYZ[(size_t)vi * 3], cardXYZ[(size_t)vi * 3 + 1], cardXYZ[(size_t)vi * 3 + 2] }; };
 	if (const char *e = std::getenv("GI_SMALL_CUTOUT")) smallCutout = (float)std::atof(e);
 	if (std::getenv("GI_CUTOUT_OPAQUE")) cutoutOpaque = 1;
+	// diagnostics (GI_ALL_CAST, with GI_RAYS): glass, water, glow and decals are in the scene too, so that rays
+	// from a camera meet everything the game draws (tools/audit_missing.py)
+	const bool allCast = std::getenv("GI_ALL_CAST") != NULL;
 	whiteSky = std::getenv("GI_WHITE_SKY") != NULL;
 	if (const char *e = std::getenv("GI_CARD_LIMIT")) cardLimit = std::min(std::max(std::atoi(e), 0), 64);
 	std::printf("cutouts under radius %.0f block no light; a ray crosses at most %d cards\n", smallCutout, cardLimit);
@@ -692,7 +695,7 @@ int main(int argc, char **argv)
 		const size_t first = tris.size();
 		for (uint32_t s = m.lodFirstSub[0]; s < m.lodFirstSub[0] + m.lodNumSubs[0]; s++) {
 			const Submesh &sb = subs[s];
-			if (!matIn[sb.material].casts) continue;
+			if (!matIn[sb.material].casts && !allCast) continue;
 			if (((mats[sb.material].flags >> 1) & 7) == 2 && m.radius < smallCutout) continue;
 			for (uint32_t k = 0; k + 2 < sb.numIndexes; k += 3) {
 				const uint32_t i0 = idx[m.firstIndex + sb.firstIndex + k], i1 = idx[m.firstIndex + sb.firstIndex + k + 1], i2 = idx[m.firstIndex + sb.firstIndex + k + 2];
@@ -757,12 +760,23 @@ int main(int argc, char **argv)
 		std::vector<float> pts((size_t)n * 6); if (std::fread(pts.data(), 4, pts.size(), q) != pts.size()) return 1;
 		std::fclose(q);
 		if (const char *e2 = std::getenv("GI_CUTOUT_OPAQUE")) cutoutOpaque = std::max(1, std::atoi(e2));
-		std::vector<float> res(n, -1.0f);
-		for (uint32_t i = 0; i < n; i++) {
-			const float *pp = &pts[(size_t)i * 6];
-			Hit h;
-			if (sceneTrace(V3{ pp[0], pp[1], pp[2] }, norm(V3{ pp[3], pp[4], pp[5] }), FAR_T, h, i * 2654435761u + 5u, false)) res[i] = h.t;
-		}
+		// GI_RAYS_INFO: three numbers per ray instead of one: distance, mesh and material of what it meets
+		const bool info = std::getenv("GI_RAYS_INFO") != NULL;
+		std::vector<float> res((size_t)n * (info ? 3 : 1), -1.0f);
+		std::atomic<uint32_t> nextR{ 0 };
+		std::vector<std::thread> th;
+		for (unsigned t = 0; t < std::max(1u, std::thread::hardware_concurrency()); t++) th.emplace_back([&]() {
+			for (;;) {
+				const uint32_t i = nextR.fetch_add(1); if (i >= n) break;
+				const float *pp = &pts[(size_t)i * 6];
+				Hit h;
+				if (sceneTrace(V3{ pp[0], pp[1], pp[2] }, norm(V3{ pp[3], pp[4], pp[5] }), FAR_T, h, i * 2654435761u + 5u, false)) {
+					if (info) { res[(size_t)i * 3] = h.t; res[(size_t)i * 3 + 1] = (float)insts[h.inst].mesh; res[(size_t)i * 3 + 2] = (float)tris[h.tri].mat; }
+					else res[i] = h.t;
+				}
+			}
+		});
+		for (auto &t : th) t.join();
 		q = std::fopen(pout, "wb"); if (!q) return 1;
 		std::fwrite(res.data(), 4, res.size(), q); std::fclose(q);
 		std::printf("rays: %u\n", n);

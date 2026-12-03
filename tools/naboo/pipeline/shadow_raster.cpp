@@ -18,6 +18,11 @@
 // covers (65535 = all of it). Whatever lies behind is then shadowed by that share, and the renderer's blend of four
 // texels puts the shadow's edge where the caster's edge is, to a fraction of a texel. A sloping surface alone has no
 // such single gap and stays one group (cover 65535, the middle depth).
+// The second value of an edge texel is packed: low 4 bits the share in fifteenths, high 12 bits how far behind the
+// edge the surface in the rest of the texel lies, in depth steps (4095 = nothing there). The share of light that
+// passes the edge reaches that surface only: anything still deeper has that surface in the way too. (Without the
+// second depth a leaf card's edge over another card, or a step's edge over the next step, let its share of sun
+// through to the ground behind both: thin lines of light inside shadows.)
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -233,7 +238,9 @@ int main(int argc, char **argv) {
 					}
 					const size_t o2 = ((size_t)y * W + x) * 2;
 					if (at >= 0 && big > unit3 && big >= 4 * second) {
-						out[o2] = v[at]; out[o2 + 1] = (uint16_t)(((at + 1) * 65535 + n / 2) / n);
+						const int cov = ((at + 1) * 15 + n / 2) / n;
+						const int delta = v[n - 1] == 65535 ? 4095 : std::min((int)v[n - 1] - (int)v[at], 4094);
+						out[o2] = v[at]; out[o2 + 1] = cov >= 15 ? (uint16_t)65535 : (uint16_t)((delta << 4) | cov);
 					} else {
 						out[o2] = v[n / 2]; out[o2 + 1] = 65535;
 					}

@@ -92,6 +92,11 @@ void main() {
 	float animf = floor( in_params.z + 0.005 );
 	int anim = int( animf + 0.5 );
 	float occ = clamp( ( in_params.z - animf ) / 0.98, 0.0, 1.0 );
+	// 16 and 32 added to the type are material flags for the fragment shader (leaves that let light through, a
+	// normal map the source reads as sRGB): passed on in the fraction of frag_anim.x (0.125 and 0.25)
+	float leafBits = ( ( anim & 16 ) != 0 ? 0.125 : 0.0 ) + ( ( anim & 32 ) != 0 ? 0.25 : 0.0 );
+	anim &= 15;
+	animf = float( anim );
 	// interior lighting only for placements that are all but closed in (0.80 .. 0.97, the band of the sun cut-off below).
 	// It used to grow from zero (occ * occ): every outdoor placement got its own share of the darkening and of the warm
 	// cast, so neighbouring ground tiles and paving pieces differed in brightness and tint along straight edges
@@ -191,7 +196,7 @@ void main() {
 	frag_ref = in_params.w;
 	frag_normal = n;
 	frag_tint = in_tint.rgb;
-	frag_anim = vec2( animf, time );
+	frag_anim = vec2( animf + leafBits, time );
 	frag_amb = occ;
 	frag_ao = vao;
 	frag_lamps = in_lamps;
