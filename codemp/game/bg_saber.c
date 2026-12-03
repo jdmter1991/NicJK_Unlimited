@@ -24,6 +24,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "qcommon/q_shared.h"
 #include "bg_public.h"
 #include "bg_local.h"
+
+extern bgEntity_t *pm_entSelf;
 #include "w_saber.h"
 
 #if defined(_GAME)
@@ -4282,6 +4284,14 @@ weapChecks:
 	pm->ps->weaponTime = addTime;
 }
 
+/* NicJK: a model on its own (SWTOR) skeleton: the Tavion style's swings are its acrobatic attacks - flips and spins -
+   played on its entire body, running too. The game's own skeleton: never (its legs run on under a swing, as they did) */
+qboolean BG_OwnFullBodySwing( int anim )
+{
+	return (qboolean)( pm_entSelf && pm_entSelf->localAnimIndex > 1
+		&& anim >= BOTH_A5_T__B_ && anim < BOTH_A5_T__B_ + SABER_ANIM_GROUP_SIZE );
+}
+
 void PM_SetSaberMove(short newMove)
 {
 	unsigned int setflags = saberMoveData[newMove].animSetFlags;
@@ -4503,6 +4513,13 @@ void PM_SetSaberMove(short newMove)
 		}
 		else if ( BG_SpinningSaberAnim( anim ) )
 		{//spins must be played on entire body
+			parts = SETANIM_BOTH;
+		}
+		else if ( BG_OwnFullBodySwing( anim )
+			&& pm->ps->groundEntityNum != ENTITYNUM_NONE && !( pm->ps->pm_flags & PMF_DUCKED )
+			&& !BG_InRoll( pm->ps, pm->ps->legsAnim ) && !PM_InKnockDown( pm->ps ) )
+		{//NicJK: a model on its own (SWTOR) skeleton: the Tavion style's swings are its acrobatic attacks - flips and spins -
+		 //played on its entire body, running too (the game's skeleton runs on with its legs, as it did)
 			parts = SETANIM_BOTH;
 		}
 		else if ( (!pm->cmd.forwardmove && !pm->cmd.rightmove && !pm->cmd.upmove) )

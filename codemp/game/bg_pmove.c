@@ -8312,6 +8312,11 @@ static void PM_Footsteps( void ) {
 	pm->xyspeed = sqrt( pm->ps->velocity[0] * pm->ps->velocity[0]
 		+  pm->ps->velocity[1] * pm->ps->velocity[1] );
 
+	if ( BG_OwnFullBodySwing( pm->ps->legsAnim ) && pm->ps->legsTimer > 0 )
+	{//NicJK: a SWTOR skeleton's whole-body swing (bg_saber.c): its legs play it to its end, running or not
+		return;
+	}
+
 	if ( PM_NamedLocomotion() )
 	{//NicJK: its own named movement animations
 		return;
