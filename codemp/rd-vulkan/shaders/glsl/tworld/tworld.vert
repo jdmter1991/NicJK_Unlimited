@@ -88,6 +88,8 @@ void main() {
 	vec3 n = normalize( vec3( dot( in_row0.xyz, in_normal ), dot( in_row1.xyz, in_normal ), dot( in_row2.xyz, in_normal ) ) );
 
 	float time = u_entity.ambientLight.a;
+	// the comparison views (r_tworldView, lightColor[3].a >= 2) show plants and cloth at rest, as the source's still does
+	float windOn = ( u_tw.lightColor[3].a > 1.5 ) ? 0.0 : 1.0;
 	// in_params.z: animation type plus, in its fraction, how much of the sky the placement cannot see (0 .. 0.98)
 	float animf = floor( in_params.z + 0.005 );
 	int anim = int( animf + 0.5 );
@@ -112,7 +114,7 @@ void main() {
 		float phase = dot( vec2( in_row0.w, in_row1.w ), vec2( 0.0031, 0.0047 ) );	// per placement
 		float sway = sin( time * 1.1 + phase ) * 0.6 + sin( time * 2.3 + phase * 1.7 ) * 0.4;
 		float flutter = sin( time * 5.0 + dot( in_position, vec3( 0.11, 0.13, 0.17 ) ) );
-		float wind = 1.0 - smoothstep( 0.35, 0.7, occ );				// plants indoors stand still too
+		float wind = windOn * ( 1.0 - smoothstep( 0.35, 0.7, occ ) );		// plants indoors stand still too
 		world.xy += vec2( 0.8, 0.6 ) * ( sway * h * 0.012 * wind );
 		world += n * ( flutter * min( h, 60.0 ) * 0.004 * wind );
 	} else if ( anim == 6 ) {
@@ -126,7 +128,7 @@ void main() {
 		float h = max( in_params.w - in_position.z, 0.0 );
 		float wave = sin( time * 1.7 + dot( world.xy, vec2( 0.020, 0.027 ) ) + in_position.z * 0.05 )
 				   + 0.5 * sin( time * 3.1 + in_position.z * 0.11 );
-		world += n * ( wave * min( h, 120.0 ) * 0.025 * ( 1.0 - smoothstep( 0.35, 0.7, occ ) ) );		// no wind indoors
+		world += n * ( wave * min( h, 120.0 ) * 0.025 * windOn * ( 1.0 - smoothstep( 0.35, 0.7, occ ) ) );		// no wind indoors
 	}
 
 	float ndl = dot( n, u_entity.localLightOrigin.xyz );

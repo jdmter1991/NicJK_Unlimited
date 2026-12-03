@@ -219,11 +219,19 @@ for _k in list(BASE_SCALE):
         del BASE_SCALE[_k]              # the bake already contains the tiling
 # bakes that cover several UV units (textures repeating 1.5 or 0.375 times per unit): the mesh UVs are shifted and
 # scaled down to that span
+# bakes with a mask on the other UV set (tools/bake_materials.py): the mask is the base texture on its own set, the
+# bake is the second layer on the first set (the cooked vertex's second set, unscaled)
+MASK2 = {_k for _k, _b in BAKED.items() if _b.get("mask")}
+BASE_UV1_KEY = set(BASE_UV1)            # the three *_KEY tables: how meshes were welded before masks existed (weld_dump)
 BASE_OFFSET = {}
 for _k, _b in BAKED.items():
     if int(_b.get("uv_period", 1)) > 1:
         BASE_SCALE[_k] = (1.0 / _b["uv_period"], 1.0 / _b["uv_period"])
         BASE_OFFSET[_k] = tuple(_b.get("uv_offset", [0.0, 0.0]))
+BASE_SCALE_KEY = dict(BASE_SCALE); BASE_OFFSET_KEY = dict(BASE_OFFSET)
+BASE_UV1 |= MASK2
+for _k in MASK2:
+    BASE_SCALE.pop(_k, None); BASE_OFFSET.pop(_k, None)
 mat_tile = {}           # engine material index -> (tile texture name, repeats u, repeats v)
 # materials whose whole colour is one texture projected from world position: material -> (image, repeats per metre)
 WORLD_PROJ = {}
@@ -371,6 +379,20 @@ if os.path.exists(_cg) and cfg.get("solid_canopy", True):
         _a = _g.get("alpha")
         if _a and _a[0] == "const" and isinstance(_a[1], (int, float)) and _a[1] >= 0.999:
             SOLID_CUTOUT.add(_k)
+# Cut-out materials whose source colour is the texture times a constant (tools/color_graphs.py): the constant is the
+# tint. The export's own tint misses it where it is the base of an Overlay mix (the medium tree's canopy: x 0.88) and
+# had one flower box 22 % too bright. Vegetation: mix(backfacing, tex x c x k, the same) ; canopy: overlay(c <= 0.5, tex).
+CUT_TINT = {}
+if os.path.exists(_cg) and cfg.get("cutout_tint_from_formula", True):
+    for _k, _g in json.load(open(_cg))["materials"].items():
+        _c = _g.get("color")
+        try:
+            if _c and _c[0] == "mix" and _c[1] == "MIX" and _c[2][0] == "geo" and _c[3][0] == "vmath" and _c[3][2][0] == "mix" and _c[3][2][1] == "MULTIPLY"                     and _c[3][2][3][0] == "tex" and _c[3][2][4][0] == "const" and _c[4][0] == "vmath" and _c[4][3] == ["const", 1.0] and _c[4][2] == _c[3]:
+                CUT_TINT[_k] = tuple(float(_c[3][3][1]) * float(x) for x in _c[3][2][4][1][:3])
+            elif _c and _c[0] == "mix" and _c[1] == "OVERLAY" and _c[2] == ["const", 1.0] and _c[3][0] == "const" and _c[4][0] == "tex" and max(_c[3][1][:3]) <= 0.5:
+                CUT_TINT[_k] = tuple(2.0 * float(x) for x in _c[3][1][:3])
+        except (IndexError, TypeError):
+            pass
 # growth fixed to walls (vines, creepers): the wind sway bends a plant about its base, which tears these off the
 # wall they hang on. Materials used only by such meshes get no sway animation.
 STILL_MESHES = tuple(cfg.get("no_sway_meshes", ["vine"]))
@@ -502,6 +524,8 @@ for name, m in mats.items():
         tint = tuple(round(x * GLOW_SCALE, 3) for x in srgb_tint(m.get("tint", [1, 1, 1])))
     else:
         tint = srgb_tint(m.get("tint", [1, 1, 1] if img else [0.6, 0.6, 0.6]))
+        if was_cutout and img and name in CUT_TINT:
+            tint = srgb_tint(CUT_TINT[name])
         if b == "props_array" and img:
             tint = srgb_tint(props_detail_gain(m))
     if dirt_:
@@ -547,6 +571,11 @@ for name, m in mats.items():
                 cls_count["raw_tiling_layer_encoded"] = cls_count.get("raw_tiling_layer_encoded", 0) + 1
             _per = int(bk.get("uv_period", 1))
             tl = (tt, int(round(bk["tile_scale"][0] * _per)), int(round(bk["tile_scale"][1] * _per)))
+        if bk.get("mask"):
+            # colour = mask (base texture, its own UV set) x bake (layer, over uv_period units of the first set)
+            tl = (tname, int(bk.get("uv_period", 1)), 252)
+            tname = san(bk["mask"])[:44]; tex_used[tname] = bk["mask"] + ".png"
+            cls_count["mask_on_second_uv"] = cls_count.get("mask_on_second_uv", 0) + 1
         ly = layer_of(name, LAYERED[name], pb) if name in LAYERED else None
         mat_of[name] = material_index(shader_for(tname, cls), (1.0, 1.0, 1.0), flags, pb, tl, ly)
         cls_count["baked"] = cls_count.get("baked", 0) + 1
@@ -599,41 +628,65 @@ uv1_stats = {"meshes": 0, "triangles": 0}
 UV2 = {}                # mesh index -> second UV set of all its vertices (for normal maps)
 
 
-def weld_dump(a, slot_names=None):
-    lv = a["loop_vert"].astype(np.int64); ln = a["loop_normal"]
-    uv = a["uv0"] if "uv0" in a.files else np.zeros((len(lv), 2), np.float32)
+def _weld_uvs(a, slot_names, uv1set, scale, offset, count=True):
+    """first UV set of every loop as the cooked vertex carries it, and the second set (or None)"""
+    uv = a["uv0"] if "uv0" in a.files else np.zeros((len(a["loop_vert"]), 2), np.float32)
     uv0 = uv; swapped = None
-    if slot_names and "uv1" in a.files and BASE_UV1:
-        use1 = np.array([(sn in BASE_UV1) for sn in slot_names] + [False], bool)
+    if slot_names and "uv1" in a.files and uv1set:
+        use1 = np.array([(sn in uv1set) for sn in slot_names] + [False], bool)
         tm = use1[np.clip(a["tri_mat"].astype(np.int64), 0, len(use1) - 1)]
         if tm.any():
             uv = uv.copy(); loops = a["tri_loops"][tm].ravel()
             uv[loops] = a["uv1"][loops]
             swapped = loops
-            uv1_stats["meshes"] += 1; uv1_stats["triangles"] += int(tm.sum())
-    if slot_names and BASE_SCALE:
+            if count:
+                uv1_stats["meshes"] += 1; uv1_stats["triangles"] += int(tm.sum())
+    if slot_names and scale:
         tmi = np.clip(a["tri_mat"].astype(np.int64), 0, len(slot_names))
         for si, sn in enumerate(slot_names):
-            if sn in BASE_SCALE:
+            if sn in scale:
                 loops = a["tri_loops"][tmi == si].ravel()
                 if len(loops):
-                    uv = uv.copy(); uv[loops] = (uv[loops] - np.array(BASE_OFFSET.get(sn, (0.0, 0.0)), np.float32)) * np.array(BASE_SCALE[sn], np.float32)
-                    uv1_stats["scaled_triangles"] = uv1_stats.get("scaled_triangles", 0) + len(loops) // 3
-    two = bool(slot_names) and any(sn in BASE_UV1 for sn in slot_names if sn)
-    if two:
+                    uv = uv.copy(); uv[loops] = (uv[loops] - np.array(offset.get(sn, (0.0, 0.0)), np.float32)) * np.array(scale[sn], np.float32)
+                    if count:
+                        uv1_stats["scaled_triangles"] = uv1_stats.get("scaled_triangles", 0) + len(loops) // 3
+    uv_b = None
+    if bool(slot_names) and any(sn in uv1set for sn in slot_names if sn):
         # second set for the normal map: UV0 where the colour took UV1, otherwise the same coordinates
         uv_b = np.array(uv, np.float32, copy=True)
         if swapped is not None:
             uv_b[swapped] = uv0[swapped]
-    key = np.empty((len(lv), 8 if two else 6), np.int64)
-    key[:, 0] = lv; key[:, 1:4] = np.round(ln * 127.0); key[:, 4:6] = np.round(uv * 8192.0)
-    if two:
-        key[:, 6:8] = np.round(uv_b * 8192.0)
+    return uv, uv_b
+
+
+def weld_dump(a, slot_names=None, weld_raw=False):
+    """Welds loops into vertices. A mesh with a mask material (MASK2) is welded exactly as it was before masks existed
+    (same vertices, same order: the per-vertex light bakes stay valid); only the coordinates written out are new.
+    weld_raw: far objects, which were welded on their unscaled first UV set."""
+    lv = a["loop_vert"].astype(np.int64); ln = a["loop_normal"]
+    uv, uv_b = _weld_uvs(a, slot_names, BASE_UV1, BASE_SCALE, BASE_OFFSET)
+    masked = bool(slot_names) and bool(MASK2) and any(sn in MASK2 for sn in slot_names if sn)
+    if weld_raw:
+        uv_k, uvb_k = _weld_uvs(a, None, set(), {}, {}, False)
+    elif masked:
+        uv_k, uvb_k = _weld_uvs(a, slot_names, BASE_UV1_KEY, BASE_SCALE_KEY, BASE_OFFSET_KEY, False)
+    else:
+        uv_k, uvb_k = uv, uv_b
+    if masked and "uv1" not in a.files:
+        # the mesh has no second UV set: the source reads the mask at (0, 0) there
+        usez = np.array([(sn in MASK2) for sn in slot_names] + [False], bool)
+        zero = a["tri_loops"][usez[np.clip(a["tri_mat"].astype(np.int64), 0, len(usez) - 1)]].ravel()
+        if len(zero):
+            uv = uv.copy(); uv[zero] = 0.0
+    key = np.empty((len(lv), 8 if uvb_k is not None else 6), np.int64)
+    key[:, 0] = lv; key[:, 1:4] = np.round(ln * 127.0); key[:, 4:6] = np.round(uv_k * 8192.0)
+    if uvb_k is not None:
+        key[:, 6:8] = np.round(uvb_k * 8192.0)
     uq, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
     inv = inv.reshape(-1)
     pos = (a["pos"][lv[first]].astype(np.float64) * UPM).astype(np.float32)
     st = uv[first].copy(); st[:, 1] = 1.0 - st[:, 1]      # Blender V is bottom-up
-    if two:
+    if uv_b is not None:
         st2 = uv_b[first].copy(); st2[:, 1] = 1.0 - st2[:, 1]
         st = np.concatenate([st, st2], 1)                 # four columns: add_mesh writes the last two to the .tuv2 file
     return pos, ln[first], st, inv[a["tri_loops"]], len(lv)
@@ -1303,7 +1356,9 @@ for it in far_objs:
     a = np.load(os.path.join(dump, "extras", it["file"]))
     if len(a["tri_loops"]) == 0:
         continue
-    pos, nrm, st, tris, nl = weld_dump(a)
+    # with the materials' names: a bake that covers several UV units needs the mesh UVs scaled to that span (without
+    # this the canal foundations and far towers showed their baked map four times too dense)
+    pos, nrm, st, tris, nl = weld_dump(a, it["materials"] or None, weld_raw=True)
     slot = np.array([(mat_of.get(mn, NOMAT) if mn else NOMAT) for mn in (it["materials"] or [None])] + [NOMAT], dtype=np.int64)
     tk = slot[np.clip(a["tri_mat"].astype(np.int64), 0, len(slot) - 1)]
     if add_mesh("__far_" + it["name"], [(pos, nrm, st, tris, tk)]):

@@ -16,7 +16,7 @@ else" (halved, the renderer multiplies base x tile x 2) and the tiling texture i
 import sys, os, json, hashlib, time
 import numpy as np
 from PIL import Image
-from matexpr import Images, Evaluator, Unsupported, images_in, linear_to_srgb, intern
+from matexpr import Images, Evaluator, Unsupported, images_in, linear_to_srgb, srgb_to_linear, intern
 
 t0 = time.time()
 ed = sys.argv[1]
@@ -108,6 +108,7 @@ _old = os.path.join(out_dir, "baked.json")
 if os.path.exists(_old) and "--changed" in sys.argv:
     OLD = json.load(open(_old))                    # --changed: only materials that gain from a larger UV period are baked again
 FORCE = "--force" in sys.argv
+FIXTILE = "--fix-tile" in sys.argv        # with --changed: bake the tile-mode materials again (level correction)
 meta = {}; done = {}; stats = {"baked": 0, "tile_mode": 0, "reused": 0, "simple": 0, "unsupported": 0, "failed": {}}
 names = [n for n in G["materials"] if n in M and M[n].get("cls") == "opaque" and not n.startswith("Terrain_")]
 if only:
@@ -115,10 +116,20 @@ if only:
 for name in names[:limit]:
     g = G["materials"][name]
     ce, re_ = g["color"], g["roughness"]
+    # Mask on the other UV set: colour = (everything else, on the material's own UV set) x (one colour texture on
+    # the other set), e.g. the palace backdrop towers' per-tower shading map. No single texture over one UV square
+    # holds that product, so "everything else" is baked alone and the cooker draws the mask as the base texture on
+    # its own UV set with this bake as a second layer (tile code 252).
+    mask = None
+    if ce is not None and ce[0] == "mix" and ce[1] == "MULTIPLY" and ce[2] == ["const", 1.0]:
+        for ia, ib in ((3, 4), (4, 3)):
+            t_ = ce[ib]
+            if t_[0] == "tex" and t_[2] == "Color" and t_[3][0] == "uv" and t_[3][1] != primary_uv(name)                     and json.dumps(t_[3]) not in json.dumps(ce[ia]) and not simple(ce[ia]):
+                mask = (os.path.splitext(t_[1])[0], t_[3][1]); ce = ce[ia]; break
     if ce is None or simple(ce):
         stats["simple"] += 1; continue
     puv = primary_uv(name)
-    key = hashlib.sha1(json.dumps([ce, re_, puv]).encode()).hexdigest()[:16]
+    key = hashlib.sha1(json.dumps([ce, re_, puv] + ([list(mask)] if mask else [])).encode()).hexdigest()[:16]
     _tab = {}; ce = intern(ce, _tab); re_ = intern(re_, _tab) if re_ is not None else None
     if key in done:
         meta[name] = done[key]; stats["reused"] += 1; continue
@@ -129,7 +140,7 @@ for name in names[:limit]:
         U, V = grid(64)
         probe = Evaluator(ims, U, V, primary_uv=puv)
         PER = choose_period(probe, ce)
-        if name in OLD and int(OLD[name].get("uv_period", 1)) == PER and not FORCE and not any("atlas" in str(x_).lower() for x_ in OLD[name].get("approximated", [])):
+        if name in OLD and int(OLD[name].get("uv_period", 1)) == PER and not FORCE and not any("atlas" in str(x_).lower() for x_ in OLD[name].get("approximated", []))                 and not (FIXTILE and OLD[name].get("tile") and "tile_level" not in OLD[name]) and not (mask and not OLD[name].get("mask")):
             meta[name] = OLD[name]; done[key] = OLD[name]; stats["kept"] = stats.get("kept", 0) + 1; continue
         U, V = U * PER, V * PER
 
@@ -167,6 +178,20 @@ for name in names[:limit]:
         U, V = U * PER + OFF[0], V * PER + OFF[1]
         ev = EV((U, V), override={tile: [1, 1, 1, 1]} if tile else None)
         col = np.broadcast_to(np.asarray(ev.ev(ce), np.float32), (res, res, 3))
+        level = None
+        if tile:
+            # The formula is only nearly "tile x everything else": the part that does not follow the tiling texture
+            # (up to 12 % of the colour) would be lost. Scale the stored layer so that what the renderer shows,
+            # display(base) x display(tile) turned back to light, has the true formula's mean colour.
+            evt = EV((U, V))
+            truth = np.broadcast_to(np.asarray(evt.ev(ce), np.float32), (res, res, 3)).reshape(-1, 3).mean(0)
+            tn_ = [tn for tn in images_in(ce) if tn[2] == "Color" and (tn[1], scale_of(probe, tn)) == tile][0]
+            tdisp = linear_to_srgb(np.broadcast_to(np.asarray(evt.ev(tn_), np.float32)[..., :3], (res, res, 3)))
+            level = np.ones(3, np.float32)
+            for _it in range(6):
+                shown = srgb_to_linear(np.clip(linear_to_srgb(col * level) * tdisp, 0, 1)).reshape(-1, 3).mean(0)
+                level = level * np.clip(truth / np.maximum(shown, 1e-6), 0.5, 2.0)
+            col = col * level
         disp = linear_to_srgb(col)
         clipped = 0.0
         if tile:
@@ -183,6 +208,10 @@ for name in names[:limit]:
         m = {"tex": fn[:-4], "size": res, "uv": puv, "tile": os.path.splitext(tile[0])[0] if tile else None, "tile_scale": list(tile[1]) if tile else None,
              "approximated": sorted(ev.approx)[:8], "uv_period": int(PER), "uv_offset": [round(OFF[0], 6), round(OFF[1], 6)], "stretched": sorted(ev.snapped)[:8], "roughness_baked": rough_ok, "mean_srgb": [round(float(x), 3) for x in rgba[..., :3].mean((0, 1))],
              "clipped_share": round(clipped, 4)}
+        if level is not None:
+            m["tile_level"] = [round(float(x), 4) for x in level]
+        if mask:
+            m["mask"], m["mask_uv"] = mask
         done[key] = m; meta[name] = m
         stats["baked"] += 1; stats["tile_mode"] += 1 if tile else 0
     except Unsupported as ex:

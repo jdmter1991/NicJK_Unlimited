@@ -16,6 +16,9 @@
 // the tint its colour and gain; drawn additively (blend state from the material's shader script).
 // Tiling colour layer (frag_tile > 0): materials whose source formula is a repeating colour texture times
 // everything else keep that texture as a layer of its own; colour = base x tile x 2.
+// Mask layer (frag_tile.y = 252): the source multiplies everything else by a colour texture on the other UV set
+// (the palace backdrop towers). Base = that mask, the layer = everything else on the second set; colour = their
+// product in linear light, smoothness from the layer's alpha.
 // Ground (frag_tile.y = 255): the layer is projected from world position, frag_tile.x / 256 repeats per metre, and
 // the base map's alpha says how much of the pixel belongs to that layer: colour = base x mix(1, tile x 2, alpha).
 // Blended ground (frag_tile.y = 254): where the source blends several tiling textures. The second texture holds
@@ -413,6 +416,11 @@ void main() {
 		base.rgb = min( base.rgb * mix( vec3( 1.0 ), gt.rgb * 2.0, base.a ), vec3( 1.0 ) );
 		groundSmooth = gt.a * base.a;
 		base.a = 1.0;
+	} else if ( frag_tile.y > 251.5 && frag_tile.y < 252.5 ) {
+		// mask on its own UV set (the base texture) x everything else, baked over frag_tile.x units of the other set
+		vec2 ruv = vec2( frag_tex_coord2.x, frag_tex_coord2.y - 1.0 ) / frag_tile.x + vec2( 0.0, 1.0 );
+		vec4 rt = texture( texture3, ruv );
+		base = vec4( srgb_encode( min( srgb_decode( base.rgb ) * srgb_decode( rt.rgb ), vec3( 1.0 ) ) ), rt.a );
 	} else if ( frag_tile.x > 0.5 ) {
 		base.rgb = min( base.rgb * texture( texture3, frag_tex_coord * frag_tile ).rgb * 2.0, vec3( 1.0 ) );
 	}
