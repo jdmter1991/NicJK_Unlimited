@@ -60,7 +60,7 @@ extern int bgNumAllAnims;
 #define POSE_MAX_LOOK		8
 #define POSE_MAX_PHYS		48
 #define POSE_MAX_MANAGED	160
-#define POSE_MAX_CLOTH		64				// SWTOR cloth: its particles (cloth bones), links, the body's colliders
+#define POSE_MAX_CLOTH		128				// SWTOR cloth: its particles (cloth bones), links, the body's colliders
 #define POSE_MAX_CLINKS		384
 #define POSE_MAX_CCOLS		32
 #define POSE_MAX_AIM		16				// an aim layer's frames (their angles)
@@ -1671,6 +1671,52 @@ Pa / Wa: each managed bone where the animation alone has it (in the world). In s
 */
 static int clothPushes;		// (tests: how often the body pushed the cloth out, this frame)
 
+/* a cloth particle pushed out of the body's spheres and capsules it meets (cc, ca: their middles and axes now) */
+static void P_ClothPush( poseSkel_t *s, int i, vec3_t x, vec3_t *cc, vec3_t *ca, float ms, vec3_t *Pa )
+{
+	int k;
+
+	for ( k = 0; k < s->numClothC; k++ )
+	{
+		poseClothC_t	*c = &s->clothC[k];
+		vec3_t			q, d;
+		float			r = c->radius * ms + 1.0f + ( cg_clothThickness.value > 0 ? cg_clothThickness.value : 0 ), dl;
+		if ( k >= 32 || !( s->cloth[i].mask & ( 1u << k ) ) || s->clothColM[k] < 0 )
+		{
+			continue;
+		}
+		VectorCopy( cc[k], q );
+		if ( c->capsule )
+		{//(the nearest point on its middle line)
+			float t, half = c->length * ms * 0.5f;
+			VectorSubtract( x, cc[k], d );
+			t = DotProduct( d, ca[k] );
+			t = t > half ? half : t < -half ? -half : t;
+			VectorMA( cc[k], t, ca[k], q );
+		}
+		VectorSubtract( x, q, d );
+		dl = VectorLength( d );
+		if ( dl >= r )
+		{
+			continue;
+		}
+		if ( dl < 1e-3f )
+		{//(right on its middle: out the way it is from the bone)
+			VectorSubtract( x, Pa[s->clothColM[k]], d );
+			if ( VectorNormalize( d ) < 1e-3f )
+			{
+				VectorSet( d, 0, 0, 1 );
+			}
+		}
+		else
+		{
+			VectorScale( d, 1.0f / dl, d );
+		}
+		VectorMA( q, r, d, x );
+		clothPushes++;
+	}
+}
+
 static void P_Cloth( centity_t *cent, poseEnt_t *pe, poseSkel_t *s, vec3_t *Pa, float ( *Wa )[3][3], float dt )
 {
 	vec3_t	target[POSE_MAX_CLOTH], cc[POSE_MAX_CCOLS], ca[POSE_MAX_CCOLS], xn[POSE_MAX_CLOTH];
@@ -1899,48 +1945,9 @@ static void P_Cloth( centity_t *cent, poseEnt_t *pe, poseSkel_t *s, vec3_t *Pa, 
 			// the body: out of its spheres and capsules (only those it meets)
 			for ( i = 0; i < s->numCloth; i++ )
 			{
-				if ( held[i] || ( cg_clothTest.integer & 2 ) )
+				if ( !held[i] && !( cg_clothTest.integer & 2 ) )
 				{
-					continue;
-				}
-				for ( k = 0; k < s->numClothC; k++ )
-				{
-					poseClothC_t	*c = &s->clothC[k];
-					vec3_t			q, d;
-					float			r = c->radius * ms + 1.0f + ( cg_clothThickness.value > 0 ? cg_clothThickness.value : 0 ), dl;
-					if ( k >= 32 || !( s->cloth[i].mask & ( 1u << k ) ) || s->clothColM[k] < 0 )
-					{
-						continue;
-					}
-					VectorCopy( cc[k], q );
-					if ( c->capsule )
-					{//(the nearest point on its middle line)
-						float t, half = c->length * ms * 0.5f;
-						VectorSubtract( xn[i], cc[k], d );
-						t = DotProduct( d, ca[k] );
-						t = t > half ? half : t < -half ? -half : t;
-						VectorMA( cc[k], t, ca[k], q );
-					}
-					VectorSubtract( xn[i], q, d );
-					dl = VectorLength( d );
-					if ( dl >= r )
-					{
-						continue;
-					}
-					if ( dl < 1e-3f )
-					{//(right on its middle: out the way it is from the bone)
-						VectorSubtract( xn[i], Pa[s->clothColM[k]], d );
-						if ( VectorNormalize( d ) < 1e-3f )
-						{
-							VectorSet( d, 0, 0, 1 );
-						}
-					}
-					else
-					{
-						VectorScale( d, 1.0f / dl, d );
-					}
-					VectorMA( q, r, d, xn[i] );
-					clothPushes++;
+					P_ClothPush( s, i, xn[i], cc, ca, ms, Pa );
 				}
 			}
 		}
@@ -1961,6 +1968,10 @@ static void P_Cloth( centity_t *cent, poseEnt_t *pe, poseSkel_t *s, vec3_t *Pa, 
 			if ( el > reach[i] && !( cg_clothTest.integer & 8 ) )
 			{
 				VectorMA( target[i], reach[i] / el, e, xn[i] );
+				if ( !( cg_clothTest.integer & 2 ) )
+				{	// (brought back towards the animation: out of the body again - the clamp put it inside a leg)
+					P_ClothPush( s, i, xn[i], cc, ca, ms, Pa );
+				}
 			}
 			VectorSubtract( xn[i], pe->cx[i], pe->cv[i] );
 			VectorScale( pe->cv[i], 1.0f / h, pe->cv[i] );
