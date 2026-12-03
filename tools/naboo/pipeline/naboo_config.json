@@ -231,5 +231,9 @@
    800.0
   ],
   "glow_scale": 0.73
- }
+ },
+ "billboards": false,
+ "_comment_billboards": "The source scatters its backdrop trees and bushes as fixed cards; the game drew them turned towards the camera, which fills the view when a player stands next to one. false = fixed cards as in the source.",
+ "scatter_far_keep": 1.0,
+ "_comment_scatter_far_keep": "Share of the far terrain's scattered plants that is kept (was 0.25 with the kept ones doubled in size). 1.0 = all of them at their own size, as in the source."
 }

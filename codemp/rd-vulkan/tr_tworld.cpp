@@ -883,7 +883,7 @@ static void R_LoadTWorldPBR( tworld_t *tw, const char *bspName )
 		const twPbrMaterial_t *pmi = (const twPbrMaterial_t *)( buffer + 12 + (size_t)i * stride );
 		const int r = (int)( Com_Clamp( 0.0f, 1.0f, pmi->roughness ) * 255.0f + 0.5f );
 		const int m = (int)( Com_Clamp( 0.0f, 1.0f, pmi->metallic ) * 255.0f + 0.5f );
-		tw->pbrPacks[i] = (float)( ( r < 1 ? 1 : r ) + 256 * m + 65536 * (int)( pmi->flags & 63 ) );
+		tw->pbrPacks[i] = (float)( ( r < 1 ? 1 : r ) + 256 * m + 65536 * (int)( pmi->flags & 127 ) );
 		tw->pbrScales[i] = ( pmi->scale > 0.0f ) ? pmi->scale : 1.0f;
 		if ( version == 2 ) {
 			const twPbrMaterial2_t *p2 = (const twPbrMaterial2_t *)pmi;
@@ -1668,10 +1668,10 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 	}
 	// animation type, plus the placement's sky occlusion in the fraction (0 .. 0.98)
 	out->params[2] = (float)tw->anims[sub->tintIndex] + ( tw->skyOcc ? tw->skyOcc[instIndex] * ( 0.98f / 255.0f ) : 0.0f );
-	// material flags 16 (leaves let light through) and 32 (the source reads the normal map as sRGB) ride on the
-	// animation type, so swaying vegetation, whose fourth value is its base height, has them too
+	// material flags 16 (leaves let light through), 32 (the source reads the normal map as sRGB) and 64 (clear
+	// glass) ride on the animation type, so swaying vegetation, whose fourth value is its base height, has them too
 	if ( tw->pbrPacks )
-		out->params[2] += (float)( (int)( tw->pbrPacks[sub->tintIndex] * ( 1.0f / 65536.0f ) ) & 48 );
+		out->params[2] += (float)( (int)( tw->pbrPacks[sub->tintIndex] * ( 1.0f / 65536.0f ) ) & 112 );
 	if ( tw->anims[sub->tintIndex] == 0 || tw->anims[sub->tintIndex] >= 6 ) {
 		// physically based path: packed material values; a normal map takes the second texture slot
 		out->params[3] = tw->pbrPacks[sub->tintIndex];

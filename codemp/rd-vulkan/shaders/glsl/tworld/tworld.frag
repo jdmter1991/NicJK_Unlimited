@@ -428,9 +428,10 @@ void main() {
 	// translucent layer into its canopies, backdrop trees, ground leaves, twigs and grass. A leaf seen against the
 	// sun shows 30 % of the sunlight on its far side, a leaf lit from the viewer's side 70 %.
 	// The flags arrive in the fraction of the animation type (0.125, and 0.25 for a normal map the source reads as sRGB).
-	float afr = fract( frag_anim.x + 0.01 );
-	float transl = ( ( afr > 0.10 && afr < 0.20 ) || afr > 0.35 ) ? 0.3 : 0.0;
-	bool skewedNormals = afr > 0.20;
+	int matBits = int( fract( frag_anim.x + 0.005 ) * 16.0 + 0.5 );		// sixteenths: 1 clear glass, 2 leaves, 4 skewed normal map
+	float transl = ( matBits & 2 ) != 0 ? 0.3 : 0.0;
+	bool skewedNormals = ( matBits & 4 ) != 0;
+	bool clearGlass = ( matBits & 1 ) != 0;
 	// a surface that faces away from the sun is in its own shadow: no need to look the shadow map up
 	float vis = ( dot( frag_normal, u_entity.localLightOrigin.xyz ) > 0.0 || frag_anim.x > 0.5 || transl > 0.0 ) ? sun_visibility() : 0.0;
 	vec3 lamps = local_lights( normalize( frag_normal ) ) + baked_lamps( normalize( frag_normal ) );
@@ -459,6 +460,7 @@ void main() {
 	vec3 albLin = layered ? layerAlb : srgb_decode( min( base.rgb * frag_tint, vec3( 1.0 ) ) );
 	vec3 dbgNR = vec3( 0.0 );	// comparison view 4: N.V, roughness, share of the diffuse layer kept
 	float diffKeep = 1.0;		// what the glossy layer leaves of the diffuse layer (source light, physically based path)
+	float viewMetal = 0.0;		// the surface's metal share, for the colour-only comparison view
 	vec3 lightLin = frag_gi.rgb + sunSrc * vis + pow( max( lamps, vec3( 1e-5 ) ), vec3( 2.2 ) ) * ( 1.0 / 2.25 );
 	if ( srcLight ) {
 		color.rgb = agx( albLin * lightLin );
@@ -600,6 +602,7 @@ void main() {
 				specAmb = Lr * Fe;
 				// and a metal has no diffuse layer in the source's material model
 				kd = vec3( 1.0 - metal ) * diffKeep;
+				viewMetal = metal;
 			} else {
 				// reflections of the sky in the older model's units, dimmed where the baked light says the sky is hidden
 				specAmb *= clamp( frag_gi.g * 2.5, 0.0, 1.0 ) * ( 1.0 / 2.25 );
@@ -663,7 +666,23 @@ void main() {
 	// comparison views: the surface colour alone (display-encoded), or the light alone as sqrt( light / 4 )
 	bool cmpView = u_tw.lightColor[3].a > 1.5 && srcLight && ( frag_anim.x < 0.5 || ( frag_anim.x > 1.5 && frag_anim.x < 3.5 ) || frag_anim.x > 5.5 );		// swaying leaves and cloth too
 	if ( cmpView )
-		color.rgb = ( u_tw.lightColor[3].a < 2.5 ) ? srgb_encode( min( albLin * diffKeep, vec3( 1.0 ) ) ) : ( u_tw.lightColor[3].a < 3.5 ) ? sqrt( min( lightLin * 0.25, vec3( 1.0 ) ) ) : ( u_tw.lightColor[3].a < 4.5 ) ? vec3( fract( gl_FragCoord.x / 256.0 ) ) : dbgNR;
+		color.rgb = ( u_tw.lightColor[3].a < 2.5 ) ? srgb_encode( min( albLin * ( diffKeep * ( 1.0 - viewMetal ) * ( 1.0 - transl ) ), vec3( 1.0 ) ) ) : ( u_tw.lightColor[3].a < 3.5 ) ? sqrt( min( lightLin * 0.25, vec3( 1.0 ) ) ) : ( u_tw.lightColor[3].a < 4.5 ) ? vec3( fract( gl_FragCoord.x / 256.0 ) ) : dbgNR;
+
+	// Clear glass (vehicle and boat windows, table tops; material flag 64): in the source a pane of transmission 1 and
+	// roughness 0.05, colour 0.9 0.95 0.95. It mirrors the sky by the angle it is seen at (4 % head-on, everything
+	// at a grazing angle) and lets the rest through, tinted: the pane's own colour is the mirrored sky, its opacity
+	// the mirrored share plus what the tint takes.
+	if ( clearGlass && u_tw.lightColor[3].a < 1.5 ) {
+		vec3 Vg = normalize( u_tw.eye.xyz - frag_world );
+		vec3 Ngl = normalize( frag_normal );
+		if ( dot( Ngl, Vg ) < 0.0 )
+			Ngl = -Ngl;
+		float Fg = 0.04 + 0.96 * pow( 1.0 - max( dot( Ngl, Vg ), 0.0 ), 5.0 );
+		vec3 Rg = reflect( -Vg, Ngl );
+		vec3 skg = ( Rg.z > 0.0 ) ? mix( u_tw.skyHorizon.rgb, u_tw.skyZenith.rgb, pow( Rg.z, 0.5 ) ) : u_tw.skyHorizon.rgb * mix( 1.0, 0.35, clamp( -Rg.z * 4.0, 0.0, 1.0 ) );
+		float ag = Fg + ( 1.0 - Fg ) * 0.067;
+		color = vec4( skg * ( Fg / ag ), ag );
+	}
 
 	// distance haze towards the sky's horizon colour, as the source's height fog greys the far city and hills
 	if ( u_tw.spare.z > 0.0 && !cmpView ) {

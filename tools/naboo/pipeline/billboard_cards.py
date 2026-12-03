@@ -63,7 +63,8 @@ for mi, m in enumerate(tw.meshes):
     p3[:, 0] += c * off[ok, 0] - s_ * off[ok, 1]; p3[:, 1] += s_ * off[ok, 0] + c * off[ok, 1]
     out_i.append((vid[ok] + int(m["fv"])).astype(np.uint32)); out_p.append(p3.astype(np.float32))
     stats["meshes"] += 1; stats["vertices"] += int(ok.sum())
-I = np.concatenate(out_i); P = np.concatenate(out_p)
+# no camera-facing plants in this world (naboo_config.json billboards false): an empty file, so that no older one is used
+I = np.concatenate(out_i) if out_i else np.zeros(0, np.uint32); P = np.concatenate(out_p) if out_p else np.zeros((0, 3), np.float32)
 rec = np.zeros(len(I), dtype=[("i", "<u4"), ("p", "<f4", 3)]); rec["i"] = I; rec["p"] = P
 with open(outp, "wb") as f:
     f.write(struct.pack("<4sII", b"TBBC", 1, len(rec))); f.write(rec.tobytes())

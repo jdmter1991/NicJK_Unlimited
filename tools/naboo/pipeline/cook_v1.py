@@ -74,6 +74,33 @@ def srgb_tint(t):
     return tuple(round(float(min(max(x, 0.0), 1.5)) ** (1.0 / 2.2), 3) for x in t)
 
 
+_ATLAS_GAIN = {}
+
+
+def props_detail_gain(m):
+    """The colour factor of the source's "texture array" prop materials (SS_PropsMetallicPreset ... TextureArray):
+    colour = texture * 2 * blue of one of ten detail slices of A_Generic_01_atlas, the slice picked by the blue
+    channel of the material's _NAM texture. The slices average 0.96 - 1.03, so the factor is about 1; the export
+    recorded 0.5 (an unconnected default), which drew these props at half their colour where they are not baked
+    (cut-out props: the shuttle, palace chairs, light walls, roof grids)."""
+    from PIL import Image
+    ap = os.path.join(dump, "textures_all", "A_Generic_01_atlas.png")
+    if not os.path.exists(ap):
+        return [1.0, 1.0, 1.0]
+    if not _ATLAS_GAIN:
+        a = np.asarray(Image.open(ap).convert("RGBA"), np.float64)[..., 2] / 255.0; w = a.shape[1] // 10
+        for k in range(10):
+            _ATLAS_GAIN[k] = float(2.0 * a[:, k * w:(k + 1) * w].mean())
+    nam = next((i for i in m.get("images", []) if i.lower().rsplit(".", 1)[0].endswith("_nam")), None)
+    q = os.path.join(dump, "textures_all", nam) if nam else None
+    if q and os.path.exists(q):
+        kk = np.clip(np.round(np.asarray(Image.open(q).convert("RGBA").resize((64, 64), Image.NEAREST), np.float64)[..., 2] / 255.0 * 10.0), 0, 9).astype(int)
+        g = float(np.mean([_ATLAS_GAIN[int(k)] for k in kk.reshape(-1)]))
+    else:
+        g = float(np.mean(list(_ATLAS_GAIN.values())))
+    return [g, g, g]
+
+
 # ---- materials -> (engine shader, tint)
 tex_dir = os.path.join(game_dir, "textures", "naboo"); os.makedirs(tex_dir, exist_ok=True)
 shader_text = {}        # shader name -> script text
@@ -386,6 +413,16 @@ for name, m in mats.items():
         mat_of[name] = material_index(gname, tuple(cfg.get("candle_color", [1.0, 0.888, 0.6])), (ANIM_GLOW << 1) | (200 << 8))      # opaque, self-lit
         cls_count["glow_solid"] = cls_count.get("glow_solid", 0) + 1
         continue
+    if b == "glass" and any(name.startswith(w_) for w_ in cfg.get("clear_glass_materials", ["M_Glass|SS_PropsNonMetallicP", "Glass|SS_PropsNonMetallicP", "glass_mat|SS_GlassPreset",
+                                                                                          "M_Glass|SS_GlassPreset", "T_BoatCanal_01_glass"])):
+        # The glass of vehicles, boats and tables: clear in the source (Principled, transmission 1, roughness 0.05,
+        # colour 0.9 0.95 0.95). Drawn as a see-through pane that mirrors the sky by its angle (material flag 64 of
+        # the .tpbr record, tworld.frag); the dark panes with indoor daylight are for building windows.
+        mat_of[name] = material_index(shader_for(None, "glass"), (0.9, 0.95, 0.95), 1 | (26 << 8), pbr=(None, 1.0, 0.05, 0.0, 64))
+        cls_count["clear_glass"] = cls_count.get("clear_glass", 0) + 1
+        continue
+    if b == "placeholder":
+        cls = "opaque"            # the source shows these in its grey stand-in material (banner cables, a flower pot)
     cls_count[cls] = cls_count.get(cls, 0) + 1
     if cls == "invisible":
         mat_of[name] = -1; continue
@@ -465,6 +502,8 @@ for name, m in mats.items():
         tint = tuple(round(x * GLOW_SCALE, 3) for x in srgb_tint(m.get("tint", [1, 1, 1])))
     else:
         tint = srgb_tint(m.get("tint", [1, 1, 1] if img else [0.6, 0.6, 0.6]))
+        if b == "props_array" and img:
+            tint = srgb_tint(props_detail_gain(m))
     if dirt_:
         tint = (1.0, 1.0, 1.0)
     if cls == "blend" and b == "decal_color" and not img:
