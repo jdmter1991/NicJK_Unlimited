@@ -1031,6 +1031,16 @@ animation_t *BG_AnimRemap_Pmove( int clientNum, int animIndex, const char *model
 	return NULL;
 }
 
+qboolean BG_AnimRemap_ModelOwnSkeleton( const char *modelSkin ) {
+	char model[MAX_QPATH], skin[MAX_QPATH], gla[MAX_QPATH];
+
+	if ( !modelSkin || !modelSkin[0] )
+		return qfalse;
+	BG_AnimRemap_SplitModel( modelSkin, model, sizeof( model ), skin, sizeof( skin ) );
+	AR_LoadCentral();
+	return ( AR_ModelGLA( model, gla, sizeof( gla ) ) && AR_FindSkel( gla ) ) ? qtrue : qfalse;
+}
+
 qboolean BG_AnimRemap_SwtorClient( int clientNum ) {
 	if ( clientNum < 0 || clientNum >= MAX_CLIENTS || ar_clients[clientNum].version != ar_version
 		|| ar_clients[clientNum].set < 0 || ar_clients[clientNum].set >= ar_numSets )

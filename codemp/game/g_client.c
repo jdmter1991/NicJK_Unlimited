@@ -1649,7 +1649,9 @@ void SetupGameGhoul2Model(gentity_t *ent, char *modelname, char *skinName)
 	if (precachedKyle && trap->G2API_HaveWeGhoul2Models(precachedKyle))
 	{
 		if (d_perPlayerGhoul2.integer || ent->s.number >= MAX_CLIENTS ||
-			G_PlayerHasCustomSkeleton(ent))
+			G_PlayerHasCustomSkeleton(ent)
+			|| (g_permodelanims.integer && BG_AnimRemap_ModelOwnSkeleton(modelname))) // NicJK: drawn on a skeleton
+																						// file of its own: posed with it
 		{ //rww - allow option for perplayer models on server for collision and bolt stuff.
 			char modelFullPath[MAX_QPATH];
 			char truncModelName[MAX_QPATH];
@@ -2685,8 +2687,10 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 	}
 	// NicJK: a model on its own skeleton has its own Ghoul2 model on the server too (its bones, its animations for the
 	// saber's traces and pmove's timing) - and one going back to an ordinary model gets the shared one again
-	else if (g_ownSkeletons.integer && Q_stricmp(model, client->modelname)
-		&& (BG_OwnSkeletonModel(model) || BG_OwnSkeletonModel(client->modelname))) {
+	else if (Q_stricmp(model, client->modelname)
+		&& ((g_ownSkeletons.integer && (BG_OwnSkeletonModel(model) || BG_OwnSkeletonModel(client->modelname)))
+			|| (g_permodelanims.integer && (BG_AnimRemap_ModelOwnSkeleton(model)
+											|| BG_AnimRemap_ModelOwnSkeleton(client->modelname))))) {
 		Q_strncpyz(client->modelname, model, sizeof(client->modelname));
 		modelChanged = qtrue;
 	}
