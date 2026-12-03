@@ -178,6 +178,11 @@ for _k, _e in PBR_SURVEY.items():
 
 # Layered materials baked from their source formulas (tools/bake_materials.py): material -> baked texture, and
 # for some a separate tiling colour layer.
+# tiling textures the source reads as raw numbers, not as colours (image colour space, tools/color_graphs.py)
+TILE_RAW = {}
+_cg = os.path.join(export_dir, "color_graphs.json")
+if os.path.exists(_cg) and cfg.get("encode_raw_tiling_layers", True):
+    TILE_RAW = {k_: True for k_, v_ in json.load(open(_cg)).get("images", {}).items() if v_.get("colorspace") not in (None, "sRGB")}
 BAKED = {}
 _bk = os.path.join(dump, "baked", "baked.json")
 if os.path.exists(_bk) and cfg.get("material_bake_use", True):
@@ -257,13 +262,70 @@ def pbr_of(name, m, cls):
     return (ntex, round(scale, 3), round(min(max(rough, 0.0), 1.0), 3), round(min(max(metal, 0.0), 1.0), 3), flags)
 
 
-def material_index(shader, tint, flags=0, pbr=PBR_DEFAULT, tile=None):
+# Layered stone (tools/layered_materials.py): materials whose colour the renderer computes from the source's own
+# formula (rock x tint, grunge by world position, dirt on upward faces, two masks) instead of a baked texture.
+# The baked texture stays as the material's ordinary texture (r_tworldLayered 0, older builds, the light bake).
+LAYERED = {}
+_lj = os.path.join(export_dir, "layered_materials.json")
+if os.path.exists(_lj) and cfg.get("layered_materials", True):
+    LAYERED = json.load(open(_lj))
+_cgi = {}
+if os.path.exists(os.path.join(export_dir, "color_graphs.json")):
+    _cgi = json.load(open(os.path.join(export_dir, "color_graphs.json"))).get("images", {})
+mat_layer = {}          # engine material index -> (rock, mask, dirt, grunge texture names, 44 floats)
+layer_stats = {}
+
+
+def layer_of(name, P, pb):
+    """the renderer's record of a layered material, or None where the cooked mesh cannot serve it"""
+    def no(why):
+        layer_stats[why] = layer_stats.get(why, 0) + 1
+        return None
+    if P["rock_uv"] != "UV0" or (P["dirt"] and P["dirt_uv"] != "UV0") or (P["mask"] and P["mask_uv"] != "UV0"):
+        return no("not_layered_other_uv_set")
+    def reg(img):
+        stem = os.path.splitext(img)[0]; tn = san(stem)[:44]
+        if os.path.exists(os.path.join(PBR_TEX_DIR, stem + ".png")):
+            pbr_tex_used[tn] = stem + ".png"
+        else:
+            tex_used[tn] = stem + ".png"
+        return tn
+    mask = None
+    if P["mask"]:
+        mask = san(os.path.splitext(P["mask"])[0])[:44]
+        if pb[0] and pb[0] != mask:
+            return no("not_layered_mask_is_not_the_normal_map")
+        reg(P["mask"])
+    rock = reg(P["rock"]); grunge = reg(P["grunge"]); dirt = reg(P["dirt"]) if P["dirt"] else None
+    second = name in BASE_UV1
+    sc = (1.0, 1.0) if second else BASE_SCALE.get(name, (1.0, 1.0)); off = (0.0, 0.0) if second else BASE_OFFSET.get(name, (0.0, 0.0))
+    srgb = lambda img: 1.0 if (_cgi.get(img, {}).get("colorspace") in (None, "sRGB")) else 0.0
+    S = P["smooth"] or {"mask": None, "const": 1.0, "k": 1.0, "channel": None}
+    v = [1.0 / sc[0], 1.0 / sc[1], off[0], off[1]]
+    v += P["rock_st"]
+    v += P["dirt_st"] if P["dirt"] else [1.0, 1.0, 0.0, 0.0]
+    v += [c_ * 2.0 for c_ in P["tint"]] + [P["grunge_scale"]]
+    v += [c_ * 2.0 for c_ in P["grunge_tint"]] + [P["thr"]]
+    v += P["edge"] + [P["sharp"]]
+    v += P["cavity"] + [P["dirt_amount"] if P["dirt"] else 0.0]
+    v += (P["dirt_tint"] + [P["dirt_k"]]) if P["dirt"] else [1.0, 1.0, 1.0, 1.0]
+    v += [P["dirt_m"] if P["dirt"] else 0.0, P["dirt_c"] if P["dirt"] else 0.0, -1.0 if P["mask_a"] is None else P["mask_a"], -1.0 if P["mask_b"] is None else P["mask_b"]]
+    v += [-1.0 if S["mask"] else float(S["const"]), float({"Red": 0, "Green": 1, "Blue": 2, "Alpha": 3}.get(S["channel"], 0)), S["k"], float(cfg["origin_m"][2])]
+    v += [srgb(P["rock"]), srgb(P["dirt"]) if P["dirt"] else 0.0, 1.0 if second else 0.0, 0.0]
+    assert len(v) == 44
+    layer_stats["layered"] = layer_stats.get("layered", 0) + 1
+    return (rock, mask, dirt, grunge, tuple(round(float(x), 7) for x in v))
+
+
+def material_index(shader, tint, flags=0, pbr=PBR_DEFAULT, tile=None, layer=None):
     k = (shader, tint, flags)
-    kk = (k, pbr, tile)
+    kk = (k, pbr, tile, layer)
     if kk not in mat_index:
         mat_index[kk] = len(materials); materials.append(k); mat_pbr[len(materials) - 1] = pbr
         if tile:
             mat_tile[len(materials) - 1] = tile
+        if layer:
+            mat_layer[len(materials) - 1] = layer
     return mat_index[kk]
 
 
@@ -429,9 +491,25 @@ for name, m in mats.items():
         tl = None
         if bk.get("tile"):
             tt = san(bk["tile"])[:44]; tex_used[tt] = bk["tile"] + ".png"
+            if TILE_RAW.get(bk["tile"] + ".png"):
+                # The source reads this tiling texture as raw numbers (image colour space "Non-Color") and multiplies
+                # them in linear light. The renderer multiplies stored (display) values, which is the same thing only
+                # for a texture stored as a colour. So the layer gets a copy with the display curve applied to the
+                # raw values; without it every stone surface with this layer came out about half as bright
+                # (measured against the source render: 0.165 against 0.319 linear on the canal balustrades).
+                tt = san(bk["tile"] + "_enc")[:44]; tex_used[tt] = os.path.join("..", "extras", bk["tile"] + "_enc.png")
+                _ep = os.path.join(dump, "extras", bk["tile"] + "_enc.png")
+                if not os.path.exists(_ep):
+                    from PIL import Image as _Im
+                    _src = next(os.path.join(dump, d_, bk["tile"] + ".png") for d_ in ("textures_all", "textures", "textures_pbr") if os.path.exists(os.path.join(dump, d_, bk["tile"] + ".png")))
+                    _a = np.asarray(_Im.open(_src).convert("RGBA")).astype(np.float32) / 255.0
+                    _c = _a[..., :3]; _a[..., :3] = np.where(_c <= 0.0031308, _c * 12.92, 1.055 * np.power(np.maximum(_c, 1e-8), 1.0 / 2.4) - 0.055)
+                    _Im.fromarray((np.clip(_a, 0, 1) * 255.0 + 0.5).astype(np.uint8), "RGBA").save(_ep)
+                cls_count["raw_tiling_layer_encoded"] = cls_count.get("raw_tiling_layer_encoded", 0) + 1
             _per = int(bk.get("uv_period", 1))
             tl = (tt, int(round(bk["tile_scale"][0] * _per)), int(round(bk["tile_scale"][1] * _per)))
-        mat_of[name] = material_index(shader_for(tname, cls), (1.0, 1.0, 1.0), flags, pb, tl)
+        ly = layer_of(name, LAYERED[name], pb) if name in LAYERED else None
+        mat_of[name] = material_index(shader_for(tname, cls), (1.0, 1.0, 1.0), flags, pb, tl, ly)
         cls_count["baked"] = cls_count.get("baked", 0) + 1
         continue
     mat_of[name] = material_index(shader_for(tname, cls), tint, flags, pbr_of(name, m, "cutout" if was_cutout else cls))
@@ -1355,7 +1433,19 @@ with open(os.path.join(game_dir, "maps", mapname + ".tpbr"), "wb") as f:
         tl_ = mat_tile.get(i_)
         f.write(struct.pack("<64s3fI", (("textures/naboo/" + nt) if nt else "").encode("ascii"), sc_, ro_, me_, fl_))
         f.write(struct.pack("<64s2f", (("textures/naboo/" + tl_[0]) if tl_ else "").encode("ascii"), float(tl_[1]) if tl_ else 0.0, float(tl_[2]) if tl_ else 0.0))
+_tl = os.path.join(game_dir, "maps", mapname + ".tlayer")
+if mat_layer:
+    with open(_tl, "wb") as f:
+        f.write(struct.pack("<4sII", b"TLYR", 1, len(mat_layer)))
+        for i_, (rk_, mk_, dt_, gr_, v_) in sorted(mat_layer.items()):
+            f.write(struct.pack("<I", i_))
+            for t_ in (rk_, mk_, dt_, gr_):
+                f.write(struct.pack("<64s", (("textures/naboo/" + t_) if t_ else "").encode("ascii")))
+            f.write(struct.pack("<44f", *v_))
+elif os.path.exists(_tl):
+    os.remove(_tl)
 pbr_stats = {"baked_source_materials": len([1 for k_ in BAKED if k_ in mat_of]), "materials_with_tiling_layer": len(mat_tile),
+             "layered_stone": dict(layer_stats, engine_materials=len(mat_layer)),
              "materials_with_normal_map": sum(1 for v in mat_pbr.values() if v[0]), "normal_textures": len(pbr_tex_used),
              "roughness_from_base_alpha": sum(1 for v in mat_pbr.values() if v[4] & 1), "metallic_from_map": sum(1 for v in mat_pbr.values() if v[4] & 6),
              "metallic_constant_above_half": sum(1 for v in mat_pbr.values() if v[3] > 0.5)}

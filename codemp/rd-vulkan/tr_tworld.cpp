@@ -342,12 +342,23 @@ typedef struct tworld_s {
 	float			*pbrPacks;			// roughness * 255 + 256 * metallic * 255 + 65536 * flags
 	image_t			**tileImages;		// tiling colour layer per material, or NULL
 	float			*tilePacks;			// 2 * repeats in U + 1024 * repeats in V
+	// layered stone (maps/<name>.tlayer): materials whose colour the shader computes from the source's own formula
+	int				numLayers;
+	struct twLayer_s	*layers;
+	int				*layerOf;			// per material: layer index + 1, 0 = none
 	int				numPbrMaps;
 
 	// sky occlusion per placement (maps/<name>.tsky): 0 = open sky .. 255 = enclosed; NULL without the file
 	byte			*skyOcc;
 	byte			*giInst;		// baked sky and bounce light per placement (maps/<name>.tgi), 4 bytes each, or NULL
+	// repeated meshes (maps/<name>.tgix): light per vertex of every placement, as a texture the vertex shader reads
+	image_t			*giXImage;
+	int				*giXBase;		// per placement: its first sample, -1 = none
 	vec3_t			giSun;			// the source sun's light on a surface facing it, in the bake's units
+	// the source sky for reflections (maps/<name>.tenv), in the same units: colour at the horizon, at envSky[9] of the
+	// way up (as the sine of the height) and straight up
+	float			envSky[10];
+	qboolean		hasEnv;
 	// light for models: the baked light of upward-facing vertices on a grid, up to four heights per cell
 	short			*giGridZ;		// height slot (world z / TW_GI_SLOT), TW_GI_EMPTY = unused
 	byte			*giGridRGB;		// 255 * sqrt( light / 2 )
@@ -365,6 +376,10 @@ typedef struct tworld_s {
 
 	// baked sun shadow map (maps/<name>_shadow.dds + maps/<name>.tshadow), NULL when the map has none
 	image_t			*shadowImage;
+	// finer map over the central area (maps/<name>_shadow2.dds + .tshadow2): same axes and depth as the main map
+	image_t			*shadow2Image;
+	float			shadow2[5];			// origin in main-map texels (x, y), texels per main texel, width, height
+	qboolean		shadow2Cover;		// its texels also say how much of them the caster covers
 	float			shadowRow[3][4];	// world -> texel x, texel y, depth 0..1
 	float			shadowTexel;		// world units per texel
 	float			shadowRange;		// world units covered by depth 0..1
@@ -383,6 +398,7 @@ static cvar_t	*r_tworldStats;
 static cvar_t	*r_tworldCullSize;
 static cvar_t	*r_tworldLodSize1;
 static cvar_t	*r_tworldLodSize2;
+static cvar_t	*r_tworldLodMinDist;
 static cvar_t	*r_tworldLight;
 static cvar_t	*r_tworldInstancing;
 static cvar_t	*r_tworldThreads;
@@ -400,6 +416,12 @@ static cvar_t	*r_tworldLampDistance;
 static cvar_t	*r_tworldIndoor;
 static cvar_t	*r_tworldAO;
 static cvar_t	*r_tworldSourceLight;
+static cvar_t	*r_tworldLayered;
+static cvar_t	*r_tworldView;
+static cvar_t	*r_tworldLogView;
+static cvar_t	*r_tworldBloom;
+static cvar_t	*r_tworldShadowDetail;
+static cvar_t	*r_tworldSkyMirror;
 static cvar_t	*r_tworldPortal;
 static cvar_t	*r_tworldBench;
 
@@ -485,6 +507,19 @@ static void TW_BuildCells( tworld_t *tw )
 		tw->cullRecs[i].inst = tw->cellOrder[i];
 		tw->cullRecs[i].numLods = (short)tw->meshes[in->mesh].numLods;
 		tw->cullRecs[i].mesh = in->mesh;
+		{
+			// solid = every material of the full-detail level is static and opaque (stone, wood, metal): such a
+			// mesh keeps its full detail up to r_tworldLodMinDist however small it is
+			const tworldMesh_t *cm = &tw->meshes[in->mesh];
+			int sj, solid = 1;
+			for ( sj = 0; sj < cm->lodNumSubs[0]; sj++ ) {
+				const tworldSub_t *cs = &tw->subs[cm->lodFirstSub[0] + sj];
+				const shaderStage_t *st0 = cs->shader ? cs->shader->stages[0] : NULL;
+				if ( tw->anims[cs->tintIndex] != 0 || cs->pass != 0 || ( st0 && ( st0->stateBits & GLS_ATEST_BITS ) ) )
+					solid = 0;
+			}
+			tw->cullRecs[i].pad = (short)solid;
+		}
 	}
 	{
 		// culling jobs: runs of whole cells with about the same number of placements each
@@ -578,6 +613,33 @@ static void R_LoadTWorldShadow( tworld_t *tw, const char *bspName )
 	tw->shadowLow = (uint16_t *)ri.Hunk_Alloc( (int)lowBytes, h_low );
 	Com_Memcpy( tw->shadowLow, h + 1, lowBytes );
 	tw->shadowImage = image;
+	{
+		// "TSH2", version 1, width, height, then origin x, origin y (main-map texels), scale, unused
+		char n2[MAX_QPATH], i2[MAX_QPATH];
+		byte *b2 = NULL;
+		long l2;
+		COM_StripExtension( bspName, n2, sizeof( n2 ) );
+		Q_strncpyz( i2, n2, sizeof( i2 ) );
+		Q_strcat( n2, sizeof( n2 ), ".tshadow2" );
+		Q_strcat( i2, sizeof( i2 ), "_shadow2" );
+		l2 = ( vk.maxBoundDescriptorSets >= VK_DESC_COUNT ) ? ri.FS_ReadFile( n2, (void **)&b2 ) : 0;
+		if ( l2 >= 32 && b2 && !memcmp( b2, "TSH2", 4 ) && ( (const uint32_t *)b2 )[1] == 1 ) {
+			const uint32_t w2 = ( (const uint32_t *)b2 )[2], h2 = ( (const uint32_t *)b2 )[3];
+			const float *p2 = (const float *)( b2 + 16 );
+			image_t *im2 = R_FindImageFile( i2, (imgFlags_t)( IMGFLAG_CLAMPTOEDGE | IMGFLAG_NO_COMPRESSION | IMGFLAG_NOSCALE | IMGFLAG_NOLIGHTSCALE ) );
+			// one value per texel (depth) or two (depth, and how much of the texel its caster covers: tools/shadow_raster.cpp)
+			if ( im2 && ( im2->internalFormat == VK_FORMAT_R16_UNORM || im2->internalFormat == VK_FORMAT_R16G16_UNORM ) && im2->width == (int)w2 && im2->height == (int)h2 && p2[2] >= 1.0f ) {
+				tw->shadow2Image = im2;
+				tw->shadow2Cover = ( im2->internalFormat == VK_FORMAT_R16G16_UNORM ) ? qtrue : qfalse;
+				tw->shadow2[0] = p2[0]; tw->shadow2[1] = p2[1]; tw->shadow2[2] = p2[2]; tw->shadow2[3] = (float)w2; tw->shadow2[4] = (float)h2;
+				ri.Printf( PRINT_ALL, "R_LoadTWorldShadow: %s: finer map %u x %u, %.2f units per texel\n", i2, w2, h2, h->texelUnits / p2[2] );
+			} else {
+				ri.Printf( PRINT_WARNING, "R_LoadTWorldShadow: %s.dds is missing, not R16 or not the size its .tshadow2 file names\n", i2 );
+			}
+		}
+		if ( b2 )
+			ri.FS_FreeFile( b2 );
+	}
 
 	ri.Printf( PRINT_ALL, "R_LoadTWorldShadow: %s: %u x %u, %.2f units per texel, CPU copy %u x %u\n",
 		imgName, h->width, h->height, h->texelUnits, h->lowWidth, h->lowHeight );
@@ -620,6 +682,93 @@ typedef struct {
 	float		tileU, tileV;	// its repeats per unit of UV (whole numbers up to 255)
 } twPbrMaterial2_t;				// 152 bytes, file version 2
 #pragma pack(pop)
+
+/*
+=================
+R_TWorldNoBloom
+
+The source scene has no bloom; with the source's light and tone curve the picture matches it only without the
+full-screen bloom pass (measured: sky and stone come out about 1.2 times as bright with r_bloom 1).
+=================
+*/
+qboolean R_TWorldNoBloom( void )
+{
+	return (qboolean)( s_tworld && s_tworld->giInst && r_tworldSourceLight && r_tworldSourceLight->integer && r_tworldBloom && !r_tworldBloom->integer );
+}
+
+#pragma pack(push, 1)
+typedef struct {
+	uint32_t	material;
+	char		rock[64], mask[64], dirt[64], grunge[64];
+	float		p[44];			// the fragment shader's block "Layered", eleven vec4
+} twLayerRec_t;					// 436 bytes
+#pragma pack(pop)
+
+typedef struct twLayer_s {
+	float		p[44];
+	image_t		*rock, *mask, *dirt, *grunge;
+	uint32_t	uboOffset;		// this pass's copy of p in the per-frame buffer
+} twLayer_t;
+
+static int s_twLayered;			// this pass draws layered materials with their formula (set before the records are written)
+
+/*
+=================
+R_LoadTWorldLayers
+
+Optional maps/<name>.tlayer (tools/naboo/pipeline/cook_v1.py, layered_materials.py): "TLYR", version 1, count, then
+one record per material. The source computes these stone materials from a tiling rock texture, a grunge pattern
+projected from world position, a dirt layer on upward faces and two masks; the record holds that formula's
+constants and textures, and tworld.frag evaluates it per pixel with the surface's own normal and position.
+Without the file (or with r_tworldLayered 0) the materials use their baked texture.
+=================
+*/
+static void R_LoadTWorldLayers( tworld_t *tw, const char *bspName )
+{
+	char		name[MAX_QPATH];
+	byte		*buffer = NULL;
+	long		len;
+	int			i, n, ok = 0;
+	const imgFlags_t fl = (imgFlags_t)( IMGFLAG_MIPMAP | IMGFLAG_NO_COMPRESSION | IMGFLAG_NOLIGHTSCALE );
+
+	COM_StripExtension( bspName, name, sizeof( name ) );
+	Q_strcat( name, sizeof( name ), ".tlayer" );
+	len = ri.FS_ReadFile( name, (void **)&buffer );
+	if ( len <= 0 || !buffer )
+		return;
+	n = ( len >= 12 ) ? (int)( (const uint32_t *)buffer )[2] : 0;
+	if ( len < 12 || memcmp( buffer, "TLYR", 4 ) || ( (const uint32_t *)buffer )[1] != 1 || n < 0
+		|| (size_t)len != 12 + (size_t)n * sizeof( twLayerRec_t ) || vk.maxBoundDescriptorSets < VK_DESC_COUNT ) {
+		ri.Printf( PRINT_WARNING, "R_LoadTWorldLayers: %s is not usable\n", name );
+		ri.FS_FreeFile( buffer );
+		return;
+	}
+	tw->layers = (twLayer_t *)ri.Hunk_Alloc( sizeof( twLayer_t ) * ( n + 1 ), h_low );
+	tw->layerOf = (int *)ri.Hunk_Alloc( sizeof( int ) * ( tw->numTints + 1 ), h_low );
+	for ( i = 0; i < n; i++ ) {
+		twLayerRec_t rec;
+		twLayer_t *ly = &tw->layers[tw->numLayers];
+		Com_Memcpy( &rec, buffer + 12 + (size_t)i * sizeof( rec ), sizeof( rec ) );
+		rec.rock[63] = rec.mask[63] = rec.dirt[63] = rec.grunge[63] = 0;
+		if ( rec.material >= (uint32_t)tw->numTints )
+			continue;
+		ly->rock = R_FindImageFile( rec.rock, fl );
+		ly->grunge = R_FindImageFile( rec.grunge, fl );
+		ly->mask = rec.mask[0] ? R_FindImageFile( rec.mask, fl ) : NULL;
+		ly->dirt = rec.dirt[0] ? R_FindImageFile( rec.dirt, fl ) : NULL;
+		// only data that reached the GPU unmodified is usable: pre-compressed .dds files
+		if ( !ly->rock || !( ly->rock->flags & IMGFLAG_NOSCALE ) || !ly->grunge || !( ly->grunge->flags & IMGFLAG_NOSCALE )
+			|| ( rec.mask[0] && ( !ly->mask || !( ly->mask->flags & IMGFLAG_NOSCALE ) ) )
+			|| ( rec.dirt[0] && ( !ly->dirt || !( ly->dirt->flags & IMGFLAG_NOSCALE ) ) ) )
+			continue;
+		Com_Memcpy( ly->p, rec.p, sizeof( ly->p ) );
+		ly->uboOffset = ~0U;
+		tw->layerOf[rec.material] = ++tw->numLayers;
+		ok++;
+	}
+	ri.Printf( PRINT_ALL, "R_LoadTWorldLayers: %s: %i of %i layered materials\n", name, ok, n );
+	ri.FS_FreeFile( buffer );
+}
 
 /*
 =================
@@ -805,6 +954,7 @@ void R_LoadTWorld( const char *bspName )
 	// sizes are bounding-sphere radius divided by distance (roughly 1/1000 per pixel of radius at 1080p)
 	r_tworldCullSize = ri.Cvar_Get( "r_tworldCullSize", "0.004", CVAR_ARCHIVE_ND, "Cooked world: skip placements smaller than this (radius / distance)" );
 	r_tworldLodSize1 = ri.Cvar_Get( "r_tworldLodSize1", "0.12", CVAR_ARCHIVE_ND, "Cooked world: use detail level 1 below this size (radius / distance)" );
+	r_tworldLodMinDist = ri.Cvar_Get( "r_tworldLodMinDist", "1200", CVAR_ARCHIVE_ND, "Cooked world: solid (static, opaque) meshes keep their full detail up to this distance in world units, whatever their size; the second reduced level starts at three times this" );
 	r_tworldLodSize2 = ri.Cvar_Get( "r_tworldLodSize2", "0.035", CVAR_ARCHIVE_ND, "Cooked world: use detail level 2 below this size (radius / distance)" );
 	r_tworldLight = ri.Cvar_Get( "r_tworldLight", "1", CVAR_ARCHIVE_ND, "Cooked world: brightness scale of the sun and ambient light" );
 
@@ -818,6 +968,12 @@ void R_LoadTWorld( const char *bspName )
 	r_tworldBench = ri.Cvar_Get( "r_tworldBench", "0", CVAR_TEMP, "Cooked world: benchmark section label; every change prints the frame-time figures of the section that ended (0 = off)" );
 	r_tworldPortal = ri.Cvar_Get( "r_tworldPortal", "1", CVAR_ARCHIVE_ND, "Cooked world: inside an interior, draw the outside only through its openings (0 = draw everything)" );
 	r_tworldAO = ri.Cvar_Get( "r_tworldAO", "0.6", CVAR_ARCHIVE_ND, "Cooked world: strength of the baked ambient occlusion of each mesh (0 = off)" );
+	r_tworldLayered = ri.Cvar_Get( "r_tworldLayered", "1", CVAR_ARCHIVE_ND, "Cooked world: stone materials with a maps/<name>.tlayer record are computed from the source's formula per pixel (0 = their baked texture)" );
+	r_tworldBloom = ri.Cvar_Get( "r_tworldBloom", "0", CVAR_ARCHIVE_ND, "Cooked world lit with the source scene's light: 1 = keep the full-screen bloom (r_bloom). Off by default: the bloom adds about a fifth to the brightness of a daylight scene, which the source render does not have" );
+	r_tworldSkyMirror = ri.Cvar_Get( "r_tworldSkyMirror", "1", CVAR_ARCHIVE_ND, "Cooked world lit with source light: metal and polished surfaces mirror the source's sky at its real brightness (maps/<name>.tenv); 0 = the older, much dimmer reflection" );
+	r_tworldShadowDetail = ri.Cvar_Get( "r_tworldShadowDetail", "1", CVAR_ARCHIVE_ND, "Cooked world: use the finer sun shadow map of the central area where the map has one (maps/<name>_shadow2.dds); 0 = the main map everywhere" );
+	r_tworldLogView = ri.Cvar_Get( "r_tworldLogView", "0", CVAR_TEMP, "Cooked world: print the eye position and view direction whenever they change (for renders of the source scene from the same camera)" );
+	r_tworldView = ri.Cvar_Get( "r_tworldView", "0", CVAR_TEMP, "Cooked world, for comparisons with the source render: 1 = surface colour only, 2 = light only (square root of light / 4), 3 = a grey ramp across the screen (what the display path does to a value)" );
 	r_tworldSourceLight = ri.Cvar_Get( "r_tworldSourceLight", "1", CVAR_ARCHIVE_ND, "Cooked world: light it with the source scene's baked sky and bounce light, its sun and its tone curve (needs maps/<name>.tgi; 0 = the older lighting)" );
 	r_tworldIndoor = ri.Cvar_Get( "r_tworldIndoor", "0.55", CVAR_ARCHIVE_ND, "Cooked world: share of the ambient light inside fully enclosed spaces (1 = no darkening)" );
 	r_tworldLamps = ri.Cvar_Get( "r_tworldLamps", "1", CVAR_ARCHIVE_ND, "Cooked world: brightness of the local lights (lamps), 0 = off" );
@@ -1033,6 +1189,21 @@ void R_LoadTWorld( const char *bspName )
 			&& (size_t)glen == 28 + (size_t)h->numVerts * 4 + (size_t)h->numInstances * 4 ) {
 			giVerts = giBuf + 28;
 			Com_Memcpy( tw->giSun, giBuf + 16, 12 );
+			{
+				char ename[MAX_QPATH];
+				byte *eb = NULL;
+				long el;
+				COM_StripExtension( bspName, ename, sizeof( ename ) );
+				Q_strcat( ename, sizeof( ename ), ".tenv" );
+				el = ri.FS_ReadFile( ename, (void **)&eb );
+				if ( el >= 48 && eb && !memcmp( eb, "TENV", 4 ) && ( (const uint32_t *)eb )[1] == 1 ) {
+					Com_Memcpy( tw->envSky, eb + 8, 40 );
+					tw->hasEnv = ( tw->envSky[9] > 0.01f && tw->envSky[9] < 0.99f ) ? qtrue : qfalse;
+					ri.Printf( PRINT_ALL, "R_LoadTWorld: %s: the source sky for reflections\n", ename );
+				}
+				if ( eb )
+					ri.FS_FreeFile( eb );
+			}
 			tw->giInst = (byte *)ri.Hunk_Alloc( h->numInstances * 4 + 4, h_low );
 			Com_Memcpy( tw->giInst, giVerts + (size_t)h->numVerts * 4, (size_t)h->numInstances * 4 );
 			{
@@ -1093,6 +1264,38 @@ void R_LoadTWorld( const char *bspName )
 				}
 			}
 			ri.Printf( PRINT_ALL, "R_LoadTWorld: %s: baked sky and bounce light for %u vertices, %u placements\n", gname, h->numVerts, h->numInstances );
+			{
+				// repeated meshes: "TGX1", version 2, placements, samples, row width, then the first sample of every placement.
+				// The samples are maps/<name>_gi.dds, a 16-bit data texture with two texels per sample (tools/naboo/pipeline/pack_gix.py)
+				char xname[MAX_QPATH], iname[MAX_QPATH];
+				byte *xb = NULL;
+				long xl;
+				Com_sprintf( xname, sizeof( xname ), "%sx", gname );
+				COM_StripExtension( gname, iname, sizeof( iname ) );
+				Q_strcat( iname, sizeof( iname ), "_gi" );
+				xl = ( vk.maxBoundDescriptorSets >= VK_DESC_COUNT ) ? ri.FS_ReadFile( xname, (void **)&xb ) : 0;
+				if ( xl >= 20 && xb ) {
+					const uint32_t *xh = (const uint32_t *)xb;
+					const uint32_t nInst = xh[2], nSamp = xh[3], w = xh[4];
+					const uint32_t rows = w ? ( 2 * nSamp + w - 1 ) / w : 0;
+					if ( !memcmp( xb, "TGX1", 4 ) && xh[1] == 2 && nInst == h->numInstances && w == 8192 && rows > 0 && rows <= 16384
+						&& (size_t)xl == 20 + (size_t)nInst * 4 ) {
+						image_t *gim = R_FindImageFile( iname, (imgFlags_t)( IMGFLAG_CLAMPTOEDGE | IMGFLAG_NO_COMPRESSION | IMGFLAG_NOSCALE | IMGFLAG_NOLIGHTSCALE ) );
+						if ( gim && gim->internalFormat == VK_FORMAT_R16_UNORM && gim->width == (int)w && gim->height == (int)rows ) {
+							tw->giXBase = (int *)ri.Hunk_Alloc( (int)( nInst * sizeof( int ) ), h_low );
+							Com_Memcpy( tw->giXBase, xb + 20, (size_t)nInst * 4 );
+							tw->giXImage = gim;
+							ri.Printf( PRINT_ALL, "R_LoadTWorld: %s: light per vertex for the placements of repeated meshes, %u samples\n", xname, nSamp );
+						} else {
+							ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s.dds is missing, not R16 or not the size %s names\n", iname, xname );
+						}
+					} else {
+						ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s does not match the world file\n", xname );
+					}
+				}
+				if ( xb )
+					ri.FS_FreeFile( xb );
+			}
 		}
 	}
 
@@ -1265,6 +1468,7 @@ void R_LoadTWorld( const char *bspName )
 	R_LoadTWorldShadow( tw, bspName );
 	R_LoadTWorldLampOcclusion( tw, bspName );
 	R_LoadTWorldPBR( tw, bspName );
+	R_LoadTWorldLayers( tw, bspName );
 	s_tworld = tw;
 }
 
@@ -1444,14 +1648,18 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 	VectorCopy( tw->tints[sub->tintIndex], out->tint );
 	out->tint[3] = tw->alphas[sub->tintIndex];
 	out->params[0] = tw->details[sub->tintIndex];
-	out->params[1] = sub->texNoScale + tw->tilePacks[sub->tintIndex];
+	out->params[1] = sub->texNoScale + ( ( s_twLayered && tw->layerOf && tw->layerOf[sub->tintIndex] ) ? 1024.0f * 253.0f : tw->tilePacks[sub->tintIndex] );
 	if ( tw->instLamps ) {
 		const float *il = tw->instLamps[instIndex];
 		out->lamps[0] = il[0]; out->lamps[1] = il[1]; out->lamps[2] = il[2]; out->lamps[3] = il[3];
 	} else {
 		out->lamps[0] = out->lamps[1] = out->lamps[2] = out->lamps[3] = 0.0f;
 	}
-	if ( tw->giInst && tw->giInst[instIndex * 4 + 3] ) {
+	if ( tw->giXBase && tw->giXBase[instIndex] >= 0 && tw->giInst && tw->giInst[instIndex * 4 + 3] ) {
+		// its own light per vertex: the first sample's number in two exact parts, a = 2
+		out->gi[0] = (float)( tw->giXBase[instIndex] & 4095 ); out->gi[1] = (float)( tw->giXBase[instIndex] >> 12 ); out->gi[2] = 0.0f;
+		out->gi[3] = 2.0f;
+	} else if ( tw->giInst && tw->giInst[instIndex * 4 + 3] ) {
 		const byte *g = tw->giInst + instIndex * 4;
 		out->gi[0] = g[0] * g[0] * ( 2.0f / 65025.0f ); out->gi[1] = g[1] * g[1] * ( 2.0f / 65025.0f ); out->gi[2] = g[2] * g[2] * ( 2.0f / 65025.0f );
 		out->gi[3] = 1.0f;
@@ -1510,7 +1718,7 @@ typedef struct {
 	const float		**act;		// openings that count for this view
 	int				numAct;
 	qboolean		cull, inside;
-	float			cullSize, kCull, kLod1, kLod2;
+	float			cullSize, kCull, kLod1, kLod2, lodMinDist;
 } twCullCtx_t;
 
 /*
@@ -1526,7 +1734,7 @@ static int TW_CullCells( const twCullCtx_t *c, const int cellFirst, const int ce
 	const float		**act = c->act;
 	const int		numAct = c->numAct;
 	const qboolean	cull = c->cull, inside = c->inside;
-	const float		cullSize = c->cullSize, kCull = c->kCull, kLod1 = c->kLod1, kLod2 = c->kLod2;
+	const float		cullSize = c->cullSize, kCull = c->kCull, kLod1 = c->kLod1, kLod2 = c->kLod2, lodMinDist = c->lodMinDist;
 	int				ci, k, p, n = 0, nSmall = 0;
 
 	for ( ci = cellFirst; ci < cellEnd; ci++ ) {
@@ -1638,11 +1846,17 @@ static int TW_CullCells( const twCullCtx_t *c, const int cellFirst, const int ce
 					nSmall++;
 					continue;
 				}
+				// solid meshes: no reduced level nearer than lodMinDist (the second one not nearer than 3 x that). A short
+				// balustrade piece has the same balusters as a long one and must not lose them five times sooner.
 				t = rec->radius * kLod2;
+				if ( rec->pad && t < lodMinDist * 3.0f )
+					t = lodMinDist * 3.0f;
 				if ( rec->numLods > 2 && d2 > t * t )
 					lod = 2;
 				else {
 					t = rec->radius * kLod1;
+					if ( rec->pad && t < lodMinDist )
+						t = lodMinDist;
 					if ( rec->numLods > 1 && d2 > t * t )
 						lod = 1;
 				}
@@ -1749,7 +1963,7 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 			int			numJobs = 1, jb, b;
 			int			cnt[65];
 			cc.tw = tw; cc.frustum = frustum; cc.viewOrg = viewOrg; cc.act = act; cc.numAct = numAct;
-			cc.cull = cull; cc.inside = inside; cc.cullSize = cullSize; cc.kCull = kCull; cc.kLod1 = kLod1; cc.kLod2 = kLod2;
+			cc.cull = cull; cc.inside = inside; cc.cullSize = cullSize; cc.kCull = kCull; cc.kLod1 = kLod1; cc.kLod2 = kLod2; cc.lodMinDist = r_tworldLodMinDist->value;
 			TW_PoolSize( r_tworldThreads->integer );
 			if ( s_twPool.numThreads && tw->numCullJobs > 1 ) {
 				numJobs = tw->numCullJobs;
@@ -1878,11 +2092,14 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 	}
 	// where the sun map ends and the lamp rows begin (0 = no lamp rows: the sun lookup uses the whole texture)
 	u.modelMatrix[15] = (float)tw->lampSunHeight;
+	// directedLight.a = 1: the finer shadow map is on (its rectangle is in the main block, see below)
+	u.directedLight[3] = ( tw->shadow2Image && r_tworldShadowDetail->integer && ( tw->instLamps || !tw->numLights ) && tw->shadowImage && r_tworldShadows->value > 0.0f ) ? 1.0f : 0.0f;
 	uboOffset = data ? vk_append_uniform( &u, sizeof( u ), vk.uniform_entity_item_size ) : ~0U;
 	{
 		// the pass's own block in the main uniform slot: camera and sky, for water reflections
 		vkUniform_t m = {};
 		float *f = (float *)&m;
+		int u2on = 0;
 		VectorCopy( viewOrg, f );					f[3] = tw->metresPerUnit;
 		VectorCopy( tw->skyZenith, f + 4 );			f[7] = r_tworldWaterBump->value;
 		VectorCopy( tw->skyHorizon, f + 8 );
@@ -1894,7 +2111,16 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 		// source light: lightPos[3].xyz = the source sun (its w stays 0, so the lamp loop skips it), lightColor[3].a = on
 		if ( tw->giInst && r_tworldSourceLight->integer && ( tw->instLamps || !tw->numLights ) ) {
 			f[28] = tw->giSun[0] * light; f[29] = tw->giSun[1] * light; f[30] = tw->giSun[2] * light;
-			f[47] = 1.0f;
+			f[47] = 1.0f + Com_Clamp( 0.0f, 4.0f, (float)r_tworldView->integer );		// 2 / 3 / 4: the comparison views
+			// the sky that metal and polished stone mirror, in slots the lamp list leaves free here: lightColor[0].rgb
+			// horizon, lightPos[2].xyz part of the way up, lightColor[3].rgb straight up, lightPos[1].z how far up
+			// the middle colour sits (0 = no such data)
+			if ( tw->hasEnv && r_tworldSkyMirror->integer ) {
+				f[32] = tw->envSky[0] * light; f[33] = tw->envSky[1] * light; f[34] = tw->envSky[2] * light;
+				f[24] = tw->envSky[3] * light; f[25] = tw->envSky[4] * light; f[26] = tw->envSky[5] * light;
+				f[44] = tw->envSky[6] * light; f[45] = tw->envSky[7] * light; f[46] = tw->envSky[8] * light;
+				f[22] = tw->envSky[9];
+			}
 		}
 		{
 			// how enclosed the viewer is: the sky occlusion of the small placements within 500 units, nearer ones
@@ -1926,6 +2152,13 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 		}
 		f[11] = tw->originM[0];
 		f[15] = tw->originM[1];
+		// the finer shadow map's rectangle, in the colour slots of lamps 1 and 2: free unless the four-nearest-lamps
+		// path below fills them (maps with lamps but without baked lamp occlusion)
+		if ( tw->shadow2Image && r_tworldShadowDetail->integer && ( tw->instLamps || !tw->numLights ) ) {
+			f[36] = tw->shadow2[0]; f[37] = tw->shadow2[1]; f[38] = tw->shadow2[2];
+			f[40] = tw->shadow2[3]; f[41] = tw->shadow2[4]; f[42] = tw->shadow2Cover ? 2.0f : 1.0f;
+			u2on = 1;
+		}
 		if ( tw->instLamps ) {
 			// every lamp at any distance: the placements carry their lamp lists, the shader reads the lamps from the
 			// shadow texture. lightPos[*].w = 0 switches the nearest-four path off; lightPos[0].x is the brightness
@@ -1970,6 +2203,27 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 			}
 		}
 		mainOffset = ( uboOffset != ~0U ) ? vk_append_uniform( &m, sizeof( m ), vk.uniform_item_size ) : ~0U;
+	}
+	if ( r_tworldLogView->integer && pass == 0 && !mirror && backEnd.viewParms.portalView == PV_NONE ) {
+		static float last[6];
+		const float *fw = backEnd.viewParms.ori.axis[0];
+		if ( fabsf( last[0] - viewOrg[0] ) + fabsf( last[1] - viewOrg[1] ) + fabsf( last[2] - viewOrg[2] ) > 0.01f
+			|| fabsf( last[3] - fw[0] ) + fabsf( last[4] - fw[1] ) + fabsf( last[5] - fw[2] ) > 0.0005f ) {
+			VectorCopy( viewOrg, last ); VectorCopy( fw, last + 3 );
+			ri.Printf( PRINT_ALL, "TWVIEW %.3f %.3f %.3f  %.5f %.5f %.5f  fov %.3f %.3f\n", viewOrg[0], viewOrg[1], viewOrg[2], fw[0], fw[1], fw[2], backEnd.viewParms.fovX, backEnd.viewParms.fovY );
+		}
+	}
+	// layered stone: every layer's constants for this pass. If one does not fit, the pass uses the baked textures
+	s_twLayered = 0;
+	if ( tw->numLayers && r_tworldLayered->integer && mainOffset != ~0U ) {
+		s_twLayered = 1;
+		for ( i = 0; i < tw->numLayers; i++ ) {
+			tw->layers[i].uboOffset = vk_append_uniform( tw->layers[i].p, sizeof( tw->layers[i].p ), vk.uniform_global_item_size );
+			if ( tw->layers[i].uboOffset == ~0U ) {
+				s_twLayered = 0;
+				break;
+			}
+		}
 	}
 
 	if ( !data || uboOffset == ~0U || mainOffset == ~0U ) {
@@ -2088,6 +2342,26 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 		vk_update_descriptor( VK_DESC_TEXTURE0 + 2, ( tw->shadowImage ? tw->shadowImage : tr.whiteImage )->descriptor_set );
 		if ( vk.maxBoundDescriptorSets >= 5 )
 			vk_update_descriptor( VK_DESC_TEXTURE0 + 3, ( tw->tileImages[sub->tintIndex] ? tw->tileImages[sub->tintIndex] : tr.whiteImage )->descriptor_set );
+		if ( vk.maxBoundDescriptorSets >= VK_DESC_COUNT )
+			vk_update_descriptor( VK_DESC_TWORLD_GI, ( tw->giXImage ? tw->giXImage : tr.whiteImage )->descriptor_set );
+		if ( vk.maxBoundDescriptorSets >= VK_DESC_COUNT )
+			vk_update_descriptor( VK_DESC_TWORLD_SHADOW2, ( tw->shadow2Image ? tw->shadow2Image : tr.whiteImage )->descriptor_set );
+		if ( vk.maxBoundDescriptorSets >= VK_DESC_COUNT ) {
+			const twLayer_t *ly = ( s_twLayered && tw->layerOf[sub->tintIndex] ) ? &tw->layers[tw->layerOf[sub->tintIndex] - 1] : NULL;
+			if ( ly ) {
+				// the formula's textures: dirt, masks (the material's normal map), rock, grunge; its constants
+				vk_update_descriptor( VK_DESC_TEXTURE0, ( ly->dirt ? ly->dirt : tr.whiteImage )->descriptor_set );
+				if ( ly->mask )
+					vk_update_descriptor( VK_DESC_TEXTURE0 + 1, ly->mask->descriptor_set );
+				vk_update_descriptor( VK_DESC_TEXTURE0 + 3, ly->rock->descriptor_set );
+				vk_update_descriptor( VK_DESC_TWORLD_EXTRA, ly->grunge->descriptor_set );
+				vk_reset_descriptor( VK_DESC_UNIFORM );
+				vk_update_descriptor( VK_DESC_UNIFORM, vk.cmd->uniform_descriptor );
+				vk_update_descriptor_offset( VK_DESC_UNIFORM_GLOBAL_BINDING, ly->uboOffset );
+			} else {
+				vk_update_descriptor( VK_DESC_TWORLD_EXTRA, tr.whiteImage->descriptor_set );
+			}
+		}
 		vk_bind_descriptor_sets();
 
 		if ( sub->shader->polygonOffset )
@@ -2312,6 +2586,7 @@ stats:
 
 void R_LoadTWorld( const char *bspName ) {}
 void R_AddTWorldSurface( void ) {}
+qboolean R_TWorldNoBloom( void ) { return qfalse; }
 void RB_SurfaceTWorld( void *surface ) {}
 
 #endif

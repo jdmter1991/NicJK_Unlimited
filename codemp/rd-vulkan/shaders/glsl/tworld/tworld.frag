@@ -31,6 +31,8 @@ layout(set = 1, binding = 0) uniform sampler2D texture0;
 layout(set = 2, binding = 0) uniform sampler2D texture1;	// detail or ripple pattern; a white image when unused
 layout(set = 3, binding = 0) uniform sampler2D texture2;	// sun shadow depth map; a white image when unused
 layout(set = 4, binding = 0) uniform sampler2D texture3;	// tiling colour layer; a white image when unused
+layout(set = 7, binding = 0) uniform sampler2D texture6;	// finer sun shadow map of the central area; a white image when unused
+layout(set = 5, binding = 0) uniform sampler2D texture4;	// layered stone: the grunge pattern; a white image when unused
 
 layout(set = 0, binding = 0) uniform TWorld {
 	vec4 eye;				// xyz: camera position (world units), w: metres per world unit
@@ -50,6 +52,30 @@ layout(set = 0, binding = 2) uniform Entity {
 	vec4 localViewOrigin;
 	mat4 modelMatrix;		// [3] x: receiver offset, y: depth bias, z: shadow strength (0 = off)
 } u_entity;
+
+// Layered stone (frag_tile.y = 253, maps/<name>.tlayer, tools/naboo/pipeline/layered_materials.py): the source
+// computes its "concrete" materials (balustrades, trims, stairs, plain walls) as
+//   g      = grunge.G( world position, projected along X or along Y by the way the surface faces ) * ( 1 - Nz^2 )
+//   stone  = rock( tile uv ) * tint * 2, darkened towards stone * grungeTint * 2 by g
+//   a      = mix( edge mask, stone + edge, mix( cavity mask, cavity colour, stone ) )
+//   d      = clamp( clamp( ( 1 - clamp( dirt.A * gain ) ) * Nz * slope + offset ) * amount )      dirt lies on upward faces
+//   colour = mix( d, a, dirt.RGB * dirtTint )            smoothness likewise from rock.A, a mask channel and dirt.A
+// with N the surface normal and the position in the source scene's metres. No texture baked over the UV square holds
+// that, so the formula itself runs here: texture0 = dirt, texture1 = the masks (the material's normal map, B and A),
+// texture3 = rock, texture4 = grunge. Texture coordinates are the source's (V up), flipped at each lookup.
+layout(set = 0, binding = 5) uniform Layered {
+	vec4 uvPre;			// the mesh's UV -> the source's UV0: scale xy, offset zw (after undoing the V flip)
+	vec4 rockST;		// rock coordinates from UV0: scale xy, offset zw
+	vec4 dirtST;		// dirt coordinates from UV0
+	vec4 tint;			// rgb: rock tint x 2; a: grunge repeats per metre
+	vec4 grungeMul;		// rgb: grunge tint x 2; a: |Nx| above which the grunge is projected along X
+	vec4 edge;			// rgb: added where the edge mask is 0; a: sharpness of that switch
+	vec4 cavity;		// rgb: colour where the cavity mask is 0; a: dirt amount (0 = no dirt layer)
+	vec4 dirtTint;		// rgb; a: dirt alpha gain
+	vec4 misc;			// x: dirt slope gain, y: dirt slope offset, z: edge mask constant (< 0: texture1.a), w: cavity mask constant (< 0: texture1.b)
+	vec4 misc2;			// x: smoothness mask constant (< 0: a channel of texture1), y: that channel 0..3, z: smoothness factor under grunge, w: source-scene z of the world origin (m)
+	vec4 flags;			// x: 1 = the rock texture holds display values (decode), y: the same for dirt, z: 1 = UV0 is the mesh's second UV set
+} u_layer;
 
 layout(location = 0) in vec2 frag_tex_coord;
 layout(location = 1) in vec4 frag_color;
@@ -160,6 +186,54 @@ float sun_visibility() {
 	float strength = min( u_entity.modelMatrix[3].z, 1.0 );
 	if ( strength <= 0.0 )
 		return 1.0;
+	// The finer map of the central area: the same sun-space axes and depth, lightColor[1].z texels per main texel from
+	// (lightColor[1].xy) on. Thin casters (balusters, railings, lamp posts) exist only there. One bilinear lookup of
+	// four comparisons, sharpened to the width the source's sun gives.
+	if ( u_entity.directedLight.a > 0.5 ) {
+		vec4 sp2 = vec4( frag_world, 1.0 );
+		vec3 sh2 = vec3( dot( u_entity.modelMatrix[0], sp2 ), dot( u_entity.modelMatrix[1], sp2 ), dot( u_entity.modelMatrix[2], sp2 ) );
+		vec2 uv2 = ( sh2.xy - u_tw.lightColor[1].xy ) * u_tw.lightColor[1].z - 0.5;
+		if ( uv2.x >= 1.0 && uv2.y >= 1.0 && uv2.x <= u_tw.lightColor[2].x - 3.0 && uv2.y <= u_tw.lightColor[2].y - 3.0 ) {
+			ivec2 b2 = ivec2( floor( uv2 ) );
+			vec2 f2 = fract( uv2 );
+			// The receiver is not moved along its normal here (the main map's two texels of offset would put every
+			// shadow on the ground a hand's width nearer to what casts it). Instead each of the four texels is compared
+			// with the depth the receiver's own plane has at that texel's centre: the plane is known from the surface.
+			float texels = length( u_entity.modelMatrix[0].xyz ) * u_tw.lightColor[1].z;		// per unit
+			float perUnit = length( u_entity.modelMatrix[2].xyz );								// depth per unit
+			vec3 ng = cross( dFdx( frag_world ), dFdy( frag_world ) );
+			float nl = dot( ng, u_entity.localLightOrigin.xyz );
+			vec3 ngs = ng * ( ( nl < 0.0 ? -1.0 : 1.0 ) / max( length( ng ), 1e-12 ) );
+			float nls = max( abs( nl ) / max( length( ng ), 1e-12 ), 0.12 );
+			// depth per texel along each axis of the map, limited where the surface is nearly edge-on to the sun
+			vec2 slope = vec2( dot( ngs, u_entity.modelMatrix[0].xyz ), dot( ngs, u_entity.modelMatrix[1].xyz ) ) / ( length( u_entity.modelMatrix[0].xyz ) * nls ) * ( perUnit / texels );
+			// A texel that one surface fills holds that surface's depth at its centre, so a small margin is enough (one
+			// unit: the depth steps are half a unit) and a shadow starts right at the foot of what casts it.
+			float ref2 = sh2.z - u_entity.modelMatrix[3].y / ( 3.0 * u_tw.lightColor[1].z );
+			vec2 t00 = texelFetch( texture6, b2, 0 ).rg, t10 = texelFetch( texture6, b2 + ivec2( 1, 0 ), 0 ).rg;
+			vec2 t01 = texelFetch( texture6, b2 + ivec2( 0, 1 ), 0 ).rg, t11 = texelFetch( texture6, b2 + ivec2( 1, 1 ), 0 ).rg;
+			vec4 d4 = vec4( t00.x, t10.x, t01.x, t11.x );
+			// lightColor[2].z = 2: the second value of a texel is the share of it that its caster covers (the caster's
+			// edge runs through the texel, with something farther behind). What lies behind is shadowed by that share,
+			// and the blend below then passes one half where the edge is, to a fraction of a texel.
+			vec4 c4 = ( u_tw.lightColor[2].z > 1.5 ) ? vec4( t00.y, t10.y, t01.y, t11.y ) : vec4( 1.0 );
+			vec4 r4 = vec4( ref2 ) + vec4( dot( slope, -f2 ), dot( slope, vec2( 1.0, 0.0 ) - f2 ), dot( slope, vec2( 0.0, 1.0 ) - f2 ), dot( slope, vec2( 1.0 ) - f2 ) );
+			// an edge texel holds the depth of the caster's deepest sample in it, which can sit a third of a texel from
+			// the centre: that much of the receiver's own slope is allowed there, so the caster never shades itself
+			r4 -= step( c4, vec4( 0.999 ) ) * ( 0.36 * ( abs( slope.x ) + abs( slope.y ) ) );
+			vec4 l4 = max( vec4( greaterThanEqual( d4, r4 ) ), vec4( 1.0 ) - c4 );
+			float v = mix( mix( l4.x, l4.y, f2.x ), mix( l4.z, l4.w, f2.x ), f2.y );
+			// The map holds who owns each texel's centre, so the shadow's edge is where this blend passes one half. The
+			// blend itself is a ramp one texel wide; the edge is drawn as wide as it is in the source instead: the sun is
+			// 0.58 degrees across, which is one hundredth of the way to whatever casts the shadow, and never narrower
+			// than a pixel.
+			float gap = max( sh2.z - min( min( d4.x, d4.y ), min( d4.z, d4.w ) ), 0.0 ) / perUnit;
+			vec2 px = fwidth( frag_shadow.xy ) * u_tw.lightColor[1].z;
+			float wide = clamp( max( max( px.x, px.y ), gap * 0.0101 * texels ), 0.05, 1.0 );
+			v = clamp( ( v - 0.5 ) / wide + 0.5, 0.0, 1.0 );
+			return 1.0 - strength * ( 1.0 - v );
+		}
+	}
 	ivec2 size = textureSize( texture2, 0 );
 	if ( u_entity.modelMatrix[3].w > 0.5 )
 		size.y = int( u_entity.modelMatrix[3].w + 0.5 );		// the lamp rows below the sun map are not sun
@@ -199,6 +273,27 @@ vec3 agx( vec3 c ) {
 }
 
 
+// Share of the light that the glossy layer of the source's material model keeps from the diffuse layer (Blender's
+// Principled BSDF, specular level 0.5): measured from Blender's diffuse colour pass on grey planes
+// (tools/naboo/pipeline: audit notes, export/audit/diffcol_grid). Rows: sqrt( 1 - N.V ) from 0 to 0.96 in 9 steps;
+// columns: roughness 0 to 1 in 9 steps. 0.04 looking straight at a surface, more at a glancing angle.
+const float DIFFUSE_LOSS[81] = float[81]( 0.0400, 0.0400, 0.0399, 0.0392, 0.0372, 0.0330, 0.0268, 0.0200, 0.0138, 0.0401, 0.0401, 0.0401, 0.0395, 0.0376, 0.0334, 0.0271, 0.0203, 0.0141, 0.0403, 0.0403, 0.0403, 0.0398, 0.0379, 0.0337, 0.0275, 0.0206, 0.0145, 0.0421, 0.0422, 0.0423, 0.0420, 0.0399, 0.0353, 0.0288, 0.0218, 0.0155, 0.0472, 0.0473, 0.0476, 0.0471, 0.0442, 0.0385, 0.0311, 0.0238, 0.0172, 0.0600, 0.0601, 0.0604, 0.0585, 0.0529, 0.0445, 0.0354, 0.0272, 0.0199, 0.0998, 0.0997, 0.0978, 0.0883, 0.0732, 0.0577, 0.0443, 0.0339, 0.0252, 0.2154, 0.2129, 0.1958, 0.1544, 0.1140, 0.0836, 0.0619, 0.0471, 0.0358, 0.6356, 0.6053, 0.4929, 0.3912, 0.3175, 0.2668, 0.2503, 0.2322, 0.2140 );
+float diffuse_loss( float ndv, float rough ) {
+	float a = clamp( sqrt( max( 1.0 - ndv, 0.0 ) ) * ( 8.0 / 0.96 ), 0.0, 8.0 );
+	float b = clamp( rough, 0.0, 1.0 ) * 8.0;
+	int a0 = min( int( a ), 7 ), b0 = min( int( b ), 7 );
+	float fa = a - float( a0 ), fb = b - float( b0 );
+	return mix( mix( DIFFUSE_LOSS[a0 * 9 + b0], DIFFUSE_LOSS[a0 * 9 + b0 + 1], fb ), mix( DIFFUSE_LOSS[a0 * 9 + 9 + b0], DIFFUSE_LOSS[a0 * 9 + 9 + b0 + 1], fb ), fa );
+}
+
+vec3 srgb_decode( vec3 c ) {
+	return mix( c * ( 1.0 / 12.92 ), pow( ( c + 0.055 ) * ( 1.0 / 1.055 ), vec3( 2.4 ) ), step( vec3( 0.04045 ), c ) );
+}
+
+vec3 srgb_encode( vec3 c ) {
+	return mix( c * 12.92, 1.055 * pow( max( c, vec3( 1e-8 ) ), vec3( 1.0 / 2.4 ) ) - 0.055, step( vec3( 0.0031308 ), c ) );
+}
+
 layout (constant_id = 0) const int alpha_test_func = 0;
 layout (constant_id = 1) const float alpha_test_value = 0.0;
 
@@ -215,7 +310,38 @@ void main() {
 
 	float groundSmooth = -1.0;
 	bool groundPack = frag_tile.y > 253.5 && frag_tile.y < 254.5;
-	if ( groundPack ) {
+	bool layered = frag_tile.y > 252.5 && frag_tile.y < 253.5;
+	vec3 layerAlb = vec3( 0.0 );
+	if ( layered ) {
+		vec3 Nw = normalize( frag_normal );
+		vec2 uvm = ( u_layer.flags.z > 0.5 ) ? frag_tex_coord2 : frag_tex_coord;
+		vec2 uv0 = vec2( uvm.x, 1.0 - uvm.y ) * u_layer.uvPre.xy + u_layer.uvPre.zw;
+		vec3 pm = frag_world * u_tw.eye.w + vec3( u_tw.skyHorizon.a, u_tw.spare.w, u_layer.misc2.w );		// source metres
+		float gs = u_layer.tint.a;
+		float ga = texture( texture4, vec2( pm.x * gs, 1.0 + pm.z * gs ) ).g;
+		float gb = texture( texture4, vec2( -pm.y * gs, 1.0 + pm.z * gs ) ).g;
+		float g = clamp( mix( ga, gb, clamp( ( abs( Nw.x ) - u_layer.grungeMul.a ) * u_layer.edge.a, 0.0, 1.0 ) ) * ( 1.0 - Nw.z * Nw.z ), 0.0, 1.0 );
+		vec2 ruv = uv0 * u_layer.rockST.xy + u_layer.rockST.zw;
+		vec4 rk = texture( texture3, vec2( ruv.x, 1.0 - ruv.y ) );
+		vec3 stone = ( u_layer.flags.x > 0.5 ? srgb_decode( rk.rgb ) : rk.rgb ) * u_layer.tint.rgb;
+		vec3 G = mix( stone, stone * u_layer.grungeMul.rgb, g );
+		vec4 mk = texture( texture1, vec2( uv0.x, 1.0 - uv0.y ) );
+		float ma = ( u_layer.misc.z < 0.0 ) ? mk.a : u_layer.misc.z;
+		float mb = ( u_layer.misc.w < 0.0 ) ? mk.b : u_layer.misc.w;
+		vec3 a = mix( G + u_layer.edge.rgb, mix( u_layer.cavity.rgb, G, mb ), ma );
+		float smk = ( u_layer.misc2.x < 0.0 ) ? ( u_layer.misc2.y < 0.5 ? mk.r : u_layer.misc2.y < 1.5 ? mk.g : u_layer.misc2.y < 2.5 ? mk.b : mk.a ) : u_layer.misc2.x;
+		float sm = rk.a * smk;
+		if ( u_layer.cavity.a > 0.0 ) {
+			vec2 duv = uv0 * u_layer.dirtST.xy + u_layer.dirtST.zw;
+			vec4 dt = texture( texture0, vec2( duv.x, 1.0 - duv.y ) );
+			float d = clamp( clamp( ( 1.0 - clamp( dt.a * u_layer.dirtTint.a, 0.0, 1.0 ) ) * Nw.z * u_layer.misc.x + u_layer.misc.y, 0.0, 1.0 ) * u_layer.cavity.a, 0.0, 1.0 );
+			a = mix( a, ( u_layer.flags.y > 0.5 ? srgb_decode( dt.rgb ) : dt.rgb ) * u_layer.dirtTint.rgb, d );
+			sm = mix( sm, dt.a, d );
+		}
+		sm = mix( sm, sm * u_layer.misc2.z, g );
+		layerAlb = max( a, vec3( 0.0 ) );
+		base = vec4( srgb_encode( min( layerAlb, vec3( 1.0 ) ) ), clamp( sm, 0.0, 1.0 ) );
+	} else if ( groundPack ) {
 		vec2 guv = ( frag_world.xy * u_tw.eye.w + vec2( u_tw.skyHorizon.a, u_tw.spare.w ) ) * ( frag_tile.x / 256.0 );
 		vec4 gt = texture( texture3, vec2( guv.x, 1.0 - guv.y ) );
 		vec4 gw = texture( texture1, frag_tex_coord );
@@ -234,7 +360,7 @@ void main() {
 
 	// The engine brightens uncompressed textures on upload (intensity, and gamma / overbright when the
 	// display cannot do it). Pre-compressed textures skip that step, so the same curve is applied here.
-	if ( frag_texscale.w > 0.5 ) {
+	if ( frag_texscale.w > 0.5 && !layered ) {
 		base.rgb = pow( min( base.rgb * frag_texscale.x, vec3( 1.0 ) ), vec3( frag_texscale.y ) ) * frag_texscale.z;
 	}
 
@@ -256,10 +382,13 @@ void main() {
 	// tuned strength: the older model's light to the power 2.2 is 2.25 times the source units (shaded ground matches).
 	bool srcLight = frag_gi.a > 0.5;
 	vec3 sunSrc = u_tw.lightPos[3].xyz * clamp( dot( normalize( frag_normal ), u_entity.localLightOrigin.xyz ), 0.0, 1.0 );
+	// surface colour and light as numbers, for the comparison views (r_tworldView)
+	vec3 albLin = layered ? layerAlb : srgb_decode( min( base.rgb * frag_tint, vec3( 1.0 ) ) );
+	vec3 dbgNR = vec3( 0.0 );	// comparison view 4: N.V, roughness, share of the diffuse layer kept
+	float diffKeep = 1.0;		// what the glossy layer leaves of the diffuse layer (source light, physically based path)
+	vec3 lightLin = frag_gi.rgb + sunSrc * vis + pow( max( lamps, vec3( 1e-5 ) ), vec3( 2.2 ) ) * ( 1.0 / 2.25 );
 	if ( srcLight ) {
-		vec3 ad = min( base.rgb * frag_tint, vec3( 1.0 ) );
-		vec3 alb = mix( ad * ( 1.0 / 12.92 ), pow( ( ad + 0.055 ) * ( 1.0 / 1.055 ), vec3( 2.4 ) ), step( vec3( 0.04045 ), ad ) );
-		color.rgb = agx( alb * ( frag_gi.rgb + sunSrc * vis + pow( lamps, vec3( 2.2 ) ) * ( 1.0 / 2.25 ) ) );
+		color.rgb = agx( albLin * lightLin );
 	}
 
 	if ( pbr ) {
@@ -293,7 +422,7 @@ void main() {
 			if ( ( flags & 2 ) != 0 )		metal = nt.a;
 			else if ( ( flags & 4 ) != 0 )	metal = nt.b;
 		}
-		if ( ( flags & 1 ) != 0 )
+		if ( ( flags & 1 ) != 0 || layered )
 			rough = clamp( 1.0 - base.a, 0.06, 1.0 );		// the base texture's alpha is smoothness
 		if ( groundSmooth >= 0.0 )
 			rough = mix( 0.85, 1.0 - groundSmooth, 0.8 );		// the tiling layer's alpha is its smoothness
@@ -307,7 +436,8 @@ void main() {
 		vec3 H = normalize( L + V );
 		float ndh = max( dot( N, H ), 0.0 ), vdh = max( dot( V, H ), 0.0 );
 
-		vec3 albedo = pow( min( base.rgb * frag_tint, vec3( 1.0 ) ), vec3( 2.2 ) );
+		// source light: the texture decoded the way the source decodes it (the display curve, not a plain power)
+		vec3 albedo = srcLight ? albLin : pow( min( base.rgb * frag_tint, vec3( 1.0 ) ), vec3( 2.2 ) );
 		float enc = smoothstep( 0.80, 0.97, frag_amb );		// interior lighting: see tworld.vert
 		float ambShare = mix( 1.0, u_tw.lightColor[0].a, enc ) * frag_ao;
 		vec3 ambL = u_entity.ambientLight.rgb * ( 1.7 * ambShare ) * mix( vec3( 1.0 ), vec3( 1.22, 1.0, 0.80 ), enc );
@@ -356,12 +486,41 @@ void main() {
 		if ( u_tw.lightPos[0].z > 1.5 && frag_lamps.x > 0.5 )
 			lampN += vec3( 4.0, 0.0, 0.0 );		// lamp debug view 2
 		if ( srcLight ) {
-			// reflections of the sky in the older model's units, dimmed where the baked light says the sky is hidden
-			specAmb *= clamp( frag_gi.g * 2.5, 0.0, 1.0 ) * ( 1.0 / 2.25 );
-			vec3 lin = kd * albedo * ( Eamb + Esun + pow( lampN, vec3( 2.2 ) ) * ( 1.0 / 2.25 ) ) + specSun + specAmb;
+			// the source's material model: the glossy layer's share of the light is missing from the diffuse layer
+			diffKeep = 1.0 - ( 1.0 - metal ) * diffuse_loss( ndv, rough );
+			dbgNR = vec3( ndv, rough, diffKeep );
+			kd *= diffKeep;
+			if ( u_tw.lightPos[1].z > 0.0 ) {
+				// The source's own sky, by height above the horizon, in the baked light's units: a mirror shows it as
+				// bright as it is. (The older model below showed about a fifth of it, which left poles, chains of bulbs
+				// and domes dark where the source has them shining.)
+				float up = clamp( R.z, 0.0, 1.0 ), mz = u_tw.lightPos[1].z;
+				vec3 Lsky = ( up < mz ) ? mix( u_tw.lightColor[0].rgb, u_tw.lightPos[2].xyz, up / mz )
+					: mix( u_tw.lightPos[2].xyz, u_tw.lightColor[3].rgb, ( up - mz ) / ( 1.0 - mz ) );
+				// below the horizon, and where the baked light says the sky is hidden, the surroundings instead: surfaces
+				// of middling colour under the light this surface itself gets
+				vec3 Lsur = ( Eamb + u_tw.lightPos[3].xyz * 0.3 ) * 0.3;
+				vec3 Lr = mix( Lsur, Lsky, smoothstep( -0.15, 0.15, R.z ) * clamp( frag_gi.g * 2.5, 0.0, 1.0 ) );
+				// a rough surface gathers its reflection from half the world, which is the light it receives
+				Lr = mix( Lr, Eamb, rough * rough );
+				// how much of it a surface of this roughness sends to the eye at this angle (the usual two-term fit)
+				vec4 er = rough * vec4( -1.0, -0.0275, -0.572, 0.022 ) + vec4( 1.0, 0.0425, 1.04, -0.04 );
+				float a004 = min( er.x * er.x, exp2( -9.28 * ndv ) ) * er.x + er.y;
+				vec2 eab = vec2( -1.04, 1.04 ) * a004 + er.zw;
+				vec3 Fe = F0 * eab.x + eab.y;
+				Fe *= 1.0 + F0 * ( 1.0 / max( eab.x + eab.y, 0.05 ) - 1.0 );		// light that bounces between the facets
+				specAmb = Lr * Fe;
+				// and a metal has no diffuse layer in the source's material model
+				kd = vec3( 1.0 - metal ) * diffKeep;
+			} else {
+				// reflections of the sky in the older model's units, dimmed where the baked light says the sky is hidden
+				specAmb *= clamp( frag_gi.g * 2.5, 0.0, 1.0 ) * ( 1.0 / 2.25 );
+			}
+			lightLin = Eamb + Esun + pow( max( lampN, vec3( 1e-5 ) ), vec3( 2.2 ) ) * ( 1.0 / 2.25 );
+			vec3 lin = kd * albedo * lightLin + specSun + specAmb;
 			color.rgb = agx( lin );
 		} else {
-			vec3 lin = kd * albedo * ( Eamb + Esun + pow( lampN, vec3( 2.2 ) ) ) + specSun + specAmb;
+			vec3 lin = kd * albedo * ( Eamb + Esun + pow( max( lampN, vec3( 1e-5 ) ), vec3( 2.2 ) ) ) + specSun + specAmb;
 			color.rgb = pow( lin, vec3( 1.0 / 2.2 ) );
 		}
 	}
@@ -413,8 +572,13 @@ void main() {
 		color = mix( color, vec4( day, 1.0 ), w );
 	}
 
+	// comparison views: the surface colour alone (display-encoded), or the light alone as sqrt( light / 4 )
+	bool cmpView = u_tw.lightColor[3].a > 1.5 && srcLight && ( frag_anim.x < 0.5 || frag_anim.x > 5.5 );
+	if ( cmpView )
+		color.rgb = ( u_tw.lightColor[3].a < 2.5 ) ? srgb_encode( min( albLin * diffKeep, vec3( 1.0 ) ) ) : ( u_tw.lightColor[3].a < 3.5 ) ? sqrt( min( lightLin * 0.25, vec3( 1.0 ) ) ) : ( u_tw.lightColor[3].a < 4.5 ) ? vec3( fract( gl_FragCoord.x / 256.0 ) ) : dbgNR;
+
 	// distance haze towards the sky's horizon colour, as the source's height fog greys the far city and hills
-	if ( u_tw.spare.z > 0.0 ) {
+	if ( u_tw.spare.z > 0.0 && !cmpView ) {
 		float clear = exp( -distance( u_tw.eye.xyz, frag_world ) * u_tw.spare.z );
 		if ( frag_anim.x > 4.5 && frag_anim.x < 5.5 )
 			color.rgb *= clear;							// additive glow: fades out

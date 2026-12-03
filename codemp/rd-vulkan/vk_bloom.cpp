@@ -33,6 +33,9 @@ qboolean vk_bloom( void )
 	if ( backEnd.doneBloom || !backEnd.doneSurfaces || !vk.fboActive )
 		return qfalse;
 
+	if ( R_TWorldNoBloom() )
+		return qfalse;		// a cooked world lit like its source scene (tr_tworld.cpp, r_tworldBloom)
+
 	vk_end_render_pass(); // end main
 
 	// bloom extraction

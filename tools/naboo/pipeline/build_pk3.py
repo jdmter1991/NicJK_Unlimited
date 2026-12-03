@@ -1,8 +1,9 @@
 """Pack the cooked map into pk3 files for a release.
   py build_pk3.py <mod_dir> <mapname> <out_dir> [tag]
-Takes from <mod_dir>: maps/<mapname>.{bsp,tcol (shared collision, when the map has it),tworld,tpbr,tuv2,tao,tsky,tgi,tlights,tportal,tshadow}, maps/<mapname>_shadow.dds,
+Takes from <mod_dir>: maps/<mapname>.{bsp,tcol (shared collision, when the map has it),tworld,tpbr,tlayer,tuv2,tao,tsky,tgi,tgix,tlights,tportal,tshadow,tshadow2},
+maps/<mapname>_shadow.dds, _shadow2.dds (the finer sun shadow map) and _gi.dds (baked light per vertex of repeated meshes),
 the map's shader files, door models, music, arena script, level shot, the sky box, and every texture
-(textures/naboo/*.dds) named in the shader files, the PBR side file or the door models. PNG sources are left out.
+(textures/naboo/*.dds) named in the shader files, the PBR and layered-material side files or the door models. PNG sources are left out.
 The engine's zip reader has no zip64, so each pk3 stays under 1.9 GB: one for the map files, the textures split
 over as many as needed. Files are deflated at level 1 (the engine reads stored and deflated entries)."""
 import sys, os, re, zipfile, json, time
@@ -11,7 +12,7 @@ tag = sys.argv[4] if len(sys.argv) > 4 else "beta1"
 os.makedirs(out, exist_ok=True)
 LIMIT = 1900 * 1024 * 1024
 t0 = time.time()
-maps = [f for f in ("%s.bsp %s.tcol %s.tworld %s.tpbr %s.tuv2 %s.tao %s.tsky %s.tgi %s.tlights %s.tlampocc %s.tportal %s.tshadow %s_shadow.dds" % ((mapname,) * 13)).split()
+maps = [f for f in ("%s.bsp %s.tcol %s.tworld %s.tpbr %s.tlayer %s.tuv2 %s.tao %s.tsky %s.tgi %s.tgix %s_gi.dds %s.tlights %s.tlampocc %s.tportal %s.tshadow %s_shadow.dds %s.tshadow2 %s_shadow2.dds" % ((mapname,) * 18)).split()
         if os.path.exists(os.path.join(mod, "maps", f))]
 shaders = ["naboo_%s.shader" % mapname, "naboo_sys.shader", "naboo_doors.shader"]
 small = [("maps/" + f) for f in maps] + [("shaders/" + f) for f in shaders if os.path.exists(os.path.join(mod, "shaders", f))]
@@ -24,7 +25,7 @@ for f in ("%s_readme.txt" % mapname, "scripts/%s.arena" % mapname, "botroutes/%s
 # texture names: every "textures/naboo/<name>" in the shader files, the PBR side file and the door models
 words = set()
 for f in small:
-    if f.endswith((".shader", ".tpbr", ".md3")):
+    if f.endswith((".shader", ".tpbr", ".tlayer", ".md3")):
         data = open(os.path.join(mod, f), "rb").read()
         for m in re.finditer(rb"textures/naboo/([A-Za-z0-9_#.\-]+)", data):
             w = m.group(1).decode("ascii").lower(); words.add(w); words.add(os.path.splitext(w)[0])

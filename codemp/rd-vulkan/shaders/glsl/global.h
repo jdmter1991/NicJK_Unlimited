@@ -16,7 +16,10 @@
 #define VK_DESC_TEXTURE1				2
 #define VK_DESC_TEXTURE2				3
 #define VK_DESC_FOG_COLLAPSE			4
-#define VK_DESC_COUNT					5
+#define VK_DESC_TWORLD_EXTRA			5	// cooked world (tr_tworld.cpp): a fifth texture, the layered stone's grunge pattern
+#define VK_DESC_TWORLD_GI				6	// cooked world: baked light per vertex of every placement of repeated meshes (vertex shader)
+#define VK_DESC_TWORLD_SHADOW2			7	// cooked world: the finer sun shadow map of the central area
+#define VK_DESC_COUNT					8
 
 #define VK_DESC_TEXTURE_BASE			VK_DESC_TEXTURE0
 #define VK_DESC_FOG_ONLY				VK_DESC_TEXTURE1

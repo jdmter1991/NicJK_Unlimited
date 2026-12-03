@@ -126,7 +126,8 @@ void vk_create_descriptor_layout( void )
 
     // Descriptor set layout
     {
-        vk_create_layout_binding( 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT, &vk.set_layout_sampler, qfalse );
+        // the vertex stage too: the cooked world's vertex shader reads its baked light from a texture
+        vk_create_layout_binding( 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, &vk.set_layout_sampler, qfalse );
         vk_create_layout_binding( 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, &vk.set_layout_uniform, qtrue );
         vk_create_layout_binding( 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, &vk.set_layout_storage, qfalse );
     }
@@ -135,7 +136,7 @@ void vk_create_descriptor_layout( void )
 void vk_create_pipeline_layout( void )
 {
     // Pipeline layouts
-    VkDescriptorSetLayout set_layouts[6];
+    VkDescriptorSetLayout set_layouts[VK_DESC_COUNT + 1];
     VkPipelineLayoutCreateInfo desc;
     VkPushConstantRange push_range;
     
@@ -149,11 +150,14 @@ void vk_create_pipeline_layout( void )
     set_layouts[2] = vk.set_layout_sampler; // lightmap / fog-only
     set_layouts[3] = vk.set_layout_sampler; // blend
     set_layouts[4] = vk.set_layout_sampler; // collapsed fog texture
+    set_layouts[5] = vk.set_layout_sampler; // cooked world: fifth texture (VK_DESC_TWORLD_EXTRA)
+    set_layouts[6] = vk.set_layout_sampler; // cooked world: per-placement vertex light, read by the vertex shader (VK_DESC_TWORLD_GI)
+    set_layouts[7] = vk.set_layout_sampler; // cooked world: finer sun shadow map (VK_DESC_TWORLD_SHADOW2)
 
     desc.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     desc.pNext = NULL;
     desc.flags = 0;
-    desc.setLayoutCount = (vk.maxBoundDescriptorSets >= VK_DESC_COUNT) ? VK_DESC_COUNT : 4;
+    desc.setLayoutCount = (vk.maxBoundDescriptorSets >= VK_DESC_COUNT) ? VK_DESC_COUNT : ( (vk.maxBoundDescriptorSets >= 5) ? 5 : 4 );
     desc.pSetLayouts = set_layouts;
     desc.pushConstantRangeCount = 1;
     desc.pPushConstantRanges = &push_range;

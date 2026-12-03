@@ -47,6 +47,16 @@ lines = ["sun %s %s" % (" ".join("%.6f" % v for v in P["sun_dir"]), " ".join("%.
 # bounce came to 0.66 - 0.73 of the source render's diffuse indirect pass at 70,000 matched points
 # (tools/audit_gi.py). 1.25 brings shaded walls and ground to within a few percent of the source's totals.
 lines.append("bouncegain %.3f" % float(P.get("bounce_gain", 1.25)))
+if "bounce_gain2" in P:
+    lines.append("bouncegain2 %.3f" % float(P["bounce_gain2"]))
+# what the glossy layer keeps from the diffuse layer (measured in Blender, export/audit/diffcol_grid/fit.json), for
+# roughness 0.7: light leaves a lit surface weaker at a glancing angle, which matters for what it throws on its neighbours
+_dl = os.path.join(os.path.dirname(os.path.abspath(sys.argv[3])), "diffcol_grid", "fit.json")
+if os.path.exists(_dl):
+    import numpy as _np
+    _D = json.load(open(_dl)); _R = _np.array(_D["roughness"]); _A = _np.array(_D["angles_deg"]); _T = _np.array(_D["E"])
+    _col = _np.array([_np.interp(0.7, _R, _T[i]) for i in range(len(_A))]); _s = _np.sqrt(1 - _np.cos(_np.radians(_A)))
+    lines.append("diffloss " + " ".join("%.4f" % min(max(float(_np.interp(x, _s, _col)), 0.0), 0.9) for x in _np.linspace(0, 0.96, 9)))
 # declared interiors (the same boxes and margin as tools/bake_sky_occlusion.py): everything placed inside keeps the
 # interior lighting, also a door or window frame that sees enough sky to pass as outdoors. The source scene itself
 # is black in there: its interior lamps are switched off in the daylight setup.
@@ -58,6 +68,8 @@ if "sky_map" in P:
     lines.append("skymap %d %d " % tuple(P["sky_map_size"]) + " ".join("%.5f" % v for row in P["sky_map"] for px in row for v in px))
 tiled = 0
 cache = {}; alpha_mean = {}; missing = 0; alb_all = []
+MAPN = 96                      # side of the texture maps the baker gets (<out>.maps): solid share and colour by place
+amap = {}; maps = []
 for i, sh in enumerate(tw.shader):
     fl = int(tw.materials[i]["flags"]); tint = tw.materials[i]["tint"].astype(np.float64)
     base = sh.rsplit("_", 1)[0]; suffix = sh.rsplit("_", 1)[-1]
@@ -71,6 +83,9 @@ for i, sh in enumerate(tw.shader):
             # opaque share at full resolution: a reduced copy averages thin leaves away
             alpha_mean[p] = float((np.asarray(full.getchannel("A").resize((min(full.width, 512), min(full.height, 512)), Image.NEAREST)) >= 128).mean())
             cache[p] = im
+            # the source draws cutouts with hashed transparency: the chance to stop a ray is the texture's own value
+            amap[p] = np.asarray(full.getchannel("A").resize((MAPN, MAPN), Image.BOX))
+            cache[p + "|map"] = np.asarray(full.resize((MAPN, MAPN), Image.BOX)).astype(np.float64) / 255.0
         else:
             cache[p] = None
     im = cache[p]
@@ -88,6 +103,13 @@ for i, sh in enumerate(tw.shader):
         c = np.clip(c * tint, 0, 1)
         lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
         rgb = lin.mean(0)
+        # the same by place
+        mc = cache[p + "|map"]; q = mc[..., :3] * (tc * 2.0 if tc is not None else 1.0)
+        q = np.clip(q * tint, 0, 1); q = np.where(q <= 0.04045, q / 12.92, ((q + 0.055) / 1.055) ** 2.4)
+        if cut:
+            q = np.where((mc[..., 3:4] >= 0.25), q, rgb)       # nothing drawn there: the colour does not matter
+            maps.append((i, 0, np.ascontiguousarray(amap[p], np.uint8).tobytes()))
+        maps.append((i, 1, np.ascontiguousarray(q, "<f4").tobytes()))
     casts = 0 if (fl & 1) else 1
     anim = (fl >> 1) & 7
     if anim in (1, 4, 5):          # water, foam, glow
@@ -96,6 +118,20 @@ for i, sh in enumerate(tw.shader):
     if casts:
         alb_all.append(rgb)
 open(outp, "w").write("\n".join(lines) + "\n")
+import struct
+# the source sky for reflections (maps/<mapname>.tenv, read by the renderer): its colour by height above the horizon,
+# round the compass: at the horizon (0 - 15 degrees), part of the way up (30 - 50) and near straight up (70 - 90)
+if "sky_map" in P:
+    _W, _H = P["sky_map_size"]; _M = np.array(P["sky_map"], np.float64).reshape(_H, _W, 3)
+    _el = (np.arange(_H) + 0.5) / _H * 180.0 - 90.0
+    _band = lambda lo, hi: _M[(_el >= lo) & (_el < hi)].mean((0, 1))
+    _env = np.concatenate([_band(0, 15), _band(30, 50), _band(70, 91), [float(np.sin(np.radians(40.0)))]])
+    with open(os.path.join(game, "maps", mapname + ".tenv"), "wb") as f:
+        f.write(struct.pack("<4sI10f", b"TENV", 1, *_env))
+with open(outp + ".maps", "wb") as f:
+    f.write(struct.pack("<4sII", b"GIMP", 1, len(maps)))
+    for i, kind, data in maps:
+        f.write(struct.pack("<4i", i, kind, MAPN, MAPN)); f.write(data)
 alb_all = np.array(alb_all)
 print(json.dumps({"materials": len(tw.shader), "textures_missing": missing, "casting": len(alb_all), "with_tiling_layer": tiled,
                   "mean_albedo_linear": [round(float(v), 3) for v in alb_all.mean(0)]}))

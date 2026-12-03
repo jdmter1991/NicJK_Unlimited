@@ -4,6 +4,7 @@
 # cams.json: [{"pos": [x, y, z], "yaw": deg, "down": 0|1, "pre": "console commands before the shot", "noshot": 1}, ...]  game units; down = 1 looks straight down (the
 # pitch is held against its stop, so it does not depend on the frame rate); otherwise the view is level.
 # AUDIT_CMDS="cvar value; ..." in the environment: extra console commands before the shots.
+# AUDIT_SET="+set cvar value ..." in the environment: extra start-up settings (latched cvars such as r_bloom).
 # AUDIT_PLAYER=1 in the environment: joins the game and shoots in third person (how player models are lit).
 # Output: naboo/export/audit/shots_<tag>/NN.jpg. The renderer and .tsky given are used for the run and put back after.
 TAG=$1; CAMS=$(realpath "$2"); RDLL=$3; TSKY=$4; [ -n "$RDLL" ] && RDLL=$(realpath "$RDLL"); [ -n "$TSKY" ] && TSKY=$(realpath "$TSKY")
@@ -34,10 +35,12 @@ from PIL import Image
 Image.new('RGBA',(64,64),(0,0,0,0)).save('nicjk/gfx/menus/cursor1.tga')
 for n in ('cursor2','cursor3'): Image.new('RGB',(32,32),(0,0,0)).save('nicjk/gfx/menus/'+n+'.jpg')"
 rm -f nicjk/screenshots/*.jpg
+cp nicjk/nicjk.cfg /tmp/audit_cfg_keep.cfg       # settings given for one run must not stay in the test install's config
 timeout 600 ./nicjk.x86_64.exe +set fs_basepath "E:\jedi academy modding archive\Jedi Academy TaystJK_AI test\GameData" +set fs_homepath "$(cygpath -w "$D")" +set fs_game nicjk \
   +set cl_renderer rd-vulkant +set r_mode -1 +set r_fullscreen 0 +set r_customwidth 1920 +set r_customheight 1080 +set net_port 29181 +set logfile 2 \
-  +set auditshots_tag 1 +devmap ${AUDIT_MAP:-naboo_theed} +exec audit_shots.cfg > /dev/null 2>&1
+  +set auditshots_tag 1 $AUDIT_SET +devmap ${AUDIT_MAP:-naboo_theed} +exec audit_shots.cfg > /dev/null 2>&1
 rm -f nicjk/gfx/menus/cursor1.tga nicjk/gfx/menus/cursor2.jpg nicjk/gfx/menus/cursor3.jpg
+cp /tmp/audit_cfg_keep.cfg nicjk/nicjk.cfg
 [ -n "$RDLL" ] && cp /tmp/audit_rd_keep.dll rd-vulkant_x86_64.dll
 [ -n "$TSKY" ] && cp /tmp/audit_tsky_keep.tsky nicjk/maps/naboo_theed.tsky
 n=0; for f in $(ls nicjk/screenshots/*.jpg 2>/dev/null | sort); do cp "$f" "$O/$(printf %02d $n).jpg"; n=$((n+1)); done

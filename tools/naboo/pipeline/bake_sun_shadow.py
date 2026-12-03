@@ -1,15 +1,26 @@
 """Bake a static sun shadow map from a cooked world.
-  py bake_sun_shadow.py <game_dir>/taystjk <mapname> [--size 8192] [--bounds x0 y0 z0 x1 y1 z1]
+  py bake_sun_shadow.py <game_dir>/taystjk <mapname> [--size 8192] [--bounds x0 y0 z0 x1 y1 z1] [--detail]
+--detail: a second, finer map over part of the world (shadow.detail_box_units = [x0, y0, x1, y1] and
+shadow.detail_scale in naboo_config.json): the same sun-space axes and depth as the main map, detail_scale texels
+per main texel, over the main-map rectangle that holds the box. Thin casters (balusters, lamp posts, railings)
+need it: the main map's texels are several times wider than they are. Writes <mapname>_shadow2.dds and
+<mapname>.tshadow2 ("TSH2", version 1, width, height, then the rectangle's origin in main-map texels and the scale).
 Reads  <game>/maps/<mapname>.tworld            meshes (detail level 0), placements, materials, sun direction
        <game>/shaders/*.shader, textures       only to find the alpha channel of cutout (alphaFunc) materials
 Writes <game>/maps/<mapname>_shadow.dds        R16_UNORM, depth from the sun (0 = nearest), 65535 = nothing
        <game>/maps/<mapname>.tshadow           header with the world -> texel/depth transform and a reduced
                                                copy of the map for CPU lookups (player lighting)
 
-Method: every casting triangle is sampled on a regular barycentric lattice finer than half a texel and the
-samples are splatted into the map keeping the nearest depth; isolated texels that stayed deeper than all eight
-neighbours are closed afterwards. Blended materials (water, glass, glow) cast nothing; cutout materials are
-tested against their texture's alpha. No Blender involved.
+Method: every casting triangle is rasterised by build_tools/shadow_raster.exe (tools/shadow_raster.cpp) at the
+centres of shadow.raster_sub x raster_sub sub-cells per texel, and a texel takes the raster_rank-th smallest of its
+sub-cells' depths: a caster owns a texel when it covers about half of it, so the edges of shadows are where they
+are in the source. Isolated texels that stayed deeper than all eight neighbours are closed afterwards. Blended
+materials (water, glass, glow) cast nothing; cutout materials are tested against their texture's alpha. No
+Blender involved.
+--lattice (or no shadow_raster.exe): the older method. Every triangle is sampled on a barycentric lattice finer
+than half a texel and every texel a sample lands in takes the nearest depth. That marks every texel a caster
+touches, so shadows come out up to a texel wider on each side (it closed the gaps between balusters), and it
+takes hours where the rasteriser takes minutes.
 """
 import sys, os, re, struct, time, json, glob
 import numpy as np
@@ -58,6 +69,22 @@ rowU = np.array([U[0] * scale, U[1] * scale, U[2] * scale, -u0 * scale])
 rowV = np.array([V[0] * scale, V[1] * scale, V[2] * scale, -v0 * scale])
 rowD = np.array([-sun[0] / d_range, -sun[1] / d_range, -sun[2] / d_range, d_near / d_range])
 print("map %d x %d, %.2f units per texel, depth range %.0f units (%.2f units per step)" % (W, H, 1 / scale, d_range, d_range / 65535))
+DETAIL = None
+if "--detail" in sys.argv:
+    x0, y0, x1, y1 = [float(v) for v in cfg["detail_box_units"]]; K = int(cfg.get("detail_scale", 3))
+    c2 = np.array([[x, y, z, 1.0] for x in (x0, x1) for y in (y0, y1) for z in (bb[0][2], bb[1][2])])
+    du = c2 @ rowU; dv = c2 @ rowV
+    du0 = max(0, int(np.floor(du.min()))); dv0 = max(0, int(np.floor(dv.min())))
+    du1 = min(W, int(np.ceil(du.max()))); dv1 = min(H, int(np.ceil(dv.max())))
+    DETAIL = (du0, dv0, K)
+    rowU = rowU * K; rowU[3] -= du0 * K
+    rowV = rowV * K; rowV[3] -= dv0 * K
+    W = (du1 - du0) * K; H = (dv1 - dv0) * K; scale *= K
+    # the main map leaves out placements smaller than min_caster_radius_units (their shadows would be single blurred
+    # texels); here balustrade pieces, benches, lamp posts and pots are exactly what the finer texels are for
+    MIN_R = float(cfg.get("detail_min_caster_radius_units", 16.0))
+    assert W <= 16384 and H <= 16384, (W, H)
+    print("detail map %d x %d over main texels %d..%d x %d..%d, %.2f units per texel" % (W, H, du0, du1, dv0, dv1, 1 / scale))
 
 # ---- materials: who casts, and cutout alpha
 script = ""
@@ -163,7 +190,43 @@ def splat(P3, UV, amap):
 R4 = np.stack([rowU, rowV, rowD]).astype(np.float64)        # (3,4)
 n_small = 0
 last = time.time()
-for ii in range(ninst):
+RASTER = os.path.join(HERE, "..", "build_tools", "shadow_raster.exe")
+use_raster = os.path.exists(RASTER) and "--lattice" not in sys.argv
+if use_raster:
+    import subprocess, tempfile
+    SUB = int(cfg.get("raster_sub", 3)); RANK = int(cfg.get("raster_rank", 4))
+    tmp = tempfile.mkdtemp(prefix="shadow_raster_")
+    jobp = os.path.join(tmp, "job.bin"); rawp = os.path.join(tmp, "depth.raw")
+    with open(jobp, "wb") as f:
+        f.write(struct.pack("<4s5i", b"SJOB", W, H, SUB, RANK, nmat))
+        f.write(R4.astype("<f8").tobytes()); f.write(struct.pack("<d", MIN_R))
+        for i in range(nmat):
+            am = cut[i]
+            if am is None:
+                f.write(struct.pack("<3i", int(casts[i]), 0, 0))
+            else:
+                f.write(struct.pack("<3i", int(casts[i]), am.shape[1], am.shape[0])); f.write(np.ascontiguousarray(am, np.uint8).tobytes())
+    del buf
+    # the finer map also keeps how much of an edge texel its caster covers (see shadow_raster.cpp, "layers")
+    LAYERS = bool(DETAIL) and int(cfg.get("detail_cover", 1)) != 0
+    r = subprocess.run([RASTER, os.path.join(game, "maps", mapname + ".tworld"), jobp, rawp] + (["layers"] if LAYERS else []), capture_output=True, text=True)
+    print(r.stdout.strip(), flush=True)
+    if r.returncode != 0:
+        raise SystemExit("shadow_raster failed: " + r.stderr[-400:])
+    for line in r.stdout.splitlines():
+        mm = re.search(r"too small (\d+), triangles (\d+), sub-cells written (\d+) M", line)
+        if mm:
+            n_small = int(mm.group(1)); n_tris = int(mm.group(2)); n_samples = int(mm.group(3)) * 1000000
+    q = np.fromfile(rawp, "<u2")
+    cover = None
+    if LAYERS:
+        assert len(q) == W * H * 2, (len(q), W, H)
+        cover = q[1::2].copy(); q = q[0::2].copy()
+    assert len(q) == W * H, (len(q), W, H)
+    depth = np.where(q == 65535, np.float32(2.0), q.astype(np.float32) / np.float32(65535.0))
+    del q
+    os.remove(jobp); os.remove(rawp); os.rmdir(tmp)
+for ii in range(0 if use_raster else ninst):
     inst = insts[ii]; me = meshes[inst["mesh"]]
     M = inst["m"].reshape(3, 4).astype(np.float64)
     # placement sphere against the map rectangle
@@ -198,6 +261,8 @@ for dy in (0, 1, 2):
         np.maximum(nb_max, pad[dy:dy + H, dx:dx + W], out=nb_max)
 hole = depth > nb_max + (2.0 / 65535)
 depth[hole] = nb_max[hole]
+if use_raster and cover is not None:
+    cover = cover.reshape(H, W); cover[hole] = 65535
 del pad, nb_max
 covered = depth <= 1.0
 print("texels covered %.1f %%, pinholes closed %d" % (100.0 * covered.mean(), int(hole.sum())))
@@ -210,16 +275,28 @@ hdr += struct.pack("<II4sIIIII", 32, 0x4, b"DX10", 0, 0, 0, 0, 0)       # pixel 
 hdr += struct.pack("<IIIII", 0x1000, 0, 0, 0, 0)                        # caps: texture
 hdr += struct.pack("<IIIII", 56, 3, 0, 1, 0)                            # R16_UNORM, 2D, no misc, array 1
 assert len(hdr) == 148
-out_dds = os.path.join(game, "maps", mapname + "_shadow.dds")
-with open(out_dds, "wb") as f:
-    f.write(hdr); f.write(d16.tobytes())
+out_dds = os.path.join(game, "maps", mapname + ("_shadow2.dds" if DETAIL else "_shadow.dds"))
+if use_raster and cover is not None:                                    # depth and cover: R16G16_UNORM = 35
+    hdr = hdr[:20] + struct.pack("<I", W * 4) + hdr[24:128] + struct.pack("<IIIII", 35, 3, 0, 1, 0)
+    with open(out_dds, "wb") as f:
+        f.write(hdr)
+        for y0_ in range(0, H, 512):
+            f.write(np.stack([d16[y0_:y0_ + 512], cover[y0_:y0_ + 512]], -1).astype("<u2").tobytes())
+    print("texels with a caster's edge over something farther: %.2f %%" % (100.0 * float((cover < 65535).mean())))
+else:
+    with open(out_dds, "wb") as f:
+        f.write(hdr); f.write(d16.tobytes())
 
 # ---- sidecar with the transform and a reduced copy (deepest value of each block: errs towards "lit")
 fy = max(1, H // LOW); fx = max(1, W // LOW)
 lh, lw = H // fy, W // fx
 low = d16[:lh * fy, :lw * fx].reshape(lh, fy, lw, fx).max(axis=(1, 3))
-out_side = os.path.join(game, "maps", mapname + ".tshadow")
-with open(out_side, "wb") as f:
+out_side = os.path.join(game, "maps", mapname + (".tshadow2" if DETAIL else ".tshadow"))
+if DETAIL:
+    with open(out_side, "wb") as f:
+        f.write(struct.pack("<4sIII", b"TSH2", 1, W, H))
+        f.write(struct.pack("<4f", float(DETAIL[0]), float(DETAIL[1]), float(DETAIL[2]), 0.0))
+with open(out_side if not DETAIL else os.devnull, "wb") as f:
     f.write(struct.pack("<4sIIIII", b"TSHD", 1, W, H, lw, lh))
     f.write(struct.pack("<12f", *rowU, *rowV, *rowD))
     f.write(struct.pack("<4f", 1.0 / scale, d_range, float(fx), float(fy)))

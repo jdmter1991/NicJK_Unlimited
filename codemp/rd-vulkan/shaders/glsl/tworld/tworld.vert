@@ -36,6 +36,8 @@ layout(set = 0, binding = 2) uniform Entity {
 							// [3] x: receiver offset along its normal (units), y: depth bias, z: shadow strength (0 = off)
 } u_entity;
 
+layout(set = 6, binding = 0) uniform sampler2D texture5;	// baked light per vertex of every placement of repeated meshes (maps/<name>_gi.dds); white when unused
+
 layout(location = 0) in vec4 in_position4;		// xyz position, w: ambient openness of the vertex (1 = open; maps/<name>.tao)
 layout(location = 1) in vec3 in_normal;
 layout(location = 2) in vec4 in_tex_coord;		// xy: texture coordinates, zw: second set for the normal map (same as xy unless the map has a .tuv2 file)
@@ -155,6 +157,14 @@ void main() {
 			float pb = floor( pk / 65536.0 );
 			float pg = floor( ( pk - pb * 65536.0 ) / 256.0 );
 			vec3 e = vec3( pk - pb * 65536.0 - pg * 256.0, pg, pb ) * ( 1.0 / 255.0 );
+			frag_gi = vec4( e * e * 2.0, 1.0 );
+		} else if ( in_gi.a > 1.5 ) {
+			// a repeated mesh: this placement's own value for this vertex, from the light texture (8192 samples per row)
+			// (a 16-bit data texture, two texels per sample: red + 256 * green, then blue)
+			int si = ( int( in_gi.g ) * 4096 + int( in_gi.r ) + gl_VertexIndex ) * 2;
+			int t0 = int( texelFetch( texture5, ivec2( si & 8191, si >> 13 ), 0 ).r * 65535.0 + 0.5 );
+			int t1 = int( texelFetch( texture5, ivec2( ( si + 1 ) & 8191, si >> 13 ), 0 ).r * 65535.0 + 0.5 );
+			vec3 e = vec3( float( t0 & 255 ), float( t0 >> 8 ), float( t1 & 255 ) ) * ( 1.0 / 255.0 );
 			frag_gi = vec4( e * e * 2.0, 1.0 );
 		} else if ( in_gi.a > 0.5 ) {
 			frag_gi = vec4( in_gi.rgb * ( mix( 0.5, 1.15, n.z * 0.5 + 0.5 ) * vao ), 1.0 );

@@ -23,6 +23,7 @@
 #include <cstring>
 #include <cmath>
 #include <vector>
+#include <string>
 #include <algorithm>
 #include <chrono>
 #include <thread>
@@ -57,6 +58,16 @@ static std::vector<int> order;
 static std::vector<int> meshRoot;			// -1: nothing to hit
 struct MatIn { V3 alb; float cov; int casts; };
 static std::vector<MatIn> matIn;
+// Texture maps by material (<inputs>.maps, tools/bake_gi_inputs.py): how solid a cutout material is at a point of its
+// texture, and a material's colour there. Without a map the material's mean (the 'm' line) is used. A leaf card is
+// then as solid as the part of the texture it shows, which on average is a good deal more than the whole texture's
+// mean, and the ground throws back the colour it has where the ray lands (gravel or grass), not its tile's mean.
+struct TexMap { int w, h; const uint8_t *a; const float *rgb; };
+static std::vector<TexMap> texMaps;
+static std::vector<uint8_t> texMapData;
+struct Vertex;
+static const Vertex *gVerts = NULL;
+static inline void triUV(const struct Tri &t, float u, float v, float &s, float &tt);
 
 static int build(int first, int count)
 {
@@ -133,8 +144,17 @@ static int meshTrace(int root, V3 o, V3 d, float tmin, float &tmax, float &bu, f
 				if (v < 0.0f || u + v > 1.0f) continue;
 				const float tt = dot(t.e2, q) * id;
 				if (tt <= tmin || tt >= tmax) continue;
-				const float cov = matIn[t.mat].cov;
-				if (cov < 0.999f && (hash32(seed ^ (uint32_t)ti * 0x9e3779b9U) & 0xffff) * (1.0f / 65536.0f) >= cov)
+				float cov = matIn[t.mat].cov;
+				if (!texMaps.empty() && texMaps[t.mat].a) {
+					// the source draws these with hashed transparency: a ray passes with the chance the texture gives there
+					const TexMap &tm = texMaps[t.mat];
+					float ts, tv; triUV(t, u, v, ts, tv);
+					int tx = (int)std::floor((ts - std::floor(ts)) * tm.w), ty = (int)std::floor((tv - std::floor(tv)) * tm.h);
+					tx = std::min(std::max(tx, 0), tm.w - 1); ty = std::min(std::max(ty, 0), tm.h - 1);
+					cov = tm.a[(size_t)ty * tm.w + tx] * (1.0f / 255.0f);
+					if ((hash32(seed ^ (uint32_t)ti * 0x9e3779b9U ^ (uint32_t)(u * 65535.0f) * 0x85ebca6bU ^ ((uint32_t)(v * 65535.0f) << 16)) & 0xffff) * (1.0f / 65536.0f) >= cov)
+						continue;
+				} else if (cov < 0.999f && (hash32(seed ^ (uint32_t)ti * 0x9e3779b9U) & 0xffff) * (1.0f / 65536.0f) >= cov)
 					continue;				// through a gap between leaves
 				tmax = tt; best = ti; bu = u; bv = v;
 				if (any) return best;
@@ -218,7 +238,16 @@ static bool sceneTrace(V3 o, V3 d, float tmax, Hit &h, uint32_t seed, bool any)
 
 static V3 sunDir, sunE;
 static std::vector<float> interiorBoxes;	// 6 floats each: placements with their centre inside keep the interior lighting
-static float bounceGain = 1.0f;		// see tools/bake_gi_inputs.py
+static float bounceGain = 1.0f;		// factor on the first bounce, see tools/bake_gi_inputs.py
+static float bounceGain2 = -1.0f;	// factor on the second bounce (stands in for all later ones); < 0: the same as the first
+// what the glossy layer of the source's material model keeps from the diffuse layer, by sqrt( 1 - cos ) in 9 steps from
+// 0 to 0.96 (measured in Blender, tools/bake_gi_inputs.py): light leaving a surface at a glancing angle is weaker
+static float diffLoss[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+static inline float hitKeep(float mu) {
+	const float a = std::min(8.0f, std::max(0.0f, std::sqrt(std::max(1.0f - mu, 0.0f)) * (8.0f / 0.96f)));
+	const int a0 = std::min((int)a, 7);
+	return 1.0f - (diffLoss[a0] + (diffLoss[a0 + 1] - diffLoss[a0]) * (a - (float)a0));
+}
 static float skySH[9][3];
 static std::vector<float> skyMap; static int skyW = 0, skyH = 0;		// radiance by direction (rows: elevation -90 .. 90)
 static inline V3 skyRadiance(V3 w)
@@ -252,6 +281,11 @@ static inline float facing(V3 n) { return 0.5f + 0.65f * (n.z * 0.5f + 0.5f); }	
 static Header H;
 static std::vector<Material> mats; static std::vector<Mesh> meshes; static std::vector<Submesh> subs;
 static std::vector<Instance> finst; static std::vector<Vertex> verts; static std::vector<uint32_t> idx;
+static inline void triUV(const Tri &t, float u, float v, float &s, float &tt) {
+	const Vertex &a = gVerts[t.v[0]], &b = gVerts[t.v[1]], &c = gVerts[t.v[2]];
+	const float w = 1.0f - u - v;
+	s = a.st[0] * w + b.st[0] * u + c.st[0] * v; tt = a.st[1] * w + b.st[1] * u + c.st[1] * v;
+}
 static std::vector<int> placements;				// per mesh
 static std::vector<uint8_t> instValid;			// placement lit by this bake (not interior)
 static std::vector<uint8_t> vertBaked;			// vertex has its own value
@@ -264,17 +298,40 @@ static const float FAR_T = 60000.0f;
 static inline bool staticOpaque(uint32_t fl) { return !(fl & 1) && ((fl >> 1) & 7) == 0; }
 
 // light at a hit point: pass 2 uses the sky light there (and the sun), pass 3 the first bounce there
+// Repeated meshes: every placement has its own light per vertex (xS / xB / xB2 from instBase[placement] on, in the
+// mesh's vertex order); -1 = the placement has only its one value.
+static std::vector<long long> instBase;
+static std::vector<V3> xS, xB, xB2;
+static std::vector<uint8_t> xBaked;
+
 static V3 hitLight(const Hit &h, V3 o, V3 d, int pass, uint32_t seed)
 {
 	const Inst &in = insts[h.inst];
 	const Tri &t = tris[h.tri];
 	V3 nq = norm(mulRT(in.Ri, t.n));
 	if (dot(nq, d) > 0.0f) nq = nq * -1.0f;
-	const V3 alb = matIn[t.mat].alb;
+	V3 alb = matIn[t.mat].alb;
+	if (!texMaps.empty() && texMaps[t.mat].rgb) {
+		const TexMap &tm = texMaps[t.mat];
+		float ts, tv; triUV(t, h.u, h.v, ts, tv);
+		int tx = (int)std::floor((ts - std::floor(ts)) * tm.w), ty = (int)std::floor((tv - std::floor(tv)) * tm.h);
+		tx = std::min(std::max(tx, 0), tm.w - 1); ty = std::min(std::max(ty, 0), tm.h - 1);
+		const float *c = tm.rgb + ((size_t)ty * tm.w + tx) * 3;
+		alb = { c[0], c[1], c[2] };
+	}
 	const std::vector<V3> &pv = pass == 2 ? vS : vB, &pi = pass == 2 ? iS : iB;
 	V3 e = { 0, 0, 0 };
 	if (instValid[h.inst]) {
-		if (vertBaked[t.v[0]] && vertBaked[t.v[1]] && vertBaked[t.v[2]])
+		const long long xb = instBase[h.inst];
+		if (xb >= 0) {
+			const std::vector<V3> &px = pass == 2 ? xS : xB;
+			const uint32_t fv = meshes[in.mesh].firstVert;
+			const size_t a = (size_t)xb + (t.v[0] - fv), b = (size_t)xb + (t.v[1] - fv), c = (size_t)xb + (t.v[2] - fv);
+			if (xBaked[a] && xBaked[b] && xBaked[c])
+				e = px[a] * (1.0f - h.u - h.v) + px[b] * h.u + px[c] * h.v;
+			else
+				e = pi[h.inst] * facing(nq);
+		} else if (vertBaked[t.v[0]] && vertBaked[t.v[1]] && vertBaked[t.v[2]])
 			e = pv[t.v[0]] * (1.0f - h.u - h.v) + pv[t.v[1]] * h.u + pv[t.v[2]] * h.v;
 		else
 			e = pi[h.inst] * facing(nq);
@@ -288,7 +345,7 @@ static V3 hitLight(const Hit &h, V3 o, V3 d, int pass, uint32_t seed)
 				e = e + sunE * c;
 		}
 	}
-	return alb * e;
+	return alb * e * hitKeep(-dot(nq, d));
 }
 
 // one sample point: rays i0 .. i1 of the direction set; adds to s (sky) or b (bounce) depending on the pass
@@ -314,6 +371,10 @@ static void gather(V3 o, V3 n, uint32_t seed, int i0, int i1, int pass, V3 &acc)
 	}
 }
 
+// diagnostics (environment): GI_REGION="x y z radius" bakes only the placements around a point, GI_PASSES=1 or 2 stops
+// after the sky pass or the first bounce
+static float regionC[3], regionR = 0.0f;
+static int maxPass = 3;
 static std::atomic<int> nextInst;
 static std::atomic<long long> rayCount;
 
@@ -326,6 +387,10 @@ static void worker(int pass)
 		if (!instValid[ii]) continue;
 		const Inst &in = insts[ii];
 		const Mesh &m = meshes[in.mesh];
+		if (regionR > 0.0f) {		// diagnostics: only the placements around one point
+			const float dx = finst[ii].center[0] - regionC[0], dy = finst[ii].center[1] - regionC[1], dz = finst[ii].center[2] - regionC[2];
+			if (dx * dx + dy * dy + dz * dz > regionR * regionR) continue;
+		}
 		long long rays = 0;
 		// ---- the placement's own value: sample vertices of detail level 0
 		{
@@ -356,8 +421,9 @@ static void worker(int pass)
 				(pass == 1 ? iS : pass == 2 ? iB : iB2)[ii] = r;
 			}
 		}
-		// ---- per vertex, meshes placed once
-		if (placements[in.mesh] == 1) {
+		// ---- per vertex: meshes placed once, and every placement of a repeated mesh
+		const long long xb = instBase[ii];
+		if (placements[in.mesh] == 1 || xb >= 0) {
 			cen.assign((size_t)m.numVerts * 4, V3{ 0, 0, 0 }); cnt.assign(m.numVerts, 0);
 			for (uint32_t l = 0; l < m.numLods && l < 3; l++)
 				for (uint32_t s = m.lodFirstSub[l]; s < m.lodFirstSub[l] + m.lodNumSubs[l]; s++) {
@@ -373,7 +439,7 @@ static void worker(int pass)
 							if (cnt[i3[j]] < 4) { cen[(size_t)i3[j] * 4 + cnt[i3[j]]] = c; cnt[i3[j]]++; }
 					}
 				}
-			std::vector<V3> &out = pass == 1 ? vS : pass == 2 ? vB : vB2;
+			V3 *out = xb >= 0 ? &(pass == 1 ? xS : pass == 2 ? xB : xB2)[(size_t)xb] : &(pass == 1 ? vS : pass == 2 ? vB : vB2)[m.firstVert];
 			const int nr = pass == 3 ? std::max(8, NR / 4) : NR;
 			for (uint32_t j = 0; j < m.numVerts; j++) {
 				if (!cnt[j]) continue;
@@ -387,10 +453,10 @@ static void worker(int pass)
 				for (int c = 0; c < cnt[j]; c++) {
 					const V3 sl = pl + (cen[(size_t)j * 4 + c] - pl) * 0.2f;
 					const V3 p = mulR(in.R, sl) + V3{ in.t[0], in.t[1], in.t[2] } + n * 1.5f;
-					gather(p, n, vi * 2654435761u + (uint32_t)c * 97u, nr * c / cnt[j], nr * (c + 1) / cnt[j], pass, acc);
+					gather(p, n, vi * 2654435761u + (uint32_t)c * 97u + (xb >= 0 ? (uint32_t)ii * 40503u : 0u), nr * c / cnt[j], nr * (c + 1) / cnt[j], pass, acc);
 				}
-				out[vi] = acc * (1.0f / nr);
-				if (pass == 1) vertBaked[vi] = 1;
+				out[j] = acc * (1.0f / nr);
+				if (pass == 1) { if (xb >= 0) xBaked[(size_t)xb + j] = 1; else vertBaked[vi] = 1; }
 				rays += nr;
 			}
 		}
@@ -408,8 +474,9 @@ static void runPass(int pass, int threads)
 
 int main(int argc, char **argv)
 {
-	if (argc < 4) { std::printf("usage: bake_vertex_gi <in.tworld> <gi_inputs.txt> <out.tgi> [rays] [tsky] [debug raw]\n"); return 1; }
+	if (argc < 4) { std::printf("usage: bake_vertex_gi <in.tworld> <gi_inputs.txt> <out.tgi> [rays] [tsky] [debug raw or -] [0 = no per-placement vertex light]\n"); return 1; }
 	NR = argc > 4 ? std::atoi(argv[4]) : 64;
+	const bool perPlacement = !(argc > 7 && argv[7][0] == '0');		// repeated meshes: light per vertex of every placement
 	const auto t0 = std::chrono::steady_clock::now();
 	auto secs = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
 	FILE *f = std::fopen(argv[1], "rb");
@@ -435,6 +502,8 @@ int main(int argc, char **argv)
 			if (!std::strcmp(tag, "sun")) { if (std::fscanf(g, "%f %f %f %f %f %f", &sunDir.x, &sunDir.y, &sunDir.z, &sunE.x, &sunE.y, &sunE.z) != 6) return 1; }
 			else if (!std::strcmp(tag, "sky")) { for (int i = 0; i < 9; i++) for (int c = 0; c < 3; c++) if (std::fscanf(g, "%f", &skySH[i][c]) != 1) return 1; }
 			else if (!std::strcmp(tag, "bouncegain")) { if (std::fscanf(g, "%f", &bounceGain) != 1) return 1; }
+			else if (!std::strcmp(tag, "bouncegain2")) { if (std::fscanf(g, "%f", &bounceGain2) != 1) return 1; }
+			else if (!std::strcmp(tag, "diffloss")) { for (int k = 0; k < 9; k++) if (std::fscanf(g, "%f", &diffLoss[k]) != 1) return 1; }
 			else if (!std::strcmp(tag, "interior")) { float b6[6]; for (float &v : b6) if (std::fscanf(g, "%f", &v) != 1) return 1; for (float v : b6) interiorBoxes.push_back(v); }
 			else if (!std::strcmp(tag, "skymap")) {
 				if (std::fscanf(g, "%d %d", &skyW, &skyH) != 2) return 1;
@@ -449,6 +518,32 @@ int main(int argc, char **argv)
 		std::fclose(g);
 		if (mi != matIn.size()) { std::printf("inputs list %zu materials, the world has %zu\n", mi, matIn.size()); return 1; }
 		sunDir = norm(sunDir);
+		// texture maps: "GIMP", version 1, entries; per entry: material, kind (0: solid share, bytes; 1: colour, 3 floats), width, height, data
+		{
+			const std::string mp = std::string(argv[2]) + ".maps";
+			FILE *q = std::getenv("GI_NO_MAPS") ? NULL : std::fopen(mp.c_str(), "rb");
+			if (q) {
+				_fseeki64(q, 0, SEEK_END); const long long n = _ftelli64(q); _fseeki64(q, 0, SEEK_SET);
+				texMapData.resize((size_t)n);
+				if (std::fread(texMapData.data(), 1, (size_t)n, q) != (size_t)n || n < 12 || std::memcmp(texMapData.data(), "GIMP", 4)) { std::printf("cannot read %s\n", mp.c_str()); return 1; }
+				std::fclose(q);
+				texMaps.assign(matIn.size(), TexMap{ 0, 0, NULL, NULL });
+				size_t o = 12; int na = 0, nc = 0;
+				const uint32_t cnt = *(const uint32_t *)(texMapData.data() + 8);
+				for (uint32_t e = 0; e < cnt; e++) {
+					if (o + 16 > texMapData.size()) { std::printf("%s is cut short\n", mp.c_str()); return 1; }
+					const int32_t *hd = (const int32_t *)(texMapData.data() + o); o += 16;
+					const size_t bytes = (size_t)hd[2] * hd[3] * (hd[1] ? 12 : 1);
+					if (hd[0] < 0 || (size_t)hd[0] >= matIn.size() || o + bytes > texMapData.size()) { std::printf("%s is cut short\n", mp.c_str()); return 1; }
+					TexMap &tm = texMaps[hd[0]];
+					// one size per material: the colour map decides it when both exist, so they are stored at the same size
+					tm.w = hd[2]; tm.h = hd[3];
+					if (hd[1]) { tm.rgb = (const float *)(texMapData.data() + o); nc++; } else { tm.a = texMapData.data() + o; na++; }
+					o += bytes;
+				}
+				std::printf("texture maps: %d materials by how solid they are, %d by colour\n", na, nc);
+			}
+		}
 	}
 	std::vector<uint8_t> tsky(H.numInstances, 0);
 	if (argc > 5 && argv[5][0] && std::strcmp(argv[5], "-")) {
@@ -456,6 +551,7 @@ int main(int argc, char **argv)
 		if (g) { std::fseek(g, 12, SEEK_SET); if (std::fread(tsky.data(), 1, tsky.size(), g) != tsky.size()) std::printf("short .tsky\n"); std::fclose(g); }
 	}
 
+	gVerts = verts.data();
 	placements.assign(H.numMeshes, 0);
 	for (const Instance &i : finst) if (i.mesh < H.numMeshes) placements[i.mesh]++;
 
@@ -528,18 +624,70 @@ int main(int argc, char **argv)
 	const V3 zero = { 0, 0, 0 };
 	vS.assign(H.numVerts, zero); vB.assign(H.numVerts, zero); vB2.assign(H.numVerts, zero); vertBaked.assign(H.numVerts, 0);
 	iS.assign(H.numInstances, zero); iB.assign(H.numInstances, zero); iB2.assign(H.numInstances, zero);
-	const int threads = std::max(1u, std::thread::hardware_concurrency());
-	for (int pass = 1; pass <= 3; pass++) {
-		runPass(pass, threads);
-		std::printf("pass %d: %lld rays so far, %.0f s\n", pass, (long long)rayCount, secs()); std::fflush(stdout);
+	instBase.assign(H.numInstances, -1);
+	long long xTotal = 0, xInst = 0;
+	if (perPlacement) {
+		std::vector<uint8_t> meshStatic(H.numMeshes, 0);
+		for (uint32_t mi = 0; mi < H.numMeshes; mi++) {
+			const Mesh &m = meshes[mi];
+			// only meshes that are mostly static and opaque: a tree's few trunk vertices are not worth a sample for
+			// each of its leaf vertices (samples are stored for the whole mesh, in its vertex order)
+			std::vector<uint8_t> used(m.numVerts, 0); uint32_t nu = 0;
+			for (uint32_t l = 0; l < m.numLods && l < 3; l++)
+				for (uint32_t s = m.lodFirstSub[l]; s < m.lodFirstSub[l] + m.lodNumSubs[l]; s++) {
+					const Submesh &sb = subs[s];
+					if (!staticOpaque(mats[sb.material].flags)) continue;
+					for (uint32_t k = 0; k < sb.numIndexes; k++) {
+						const uint32_t vi = idx[m.firstIndex + sb.firstIndex + k];
+						if (vi < m.numVerts && !used[vi]) { used[vi] = 1; nu++; }
+					}
+				}
+			meshStatic[mi] = nu > 0 && nu * 10u >= m.numVerts * 6u;
+		}
+		for (uint32_t i = 0; i < H.numInstances; i++) {
+			const int mi = insts[i].mesh;
+			if (placements[mi] > 1 && meshStatic[mi] && instValid[i]) { instBase[i] = xTotal; xTotal += meshes[mi].numVerts; xInst++; }
+		}
+		xS.assign((size_t)xTotal, zero); xB.assign((size_t)xTotal, zero); xB2.assign((size_t)xTotal, zero); xBaked.assign((size_t)xTotal, 0);
+		std::printf("repeated meshes: %lld placements, %lld vertex samples\n", xInst, xTotal); std::fflush(stdout);
 	}
+	const int threads = std::max(1u, std::thread::hardware_concurrency());
+	if (const char *e = std::getenv("GI_REGION")) std::sscanf(e, "%f %f %f %f", &regionC[0], &regionC[1], &regionC[2], &regionR);
+	if (const char *e = std::getenv("GI_PASSES")) maxPass = std::atoi(e);
+	// The three parts (sky, first bounce, second bounce) of every sample can be kept (GI_RAW_OUT=file) and read back
+	// instead of traced (GI_RAW_IN=file): the factors on the bounces are then a matter of seconds, not hours.
+	auto rawIO = [&](const char *path, bool write) -> bool {
+		FILE *r = std::fopen(path, write ? "wb" : "rb");
+		if (!r) return false;
+		uint32_t hd[4] = { 0x31524754u, H.numVerts, H.numInstances, (uint32_t)xTotal }, in[4];
+		bool ok = true;
+		if (write) std::fwrite(hd, 4, 4, r);
+		else ok = std::fread(in, 4, 4, r) == 4 && in[0] == hd[0] && in[1] == hd[1] && in[2] == hd[2] && in[3] == hd[3];
+		auto io = [&](void *ptr, size_t bytes) { if (ok && bytes) ok = (write ? std::fwrite(ptr, 1, bytes, r) : std::fread(ptr, 1, bytes, r)) == bytes; };
+		io(vS.data(), vS.size() * sizeof(V3)); io(vB.data(), vB.size() * sizeof(V3)); io(vB2.data(), vB2.size() * sizeof(V3)); io(vertBaked.data(), vertBaked.size());
+		io(iS.data(), iS.size() * sizeof(V3)); io(iB.data(), iB.size() * sizeof(V3)); io(iB2.data(), iB2.size() * sizeof(V3));
+		io(xS.data(), xS.size() * sizeof(V3)); io(xB.data(), xB.size() * sizeof(V3)); io(xB2.data(), xB2.size() * sizeof(V3)); io(xBaked.data(), xBaked.size());
+		std::fclose(r);
+		return ok;
+	};
+	const char *rawIn = std::getenv("GI_RAW_IN"), *rawOut = std::getenv("GI_RAW_OUT");
+	if (rawIn) {
+		if (!rawIO(rawIn, false)) { std::printf("cannot read %s (or it belongs to another world file)\n", rawIn); return 1; }
+		std::printf("parts read from %s\n", rawIn);
+	} else {
+		for (int pass = 1; pass <= maxPass; pass++) {
+			runPass(pass, threads);
+			std::printf("pass %d: %lld rays so far, %.0f s\n", pass, (long long)rayCount, secs()); std::fflush(stdout);
+		}
+		if (rawOut) std::printf("parts %s %s\n", rawIO(rawOut, true) ? "written to" : "NOT written to", rawOut);
+	}
+	if (bounceGain2 < 0.0f) bounceGain2 = bounceGain;
 
 	// vertices that share a position and normal (UV seams) get the same value; then one smoothing step along edges
 	std::vector<V3> light(H.numVerts, zero);
-	for (uint32_t i = 0; i < H.numVerts; i++) light[i] = vS[i] + (vB[i] + vB2[i]) * bounceGain;
-	for (uint32_t mi = 0; mi < H.numMeshes; mi++) {
-		const Mesh &m = meshes[mi];
-		if (placements[mi] != 1) continue;
+	for (uint32_t i = 0; i < H.numVerts; i++) light[i] = vS[i] + vB[i] * bounceGain + vB2[i] * bounceGain2;
+	auto finish = [&](const Mesh &m, V3 *lightM, const uint8_t *bakedM) {
+		V3 *light = lightM - m.firstVert; const uint8_t *vertBaked = bakedM - m.firstVert;		// indexed like the world's arrays below
 		std::unordered_map<uint64_t, std::pair<V3, int>> weld;
 		auto key = [&](uint32_t vi) {
 			const Vertex &v = verts[vi];
@@ -572,6 +720,42 @@ int main(int argc, char **argv)
 			}
 		for (uint32_t j = 0; j < m.numVerts; j++)
 			if (wsum[j] > 0.0f) light[m.firstVert + j] = light[m.firstVert + j] * 0.6f + sum[j] * (0.4f / wsum[j]);
+	};
+	for (uint32_t mi = 0; mi < H.numMeshes; mi++)
+		if (placements[mi] == 1) finish(meshes[mi], light.data() + meshes[mi].firstVert, vertBaked.data() + meshes[mi].firstVert);
+	// repeated meshes: each placement's own values, the same welding and smoothing; vertices no opaque triangle uses
+	// get the placement's value for their direction. Written next to the .tgi as <name>.tgix: "TGX1", version 1,
+	// placements, samples, row width, then the first sample of every placement (int32, -1 = none) and 4 bytes per sample.
+	if (xTotal > 0) {
+		for (size_t i = 0; i < (size_t)xTotal; i++) xS[i] = xS[i] + xB[i] * bounceGain + xB2[i] * bounceGain2;
+		std::vector<V3>().swap(xB); std::vector<V3>().swap(xB2);
+		for (uint32_t i = 0; i < H.numInstances; i++) {
+			if (instBase[i] < 0) continue;
+			const Inst &in = insts[i]; const Mesh &m = meshes[in.mesh];
+			V3 *L = xS.data() + instBase[i]; const uint8_t *Bk = xBaked.data() + instBase[i];
+			finish(m, L, Bk);
+			const V3 il = iS[i] + iB[i] * bounceGain + iB2[i] * bounceGain2;
+			for (uint32_t j = 0; j < m.numVerts; j++) {
+				if (Bk[j]) continue;
+				const Vertex &v = verts[m.firstVert + j];
+				V3 n = { v.normal[0], v.normal[1], v.normal[2] };
+				L[j] = dot(n, n) < 1e-8f ? il : il * facing(norm(mulRT(in.Ri, n)));
+			}
+		}
+		const uint32_t W = 8192;
+		std::string xn = std::string(argv[3]) + "x";
+		FILE *x = std::fopen(xn.c_str(), "wb");
+		if (!x) { std::printf("cannot write %s\n", xn.c_str()); return 1; }
+		auto enc8 = [](float v) { return (uint8_t)std::min(255.0f, 255.0f * std::sqrt(std::max(v, 0.0f) * 0.5f) + 0.5f); };
+		const uint32_t xh[4] = { 1, H.numInstances, (uint32_t)xTotal, W };
+		std::fwrite("TGX1", 1, 4, x); std::fwrite(xh, 4, 4, x);
+		std::vector<int32_t> base(H.numInstances);
+		for (uint32_t i = 0; i < H.numInstances; i++) base[i] = (int32_t)instBase[i];
+		std::fwrite(base.data(), 4, base.size(), x);
+		std::vector<uint8_t> xo((size_t)xTotal * 4);
+		for (size_t i = 0; i < (size_t)xTotal; i++) { xo[i * 4] = enc8(xS[i].x); xo[i * 4 + 1] = enc8(xS[i].y); xo[i * 4 + 2] = enc8(xS[i].z); xo[i * 4 + 3] = 255; }
+		std::fwrite(xo.data(), 1, xo.size(), x); std::fclose(x);
+		std::printf("wrote %s: %lld samples\n", xn.c_str(), xTotal);
 	}
 
 	auto enc = [](float v) { return (uint8_t)std::min(255.0f, 255.0f * std::sqrt(std::max(v, 0.0f) * 0.5f) + 0.5f); };
@@ -590,12 +774,12 @@ int main(int argc, char **argv)
 	out.assign((size_t)H.numInstances * 4, 0);
 	long long ni = 0;
 	for (uint32_t i = 0; i < H.numInstances; i++) {
-		const V3 l = iS[i] + (iB[i] + iB2[i]) * bounceGain;
+		const V3 l = iS[i] + iB[i] * bounceGain + iB2[i] * bounceGain2;
 		out[i * 4] = enc(l.x); out[i * 4 + 1] = enc(l.y); out[i * 4 + 2] = enc(l.z); out[i * 4 + 3] = instValid[i] ? 255 : 0;
 		ni += instValid[i];
 	}
 	std::fwrite(out.data(), 1, out.size(), o); std::fclose(o);
-	if (argc > 6) {
+	if (argc > 6 && std::strcmp(argv[6], "-")) {
 		FILE *d = std::fopen(argv[6], "wb");
 		if (d) {
 			std::fwrite(vS.data(), sizeof(V3), vS.size(), d); std::fwrite(vB.data(), sizeof(V3), vB.size(), d); std::fwrite(vB2.data(), sizeof(V3), vB2.size(), d);

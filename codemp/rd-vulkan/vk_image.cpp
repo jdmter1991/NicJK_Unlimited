@@ -1014,7 +1014,7 @@ static int vk_bc_block_bytes( int format )
 // bytes per texel for uncompressed formats that are uploaded exactly as stored (no conversion), 0 otherwise
 static int vk_raw_texel_bytes( int format )
 {
-	return ( format == VK_FORMAT_R16_UNORM ) ? 2 : 0;
+	return ( format == VK_FORMAT_R16_UNORM ) ? 2 : ( ( format == VK_FORMAT_R16G16_UNORM ) ? 4 : 0 );
 }
 
 void vk_upload_image_data( image_t *image, int x, int y, int width, 
@@ -1174,8 +1174,9 @@ static void allocate_and_bind_image_memory( VkImage image ) {
 
 	qvkGetImageMemoryRequirements(vk.device, image, &memory_requirements);
 
-	// allow up to double the chunk size, if required
-	if ( memory_requirements.size > (vk.image_chunk_size * 2) ) {
+	// Up to double the chunk size shares a chunk with other images; a larger image gets a chunk of its own size
+	// (NicJK: the cooked world's data textures - light per placement, the finer shadow map - are 130 to 170 MB).
+	if ( memory_requirements.size > (VkDeviceSize)512 * 1024 * 1024 ) {
 		Com_Error(ERR_DROP, "Vulkan: could not allocate memory, image is too large (%ikbytes).",
 			(int)(memory_requirements.size / 1024));
 	}
@@ -1212,6 +1213,8 @@ static void allocate_and_bind_image_memory( VkImage image ) {
 			size = vk.image_chunk_size;
 		else {
 			size = (vk.image_chunk_size * 2);
+			if ( memory_requirements.size > size )
+				size = memory_requirements.size;
 
 			ri.Printf(PRINT_DEVELOPER, "Vulkan: create new large memory chunk for image with size (%ikbytes)\n",
 				(int)(memory_requirements.size / 1024));
@@ -1519,6 +1522,7 @@ static image_t *R_LoadDDSImage( const char *name, imgFlags_t flags, int hash )
 		else if ( dxgi == 76 || dxgi == 77 || dxgi == 78 )	format = VK_FORMAT_BC3_UNORM_BLOCK;
 		else if ( dxgi == 97 || dxgi == 98 || dxgi == 99 )	format = VK_FORMAT_BC7_UNORM_BLOCK;
 		else if ( dxgi == 56 )								format = VK_FORMAT_R16_UNORM;	// data maps (cooked-world sun shadows)
+		else if ( dxgi == 35 )								format = VK_FORMAT_R16G16_UNORM;	// the same with a second value per texel
 	}
 	else if ( fourcc == 0x31545844 /* DXT1 */ )	format = VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
 	else if ( fourcc == 0x35545844 /* DXT5 */ )	format = VK_FORMAT_BC3_UNORM_BLOCK;
