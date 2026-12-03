@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "qcommon/q_shared.h"
 #include "bg_public.h"
 #include "bg_local.h"
+#include "bg_animremap.h"
 
 extern bgEntity_t *pm_entSelf;
 #include "w_saber.h"
@@ -4288,8 +4289,9 @@ weapChecks:
    played on its entire body, running too. The game's own skeleton: never (its legs run on under a swing, as they did) */
 qboolean BG_OwnFullBodySwing( int anim )
 {
-	return (qboolean)( pm_entSelf && pm_entSelf->localAnimIndex > 1
-		&& anim >= BOTH_A5_T__B_ && anim < BOTH_A5_T__B_ + SABER_ANIM_GROUP_SIZE );
+	return (qboolean)( pm_entSelf && anim >= BOTH_A5_T__B_ && anim < BOTH_A5_T__B_ + SABER_ANIM_GROUP_SIZE
+		&& ( pm_entSelf->localAnimIndex > 1
+			 || ( pm_entSelf->localAnimIndex == 0 && pm && pm->ps && BG_AnimRemap_SwtorClient( pm->ps->clientNum ) ) ) );
 }
 
 void PM_SetSaberMove(short newMove)
