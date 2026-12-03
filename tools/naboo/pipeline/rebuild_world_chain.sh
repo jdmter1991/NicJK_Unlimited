@@ -23,10 +23,20 @@ cp q3base/base/maps/naboo_theed_own.bsp $G/maps/naboo_theed.bsp
 if [ -f q3base/base/maps/naboo_theed.tcol ]; then cp q3base/base/maps/naboo_theed.tcol $G/maps/; else rm -f $G/maps/naboo_theed.tcol; fi
 cp export/city/botroutes/naboo_theed.wnt $G/botroutes/
 step glow_lights; py tools/glow_lights.py $G naboo_theed 2>&1 | tail -1 | tee -a "$L"
+# sun shadows: the main map and the finer one over the centre (build_tools/shadow_raster.exe, about a minute); the
+# lamp bake below reads the sun-only copy and appends its rows
+step sun_shadow; py tools/bake_sun_shadow.py $G naboo_theed 2>&1 | grep "placements used\|covered" | cut -c1-200 | tee -a "$L"
+cp $G/maps/naboo_theed_shadow.dds $G/maps/naboo_theed_shadow_sun.dds
+py tools/bake_sun_shadow.py $G naboo_theed --detail 2>&1 | grep "placements used\|edge over" | cut -c1-200 | tee -a "$L"
 step lamp_occlusion; py tools/bake_lamp_occlusion.py $G naboo_theed export/city 2>&1 | tail -1 | tee -a "$L"
 # sky and bounce light of the source scene per vertex and placement (needs export/audit/sky_probe.json from
 # tools/audit_sky_probe.py, once per source scene)
 step source_light; py tools/bake_gi_inputs.py $G naboo_theed export/audit/sky_probe.json export/city/gi_inputs.txt | cut -c1-200 | tee -a "$L"
-build_tools/bake_vertex_gi.exe $G/maps/naboo_theed.tworld export/city/gi_inputs.txt $G/maps/naboo_theed.tgi 64 $G/maps/naboo_theed.tsky 2>&1 | tail -2 | cut -c1-300 | tee -a "$L"
+# about 2.5 hours. The parts are kept (GI_RAW_OUT): with GI_RAW_IN=export/city/gi/parts.raw the factors on the
+# bounces (tools/fit_gi_gains.py) can be changed in seconds. The renderer reads the packed form (tools/pack_gix.py).
+mkdir -p export/city/gi
+GI_RAW_OUT=export/city/gi/parts.raw build_tools/bake_vertex_gi.exe $G/maps/naboo_theed.tworld export/city/gi_inputs.txt export/city/gi/naboo_theed.tgi 64 $G/maps/naboo_theed.tsky 2>&1 | tail -2 | cut -c1-300 | tee -a "$L"
+cp export/city/gi/naboo_theed.tgi $G/maps/naboo_theed.tgi
+py tools/pack_gix.py export/city/gi/naboo_theed.tgix $G/maps naboo_theed 2>&1 | tail -1 | tee -a "$L"
 step floorcheck; py tools/visual_vs_collision.py $G naboo_theed city 60000 2>&1 | grep -a "within_64\|no_collision" | tee -a "$L"
 step done

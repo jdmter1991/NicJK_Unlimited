@@ -124,7 +124,12 @@
   "sample_step_texels": 0.5,
   "raster_sub": 3,
   "raster_rank": 5,
-  "detail_box_units": [-5036, -8904, 5400, 8200],
+  "detail_box_units": [
+   -5036,
+   -8904,
+   5400,
+   8200
+  ],
   "detail_scale": 3,
   "detail_min_caster_radius_units": 16.0,
   "bounds_units": [
@@ -156,7 +161,18 @@
   0.25
  ],
  "foliage_alpha_gain_overrides": {
-  "t_naboobase_bg_tree_01_ca": 1.0
+  "t_nat_nab_tree_branches_01_ca": 2.0,
+  "t_nat_nab_tree_branches_02_ca": 2.0,
+  "t_nat_nab_treepoplarbranch_01_ca": 2.0,
+  "t_nat_nab_bushes_branches_01_ca": 1.25,
+  "t_nat_nab_flowers_01_ca": 1.25,
+  "t_nat_nab_vines_01_ca": 1.25,
+  "t_ms_naboo_twigs_01_cs": 1.6667,
+  "t_ms_naboobase_groundleaves_01_c": 1.0,
+  "t_ms_takodanabase_meshgrass_01_c": 1.0,
+  "t_ms_takodanabase_twigs_01_c": 1.0,
+  "t_naboobase_bg_tree_01_ca": 1.0,
+  "t_nat_tak_takodanabase_groundbranches_m_01_c": 1.0
  },
  "glass_tint": [
   0.16,
@@ -200,5 +216,24 @@
   ]
  },
  "canal_water": true,
- "_note_canal_water": "2026-11-27, user: 'the canals and rivers need to just be flowing water': the source's dry canal stretches that join two pieces of its water get water at the river's height (tools/canal_water.py). Terrain unchanged."
+ "_note_canal_water": "2026-11-27, user: 'the canals and rivers need to just be flowing water': the source's dry canal stretches that join two pieces of its water get water at the river's height (tools/canal_water.py). Terrain unchanged.",
+ "source_fog": {
+  "_comment": "The source scene's height fog (object HeightFog_Cloudy, Principled Volume): density = density_at_0 * exp( -falloff_per_m * z ), z in source metres; box in source metres. glow_scale: the fog's own glow as measured on a test ball in the source scene (export/audit/ball_scene) against the plain single-scattering estimate.",
+  "density_at_0": 0.00043,
+  "falloff_per_m": 0.00286,
+  "color": [
+   0.78,
+   0.86,
+   1.0
+  ],
+  "box_m": [
+   -4100.0,
+   -4100.0,
+   160.0,
+   4100.0,
+   4100.0,
+   800.0
+  ],
+  "glow_scale": 0.73
+ }
 }

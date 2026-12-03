@@ -116,6 +116,30 @@ static inline bool boxHit(const float *lo, const float *hi, const float *o, cons
 }
 
 // closest hit inside one mesh; returns the triangle index or -1 and shortens tmax
+// The source renderer (Cycles) lets a light ray cross only so many surfaces of see-through materials, whether or not
+// the ray meets a leaf on them: the next one stops it (its 'transparent bounces' limit; 'cardlimit' in the inputs,
+// GI_CARD_LIMIT in the environment, 0 = no limit). Under a tree's many leaf cards that makes the source's shade several
+// times darker than the leaves alone would. The nearest crossings of a ray are kept here to apply the same rule.
+static int cardLimit = 0;
+static thread_local float passT[64];
+static int cutoutOpaque = 0;		// diagnostics (GI_CUTOUT_OPAQUE): leaf cards stop every ray
+static thread_local int passN = 0;
+static inline void notePass(float t)
+{
+	if (cardLimit <= 0) return;
+	if (passN < cardLimit) { passT[passN++] = t; return; }
+	int far = 0;
+	for (int k = 1; k < passN; k++) if (passT[k] > passT[far]) far = k;
+	if (t < passT[far]) passT[far] = t;
+}
+// true when the ray has crossed its limit of cards before it gets as far as tEnd
+static inline bool cardsStop(float tEnd)
+{
+	if (cardLimit <= 0 || passN < cardLimit) return false;
+	for (int k = 0; k < passN; k++) if (passT[k] >= tEnd) return false;
+	return true;
+}
+
 static int meshTrace(int root, V3 o, V3 d, float tmin, float &tmax, float &bu, float &bv, uint32_t seed, bool any)
 {
 	const float oo[3] = { o.x, o.y, o.z };
@@ -145,17 +169,24 @@ static int meshTrace(int root, V3 o, V3 d, float tmin, float &tmax, float &bu, f
 				const float tt = dot(t.e2, q) * id;
 				if (tt <= tmin || tt >= tmax) continue;
 				float cov = matIn[t.mat].cov;
-				if (!texMaps.empty() && texMaps[t.mat].a) {
+				if (cutoutOpaque == 2 && (cov < 0.999f || (!texMaps.empty() && texMaps[t.mat].a))) {
+					continue;			// diagnostics: leaf cards are not there at all
+				} else if (cutoutOpaque) {
+				} else if (!texMaps.empty() && texMaps[t.mat].a) {
 					// the source draws these with hashed transparency: a ray passes with the chance the texture gives there
 					const TexMap &tm = texMaps[t.mat];
 					float ts, tv; triUV(t, u, v, ts, tv);
 					int tx = (int)std::floor((ts - std::floor(ts)) * tm.w), ty = (int)std::floor((tv - std::floor(tv)) * tm.h);
 					tx = std::min(std::max(tx, 0), tm.w - 1); ty = std::min(std::max(ty, 0), tm.h - 1);
 					cov = tm.a[(size_t)ty * tm.w + tx] * (1.0f / 255.0f);
-					if ((hash32(seed ^ (uint32_t)ti * 0x9e3779b9U ^ (uint32_t)(u * 65535.0f) * 0x85ebca6bU ^ ((uint32_t)(v * 65535.0f) << 16)) & 0xffff) * (1.0f / 65536.0f) >= cov)
+					if ((hash32(seed ^ (uint32_t)ti * 0x9e3779b9U ^ (uint32_t)(u * 65535.0f) * 0x85ebca6bU ^ ((uint32_t)(v * 65535.0f) << 16)) & 0xffff) * (1.0f / 65536.0f) >= cov) {
+						notePass(tt);
 						continue;
-				} else if (cov < 0.999f && (hash32(seed ^ (uint32_t)ti * 0x9e3779b9U) & 0xffff) * (1.0f / 65536.0f) >= cov)
+					}
+				} else if (cov < 0.999f && (hash32(seed ^ (uint32_t)ti * 0x9e3779b9U) & 0xffff) * (1.0f / 65536.0f) >= cov) {
+					notePass(tt);
 					continue;				// through a gap between leaves
+				}
 				tmax = tt; best = ti; bu = u; bv = v;
 				if (any) return best;
 			}
@@ -213,6 +244,7 @@ static bool sceneTrace(V3 o, V3 d, float tmax, Hit &h, uint32_t seed, bool any)
 	for (int k = 0; k < 3; k++) inv[k] = 1.0f / (std::fabs(dd[k]) > 1e-12f ? dd[k] : 1e-12f);
 	int stack[96], sp = 0;
 	h.inst = -1; h.t = tmax;
+	passN = 0;
 	stack[sp++] = 0;
 	while (sp) {
 		const TNode &n = tnodes[stack[--sp]];
@@ -233,6 +265,8 @@ static bool sceneTrace(V3 o, V3 d, float tmax, Hit &h, uint32_t seed, bool any)
 			else { stack[sp++] = n.left; stack[sp++] = n.right; }
 		}
 	}
+	// too many cards crossed on the way: the ray ends there and carries no light (inst -2: stopped, nothing to shade)
+	if (cardsStop(h.t)) { h.inst = -2; return true; }
 	return h.inst >= 0;
 }
 
@@ -348,6 +382,26 @@ static V3 hitLight(const Hit &h, V3 o, V3 d, int pass, uint32_t seed)
 	return alb * e * hitKeep(-dot(nq, d));
 }
 
+// The source scene's height fog (a box of thin scattering haze over the whole map, 'fog' in the inputs): density at
+// height 0 and its fall-off per unit, the colour it scatters with, the box. A ray to the sky loses exp( -depth ) of
+// the sky's light on the way (the source counts that in its direct light), and the fog along it throws the same
+// share of the sun's and sky's light around it back along the ray (the source counts that as indirect light).
+static bool fogOn = false;
+static float fogA = 0.0f, fogK = 0.0f, fogBox[6];
+static V3 fogColor = { 1, 1, 1 }, fogSource = { 0, 0, 0 };		// fogSource: what a fog particle sends on in every direction, per unit of depth
+static inline float fogDepth(V3 o, V3 d)
+{
+	float sMax = 1e30f;
+	const float oo[3] = { o.x, o.y, o.z }, dd[3] = { d.x, d.y, d.z };
+	for (int k = 0; k < 3; k++) {
+		if (oo[k] < fogBox[k] || oo[k] > fogBox[k + 3]) return 0.0f;		// outside the box: none (the map lies inside)
+		if (dd[k] > 1e-9f) sMax = std::min(sMax, (fogBox[k + 3] - oo[k]) / dd[k]);
+		else if (dd[k] < -1e-9f) sMax = std::min(sMax, (fogBox[k] - oo[k]) / dd[k]);
+	}
+	const float a0 = fogA * std::exp(-fogK * o.z), q = fogK * d.z * sMax;
+	return std::fabs(q) < 1e-4f ? a0 * sMax : a0 * sMax * (1.0f - std::exp(-q)) / q;
+}
+static thread_local V3 *probeSplit = NULL;		// GI_PROBE: the sky light by the ray's height (below the horizon, to 15, to 45, above)
 // one sample point: rays i0 .. i1 of the direction set; adds to s (sky) or b (bounce) depending on the pass
 static void gather(V3 o, V3 n, uint32_t seed, int i0, int i1, int pass, V3 &acc)
 {
@@ -363,10 +417,14 @@ static void gather(V3 o, V3 n, uint32_t seed, int i0, int i1, int pass, V3 &acc)
 		Hit h;
 		const uint32_t rs = hash32(seed + (uint32_t)i * 7919u);
 		if (sceneTrace(o, d, FAR_T, h, rs, false)) {
-			if (pass >= 2)
+			if (pass >= 2 && h.inst >= 0)
 				acc = acc + hitLight(h, o, d, pass, rs);
 		} else if (pass == 1) {
-			acc = acc + skyRadiance(d);
+			const V3 L = fogOn ? skyRadiance(d) * std::exp(-fogDepth(o, d)) : skyRadiance(d);
+			acc = acc + L;
+			if (probeSplit) { V3 &q = probeSplit[d.z < 0.0f ? 0 : d.z < 0.2588f ? 1 : d.z < 0.7071f ? 2 : 3]; q = q + L; }
+		} else if (pass == 2 && fogOn) {
+			acc = acc + fogSource * (1.0f - std::exp(-fogDepth(o, d)));
 		}
 	}
 }
@@ -374,6 +432,14 @@ static void gather(V3 o, V3 n, uint32_t seed, int i0, int i1, int pass, V3 &acc)
 // diagnostics (environment): GI_REGION="x y z radius" bakes only the placements around a point, GI_PASSES=1 or 2 stops
 // after the sky pass or the first bounce
 static float regionC[3], regionR = 0.0f;
+// where a vertex's light is sampled: moved towards the centres of its triangles by samplePull of the way and lifted
+// off the surface by sampleLift units (GI_PULL, GI_LIFT in the environment)
+static float samplePull = 0.2f, sampleLift = 1.5f;
+// share of a vertex's light taken from its neighbours along edges after the bake (GI_SMOOTH): hides the grain of 64 rays
+static float smoothShare = 0.4f;
+// cutout meshes under this radius (units) block no light (GI_SMALL_CUTOUT). 0: every plant blocks, as in the source;
+// leaving out those under 80 units let 3 % more sky light in on average and 7 % next to bushes
+static float smallCutout = 0.0f;
 static int maxPass = 3;
 static std::atomic<int> nextInst;
 static std::atomic<long long> rayCount;
@@ -451,8 +517,8 @@ static void worker(int pass)
 				const V3 pl = { v.xyz[0], v.xyz[1], v.xyz[2] };
 				V3 acc = { 0, 0, 0 };
 				for (int c = 0; c < cnt[j]; c++) {
-					const V3 sl = pl + (cen[(size_t)j * 4 + c] - pl) * 0.2f;
-					const V3 p = mulR(in.R, sl) + V3{ in.t[0], in.t[1], in.t[2] } + n * 1.5f;
+					const V3 sl = pl + (cen[(size_t)j * 4 + c] - pl) * samplePull;
+					const V3 p = mulR(in.R, sl) + V3{ in.t[0], in.t[1], in.t[2] } + n * sampleLift;
 					gather(p, n, vi * 2654435761u + (uint32_t)c * 97u + (xb >= 0 ? (uint32_t)ii * 40503u : 0u), nr * c / cnt[j], nr * (c + 1) / cnt[j], pass, acc);
 				}
 				out[j] = acc * (1.0f / nr);
@@ -503,6 +569,12 @@ int main(int argc, char **argv)
 			else if (!std::strcmp(tag, "sky")) { for (int i = 0; i < 9; i++) for (int c = 0; c < 3; c++) if (std::fscanf(g, "%f", &skySH[i][c]) != 1) return 1; }
 			else if (!std::strcmp(tag, "bouncegain")) { if (std::fscanf(g, "%f", &bounceGain) != 1) return 1; }
 			else if (!std::strcmp(tag, "bouncegain2")) { if (std::fscanf(g, "%f", &bounceGain2) != 1) return 1; }
+			else if (!std::strcmp(tag, "fog")) {
+				if (std::fscanf(g, "%f %f %f %f %f", &fogA, &fogK, &fogColor.x, &fogColor.y, &fogColor.z) != 5) return 1;
+				for (int k = 0; k < 6; k++) if (std::fscanf(g, "%f", &fogBox[k]) != 1) return 1;
+				fogOn = fogA > 0.0f && !std::getenv("GI_NO_FOG");
+			}
+			else if (!std::strcmp(tag, "cardlimit")) { if (std::fscanf(g, "%d", &cardLimit) != 1) return 1; cardLimit = std::min(std::max(cardLimit, 0), 64); }
 			else if (!std::strcmp(tag, "diffloss")) { for (int k = 0; k < 9; k++) if (std::fscanf(g, "%f", &diffLoss[k]) != 1) return 1; }
 			else if (!std::strcmp(tag, "interior")) { float b6[6]; for (float &v : b6) if (std::fscanf(g, "%f", &v) != 1) return 1; for (float v : b6) interiorBoxes.push_back(v); }
 			else if (!std::strcmp(tag, "skymap")) {
@@ -518,6 +590,21 @@ int main(int argc, char **argv)
 		std::fclose(g);
 		if (mi != matIn.size()) { std::printf("inputs list %zu materials, the world has %zu\n", mi, matIn.size()); return 1; }
 		sunDir = norm(sunDir);
+		if (fogOn) {
+			// what the fog sends on: the sun's light (irradiance / 4 pi = sunE / 4, sunE being irradiance over pi) and
+			// the sky's mean radiance over all directions, times the fog's colour
+			V3 mean = { 0, 0, 0 }; double wsum = 0.0;
+			if (skyW) {
+				for (int y = 0; y < skyH; y++) {
+					const float w = std::cos(((y + 0.5f) / skyH - 0.5f) * 3.14159265f);
+					for (int x = 0; x < skyW; x++) { const float *q = &skyMap[((size_t)y * skyW + x) * 3]; mean = mean + V3{ q[0], q[1], q[2] } * w; wsum += w; }
+				}
+				mean = mean * (float)(1.0 / wsum);
+			}
+			fogSource = fogColor * (sunE * 0.25f + mean);
+			std::printf("fog: depth straight up from height 0 %.4f, towards the sun %.4f; sends on %.3f %.3f %.3f per unit of depth\n",
+				fogDepth(V3{ 0, 0, 0 }, V3{ 0, 0, 1 }), fogDepth(V3{ 0, 0, 0 }, sunDir), fogSource.x, fogSource.y, fogSource.z);
+		}
 		// texture maps: "GIMP", version 1, entries; per entry: material, kind (0: solid share, bytes; 1: colour, 3 floats), width, height, data
 		{
 			const std::string mp = std::string(argv[2]) + ".maps";
@@ -552,6 +639,10 @@ int main(int argc, char **argv)
 	}
 
 	gVerts = verts.data();
+	if (const char *e = std::getenv("GI_SMALL_CUTOUT")) smallCutout = (float)std::atof(e);
+	if (std::getenv("GI_CUTOUT_OPAQUE")) cutoutOpaque = 1;
+	if (const char *e = std::getenv("GI_CARD_LIMIT")) cardLimit = std::min(std::max(std::atoi(e), 0), 64);
+	std::printf("cutouts under radius %.0f block no light; a ray crosses at most %d cards\n", smallCutout, cardLimit);
 	placements.assign(H.numMeshes, 0);
 	for (const Instance &i : finst) if (i.mesh < H.numMeshes) placements[i.mesh]++;
 
@@ -566,7 +657,7 @@ int main(int argc, char **argv)
 		for (uint32_t s = m.lodFirstSub[0]; s < m.lodFirstSub[0] + m.lodNumSubs[0]; s++) {
 			const Submesh &sb = subs[s];
 			if (!matIn[sb.material].casts) continue;
-			if (((mats[sb.material].flags >> 1) & 7) == 2 && m.radius < 80.0f) continue;
+			if (((mats[sb.material].flags >> 1) & 7) == 2 && m.radius < smallCutout) continue;
 			for (uint32_t k = 0; k + 2 < sb.numIndexes; k += 3) {
 				const uint32_t i0 = idx[m.firstIndex + sb.firstIndex + k], i1 = idx[m.firstIndex + sb.firstIndex + k + 1], i2 = idx[m.firstIndex + sb.firstIndex + k + 2];
 				if (i0 >= m.numVerts || i1 >= m.numVerts || i2 >= m.numVerts) continue;
@@ -621,6 +712,60 @@ int main(int argc, char **argv)
 		const float r = std::sqrt(u), ph = 6.2831853f * v;
 		dirs.push_back({ r * std::cos(ph), r * std::sin(ph), std::sqrt(1.0f - u) });
 	}
+	// diagnostics: GI_RAYS="in.bin out.bin": single rays (count, then origin and direction per ray, floats; out: the
+	// distance to what the ray meets, -1 = nothing)
+	if (const char *e = std::getenv("GI_RAYS")) {
+		char pin[512], pout[512];
+		if (std::sscanf(e, "%511s %511s", pin, pout) != 2) return 1;
+		FILE *q = std::fopen(pin, "rb"); if (!q) return 1;
+		uint32_t n = 0; if (std::fread(&n, 4, 1, q) != 1) return 1;
+		std::vector<float> pts((size_t)n * 6); if (std::fread(pts.data(), 4, pts.size(), q) != pts.size()) return 1;
+		std::fclose(q);
+		if (const char *e2 = std::getenv("GI_CUTOUT_OPAQUE")) cutoutOpaque = std::max(1, std::atoi(e2));
+		std::vector<float> res(n, -1.0f);
+		for (uint32_t i = 0; i < n; i++) {
+			const float *pp = &pts[(size_t)i * 6];
+			Hit h;
+			if (sceneTrace(V3{ pp[0], pp[1], pp[2] }, norm(V3{ pp[3], pp[4], pp[5] }), FAR_T, h, i * 2654435761u + 5u, false)) res[i] = h.t;
+		}
+		q = std::fopen(pout, "wb"); if (!q) return 1;
+		std::fwrite(res.data(), 4, res.size(), q); std::fclose(q);
+		std::printf("rays: %u\n", n);
+		return 0;
+	}
+	// diagnostics: GI_PROBE="in.bin out.bin": the sky light at given points, traced exactly there (lifted GI_LIFT units
+	// along the normal), 256 rays each. in: count, then position and normal per point (floats); out: 3 floats per point
+	if (const char *e = std::getenv("GI_PROBE")) {
+		char pin[512], pout[512];
+		if (std::sscanf(e, "%511s %511s", pin, pout) != 2) return 1;
+		FILE *q = std::fopen(pin, "rb"); if (!q) return 1;
+		uint32_t n = 0; if (std::fread(&n, 4, 1, q) != 1) return 1;
+		std::vector<float> pts((size_t)n * 6); if (std::fread(pts.data(), 4, pts.size(), q) != pts.size()) return 1;
+		std::fclose(q);
+		if (const char *e2 = std::getenv("GI_LIFT")) sampleLift = (float)std::atof(e2);
+		std::vector<float> res((size_t)n * 15, 0.0f);
+		std::atomic<uint32_t> nextP{ 0 };
+		std::vector<std::thread> th;
+		const int nt = std::max(1u, std::thread::hardware_concurrency());
+		for (int t = 0; t < nt; t++) th.emplace_back([&]() {
+			for (;;) {
+				const uint32_t i = nextP.fetch_add(1); if (i >= n) break;
+				const float *pp = &pts[(size_t)i * 6];
+				const V3 nn = norm(V3{ pp[3], pp[4], pp[5] });
+				V3 acc = { 0, 0, 0 }, split[4] = { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } };
+				probeSplit = split;
+				for (int r = 0; r < 4; r++) gather(V3{ pp[0], pp[1], pp[2] } + nn * sampleLift, nn, i * 2654435761u + (uint32_t)r * 977u + 13u, 0, NR, 1, acc);
+				float *o = &res[(size_t)i * 15];
+				o[0] = acc.x / (4.0f * NR); o[1] = acc.y / (4.0f * NR); o[2] = acc.z / (4.0f * NR);
+				for (int k = 0; k < 4; k++) { o[3 + k * 3] = split[k].x / (4.0f * NR); o[4 + k * 3] = split[k].y / (4.0f * NR); o[5 + k * 3] = split[k].z / (4.0f * NR); }
+			}
+		});
+		for (auto &t : th) t.join();
+		q = std::fopen(pout, "wb"); if (!q) return 1;
+		std::fwrite(res.data(), 4, res.size(), q); std::fclose(q);
+		std::printf("probe: %u points\n", n);
+		return 0;
+	}
 	const V3 zero = { 0, 0, 0 };
 	vS.assign(H.numVerts, zero); vB.assign(H.numVerts, zero); vB2.assign(H.numVerts, zero); vertBaked.assign(H.numVerts, 0);
 	iS.assign(H.numInstances, zero); iB.assign(H.numInstances, zero); iB2.assign(H.numInstances, zero);
@@ -654,6 +799,9 @@ int main(int argc, char **argv)
 	const int threads = std::max(1u, std::thread::hardware_concurrency());
 	if (const char *e = std::getenv("GI_REGION")) std::sscanf(e, "%f %f %f %f", &regionC[0], &regionC[1], &regionC[2], &regionR);
 	if (const char *e = std::getenv("GI_PASSES")) maxPass = std::atoi(e);
+	if (const char *e = std::getenv("GI_PULL")) samplePull = (float)std::atof(e);
+	if (const char *e = std::getenv("GI_LIFT")) sampleLift = (float)std::atof(e);
+	if (const char *e = std::getenv("GI_SMOOTH")) smoothShare = (float)std::atof(e);
 	// The three parts (sky, first bounce, second bounce) of every sample can be kept (GI_RAW_OUT=file) and read back
 	// instead of traced (GI_RAW_IN=file): the factors on the bounces are then a matter of seconds, not hours.
 	auto rawIO = [&](const char *path, bool write) -> bool {
@@ -719,7 +867,7 @@ int main(int argc, char **argv)
 				}
 			}
 		for (uint32_t j = 0; j < m.numVerts; j++)
-			if (wsum[j] > 0.0f) light[m.firstVert + j] = light[m.firstVert + j] * 0.6f + sum[j] * (0.4f / wsum[j]);
+			if (wsum[j] > 0.0f) light[m.firstVert + j] = light[m.firstVert + j] * (1.0f - smoothShare) + sum[j] * (smoothShare / wsum[j]);
 	};
 	for (uint32_t mi = 0; mi < H.numMeshes; mi++)
 		if (placements[mi] == 1) finish(meshes[mi], light.data() + meshes[mi].firstVert, vertBaked.data() + meshes[mi].firstVert);

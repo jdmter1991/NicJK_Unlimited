@@ -18,6 +18,29 @@ from audit_common import TWorld
 Image.MAX_IMAGE_PIXELS = None
 game, mapname, probe, outp = sys.argv[1:5]
 tw = TWorld(os.path.join(game, "maps", mapname + ".tworld")); P = json.load(open(probe))
+CFG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "naboo_config.json"), encoding="utf-8"))
+# where a leaf texture counts as solid: the source cuts each at its own alpha, and the game's textures are scaled so
+# that this cut-off lands on the 0.5 the game tests at (tools/convert_textures_dds.py, foliage_alpha_gain)
+_GAIN = float(CFG.get("foliage_alpha_gain", 1.6)); _GAIN_O = {k.lower(): float(v) for k, v in CFG.get("foliage_alpha_gain_overrides", {}).items()}
+
+
+def alpha_cut(path):
+    return 127.5 / _GAIN_O.get(os.path.splitext(os.path.basename(path))[0].lower(), _GAIN)
+
+
+# The source scene's height fog (naboo_config.json, source_fog): the sun reaches the ground through it, so its light
+# is weaker by exp( -depth ) there (4.5 % at the map's zero height); the baker dims the sky's rays the same way and
+# adds the fog's own glow to the indirect light (tools/bake_vertex_gi.cpp, 'fog')
+FOG = CFG.get("source_fog"); fog_line = None; sun_keep = 1.0
+if FOG:
+    from audit_common import UPM, ORG
+    import math
+    A = float(FOG["density_at_0"]); K = float(FOG["falloff_per_m"]); bx = FOG["box_m"]
+    sz = float(P["sun_dir"][2]) / math.sqrt(sum(float(v) ** 2 for v in P["sun_dir"]))
+    sun_keep = math.exp(-A * math.exp(-K * ORG[2]) * (1.0 - math.exp(-K * (bx[5] - ORG[2]))) / (K * sz))
+    col = [float(c) * float(FOG.get("glow_scale", 1.0)) for c in FOG["color"]]
+    fog_line = "fog %.9g %.9g %.4f %.4f %.4f %s" % (A * math.exp(-K * ORG[2]) / UPM, K / UPM, col[0], col[1], col[2],
+                                                    " ".join("%.1f" % ((bx[i] - ORG[i % 3]) * UPM) for i in range(6)))
 # the tiling colour layer of each material, as the renderer gets it: maps/<mapname>.tpbr (12-byte header, per material
 # 80 bytes of normal-map data, then 64 bytes texture name and two repeat counts; repeats of 254 / 255 are the ground
 # codes, whose layer only varies the brightness around 1)
@@ -41,14 +64,16 @@ def tile_colour(name):
 
 
 td = game
-lines = ["sun %s %s" % (" ".join("%.6f" % v for v in P["sun_dir"]), " ".join("%.6f" % v for v in P["sun_irradiance_over_pi"])),
+lines = ["sun %s %s" % (" ".join("%.6f" % v for v in P["sun_dir"]), " ".join("%.6f" % (v * sun_keep) for v in P["sun_irradiance_over_pi"])),
          "sky " + " ".join("%.6f" % v for row in P["sky_radiance_sh"] for v in row)]
-# Bounce light the bake's two bounces miss (further bounces, light reflected off surfaces as highlights): the baked
-# bounce came to 0.66 - 0.73 of the source render's diffuse indirect pass at 70,000 matched points
-# (tools/audit_gi.py). 1.25 brings shaded walls and ground to within a few percent of the source's totals.
-lines.append("bouncegain %.3f" % float(P.get("bounce_gain", 1.25)))
-if "bounce_gain2" in P:
-    lines.append("bouncegain2 %.3f" % float(P["bounce_gain2"]))
+# Factors on the bake's two bounces, fitted against the source render's diffuse indirect pass at 50,000 matched
+# points in four places (tools/fit_gi_gains.py, export/audit/gi_fit_m.json): the first bounce is right as it is
+# (fit 1.00 - 1.02); the second stands in for every later one and needs 1.3 - 2.8 depending on the place, 2.0 matches
+# the mean of the source's indirect light over all four (ratio 0.98 / 1.00 / 0.93 in red / green / blue).
+lines.append("bouncegain %.3f" % float(P.get("bounce_gain", 1.0)))
+lines.append("bouncegain2 %.3f" % float(P.get("bounce_gain2", 2.0)))
+if fog_line:
+    lines.append(fog_line)
 # what the glossy layer keeps from the diffuse layer (measured in Blender, export/audit/diffcol_grid/fit.json), for
 # roughness 0.7: light leaves a lit surface weaker at a glancing angle, which matters for what it throws on its neighbours
 _dl = os.path.join(os.path.dirname(os.path.abspath(sys.argv[3])), "diffcol_grid", "fit.json")
@@ -81,10 +106,10 @@ for i, sh in enumerate(tw.shader):
             full = Image.open(p).convert("RGBA")
             im = np.asarray(full.resize((64, 64), Image.BOX)).astype(np.float64) / 255.0
             # opaque share at full resolution: a reduced copy averages thin leaves away
-            alpha_mean[p] = float((np.asarray(full.getchannel("A").resize((min(full.width, 512), min(full.height, 512)), Image.NEAREST)) >= 128).mean())
+            alpha_mean[p] = float((np.asarray(full.getchannel("A").resize((min(full.width, 512), min(full.height, 512)), Image.NEAREST)) >= alpha_cut(p)).mean())
             cache[p] = im
-            # the source draws cutouts with hashed transparency: the chance to stop a ray is the texture's own value
-            amap[p] = np.asarray(full.getchannel("A").resize((MAPN, MAPN), Image.BOX))
+            # the share of each map texel that is leaf (alpha above the source's cut-off): the chance to stop a ray there
+            amap[p] = np.asarray(Image.fromarray(((np.asarray(full.getchannel("A")) >= alpha_cut(p)) * 255).astype(np.uint8)).resize((MAPN, MAPN), Image.BOX))
             cache[p + "|map"] = np.asarray(full.resize((MAPN, MAPN), Image.BOX)).astype(np.float64) / 255.0
         else:
             cache[p] = None

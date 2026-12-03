@@ -28,7 +28,8 @@ import numpy as np
 t0 = time.time()
 game, mapname = sys.argv[1], sys.argv[2]
 HERE = os.path.dirname(os.path.abspath(__file__))
-cfg = json.load(open(os.path.join(HERE, "naboo_config.json"), encoding="utf-8")).get("shadow", {})
+_CFG_ALL = json.load(open(os.path.join(HERE, "naboo_config.json"), encoding="utf-8"))
+cfg = _CFG_ALL.get("shadow", {})
 SIZE = int(sys.argv[sys.argv.index("--size") + 1]) if "--size" in sys.argv else int(cfg.get("size", 8192))
 LOW = int(cfg.get("cpu_size", 1024))
 STEP = float(cfg.get("sample_step_texels", 0.5))
@@ -117,7 +118,9 @@ def alpha_of(shader):
                 a = im.getchannel("A")
                 if max(a.size) > 1024:
                     a = a.resize((max(1, a.size[0] * 1024 // max(a.size)), max(1, a.size[1] * 1024 // max(a.size))), Image.BILINEAR)
-                res = np.asarray(a) >= 128
+                # a leaf is there where the source cuts it: the game's 0.5 over the gain its texture was converted with
+                _g = _CFG_ALL.get("foliage_alpha_gain_overrides", {}); _gl = {k.lower(): float(v) for k, v in _g.items()}
+                res = np.asarray(a) >= 127.5 / _gl.get(os.path.splitext(os.path.basename(p))[0].lower(), float(_CFG_ALL.get("foliage_alpha_gain", 1.6)))
             break
     alpha_maps[tex] = res
     return res

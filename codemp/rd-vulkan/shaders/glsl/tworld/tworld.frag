@@ -497,10 +497,12 @@ void main() {
 				float up = clamp( R.z, 0.0, 1.0 ), mz = u_tw.lightPos[1].z;
 				vec3 Lsky = ( up < mz ) ? mix( u_tw.lightColor[0].rgb, u_tw.lightPos[2].xyz, up / mz )
 					: mix( u_tw.lightPos[2].xyz, u_tw.lightColor[3].rgb, ( up - mz ) / ( 1.0 - mz ) );
-				// below the horizon, and where the baked light says the sky is hidden, the surroundings instead: surfaces
-				// of middling colour under the light this surface itself gets
-				vec3 Lsur = ( Eamb + u_tw.lightPos[3].xyz * 0.3 ) * 0.3;
-				vec3 Lr = mix( Lsur, Lsky, smoothstep( -0.15, 0.15, R.z ) * clamp( frag_gi.g * 2.5, 0.0, 1.0 ) );
+				// near and below the horizon, and where the baked light says the sky is hidden, the surroundings instead:
+				// in a town a level line of sight ends on a building or a tree, so the sky only counts from a little above
+				// the horizon. Surfaces of middling colour under the light this surface itself gets (a lamp pole seen
+				// level measures 111, 110, 114 in the source and 114, 124, 134 with the sky down to the horizon).
+				vec3 Lsur = ( Eamb + u_tw.lightPos[3].xyz * 0.3 ) * 0.45;
+				vec3 Lr = mix( Lsur, Lsky, smoothstep( 0.0, 0.3, R.z ) * clamp( frag_gi.g * 2.5, 0.0, 1.0 ) );
 				// a rough surface gathers its reflection from half the world, which is the light it receives
 				Lr = mix( Lr, Eamb, rough * rough );
 				// how much of it a surface of this roughness sends to the eye at this angle (the usual two-term fit)
