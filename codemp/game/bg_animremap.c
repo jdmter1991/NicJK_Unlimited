@@ -126,7 +126,7 @@ typedef struct {
 // A model's own skeleton file outside models/players/_humanoid/ (e.g. MovieDuels'
 // models/players/_humanoid_dooku/_humanoid.gla) with the humanoid bones and its
 // own animation.cfg. Kept until the anim sets are cleared (map change).
-#define AR_MAX_SKELS		16
+#define AR_MAX_SKELS		32
 typedef struct {
 	char		gla[MAX_QPATH];		// normalized
 	qboolean	ok;
