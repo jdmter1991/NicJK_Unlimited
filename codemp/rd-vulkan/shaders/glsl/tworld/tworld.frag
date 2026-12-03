@@ -182,6 +182,26 @@ vec3 baked_lamps( vec3 n ) {
 }
 
 // share of the sun that reaches the fragment: 1 = fully lit
+// One bilinear lookup of the finer sun map: four comparisons, each against the depth the receiver's own plane has at
+// that texel's centre (ref: the receiver's depth at the lookup point, slope: depth per texel along the map's axes).
+// minDepth: the nearest of the four texels.
+float sun_fine_tap( ivec2 b2, vec2 f2, float ref, vec2 slope, out float minDepth ) {
+	vec2 t00 = texelFetch( texture6, b2, 0 ).rg, t10 = texelFetch( texture6, b2 + ivec2( 1, 0 ), 0 ).rg;
+	vec2 t01 = texelFetch( texture6, b2 + ivec2( 0, 1 ), 0 ).rg, t11 = texelFetch( texture6, b2 + ivec2( 1, 1 ), 0 ).rg;
+	vec4 d4 = vec4( t00.x, t10.x, t01.x, t11.x );
+	// lightColor[2].z = 2: the second value of a texel is the share of it that its caster covers (the caster's
+	// edge runs through the texel, with something farther behind). What lies behind is shadowed by that share,
+	// and the blend below then passes one half where the edge is, to a fraction of a texel.
+	vec4 c4 = ( u_tw.lightColor[2].z > 1.5 ) ? vec4( t00.y, t10.y, t01.y, t11.y ) : vec4( 1.0 );
+	vec4 r4 = vec4( ref ) + vec4( dot( slope, -f2 ), dot( slope, vec2( 1.0, 0.0 ) - f2 ), dot( slope, vec2( 0.0, 1.0 ) - f2 ), dot( slope, vec2( 1.0 ) - f2 ) );
+	// an edge texel holds the depth of the caster's deepest sample in it, which can sit a third of a texel from
+	// the centre: that much of the receiver's own slope is allowed there, so the caster never shades itself
+	r4 -= step( c4, vec4( 0.999 ) ) * ( 0.36 * ( abs( slope.x ) + abs( slope.y ) ) );
+	vec4 l4 = max( vec4( greaterThanEqual( d4, r4 ) ), vec4( 1.0 ) - c4 );
+	minDepth = min( min( d4.x, d4.y ), min( d4.z, d4.w ) );
+	return mix( mix( l4.x, l4.y, f2.x ), mix( l4.z, l4.w, f2.x ), f2.y );
+}
+
 float sun_visibility() {
 	float strength = min( u_entity.modelMatrix[3].z, 1.0 );
 	if ( strength <= 0.0 )
@@ -210,27 +230,34 @@ float sun_visibility() {
 			// A texel that one surface fills holds that surface's depth at its centre, so a small margin is enough (one
 			// unit: the depth steps are half a unit) and a shadow starts right at the foot of what casts it.
 			float ref2 = sh2.z - u_entity.modelMatrix[3].y / ( 3.0 * u_tw.lightColor[1].z );
-			vec2 t00 = texelFetch( texture6, b2, 0 ).rg, t10 = texelFetch( texture6, b2 + ivec2( 1, 0 ), 0 ).rg;
-			vec2 t01 = texelFetch( texture6, b2 + ivec2( 0, 1 ), 0 ).rg, t11 = texelFetch( texture6, b2 + ivec2( 1, 1 ), 0 ).rg;
-			vec4 d4 = vec4( t00.x, t10.x, t01.x, t11.x );
-			// lightColor[2].z = 2: the second value of a texel is the share of it that its caster covers (the caster's
-			// edge runs through the texel, with something farther behind). What lies behind is shadowed by that share,
-			// and the blend below then passes one half where the edge is, to a fraction of a texel.
-			vec4 c4 = ( u_tw.lightColor[2].z > 1.5 ) ? vec4( t00.y, t10.y, t01.y, t11.y ) : vec4( 1.0 );
-			vec4 r4 = vec4( ref2 ) + vec4( dot( slope, -f2 ), dot( slope, vec2( 1.0, 0.0 ) - f2 ), dot( slope, vec2( 0.0, 1.0 ) - f2 ), dot( slope, vec2( 1.0 ) - f2 ) );
-			// an edge texel holds the depth of the caster's deepest sample in it, which can sit a third of a texel from
-			// the centre: that much of the receiver's own slope is allowed there, so the caster never shades itself
-			r4 -= step( c4, vec4( 0.999 ) ) * ( 0.36 * ( abs( slope.x ) + abs( slope.y ) ) );
-			vec4 l4 = max( vec4( greaterThanEqual( d4, r4 ) ), vec4( 1.0 ) - c4 );
-			float v = mix( mix( l4.x, l4.y, f2.x ), mix( l4.z, l4.w, f2.x ), f2.y );
+			float dmin;
+			float v = sun_fine_tap( b2, f2, ref2, slope, dmin );
 			// The map holds who owns each texel's centre, so the shadow's edge is where this blend passes one half. The
 			// blend itself is a ramp one texel wide; the edge is drawn as wide as it is in the source instead: the sun is
 			// 0.58 degrees across, which is one hundredth of the way to whatever casts the shadow, and never narrower
 			// than a pixel.
-			float gap = max( sh2.z - min( min( d4.x, d4.y ), min( d4.z, d4.w ) ), 0.0 ) / perUnit;
+			float gap = max( sh2.z - dmin, 0.0 ) / perUnit;
 			vec2 px = fwidth( frag_shadow.xy ) * u_tw.lightColor[1].z;
 			float wide = clamp( max( max( px.x, px.y ), gap * 0.0101 * texels ), 0.05, 1.0 );
 			v = clamp( ( v - 0.5 ) / wide + 0.5, 0.0, 1.0 );
+			// Under something high (a tree's crown, a roof) that hundredth is several texels: the specks of sun that
+			// pass between leaves are smaller than it and melt into an even half-light in the source. How high the
+			// nearest thing above is comes from the main map (the point itself may sit in a speck of sun); from one
+			// texel of width on, four lookups spread over that width replace the single sharp one.
+			ivec2 bc = ivec2( floor( frag_shadow.xy - 0.5 ) );
+			float dm = min( min( texelFetch( texture2, bc, 0 ).r, texelFetch( texture2, bc + ivec2( 1, 0 ), 0 ).r ),
+							min( texelFetch( texture2, bc + ivec2( 0, 1 ), 0 ).r, texelFetch( texture2, bc + ivec2( 1, 1 ), 0 ).r ) );
+			float pen = max( max( frag_shadow.z - u_entity.modelMatrix[3].y - dm, 0.0 ) / perUnit, gap ) * 0.0101 * texels;
+			if ( pen > 1.0 ) {
+				float h = min( pen, 6.0 ) * 0.25;
+				float acc = 0.0, dummy;
+				for ( int k = 0; k < 4; k++ ) {
+					vec2 o = vec2( ( k & 1 ) != 0 ? h : -h, ( k & 2 ) != 0 ? h : -h );
+					vec2 u = uv2 + o;
+					acc += sun_fine_tap( ivec2( floor( u ) ), fract( u ), ref2 + dot( slope, o ), slope, dummy );
+				}
+				v = mix( v, acc * 0.25, clamp( ( pen - 1.0 ) * 2.0, 0.0, 1.0 ) );
+			}
 			return 1.0 - strength * ( 1.0 - v );
 		}
 	}
@@ -370,8 +397,12 @@ void main() {
 
 	bool pbr = u_tw.spare.x > 0.5 && ( frag_anim.x < 0.5 || frag_anim.x > 5.5 );		// 6 = billboard: shaded like a static surface
 
+	// Leaves that let light through (material flag 16, tools/set_leaf_translucency.py): the source mixes 30 % of a
+	// translucent layer into its canopies, backdrop trees, ground leaves, twigs and grass. A leaf seen against the
+	// sun shows 30 % of the sunlight on its far side, a leaf lit from the viewer's side 70 %.
+	float transl = ( frag_ref > 0.5 && mod( floor( frag_ref / ( 65536.0 * 16.0 ) ), 2.0 ) > 0.5 ) ? 0.3 : 0.0;
 	// a surface that faces away from the sun is in its own shadow: no need to look the shadow map up
-	float vis = ( dot( frag_normal, u_entity.localLightOrigin.xyz ) > 0.0 || frag_anim.x > 0.5 ) ? sun_visibility() : 0.0;
+	float vis = ( dot( frag_normal, u_entity.localLightOrigin.xyz ) > 0.0 || frag_anim.x > 0.5 || transl > 0.0 ) ? sun_visibility() : 0.0;
 	vec3 lamps = local_lights( normalize( frag_normal ) ) + baked_lamps( normalize( frag_normal ) );
 	if ( u_tw.lightPos[0].z > 1.5 && ( frag_lamps.x > 0.5 ) )
 		lamps += vec3( 4.0, 0.0, 0.0 );
@@ -382,6 +413,13 @@ void main() {
 	// tuned strength: the older model's light to the power 2.2 is 2.25 times the source units (shaded ground matches).
 	bool srcLight = frag_gi.a > 0.5;
 	vec3 sunSrc = u_tw.lightPos[3].xyz * clamp( dot( normalize( frag_normal ), u_entity.localLightOrigin.xyz ), 0.0, 1.0 );
+	if ( transl > 0.0 ) {
+		// two-sided leaf: the side the viewer sees, and the light that comes through from the other side
+		float sgl = dot( normalize( frag_normal ), u_entity.localLightOrigin.xyz );
+		if ( dot( frag_normal, u_tw.eye.xyz - frag_world ) < 0.0 )
+			sgl = -sgl;
+		sunSrc = u_tw.lightPos[3].xyz * ( ( 1.0 - transl ) * max( sgl, 0.0 ) + transl * max( -sgl, 0.0 ) );
+	}
 	// surface colour and light as numbers, for the comparison views (r_tworldView)
 	vec3 albLin = layered ? layerAlb : srgb_decode( min( base.rgb * frag_tint, vec3( 1.0 ) ) );
 	vec3 dbgNR = vec3( 0.0 );	// comparison view 4: N.V, roughness, share of the diffuse layer kept
@@ -448,6 +486,7 @@ void main() {
 		float hemi = mix( 0.5, 1.15, N.z * 0.5 + 0.5 ) * ( 0.92 + 0.08 * dot( N, L ) );
 		vec3 ambF = ambL * hemi * ( N.z > 0.0 ? mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.0 ), N.z ) : mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.15, 1.0, 0.89 ), -N.z ) );		// as the vertex shader
 		float sunBump = 1.0;
+		vec3 sunThrough = vec3( 0.0 );
 		vec3 Eamb = pow( ambF, vec3( 2.2 ) );
 		vec3 Esun = pow( ambF + sunL * ( ndl * vis ), vec3( 2.2 ) ) - Eamb;
 		if ( srcLight ) {
@@ -457,6 +496,9 @@ void main() {
 			// The source render damps the diffuse sunlight on texels that the normal map tilts towards the sun (Cycles'
 			// bump shadowing term, so a lit bump never looks brighter than its geometry allows at a grazing sun):
 			// g = Ng.L / ( N.L * Ng.N ), factor -g^3 + g^2 + g below 1. The glossy part is not damped there either.
+			// leaves: the glossy and diffuse layers keep 1 - transl, the rest is the light from the far side
+			sunThrough = u_tw.lightPos[3].xyz * ( max( -dot( N, L ), 0.0 ) * vis * transl );
+			Esun *= 1.0 - transl;
 			float bd = ndl * dot( Ng, N );
 			if ( bd > 1e-4 ) {
 				float g = clamp( dot( Ng, L ) / bd, 0.0, 1.0 );
@@ -527,7 +569,7 @@ void main() {
 				// reflections of the sky in the older model's units, dimmed where the baked light says the sky is hidden
 				specAmb *= clamp( frag_gi.g * 2.5, 0.0, 1.0 ) * ( 1.0 / 2.25 );
 			}
-			lightLin = Eamb + Esun * sunBump + pow( max( lampN, vec3( 1e-5 ) ), vec3( 2.2 ) ) * ( 1.0 / 2.25 );
+			lightLin = Eamb + Esun * sunBump + sunThrough + pow( max( lampN, vec3( 1e-5 ) ), vec3( 2.2 ) ) * ( 1.0 / 2.25 );
 			vec3 lin = kd * albedo * lightLin + specSun + specAmb;
 			color.rgb = agx( lin );
 		} else {

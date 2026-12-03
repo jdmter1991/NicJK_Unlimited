@@ -822,7 +822,9 @@ int main(int argc, char **argv)
 						if (vi < m.numVerts && !used[vi]) { used[vi] = 1; nu++; }
 					}
 				}
-			meshStatic[mi] = nu > 0 && nu * 10u >= m.numVerts * 6u;
+			// ... or that have a good many such vertices: a building with its vines merged in (16 meshes, 480 placements)
+			// is under the 60 % and had one value for the whole of it, 30 % too dark on its shaded walls
+			meshStatic[mi] = nu > 0 && (nu * 10u >= m.numVerts * 6u || (nu >= 2000u && nu * 4u >= m.numVerts));
 		}
 		for (uint32_t i = 0; i < H.numInstances; i++) {
 			const int mi = insts[i].mesh;
