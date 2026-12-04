@@ -76,6 +76,11 @@ PFN_vkCmdBeginRenderPass						qvkCmdBeginRenderPass;
 PFN_vkCmdBindDescriptorSets						qvkCmdBindDescriptorSets;
 PFN_vkCmdBindIndexBuffer						qvkCmdBindIndexBuffer;
 PFN_vkCmdBindPipeline							qvkCmdBindPipeline;
+PFN_vkCreateQueryPool							qvkCreateQueryPool;
+PFN_vkDestroyQueryPool							qvkDestroyQueryPool;
+PFN_vkCmdResetQueryPool							qvkCmdResetQueryPool;
+PFN_vkCmdWriteTimestamp							qvkCmdWriteTimestamp;
+PFN_vkGetQueryPoolResults						qvkGetQueryPoolResults;
 PFN_vkCmdBindVertexBuffers						qvkCmdBindVertexBuffers;
 PFN_vkCmdBlitImage								qvkCmdBlitImage;
 PFN_vkCmdClearAttachments						qvkCmdClearAttachments;
@@ -994,6 +999,11 @@ __initStart:
 	INIT_DEVICE_FUNCTION(vkCmdBindDescriptorSets)
 	INIT_DEVICE_FUNCTION(vkCmdBindIndexBuffer)
 	INIT_DEVICE_FUNCTION(vkCmdBindPipeline)
+	INIT_DEVICE_FUNCTION(vkCreateQueryPool)
+	INIT_DEVICE_FUNCTION(vkDestroyQueryPool)
+	INIT_DEVICE_FUNCTION(vkCmdResetQueryPool)
+	INIT_DEVICE_FUNCTION(vkCmdWriteTimestamp)
+	INIT_DEVICE_FUNCTION(vkGetQueryPoolResults)
 	INIT_DEVICE_FUNCTION(vkCmdBindVertexBuffers)
 	INIT_DEVICE_FUNCTION(vkCmdBlitImage)
 	INIT_DEVICE_FUNCTION(vkCmdClearAttachments)
@@ -1126,6 +1136,11 @@ void vk_deinit_library( void )
 	qvkCmdBindDescriptorSets = NULL;
 	qvkCmdBindIndexBuffer = NULL;
 	qvkCmdBindPipeline = NULL;
+	qvkCreateQueryPool = NULL;
+	qvkDestroyQueryPool = NULL;
+	qvkCmdResetQueryPool = NULL;
+	qvkCmdWriteTimestamp = NULL;
+	qvkGetQueryPoolResults = NULL;
 	qvkCmdBindVertexBuffers = NULL;
 	qvkCmdBlitImage = NULL;
 	qvkCmdClearAttachments = NULL;

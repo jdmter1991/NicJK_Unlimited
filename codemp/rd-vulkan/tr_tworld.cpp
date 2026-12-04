@@ -48,6 +48,8 @@ allocated per frame, and the pool stops before the renderer is unloaded (R_TWorl
 */
 #define TW_MAX_THREADS	16
 #define TW_CULL_JOBS	32		// culling jobs per view: several per thread, so threads that finish early take more
+#define TW_STATE_UNKNOWN	0xFF	// lodState: no decision yet (the plain switch distances apply)
+#define TW_STATE_SMALL		0xFE	// lodState: left out as too small
 #define TW_FILL_JOBS	16		// instance-data jobs per pass at most (two per thread)
 
 typedef void ( *twJobFunc_t )( void *ctx, int job );
@@ -309,13 +311,16 @@ typedef struct tworld_s {
 	int				*sortInst;
 	int				*visAllMesh, *sortMesh;	// mesh of each tested placement
 	byte			*sortLod;
+	// LOD hysteresis (r_tworldLodHysteresis): each placement's last decision in the player's view, TW_STATE_UNKNOWN
+	// before the first one; read by every view, written only by the player's view
+	byte			*lodState;
 	int				*drawList;		// submeshes with something to draw in this pass, nearest first
 	struct twCullRec_s	*cullRecs;	// one compact record per placement, in cell order
 	// the culling split into jobs (r_tworldThreads): job j tests cells cullJobFirst[j] .. cullJobFirst[j + 1] - 1 and
 	// writes its placements at the first record index of its cells; the sort reads the jobs' results in job order
 	int				numCullJobs;
 	int				cullJobFirst[TW_CULL_JOBS + 1];
-	int				cullJobBase[TW_CULL_JOBS], cullJobCount[TW_CULL_JOBS], cullJobSmall[TW_CULL_JOBS];
+	int				cullJobBase[TW_CULL_JOBS], cullJobCount[TW_CULL_JOBS], cullJobSmall[TW_CULL_JOBS], cullJobSwitch[TW_CULL_JOBS];
 	int				*fillCount;		// TW_FILL_JOBS rows of numSubs + 1: records per job and material range, then each job's first position
 	// interior visibility (maps/<name>.tportal): an axis-aligned interior box and the openings out of it
 	qboolean		hasPortal;
@@ -389,6 +394,7 @@ typedef struct tworld_s {
 
 	// statistics of the last view drawn
 	int				c_instances, c_draws, c_indexes, c_small, c_lod[TWORLD_MAX_LODS], c_uboFail;
+	int				c_lodSwitch, c_lodSwitchSum, c_lodSwitchFrames;	// placements that changed level or size-culling in the player's view
 	int				lastStatsTime;
 } tworld_t;
 
@@ -399,6 +405,8 @@ static cvar_t	*r_tworldCullSize;
 static cvar_t	*r_tworldLodSize1;
 static cvar_t	*r_tworldLodSize2;
 static cvar_t	*r_tworldLodMinDist;
+static cvar_t	*r_tworldLodHysteresis;
+static cvar_t	*r_tworldLodDebug;
 static cvar_t	*r_tworldLight;
 static cvar_t	*r_tworldInstancing;
 static cvar_t	*r_tworldThreads;
@@ -710,6 +718,7 @@ typedef struct twLayer_s {
 	uint32_t	uboOffset;		// this pass's copy of p in the per-frame buffer
 } twLayer_t;
 
+static int s_twLodDebug;			// r_tworldLodDebug for this pass (set before the records are written)
 static int s_twLayered;			// this pass draws layered materials with their formula (set before the records are written)
 
 /*
@@ -951,6 +960,8 @@ void R_LoadTWorld( const char *bspName )
 
 	r_tworld = ri.Cvar_Get( "r_tworld", "1", CVAR_ARCHIVE_ND, "Draw the cooked static world (maps/<name>.tworld) when a map has one" );
 	r_tworldStats = ri.Cvar_Get( "r_tworldStats", "0", CVAR_TEMP, "Print cooked-world draw statistics once per second" );
+	r_tworldLodHysteresis = ri.Cvar_Get( "r_tworldLodHysteresis", "0.15", CVAR_ARCHIVE_ND, "Cooked world: LOD and small-object hysteresis (default 0.15). A placement keeps its detail level (or stays drawn) until its distance passes the switch distance by this fraction, and switches back only when it comes this fraction closer than it (0 = off, one distance for both ways)" );
+	r_tworldLodDebug = ri.Cvar_Get( "r_tworldLodDebug", "0", CVAR_TEMP, "Cooked world debug: tint placements by detail level (full: unchanged, level 1: green, level 2: red)" );
 	// sizes are bounding-sphere radius divided by distance (roughly 1/1000 per pixel of radius at 1080p)
 	r_tworldCullSize = ri.Cvar_Get( "r_tworldCullSize", "0.004", CVAR_ARCHIVE_ND, "Cooked world: skip placements smaller than this (radius / distance)" );
 	r_tworldLodSize1 = ri.Cvar_Get( "r_tworldLodSize1", "0.12", CVAR_ARCHIVE_ND, "Cooked world: use detail level 1 below this size (radius / distance)" );
@@ -1124,6 +1135,8 @@ void R_LoadTWorld( const char *bspName )
 	tw->visAllMesh = (int *)ri.Hunk_Alloc( sizeof( int ) * ( h->numInstances + 1 ), h_low );
 	tw->sortMesh = (int *)ri.Hunk_Alloc( sizeof( int ) * ( h->numInstances + 1 ), h_low );
 	tw->sortLod = (byte *)ri.Hunk_Alloc( h->numInstances + 1, h_low );
+	tw->lodState = (byte *)ri.Hunk_Alloc( h->numInstances + 1, h_low );
+	Com_Memset( tw->lodState, TW_STATE_UNKNOWN, h->numInstances + 1 );
 	tw->drawList = (int *)ri.Hunk_Alloc( sizeof( int ) * ( h->numSubmeshes + 1 ), h_low );
 	tw->batchCount = (int *)ri.Hunk_Alloc( sizeof( int ) * ( h->numSubmeshes + 1 ) * 3, h_low );
 	tw->batchStart = tw->batchCount + h->numSubmeshes + 1;
@@ -1640,7 +1653,7 @@ static void TW_CheckFree( void ) {
 }
 
 // one placement's record for one material range of the instanced path
-static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, const int instIndex, const tworldMesh_t *mesh, const tworldSub_t *sub, const float *m, const qboolean usePbr )
+static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, const int instIndex, const tworldMesh_t *mesh, const tworldSub_t *sub, const float *m, const qboolean usePbr, const int lod )
 {
 	out->row0[0] = m[0]; out->row0[1] = m[4]; out->row0[2] = m[8];  out->row0[3] = m[12];
 	out->row1[0] = m[1]; out->row1[1] = m[5]; out->row1[2] = m[9];  out->row1[3] = m[13];
@@ -1682,6 +1695,12 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 		out->params[3] = sub->shader->stages[1] ? 1.0f : 0.0f;		// foam: a second noise texture is present
 	else
 		out->params[3] = ( tw->anims[sub->tintIndex] == 3 ) ? mesh->zmax : mesh->zmin;
+	if ( s_twLodDebug && lod > 0 ) {
+		// debug view: detail level 1 green, level 2 red
+		out->tint[0] = ( lod == 1 ) ? 0.3f : 1.0f;
+		out->tint[1] = ( lod == 1 ) ? 1.0f : 0.25f;
+		out->tint[2] = 0.25f;
+	}
 }
 
 // the instance-data job: visible placements job * chunk .. (job + 1) * chunk - 1, written at the cursors counted for this job
@@ -1709,7 +1728,7 @@ static void TW_FillJob( void *ctx, int job )
 			const tworldSub_t *sub = &tw->subs[s];
 			if ( sub->pass != c->pass || !sub->surf.numIndexes )
 				continue;
-			TW_WriteInstRecord( tw, &c->data[cursor[s]++], tw->visInst[i], mesh, sub, inst->matrix, c->usePbr );
+			TW_WriteInstRecord( tw, &c->data[cursor[s]++], tw->visInst[i], mesh, sub, inst->matrix, c->usePbr, lod );
 		}
 	}
 }
@@ -1723,14 +1742,23 @@ typedef struct {
 	int				numAct;
 	qboolean		cull, inside;
 	float			cullSize, kCull, kLod1, kLod2, lodMinDist;
+	float			hystUp, hystDown;	// LOD hysteresis: 1 + h and 1 - h (both 1 when off)
+	qboolean		writeState;			// the player's view: remember each decision in lodState
 } twCullCtx_t;
 
 /*
 Tests the placements of cells cellFirst .. cellEnd - 1 against the view and writes the ones that pass, with their
 detail level and distance bucket, to sortInst / sortMesh / sortLod / visKey from index outBase on (the first record
-index of those cells, so jobs never overlap). Returns how many it wrote; *smallOut counts the ones too small to draw.
+index of those cells, so jobs never overlap). Returns how many it wrote; *smallOut counts the ones too small to draw, *switchOut the ones whose decision changed.
+
+LOD hysteresis (r_tworldLodHysteresis h > 0): every switch distance T (between two detail levels, or between drawn and
+too small) becomes a band. A placement on the finer side (or drawn) moves to the coarser side (or out) only beyond
+T * (1 + h); one on the coarser side comes back only nearer than T * (1 - h). So a placement near a switch distance no
+longer flips back and forth with small camera moves, and turning away and back keeps its level. The decision is
+remembered per placement (lodState) by the player's view only; mirrors and portals read it. A cell is written by one
+job only, so the jobs never write the same placement.
 */
-static int TW_CullCells( const twCullCtx_t *c, const int cellFirst, const int cellEnd, const int outBase, int *smallOut )
+static int TW_CullCells( const twCullCtx_t *c, const int cellFirst, const int cellEnd, const int outBase, int *smallOut, int *switchOut )
 {
 	tworld_t		*tw = c->tw;
 	const cplane_t	*frustum = c->frustum;
@@ -1739,7 +1767,13 @@ static int TW_CullCells( const twCullCtx_t *c, const int cellFirst, const int ce
 	const int		numAct = c->numAct;
 	const qboolean	cull = c->cull, inside = c->inside;
 	const float		cullSize = c->cullSize, kCull = c->kCull, kLod1 = c->kLod1, kLod2 = c->kLod2, lodMinDist = c->lodMinDist;
-	int				ci, k, p, n = 0, nSmall = 0;
+	const float		hUp = c->hystUp, hDown = c->hystDown;
+	const float		hUp2 = hUp * hUp, hDown2 = hDown * hDown;
+	const qboolean	hyst = (qboolean)( hUp > 1.0f );
+	const float		cellCullSize = hyst ? cullSize / hUp : cullSize;	// a drawn placement stays until T * (1 + h)
+	byte			*state = tw->lodState;
+	const qboolean	writeState = c->writeState;
+	int				ci, k, p, n = 0, nSmall = 0, nSwitch = 0;
 
 	for ( ci = cellFirst; ci < cellEnd; ci++ ) {
 		const twCell_t *cell = &tw->cells[ci];
@@ -1763,7 +1797,7 @@ static int TW_CullCells( const twCullCtx_t *c, const int cellFirst, const int ce
 			// too far for even the largest placement of the cell to pass the size test
 			VectorSubtract( cell->center, viewOrg, cd );
 			cdist = VectorLength( cd ) - cell->radius;
-			if ( cdist > 1.0f && cell->maxInstRadius < cullSize * cdist ) {
+			if ( cdist > 1.0f && cell->maxInstRadius < cellCullSize * cdist ) {
 				nSmall += cell->count;
 				continue;
 			}
@@ -1845,9 +1879,19 @@ static int TW_CullCells( const twCullCtx_t *c, const int cellFirst, const int ce
 			d2 = DotProduct( d, d );
 			t = rec->radius + 1.0f;
 			if ( d2 > t * t ) {
+				// hysteresis: the squared-distance factor of each switch, from the last decision (1 without one)
+				const int prev = hyst ? state[rec->inst] : TW_STATE_UNKNOWN;
+				const int prevLevel = ( prev == TW_STATE_SMALL ) ? 3 : prev;	// too small counts as coarser than every level
+				float f;
 				t = rec->radius * kCull;
-				if ( kCull > 0.0f && d2 > t * t ) {
+				f = ( prev == TW_STATE_UNKNOWN ) ? 1.0f : ( prev == TW_STATE_SMALL ? hDown2 : hUp2 );
+				if ( kCull > 0.0f && d2 > t * t * f ) {
 					nSmall++;
+					if ( writeState && state[rec->inst] != TW_STATE_SMALL ) {
+						if ( state[rec->inst] != TW_STATE_UNKNOWN )
+							nSwitch++;
+						state[rec->inst] = TW_STATE_SMALL;
+					}
 					continue;
 				}
 				// solid meshes: no reduced level nearer than lodMinDist (the second one not nearer than 3 x that). A short
@@ -1855,15 +1899,22 @@ static int TW_CullCells( const twCullCtx_t *c, const int cellFirst, const int ce
 				t = rec->radius * kLod2;
 				if ( rec->pad && t < lodMinDist * 3.0f )
 					t = lodMinDist * 3.0f;
-				if ( rec->numLods > 2 && d2 > t * t )
+				f = ( prev == TW_STATE_UNKNOWN ) ? 1.0f : ( prevLevel >= 2 ? hDown2 : hUp2 );
+				if ( rec->numLods > 2 && d2 > t * t * f )
 					lod = 2;
 				else {
 					t = rec->radius * kLod1;
 					if ( rec->pad && t < lodMinDist )
 						t = lodMinDist;
-					if ( rec->numLods > 1 && d2 > t * t )
+					f = ( prev == TW_STATE_UNKNOWN ) ? 1.0f : ( prevLevel >= 1 ? hDown2 : hUp2 );
+					if ( rec->numLods > 1 && d2 > t * t * f )
 						lod = 1;
 				}
+			}
+			if ( writeState && state[rec->inst] != (byte)lod ) {
+				if ( state[rec->inst] != TW_STATE_UNKNOWN )
+					nSwitch++;
+				state[rec->inst] = (byte)lod;
 			}
 			{
 				const int at = outBase + n;
@@ -1883,6 +1934,7 @@ static int TW_CullCells( const twCullCtx_t *c, const int cellFirst, const int ce
 		}
 	}
 	*smallOut = nSmall;
+	*switchOut = nSwitch;
 	return n;
 }
 
@@ -1890,7 +1942,7 @@ static void TW_CullJob( void *ctx, int job )
 {
 	const twCullCtx_t *c = (const twCullCtx_t *)ctx;
 	tworld_t *tw = c->tw;
-	tw->cullJobCount[job] = TW_CullCells( c, tw->cullJobFirst[job], tw->cullJobFirst[job + 1], tw->cullJobBase[job], &tw->cullJobSmall[job] );
+	tw->cullJobCount[job] = TW_CullCells( c, tw->cullJobFirst[job], tw->cullJobFirst[job + 1], tw->cullJobBase[job], &tw->cullJobSmall[job], &tw->cullJobSwitch[job] );
 }
 
 static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
@@ -1968,13 +2020,18 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 			int			cnt[65];
 			cc.tw = tw; cc.frustum = frustum; cc.viewOrg = viewOrg; cc.act = act; cc.numAct = numAct;
 			cc.cull = cull; cc.inside = inside; cc.cullSize = cullSize; cc.kCull = kCull; cc.kLod1 = kLod1; cc.kLod2 = kLod2; cc.lodMinDist = r_tworldLodMinDist->value;
+			{
+				const float h = Com_Clamp( 0.0f, 0.5f, r_tworldLodHysteresis->value );
+				cc.hystUp = 1.0f + h; cc.hystDown = 1.0f - h;
+			}
+			cc.writeState = (qboolean)( backEnd.viewParms.portalView == PV_NONE && !( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) );
 			TW_PoolSize( r_tworldThreads->integer );
 			if ( s_twPool.numThreads && tw->numCullJobs > 1 ) {
 				numJobs = tw->numCullJobs;
 				TW_PoolRun( TW_CullJob, &cc, numJobs );
 			} else {
 				tw->cullJobBase[0] = 0;
-				tw->cullJobCount[0] = TW_CullCells( &cc, 0, tw->numCells, 0, &tw->cullJobSmall[0] );
+				tw->cullJobCount[0] = TW_CullCells( &cc, 0, tw->numCells, 0, &tw->cullJobSmall[0], &tw->cullJobSwitch[0] );
 			}
 			// counting sort, nearest first, over the jobs' results in job order (the order of the cells)
 			Com_Memset( cnt, 0, sizeof( cnt ) );
@@ -1984,6 +2041,8 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 					cnt[tw->visKey[k] + 1]++;
 				nAll += tw->cullJobCount[jb];
 				tw->c_small += tw->cullJobSmall[jb];
+				if ( cc.writeState )
+					tw->c_lodSwitch += tw->cullJobSwitch[jb];
 			}
 			for ( b = 1; b < 65; b++ )
 				cnt[b] += cnt[b - 1];
@@ -1998,8 +2057,11 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 			}
 			if ( numJobs > 1 && r_tworldThreadsCheck->integer && TW_CheckAlloc( tw->numInstances + 1, 0 ) ) {
 				// debug: the same view tests in one run, compared with the jobs' result (placements, order, levels)
-				int sm = 0, nRef, bad = 0;
-				nRef = TW_CullCells( &cc, 0, tw->numCells, 0, &sm );
+				// (the hysteresis decisions are stable: a second run over the state the jobs just wrote decides the same)
+				int sm = 0, sw = 0, nRef, bad = 0;
+				twCullCtx_t ccRef = cc;
+				ccRef.writeState = qfalse;
+				nRef = TW_CullCells( &ccRef, 0, tw->numCells, 0, &sm, &sw );
 				Com_Memset( cnt, 0, sizeof( cnt ) );
 				for ( k = 0; k < nRef; k++ )
 					cnt[tw->visKey[k] + 1]++;
@@ -2218,6 +2280,7 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 		}
 	}
 	// layered stone: every layer's constants for this pass. If one does not fit, the pass uses the baked textures
+	s_twLodDebug = r_tworldLodDebug->integer;
 	s_twLayered = 0;
 	if ( tw->numLayers && r_tworldLayered->integer && mainOffset != ~0U ) {
 		s_twLayered = 1;
@@ -2271,7 +2334,7 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 					const tworldSub_t *sub = &tw->subs[s];
 					if ( sub->pass != pass || !sub->surf.numIndexes )
 						continue;
-					TW_WriteInstRecord( tw, &s_twCheck.data[tw->batchCursor[s]++], tw->visInst[i], mesh, sub, inst->matrix, usePbr );
+					TW_WriteInstRecord( tw, &s_twCheck.data[tw->batchCursor[s]++], tw->visInst[i], mesh, sub, inst->matrix, usePbr, lod );
 				}
 			}
 			s_twCheck.fillPasses++;
@@ -2287,7 +2350,7 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 				const tworldSub_t *sub = &tw->subs[s];
 				if ( sub->pass != pass || !sub->surf.numIndexes )
 					continue;
-				TW_WriteInstRecord( tw, &data[tw->batchCursor[s]++], tw->visInst[i], mesh, sub, inst->matrix, usePbr );
+				TW_WriteInstRecord( tw, &data[tw->batchCursor[s]++], tw->visInst[i], mesh, sub, inst->matrix, usePbr, lod );
 			}
 		}
 	}
@@ -2582,6 +2645,8 @@ stats:
 			ri.Printf( PRINT_ALL, "TWORLD view: %.0f fps, %i of %i instances (lod %i/%i/%i, %i too small), %i draws, %i tris%s\n",
 				fps, tw->c_instances, tw->numInstances, tw->c_lod[0], tw->c_lod[1], tw->c_lod[2], tw->c_small,
 				tw->c_draws, tw->c_indexes / 3, tw->c_uboFail ? " UNIFORM BUFFER FULL" : "" );
+			ri.Printf( PRINT_ALL, "TWORLD lod switches: %.1f per frame (hysteresis %.2f)\n", tw->c_lodSwitch / statN, r_tworldLodHysteresis->value );
+			tw->c_lodSwitch = 0;
 		}
 	}
 }

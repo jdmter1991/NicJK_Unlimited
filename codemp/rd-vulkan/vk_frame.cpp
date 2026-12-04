@@ -409,6 +409,8 @@ _retry:
 
     VK_CHECK( qvkBeginCommandBuffer( vk.cmd->command_buffer, &begin_info ) );
 
+	vk_gpuprof_begin();	// r_gpuProfile: the frame's first timestamp (outside any render pass)
+
 	if ( vk.swapchain_images_inited[ vk.cmd->swapchain_image_index ] == qfalse ) {
 		// perform initial swapchain image layout transition
 		vk.swapchain_images_inited[ vk.cmd->swapchain_image_index ] = qtrue;
@@ -504,6 +506,8 @@ static void vk_resize_geometry_buffer( void )
     uint32_t i;
 
     vk_end_render_pass();
+
+    vk_gpuprof_discard();	// this frame is not submitted
 
     VK_CHECK(qvkEndCommandBuffer(vk.cmd->command_buffer));
     
@@ -623,6 +627,8 @@ void vk_end_frame( void )
         return;
     }
 
+    vk_gpuprof_mark( GP_POST );
+
     if ( vk.fboActive ) {
         {
             vk.cmd->last_pipeline = VK_NULL_HANDLE; // do not restore clobbered descriptors in vk_bloom()
@@ -660,6 +666,8 @@ void vk_end_frame( void )
     }
 
     vk_end_render_pass();
+
+    vk_gpuprof_end();
 
     VK_CHECK( qvkEndCommandBuffer( vk.cmd->command_buffer ) );
  

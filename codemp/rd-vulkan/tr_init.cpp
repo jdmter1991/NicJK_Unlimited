@@ -777,6 +777,7 @@ R_Register
 */
 void R_Register( void )
 {
+	vk_gpuprof_register();
 	r_patchStitching 					= ri.Cvar_Get("r_patchStitching", 					"1", 						CVAR_ARCHIVE, "Enable stitching of neighbouring patch surfaces" );
 	//FIXME: lol badness
 	se_language 						= ri.Cvar_Get("se_language", 						"english", 					CVAR_ARCHIVE | CVAR_NORESTART, "");

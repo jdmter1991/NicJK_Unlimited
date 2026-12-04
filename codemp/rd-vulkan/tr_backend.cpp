@@ -295,6 +295,7 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 			//if (oldShader != NULL) {
 				RB_EndSurface();
 			//}
+			vk_gpuprof_mark( vk_gpuprof_surface_category( shader, entityNum, *drawSurf->surface ) );
 #ifdef USE_PMLIGHT
 #define INSERT_POINT SS_FOG
 			if (backEnd.refdef.numLitSurfs && oldShaderSort < INSERT_POINT && shader->sort >= INSERT_POINT) {
@@ -1065,6 +1066,7 @@ const void	*RB_DrawSurfs( const void *data ) {
 
 #ifdef USE_PMLIGHT
 	if ( backEnd.refdef.numLitSurfs ) {
+		vk_gpuprof_mark( GP_LIGHTS );
 		RB_BeginDrawingLitSurfs();
 		RB_LightingPass();
 	}
@@ -1109,6 +1111,8 @@ const void	*RB_DrawSurfs( const void *data ) {
 
 	//TODO Maybe check for rdf_noworld stuff but q3mme has full 3d ui
 	backEnd.doneSurfaces = qtrue; // for bloom
+
+	vk_gpuprof_mark( GP_OTHER );	// 2D from here on
 
 	return (const void*)(cmd + 1);
 }

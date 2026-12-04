@@ -2000,6 +2000,20 @@ void		R_AddDrawSurf( surfaceType_t *surface, shader_t *shader, int fogIndex, int
 // tr_tworld.cpp: cooked static world drawn next to the BSP
 void		R_LoadTWorld( const char *bspName );
 void		R_AddTWorldSurface( void );
+// GPU frame timing per stage (vk_gpuprofile.cpp, r_gpuProfile; adapted from DevoJK's r_devoProfile)
+enum {
+	GP_OTHER, GP_TWORLD, GP_TWORLD_BLEND, GP_BSP, GP_MODELS, GP_BLENDED, GP_SKY,
+	GP_LIGHTS, GP_REFRACT, GP_GLOW, GP_VIEWS, GP_POST, GP_COUNT
+};
+void		vk_gpuprof_register( void );
+void		vk_gpuprof_begin( void );
+void		vk_gpuprof_mark( int category );
+int			vk_gpuprof_category( void );
+int			vk_gpuprof_surface_category( const shader_t *shader, int entityNum, int surfType );
+void		vk_gpuprof_end( void );
+void		vk_gpuprof_discard( void );
+void		vk_gpuprof_shutdown( void );
+void		R_GpuProfileDraw( void );
 void		R_TWorldShutdownThreads( void );	// stops the cooked world's worker threads
 void		RB_SurfaceTWorld( void *surface );
 qboolean	R_TWorldEntityLight( trRefEntity_t *ent );

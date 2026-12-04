@@ -615,6 +615,7 @@ void vk_shutdown( void )
 		goto __cleanup;
 	}
 
+	vk_gpuprof_shutdown();
 	vk_destroy_framebuffers();
 	vk_destroy_pipelines( qtrue ); // reset counter
 	vk_destroy_render_passes();

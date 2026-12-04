@@ -79,6 +79,7 @@ set(MPVulkanRendererFiles
 	"${MPDir}/rd-vulkan/vk_debug.cpp"
 	"${MPDir}/rd-vulkan/vk_dynamic_glow.cpp"
 	"${MPDir}/rd-vulkan/vk_flares.cpp"
+	"${MPDir}/rd-vulkan/vk_gpuprofile.cpp"
 	"${MPDir}/rd-vulkan/vk_frame.cpp"
 	"${MPDir}/rd-vulkan/vk_image.cpp"
 	"${MPDir}/rd-vulkan/vk_image_process.cpp"
