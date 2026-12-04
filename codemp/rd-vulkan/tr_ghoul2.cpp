@@ -909,7 +909,74 @@ static int R_GComputeFogNum( trRefEntity_t *ent ) {
 }
 
 // work out lod for this entity.
-static int G2_ComputeLOD( trRefEntity_t *ent, const model_t *currentModel, int lodBias )
+/*
+Model LOD hysteresis (r_modelLodHysteresis, in detail levels; 0 = off). The level comes from a continuous value
+flod (level = floor of it); a model keeps its last level while flod stays within that level's range widened by h on
+both sides, so a model near a switch distance no longer flips level with small moves. The last level is kept per
+Ghoul2 model instance in a small table here (not in CGhoul2Info, which the server code shares); an entry not seen
+for a second's worth of frames is treated as new.
+*/
+typedef struct { const void *key; int lod; int frame; } g2LodSlot_t;
+#define G2_LOD_SLOTS	2048
+static g2LodSlot_t g2LodSlots[G2_LOD_SLOTS];
+static int g2LodSwitches, g2LodCalls, g2LodStatTime, g2LodHits, g2LodLevelSum;
+static float g2FlodMin = 1e9f, g2FlodMax = -1e9f;
+static int g2LodHist[4];
+
+static int G2_LodHysteresis( const void *key, const float flod, int lod, const int numLods )
+{
+	static cvar_t *r_modelLodHysteresis = NULL;
+	if ( !r_modelLodHysteresis )
+		r_modelLodHysteresis = ri.Cvar_Get( "r_modelLodHysteresis", "0.15", CVAR_ARCHIVE_ND, "Ghoul2 models: a model keeps its detail level until its size changes this many levels past the switch point (0 = off)" );
+	const float h = r_modelLodHysteresis->value;
+	if ( !key )
+		return lod;	// (with h 0 the table still runs, so r_modelLodStats can count switches without hysteresis)
+	const uintptr_t k = (uintptr_t)key;
+	const int start = (int)( ( ( k >> 4 ) ^ ( k >> 13 ) ) & ( G2_LOD_SLOTS - 1 ) );
+	g2LodSlot_t *slot = NULL, *stale = NULL;
+	for ( int i = 0; i < 8; i++ ) {
+		g2LodSlot_t *s = &g2LodSlots[( start + i ) & ( G2_LOD_SLOTS - 1 )];
+		if ( s->key == key ) { slot = s; break; }
+		if ( !stale && ( !s->key || tr.frameCount - s->frame > 120 || s->frame > tr.frameCount ) )
+			stale = s;
+	}
+	if ( slot && tr.frameCount - slot->frame <= 120 && slot->frame <= tr.frameCount ) {
+		const int prev = slot->lod;
+		if ( h > 0.0f && prev < numLods && flod > (float)prev - h && flod < (float)prev + 1.0f + h )
+			lod = prev;
+	} else if ( !slot ) {
+		slot = stale;		// (table full around this key: no memory for it, plain switching)
+	}
+	if ( slot && slot->key == key && slot->lod != lod && tr.frameCount - slot->frame <= 120 )
+		g2LodSwitches++;
+	g2LodCalls++;
+	g2LodLevelSum += lod;
+	if ( flod < g2FlodMin ) g2FlodMin = flod;
+	if ( flod > g2FlodMax ) g2FlodMax = flod;
+	g2LodHist[lod < 3 ? lod : 3]++;
+	if ( slot && slot->key == key )
+		g2LodHits++;
+	{
+		static cvar_t *r_modelLodStats = NULL;
+		if ( !r_modelLodStats )
+			r_modelLodStats = ri.Cvar_Get( "r_modelLodStats", "0", CVAR_TEMP, "Ghoul2 models: print detail-level switches per second" );
+		const int now = ri.Milliseconds();
+		if ( r_modelLodStats->integer && now - g2LodStatTime >= 1000 ) {
+			ri.Printf( PRINT_ALL, "G2LOD %d switches, %d level choices (%d remembered, levels %d/%d/%d/%d, flod %.2f..%.2f) in %d ms (hysteresis %.2f)\n", g2LodSwitches, g2LodCalls, g2LodHits, g2LodHist[0], g2LodHist[1], g2LodHist[2], g2LodHist[3], g2FlodMin, g2FlodMax, now - g2LodStatTime, h );
+			g2FlodMin = 1e9f; g2FlodMax = -1e9f; g2LodHist[0] = g2LodHist[1] = g2LodHist[2] = g2LodHist[3] = 0;
+			g2LodSwitches = g2LodCalls = g2LodHits = g2LodLevelSum = 0;
+			g2LodStatTime = now;
+		}
+	}
+	if ( slot ) {
+		slot->key = key;
+		slot->lod = lod;
+		slot->frame = tr.frameCount;
+	}
+	return lod;
+}
+
+static int G2_ComputeLOD( trRefEntity_t *ent, const model_t *currentModel, int lodBias, const void *lodKey = NULL )
 {
 	float flod = 0, lodscale;
 	float projectedRadius;
@@ -1005,6 +1072,7 @@ static int G2_ComputeLOD( trRefEntity_t *ent, const model_t *currentModel, int l
  		lod = currentModel->numLods - 1;
  	}
 #endif
+	lod = G2_LodHysteresis( lodKey, flod, lod, currentModel->numLods );
 	lod += lodBias;
 
 	if (lod >= currentModel->numLods)
@@ -3427,7 +3495,7 @@ void R_AddGhoulSurfaces( trRefEntity_t *ent ) {
 			{
 				G2_TransformGhoulBones(ghoul2[i].mBlist, rootMatrix, ghoul2[i],currentTime);
 			}
-			whichLod = G2_ComputeLOD( ent, ghoul2[i].currentModel, ghoul2[i].mLodBias );
+			whichLod = G2_ComputeLOD( ent, ghoul2[i].currentModel, ghoul2[i].mLodBias, &ghoul2[i] );
 			G2_FindOverrideSurface(-1,ghoul2[i].mSlist); //reset the quick surface override lookup;
 
 #ifdef _G2_GORE
