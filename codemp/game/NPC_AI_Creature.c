@@ -53,6 +53,8 @@ its enemy), BOTH_PAIN1, BOTH_DEATH1. "wander <radius>": how far it roams from ho
 #include "bg_vehicles.h"
 
 extern stringID_table_t animTable[MAX_ANIMATIONS + 1];
+extern void G_GetBoltPosition( gentity_t *self, int boltIndex, vec3_t pos, int modelIndex );
+extern void G_UcmdMoveForDir( gentity_t *self, usercmd_t *cmd, vec3_t dir );
 extern int VEH_VehWeaponIndexForName( const char *vehWeaponName );
 extern gentity_t *WP_FireVehicleWeapon( gentity_t *ent, vec3_t start, vec3_t dir, vehWeaponInfo_t *vehWeapon,
 										qboolean alt_fire, qboolean isTurretWeap );

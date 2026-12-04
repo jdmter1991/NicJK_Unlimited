@@ -235,6 +235,35 @@ have the humanoid skeleton and named animation.cfg files, so they work as
 sources; note that most cinematic sequences move the whole body away from the
 player's origin (root motion), which looks wrong for a stance or taunt.
 
+### SWTOR's moves on the humanoid skeleton
+
+Durasteel Studio (Animations tab, "JKA native, every NicJK move") retargets every
+move of the SWTOR-skeleton NicJK player export (each style's stance and swings,
+specials, rolls, acrobatics, force moves, deaths) onto the game's 53 humanoid
+bones and writes two packages into base:
+
+* `zz_humanoid_swtor.pk3` - `models/players/_humanoid_swtor/_humanoid.gla`: the
+  game's `_humanoid.gla` with every frame kept and SWTOR's frames appended, and
+  an `animation.cfg` whose moves point at them. Option 1 above: a model on it
+  (`skeleton jedi_hm models/players/_humanoid_swtor/_humanoid`, or a `.glm`
+  naming it) stays humanoid for the game and is drawn with SWTOR's moves. Its
+  animation.cfg says `nicjk-timing: own`: the model's one-shot moves also last
+  as long as SWTOR's in gameplay (decided from the model's name, so the server
+  and clients agree), and Tavion's swings use the whole body while running -
+  as on SWTOR's own skeleton. Not `kyle`: the server poses every player with
+  Kyle's model, so a line for him changes everyone's server-side saber poses.
+  The saber hands follow SWTOR's weapon bones, so the blades lie as there.
+* `zz_humanoid_swtor_replacer.pk3` (optional) - the same as
+  `models/players/_humanoid/_humanoid.gla`, with an `animation.cfg` in which
+  every replaced move has exactly the game's frame count, loop and rate (its
+  SWTOR frames resampled to them). Basejka: frames 0..21375 keep their values,
+  every timer is unchanged, so it works with any client or server; every model
+  on the humanoid plays SWTOR's moves.
+
+Not carried over: the moves SWTOR plays with the hilt in the other hand (the
+game's saber stays on the right hand - their own SWTOR variation is used), the
+NicJK-only named animations, and the variations beyond the one picked.
+
 ### Seen while testing
 
 When a player changed model while standing still (same animation number), the

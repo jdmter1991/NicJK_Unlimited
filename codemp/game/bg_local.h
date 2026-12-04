@@ -107,6 +107,7 @@ void PM_FinishWeaponChange( void );
 void PM_SetAnim(int setAnimParts,int anim,int setAnimFlags);
 
 void PM_WeaponLightsaber(void);
+qboolean BG_OwnFullBodySwing( int anim );
 void PM_SetSaberMove(short newMove);
 
 // JK2 1.02 saber system (bg_saber_jk2.c), only used while JK2SABER() is true

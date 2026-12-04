@@ -110,6 +110,7 @@ typedef struct {
 	char	gla[MAX_QPATH];			// GLA of the entity this table is for
 	int		numRemaps;
 	qboolean hasTiming;
+	qboolean swtor;			// on a skeleton file with SWTOR's moves and timing (see AR_FindSkel)
 	animation_t *visual;	// NULL when numRemaps == 0
 	animation_t *pmove;		// NULL unless hasTiming
 } arSet_t;
@@ -125,13 +126,26 @@ typedef struct {
 // A model's own skeleton file outside models/players/_humanoid/ (e.g. MovieDuels'
 // models/players/_humanoid_dooku/_humanoid.gla) with the humanoid bones and its
 // own animation.cfg. Kept until the anim sets are cleared (map change).
-#define AR_MAX_SKELS		16
+#define AR_MAX_SKELS		32
 typedef struct {
 	char		gla[MAX_QPATH];		// normalized
 	qboolean	ok;
 	int			slot;				// bgAllAnims slot holding the table (-1 none)
 	animation_t	*table;
+	qboolean	ownTiming;			// its animation.cfg says "nicjk-timing: own" (Durasteel Studio's SWTOR
+									// moves): gameplay takes its lengths, as a model on its own SWTOR skeleton
 } arSkel_t;
+
+// "skeleton MODEL GLA" lines: which skeleton file a model is drawn with - the game reads them too,
+// so the server and every client decide its gameplay timing alike (from the model's name)
+#define AR_MAX_SKELLINES	64
+typedef struct {
+	char	model[AR_NAME];
+	char	gla[MAX_QPATH];
+} arSkelLine_t;
+static arSkelLine_t	ar_skelLines[AR_MAX_SKELLINES];
+static int			ar_numSkelLines;
+static qboolean		ar_cfgOwnTiming;	// the last AR_ReadAnimationCfg's file has the mark
 static arSkel_t		ar_skels[AR_MAX_SKELS];
 static int			ar_numSkels;
 static animation_t	ar_skelTables[AR_MAX_SKELS][MAX_TOTALANIMATIONS];
@@ -253,6 +267,7 @@ static int AR_ReadAnimationCfg( const char *path, animation_t *table ) {
 	trap->FS_Read( buf, len, f );
 	buf[len] = 0;
 	trap->FS_Close( f );
+	ar_cfgOwnTiming = strstr( buf, "nicjk-timing: own" ) ? qtrue : qfalse;
 
 	for ( line = buf; line && *line; line = next ) {
 		char name[AR_NAME];
@@ -317,6 +332,7 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 	Q_strncpyz( slash, "/animation.cfg", sizeof( folderCfg ) - ( slash - folderCfg ) );
 	s->table = ar_skelTables[s - ar_skels];
 	found = AR_ReadAnimationCfg( folderCfg, s->table );
+	s->ownTiming = ar_cfgOwnTiming;
 	if ( found <= 0 ) {
 		Com_Printf( S_COLOR_YELLOW "AnimRemap: %s.gla has no readable %s; the model is replaced as usual\n", gla, folderCfg );
 		return NULL;
@@ -341,7 +357,8 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 		Q_strncpyz( bgAllAnims[s->slot].filename, folderCfg, sizeof( bgAllAnims[s->slot].filename ) );
 	}
 	s->ok = qtrue;
-	Com_Printf( "AnimRemap: own skeleton %s.gla: humanoid bones, %d animations from %s (%d missing)\n", gla, found, folderCfg, missing );
+	Com_Printf( "AnimRemap: own skeleton %s.gla: humanoid bones, %d animations from %s (%d missing)%s\n", gla, found, folderCfg, missing,
+		s->ownTiming ? ", SWTOR's moves at their own timing" : "" );
 	return s;
 }
 
@@ -638,7 +655,13 @@ static void AR_ParseFile( const char *filename, const char *fixedModel ) {
 		if ( !Q_stricmp( tok[0], "skeleton" ) ) {
 			// skeleton MODEL GLA: read by the renderer when the model is loaded
 			// (rd-common/tr_animremap_gla.h); the model then shows up here with
-			// that GLA and is drawn with the animation.cfg next to it
+			// that GLA and is drawn with the animation.cfg next to it. Kept here
+			// too: the model's gameplay timing (AR_ModelGLA)
+			if ( n >= 3 && !fixedModel && ar_numSkelLines < AR_MAX_SKELLINES ) {
+				Q_strncpyz( ar_skelLines[ar_numSkelLines].model, tok[1], AR_NAME );
+				AR_NormalizeGLA( tok[2], ar_skelLines[ar_numSkelLines].gla, MAX_QPATH );
+				ar_numSkelLines++;
+			}
 			continue;
 		}
 		if ( !Q_stricmp( tok[0], "animset" ) ) {
@@ -739,6 +762,33 @@ static qboolean AR_ModelMatch( const char *pattern, const char *model ) {
 	return Q_stricmp( pattern, model ) ? qfalse : qtrue;
 }
 
+// The skeleton file a model is drawn with, by its name alone (the same on the server, whose own
+// Ghoul2 instance may be Kyle's, and on every client): its "skeleton" line, else the GLA its
+// model.glm names (header animName, 64 bytes at 72)
+static qboolean AR_ModelGLA( const char *model, char *out, int size ) {
+	fileHandle_t f;
+	char hdr[136];
+	int i, len;
+
+	out[0] = 0;
+	for ( i = ar_numSkelLines - 1; i >= 0; i-- ) {
+		if ( !Q_stricmp( ar_skelLines[i].model, model ) ) {
+			Q_strncpyz( out, ar_skelLines[i].gla, size );
+			return qtrue;
+		}
+	}
+	len = trap->FS_Open( va( "models/players/%s/model.glm", model ), &f, FS_READ );
+	if ( !f )
+		return qfalse;
+	if ( len >= (int)sizeof( hdr ) ) {
+		trap->FS_Read( hdr, sizeof( hdr ), f );
+		hdr[135] = 0;
+		AR_NormalizeGLA( hdr + 72, out, size );
+	}
+	trap->FS_Close( f );
+	return out[0] ? qtrue : qfalse;
+}
+
 static int AR_FindOrBuildSet( const char *model, const char *skin, const char *gla ) {
 	static short map[MAX_TOTALANIMATIONS];	// index into ar_entries
 	const animation_t *base = bgAllAnims[0].anims;
@@ -821,6 +871,33 @@ static int AR_FindOrBuildSet( const char *model, const char *skin, const char *g
 					Com_Printf( "AnimRemap: %s%s%s uses its own skeleton %s: %d animations from it, %d with a different length than here (moves keep this game's length, loops play at their own speed)\n",
 						model, skin[0] ? "/" : "", skin, gla, count, differ );
 			}
+		}
+	}
+
+	// a model on a skeleton file with SWTOR's moves (Durasteel Studio, "nicjk-timing: own"): its
+	// one-shot moves last as long as there in gameplay too, and are shown at their own speed - as
+	// on SWTOR's own skeleton. Decided by the model's name, so the server and clients agree
+	{
+		char tgla[MAX_QPATH];
+		arSkel_t *ts = AR_ModelGLA( model, tgla, sizeof( tgla ) ) ? AR_FindSkel( tgla ) : NULL;
+
+		if ( ts && ts->ownTiming ) {
+			int timed = 0;
+			set->swtor = qtrue;
+			if ( !set->pmove )
+				set->pmove = AR_AllocTable( base );
+			for ( i = 0; i < MAX_ANIMATIONS && set->pmove; i++ ) {
+				if ( ts->table[i].numFrames <= 0 || base[i].numFrames <= 0 || base[i].loopFrames != -1 )
+					continue;
+				set->pmove[i] = AR_MakeEntry( &base[i], &ts->table[i], AR_TIMING );
+				if ( set->visual && skelFrames == ts->table )
+					set->visual[i] = AR_MakeEntry( &base[i], &ts->table[i], AR_TIMING );
+				timed++;
+			}
+			set->hasTiming = set->pmove && timed ? qtrue : qfalse;
+			if ( report )
+				Com_Printf( "AnimRemap: %s%s%s is on %s: %d moves at SWTOR's own timing in gameplay\n",
+					model, skin[0] ? "/" : "", skin, tgla, timed );
 		}
 	}
 
@@ -954,8 +1031,26 @@ animation_t *BG_AnimRemap_Pmove( int clientNum, int animIndex, const char *model
 	return NULL;
 }
 
+qboolean BG_AnimRemap_ModelOwnSkeleton( const char *modelSkin ) {
+	char model[MAX_QPATH], skin[MAX_QPATH], gla[MAX_QPATH];
+
+	if ( !modelSkin || !modelSkin[0] )
+		return qfalse;
+	BG_AnimRemap_SplitModel( modelSkin, model, sizeof( model ), skin, sizeof( skin ) );
+	AR_LoadCentral();
+	return ( AR_ModelGLA( model, gla, sizeof( gla ) ) && AR_FindSkel( gla ) ) ? qtrue : qfalse;
+}
+
+qboolean BG_AnimRemap_SwtorClient( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS || ar_clients[clientNum].version != ar_version
+		|| ar_clients[clientNum].set < 0 || ar_clients[clientNum].set >= ar_numSets )
+		return qfalse;
+	return ar_sets[ar_clients[clientNum].set].swtor;
+}
+
 void BG_AnimRemap_Reload( void ) {
 	ar_numEntries = 0;
+	ar_numSkelLines = 0;
 	ar_numModelFiles = 0;
 	ar_numAnimsets = 0;
 	ar_numSetAnims = 0;

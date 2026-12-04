@@ -5260,14 +5260,10 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 		GPZ_POP();
 		// NicJK: an animation begun by this command - its variation is picked from this command's time (the
 		// predicting client sees the same command and picks the same)
-		if ( ent->client->ps.legsAnim != oldLegs || ent->client->ps.legsFlip != oldLF )
-		{
-			ent->client->animVarStart[0] = pmove.cmd.serverTime;
-		}
-		if ( ent->client->ps.torsoAnim != oldTorso || ent->client->ps.torsoFlip != oldTF )
-		{
-			ent->client->animVarStart[1] = pmove.cmd.serverTime;
-		}
+		BG_AnimVariantTimes( ent->client->animVarStart, oldLegs, oldTorso, ent->client->ps.legsAnim, ent->client->ps.torsoAnim,
+			(qboolean)( ent->client->ps.legsAnim != oldLegs || ent->client->ps.legsFlip != oldLF ),
+			(qboolean)( ent->client->ps.torsoAnim != oldTorso || ent->client->ps.torsoFlip != oldTF ),
+			pmove.cmd.serverTime );
 		if ( g_debugAnimVariants.integer && ent->localAnimIndex > 1 )
 		{	// (what it picks, to compare with the client's AnimVariant lines)
 			extern stringID_table_t animTable[MAX_ANIMATIONS + 1];

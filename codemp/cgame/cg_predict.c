@@ -1551,20 +1551,40 @@ void CG_PredictPlayerState( void ) {
 		if (cgs.serverMod == SVMOD_JAPLUS)
 			CG_JAPlusPredictHookButtons(cg_pmove.ps, &cg_pmove.cmd);
 
-		Pmove (&cg_pmove);
+		{	// NicJK: an animation begun by this command: its time, for its variation (as the server records it)
+			const playerState_t *pps = &cg.predictedPlayerState;
+			const int		oldLegs = pps->legsAnim, oldTorso = pps->torsoAnim;
+			const int		oldLF = pps->legsFlip, oldTF = pps->torsoFlip, before = pps->commandTime;
+			int				k;
 
-		// NicJK: an animation begun by this command: its time, for its variation (as the server records it)
-		if ( cg.predictedPlayerState.legsAnim != cg.animVarAnim[0] || cg.predictedPlayerState.legsFlip != cg.animVarFlip[0] )
-		{
-			cg.animVarAnim[0] = cg.predictedPlayerState.legsAnim;
-			cg.animVarFlip[0] = cg.predictedPlayerState.legsFlip;
-			cg.animVarStart[0] = cg_pmove.cmd.serverTime;
-		}
-		if ( cg.predictedPlayerState.torsoAnim != cg.animVarAnim[1] || cg.predictedPlayerState.torsoFlip != cg.animVarFlip[1] )
-		{
-			cg.animVarAnim[1] = cg.predictedPlayerState.torsoAnim;
-			cg.animVarFlip[1] = cg.predictedPlayerState.torsoFlip;
-			cg.animVarStart[1] = cg_pmove.cmd.serverTime;
+			// (as it was after the command before this one)
+			k = before & ( ARRAY_LEN( cg.animVarHist ) - 1 );
+			if ( cg.animVarHist[k].time == before )
+			{
+				if ( cg.animVarHist[k].anim[0] == oldLegs && cg.animVarHist[k].flip[0] == oldLF )
+				{
+					cg.animVarStart[0] = cg.animVarHist[k].start[0];
+				}
+				if ( cg.animVarHist[k].anim[1] == oldTorso && cg.animVarHist[k].flip[1] == oldTF )
+				{
+					cg.animVarStart[1] = cg.animVarHist[k].start[1];
+				}
+			}
+
+			Pmove (&cg_pmove);
+
+			BG_AnimVariantTimes( cg.animVarStart, oldLegs, oldTorso, pps->legsAnim, pps->torsoAnim,
+				(qboolean)( pps->legsAnim != oldLegs || pps->legsFlip != oldLF ),
+				(qboolean)( pps->torsoAnim != oldTorso || pps->torsoFlip != oldTF ),
+				cg_pmove.cmd.serverTime );
+			k = pps->commandTime & ( ARRAY_LEN( cg.animVarHist ) - 1 );
+			cg.animVarHist[k].time = pps->commandTime;
+			cg.animVarHist[k].anim[0] = pps->legsAnim;
+			cg.animVarHist[k].anim[1] = pps->torsoAnim;
+			cg.animVarHist[k].flip[0] = pps->legsFlip;
+			cg.animVarHist[k].flip[1] = pps->torsoFlip;
+			cg.animVarHist[k].start[0] = cg.animVarStart[0];
+			cg.animVarHist[k].start[1] = cg.animVarStart[1];
 		}
 
 		if (CG_Piloting(cg.predictedPlayerState.m_iVehicleNum) &&

@@ -2584,9 +2584,53 @@ const animation_t *BG_AnimVariant( int animIndex, int anim, int v )
 	return NULL;
 }
 
+// NicJK: which part of a saber swing it is - 1 what leads up to it (a start or a transition), 2 the attack, 3 the return -
+// and its style's first attack (each style's animations lie alike); 0: none of them
+static int BG_SwingPart( int anim, int *style )
+{
+	const int size = BOTH_A2_T__B_ - BOTH_A1_T__B_;
+	const int off = anim - BOTH_A1_T__B_;
+	int part = 0;
+
+	if ( off >= 0 && off < size * 7 )
+	{
+		const int a = BOTH_A1_T__B_ + off % size;
+
+		if ( a <= BOTH_A1_TR_BL )
+		{
+			part = 2;
+		}
+		else if ( a >= BOTH_T1_BR__R && a <= BOTH_S1_S1_TR )
+		{
+			part = 1;
+		}
+		else if ( a >= BOTH_R1_B__S1 && a <= BOTH_R1_TR_S1 )
+		{
+			part = 3;
+		}
+		*style = BOTH_A1_T__B_ + ( off / size ) * size;
+	}
+	return part;
+}
+
+// ... and it goes on with the swing the one before it began: one clip, cut in three
+static qboolean BG_SwingGoesOn( int from, int to )
+{
+	int s0 = -1, s1 = -1;
+	const int p0 = BG_SwingPart( from, &s0 ), p1 = BG_SwingPart( to, &s1 );
+
+	return (qboolean)( p0 > 0 && p1 == p0 + 1 && s0 == s1 );
+}
+
 int BG_PickAnimVariant( int clientNum, int anim, int startTime, int count )
 {//NicJK: the same pick on the server and every client - nothing random, nothing local
 	unsigned int h;
+	int style;
+
+	if ( BG_SwingPart( anim, &style ) )
+	{	// (a swing's parts pick alike: lead-in, attack and return of the same clip)
+		anim = style;
+	}
 
 	if ( count <= 1 )
 	{
@@ -2597,6 +2641,31 @@ int BG_PickAnimVariant( int clientNum, int anim, int startTime, int count )
 	h *= 2654435761u;
 	h ^= h >> 13;
 	return 1 + (int)( h % (unsigned int)count );
+}
+
+void BG_AnimVariantTimes( int start[2], int oldLegs, int oldTorso, int legsAnim, int torsoAnim, qboolean legsNew,
+	qboolean torsoNew, int time )
+{//NicJK: when the legs [0] and the torso [1] began theirs - the half that joins the other in the same animation (a walk,
+ //a stance: the torso often begins it a few commands after the legs) takes its time, so both show the same variation;
+ //a saber swing's attack and return keep the time its lead-in began, so the whole swing is one clip
+	const qboolean legsOn = (qboolean)( legsNew && BG_SwingGoesOn( oldLegs, legsAnim ) );
+	const qboolean torsoOn = (qboolean)( torsoNew && BG_SwingGoesOn( oldTorso, torsoAnim ) );
+
+	if ( torsoAnim == legsAnim && ( legsNew || torsoNew ) )
+	{
+		const int t = ( torsoOn || !torsoNew ) ? start[1] : ( legsOn || !legsNew ) ? start[0] : time;
+
+		start[0] = start[1] = t;
+		return;
+	}
+	if ( legsNew && !legsOn )
+	{
+		start[0] = time;
+	}
+	if ( torsoNew && !torsoOn )
+	{
+		start[1] = time;
+	}
 }
 
 int BG_NamedAnimFallback( int animIndex, int anim )

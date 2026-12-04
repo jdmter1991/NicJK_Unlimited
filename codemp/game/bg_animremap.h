@@ -43,6 +43,17 @@ const animation_t *BG_AnimRemap_Visual( int clientNum, int animIndex, const char
 // when the model has lines in "timing" mode. NULL means use the base table.
 animation_t *BG_AnimRemap_Pmove( int clientNum, int animIndex, const char *model, const char *skin, const char *gla );
 
+// The client's model is on a skeleton file with SWTOR's moves and timing (Durasteel Studio's
+// _humanoid_swtor, or a SWTOR character on its own copy of the humanoid): it plays them as a
+// model on SWTOR's own skeleton does (bg_saber.c BG_OwnFullBodySwing). Known once its table
+// was looked up this map (pmove asks for it every command).
+qboolean BG_AnimRemap_SwtorClient( int clientNum );
+
+// The model (name or "model/skin") is drawn with a humanoid-bone skeleton file of its own - its "skeleton" line or
+// the GLA its model.glm names (Durasteel Studio's _humanoid_swtor, a SWTOR character on its own copy, MovieDuels'):
+// the server poses its own Ghoul2 model for it then, so its saber's traces follow the frames it is drawn with.
+qboolean BG_AnimRemap_ModelOwnSkeleton( const char *modelSkin );
+
 // Split "model/skin" into its parts (skin "" when missing).
 void BG_AnimRemap_SplitModel( const char *modelSkin, char *model, int modelSize, char *skin, int skinSize );
 

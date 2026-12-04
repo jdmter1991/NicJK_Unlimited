@@ -3788,6 +3788,10 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 		if ( ( flags & BONE_ANIM_BLEND ) && ( newAnimation >= ANIM_NAMED_FIRST || oldAnim >= ANIM_NAMED_FIRST ) )
 		{//NicJK animation system: named animations crossfade (as long as its behavior says)
 			blendTime = BG_BehaviorBlend( cent->localAnimIndex );
+			if ( lf == &cent->pe.torso && newAnimation == CG_DualLightningAnim( cent, cent->currentState.torsoAnim ) )
+			{	// (the two-saber cast: its arms out as quick as its lightning starts)
+				blendTime = 120;
+			}
 		}
 
 		animSpeed *= animSpeedMult;
@@ -4115,6 +4119,7 @@ cg.time should be between oldFrameTime and frameTime after exit
 // NicJK animation system: a named walk / run plays at the speed the model really moves - its natural speed (the
 // 5th value on its animation.cfg line) against the entity's speed now; in steps of a tenth (no restart for every
 // wobble), between half and three times as fast
+qboolean PM_WalkingAnim( int anim );
 qboolean PM_RunningAnim( int anim );
 
 // (the game's own walk / run on a model's own animations - BOTH_WALK2 playing SWTOR's mv_walk_forward: the natural speed
@@ -4377,7 +4382,8 @@ CG_TorsoAnimShown
 
 NicJK: the upper body animation drawn. Unarmed - fists, no weapon, or its sabers put away - force lightning is cast with
 both hands: the game's two-handed lightning (when its model has it). Only how it looks: the server's lightning, and so
-its damage, stay as they are.
+its damage, stay as they are. Models on their own skeleton only: the game's own two-handed lightning stands with its hips
+34 degrees to the left - its upper body alone, on legs that stand straight, faced 40 degrees to the right.
 */
 /*
 CG_GunAnimShown
@@ -4579,6 +4585,33 @@ static int CG_GunChargeAnim( centity_t *cent )
 	return -1;
 }
 
+/* NicJK: two sabers, both lit: force lightning cast with both blades held out (SWTOR's Devastating Blast), on a model
+   that has it - the animation drawn in anim's place, or -1 */
+int CG_DualLightningAnim( centity_t *cent, int anim )
+{
+	const entityState_t	*s = &cent->currentState;
+	const clientInfo_t	*ci = s->eType == ET_NPC ? cent->npcClient
+						: ( s->number >= 0 && s->number < MAX_CLIENTS ) ? &cgs.clientinfo[s->number] : NULL;
+
+	if ( !ci || cent->localAnimIndex <= 1 || s->weapon != WP_SABER || s->saberHolstered || s->saberInFlight
+		|| !ci->saber[0].model[0] || !ci->saber[1].model[0] )
+	{
+		return -1;
+	}
+	switch ( anim )
+	{
+	case BOTH_FORCELIGHTNING_START:
+		return BG_NamedAnimOwn( cent->localAnimIndex, "nj_2saber_lightning_start" );
+	case BOTH_FORCELIGHTNING:
+	case BOTH_FORCELIGHTNING_HOLD:
+		return BG_NamedAnimOwn( cent->localAnimIndex, "nj_2saber_lightning_loop" );
+	case BOTH_FORCELIGHTNING_RELEASE:
+		return BG_NamedAnimOwn( cent->localAnimIndex, "nj_2saber_lightning_end" );
+	default:
+		return -1;
+	}
+}
+
 int CG_TorsoAnimShown( centity_t *cent )
 {
 	const entityState_t	*s = &cent->currentState;
@@ -4591,6 +4624,11 @@ int CG_TorsoAnimShown( centity_t *cent )
 			return ch;
 		}
 	}
+	two = CG_DualLightningAnim( cent, s->torsoAnim );
+	if ( two >= 0 )
+	{
+		return two;
+	}
 	switch ( s->torsoAnim )
 	{
 	case BOTH_FORCELIGHTNING:			two = BOTH_FORCE_2HANDEDLIGHTNING;			break;
@@ -4600,7 +4638,7 @@ int CG_TorsoAnimShown( centity_t *cent )
 	default:							return CG_GunAnimShown( cent, s->torsoAnim );
 	}
 	if ( !( s->weapon == WP_MELEE || s->weapon == WP_NONE || ( s->weapon == WP_SABER && s->saberHolstered >= 2 ) )
-		|| cent->localAnimIndex < 0 || cent->localAnimIndex >= bgNumAllAnims || !bgAllAnims[cent->localAnimIndex].anims
+		|| cent->localAnimIndex <= 1 || cent->localAnimIndex >= bgNumAllAnims || !bgAllAnims[cent->localAnimIndex].anims
 		|| bgAllAnims[cent->localAnimIndex].anims[two].numFrames <= 0 )
 	{
 		return s->torsoAnim;
@@ -14513,6 +14551,8 @@ void CG_Player( centity_t *cent ) {
 	mdxaBone_t 		headMatrix; //fpls
 	int				doAlpha = 0;
 	qboolean		gotLHandMatrix = qfalse;
+	qboolean		castRaised = qtrue;
+	vec3_t			castLead = { 0, 0, 0 };
 	qboolean		g2HasWeapon = qfalse;
 	qboolean		drawPlayerSaber = qfalse;
 	qboolean		checkDroidShields = qfalse;
@@ -15981,11 +16021,44 @@ skipTrail:
 		ci->frame = cent->pe.torso.frame;
 	}
 
+	// NicJK: a model on its own skeleton: its hands as this frame's pose has them - read above, before the pose was set,
+	// the lightning came from where they were (up to 20 units off while it turned, looked up or landed). And nothing
+	// from them until they are up: the first moments of a cast still come from its hip
+	if ( cent->localAnimIndex > 1 && cent->currentState.number >= 0 && cent->currentState.number < MAX_GENTITIES )
+	{
+		static int	castFrom[MAX_GENTITIES], castLast[MAX_GENTITIES];
+		const int	n = cent->currentState.number;
+
+		if ( cent->currentState.activeForcePass && cent->currentState.NPC_class != CLASS_VEHICLE )
+		{
+			if ( cg.time - castLast[n] > 200 || cg.time < castLast[n] )
+			{
+				castFrom[n] = cg.time;
+			}
+			castLast[n] = cg.time;
+			// (its arms out: the game's own animations crossfade in 100 ms, the two-saber cast's arms go further)
+			castRaised = (qboolean)( cg.time - castFrom[n]
+				>= ( CG_DualLightningAnim( cent, cent->currentState.torsoAnim ) >= 0 ? 150 : 100 ) );
+			if ( castRaised )
+			{	// (one ms on: a skeleton built for this frame already is not built again)
+				trap->G2API_GetBoltMatrix( cent->ghoul2, 0, ci->bolt_lhand, &lHandMatrix, cent->turAngles, cent->lerpOrigin,
+					cg.time + 1, cgs.gameModels, cent->modelScale );
+				gotLHandMatrix = qtrue;
+				// (what it starts stays where it started for 50 - 80 ms: a moving caster's hands left it behind them - so
+				// it starts where they are in the middle of that)
+				VectorScale( cent->currentState.pos.trDelta, 0.04f, castLead );
+				lHandMatrix.matrix[0][3] += castLead[0];
+				lHandMatrix.matrix[1][3] += castLead[1];
+				lHandMatrix.matrix[2][3] += castLead[2];
+			}
+		}
+	}
+
 	// The lightning / drain effect used to be started on every rendered frame. Each start spawns
 	// bolts with collision traces, impact effects, an emitter and several dynamic lights that live
 	// 50-80 ms, so the number alive at once (and the cost) grew with the frame rate. Start it at
 	// most once every cg_forceFxInterval ms per player instead (16 ms = what a 60 fps client shows).
-	if (cent->currentState.activeForcePass && !CG_ForceFxDue(cent->currentState.number))
+	if (cent->currentState.activeForcePass && (!castRaised || !CG_ForceFxDue(cent->currentState.number)))
 	{
 		// not time for a new burst yet; the bursts already playing keep animating
 	}
@@ -16103,15 +16176,17 @@ skipTrail:
 		{
 			int shown = CG_TorsoAnimShown( cent );
 			if ( ( shown == BOTH_FORCE_2HANDEDLIGHTNING || shown == BOTH_FORCE_2HANDEDLIGHTNING_START
-				   || shown == BOTH_FORCE_2HANDEDLIGHTNING_HOLD )
+				   || shown == BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+				   || CG_DualLightningAnim( cent, cent->currentState.torsoAnim ) >= 0 )
 				 && !( cgs.serverMod == SVMOD_JAPLUS && ( cent->currentState.eFlags & EF_JAPLUS_FLAMETHROWER ) ) )
 			{
 				mdxaBone_t rHandMatrix;
 				if ( trap->G2API_GetBoltMatrix( cent->ghoul2, 0, ci->bolt_rhand, &rHandMatrix, cent->turAngles, cent->lerpOrigin,
-						cg.time, cgs.gameModels, cent->modelScale ) )
+						cg.time + 1, cgs.gameModels, cent->modelScale ) )
 				{
 					vec3_t rOrg;
 					VectorSet( rOrg, rHandMatrix.matrix[0][3], rHandMatrix.matrix[1][3], rHandMatrix.matrix[2][3] );
+					VectorAdd( rOrg, castLead, rOrg );
 					trap->FX_PlayEntityEffectID( cent->currentState.activeForcePass > FORCE_LEVEL_2 ? cgs.effects.forceLightningWide
 						: cgs.effects.forceLightning, rOrg, axis, -1, -1, -1, -1 );
 				}

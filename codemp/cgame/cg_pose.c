@@ -60,7 +60,7 @@ extern int bgNumAllAnims;
 #define POSE_MAX_LOOK		8
 #define POSE_MAX_PHYS		48
 #define POSE_MAX_MANAGED	160
-#define POSE_MAX_CLOTH		64				// SWTOR cloth: its particles (cloth bones), links, the body's colliders
+#define POSE_MAX_CLOTH		128				// SWTOR cloth: its particles (cloth bones), links, the body's colliders
 #define POSE_MAX_CLINKS		384
 #define POSE_MAX_CCOLS		32
 #define POSE_MAX_AIM		16				// an aim layer's frames (their angles)
@@ -174,6 +174,8 @@ typedef struct
 	float		castLen[2];							// (each arm's length at rest, shoulder to hand)
 	int			castArmM[2], castHandM[2], castChestM;	// (the same among the managed bones)
 	int			torsoBone, torsoM;					// the bone its upper body's animation starts on (skeleton, managed)
+	int			spineBone[4], spineM[4];			// its spine above that: what takes the upper body's turn, each its share
+	float		spineShare[4];
 	int			hipsFirst, hipsNum;					// hips.dat: which way its hips face in each GLA frame (tenths of a
 													// degree, + to its left) - poseHips[hipsFirst ..], or none
 	int			shoulderM[2];						// its shoulders among the managed bones (left, right), or -1
@@ -1113,6 +1115,11 @@ static int P_SkelFor( void *ghoul2, qboolean named, const char *torsoName )
 	}
 	s->castChest = s->castChestM = -1;
 	s->torsoBone = s->torsoM = -1;
+	for ( k = 0; k < 4; k++ )
+	{
+		s->spineBone[k] = s->spineM[k] = -1;
+		s->spineShare[k] = 0;
+	}
 	s->gunBone = s->gunM = -1;
 	s->ikBone[0] = s->ikBone[1] = s->ikBone[2] = s->ikM[0] = s->ikM[1] = s->ikM[2] = -1;
 	s->hipsFirst = s->hipsNum = 0;
@@ -1240,7 +1247,24 @@ static int P_SkelFor( void *ghoul2, qboolean named, const char *torsoName )
 	s->torsoBone = torsoName && torsoName[0] && s->hipsNum ? P_FindBone( s, torsoName ) : -1;
 	if ( s->torsoBone >= 0 )
 	{
+		static const char	*spineNames[4] = { "LowerBack", "Chest", "Chest1", "Chest2" };
+		static const float	spineShares[4] = { 0.30f, 0.30f, 0.25f, 0.15f };
+		float				all = 0;
+
 		P_Manage( s, s->torsoBone );
+		for ( k = 0; k < 4; k++ )
+		{
+			s->spineBone[k] = P_FindBone( s, spineNames[k] );
+			if ( s->spineBone[k] >= 0 )
+			{
+				P_Manage( s, s->spineBone[k] );
+				all += spineShares[k];
+			}
+		}
+		for ( k = 0; k < 4 && all > 0; k++ )
+		{
+			s->spineShare[k] = s->spineBone[k] >= 0 ? spineShares[k] / all : 0;
+		}
 		s->gunBone = P_FindBone( s, "RightWeapon" );	// (read where its gun points)
 		if ( s->gunBone >= 0 )
 		{
@@ -1397,6 +1421,13 @@ static int P_SkelFor( void *ghoul2, qboolean named, const char *torsoName )
 		if ( s->torsoBone >= 0 && s->managed[i] == s->torsoBone )
 		{
 			s->torsoM = i;
+		}
+		for ( k = 0; k < 4; k++ )
+		{
+			if ( s->spineBone[k] >= 0 && s->managed[i] == s->spineBone[k] )
+			{
+				s->spineM[k] = i;
+			}
 		}
 		if ( s->gunBone >= 0 && s->managed[i] == s->gunBone )
 		{
@@ -1640,6 +1671,52 @@ Pa / Wa: each managed bone where the animation alone has it (in the world). In s
 */
 static int clothPushes;		// (tests: how often the body pushed the cloth out, this frame)
 
+/* a cloth particle pushed out of the body's spheres and capsules it meets (cc, ca: their middles and axes now) */
+static void P_ClothPush( poseSkel_t *s, int i, vec3_t x, vec3_t *cc, vec3_t *ca, float ms, vec3_t *Pa )
+{
+	int k;
+
+	for ( k = 0; k < s->numClothC; k++ )
+	{
+		poseClothC_t	*c = &s->clothC[k];
+		vec3_t			q, d;
+		float			r = c->radius * ms + 1.0f + ( cg_clothThickness.value > 0 ? cg_clothThickness.value : 0 ), dl;
+		if ( k >= 32 || !( s->cloth[i].mask & ( 1u << k ) ) || s->clothColM[k] < 0 )
+		{
+			continue;
+		}
+		VectorCopy( cc[k], q );
+		if ( c->capsule )
+		{//(the nearest point on its middle line)
+			float t, half = c->length * ms * 0.5f;
+			VectorSubtract( x, cc[k], d );
+			t = DotProduct( d, ca[k] );
+			t = t > half ? half : t < -half ? -half : t;
+			VectorMA( cc[k], t, ca[k], q );
+		}
+		VectorSubtract( x, q, d );
+		dl = VectorLength( d );
+		if ( dl >= r )
+		{
+			continue;
+		}
+		if ( dl < 1e-3f )
+		{//(right on its middle: out the way it is from the bone)
+			VectorSubtract( x, Pa[s->clothColM[k]], d );
+			if ( VectorNormalize( d ) < 1e-3f )
+			{
+				VectorSet( d, 0, 0, 1 );
+			}
+		}
+		else
+		{
+			VectorScale( d, 1.0f / dl, d );
+		}
+		VectorMA( q, r, d, x );
+		clothPushes++;
+	}
+}
+
 static void P_Cloth( centity_t *cent, poseEnt_t *pe, poseSkel_t *s, vec3_t *Pa, float ( *Wa )[3][3], float dt )
 {
 	vec3_t	target[POSE_MAX_CLOTH], cc[POSE_MAX_CCOLS], ca[POSE_MAX_CCOLS], xn[POSE_MAX_CLOTH];
@@ -1868,48 +1945,9 @@ static void P_Cloth( centity_t *cent, poseEnt_t *pe, poseSkel_t *s, vec3_t *Pa, 
 			// the body: out of its spheres and capsules (only those it meets)
 			for ( i = 0; i < s->numCloth; i++ )
 			{
-				if ( held[i] || ( cg_clothTest.integer & 2 ) )
+				if ( !held[i] && !( cg_clothTest.integer & 2 ) )
 				{
-					continue;
-				}
-				for ( k = 0; k < s->numClothC; k++ )
-				{
-					poseClothC_t	*c = &s->clothC[k];
-					vec3_t			q, d;
-					float			r = c->radius * ms + 1.0f + ( cg_clothThickness.value > 0 ? cg_clothThickness.value : 0 ), dl;
-					if ( k >= 32 || !( s->cloth[i].mask & ( 1u << k ) ) || s->clothColM[k] < 0 )
-					{
-						continue;
-					}
-					VectorCopy( cc[k], q );
-					if ( c->capsule )
-					{//(the nearest point on its middle line)
-						float t, half = c->length * ms * 0.5f;
-						VectorSubtract( xn[i], cc[k], d );
-						t = DotProduct( d, ca[k] );
-						t = t > half ? half : t < -half ? -half : t;
-						VectorMA( cc[k], t, ca[k], q );
-					}
-					VectorSubtract( xn[i], q, d );
-					dl = VectorLength( d );
-					if ( dl >= r )
-					{
-						continue;
-					}
-					if ( dl < 1e-3f )
-					{//(right on its middle: out the way it is from the bone)
-						VectorSubtract( xn[i], Pa[s->clothColM[k]], d );
-						if ( VectorNormalize( d ) < 1e-3f )
-						{
-							VectorSet( d, 0, 0, 1 );
-						}
-					}
-					else
-					{
-						VectorScale( d, 1.0f / dl, d );
-					}
-					VectorMA( q, r, d, xn[i] );
-					clothPushes++;
+					P_ClothPush( s, i, xn[i], cc, ca, ms, Pa );
 				}
 			}
 		}
@@ -1930,6 +1968,10 @@ static void P_Cloth( centity_t *cent, poseEnt_t *pe, poseSkel_t *s, vec3_t *Pa, 
 			if ( el > reach[i] && !( cg_clothTest.integer & 8 ) )
 			{
 				VectorMA( target[i], reach[i] / el, e, xn[i] );
+				if ( !( cg_clothTest.integer & 2 ) )
+				{	// (brought back towards the animation: out of the body again - the clamp put it inside a leg)
+					P_ClothPush( s, i, xn[i], cc, ca, ms, Pa );
+				}
 			}
 			VectorSubtract( xn[i], pe->cx[i], pe->cv[i] );
 			VectorScale( pe->cv[i], 1.0f / h, pe->cv[i] );
@@ -2365,13 +2407,14 @@ void CG_PoseThink( centity_t *cent, const vec3_t rootAngles )
 	// a force power being cast (its upper body's animation one): the arm it reaches out with is aimed, eased in and out
 	{
 		int		shown = CG_TorsoAnimShown( cent );
-		float	want = ( ( cg_poseLayers.integer & 256 ) && P_CastAnim( shown )
+		qboolean	dual = (qboolean)( CG_DualLightningAnim( cent, cent->currentState.torsoAnim ) >= 0 );
+		float	want = ( ( cg_poseLayers.integer & 256 ) && ( dual || P_CastAnim( shown ) )
 						 && ( s->castArm[0] >= 0 || s->castArm[1] >= 0 ) ) ? 1.0f : 0.0f;
 		float	k_ = dt * ( want > pe->castW ? 12.0f : 6.0f );
 		if ( want > 0 )
 		{	// (the game casts with its off hand - its left; a grip that throws with its right; both hands with both)
 			pe->castArms = ( shown == BOTH_FORCEGRIP3 || shown == BOTH_FORCEGRIP3THROW ) ? 2
-				: ( shown >= BOTH_FORCE_2HANDEDLIGHTNING && shown <= BOTH_FORCE_2HANDEDLIGHTNING_RELEASE ) ? 3 : 1;
+				: ( dual || ( shown >= BOTH_FORCE_2HANDEDLIGHTNING && shown <= BOTH_FORCE_2HANDEDLIGHTNING_RELEASE ) ) ? 3 : 1;
 		}
 		pe->castW += ( want - pe->castW ) * ( k_ > 1 ? 1 : k_ );
 		if ( fabs( want - pe->castW ) < 0.01f )
@@ -2544,7 +2587,11 @@ void CG_PoseThink( centity_t *cent, const vec3_t rootAngles )
 			 && trap->G2API_GetBoneFrame( cent->ghoul2, "model_root", cg.time, &lf, NULL, 0 ) )
 		{
 			want = AngleNormalize180( P_HipYaw( s, tf ) - P_HipYaw( s, lf ) );
-			want = want > 120 ? 120 : want < -120 ? -120 : want;
+			if ( fabs( want ) > 90 )
+			{	// (round past its side, in a spin: less and less, none at its back - it turned from one side's end of it to
+				// the other's at once there)
+				want = ( want > 0 ? 90 : -90 ) * P_Step( ( 180 - fabs( want ) ) / 90.0f );
+			}
 		}
 		pe->torsoFix += AngleNormalize180( want - pe->torsoFix ) * ( k_ > 1 ? 1 : k_ );
 		if ( fabs( want - pe->torsoFix ) < 0.05f )
@@ -2605,7 +2652,7 @@ void CG_PoseThink( centity_t *cent, const vec3_t rootAngles )
 		float	R[3][3], Wpre[3][3], T[3][3];
 		vec3_t	Ppre;
 		int		a = s->above[i], bone = s->managed[i], k;
-		float	frame, scale, bodyYaw, bodyPitch, headYaw, headPitch;
+		float	frame, scale, bodyYaw, bodyPitch, headYaw, headPitch, spineTurn;
 
 		if ( a >= 0 )
 		{	// carried by what is above: Wn(A) Wa(A)^-1 Wa
@@ -2717,12 +2764,32 @@ void CG_PoseThink( centity_t *cent, const vec3_t rootAngles )
 		// turned back to how that animation's own hips had it (hips.dat) - its legs' hips carry it. SWTOR turns its hips
 		// round in a stance or a cast: an upper body made over hips turned 55 degrees right, carried by a run's square
 		// ones, faced - and cast - 55 degrees off to its left
-		if ( i == s->torsoM && ( pe->torsoFix != 0 || pe->actionTwist != 0 ) )
+		// (along its spine, a share at each bone of it: all of it at the waist, then turned back by the animation's own
+		// spine, its body kinked there - a running attack looked angular)
+		if ( pe->torsoFix != 0 || pe->actionTwist != 0 )
+		{
+			float	share = ( i == s->torsoM && s->spineBone[0] < 0 && s->spineBone[1] < 0 && s->spineBone[2] < 0
+							  && s->spineBone[3] < 0 ) ? 1.0f : 0.0f;
+
+			for ( k = 0; k < 4; k++ )
+			{
+				if ( i == s->spineM[k] )
+				{
+					share = s->spineShare[k];
+				}
+			}
+			spineTurn = share * ( pe->torsoFix + pe->actionTwist );
+		}
+		else
+		{
+			spineTurn = 0;
+		}
+		if ( spineTurn != 0 )
 		{
 			float	M[3][3], L[3][3], D[3][3];
 			vec3_t	up = { 0, 0, 1 };
 
-			P_AxisAngle( D, up, pe->torsoFix + pe->actionTwist );
+			P_AxisAngle( D, up, spineTurn );
 			P_Mul( M, Wpre, R );
 			P_Transpose( L, M );
 			P_Mul( L, L, D );
