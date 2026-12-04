@@ -407,6 +407,7 @@ static cvar_t	*r_tworldLodSize2;
 static cvar_t	*r_tworldLodMinDist;
 static cvar_t	*r_tworldLodHysteresis;
 static cvar_t	*r_tworldLodDebug;
+static cvar_t	*r_tworldShadowFineLod;
 static cvar_t	*r_tworldLight;
 static cvar_t	*r_tworldInstancing;
 static cvar_t	*r_tworldThreads;
@@ -718,7 +719,8 @@ typedef struct twLayer_s {
 	uint32_t	uboOffset;		// this pass's copy of p in the per-frame buffer
 } twLayer_t;
 
-static int s_twLodDebug;			// r_tworldLodDebug for this pass (set before the records are written)
+static int s_twLodDebug;
+static int s_twShadowFineLod;		// r_tworldShadowFineLod for this pass			// r_tworldLodDebug for this pass (set before the records are written)
 static int s_twLayered;			// this pass draws layered materials with their formula (set before the records are written)
 
 /*
@@ -961,6 +963,7 @@ void R_LoadTWorld( const char *bspName )
 	r_tworld = ri.Cvar_Get( "r_tworld", "1", CVAR_ARCHIVE_ND, "Draw the cooked static world (maps/<name>.tworld) when a map has one" );
 	r_tworldStats = ri.Cvar_Get( "r_tworldStats", "0", CVAR_TEMP, "Print cooked-world draw statistics once per second" );
 	r_tworldLodHysteresis = ri.Cvar_Get( "r_tworldLodHysteresis", "0.15", CVAR_ARCHIVE_ND, "Cooked world: LOD and small-object hysteresis (default 0.15). A placement keeps its detail level (or stays drawn) until its distance passes the switch distance by this fraction, and switches back only when it comes this fraction closer than it (0 = off, one distance for both ways)" );
+	r_tworldShadowFineLod = ri.Cvar_Get( "r_tworldShadowFineLod", "0", CVAR_ARCHIVE_ND, "Cooked world: placements drawn at a coarser detail level than this take their sun shadow from the main map, not the finer one (the finer map was baked from the full-detail meshes, and a coarse mesh lies below the curved surface it stands for: domes and roofs would shadow themselves in patches). 2 = always the finer map" );
 	r_tworldLodDebug = ri.Cvar_Get( "r_tworldLodDebug", "0", CVAR_TEMP, "Cooked world debug: tint placements by detail level (full: unchanged, level 1: green, level 2: red)" );
 	// sizes are bounding-sphere radius divided by distance (roughly 1/1000 per pixel of radius at 1080p)
 	r_tworldCullSize = ri.Cvar_Get( "r_tworldCullSize", "0.004", CVAR_ARCHIVE_ND, "Cooked world: skip placements smaller than this (radius / distance)" );
@@ -1695,6 +1698,8 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 		out->params[3] = sub->shader->stages[1] ? 1.0f : 0.0f;		// foam: a second noise texture is present
 	else
 		out->params[3] = ( tw->anims[sub->tintIndex] == 3 ) ? mesh->zmax : mesh->zmin;
+	if ( lod > s_twShadowFineLod )
+		out->params[2] += 128.0f;		// flag 128: coarse mesh, sun shadow from the main map only (tworld.frag)
 	if ( s_twLodDebug && lod > 0 ) {
 		// debug view: detail level 1 green, level 2 red
 		out->tint[0] = ( lod == 1 ) ? 0.3f : 1.0f;
@@ -2281,6 +2286,7 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 	}
 	// layered stone: every layer's constants for this pass. If one does not fit, the pass uses the baked textures
 	s_twLodDebug = r_tworldLodDebug->integer;
+	s_twShadowFineLod = r_tworldShadowFineLod->integer;
 	s_twLayered = 0;
 	if ( tw->numLayers && r_tworldLayered->integer && mainOffset != ~0U ) {
 		s_twLayered = 1;

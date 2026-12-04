@@ -98,6 +98,7 @@ layout(location = 14) in vec2 frag_tex_coord2;
 layout(location = 15) flat in float frag_amb;
 layout(location = 16) in float frag_ao;
 layout(location = 17) flat in vec4 frag_lamps;		// lamps that reach this placement: two indices + 1 per value
+layout(location = 19) flat in float frag_coarse;		// 1: drawn with a coarse mesh (tr_tworld.cpp, r_tworldShadowFineLod)
 
 // light from the nearby lamps on a surface with normal n (display-space, added to the diffuse light)
 vec3 local_lights( vec3 n ) {
@@ -224,7 +225,10 @@ float sun_visibility() {
 	// The finer map of the central area: the same sun-space axes and depth, lightColor[1].z texels per main texel from
 	// (lightColor[1].xy) on. Thin casters (balusters, railings, lamp posts) exist only there. One bilinear lookup of
 	// four comparisons, sharpened to the width the source's sun gives.
-	if ( u_entity.directedLight.a > 0.5 ) {
+	// (not for a placement drawn with a coarse mesh, instance flag 128: the finer map holds the full-detail
+	// surface, which a coarse dome or roof lies below in patches; tr_tworld.cpp, r_tworldShadowFineLod)
+	bool coarseMesh = frag_coarse > 0.5;
+	if ( u_entity.directedLight.a > 0.5 && !coarseMesh ) {
 		vec4 sp2 = vec4( frag_world, 1.0 );
 		vec3 sh2 = vec3( dot( u_entity.modelMatrix[0], sp2 ), dot( u_entity.modelMatrix[1], sp2 ), dot( u_entity.modelMatrix[2], sp2 ) );
 		vec2 uv2 = ( sh2.xy - u_tw.lightColor[1].xy ) * u_tw.lightColor[1].z - 0.5;

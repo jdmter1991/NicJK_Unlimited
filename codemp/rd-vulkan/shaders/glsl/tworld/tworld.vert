@@ -73,6 +73,7 @@ layout(location = 14) out vec2 frag_tex_coord2;
 layout(location = 16) out float frag_ao;				// the vertex's ambient openness after the strength setting
 layout(location = 8) in vec4 in_lamps;		// lamps that reach the placement (two indices + 1 per value), see tworld.frag
 layout(location = 17) flat out vec4 frag_lamps;
+layout(location = 19) flat out float frag_coarse;	// 1: drawn with a coarse mesh (tr_tworld.cpp, r_tworldShadowFineLod)
 layout(location = 9) in vec4 in_gi;			// per instance: baked sky and bounce light per unit of the facing factor, a = 1: valid (maps/<name>.tgi)
 layout(location = 18) out vec4 frag_gi;		// rgb: sky and bounce light in the source scene's units, a = 1: light this fragment the source's way
 layout(location = 15) flat out float frag_amb;		// how much of the sky this placement cannot see (0 .. 1)		// second UV set (normal map)		// repeats of the tiling colour layer per unit of UV, 0 = none
@@ -97,6 +98,7 @@ void main() {
 	// 16 and 32 added to the type are material flags for the fragment shader (leaves that let light through, a
 	// normal map the source reads as sRGB): passed on in the fraction of frag_anim.x (0.125 and 0.25)
 	float leafBits = ( ( anim & 16 ) != 0 ? 0.125 : 0.0 ) + ( ( anim & 32 ) != 0 ? 0.25 : 0.0 ) + ( ( anim & 64 ) != 0 ? 0.0625 : 0.0 );		// 64: clear glass
+	frag_coarse = ( anim & 128 ) != 0 ? 1.0 : 0.0;		// 128: coarse mesh, sun shadow from the main map only
 	anim &= 15;
 	animf = float( anim );
 	// interior lighting only for placements that are all but closed in (0.80 .. 0.97, the band of the sun cut-off below).
