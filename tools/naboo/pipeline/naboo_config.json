@@ -234,6 +234,6 @@
  },
  "billboards": false,
  "_comment_billboards": "The source scatters its backdrop trees and bushes as fixed cards; the game drew them turned towards the camera, which fills the view when a player stands next to one. false = fixed cards as in the source.",
- "scatter_far_keep": 1.0,
- "_comment_scatter_far_keep": "Share of the far terrain's scattered plants that is kept (was 0.25 with the kept ones doubled in size). 1.0 = all of them at their own size, as in the source."
+ "scatter_far_keep": 0.25,
+ "_comment_scatter_far_keep": "Share of the far terrain's scattered plants that is kept (was 0.25 with the kept ones doubled in size). 1.0 = all of them at their own size, as in the source. Beta 10: back to 0.25 by the user's decision of 2026-12-03 (all of them cost 4-19 % of the frame rate and 390 MB of video memory)."
 }
