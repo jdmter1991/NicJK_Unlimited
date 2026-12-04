@@ -34,7 +34,8 @@ py -c "
 from PIL import Image
 Image.new('RGBA',(64,64),(0,0,0,0)).save('nicjk/gfx/menus/cursor1.tga')
 for n in ('cursor2','cursor3'): Image.new('RGB',(32,32),(0,0,0)).save('nicjk/gfx/menus/'+n+'.jpg')"
-rm -f nicjk/screenshots/*.jpg
+# (other sessions keep their own shots in nicjk/screenshots: only the shots this run writes are collected, none are deleted)
+MARK=$(mktemp); touch "$MARK"; sleep 1
 cp nicjk/nicjk.cfg /tmp/audit_cfg_keep.cfg       # settings given for one run must not stay in the test install's config
 timeout 600 ./nicjk.x86_64.exe +set fs_basepath "E:\jedi academy modding archive\Jedi Academy TaystJK_AI test\GameData" +set fs_homepath "$(cygpath -w "$D")" +set fs_game nicjk \
   +set cl_renderer rd-vulkant +set r_mode -1 +set r_fullscreen 0 +set r_customwidth 1920 +set r_customheight 1080 +set net_port 29181 +set logfile 2 \
@@ -46,8 +47,9 @@ cp /tmp/audit_cfg_keep.cfg nicjk/nicjk.cfg
 # Where the camera really was at each shot (the game's "viewpos": eye position and yaw). The game moves a camera
 # that it is told to put too close to something, and under load it can settle elsewhere: reference renders are
 # made from these positions (tools/cams_from_viewpos.py), not from the requested ones.
-TOTAL=$(ls nicjk/screenshots/*.jpg 2>/dev/null | wc -l); FMT=%02d; [ "$TOTAL" -gt 100 ] && FMT=%03d
-n=0; for f in $(ls nicjk/screenshots/*.jpg 2>/dev/null | sort); do cp "$f" "$O/$(printf $FMT $n).jpg"; n=$((n+1)); done
+SHOTS=$(find nicjk/screenshots -maxdepth 1 -name "*.jpg" -newer "$MARK" 2>/dev/null | sort); rm -f "$MARK"
+TOTAL=$(echo "$SHOTS" | grep -c . ); FMT=%02d; [ "$TOTAL" -gt 100 ] && FMT=%03d
+n=0; for f in $SHOTS; do cp "$f" "$O/$(printf $FMT $n).jpg"; n=$((n+1)); done
 py - "$D/nicjk/qconsole.log" "$O/viewpos.json" "$n" <<'PY'
 import sys, re, json
 L = re.findall(r"\((-?\d+) (-?\d+) (-?\d+)\) : (-?\d+)", open(sys.argv[1], errors="replace").read())
