@@ -451,11 +451,17 @@ void main() {
 	bool clearGlass = ( matBits & 1 ) != 0;
 	// a surface that faces away from the sun is in its own shadow: no need to look the shadow map up
 	float vis = ( dot( frag_normal, u_entity.localLightOrigin.xyz ) > 0.0 || frag_anim.x > 0.5 || transl > 0.0 ) ? sun_visibility() : 0.0;
-	vec3 lamps = local_lights( normalize( frag_normal ) ) + baked_lamps( normalize( frag_normal ) );
-	if ( u_tw.lightPos[0].z > 1.5 && ( frag_lamps.x > 0.5 ) )
-		lamps += vec3( 4.0, 0.0, 0.0 );
-	vec3 lit = frag_color.rgb + frag_sun * vis + frag_tint * lamps;
-	vec4 color = vec4( base.rgb * lit, base.a * frag_color.a );
+	// The classic light (and the lamps by the geometric normal) only for surfaces off the physically based path: a
+	// PBR surface computes its own light below and overwrote all of this (same picture, less work per pixel)
+	vec3 lamps = vec3( 0.0 ), lit = vec3( 0.0 );
+	vec4 color = vec4( 0.0, 0.0, 0.0, base.a * frag_color.a );
+	if ( !pbr ) {
+		lamps = local_lights( normalize( frag_normal ) ) + baked_lamps( normalize( frag_normal ) );
+		if ( u_tw.lightPos[0].z > 1.5 && ( frag_lamps.x > 0.5 ) )
+			lamps += vec3( 4.0, 0.0, 0.0 );
+		lit = frag_color.rgb + frag_sun * vis + frag_tint * lamps;
+		color.rgb = base.rgb * lit;
+	}
 	// Source light: linear light in the source scene's units (baked sky and bounce, the source sun where the shadow map
 	// lets it through), the texture decoded to linear, the scene's own tone curve at the end. The lamps keep their
 	// tuned strength: the older model's light to the power 2.2 is 2.25 times the source units (shaded ground matches).
@@ -478,9 +484,11 @@ void main() {
 	vec3 dbgNR = vec3( 0.0 );	// comparison view 4: N.V, roughness, share of the diffuse layer kept
 	float diffKeep = 1.0;		// what the glossy layer leaves of the diffuse layer (source light, physically based path)
 	float viewMetal = 0.0;		// the surface's metal share, for the colour-only comparison view
-	vec3 lightLin = frag_gi.rgb + sunSrc * vis + pow( max( lamps, vec3( 1e-5 ) ), vec3( 2.2 ) ) * ( 1.0 / 2.25 );
-	if ( srcLight ) {
-		color.rgb = agx( albLin * lightLin );
+	vec3 lightLin = vec3( 0.0 );
+	if ( !pbr ) {
+		lightLin = frag_gi.rgb + sunSrc * vis + pow( max( lamps, vec3( 1e-5 ) ), vec3( 2.2 ) ) * ( 1.0 / 2.25 );
+		if ( srcLight )
+			color.rgb = agx( albLin * lightLin );
 	}
 
 	if ( pbr ) {
@@ -537,13 +545,15 @@ void main() {
 		// the classic path's light, split into its ambient and sun parts in linear terms: a rough non-metal ends up
 		// exactly as bright as there
 		// the same sky / ground hemisphere as the vertex shader, here with the normal map's normal
-		float hemi = mix( 0.5, 1.15, N.z * 0.5 + 0.5 ) * ( 0.92 + 0.08 * dot( N, L ) );
-		vec3 ambF = ambL * hemi * ( N.z > 0.0 ? mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.0 ), N.z ) : mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.15, 1.0, 0.89 ), -N.z ) );		// as the vertex shader
 		float sunBump = 1.0;
 		vec3 sunThrough = vec3( 0.0 );
-		vec3 Eamb = pow( ambF, vec3( 2.2 ) );
-		vec3 Esun = pow( ambF + sunL * ( ndl * vis ), vec3( 2.2 ) ) - Eamb;
-		if ( srcLight ) {
+		vec3 Eamb, Esun;
+		if ( !srcLight ) {
+			float hemi = mix( 0.5, 1.15, N.z * 0.5 + 0.5 ) * ( 0.92 + 0.08 * dot( N, L ) );
+			vec3 ambF = ambL * hemi * ( N.z > 0.0 ? mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.0 ), N.z ) : mix( vec3( 1.11, 1.0, 0.93 ), vec3( 1.15, 1.0, 0.89 ), -N.z ) );		// as the vertex shader
+			Eamb = pow( ambF, vec3( 2.2 ) );
+			Esun = pow( ambF + sunL * ( ndl * vis ), vec3( 2.2 ) ) - Eamb;
+		} else {
 			// the baked light belongs to the geometric normal: follow the normal map by the facing factor's ratio
 			Eamb = frag_gi.rgb * ( mix( 0.5, 1.15, N.z * 0.5 + 0.5 ) / mix( 0.5, 1.15, Ng.z * 0.5 + 0.5 ) );
 			Esun = u_tw.lightPos[3].xyz * ( ndl * vis );
@@ -571,18 +581,22 @@ void main() {
 		specSun = min( specSun, vec3( 4.0 ) );
 
 		vec3 R = reflect( -V, N );
-		vec3 skyc = ( R.z > 0.0 ) ? mix( u_tw.skyHorizon.rgb, u_tw.skyZenith.rgb, pow( R.z, 0.5 ) ) : u_tw.skyHorizon.rgb * mix( 1.0, 0.35, clamp( -R.z * 4.0, 0.0, 1.0 ) );
-		vec3 env = pow( skyc * ( 0.7 * ambShare ), vec3( 2.2 ) );		// enclosed placements do not mirror the sky
-		// ... they mirror a room instead: warm walls with a broad band of window light on two opposite sides, which
-		// gives polished columns and floors the streaks of light the source's interiors show
-		if ( enc > 0.0 ) {
-			float az = atan( R.y, R.x );
-			float win = smoothstep( 0.45 - 0.35 * rough, 0.98, cos( az * 2.0 + 0.6 ) ) * smoothstep( -0.15, 0.1, R.z ) * ( 1.0 - smoothstep( 0.55, 0.85, R.z ) );
-			vec3 room = vec3( 0.20, 0.15, 0.11 ) + vec3( 0.95, 0.86, 0.72 ) * win;
-			env = mix( env, pow( room, vec3( 2.2 ) ) * ( 0.35 + u_tw.lightColor[0].a ), enc );
+		vec3 specAmb = vec3( 0.0 );
+		bool srcSky = srcLight && u_tw.lightPos[1].z > 0.0;		// the source's own sky below replaces this reflection
+		if ( !srcSky ) {
+			vec3 skyc = ( R.z > 0.0 ) ? mix( u_tw.skyHorizon.rgb, u_tw.skyZenith.rgb, pow( R.z, 0.5 ) ) : u_tw.skyHorizon.rgb * mix( 1.0, 0.35, clamp( -R.z * 4.0, 0.0, 1.0 ) );
+			vec3 env = pow( skyc * ( 0.7 * ambShare ), vec3( 2.2 ) );		// enclosed placements do not mirror the sky
+			// ... they mirror a room instead: warm walls with a broad band of window light on two opposite sides, which
+			// gives polished columns and floors the streaks of light the source's interiors show
+			if ( enc > 0.0 ) {
+				float az = atan( R.y, R.x );
+				float win = smoothstep( 0.45 - 0.35 * rough, 0.98, cos( az * 2.0 + 0.6 ) ) * smoothstep( -0.15, 0.1, R.z ) * ( 1.0 - smoothstep( 0.55, 0.85, R.z ) );
+				vec3 room = vec3( 0.20, 0.15, 0.11 ) + vec3( 0.95, 0.86, 0.72 ) * win;
+				env = mix( env, pow( room, vec3( 2.2 ) ) * ( 0.35 + u_tw.lightColor[0].a ), enc );
+			}
+			vec3 Fr = F0 + ( max( vec3( 1.0 - rough ), F0 ) - F0 ) * pow( 1.0 - ndv, 5.0 );
+			specAmb = env * Fr * mix( ( 1.0 - rough ) * ( 1.0 - rough ), ( 1.0 - rough ) * 0.4, enc );		// rough surfaces show no sky reflection
 		}
-		vec3 Fr = F0 + ( max( vec3( 1.0 - rough ), F0 ) - F0 ) * pow( 1.0 - ndv, 5.0 );
-		vec3 specAmb = env * Fr * mix( ( 1.0 - rough ) * ( 1.0 - rough ), ( 1.0 - rough ) * 0.4, enc );		// rough surfaces show no sky reflection
 
 		// a mirror-smooth metal shows only reflections; a rough one scatters the light around it, which here is the
 		// same light a non-metal receives, tinted by the metal's colour (without this, rough metals came out black)
