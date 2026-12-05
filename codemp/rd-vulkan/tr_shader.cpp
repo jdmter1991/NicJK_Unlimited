@@ -1277,6 +1277,82 @@ static qboolean ParseStage(shaderStage_t *stage, const char **text)
 			}
 		}
 		//
+		// shader-level PBR, as rend2 reads it (shared/rd-rend2/tr_shader.cpp):
+		// normalMap / normalHeightMap <name>, specMap / specularMap <name>, rmoMap / rmosMap <name>,
+		// moxrMap / mosrMap <name>, ormMap / ormsMap <name>
+		//
+		else if ( !Q_stricmp( token, "normalMap" ) || !Q_stricmp( token, "normalHeightMap" )
+			|| !Q_stricmp( token, "specMap" ) || !Q_stricmp( token, "specularMap" )
+			|| !Q_stricmp( token, "rmoMap" ) || !Q_stricmp( token, "rmosMap" )
+			|| !Q_stricmp( token, "moxrMap" ) || !Q_stricmp( token, "mosrMap" )
+			|| !Q_stricmp( token, "ormMap" ) || !Q_stricmp( token, "ormsMap" ) )
+		{
+			const qboolean isNormal = (qboolean)( !Q_stricmp( token, "normalMap" ) || !Q_stricmp( token, "normalHeightMap" ) );
+			int mapType = PBR_MAP_NONE;
+			char keyword[32];
+			imgFlags_t flags = IMGFLAG_NOLIGHTSCALE | IMGFLAG_NO_COMPRESSION;
+			image_t *image;
+
+			if ( !Q_stricmp( token, "specMap" ) || !Q_stricmp( token, "specularMap" ) )		mapType = PBR_MAP_SPECGLOSS;
+			else if ( !Q_stricmp( token, "rmoMap" ) || !Q_stricmp( token, "rmosMap" ) )		mapType = PBR_MAP_RMO;
+			else if ( !Q_stricmp( token, "moxrMap" ) || !Q_stricmp( token, "mosrMap" ) )	mapType = PBR_MAP_MOXR;
+			else if ( !isNormal )															mapType = PBR_MAP_ORM;
+
+			Q_strncpyz( keyword, token, sizeof( keyword ) );
+			token = COM_ParseExt( text, qfalse );
+			if ( !token[0] )
+			{
+				vk_debug( "WARNING: missing parameter for '%s' keyword in shader '%s'\n", keyword, shader.name );
+				return qfalse;
+			}
+
+			if ( !shader.noMipMaps )
+				flags |= IMGFLAG_MIPMAP;
+			if ( !shader.noPicMip )
+				flags |= IMGFLAG_PICMIP;
+
+			image = !Q_stricmp( token, "$whiteimage" ) ? tr.whiteImage : R_FindImageFile( token, flags );
+			if ( !image )
+			{
+				// as rend2 does for a missing map: a warning, the stage is drawn without it
+				ri.Printf( PRINT_WARNING, "WARNING: R_FindImageFile could not find %s '%s' in shader '%s'\n", keyword, token, shader.name );
+				continue;
+			}
+
+			if ( isNormal ) {
+				stage->normalMap = image;
+			} else {
+				stage->physicalMap = image;
+				stage->physicalMapType = mapType;
+			}
+		}
+		//
+		// roughness <value> / gloss <value>
+		//
+		else if ( !Q_stricmp( token, "roughness" ) || !Q_stricmp( token, "gloss" ) )
+		{
+			const qboolean gloss = (qboolean)!Q_stricmp( token, "gloss" );
+
+			token = COM_ParseExt( text, qfalse );
+			if ( !token[0] )
+			{
+				vk_debug( "WARNING: missing parameter for roughness in shader '%s'\n", shader.name );
+				continue;
+			}
+			stage->roughness = gloss ? 1.0f - atof( token ) : atof( token );
+			stage->hasRoughness = qtrue;
+		}
+		//
+		// other rend2 material keywords: accepted so that a .mtr file parses, not used here
+		//
+		else if ( !Q_stricmp( token, "normalScale" ) || !Q_stricmp( token, "specularScale" )
+			|| !Q_stricmp( token, "specularReflectance" ) || !Q_stricmp( token, "specularExponent" )
+			|| !Q_stricmp( token, "parallaxDepth" ) || !Q_stricmp( token, "parallaxBias" )
+			|| !Q_stricmp( token, "cloth" ) )
+		{
+			SkipRestOfLine( text );
+		}
+		//
 		// clampmap <name>
 		//
 		else if (!Q_stricmp(token, "clampmap") || !Q_stricmp(token, "screenMap"))
@@ -2880,6 +2956,22 @@ a single large text block that can be scanned for shader names
 =====================
 */
 #define	MAX_SHADER_FILES	4096
+
+// shaders/<name> with the extension replaced by mtrExt if that file exists, else shaders/<name>
+static void R_ShaderFileName( char *filename, int size, const char *name, const char *mtrExt )
+{
+	char *ext;
+
+	Com_sprintf( filename, size, "shaders/%s", name );
+	if ( ( ext = strrchr( filename, '.' ) ) != NULL && (int)( ext - filename ) + (int)strlen( mtrExt ) < size )
+	{
+		strcpy( ext, mtrExt );
+		if ( ri.FS_ReadFile( filename, NULL ) > 0 )
+			return;
+	}
+	Com_sprintf( filename, size, "shaders/%s", name );
+}
+
 static void ScanAndLoadShaderFiles( void )
 {
 	char		**shaderFiles;
@@ -2900,6 +2992,9 @@ static void ScanAndLoadShaderFiles( void )
 	// scan for shader files
 	shaderFiles = ri.FS_ListFiles("shaders", ".shader", &numShaderFiles);
 	shaderOverrideFiles = ri.FS_ListFiles("shaders", ".oshader", &numOShaderFiles);
+
+	// As rend2 does: a .mtr (.omtr) file next to a .shader (.oshader) of the same name is read in its place, so
+	// PBR materials can be given to the renderers that read them while vanilla keeps the .shader.
 
 	if (!shaderFiles || !numShaderFiles)
 	{
@@ -2922,7 +3017,7 @@ static void ScanAndLoadShaderFiles( void )
 	{
 		char filename[MAX_QPATH];
 
-		Com_sprintf(filename, sizeof(filename), "shaders/%s", shaderFiles[i]);
+		R_ShaderFileName( filename, sizeof( filename ), shaderFiles[i], ".mtr" );
 		vk_debug("...loading '%s'\n", filename);
 		summand = ri.FS_ReadFile(filename, (void**)&buffers[i]);
 
@@ -2986,7 +3081,7 @@ static void ScanAndLoadShaderFiles( void )
 	{
 		char filename[MAX_QPATH];
 
-		Com_sprintf(filename, sizeof(filename), "shaders/%s", shaderOverrideFiles[i]);
+		R_ShaderFileName( filename, sizeof( filename ), shaderOverrideFiles[i], ".omtr" );
 		vk_debug("...loading '%s'\n", filename);
 		summand = ri.FS_ReadFile(filename, (void**)&overrideBuffers[i]);
 

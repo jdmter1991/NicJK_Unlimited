@@ -800,6 +800,12 @@ VkPipeline vk_create_pipeline( const Vk_Pipeline_Def *def, renderPass_t renderPa
 			break;
 
         case TYPE_SINGLE_TEXTURE:
+            if ( def->pbr && vbo ) {
+                // shader-level PBR (normalMap / ormMap ... in the stage), see gen_frag.tmpl USE_PBR
+                vs_module = &vk.shaders.pbr_vs[vbo - 1][0];
+                fs_module = &vk.shaders.pbr_fs[0];
+                break;
+            }
             vs_module = &vk.shaders.vert.gen[vbo][0][0][0][0];
             fs_module = &vk.shaders.frag.gen[vbo][0][0][0];
             break;

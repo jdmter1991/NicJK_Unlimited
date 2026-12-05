@@ -194,6 +194,7 @@ STRUCT (
         DEFORM_T            ( deform )
         FLOAT               ( portalRange )
         PAD3                ( pad0 )
+        VEC4                ( pbr )             // NicJK shader-level PBR (gen_frag.tmpl USE_PBR): x packed map layout, y roughness without a map, z 1 = normal map
     , vkUniformGlobal_t )
 
     #undef TCMOD_T

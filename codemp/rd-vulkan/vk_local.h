@@ -469,6 +469,7 @@ typedef struct {
 	int abs_light;
 	int allow_discard;
 	int acff; // none, rgb, rgba, alpha
+	int pbr; // shader-level PBR (normalMap / ormMap ... stage) on a VBO model: TYPE_SINGLE_TEXTURE uses the pbr modules
 	struct {
 		byte rgb;
 		byte alpha;
@@ -917,6 +918,9 @@ typedef struct {
 
 		VkShaderModule tworld_vs;
 		VkShaderModule tworld_fs;
+
+		VkShaderModule pbr_vs[2][2];	// shader-level PBR on models: [ghoul2, mdv][fog]
+		VkShaderModule pbr_fs[2];		// [fog]
 
 		VkShaderModule bloom_fs;
 		VkShaderModule blur_fs;

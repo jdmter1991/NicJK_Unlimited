@@ -217,6 +217,7 @@ cvar_t	*r_nomip;
 #ifdef USE_VBO
 cvar_t	*r_vbo;
 cvar_t	*r_vbo_models;
+cvar_t	*r_shaderPBR;
 #endif
 
 // the limits apply to the sum of all scenes in a frame --
@@ -966,6 +967,7 @@ void R_Register( void )
 #ifdef USE_VBO
 	r_vbo								= ri.Cvar_Get("r_vbo",								"1",						CVAR_ARCHIVE | CVAR_LATCH, "Cache static world surfaces"); // Niksata Edit
 	r_vbo_models						= ri.Cvar_Get("r_vbo_models",						"1",						CVAR_ARCHIVE | CVAR_LATCH, "Cache ghoul2 and md3 model surfaces"); // Niksata Edit
+	r_shaderPBR							= ri.Cvar_Get("r_shaderPBR",						"1",						CVAR_ARCHIVE_ND, "Models: 1 = physically based shading for shader stages with normalMap / ormMap / rmoMap / moxrMap / specMap / roughness (as rend2, needs r_vbo_models 1), 0 = classic shading");
 #endif
 	r_renderWidth						= ri.Cvar_Get("r_renderWidth",						"800",						CVAR_ARCHIVE_ND | CVAR_LATCH, "");
 	r_renderHeight						= ri.Cvar_Get("r_renderHeight",						"600",						CVAR_ARCHIVE_ND | CVAR_LATCH, "");

@@ -2444,6 +2444,7 @@ void RB_StageIteratorGeneric( void )
 	{
 		int			forceRGBGen = 0;
 		qboolean	is_refraction = qfalse;
+		int			use_pbr = 0;
 
 		pStage = tess.xstages[stage];
 
@@ -2610,6 +2611,17 @@ void RB_StageIteratorGeneric( void )
 			def.vbo_ghoul2 = is_ghoul2_vbo;
 			def.vbo_mdv = is_mdv_vbo;
 
+			// shader-level PBR (normalMap / ormMap ... in the stage): single-texture lit stages on VBO models
+			def.pbr = 0;
+#ifdef USE_VBO
+			if ( tess.vbo_model && def.shader_type == TYPE_SINGLE_TEXTURE && !backEnd.isGlowPass && !is_refraction
+				&& ( pStage->normalMap || pStage->physicalMap || pStage->hasRoughness )
+				&& r_shaderPBR->integer && vk.maxBoundDescriptorSets >= VK_DESC_COUNT )
+			{
+				def.pbr = use_pbr = 1;
+			}
+#endif
+
 			pipeline = vk_find_pipeline_ext( 0, &def, qfalse );
 		}
 	
@@ -2665,6 +2677,17 @@ void RB_StageIteratorGeneric( void )
 
 #ifdef USE_VBO
 		if ( tess.vbo_model  ) {
+			if ( use_pbr ) {
+				// the maps go in the descriptor sets the cooked world uses for its own draws (gen_frag.tmpl USE_PBR)
+				vk_update_descriptor( VK_DESC_TWORLD_EXTRA, ( pStage->normalMap ? pStage->normalMap : tr.whiteImage )->descriptor_set );
+				vk_update_descriptor( VK_DESC_TWORLD_SHADOW2, ( pStage->physicalMap ? pStage->physicalMap : tr.whiteImage )->descriptor_set );
+				uniform_global.pbr[0] = pStage->physicalMap ? (float)pStage->physicalMapType : 0.0f;
+				uniform_global.pbr[1] = pStage->hasRoughness ? pStage->roughness : 0.85f;
+				uniform_global.pbr[2] = pStage->normalMap ? 1.0f : 0.0f;
+				uniform_global.pbr[3] = 0.0f;
+			} else {
+				VectorSet4( uniform_global.pbr, 0.0f, 0.0f, 0.0f, 0.0f );
+			}
 			vk_push_uniform_global( &uniform_global );
 		}
 

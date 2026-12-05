@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "tr_local.h"
 #include "shaders/spirv/shader_data.c"
 #include "shaders/spirv/tworld_data.c"		// cooked static world, see naboo/tools/compile_tworld_shaders.py
+#include "shaders/spirv/pbr_data.c"			// shader-level PBR on models, see shaders/compile_pbr.py
 
 // Vulkan has to be specified in a bytecode format which is called SPIR-V
 // and is designed to be work with both Vulkan and OpenCL.
@@ -161,6 +162,14 @@ void vk_create_shader_modules( void )
 
     vk.shaders.tworld_fs = SHADER_MODULE(tworld_frag_spv);
     vk.shaders.tworld_vs = SHADER_MODULE(tworld_vert_spv);
+
+    // shader-level PBR (normalMap / ormMap ... stages) on Ghoul2 and MD3 VBO models: [ghoul2, mdv][fog]
+    vk.shaders.pbr_vs[0][0] = SHADER_MODULE(vert_ghoul2_pbr_spv);
+    vk.shaders.pbr_vs[0][1] = SHADER_MODULE(vert_ghoul2_pbr_fog_spv);
+    vk.shaders.pbr_vs[1][0] = SHADER_MODULE(vert_mdv_pbr_spv);
+    vk.shaders.pbr_vs[1][1] = SHADER_MODULE(vert_mdv_pbr_fog_spv);
+    vk.shaders.pbr_fs[0] = SHADER_MODULE(frag_pbr_spv);
+    vk.shaders.pbr_fs[1] = SHADER_MODULE(frag_pbr_fog_spv);
     VK_SET_OBJECT_NAME(vk.shaders.color_vs, "refraction vertex module", VK_DEBUG_REPORT_OBJECT_TYPE_SHADER_MODULE_EXT);
     VK_SET_OBJECT_NAME(vk.shaders.color_fs, "refraction fragment module", VK_DEBUG_REPORT_OBJECT_TYPE_SHADER_MODULE_EXT);
 
@@ -278,6 +287,13 @@ void vk_destroy_shader_modules( void )
 
     qvkDestroyShaderModule(vk.device, vk.shaders.tworld_fs, NULL);
     qvkDestroyShaderModule(vk.device, vk.shaders.tworld_vs, NULL);
+
+    for ( i = 0; i < 2; i++ ) {
+        qvkDestroyShaderModule(vk.device, vk.shaders.pbr_vs[0][i], NULL);
+        qvkDestroyShaderModule(vk.device, vk.shaders.pbr_vs[1][i], NULL);
+        qvkDestroyShaderModule(vk.device, vk.shaders.pbr_fs[i], NULL);
+        vk.shaders.pbr_vs[0][i] = vk.shaders.pbr_vs[1][i] = vk.shaders.pbr_fs[i] = VK_NULL_HANDLE;
+    }
 
     for ( i = 0; i < 3; i++ )
         qvkDestroyShaderModule(vk.device, vk.shaders.refraction_vs[i], NULL);

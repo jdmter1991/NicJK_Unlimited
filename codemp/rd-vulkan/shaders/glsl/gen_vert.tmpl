@@ -53,6 +53,10 @@ layout(set = VK_DESC_UNIFORM, binding = VK_DESC_UNIFORM_MAIN_BINDING) uniform UB
 	layout(location = 7) out vec4 var_Normal;
 	layout(location = 8) out vec4 var_LightDir;
 	//layout(location = 9) out vec4 var_ViewDir;
+	#ifdef USE_PBR
+	// NicJK shader-level PBR (normalMap / ormMap ... in a stage): world-space vector from the surface to the eye
+	layout(location = 9) out vec3 var_ViewDir;
+	#endif
 #endif
 
 layout(location = 0) in vec3 in_position;
@@ -266,6 +270,9 @@ void main() {
 #endif
 
 #if !defined(USE_CLX_IDENT) && defined(USE_VBO_MODEL)
+	#ifdef USE_PBR
+	var_ViewDir		= mat3(u_entity.modelMatrix) * ( u_entity.localViewOrigin.xyz - position );
+	#endif
 	position		= (u_entity.modelMatrix * vec4(position, 1.0)).xyz;
 	normal			= normalize(mat3(u_entity.modelMatrix) * normal);
 

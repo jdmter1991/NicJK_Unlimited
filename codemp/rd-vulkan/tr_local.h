@@ -590,6 +590,14 @@ typedef struct shaderStage_s {
 	int				mtEnv;						// 0, GL_MODULATE, GL_ADD, glCompat
 	int				mtEnv3;						// 0, GL_MODULATE, GL_ADD, GL_DECAL
 
+	// shader-level PBR, read as rend2 reads it (normalMap, ormMap, rmoMap, moxrMap, specMap, roughness): drawn by
+	// the PBR model shader (gen_frag.tmpl USE_PBR) on Ghoul2 and MD3 VBO models, see vk_shade_geometry.cpp
+	image_t			*normalMap;
+	image_t			*physicalMap;
+	int				physicalMapType;			// PBR_MAP_*
+	float			roughness;					// 'roughness' / 'gloss' keyword, used without a packed map
+	qboolean		hasRoughness;
+
 	surfaceSprite_t	*ss;
 
 	// Whether this object emits a glow or not.
@@ -1976,6 +1984,14 @@ extern cvar_t	*r_nomip;				// apply picmip only on worldspawn textures
 #ifdef USE_VBO
 extern cvar_t	*r_vbo;
 extern cvar_t	*r_vbo_models;
+extern cvar_t	*r_shaderPBR;
+
+// shaderStage_t::physicalMapType, the packed map's layout as gen_frag.tmpl decodes it
+#define PBR_MAP_NONE		0
+#define PBR_MAP_ORM			1	// ormMap / ormsMap: R occlusion, G roughness, B metal
+#define PBR_MAP_RMO			2	// rmoMap / rmosMap: R roughness, G metal, B occlusion
+#define PBR_MAP_MOXR		3	// moxrMap / mosrMap: R metal, G occlusion, A roughness
+#define PBR_MAP_SPECGLOSS	4	// specMap / specularMap: RGB specular colour, A gloss
 #endif
 
 /*
