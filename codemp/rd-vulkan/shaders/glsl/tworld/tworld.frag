@@ -218,6 +218,24 @@ float sun_fine_tap( ivec2 b2, vec2 f2, float ref, vec2 slope, float behindMargin
 	return mix( mix( l4.x, l4.y, f2.x ), mix( l4.z, l4.w, f2.x ), f2.y );
 }
 
+// The same test for one texel of the finer map, r: the receiver plane's depth at that texel's centre. A texel's answer
+// depends only on the texel and that plane, so lookups that overlap can share it (the soft blend in sun_visibility).
+float sun_fine_texel( ivec2 t, float r, vec2 slope, float behindMargin, out float d ) {
+	vec2 tx = texelFetch( texture6, t, 0 ).rg;
+	d = tx.x;
+	float g16 = floor( tx.y * 65535.0 + 0.5 );
+	bool packed = u_tw.lightColor[2].z > 1.5;
+	float c = packed ? min( mod( g16, 16.0 ) * ( 1.0 / 15.0 ), 1.0 ) : 1.0;
+	float back = floor( g16 * ( 1.0 / 16.0 ) );
+	r -= step( c, 0.999 ) * ( 0.36 * ( abs( slope.x ) + abs( slope.y ) ) );
+	float passes = 1.0 - c;
+	if ( packed ) {
+		float limit = d + back * ( 1.0 / 65535.0 ) + behindMargin + 0.5 * ( abs( slope.x ) + abs( slope.y ) );
+		passes *= max( ( r <= limit ) ? 1.0 : 0.0, step( 4094.5, back ) );
+	}
+	return max( ( d >= r ) ? 1.0 : 0.0, passes );
+}
+
 float sun_visibility() {
 	float strength = min( u_entity.modelMatrix[3].z, 1.0 );
 	if ( strength <= 0.0 )
@@ -252,6 +270,7 @@ float sun_visibility() {
 			float dmin;
 			float behindMargin = 4.0 * perUnit;		// four units of depth
 			float v = sun_fine_tap( b2, f2, ref2, slope, behindMargin, dmin );
+			float v0 = v;		// the unsharpened centre lookup: the soft blend's middle tap below is this same lookup
 			// The map holds who owns each texel's centre, so the shadow's edge is where this blend passes one half. The
 			// blend itself is a ramp one texel wide; the edge is drawn as wide as it is in the source instead: the sun is
 			// 0.58 degrees across, which is one hundredth of the way to whatever casts the shadow, and never narrower
@@ -280,11 +299,21 @@ float sun_visibility() {
 			if ( !open && !deep && !low ) {
 				float tv[9];
 				float occ = 0.0, occN = 0.0;
+				// the nine 2x2 lookups one texel apart cover a 4x4 block: each texel is tested once (16 reads, not 36)
+				float lt[16], dt[16];
+				for ( int j = 0; j < 4; j++ ) {
+					for ( int i = 0; i < 4; i++ )
+						lt[j * 4 + i] = sun_fine_texel( b2 + ivec2( i - 1, j - 1 ), ref2 + dot( slope, vec2( float( i - 1 ), float( j - 1 ) ) - f2 ), slope, behindMargin, dt[j * 4 + i] );
+				}
 				for ( int k = 0; k < 9; k++ ) {
-					vec2 o = vec2( float( k % 3 - 1 ), float( k / 3 - 1 ) );
-					vec2 u = uv2 + o;
-					float dk;
-					tv[k] = sun_fine_tap( ivec2( floor( u ) ), fract( u ), ref2 + dot( slope, o ), slope, behindMargin, dk );
+					int q = ( k / 3 ) * 4 + k % 3;
+					float dk = dmin;
+					if ( k == 4 )
+						tv[k] = v0;
+					else {
+						tv[k] = mix( mix( lt[q], lt[q + 1], f2.x ), mix( lt[q + 4], lt[q + 5], f2.x ), f2.y );
+						dk = min( min( dt[q], dt[q + 1] ), min( dt[q + 4], dt[q + 5] ) );
+					}
 					if ( tv[k] < 0.999 ) { occ += dk; occN += 1.0; }
 				}
 				if ( occN > 0.0 ) {
