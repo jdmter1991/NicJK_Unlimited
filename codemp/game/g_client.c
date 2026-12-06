@@ -2322,7 +2322,7 @@ void DetectTribesClass(gentity_t *ent, char *model) {
 // Add this function to load the config file // Niksata Edit
 void LoadModelScaleConfig(void) {
 	fileHandle_t fileHandle;
-	char buffer[4096];
+	static char buffer[32768];	// (the file whole: past 4 KB it was not read at all - every scale lost)
 	char* bufferPtr;
 	int len;
 
