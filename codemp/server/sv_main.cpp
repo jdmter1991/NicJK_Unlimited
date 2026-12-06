@@ -1694,7 +1694,15 @@ void SV_Frame( int msec ) {
 
 	sv.timeResidual += msec;
 
-	if (!com_dedicated->integer) SV_BotFrame( sv.time + sv.timeResidual );
+	// Listen server: the bots used to run their whole AI here on every client frame, but they only move once per game
+	// frame (G_RunClient), so at an uncapped frame rate all but the last of those runs were thrown away. With
+	// sv_listenBotFrame 1 the bots think below, once per game frame with sv.time, exactly as on a dedicated server.
+	static cvar_t *sv_listenBotFrame = NULL;
+	if ( !sv_listenBotFrame ) {
+		sv_listenBotFrame = Cvar_Get( "sv_listenBotFrame", "1", CVAR_ARCHIVE_ND, "Listen server: 1 = bot AI once per game frame (as a dedicated server), 0 = on every client frame (old)" );
+	}
+	const qboolean listenBotsPerGameFrame = (qboolean)( !com_dedicated->integer && sv_listenBotFrame->integer );
+	if ( !com_dedicated->integer && !listenBotsPerGameFrame ) SV_BotFrame( sv.time + sv.timeResidual );
 
 	// if time is about to hit the 32nd bit, kick all clients
 	// and clear sv.time, rather
@@ -1764,7 +1772,7 @@ void SV_Frame( int msec ) {
 	uint64_t profBotNs = 0, profGameNs = 0, profSnapNs = 0;
 	int profGameFrames = 0;
 
-	if (com_dedicated->integer) {
+	if ( com_dedicated->integer || ( listenBotsPerGameFrame && sv.timeResidual >= frameMsec ) ) {
 		const uint64_t t0 = com_prof.enabled ? Com_ProfNowNs() : 0;
 		const uint64_t p0 = com_prof.printNs;
 		com_prof.phase = CPROF_BOTAI;

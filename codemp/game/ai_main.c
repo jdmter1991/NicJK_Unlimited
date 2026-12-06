@@ -17972,7 +17972,8 @@ void NewBotAI_DoAloneStuff(bot_state_t* bs, float thinktime) {
 				int desiredIndex = (!bs->wpDirection) ?
 					bs->wpCurrent->index + 1 : bs->wpCurrent->index - 1;
 
-				if (gWPArray[desiredIndex] && gWPArray[desiredIndex]->inuse &&
+				if (desiredIndex >= 0 && desiredIndex < gWPNum &&	// range first: index 0 going back or the last going on read outside gWPArray
+					gWPArray[desiredIndex] && gWPArray[desiredIndex]->inuse &&
 					PassWayCheck(bs, desiredIndex)) {
 					bs->wpCurrent = gWPArray[desiredIndex];
 				}
@@ -19445,10 +19446,10 @@ void StandardBotAI(bot_state_t* bs, float thinktime)
 				desiredIndex = bs->wpCurrent->index - 1;
 			}
 
-			if (gWPArray[desiredIndex] &&
-				gWPArray[desiredIndex]->inuse &&
+			if (desiredIndex >= 0 &&		// range first: the array was read before these checks
 				desiredIndex < gWPNum &&
-				desiredIndex >= 0 &&
+				gWPArray[desiredIndex] &&
+				gWPArray[desiredIndex]->inuse &&
 				PassWayCheck(bs, desiredIndex))
 			{
 				bs->wpCurrent = gWPArray[desiredIndex];
