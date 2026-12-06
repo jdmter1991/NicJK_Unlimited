@@ -98,8 +98,7 @@ void main() {
 	// 16 and 32 added to the type are material flags for the fragment shader (leaves that let light through, a
 	// normal map the source reads as sRGB): passed on in the fraction of frag_anim.x (0.125 and 0.25)
 	float leafBits = ( ( anim & 16 ) != 0 ? 0.125 : 0.0 ) + ( ( anim & 32 ) != 0 ? 0.25 : 0.0 ) + ( ( anim & 64 ) != 0 ? 0.0625 : 0.0 );		// 64: clear glass
-	bool coarse = ( anim & 128 ) != 0;
-	frag_coarse = coarse ? 1.0 : 0.0;		// 128: coarse mesh, sun shadow from the main map only
+	frag_coarse = ( anim & 128 ) != 0 ? 1.0 : 0.0;		// 128: coarse mesh, sun shadow from the main map only
 	bool leaf = ( anim & 16 ) != 0;
 	anim &= 15;
 	animf = float( anim );
@@ -207,14 +206,9 @@ void main() {
 	frag_sun = sunLight * in_tint.rgb;
 
 	// look the receiver up a little in front of its surface: removes self-shadowing without a large depth bias.
-	// A coarse mesh lies partly inside the curved surface it stands for (its flat faces cut across a dome), and the
-	// sun map was baked from the full one: the dome would shadow its own coarse copy in patches. It is drawn only
-	// where it is small on screen (radius under 0.12 of its distance for level 1, 0.035 for level 2), and its faces
-	// sink at most about 2 % (level 1) and 5 % (level 2) of its radius, under 0.003 of the distance: it looks up
-	// 0.004 of its distance in front instead.
-	float recvOff = u_entity.modelMatrix[3].x;
-	if ( coarse ) recvOff = max( recvOff, 0.004 * distance( u_tw.eye.xyz, world ) );
-	vec4 sp = vec4( world + n * recvOff, 1.0 );
+	// (A larger offset for coarse meshes, 0.004 of the distance, cost 4 % GPU time on the far views of Naboo: the
+	// distant dome patches were mostly UV streaks of the reduced meshes, fixed in tools/naboo/pipeline/remake_lods.py.)
+	vec4 sp = vec4( world + n * u_entity.modelMatrix[3].x, 1.0 );
 	frag_shadow = vec3( dot( u_entity.modelMatrix[0], sp ), dot( u_entity.modelMatrix[1], sp ), dot( u_entity.modelMatrix[2], sp ) );
 	frag_tex_coord = in_tex_coord.xy;
 	frag_tex_coord2 = ( anim == 6 ) ? in_tex_coord.xy : in_tex_coord.zw;
