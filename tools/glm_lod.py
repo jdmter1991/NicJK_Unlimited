@@ -120,8 +120,202 @@ def subset(s, keepTris):
 
 
 # ---------------------------------------------------------------------------------------------------- simplifier
-def simplify_levels(s, targets):
-    """Progressive half-edge collapse of one surface; returns one triangle array per target share."""
+def simplify_levels(s, targets, sharedPositions=frozenset()):
+    """Progressive half-edge collapse of one surface on its welded positions; returns one triangle array per share.
+
+    A position may carry several vertices ("wedges": texture or hard-normal seams). Collapsing position A onto its
+    neighbour B moves each of A's wedges onto a wedge of B that it shares a triangle with; the collapse is allowed only
+    if every wedge of A has such a partner and no two map to the same one, so a seam is followed, never smeared. Border
+    positions (an edge used by one triangle) move only along their border; positions that another surface also uses
+    (where body parts meet) never move, so no crack opens between surfaces."""
+    tris0 = s["tris"]
+    m = len(tris0)
+    if m < MIN_TRIS_TO_REDUCE:
+        return [tris0.copy() for _ in targets]
+    pos, normal, uv, W = decode(s)
+    n = len(pos)
+    key = {}
+    weld = np.zeros(n, np.int64)
+    for i in range(n):
+        weld[i] = key.setdefault(pos[i].tobytes(), len(key))
+    nw = len(key)
+    wpos = np.zeros((nw, 3))
+    wpos[weld] = pos
+    wedges = [[] for _ in range(nw)]
+    for i in range(n):
+        wedges[weld[i]].append(i)
+    locked = np.zeros(nw, bool)
+    for k, w in key.items():
+        if k in sharedPositions:
+            locked[w] = True
+    tris = [list(map(int, t)) for t in tris0]
+    alive = [True] * m
+    adj = [set() for _ in range(nw)]
+    for ti, t in enumerate(tris):
+        for v in t:
+            adj[weld[v]].add(ti)
+    ecount = {}
+    for t in tris:
+        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            wa, wb = weld[a], weld[b]
+            e = (wa, wb) if wa < wb else (wb, wa)
+            ecount[e] = ecount.get(e, 0) + 1
+    border = np.zeros(nw, bool)
+    borderEdges = set()
+    for e, c in ecount.items():
+        if c != 2:
+            borderEdges.add(e)
+            border[e[0]] = border[e[1]] = True
+    Q = np.zeros((nw, 4, 4))
+    for t in tris:
+        p0, p1, p2 = wpos[weld[t[0]]], wpos[weld[t[1]]], wpos[weld[t[2]]]
+        nn = np.cross(p1 - p0, p2 - p0)
+        area = np.linalg.norm(nn)
+        if area <= 1e-12:
+            continue
+        nn = nn / area
+        pl = np.array([nn[0], nn[1], nn[2], -np.dot(nn, p0)])
+        K = np.outer(pl, pl) * area
+        for v in t:
+            Q[weld[v]] += K
+        # border edges: a plane through the edge, perpendicular to the face, keeps the outline
+        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            wa, wb = weld[a], weld[b]
+            if ((wa, wb) if wa < wb else (wb, wa)) in borderEdges:
+                ed = wpos[wb] - wpos[wa]
+                bn = np.cross(ed, nn)
+                bl = np.linalg.norm(bn)
+                if bl > 1e-12:
+                    bn /= bl
+                    bp = np.array([bn[0], bn[1], bn[2], -np.dot(bn, wpos[wa])])
+                    KB = np.outer(bp, bp) * (np.dot(ed, ed) * 10.0)
+                    Q[wa] += KB
+                    Q[wb] += KB
+    scale = float(np.ptp(pos, axis=0).max()) if n else 1.0
+    uvScale = scale * scale * 0.05
+
+    def wneigh(w):
+        r = set()
+        for ti in adj[w]:
+            for v in tris[ti]:
+                r.add(weld[v])
+        r.discard(w)
+        return r
+
+    def wedge_map(A, B):
+        """For each wedge of A in use: the wedge of B it shares a triangle with. None if the collapse would break a seam."""
+        mp = {}
+        for ti in adj[A]:
+            t = tris[ti]
+            bs = [v for v in t if weld[v] == B]
+            for v in t:
+                if weld[v] == A:
+                    if bs:
+                        if v in mp and mp[v] != bs[0]:
+                            return None
+                        mp[v] = bs[0]
+                    else:
+                        mp.setdefault(v, None)
+        # a wedge with no triangle in common with B (flat-shaded parts: every corner has its own normal) may take the
+        # wedge of B with the same texture position: only the hard normal edge softens, at a distance
+        for a in [k for k, b in mp.items() if b is None]:
+            cand = None
+            for b in wedges[B]:
+                if np.dot(uv[a] - uv[b], uv[a] - uv[b]) < 1e-6 and np.dot(normal[a], normal[b]) > 0.3:
+                    cand = b
+                    break
+            if cand is None:
+                return None
+            mp[a] = cand
+        # two wedges of A onto one of B would smear a texture seam (allowed when they differ only in their normal)
+        seen = {}
+        for a, b in mp.items():
+            if b in seen and np.dot(uv[a] - uv[seen[b]], uv[a] - uv[seen[b]]) > 1e-6:
+                return None
+            seen[b] = a
+        return mp
+
+    def flips(A, B):
+        for ti in adj[A]:
+            t = tris[ti]
+            ws = [weld[v] for v in t]
+            if B in ws:
+                continue
+            a, b, c = (wpos[x] for x in ws)
+            n0 = np.cross(b - a, c - a)
+            a, b, c = (wpos[B] if x == A else wpos[x] for x in ws)
+            n1 = np.cross(b - a, c - a)
+            l0, l1 = np.linalg.norm(n0), np.linalg.norm(n1)
+            if l1 < 1e-12 or np.dot(n0, n1) < 0.25 * l0 * l1:
+                return True
+        return False
+
+    def best(A):
+        if locked[A] or not adj[A]:
+            return None
+        bc, bB = None, None
+        for B in wneigh(A):
+            if border[A]:
+                e = (A, B) if A < B else (B, A)
+                if e not in borderEdges:
+                    continue
+            mp = wedge_map(A, B)
+            if mp is None:
+                continue
+            hB = np.append(wpos[B], 1.0)
+            c = float(hB @ (Q[A] + Q[B]) @ hB)
+            el2 = float(np.dot(wpos[B] - wpos[A], wpos[B] - wpos[A]))
+            for a, b in mp.items():
+                c += float(np.abs(W[a] - W[b]).sum()) * el2 * 2.0
+                c += float(np.dot(uv[a] - uv[b], uv[a] - uv[b])) * uvScale
+            if bc is None or c < bc:
+                bc, bB = c, B
+        return (bc, bB) if bB is not None else None
+
+    version = [0] * nw
+    heap = []
+    for A in range(nw):
+        b = best(A)
+        if b:
+            heap.append((b[0], A, b[1], 0))
+    heapq.heapify(heap)
+    wAlive = [True] * nw
+    count = m
+    results = []
+    for share in targets:
+        goal = max(4, int(round(m * share)))
+        while count > goal and heap:
+            c, A, B, ver = heapq.heappop(heap)
+            if ver != version[A] or not wAlive[A] or not wAlive[B] or B not in wneigh(A):
+                continue
+            mp = wedge_map(A, B)
+            if mp is None or flips(A, B):
+                version[A] += 1
+                continue
+            for ti in list(adj[A]):
+                t = tris[ti]
+                if any(weld[v] == B for v in t):
+                    alive[ti] = False
+                    count -= 1
+                    for v in t:
+                        adj[weld[v]].discard(ti)
+                else:
+                    tris[ti] = [mp[v] if weld[v] == A else v for v in t]
+                    adj[B].add(ti)
+            adj[A].clear()
+            wAlive[A] = False
+            Q[B] += Q[A]
+            for x in wneigh(B) | {B}:
+                version[x] += 1
+                b = best(x)
+                if b:
+                    heapq.heappush(heap, (b[0], x, b[1], version[x]))
+        results.append(np.array([tris[i] for i in range(m) if alive[i]], dtype=np.int32).reshape(-1, 3))
+    return results
+
+
+def simplify_levels_old(s, targets):
+    """(first version: every seam vertex locked; kept for comparison)"""
     tris0 = s["tris"]
     m = len(tris0)
     if m < MIN_TRIS_TO_REDUCE:
@@ -283,7 +477,32 @@ def build(g):
     keep, gen, r = plan(g)
     lods = [g["lods"][k] for k in keep]
     if gen:
-        lod0 = g["lods"][0]
+        # missing levels are made from the last good level (an artist's reduced level is a better start than LOD0),
+        # each share relative to LOD0; a level that does not come out clearly smaller than the one before is dropped
+        src = g["lods"][keep[-1]]
+        srcShare = r[keep[-1]]
+        rel = [x / srcShare for x in gen]
+        newLevels = build_levels(g, src, rel)
+        c0 = max(1, counts(g)[0])
+        prev = sum(len(s["tris"]) for s in lods[-1] if not g["names"][s["index"]].startswith("*"))
+        for L in newLevels:
+            cnt = sum(len(s["tris"]) for s in L if not g["names"][s["index"]].startswith("*"))
+            if cnt < prev * 0.85:
+                lods.append(L)
+                prev = cnt
+    return lods, keep, gen, r
+
+
+def build_levels(g, lod0, gen):
+    if True:
+        # positions used by more than one surface: where body parts and caps meet, never moved
+        owners = {}
+        for si, s in enumerate(lod0):
+            if s["nv"] and not g["names"][s["index"]].startswith("*"):
+                pos = decode(s)[0]
+                for p in pos:
+                    owners.setdefault(p.tobytes(), set()).add(si)
+        shared = frozenset(k for k, v in owners.items() if len(v) > 1)
         newLevels = [[] for _ in gen]
         for s in lod0:
             name = g["names"][s["index"]]
@@ -291,11 +510,10 @@ def build(g):
                 for L in newLevels:
                     L.append(dict(s))
                 continue
-            levels = simplify_levels(s, gen)
+            levels = simplify_levels(s, gen, shared)
             for L, t in zip(newLevels, levels):
                 L.append(subset(s, t))
-        lods += newLevels
-    return lods, keep, gen, r
+    return newLevels
 
 
 def main():

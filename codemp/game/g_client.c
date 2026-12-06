@@ -3535,23 +3535,54 @@ void G_AnimRemap_ListClients(void)
 	}
 }
 
+// Both tables are looked up for every Pmove and every animation update; the inputs (model, skin, Ghoul2 instance,
+// skeleton) do not change within a game frame, so each client's answer is kept for the frame instead of splitting the
+// model name and asking the Ghoul2 code for the GLA name each time.
+typedef struct {
+	int				time;
+	void			*ghoul2;
+	int				animIndex;
+	const animation_t	*visual;
+	animation_t		*pmove;
+} animRemapCache_t;
+static animRemapCache_t g_animRemapCache[MAX_CLIENTS];
+
+static animRemapCache_t *G_AnimRemap_Cached(gentity_t *ent)
+{
+	animRemapCache_t *c;
+	char model[MAX_QPATH], skin[MAX_QPATH], gla[MAX_QPATH];
+	if (ent->s.number < 0 || ent->s.number >= MAX_CLIENTS)
+		return NULL;
+	c = &g_animRemapCache[ent->s.number];
+	if (c->time == level.time && c->ghoul2 == ent->ghoul2 && c->animIndex == ent->localAnimIndex && c->visual)
+		return c;
+	c->time = level.time;
+	c->ghoul2 = ent->ghoul2;
+	c->animIndex = ent->localAnimIndex;
+	c->visual = bgAllAnims[ent->localAnimIndex].anims;
+	c->pmove = NULL;
+	if (G_AnimRemap_ClientModel(ent, model, skin, gla, sizeof(model)))
+	{
+		c->visual = BG_AnimRemap_Visual(ent->s.number, ent->localAnimIndex, model, skin, gla);
+		c->pmove = BG_AnimRemap_Pmove(ent->s.number, ent->localAnimIndex, model, skin, gla);
+	}
+	if (!c->pmove)
+		c->pmove = bgAllAnims[ent->localAnimIndex].anims;
+	return c;
+}
+
 // Frames used to pose this client's server-side Ghoul2 model (what saber traces hit)
 const animation_t *G_AnimRemap_Visual(gentity_t *ent)
 {
-	char model[MAX_QPATH], skin[MAX_QPATH], gla[MAX_QPATH];
-	if (G_AnimRemap_ClientModel(ent, model, skin, gla, sizeof(model)))
-		return BG_AnimRemap_Visual(ent->s.number, ent->localAnimIndex, model, skin, gla);
-	return bgAllAnims[ent->localAnimIndex].anims;
+	animRemapCache_t *c = G_AnimRemap_Cached(ent);
+	return c ? c->visual : bgAllAnims[ent->localAnimIndex].anims;
 }
 
 // Table for this client's pmove: only differs for lines in "timing" mode
 animation_t *G_AnimRemap_Pmove(gentity_t *ent)
 {
-	char model[MAX_QPATH], skin[MAX_QPATH], gla[MAX_QPATH];
-	animation_t *t = NULL;
-	if (G_AnimRemap_ClientModel(ent, model, skin, gla, sizeof(model)))
-		t = BG_AnimRemap_Pmove(ent->s.number, ent->localAnimIndex, model, skin, gla);
-	return t ? t : bgAllAnims[ent->localAnimIndex].anims;
+	animRemapCache_t *c = G_AnimRemap_Cached(ent);
+	return c ? c->pmove : bgAllAnims[ent->localAnimIndex].anims;
 }
 
 void G_UpdateClientAnims(gentity_t *self, float animSpeedScale)
