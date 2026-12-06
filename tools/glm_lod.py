@@ -18,6 +18,7 @@ import numpy as np
 
 TARGETS = [1.0, 0.55, 0.28, 0.14]
 MIN_TRIS_TO_REDUCE = 8          # smaller surfaces are kept whole in every level
+WHOLE_MODEL = True              # reduce all drawn surfaces together (meeting points move together) instead of one by one
 VERT_SIZE = 32                  # mdxmVertex_t
 TC_SIZE = 8                     # mdxmVertexTexCoord_t
 SURF_HDR = 40                   # mdxmSurface_t: 10 ints
@@ -129,10 +130,49 @@ def simplify_levels(s, targets, sharedPositions=frozenset()):
     positions (an edge used by one triangle) move only along their border; positions that another surface also uses
     (where body parts meet) never move, so no crack opens between surfaces."""
     tris0 = s["tris"]
-    m = len(tris0)
-    if m < MIN_TRIS_TO_REDUCE:
+    if len(tris0) < MIN_TRIS_TO_REDUCE:
         return [tris0.copy() for _ in targets]
     pos, normal, uv, W = decode(s)
+    return simplify_core(pos, normal, uv, W, np.zeros(len(pos), np.int32), tris0, targets, sharedPositions)
+
+
+def simplify_model_levels(g, lod, targets):
+    """All drawn surfaces of one level reduced together as one mesh. Where two body parts meet, their vertices are
+    wedges of one position (like a texture seam), so they move together and no crack can open, and the meeting points
+    no longer block the reduction. Returns, per target, one triangle array per surface (None = copy unchanged)."""
+    parts = [si for si, s in enumerate(lod) if not g["names"][s["index"]].startswith("*") and len(s["tris"]) >= 1 and s["nv"]]
+    if not parts:
+        return [[None] * len(lod) for _ in targets]
+    numBones = 1 + max([max(lod[si]["brefs"]) for si in parts if lod[si]["brefs"]] or [0])
+    P, N, U, Wg, S, T, base = [], [], [], [], [], [], {}
+    off = 0
+    for si in parts:
+        s = lod[si]
+        pos, normal, uv, W = decode(s)
+        Wglob = np.zeros((len(pos), numBones), np.float32)
+        for li, b in enumerate(s["brefs"]):
+            if li < W.shape[1] and 0 <= b < numBones:
+                Wglob[:, b] += W[:, li]
+        P.append(pos); N.append(normal); U.append(uv); Wg.append(Wglob)
+        S.append(np.full(len(pos), si, np.int32))
+        T.append(s["tris"].astype(np.int64) + off)
+        base[si] = off
+        off += len(pos)
+    surfOf = np.concatenate(S)
+    levels = simplify_core(np.concatenate(P), np.concatenate(N), np.concatenate(U), np.concatenate(Wg),
+                           surfOf, np.concatenate(T), targets, frozenset())
+    out = []
+    for tris in levels:
+        per = [None] * len(lod)
+        for si in parts:
+            sel = tris[surfOf[tris[:, 0]] == si] if len(tris) else np.zeros((0, 3), np.int64)
+            per[si] = (sel - base[si]).astype(np.int32)
+        out.append(per)
+    return out
+
+
+def simplify_core(pos, normal, uv, W, surf, tris0, targets, sharedPositions):
+    m = len(tris0)
     n = len(pos)
     key = {}
     weld = np.zeros(n, np.int64)
@@ -163,7 +203,7 @@ def simplify_levels(s, targets, sharedPositions=frozenset()):
     border = np.zeros(nw, bool)
     borderEdges = set()
     for e, c in ecount.items():
-        if c != 2:
+        if c % 2 == 1:		# an odd count is an open edge; 2, 4, ... are surfaces (double-sided copies, layers) that move together
             borderEdges.add(e)
             border[e[0]] = border[e[1]] = True
     Q = np.zeros((nw, 4, 4))
@@ -221,7 +261,7 @@ def simplify_levels(s, targets, sharedPositions=frozenset()):
         for a in [k for k, b in mp.items() if b is None]:
             cand = None
             for b in wedges[B]:
-                if np.dot(uv[a] - uv[b], uv[a] - uv[b]) < 1e-6 and np.dot(normal[a], normal[b]) > 0.3:
+                if surf[a] == surf[b] and np.dot(uv[a] - uv[b], uv[a] - uv[b]) < 1e-6 and np.dot(normal[a], normal[b]) > 0.3:
                     cand = b
                     break
             if cand is None:
@@ -314,136 +354,6 @@ def simplify_levels(s, targets, sharedPositions=frozenset()):
     return results
 
 
-def simplify_levels_old(s, targets):
-    """(first version: every seam vertex locked; kept for comparison)"""
-    tris0 = s["tris"]
-    m = len(tris0)
-    if m < MIN_TRIS_TO_REDUCE:
-        return [tris0.copy() for _ in targets]
-    pos, normal, uv, W = decode(s)
-    n = len(pos)
-    # weld by exact position: seams (one position, several vertices) are locked
-    key = {}
-    weld = np.zeros(n, np.int64)
-    for i in range(n):
-        k = pos[i].tobytes()
-        weld[i] = key.setdefault(k, len(key))
-    groupCount = np.bincount(weld)
-    locked = groupCount[weld] > 1
-    # border edges (welded edge used by one triangle): both ends locked
-    ecount = {}
-    for t in tris0:
-        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-            wa, wb = weld[a], weld[b]
-            e = (wa, wb) if wa < wb else (wb, wa)
-            ecount[e] = ecount.get(e, 0) + 1
-    lockedW = set()
-    for e, c in ecount.items():
-        if c != 2:
-            lockedW.add(e[0]); lockedW.add(e[1])
-    for i in range(n):
-        if weld[i] in lockedW:
-            locked[i] = True
-    # quadrics
-    Q = np.zeros((n, 4, 4))
-    tris = [list(t) for t in tris0]
-    alive = [True] * m
-    adj = [set() for _ in range(n)]
-    for ti, t in enumerate(tris):
-        p0, p1, p2 = pos[t[0]], pos[t[1]], pos[t[2]]
-        nn = np.cross(p1 - p0, p2 - p0)
-        area = np.linalg.norm(nn)
-        if area > 1e-12:
-            nn = nn / area
-            pl = np.array([nn[0], nn[1], nn[2], -np.dot(nn, p0)])
-            K = np.outer(pl, pl) * area
-            for v in t:
-                Q[v] += K
-        for v in t:
-            adj[v].add(ti)
-    scale = float(np.ptp(pos, axis=0).max()) if n else 1.0
-    uvScale = scale * scale * 0.05
-
-    def neighbours(v):
-        r = set()
-        for ti in adj[v]:
-            r.update(tris[ti])
-        r.discard(v)
-        return r
-
-    def flips(v, u):
-        for ti in adj[v]:
-            t = tris[ti]
-            if u in t:
-                continue
-            a, b, c = (pos[x] for x in t)
-            n0 = np.cross(b - a, c - a)
-            t2 = [u if x == v else x for x in t]
-            a, b, c = (pos[x] for x in t2)
-            n1 = np.cross(b - a, c - a)
-            l0, l1 = np.linalg.norm(n0), np.linalg.norm(n1)
-            if l1 < 1e-12 or np.dot(n0, n1) < 0.25 * l0 * l1:
-                return True
-        return False
-
-    def best(v):
-        if locked[v]:
-            return None
-        bc, bu = None, None
-        hv = np.append(pos[v], 1.0)
-        for u in neighbours(v):
-            hu = np.append(pos[u], 1.0)
-            c = float(hu @ (Q[v] + Q[u]) @ hu)
-            el2 = float(np.dot(pos[u] - pos[v], pos[u] - pos[v]))
-            c += float(np.abs(W[v] - W[u]).sum()) * el2 * 2.0          # do not blend different skinning
-            c += float(np.dot(uv[u] - uv[v], uv[u] - uv[v])) * uvScale   # texture stretch
-            if bc is None or c < bc:
-                bc, bu = c, u
-        return (bc, bu) if bu is not None else None
-
-    version = [0] * n
-    heap = []
-    for v in range(n):
-        b = best(v)
-        if b:
-            heap.append((b[0], v, b[1], 0))
-    heapq.heapify(heap)
-    vAlive = [True] * n
-    count = m
-    results = []
-    for share in targets:
-        goal = max(4, int(round(m * share)))
-        while count > goal and heap:
-            c, v, u, ver = heapq.heappop(heap)
-            if ver != version[v] or not vAlive[v] or not vAlive[u] or u not in neighbours(v):
-                continue
-            if flips(v, u):
-                version[v] += 1     # try this vertex again later only if its neighbourhood changes
-                continue
-            # collapse v -> u
-            for ti in list(adj[v]):
-                t = tris[ti]
-                if u in t:
-                    alive[ti] = False
-                    count -= 1
-                    for x in t:
-                        adj[x].discard(ti)
-                else:
-                    tris[ti] = [u if x == v else x for x in t]
-                    adj[u].add(ti)
-            adj[v].clear()
-            vAlive[v] = False
-            Q[u] += Q[v]
-            touched = neighbours(u) | {u}
-            for x in touched:
-                version[x] += 1
-                b = best(x)
-                if b:
-                    heapq.heappush(heap, (b[0], x, b[1], version[x]))
-        results.append(np.array([tris[i] for i in range(m) if alive[i]], dtype=np.int32).reshape(-1, 3))
-    return results
-
-
 # ---------------------------------------------------------------------------------------------------- policy
 def counts(g):
     out = []
@@ -504,6 +414,12 @@ def build_levels(g, lod0, gen):
                     owners.setdefault(p.tobytes(), set()).add(si)
         shared = frozenset(k for k, v in owners.items() if len(v) > 1)
         newLevels = [[] for _ in gen]
+        if WHOLE_MODEL:
+            per = simplify_model_levels(g, lod0, gen)
+            for L, tl in zip(newLevels, per):
+                for si, s in enumerate(lod0):
+                    L.append(dict(s) if tl[si] is None else subset(s, tl[si]))
+            return newLevels
         for s in lod0:
             name = g["names"][s["index"]]
             if name.startswith("*") or len(s["tris"]) < MIN_TRIS_TO_REDUCE:
