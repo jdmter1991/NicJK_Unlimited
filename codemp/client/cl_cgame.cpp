@@ -35,6 +35,7 @@ extern IHeapAllocator *G2VertSpaceClient;
 
 #include "snd_ambient.h"
 #include "qcommon/timing.h"
+#include <algorithm>
 
 /*
 Ghoul2 Insert End
@@ -132,8 +133,28 @@ qboolean CL_GetSnapshot( int snapshotNumber, snapshot_t *snapshot ) {
 	snapshot->vps = clSnap->vps; //get the vehicle ps
 	count = clSnap->numEntities;
 	if ( count > MAX_ENTITIES_IN_SNAPSHOT ) {
-		Com_DPrintf( "CL_GetSnapshot: truncated %i entities to %i\n", count, MAX_ENTITIES_IN_SNAPSHOT );
-		count = MAX_ENTITIES_IN_SNAPSHOT;
+		// The engine's snapshots hold up to 512 entities, the cgame's snapshot_t only 256 (its layout is shared with
+		// every cgame module, mods included, so it stays). The cut used to drop the highest entity numbers, which
+		// are the newest: missiles, effects, dropped items. Keep every player and otherwise the nearest entities to
+		// the viewer, still in ascending entity order as the cgame expects.
+		static int order[MAX_SNAPSHOT_ENTITIES];
+		static float dist[MAX_SNAPSHOT_ENTITIES];
+		const int total = count > MAX_SNAPSHOT_ENTITIES ? MAX_SNAPSHOT_ENTITIES : count;
+		for ( i = 0; i < total; i++ ) {
+			const entityState_t *es = &cl.parseEntities[ ( clSnap->parseEntitiesNum + i ) & ( MAX_PARSE_ENTITIES - 1 ) ];
+			vec3_t d;
+			VectorSubtract( es->pos.trBase, clSnap->ps.origin, d );
+			dist[i] = ( es->number < MAX_CLIENTS ) ? -1.0f : DotProduct( d, d );
+			order[i] = i;
+		}
+		std::nth_element( order, order + MAX_ENTITIES_IN_SNAPSHOT, order + total, []( int a, int b ) { return dist[a] < dist[b]; } );
+		std::sort( order, order + MAX_ENTITIES_IN_SNAPSHOT );
+		Com_DPrintf( "CL_GetSnapshot: %i entities, kept the nearest %i\n", count, MAX_ENTITIES_IN_SNAPSHOT );
+		snapshot->numEntities = MAX_ENTITIES_IN_SNAPSHOT;
+		for ( i = 0; i < MAX_ENTITIES_IN_SNAPSHOT; i++ ) {
+			memcpy( &snapshot->entities[i], &cl.parseEntities[ ( clSnap->parseEntitiesNum + order[i] ) & ( MAX_PARSE_ENTITIES - 1 ) ], sizeof( entityState_t ) );
+		}
+		return qtrue;
 	}
 	snapshot->numEntities = count;
 

@@ -1237,11 +1237,21 @@ avoidGen:
 	}
 }
 
+static void vk_schedule_geometry_resize( VkDeviceSize needed ) {
+	const VkDeviceSize size = log2pad( (unsigned int)needed, 1 );
+	if ( size > vk.geometry_buffer_size_new )
+		vk.geometry_buffer_size_new = size;
+}
+
 void *vk_reserve_uniform( size_t size, uint32_t *offset ) {
 	*offset = PAD(vk.cmd->vertex_buffer_offset, (VkDeviceSize)vk.uniform_alignment);
 
-	if (*offset + size > vk.geometry_buffer_size)
+	if (*offset + size > vk.geometry_buffer_size) {
+		// schedule a geometry buffer resize: until then vk_draw_geometry skips this frame's draws, so the caller's
+		// failed offset is never bound (before, nothing was scheduled and a draw could use an out-of-range offset)
+		vk_schedule_geometry_resize( *offset + size );
 		return NULL;
+	}
 
 	vk.cmd->vertex_buffer_offset = *offset + size;
 
@@ -1251,8 +1261,10 @@ void *vk_reserve_uniform( size_t size, uint32_t *offset ) {
 uint32_t vk_append_uniform( const void *uniform, size_t size, uint32_t min_offset ) {
 	const uint32_t offset = PAD(vk.cmd->vertex_buffer_offset, (VkDeviceSize)vk.uniform_alignment);
 
-	if ( offset + min_offset > vk.geometry_buffer_size )
+	if ( offset + min_offset > vk.geometry_buffer_size ) {
+		vk_schedule_geometry_resize( offset + min_offset );		// see vk_reserve_uniform
 		return ~0U;
+	}
 
 	Com_Memcpy( vk.cmd->vertex_buffer_ptr + offset, uniform, size );
 	vk.cmd->vertex_buffer_offset = offset + min_offset;

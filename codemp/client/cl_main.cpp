@@ -3265,7 +3265,11 @@ static void CL_ColorName_f(void) {
 	cl_colorStringCount->integer = storebitcount;
 }
 
-#define G2_VERT_SPACE_CLIENT_SIZE 256
+// in KB. Client saber-hit traces transform the whole model at the trace LOD; a high-poly model with one LOD (more
+// than about 13,000 vertices) overflowed the old 256 KB and dropped the client with "Ran out of transform space".
+// The server's space was raised to 256 MB for the same reason; this is malloc'd once and never cleared, so unused
+// pages cost nothing.
+#define G2_VERT_SPACE_CLIENT_SIZE (64 * 1024)
 
 /*
 ===============
