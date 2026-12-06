@@ -263,6 +263,8 @@ typedef struct {
 	int				lodNumSubs[TWORLD_MAX_LODS];
 	int				lodPassMask[TWORLD_MAX_LODS];	// bit 0: has opaque ranges, bit 1: has blended ranges
 	float			zmin, zmax;		// vertical extent in mesh space (animation reference heights)
+	float			clothTop;		// cloth: top of the cloth parts (mesh space)
+	float			clothPin;		// cloth: height where a still part (metal bar, frame) holds it, -1e9 = hangs free
 } tworldMesh_t;
 
 typedef struct {
@@ -1358,6 +1360,44 @@ void R_LoadTWorld( const char *bspName )
 		vbo->offsets[2] = sizeof( vec4_t ) * 2;
 		vbo->offsets[8] = sizeof( vec4_t ) * 2 + sizeof( vec2_t );
 
+		// cloth fixed to metal at its lower end (banners with a weighted bar, awnings on their frame): the height
+		// where the still part of the mesh meets the cloth. The cloth waves only above it (tworld.vert)
+		tw->meshes[i].clothTop = tw->meshes[i].zmax;
+		tw->meshes[i].clothPin = -1e9f;
+		if ( m->numLods > 0 ) {
+			float cMin = 1e9f, cMax = -1e9f, sTop[64];
+			int nStill = 0;
+			for ( j = 0; j < m->lodNumSubs[0]; j++ ) {
+				const twSubmesh_t *s = &fsub[m->lodFirstSub[0] + j];
+				const qboolean cloth = ( tw->anims[s->material] == 3 ) ? qtrue : qfalse;
+				float lo = 1e9f, hi = -1e9f;
+				uint32_t k;
+				if ( ( fmat[s->material].flags & TWMAT_BLEND ) && !cloth )
+					continue;
+				for ( k = 0; k < s->numIndexes; k++ ) {
+					const float z = fvert[m->firstVert + findex[m->firstIndex + s->firstIndex + k]].xyz[2];
+					if ( z < lo ) lo = z;
+					if ( z > hi ) hi = z;
+				}
+				if ( cloth ) {
+					if ( lo < cMin ) cMin = lo;
+					if ( hi > cMax ) cMax = hi;
+				} else if ( nStill < 64 ) {
+					sTop[nStill++] = hi;
+				}
+			}
+			if ( cMax > cMin ) {
+				tw->meshes[i].clothTop = cMax;
+				for ( j = 0; j < nStill; j++ ) {
+					if ( sTop[j] > cMin ) {
+						const float pin = ( sTop[j] < cMax ) ? sTop[j] : cMax;
+						if ( pin > tw->meshes[i].clothPin )
+							tw->meshes[i].clothPin = pin;
+					}
+				}
+			}
+		}
+
 		tw->meshes[i].numLods = m->numLods;
 		for ( l = 0; l < m->numLods; l++ ) {
 			tw->meshes[i].lodFirstSub[l] = m->lodFirstSub[l];
@@ -1696,8 +1736,16 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 	}
 	else if ( tw->anims[sub->tintIndex] == 4 )
 		out->params[3] = sub->shader->stages[1] ? 1.0f : 0.0f;		// foam: a second noise texture is present
+	else if ( tw->anims[sub->tintIndex] == 3 ) {
+		// cloth: the top of its cloth, plus 4096 * ( 1 + length down to the still part holding it ) when one does
+		const float top = mesh->clothTop;
+		float n = 0.0f;
+		if ( mesh->clothPin > -1e8f && top < 2000.0f && top > -2000.0f )
+			n = 1.0f + floorf( top - mesh->clothPin + 0.5f );
+		out->params[3] = top + 4096.0f * n;
+	}
 	else
-		out->params[3] = ( tw->anims[sub->tintIndex] == 3 ) ? mesh->zmax : mesh->zmin;
+		out->params[3] = mesh->zmin;
 	if ( lod > s_twShadowFineLod )
 		out->params[2] += 128.0f;		// flag 128: coarse mesh, sun shadow from the main map only (tworld.frag)
 	if ( s_twLodDebug && lod > 0 ) {

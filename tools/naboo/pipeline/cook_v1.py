@@ -64,6 +64,7 @@ GLOW_INDOOR_STRENGTH = float(cfg.get("glow_indoor_strength", 2.6))
 FOAM_TEX = {"waterfall": ("T_ForestBase_Water_Tile_01_N", None), "fountain": ("T_TilingNoises_Curly_01_D", "T_TilingNoises_Simplex_01_D")}
 SWAY_BUILDERS = ("vegetation", "canopy", "treestems", "tilingbush", "foliage_card")
 CLOTH_WORDS = ("curtain", "banner", "flag", "awning")
+STILL_CLOTH_WORDS = ("metal", "pole", "rod", "frame", "gold")
 
 
 def san(s):
@@ -460,8 +461,8 @@ for name, m in mats.items():
             cls_count["still_plants"] = cls_count.get("still_plants", 0) + 1
         elif b in SWAY_BUILDERS:
             flags |= ANIM_SWAY << 1
-        elif any(w_ in name.lower() for w_ in CLOTH_WORDS):
-            flags |= ANIM_CLOTH << 1
+        elif any(w_ in name.lower() for w_ in CLOTH_WORDS) and not any(w_ in name.lower() for w_ in STILL_CLOTH_WORDS):
+            flags |= ANIM_CLOTH << 1           # the metal frames, poles and bars of awnings and banners stay still
     if cls == "basin":
         flags |= int(round(0.45 * 255)) << 8       # opacity for the instanced path (bits 8-15)
     elif cls == "glass":
@@ -934,10 +935,13 @@ static_twin = {}
 
 
 def static_material(mi):
-    """the same material without the sway animation: a merged chunk has no single plant base to sway about"""
+    """the same material without the sway animation: a merged chunk has no single plant base to sway about, and
+    ground scatter lies still. Flag 16 (TWMAT_NO_VERTEX_LIGHT): the light bake gives a placement of it one value, as
+    it did while it swayed; lit per vertex, the 57,000 litter placements more than doubled the per-placement light
+    data (past the renderer's 16,384-row limit) and the bake's time."""
     if mi not in static_twin:
         sh_, ti_, fl_ = materials[mi]
-        static_twin[mi] = material_index(sh_, ti_, fl_ & ~(7 << 1), mat_pbr.get(mi, PBR_DEFAULT)) if (fl_ >> 1) & 7 == ANIM_SWAY else mi
+        static_twin[mi] = material_index(sh_, ti_, (fl_ & ~(7 << 1)) | 16, mat_pbr.get(mi, PBR_DEFAULT)) if (fl_ >> 1) & 7 == ANIM_SWAY else mi
     return static_twin[mi]
 
 
@@ -1018,6 +1022,11 @@ if os.path.exists(sj_) and cfg.get("scatter", True):
         pos, nrm, st, tris, nl = weld_dump(a, it["materials"])
         slot = np.array([mat_of.get(mn, NOMAT) if mn else NOMAT for mn in it["materials"]] + [NOMAT], dtype=np.int64)
         tk = slot[np.clip(a["tri_mat"].astype(np.int64), 0, len(slot) - 1)]
+        if len(tris) > SC_MAX_TRIS and not it["mesh"].startswith(BILLBOARD_MESHES):
+            # ground scatter (leaf litter, twigs, fallen branches, debris, short grass) lies still, as in beta 10:
+            # the layered tree sway of 2026-12-05 grows with the distance from the mesh's origin and moved these flat
+            # patches across the ground
+            tk = np.array([static_material(int(x)) for x in tk], np.int64)
         if len(tris) <= SC_MAX_TRIS:
             scatter_chunks(it, pos, nrm, st, tris, tk)
             continue

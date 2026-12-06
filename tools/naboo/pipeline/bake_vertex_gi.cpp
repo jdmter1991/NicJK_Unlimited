@@ -830,7 +830,8 @@ int main(int argc, char **argv)
 			for (uint32_t l = 0; l < m.numLods && l < 3; l++)
 				for (uint32_t s = m.lodFirstSub[l]; s < m.lodFirstSub[l] + m.lodNumSubs[l]; s++) {
 					const Submesh &sb = subs[s];
-					if (!staticOpaque(mats[sb.material].flags)) continue;
+					// flag 16: ground scatter that lies still (cook_v1.py static_material) keeps one value per placement
+					if (!staticOpaque(mats[sb.material].flags) || (mats[sb.material].flags & 16)) continue;
 					for (uint32_t k = 0; k < sb.numIndexes; k++) {
 						const uint32_t vi = idx[m.firstIndex + sb.firstIndex + k];
 						if (vi < m.numVerts && !used[vi]) { used[vi] = 1; nu++; }
