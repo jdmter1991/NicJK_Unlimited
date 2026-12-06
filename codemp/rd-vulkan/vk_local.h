@@ -362,6 +362,7 @@ extern PFN_vkCreateImage								qvkCreateImage;
 extern PFN_vkCreateImageView							qvkCreateImageView;
 extern PFN_vkCreatePipelineLayout						qvkCreatePipelineLayout;
 extern PFN_vkCreatePipelineCache						qvkCreatePipelineCache;
+extern PFN_vkGetPipelineCacheData						qvkGetPipelineCacheData;
 extern PFN_vkCreateRenderPass							qvkCreateRenderPass;
 extern PFN_vkCreateSampler								qvkCreateSampler;
 extern PFN_vkCreateSemaphore							qvkCreateSemaphore;
