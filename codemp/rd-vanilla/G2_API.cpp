@@ -2303,7 +2303,7 @@ void G2API_CollisionDetectCache(CollisionRecord_t *collRecMap, CGhoul2Info_v &gh
 				{ //reworked so we only alloc once!
 					//if we have a pointer, but not a ghoul2_zonetransalloc flag, then that means
 					//it is a miniheap pointer. Just stomp over it.
-					int iSize = g2.currentModel->mdxm->numSurfaces * 4;
+					int iSize = g2.currentModel->mdxm->numSurfaces * (int)sizeof( size_t );	// an array of size_t: 8 bytes each on 64-bit, not 4
 					g2.mTransformedVertsArray = (size_t *)Z_Malloc(iSize, TAG_GHOUL2, qtrue);
 				}
 
@@ -2327,7 +2327,7 @@ void G2API_CollisionDetectCache(CollisionRecord_t *collRecMap, CGhoul2Info_v &gh
 			while (i < ghoul2.size())
 			{
 				CGhoul2Info &g2 = ghoul2[i];
-				int iSize = g2.currentModel->mdxm->numSurfaces * 4;
+				int iSize = g2.currentModel->mdxm->numSurfaces * (int)sizeof( size_t );	// an array of size_t: 8 bytes each on 64-bit, not 4
 
 				int *zoneMem = (int *)Z_Malloc(iSize, TAG_GHOUL2, qtrue);
 				memcpy(zoneMem, g2.mTransformedVertsArray, iSize);

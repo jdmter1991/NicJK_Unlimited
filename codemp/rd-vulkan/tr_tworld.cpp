@@ -34,6 +34,8 @@ not apply to placements.
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <algorithm>
+#include <vector>
 
 // CPU time of the cooked-world pass per section, summed between two statistics lines (r_tworldStats)
 static double s_twTime[4];
@@ -167,6 +169,7 @@ static void TW_PoolRun( twJobFunc_t func, void *ctx, int numJobs ) {
 
 #ifdef USE_VBO_MDV
 static void TW_CheckFree( void );
+static void TW_ForgetWorld( void );
 #endif
 
 // stop the workers before the renderer is unloaded (RE_Shutdown)
@@ -174,6 +177,9 @@ void R_TWorldShutdownThreads( void ) {
 	TW_PoolStop();
 #ifdef USE_VBO_MDV
 	TW_CheckFree();
+	// the world's buffers are released with the renderer's resources right after this: drop the pointer so nothing
+	// draws from freed buffers before the next R_LoadTWorld sets it again
+	TW_ForgetWorld();
 #endif
 }
 
@@ -254,6 +260,7 @@ typedef struct {
 	int				pass;			// 0 opaque, 1 blended
 	uint32_t		pipeline[2];	// instanced pipeline index + 1 (normal view, mirror view); 0 = not created yet
 	float			texNoScale;		// 1 = base texture is a pre-compressed image without the upload light scale
+	int				closedSign;		// opaque part of a closed mesh: +1 outward with counter-clockwise front faces, -1 inward, 0 open (TW_ClosedSign)
 	srfVBOMDVMesh_t	surf;
 } tworldSub_t;
 
@@ -399,6 +406,57 @@ typedef struct tworld_s {
 } tworld_t;
 
 static tworld_t	*s_tworld;
+
+// Is this set of triangles (one detail level's opaque parts of a mesh) a closed surface? Vertices are welded by exact
+// position first (the cook splits them at texture seams). Closed: every welded edge is used once in each direction, so
+// every triangle has a neighbour across each edge and the winding is consistent. The sign of the enclosed volume then
+// says whether counter-clockwise faces point outward (+1) or inward (-1). 0 = open, mixed or degenerate.
+static int TW_ClosedSign( const twVertex_t *verts, const uint32_t numVerts, const std::vector<uint32_t> &idx )
+{
+	if ( idx.size() < 12 || idx.size() % 3 )
+		return 0;
+	std::vector<uint32_t> order( numVerts ), weld( numVerts );
+	for ( uint32_t v = 0; v < numVerts; v++ )
+		order[v] = v;
+	std::sort( order.begin(), order.end(), [&]( uint32_t a, uint32_t b ) { return memcmp( verts[a].xyz, verts[b].xyz, 12 ) < 0; } );
+	uint32_t id = 0;
+	for ( uint32_t k = 0; k < numVerts; k++ ) {
+		if ( k && memcmp( verts[order[k]].xyz, verts[order[k - 1]].xyz, 12 ) )
+			id++;
+		weld[order[k]] = id;
+	}
+	std::vector<uint64_t> edges;
+	edges.reserve( idx.size() );
+	double vol = 0.0;
+	for ( size_t t = 0; t < idx.size(); t += 3 ) {
+		if ( idx[t] >= numVerts || idx[t + 1] >= numVerts || idx[t + 2] >= numVerts )
+			return 0;
+		const uint32_t a = weld[idx[t]], b = weld[idx[t + 1]], c = weld[idx[t + 2]];
+		if ( a == b || b == c || a == c )
+			return 0;		// a degenerate triangle: leave the mesh two-sided
+		edges.push_back( (uint64_t)a << 32 | b );
+		edges.push_back( (uint64_t)b << 32 | c );
+		edges.push_back( (uint64_t)c << 32 | a );
+		const float *p0 = verts[idx[t]].xyz, *p1 = verts[idx[t + 1]].xyz, *p2 = verts[idx[t + 2]].xyz;
+		vol += (double)p0[0] * ( (double)p1[1] * p2[2] - (double)p1[2] * p2[1] )
+			 - (double)p0[1] * ( (double)p1[0] * p2[2] - (double)p1[2] * p2[0] )
+			 + (double)p0[2] * ( (double)p1[0] * p2[1] - (double)p1[1] * p2[0] );
+	}
+	std::sort( edges.begin(), edges.end() );
+	for ( size_t e = 0; e < edges.size(); e++ ) {
+		if ( e && edges[e] == edges[e - 1] )
+			return 0;		// an edge used twice the same way: not a single consistent surface
+		const uint64_t rev = ( edges[e] << 32 ) | ( edges[e] >> 32 );
+		if ( !std::binary_search( edges.begin(), edges.end(), rev ) )
+			return 0;		// a border edge: open
+	}
+	if ( vol > 1e-3 ) return 1;
+	if ( vol < -1e-3 ) return -1;
+	return 0;
+}
+static void TW_ForgetWorld( void ) {
+	s_tworld = NULL;
+}
 static cvar_t	*r_tworld;
 static cvar_t	*r_tworldStats;
 static cvar_t	*r_tworldCullSize;
@@ -408,6 +466,7 @@ static cvar_t	*r_tworldLodMinDist;
 static cvar_t	*r_tworldLodHysteresis;
 static cvar_t	*r_tworldLodDebug;
 static cvar_t	*r_tworldShadowFineLod;
+static cvar_t	*r_tworldCullClosed;
 static cvar_t	*r_tworldLight;
 static cvar_t	*r_tworldInstancing;
 static cvar_t	*r_tworldThreads;
@@ -720,6 +779,7 @@ typedef struct twLayer_s {
 } twLayer_t;
 
 static int s_twLodDebug;
+static int s_twCullClosed;			// r_tworldCullClosed, pipelines rebuilt when it changes
 static int s_twShadowFineLod;		// r_tworldShadowFineLod for this pass			// r_tworldLodDebug for this pass (set before the records are written)
 static int s_twLayered;			// this pass draws layered materials with their formula (set before the records are written)
 
@@ -963,6 +1023,7 @@ void R_LoadTWorld( const char *bspName )
 	r_tworld = ri.Cvar_Get( "r_tworld", "1", CVAR_ARCHIVE_ND, "Draw the cooked static world (maps/<name>.tworld) when a map has one" );
 	r_tworldStats = ri.Cvar_Get( "r_tworldStats", "0", CVAR_TEMP, "Print cooked-world draw statistics once per second" );
 	r_tworldLodHysteresis = ri.Cvar_Get( "r_tworldLodHysteresis", "0.15", CVAR_ARCHIVE_ND, "Cooked world: LOD and small-object hysteresis (default 0.15). A placement keeps its detail level (or stays drawn) until its distance passes the switch distance by this fraction, and switches back only when it comes this fraction closer than it (0 = off, one distance for both ways)" );
+	r_tworldCullClosed = ri.Cvar_Get( "r_tworldCullClosed", "1", CVAR_ARCHIVE_ND, "Cooked world: back faces of closed opaque meshes are not drawn (the source materials are two-sided; a closed mesh's back faces are never seen from outside). 0 = off (every face drawn, old), 1 = on, 2 = on with the opposite winding (test), 3 = force culling on every opaque mesh (test only: the upper bound, breaks open shells)" );
 	r_tworldShadowFineLod = ri.Cvar_Get( "r_tworldShadowFineLod", "0", CVAR_ARCHIVE_ND, "Cooked world: placements drawn at a coarser detail level than this take their sun shadow from the main map, not the finer one (the finer map was baked from the full-detail meshes, and a coarse mesh lies below the curved surface it stands for: domes and roofs would shadow themselves in patches). 2 = always the finer map" );
 	r_tworldLodDebug = ri.Cvar_Get( "r_tworldLodDebug", "0", CVAR_TEMP, "Cooked world debug: tint placements by detail level (full: unchanged, level 1: green, level 2: red)" );
 	// sizes are bounding-sphere radius divided by distance (roughly 1/1000 per pixel of radius at 1080p)
@@ -1316,6 +1377,8 @@ void R_LoadTWorld( const char *bspName )
 	}
 
 	// one vertex buffer and one index buffer per mesh (all detail levels), in the MD3 VBO layout
+	int numClosedSubs = 0;
+	size_t closedTris = 0;
 	for ( i = 0; i < h->numMeshes; i++ ) {
 		const twMesh_t *m = &fmesh[i];
 		const int stride = sizeof( vec4_t ) + sizeof( vec4_t ) + sizeof( vec2_t ) + sizeof( vec4_t );
@@ -1385,8 +1448,26 @@ void R_LoadTWorld( const char *bspName )
 				out->surf.minIndex = 0;
 				out->surf.maxIndex = m->numVerts - 1;
 			}
+
+			// back-face culling for a closed mesh: test this level's opaque parts together
+			std::vector<uint32_t> opaqueIdx;
+			for ( j = 0; j < m->lodNumSubs[l]; j++ ) {
+				const twSubmesh_t *s = &fsub[m->lodFirstSub[l] + j];
+				if ( tw->subs[m->lodFirstSub[l] + j].pass == 0 && !( fmat[s->material].flags & 0xFF00 ) )
+					opaqueIdx.insert( opaqueIdx.end(), findex + m->firstIndex + s->firstIndex, findex + m->firstIndex + s->firstIndex + s->numIndexes );
+			}
+			const int sign = TW_ClosedSign( fvert + m->firstVert, m->numVerts, opaqueIdx );
+			for ( j = 0; j < m->lodNumSubs[l]; j++ ) {
+				tworldSub_t *out = &tw->subs[m->lodFirstSub[l] + j];
+				out->closedSign = ( out->pass == 0 ) ? sign : 0;
+				if ( sign && out->pass == 0 ) {
+					numClosedSubs++;
+					closedTris += out->surf.numIndexes / 3;
+				}
+			}
 		}
 	}
+	ri.Printf( PRINT_ALL, "R_LoadTWorld: %d submeshes (%u triangles) are closed opaque surfaces: back faces culled with r_tworldCullClosed\n", numClosedSubs, (unsigned)closedTris );
 	ri.Hunk_FreeTempMemory( shaders );
 
 	for ( i = 0; i < h->numSubmeshes; i++ )
@@ -2287,6 +2368,12 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 	// layered stone: every layer's constants for this pass. If one does not fit, the pass uses the baked textures
 	s_twLodDebug = r_tworldLodDebug->integer;
 	s_twShadowFineLod = r_tworldShadowFineLod->integer;
+	if ( r_tworldCullClosed->integer != s_twCullClosed ) {
+		// the culling mode is part of each submesh's pipeline: forget them, they are found again on first draw
+		s_twCullClosed = r_tworldCullClosed->integer;
+		for ( int k = 0; k < tw->numSubs; k++ )
+			tw->subs[k].pipeline[0] = tw->subs[k].pipeline[1] = 0;
+	}
 	s_twLayered = 0;
 	if ( tw->numLayers && r_tworldLayered->integer && mainOffset != ~0U ) {
 		s_twLayered = 1;
@@ -2395,6 +2482,16 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 			def.shader_type = TYPE_TWORLD;
 			def.state_bits = stage->stateBits;
 			def.face_culling = sub->shader->cullType;
+			// closed opaque meshes: their back faces can never be seen from outside (r_tworldCullClosed, TW_ClosedSign)
+			if ( def.face_culling == CT_TWO_SIDED && sub->pass == 0 && s_twCullClosed ) {
+				int sign = sub->closedSign;
+				if ( s_twCullClosed == 3 )
+					sign = 1;		// test: every opaque mesh, for the upper bound
+				else if ( s_twCullClosed == 2 )
+					sign = -sign;	// test: the opposite winding
+				if ( sign )
+					def.face_culling = ( sign > 0 ) ? CT_FRONT_SIDED : CT_BACK_SIDED;
+			}
 			def.polygon_offset = sub->shader->polygonOffset;
 			def.mirror = (qboolean)mirror;
 			sub->pipeline[mirror] = vk_find_pipeline_ext( 0, &def, qfalse ) + 1;

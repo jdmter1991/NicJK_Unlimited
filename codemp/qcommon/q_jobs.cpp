@@ -43,7 +43,7 @@ struct JobPool {
 	int							numWorkers = 0;
 	std::mutex					m;
 	std::condition_variable		cvWork;
-	bool						quit = false;
+	std::atomic<bool>			quit{ false };	// read by spinning workers without the mutex
 
 	// the current loop (written under m)
 	jobFunc_t					fn = nullptr;
@@ -55,6 +55,7 @@ struct JobPool {
 	std::atomic<int>			busy{ 0 };		// workers inside a loop
 	std::atomic<int>			active{ 0 };	// main thread inside Com_JobsParallelFor
 	std::atomic<int>			spinUs{ 100 };
+	std::atomic<int>			errorCode{ -1 };	// first Com_Error code thrown inside a loop item, -1 = none
 	unsigned long long			loops = 0;
 };
 
@@ -66,7 +67,18 @@ void RunItems( jobFunc_t fn, void *ctx, int count, int thread ) {
 		if ( i >= count ) {
 			return;
 		}
-		fn( ctx, i, thread );
+		// A Com_Error (thrown as an int) inside an item used to escape the worker thread and terminate the
+		// process. Keep the first code, count the item as done so the loop still ends, and let the main thread
+		// rethrow it after the loop (Com_JobsParallelFor), where the normal error handling catches it.
+		try {
+			fn( ctx, i, thread );
+		} catch ( int code ) {
+			int none = -1;
+			pool.errorCode.compare_exchange_strong( none, code );
+		} catch ( ... ) {
+			int none = -1;
+			pool.errorCode.compare_exchange_strong( none, (int)ERR_DROP );
+		}
 		pool.done.fetch_add( 1, std::memory_order_acq_rel );
 	}
 }
@@ -224,6 +236,7 @@ void Com_JobsParallelFor( int count, jobFunc_t fn, void *ctx ) {
 		pool.count = count;
 		pool.next.store( 0, std::memory_order_relaxed );
 		pool.done.store( 0, std::memory_order_relaxed );
+		pool.errorCode.store( -1, std::memory_order_relaxed );
 		pool.generation.fetch_add( 1, std::memory_order_release );
 	}
 	pool.cvWork.notify_all();
@@ -237,4 +250,10 @@ void Com_JobsParallelFor( int count, jobFunc_t fn, void *ctx ) {
 		}
 	}
 	pool.active.store( 0, std::memory_order_relaxed );
+	const int err = pool.errorCode.exchange( -1 );
+	if ( err != -1 ) {
+		// on the main thread, after every worker has left the loop: as if the item had run serially (the item's own
+		// message was printed where it happened)
+		Com_Error( (errorParm_t)err, "Error inside a parallel job (see above)" );
+	}
 }

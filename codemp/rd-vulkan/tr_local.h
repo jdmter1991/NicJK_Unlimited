@@ -1352,6 +1352,12 @@ typedef struct mdxmData_s
 #ifdef USE_VBO_GHOUL2
 	mdxmVBOModel_t	*vboModels;
 #endif
+	// bones the mesh's vertices are weighted to (all surfaces, all LODs), found on first draw (RB_TransformBones):
+	// only these are evaluated and uploaded for GPU skinning. usedBonesState 0 = not yet, 1 = list valid,
+	// 2 = list not usable (evaluate every bone)
+	int				usedBonesState;
+	int				numUsedBones;
+	unsigned short	usedBones[256];
 } mdxmData_t;
 
 
