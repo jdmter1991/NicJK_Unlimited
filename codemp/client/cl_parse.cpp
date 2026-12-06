@@ -608,6 +608,13 @@ void CL_ParseGamestate( msg_t *msg ) {
 		}
 	}
 
+	// the gamestate (configstrings: player infos, models, sounds) has a fixed size; going over it drops the client on
+	// connect, so say when a server comes close
+	if ( cl.gameState.dataCount > MAX_GAMESTATE_CHARS * 3 / 4 )
+		Com_Printf( S_COLOR_YELLOW "Gamestate uses %i of %i characters\n", cl.gameState.dataCount, MAX_GAMESTATE_CHARS );
+	else
+		Com_DPrintf( "Gamestate uses %i of %i characters\n", cl.gameState.dataCount, MAX_GAMESTATE_CHARS );
+
 	clc.clientNum = MSG_ReadLong(msg);
 	// read the checksum feed
 	clc.checksumFeed = MSG_ReadLong( msg );

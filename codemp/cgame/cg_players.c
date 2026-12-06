@@ -3278,9 +3278,16 @@ animation_t *CG_AnimRemapPmove( int entNum, int animIndex )
 {
 	clientInfo_t *ci;
 
+	static int permodelTime = -1, permodelOn = 0;
+
 	if ( animIndex != 0 || entNum < 0 || entNum >= MAX_CLIENTS )
 		return NULL;
-	if ( !atoi( Info_ValueForKey( CG_ConfigString( CS_SERVERINFO ), "g_permodelanims" ) ) )
+	// prediction runs this for every replayed command: read the serverinfo once per frame, not each time
+	if ( permodelTime != cg.time ) {
+		permodelTime = cg.time;
+		permodelOn = atoi( Info_ValueForKey( CG_ConfigString( CS_SERVERINFO ), "g_permodelanims" ) );
+	}
+	if ( !permodelOn )
 		return NULL;
 	ci = &cgs.clientinfo[entNum];
 	if ( !ci->infoValid )
@@ -11605,13 +11612,17 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 
 	if (!dontDraw)
 	{
+		// the blade's base-to-tip world trace: the compensation below and the wall-mark loop used to trace it twice
+		trace_t bladeTrace;
+		CG_Trace( &bladeTrace, org_, NULL, NULL, end, ENTITYNUM_NONE, MASK_SOLID );
+
 		if (cg_saberModelTraceEffect.integer)
 		{
 			CG_G2SaberEffects(org_, end, cent);
 		}
 		else if (cg_saberClientVisualCompensation.integer)
 		{
-			CG_Trace( &trace, org_, NULL, NULL, end, ENTITYNUM_NONE, MASK_SOLID );
+			trace = bladeTrace;
 
 			if (trace.fraction != 1)
 			{ //nudge the endpos a very small amount from the beginning to the end, so the comp trace hits at the end.
@@ -11642,8 +11653,8 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 				CG_Trace( &trace, end, NULL, NULL, org_, ENTITYNUM_NONE, MASK_SOLID );
 			}
 			else
-			{//tracing from base to end
-				CG_Trace( &trace, org_, NULL, NULL, end, ENTITYNUM_NONE, MASK_SOLID );
+			{//tracing from base to end (traced once above)
+				trace = bladeTrace;
 			}
 
 			if ( trace.fraction < 1.0f )
