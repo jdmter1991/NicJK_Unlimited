@@ -17,6 +17,8 @@
 # Without mesh names every mesh with levels is remade. The old files go to <dump dir>/meshes_lods_before_remake/ once.
 import sys, os, json, shutil, subprocess, time, tempfile
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lod_quality import lod_badness
 
 cfg = json.load(open(sys.argv[1], encoding="utf-8"))
 dump = sys.argv[2]
@@ -26,6 +28,7 @@ MIN_TRIS = cfg.get("lod", {}).get("min_tris", [200, 1200])
 WELD = float(os.environ.get("LOD_WELD", cfg.get("lod", {}).get("weld_m", 0.0001)))
 FEATURE_W = float(os.environ.get("LOD_FEATURE_W", cfg.get("lod", {}).get("feature_weight", 10.0)))
 HARD = int(os.environ.get("LOD_HARD", cfg.get("lod", {}).get("hard_features", 0)))
+LOD_GATE = tuple(cfg.get("lod_quality_max", [0.01, 0.02]))       # as cook_v1.py
 EXE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build_tools", "simplify_lod.exe")
 scene_path = os.path.join(dump, "scene.json")
 scene = json.load(open(scene_path, encoding="utf-8"))
@@ -71,7 +74,7 @@ def uv_seams(a, wid, tv, tl, tm):
     return keys[(lo_v != hi_v) | (cnt == 1)]
 
 
-def remake(a):
+def remake(a, hold_seams=True):
     pos = a["pos"].astype(np.float64); tv = a["tri_verts"]; tl = a["tri_loops"]; tm = a["tri_mat"].astype(np.int32)
     lv = a["loop_vert"]; ln = a["loop_normal"]
     nT = len(tv)
@@ -88,7 +91,7 @@ def remake(a):
     with open(fi, "wb") as f:
         np.array([nW, nT, len(targets)] + targets, np.int32).tofile(f)
         wpos.astype(np.float32).tofile(f); tw.tofile(f); tm.tofile(f)
-        seam = uv_seams(a, wid, tv, tl, tm)
+        seam = uv_seams(a, wid, tv, tl, tm) if hold_seams else np.zeros((0, 2), np.int64)
         np.array([len(seam)], np.int32).tofile(f); seam.astype(np.int32).tofile(f)
     r = subprocess.run([EXE, fi, fo, str(FEATURE_W), str(HARD)], capture_output=True, text=True)
     if r.returncode != 0:
@@ -206,9 +209,28 @@ for name, info in sorted(scene["meshes"].items()):
     stem = os.path.splitext(info["file"])[0]
     old = list(info["lods"])
     try:
-        new = remake(np.load(os.path.join(md, info["file"])))
+        src_ = np.load(os.path.join(md, info["file"]))
+        held = remake(src_, True)
+        plain = remake(src_, False)
     except Exception as e_:
         rep["failed"].append([name, str(e_)[:200]]); continue
+    # per level: the one with the seams held where its outline passes the cook's gate (tools/lod_quality.py, the
+    # same test and limits cook_v1.py applies); otherwise the one without, if that passes; otherwise the closer one.
+    # Holding every seam and open edge leaves fewer collapses to reach the same count: on seam-heavy meshes the
+    # outline bent, the cook fell back to the full mesh for 101 + 144 levels (57 + 60 before) and the far views
+    # drew 17.3 instead of 13.5 million triangles.
+    p0_ = src_["pos"].astype(np.float64); t0_ = src_["tri_verts"]
+    new = []
+    for li in range(max(len(held), len(plain))):
+        cands = [c[li] for c in (held, plain) if li < len(c)]
+        bads = [lod_badness(p0_, t0_, c["pos"].astype(np.float64), c["tri_verts"], li + 1) for c in cands]
+        ok = [k for k, b in enumerate(bads) if b <= LOD_GATE[li]]
+        k = ok[0] if ok else int(np.argmin(bads))
+        new.append(cands[k])
+        rep.setdefault("chosen", {}).setdefault("level%d" % (li + 1), {"held": 0, "plain": 0, "neither_passes": 0})
+        rep["chosen"]["level%d" % (li + 1)]["held" if (k == 0 and li < len(held)) else "plain"] += 1
+        if not ok:
+            rep["chosen"]["level%d" % (li + 1)]["neither_passes"] += 1
     ob = sum(open_edges(np.load(os.path.join(md, f))["pos"], np.load(os.path.join(md, f))["tri_verts"]) for f in old)
     files = []
     for li, a in enumerate(new):
@@ -236,4 +258,4 @@ json.dump(scene, open(scene_path, "w", encoding="utf-8"))
 rep["seconds"] = round(time.time() - t0, 1)
 json.dump(rep, open(os.path.join(dump, "remake_lods_report.json"), "w"), indent=1)
 shutil.rmtree(tmp, ignore_errors=True)
-print(json.dumps({k: v for k, v in rep.items() if k not in ("changed_counts",)}), "meshes whose number of levels changed:", len(rep["changed_counts"]))
+print(json.dumps({k: v for k, v in rep.items() if k not in ("changed_counts", "failed")}), "failed:", len(rep["failed"]), "meshes whose number of levels changed:", len(rep["changed_counts"]))
