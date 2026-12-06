@@ -28,10 +28,11 @@ step lamp_occlusion; py tools/bake_lamp_occlusion.py $G naboo_theed export/city 
 # sky and bounce light of the source scene per vertex and placement (needs export/audit/sky_probe.json from
 # tools/audit_sky_probe.py, once per source scene)
 step source_light; py tools/bake_gi_inputs.py $G naboo_theed export/audit/sky_probe.json export/city/gi_inputs.txt | cut -c1-200 | tee -a "$L"
-# about 2.5 hours. The parts are kept (GI_RAW_OUT): with GI_RAW_IN=export/city/gi/parts.raw the factors on the
+# about 3.5 hours (progress per pass in export/city/gi_bake_<tag>.log). The parts are kept (GI_RAW_OUT): with GI_RAW_IN=export/city/gi/parts.raw the factors on the
 # bounces (tools/fit_gi_gains.py) can be changed in seconds. The renderer reads the packed form (tools/pack_gix.py).
 mkdir -p export/city/gi
-GI_RAW_OUT=export/city/gi/parts.raw build_tools/bake_vertex_gi.exe $G/maps/naboo_theed.tworld export/city/gi_inputs.txt export/city/gi/naboo_theed.tgi 64 $G/maps/naboo_theed.tsky 2>&1 | tail -2 | cut -c1-300 | tee -a "$L"
+GI_RAW_OUT=export/city/gi/parts.raw build_tools/bake_vertex_gi.exe $G/maps/naboo_theed.tworld export/city/gi_inputs.txt export/city/gi/naboo_theed.tgi 64 $G/maps/naboo_theed.tsky > export/city/gi_bake_$TAG.log 2>&1 || { tail -3 export/city/gi_bake_$TAG.log | tee -a "$L"; exit 1; }
+tail -2 export/city/gi_bake_$TAG.log | cut -c1-300 | tee -a "$L"
 cp export/city/gi/naboo_theed.tgi $G/maps/naboo_theed.tgi
 py tools/pack_gix.py export/city/gi/naboo_theed.tgix $G/maps naboo_theed 2>&1 | tail -1 | tee -a "$L"
 step done
