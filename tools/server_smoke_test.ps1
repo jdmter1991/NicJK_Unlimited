@@ -5,7 +5,8 @@
 param(
     [string]$G = "C:\Program Files (x86)\Steam\steamapps\common\Jedi Academy\GameData",
     [int]$Minutes = 8,
-    [string[]]$Only = @()
+    [string[]]$Only = @(),
+    [string]$Suffix = "Max_bots"   # bat set: Max_bots (bots_mixed_max.cfg) or bots_mixed (bots_mixed.cfg)
 )
 $ErrorActionPreference = "Stop"
 $W = Split-Path $PSScriptRoot
@@ -14,9 +15,9 @@ New-Item -ItemType Directory -Force $out | Out-Null
 function Log($m) { $l = "{0:HH:mm:ss} {1}" -f (Get-Date), $m; Write-Host $l; Add-Content (Join-Path $out "log.txt") $l }
 
 $servers = @(
-    @{ tag = "BaseJKA";  bat = "nicjkded.x86_64_basejka_Max_bots.bat" },
-    @{ tag = "MB2block"; bat = "nicjkded.x86_64_mb2block_Max_bots.bat" },
-    @{ tag = "JK2_102";  bat = "nicjkded.x86_64_jk2_1.02_Max_bots.bat" }
+    @{ tag = "BaseJKA";  bat = "nicjkded.x86_64_basejka_$Suffix.bat" },
+    @{ tag = "MB2block"; bat = "nicjkded.x86_64_mb2block_$Suffix.bat" },
+    @{ tag = "JK2_102";  bat = "nicjkded.x86_64_jk2_1.02_$Suffix.bat" }
 )
 if ($Only) { $servers = $servers | Where-Object { $Only -contains $_.tag } }
 $results = @()

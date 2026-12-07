@@ -307,7 +307,9 @@ jobs:
 
   macos-arm64:
     name: macOS ${{ matrix.arch }} ${{ matrix.build_type }} (${{ matrix.portable}})
-    runs-on: macos-15
+    # cross-compiled on an Intel runner (CMAKE_OSX_ARCHITECTURES=arm64): GitHub's arm64 macOS runners were often at
+    # capacity and the jobs were cancelled unstarted ("not acquired by Runner"), failing about two builds in three
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:
@@ -378,7 +380,7 @@ jobs:
     if: ${{ false }}
     name: macOS universal2 Binary
     needs: [macos-x86_64, macos-arm64]
-    runs-on: macos-15
+    runs-on: macos-15-intel  # lipo, plutil and codesign only: any macOS runner (the arm64 ones are often at capacity)
 
     steps:
       - name: Download x86_64 artifact
