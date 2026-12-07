@@ -260,6 +260,7 @@ typedef struct {
 	int				pass;			// 0 opaque, 1 blended
 	uint32_t		pipeline[2];	// instanced pipeline index + 1 (normal view, mirror view); 0 = not created yet
 	float			texNoScale;		// 1 = base texture is a pre-compressed image without the upload light scale
+	int				vertexBase;		// first vertex of its mesh in the shared vertex buffer (r_tworldMergeBuffers), else 0
 	int				closedSign;		// opaque part of a closed mesh: +1 outward with counter-clockwise front faces, -1 inward, 0 open (TW_ClosedSign)
 	srfVBOMDVMesh_t	surf;
 } tworldSub_t;
@@ -298,6 +299,7 @@ typedef struct tworld_s {
 	shader_t		*blendSortShader;	// a blended material's shader, used only to sort the blended pass
 
 	int				numMeshes, numSubs, numInstances;
+	qboolean		mergedBuffers;	// meshes share buffers: only the instanced path can draw them (vertex offsets)
 	tworldMesh_t	*meshes;
 	tworldSub_t		*subs;
 	tworldInst_t	*instances;
@@ -423,6 +425,7 @@ static cvar_t	*r_tworldLodHysteresis;
 static cvar_t	*r_tworldLodDebug;
 static cvar_t	*r_tworldShadowFineLod;
 static cvar_t	*r_tworldCullClosed;
+static cvar_t	*r_tworldMergeBuffers;
 static cvar_t	*r_tworldLight;
 static cvar_t	*r_tworldInstancing;
 static cvar_t	*r_tworldThreads;
@@ -980,6 +983,7 @@ void R_LoadTWorld( const char *bspName )
 	r_tworld = ri.Cvar_Get( "r_tworld", "1", CVAR_ARCHIVE_ND, "Draw the cooked static world (maps/<name>.tworld) when a map has one" );
 	r_tworldStats = ri.Cvar_Get( "r_tworldStats", "0", CVAR_TEMP, "Print cooked-world draw statistics once per second" );
 	r_tworldLodHysteresis = ri.Cvar_Get( "r_tworldLodHysteresis", "0.15", CVAR_ARCHIVE_ND, "Cooked world: LOD and small-object hysteresis (default 0.15). A placement keeps its detail level (or stays drawn) until its distance passes the switch distance by this fraction, and switches back only when it comes this fraction closer than it (0 = off, one distance for both ways)" );
+	r_tworldMergeBuffers = ri.Cvar_Get( "r_tworldMergeBuffers", "1", CVAR_ARCHIVE_ND | CVAR_LATCH, "Cooked world: meshes share vertex and index buffers of about 64 MB (a few dozen GPU allocations instead of two per mesh, thousands on Naboo; faster load). 0 = one pair per mesh (old)" );
 	r_tworldCullClosed = ri.Cvar_Get( "r_tworldCullClosed", "1", CVAR_ARCHIVE_ND, "Cooked world: back faces of closed opaque meshes are not drawn (the source materials are two-sided; a closed mesh's back faces are never seen from outside). 0 = off (every face drawn, old), 1 = on, 2 = on with the opposite winding (test), 3 = force culling on every opaque mesh (test only: the upper bound, breaks open shells)" );
 	r_tworldShadowFineLod = ri.Cvar_Get( "r_tworldShadowFineLod", "0", CVAR_ARCHIVE_ND, "Cooked world: placements drawn at a coarser detail level than this take their sun shadow from the main map, not the finer one (the finer map was baked from the full-detail meshes, and a coarse mesh lies below the curved surface it stands for: domes and roofs would shadow themselves in patches). 2 = always the finer map" );
 	r_tworldLodDebug = ri.Cvar_Get( "r_tworldLodDebug", "0", CVAR_TEMP, "Cooked world debug: tint placements by detail level (full: unchanged, level 1: green, level 2: red)" );
@@ -1361,6 +1365,37 @@ void R_LoadTWorld( const char *bspName )
 	// one vertex buffer and one index buffer per mesh (all detail levels), in the MD3 VBO layout
 	int numClosedSubs = 0;
 	size_t closedTris = 0;
+	// shared buffers: meshes are packed into groups of about 64 MB; a mesh keeps its own (local) indices and is
+	// drawn with its group's vertex offset (the light lookup subtracts it again: tworld.vert, gl_VertexIndex)
+	const qboolean mergeBuffers = ( r_tworldMergeBuffers->integer && r_tworldInstancing->integer ) ? qtrue : qfalse;
+	std::vector<byte> gData;
+	std::vector<uint32_t> gIdx;
+	std::vector<int> gMeshes;
+	std::vector<int> meshVertBase( mergeBuffers ? h->numMeshes : 0 ), meshIdxBase( mergeBuffers ? h->numMeshes : 0 );
+	int numGroups = 0;
+	auto flushGroup = [&]() {
+		if ( gMeshes.empty() )
+			return;
+		char gName[MAX_QPATH];
+		Com_sprintf( gName, sizeof( gName ), "tworld_g%d", numGroups++ );
+		VBO_t *gv = R_CreateVBO( gName, gData.data(), (int)gData.size() );
+		IBO_t *gi = R_CreateIBO( gName, (const byte *)gIdx.data(), (int)( gIdx.size() * sizeof( uint32_t ) ) );
+		gv->offsets[0] = 0;
+		gv->offsets[5] = sizeof( vec4_t );
+		gv->offsets[2] = sizeof( vec4_t ) * 2;
+		gv->offsets[8] = sizeof( vec4_t ) * 2 + sizeof( vec2_t );
+		for ( int gm : gMeshes ) {
+			const twMesh_t *mm = &fmesh[gm];
+			for ( uint32_t gl = 0; gl < mm->numLods; gl++ )
+				for ( uint32_t gj = 0; gj < mm->lodNumSubs[gl]; gj++ ) {
+					tw->subs[mm->lodFirstSub[gl] + gj].surf.vbo = gv;
+					tw->subs[mm->lodFirstSub[gl] + gj].surf.ibo = gi;
+				}
+		}
+		gData.clear();
+		gIdx.clear();
+		gMeshes.clear();
+	};
 	for ( i = 0; i < h->numMeshes; i++ ) {
 		const twMesh_t *m = &fmesh[i];
 		const int stride = sizeof( vec4_t ) + sizeof( vec4_t ) + sizeof( vec2_t ) + sizeof( vec4_t );
@@ -1393,16 +1428,29 @@ void R_LoadTWorld( const char *bspName )
 			}
 		}
 
-		Com_sprintf( bufName, sizeof( bufName ), "tworld_%u", i );
-		vbo = R_CreateVBO( bufName, data, dataSize );
-		// (vertex-cache order, if wanted, is done offline by tools/tworld_vcache.exe --vcache)
-		ibo = R_CreateIBO( bufName, (const byte *)( findex + m->firstIndex ), sizeof( uint32_t ) * m->numIndexes );
-		Z_Free( data );
+		if ( mergeBuffers ) {
+			if ( !gMeshes.empty() && gData.size() + (size_t)dataSize > ( (size_t)64 << 20 ) )
+				flushGroup();
+			meshVertBase[i] = (int)( gData.size() / stride );
+			meshIdxBase[i] = (int)gIdx.size();
+			gData.insert( gData.end(), data, data + dataSize );
+			gIdx.insert( gIdx.end(), findex + m->firstIndex, findex + m->firstIndex + m->numIndexes );
+			gMeshes.push_back( i );
+			vbo = NULL;		// set with the group (flushGroup)
+			ibo = NULL;
+			Z_Free( data );
+		} else {
+			Com_sprintf( bufName, sizeof( bufName ), "tworld_%u", i );
+			vbo = R_CreateVBO( bufName, data, dataSize );
+			// (vertex-cache order, if wanted, is done offline by tools/tworld_vcache.exe --vcache)
+			ibo = R_CreateIBO( bufName, (const byte *)( findex + m->firstIndex ), sizeof( uint32_t ) * m->numIndexes );
+			Z_Free( data );
 
-		vbo->offsets[0] = 0;
-		vbo->offsets[5] = sizeof( vec4_t );
-		vbo->offsets[2] = sizeof( vec4_t ) * 2;
-		vbo->offsets[8] = sizeof( vec4_t ) * 2 + sizeof( vec2_t );
+			vbo->offsets[0] = 0;
+			vbo->offsets[5] = sizeof( vec4_t );
+			vbo->offsets[2] = sizeof( vec4_t ) * 2;
+			vbo->offsets[8] = sizeof( vec4_t ) * 2 + sizeof( vec2_t );
+		}
 
 		// cloth fixed to metal at its lower end (banners with a weighted bar, awnings on their frame): the height
 		// where the still part of the mesh meets the cloth. The cloth waves only above it (tworld.vert)
@@ -1463,7 +1511,8 @@ void R_LoadTWorld( const char *bspName )
 				out->surf.surfaceType = SF_VBO_MDVMESH;
 				out->surf.vbo = vbo;
 				out->surf.ibo = ibo;
-				out->surf.indexOffset = s->firstIndex;
+				out->surf.indexOffset = ( mergeBuffers ? meshIdxBase[i] : 0 ) + s->firstIndex;
+				out->vertexBase = mergeBuffers ? meshVertBase[i] : 0;
 				out->surf.numIndexes = s->numIndexes;
 				out->surf.numVerts = m->numVerts;
 				out->surf.minIndex = 0;
@@ -1489,6 +1538,10 @@ void R_LoadTWorld( const char *bspName )
 			}
 		}
 	}
+	flushGroup();
+	tw->mergedBuffers = mergeBuffers;
+	if ( mergeBuffers )
+		ri.Printf( PRINT_ALL, "R_LoadTWorld: %d shared vertex/index buffer pairs for %u meshes (r_tworldMergeBuffers)\n", numGroups, h->numMeshes );
 	ri.Printf( PRINT_ALL, "R_LoadTWorld: %d submeshes (%u triangles) are closed opaque surfaces: back faces culled with r_tworldCullClosed\n", numClosedSubs, (unsigned)closedTris );
 	ri.Hunk_FreeTempMemory( shaders );
 
@@ -1776,7 +1829,8 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 	}
 	if ( tw->giXBase && tw->giXBase[instIndex] >= 0 && tw->giInst && tw->giInst[instIndex * 4 + 3] ) {
 		// its own light per vertex: the first sample's number in two exact parts, a = 2
-		out->gi[0] = (float)( tw->giXBase[instIndex] & 4095 ); out->gi[1] = (float)( tw->giXBase[instIndex] >> 12 ); out->gi[2] = 0.0f;
+		out->gi[0] = (float)( tw->giXBase[instIndex] & 4095 ); out->gi[1] = (float)( tw->giXBase[instIndex] >> 12 );
+		out->gi[2] = (float)sub->vertexBase;		// gl_VertexIndex includes the shared buffer's offset: the shader subtracts it
 		out->gi[3] = 2.0f;
 	} else if ( tw->giInst && tw->giInst[instIndex * 4 + 3] ) {
 		const byte *g = tw->giInst + instIndex * 4;
@@ -2572,7 +2626,7 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 		bufs[1] = vk.cmd->vertex_buffer;	offs[1] = (VkDeviceSize)bufOffset + (VkDeviceSize)tw->batchStart[s] * sizeof( twInstData_t );
 		qvkCmdBindVertexBuffers( vk.cmd->command_buffer, 0, 2, bufs, offs );
 		vk_bind_index_buffer( sub->surf.ibo->buffer, 0, VK_INDEX_TYPE_UINT32 );
-		qvkCmdDrawIndexed( vk.cmd->command_buffer, sub->surf.numIndexes, count, sub->surf.indexOffset, 0, 0 );
+		qvkCmdDrawIndexed( vk.cmd->command_buffer, sub->surf.numIndexes, count, sub->surf.indexOffset, sub->vertexBase, 0 );
 
 		draws++;
 		indexes += sub->surf.numIndexes * count;
@@ -2620,7 +2674,7 @@ void RB_SurfaceTWorld( void *surface )
 	// finish whatever batch was open (normally nothing: our dummy shader has no geometry)
 	RB_EndSurface();
 
-	if ( r_tworldInstancing->integer && RB_TWorldInstanced( tw, pass ) ) {
+	if ( ( r_tworldInstancing->integer || tw->mergedBuffers ) && RB_TWorldInstanced( tw, pass ) ) {
 		RB_BeginSurface( savedShader, savedFog );
 		goto stats;
 	}

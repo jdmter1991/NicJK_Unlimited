@@ -82,9 +82,8 @@ layout(set = 0, binding = 5) uniform Layered {
 
 layout(location = 0) in vec2 frag_tex_coord;
 layout(location = 1) in vec4 frag_color;
-layout(location = 2) in vec2 frag_detail_coord;
 layout(location = 3) flat in float frag_detail;
-layout(location = 4) flat in vec4 frag_texscale;
+layout(location = 4) flat in float frag_texapply;	// 1 = apply intensity, 1/gamma, overbright scale (u_entity.localViewOrigin.xyz)
 layout(location = 5) in vec3 frag_world;
 layout(location = 6) flat in vec2 frag_anim;		// x animation type, y time
 layout(location = 7) in vec3 frag_sun;
@@ -460,12 +459,12 @@ void main() {
 
 	// The engine brightens uncompressed textures on upload (intensity, and gamma / overbright when the
 	// display cannot do it). Pre-compressed textures skip that step, so the same curve is applied here.
-	if ( frag_texscale.w > 0.5 && !layered ) {
-		base.rgb = pow( min( base.rgb * frag_texscale.x, vec3( 1.0 ) ), vec3( frag_texscale.y ) ) * frag_texscale.z;
+	if ( frag_texapply > 0.5 && !layered ) {
+		base.rgb = pow( min( base.rgb * u_entity.localViewOrigin.x, vec3( 1.0 ) ), vec3( u_entity.localViewOrigin.y ) ) * u_entity.localViewOrigin.z;
 	}
 
 	if ( frag_detail > 0.0 ) {
-		base.rgb *= texture( texture1, frag_detail_coord ).rgb * 2.0;
+		base.rgb *= texture( texture1, frag_tex_coord * frag_detail ).rgb * 2.0;
 	}
 
 	bool pbr = u_tw.spare.x > 0.0 && ( frag_anim.x < 0.5 || frag_anim.x > 5.5 );		// 6 = billboard: shaded like a static surface

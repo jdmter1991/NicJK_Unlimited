@@ -57,9 +57,9 @@ layout(location = 7) in vec4 in_params;		// x: > 0 detail texture repeats per un
 
 layout(location = 0) out vec2 frag_tex_coord;
 layout(location = 1) out vec4 frag_color;
-layout(location = 2) out vec2 frag_detail_coord;
+// (location 2, the detail texture coordinates, is computed in the fragment shader: tex_coord * frag_detail)
 layout(location = 3) flat out float frag_detail;
-layout(location = 4) flat out vec4 frag_texscale;	// x intensity, y 1/gamma, z overbright scale, w 1 = apply
+layout(location = 4) flat out float frag_texapply;	// 1 = apply the texture's intensity, gamma and overbright scale (from u_entity.localViewOrigin)
 layout(location = 5) out vec3 frag_world;
 layout(location = 6) flat out vec2 frag_anim;		// x animation type, y time
 layout(location = 7) out vec3 frag_sun;				// sun part of the light times the tint
@@ -193,7 +193,7 @@ void main() {
 		} else if ( in_gi.a > 1.5 ) {
 			// a repeated mesh: this placement's own value for this vertex, from the light texture (8192 samples per row)
 			// (a 16-bit data texture, two texels per sample: red + 256 * green, then blue)
-			int si = ( int( in_gi.g ) * 4096 + int( in_gi.r ) + gl_VertexIndex ) * 2;
+			int si = ( int( in_gi.g ) * 4096 + int( in_gi.r ) + gl_VertexIndex - int( in_gi.b ) ) * 2;	// in_gi.b: the mesh's offset in a shared buffer
 			int t0 = int( texelFetch( texture5, ivec2( si & 8191, si >> 13 ), 0 ).r * 65535.0 + 0.5 );
 			int t1 = int( texelFetch( texture5, ivec2( ( si + 1 ) & 8191, si >> 13 ), 0 ).r * 65535.0 + 0.5 );
 			vec3 e = vec3( float( t0 & 255 ), float( t0 >> 8 ), float( t1 & 255 ) ) * ( 1.0 / 255.0 );
@@ -219,13 +219,12 @@ void main() {
 	frag_shadow = vec3( dot( u_entity.modelMatrix[0], sp ), dot( u_entity.modelMatrix[1], sp ), dot( u_entity.modelMatrix[2], sp ) );
 	frag_tex_coord = in_tex_coord.xy;
 	frag_tex_coord2 = ( anim == 6 ) ? in_tex_coord.xy : in_tex_coord.zw;
-	frag_detail_coord = in_tex_coord.xy * in_params.x;
 	frag_detail = in_params.x;
 	float py = in_params.y;
 	float tv = floor( py / 1024.0 );
 	float tu = floor( ( py - tv * 1024.0 ) * 0.5 );
 	frag_tile = vec2( tu, tv );
-	frag_texscale = vec4( u_entity.localViewOrigin.xyz, py - tv * 1024.0 - tu * 2.0 );
+	frag_texapply = py - tv * 1024.0 - tu * 2.0;
 	frag_world = world;
 	frag_fade = clamp( ( length( in_normal ) - 0.25 ) / 0.75, 0.0, 1.0 );
 	frag_ref = in_params.w;
