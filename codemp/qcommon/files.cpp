@@ -1597,6 +1597,28 @@ long FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean unique
 	*file = FS_HandleForFile();
 	fsh[*file].handleFiles.unique = uniqueFILE;
 
+	// NicJK: files meant to be edited by hand (they sit loose in GameData/nicjk next to the game DLLs) win over a copy
+	// inside a pk3. The normal order searches each folder's pk3s before the folder itself, so an older
+	// japro-assets.pk3 that still carried them would hide the user's edits. (.cfg files may come from folders on pure
+	// servers too.)
+	if ( !Q_stricmp( filename, "modelscale.cfg" ) || !Q_stricmp( filename, "per-model-anims-config.cfg" ) ) {
+		for ( search = fs_searchpaths ; search ; search = search->next ) {
+			if ( !search->dir )
+				continue;
+			dir = search->dir;
+			netpath = FS_BuildOSPath( dir->path, dir->gamedir, filename );
+			fsh[*file].handleFiles.file.o = fopen( netpath, "rb" );
+			if ( !fsh[*file].handleFiles.file.o )
+				continue;
+			Q_strncpyz( fsh[*file].name, filename, sizeof( fsh[*file].name ) );
+			fsh[*file].zipFile = qfalse;
+			if ( fs_debug->integer ) {
+				Com_Printf( "FS_FOpenFileRead: %s (loose file first, found in '%s%c%s')\n", filename, dir->path, PATH_SEP, dir->gamedir );
+			}
+			return FS_fplength( fsh[*file].handleFiles.file.o );
+		}
+	}
+
 	// this new bool is in for an optimisation, if you (eg) opened a BSP file under fs_copyfiles==2,
 	//	then it triggered a copy operation to update your local HD version, then this will re-open the
 	//	file handle on your local version, not the net build. This uses a bit more CPU to re-do the loop

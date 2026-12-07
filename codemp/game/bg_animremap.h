@@ -9,7 +9,7 @@ on the player model, configured by a text file. Off unless g_permodelanims
 Animation numbers sent over the network, every check in the game code, bots
 and stock clients are unchanged. Only the frames a model shows for a given
 animation number are swapped, and gameplay timing is unchanged unless a line
-uses the "timing" mode. See assets/japro/per-model-anims-config.cfg (in japro-assets.pk3) for the format.
+uses the "timing" mode. See GameData/nicjk/per-model-anims-config.cfg (repo: assets/nicjk/) for the format.
 ===========================================================================
 */
 

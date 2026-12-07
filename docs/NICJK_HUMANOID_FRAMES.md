@@ -20,7 +20,7 @@ custom frame number moved down by 26273 (old 47649 = new 21376).
 `animation.cfg` is now the stock one (plus stock stand-ins for NicJK's three extra names, BOTH_SABERTAVION_STANCE,
 BOTH_SABERDESANN_STANCE and BOTH_A1_SPECIAL_YODA), with every custom animation listed as comments at the end.
 NicJK's previous versions of the 17 entries that differed from stock are in `animation_nicjk.cfg`
-(renumbered); `per-model-anims-config.cfg` (in japro-assets.pk3) gives them to Niksata's models (NikolayAngelov*, DarkNicangell*) through
+(renumbered); `per-model-anims-config.cfg` (loose in GameData/nicjk) gives them to Niksata's models (NikolayAngelov*, DarkNicangell*) through
 animremap, so with `cg_permodelanims 1` / `g_permodelanims 1` those models play exactly what NicJK played before and
 every other model plays the stock animations.
 
