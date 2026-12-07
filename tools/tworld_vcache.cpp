@@ -1,4 +1,9 @@
-// tworld_vcache.exe <in.tworld> <out.tworld>
+// tworld_vcache.exe <in.tworld> <out.tworld> [--vcache]
+// Marks closed meshes: each detail level's opaque parts are tested together (vertices welded by exact position; closed
+// when every welded edge is used once in each direction, so the winding is consistent; the enclosed volume's sign
+// says whether counter-clockwise faces point outward). The result goes into the submesh's spare field as 0x434C0001
+// (outward) or 0x434C0002 (inward); the renderer culls those back faces (r_tworldCullClosed) without testing at load.
+// --vcache also does the following (it measured no gain on Naboo's final data, so it is optional):
 // Reorders the triangles of every opaque submesh range of a cooked world file (maps/<name>.tworld) for the GPU's
 // vertex cache (Tom Forsyth's linear-speed method), once, offline, so the map loads with no extra work. Only the order
 // of whole triangles inside each range changes: every triangle keeps its three vertices and its winding, vertices and
@@ -90,6 +95,33 @@ static void Optimize( uint32_t *idx, size_t count ) {
 	if ( out.size() == numTris * 3 ) memcpy( idx, out.data(), out.size() * 4 );
 }
 
+static int ClosedSign( const unsigned char *vert, uint32_t numVerts, const std::vector<uint32_t> &idx ) {
+	auto P = [&]( uint32_t v ) { return (const float *)( vert + (size_t)v * 32 ); };
+	if ( idx.size() < 12 || idx.size() % 3 ) return 0;
+	std::vector<uint32_t> order( numVerts ), weld( numVerts );
+	for ( uint32_t v = 0; v < numVerts; v++ ) order[v] = v;
+	std::sort( order.begin(), order.end(), [&]( uint32_t a, uint32_t b ) { return memcmp( P( a ), P( b ), 12 ) < 0; } );
+	uint32_t id = 0;
+	for ( uint32_t k = 0; k < numVerts; k++ ) { if ( k && memcmp( P( order[k] ), P( order[k - 1] ), 12 ) ) id++; weld[order[k]] = id; }
+	std::vector<uint64_t> edges; edges.reserve( idx.size() );
+	double vol = 0.0;
+	for ( size_t t = 0; t < idx.size(); t += 3 ) {
+		if ( idx[t] >= numVerts || idx[t + 1] >= numVerts || idx[t + 2] >= numVerts ) return 0;
+		const uint32_t a = weld[idx[t]], b = weld[idx[t + 1]], c = weld[idx[t + 2]];
+		if ( a == b || b == c || a == c ) return 0;
+		edges.push_back( (uint64_t)a << 32 | b ); edges.push_back( (uint64_t)b << 32 | c ); edges.push_back( (uint64_t)c << 32 | a );
+		const float *p0 = P( idx[t] ), *p1 = P( idx[t + 1] ), *p2 = P( idx[t + 2] );
+		vol += (double)p0[0] * ( (double)p1[1] * p2[2] - (double)p1[2] * p2[1] ) - (double)p0[1] * ( (double)p1[0] * p2[2] - (double)p1[2] * p2[0] )
+			 + (double)p0[2] * ( (double)p1[0] * p2[1] - (double)p1[1] * p2[0] );
+	}
+	std::sort( edges.begin(), edges.end() );
+	for ( size_t e = 0; e < edges.size(); e++ ) {
+		if ( e && edges[e] == edges[e - 1] ) return 0;
+		if ( !std::binary_search( edges.begin(), edges.end(), ( edges[e] << 32 ) | ( edges[e] >> 32 ) ) ) return 0;
+	}
+	return vol > 1e-3 ? 1 : vol < -1e-3 ? -1 : 0;
+}
+
 int main( int argc, char **argv ) {
 	if ( argc < 3 ) { printf( "usage: tworld_vcache <in.tworld> <out.tworld>\n" ); return 1; }
 	FILE *f = fopen( argv[1], "rb" ); if ( !f ) { printf( "cannot open %s\n", argv[1] ); return 1; }
@@ -118,16 +150,49 @@ int main( int argc, char **argv ) {
 				ranges.push_back( { index + m.firstIndex + s.firstIndex, s.numIndexes } );
 			}
 	}
-	double before = 0, after = 0, tris = 0;
-	for ( const Range &r : ranges ) { before += MissRatio( r.p, r.n ); tris += r.n / 3; }
-	std::atomic<size_t> nextR{ 0 };
+	const bool vcache = argc > 3 && !strcmp( argv[3], "--vcache" );
+	// closed meshes, per detail level (the test does not depend on the triangle order)
+	std::atomic<uint32_t> nextM{ 0 };
+	std::atomic<size_t> closedSubs{ 0 }, closedTris{ 0 };
 	const unsigned nt = std::max( 1u, std::thread::hardware_concurrency() );
-	std::vector<std::thread> th;
-	for ( unsigned t = 0; t < nt; t++ ) th.emplace_back( [&] { for ( ;; ) { const size_t k = nextR.fetch_add( 1 ); if ( k >= ranges.size() ) return; Optimize( ranges[k].p, ranges[k].n ); } } );
-	for ( auto &t : th ) t.join();
-	for ( const Range &r : ranges ) after += MissRatio( r.p, r.n );
+	{
+		std::vector<std::thread> th;
+		for ( unsigned t = 0; t < nt; t++ ) th.emplace_back( [&] {
+			for ( ;; ) {
+				const uint32_t i = nextM.fetch_add( 1 ); if ( i >= h->numMeshes ) return;
+				const Mesh &m = mesh[i];
+				for ( uint32_t l = 0; l < m.numLods && l < 3; l++ ) {
+					std::vector<uint32_t> opaque;
+					for ( uint32_t j = 0; j < m.lodNumSubs[l]; j++ ) {
+						const Submesh &s = sub[m.lodFirstSub[l] + j];
+						if ( s.material < h->numMaterials && ( mat[s.material].flags & 0xFF01 ) ) continue;		// blended or see-through
+						if ( (uint64_t)m.firstIndex + s.firstIndex + s.numIndexes > h->numIndexes ) continue;
+						opaque.insert( opaque.end(), index + m.firstIndex + s.firstIndex, index + m.firstIndex + s.firstIndex + s.numIndexes );
+					}
+					const int sign = ( (uint64_t)m.firstVert + m.numVerts <= h->numVerts ) ? ClosedSign( vert + (size_t)m.firstVert * 32, m.numVerts, opaque ) : 0;
+					for ( uint32_t j = 0; j < m.lodNumSubs[l]; j++ ) {
+						Submesh &s = sub[m.lodFirstSub[l] + j];
+						const bool op = !( s.material < h->numMaterials && ( mat[s.material].flags & 0xFF01 ) );
+						s.reserved = ( sign && op ) ? ( 0x434C0000u | ( sign > 0 ? 1u : 2u ) ) : 0u;
+						if ( sign && op ) { closedSubs++; closedTris += s.numIndexes / 3; }
+					}
+				}
+			}
+		} );
+		for ( auto &t : th ) t.join();
+	}
+	double before = 0, after = 0, tris = 0;
+	if ( vcache ) {
+		for ( const Range &r : ranges ) { before += MissRatio( r.p, r.n ); tris += r.n / 3; }
+		std::atomic<size_t> nextR{ 0 };
+		std::vector<std::thread> th;
+		for ( unsigned t = 0; t < nt; t++ ) th.emplace_back( [&] { for ( ;; ) { const size_t k = nextR.fetch_add( 1 ); if ( k >= ranges.size() ) return; Optimize( ranges[k].p, ranges[k].n ); } } );
+		for ( auto &t : th ) t.join();
+		for ( const Range &r : ranges ) after += MissRatio( r.p, r.n );
+	}
 	FILE *o = fopen( argv[2], "wb" ); if ( !o ) { printf( "cannot write %s\n", argv[2] ); return 1; }
 	fwrite( buf.data(), 1, buf.size(), o ); fclose( o );
-	printf( "{\"ranges\": %zu, \"triangles\": %.0f, \"misses_per_triangle_before\": %.3f, \"after\": %.3f}\n", ranges.size(), tris, before / tris, after / tris );
+	printf( "{\"closed_submeshes\": %zu, \"closed_triangles\": %zu, \"vcache\": %s, \"misses_per_triangle_before\": %.3f, \"after\": %.3f}\n",
+		(size_t)closedSubs, (size_t)closedTris, vcache ? "true" : "false", tris > 0 ? before / tris : 0.0, tris > 0 ? after / tris : 0.0 );
 	return 0;
 }

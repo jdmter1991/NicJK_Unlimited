@@ -409,160 +409,6 @@ typedef struct tworld_s {
 
 static tworld_t	*s_tworld;
 
-// Is this set of triangles (one detail level's opaque parts of a mesh) a closed surface? Vertices are welded by exact
-// position first (the cook splits them at texture seams). Closed: every welded edge is used once in each direction, so
-// every triangle has a neighbour across each edge and the winding is consistent. The sign of the enclosed volume then
-// says whether counter-clockwise faces point outward (+1) or inward (-1). 0 = open, mixed or degenerate.
-// Vertex cache misses per triangle for an index list, with a 32-entry FIFO (an estimate: 0.5 is ideal, 3 is none).
-static double TW_CacheMissRatio( const uint32_t *idx, const size_t count )
-{
-	uint32_t fifo[32];
-	int n = 0, head = 0;
-	size_t miss = 0;
-	for ( size_t i = 0; i < count; i++ ) {
-		bool hit = false;
-		for ( int k = 0; k < n; k++ ) {
-			if ( fifo[k] == idx[i] ) { hit = true; break; }
-		}
-		if ( !hit ) {
-			miss++;
-			if ( n < 32 ) fifo[n++] = idx[i];
-			else { fifo[head] = idx[i]; head = ( head + 1 ) & 31; }
-		}
-	}
-	return count >= 3 ? (double)miss / (double)( count / 3 ) : 0.0;
-}
-
-// Reorders the triangles of one index range for the vertex cache (Tom Forsyth's linear-speed method). Only the order
-// of whole triangles changes: every triangle keeps its vertices and winding.
-static void TW_OptimizeVertexCache( uint32_t *idx, const size_t count, const uint32_t numVerts )
-{
-	const size_t numTris = count / 3;
-	if ( numTris < 2 )
-		return;
-	const int CACHE = 32;
-	std::vector<uint32_t> valence( numVerts, 0 ), offset( numVerts + 1, 0 ), triList( count );
-	for ( size_t i = 0; i < count; i++ )
-		valence[idx[i]]++;
-	for ( uint32_t v = 0; v < numVerts; v++ )
-		offset[v + 1] = offset[v] + valence[v];
-	{
-		std::vector<uint32_t> fill( offset.begin(), offset.end() - 1 );
-		for ( size_t i = 0; i < count; i++ )
-			triList[fill[idx[i]]++] = (uint32_t)( i / 3 );
-	}
-	std::vector<uint32_t> remaining( valence );
-	std::vector<int> cachePos( numVerts, -1 );
-	std::vector<float> vScore( numVerts, 0.0f ), tScore( numTris, 0.0f );
-	std::vector<char> emitted( numTris, 0 );
-	auto score = [&]( uint32_t v ) -> float {
-		if ( !remaining[v] ) return -1.0f;
-		float sc = 0.0f;
-		const int p = cachePos[v];
-		if ( p >= 0 ) sc = ( p < 3 ) ? 0.75f : powf( 1.0f - (float)( p - 3 ) / (float)( CACHE - 3 ), 1.5f );
-		return sc + 2.0f / sqrtf( (float)remaining[v] );
-	};
-	for ( uint32_t v = 0; v < numVerts; v++ )
-		vScore[v] = score( v );
-	for ( size_t t = 0; t < numTris; t++ )
-		tScore[t] = vScore[idx[t * 3]] + vScore[idx[t * 3 + 1]] + vScore[idx[t * 3 + 2]];
-	std::vector<uint32_t> out;
-	out.reserve( count );
-	std::vector<uint32_t> cache, next;
-	cache.reserve( CACHE + 3 );
-	size_t scan = 0;
-	long best = -1;
-	for ( size_t emittedCount = 0; emittedCount < numTris; emittedCount++ ) {
-		if ( best < 0 ) {
-			// nothing in the cache to continue from: the next unused triangle in file order (foliage has thousands of
-			// separate cards, so searching for the best one at every restart would be quadratic)
-			while ( scan < numTris && emitted[scan] ) scan++;
-			if ( scan >= numTris ) break;
-			best = (long)scan;
-		}
-		const size_t t = (size_t)best;
-		emitted[t] = 1;
-		next.clear();
-		for ( int k = 0; k < 3; k++ ) {
-			const uint32_t v = idx[t * 3 + k];
-			out.push_back( v );
-			next.push_back( v );
-			remaining[v]--;
-			// take this triangle out of the vertex's list
-			for ( uint32_t a = offset[v]; a < offset[v] + remaining[v] + 1; a++ ) {
-				if ( triList[a] == t ) { triList[a] = triList[offset[v] + remaining[v]]; break; }
-			}
-		}
-		for ( uint32_t v : cache ) {
-			if ( v != next[0] && v != next[1] && v != next[2] ) next.push_back( v );
-		}
-		for ( size_t k = CACHE; k < next.size(); k++ )
-			cachePos[next[k]] = -1;
-		if ( next.size() > (size_t)CACHE ) next.resize( CACHE );
-		cache.swap( next );
-		for ( size_t k = 0; k < cache.size(); k++ )
-			cachePos[cache[k]] = (int)k;
-		// rescore the cached vertices and their triangles, and pick the best of those
-		best = -1;
-		float bs = -1.0f;
-		for ( uint32_t v : cache )
-			vScore[v] = score( v );
-		for ( uint32_t v : cache ) {
-			for ( uint32_t a = offset[v]; a < offset[v] + remaining[v]; a++ ) {
-				const uint32_t tt = triList[a];
-				const float sc = vScore[idx[tt * 3]] + vScore[idx[tt * 3 + 1]] + vScore[idx[tt * 3 + 2]];
-				tScore[tt] = sc;
-				if ( sc > bs ) { bs = sc; best = (long)tt; }
-			}
-		}
-	}
-	if ( out.size() == numTris * 3 )
-		memcpy( idx, out.data(), out.size() * sizeof( uint32_t ) );
-}
-
-static int TW_ClosedSign( const twVertex_t *verts, const uint32_t numVerts, const std::vector<uint32_t> &idx )
-{
-	if ( idx.size() < 12 || idx.size() % 3 )
-		return 0;
-	std::vector<uint32_t> order( numVerts ), weld( numVerts );
-	for ( uint32_t v = 0; v < numVerts; v++ )
-		order[v] = v;
-	std::sort( order.begin(), order.end(), [&]( uint32_t a, uint32_t b ) { return memcmp( verts[a].xyz, verts[b].xyz, 12 ) < 0; } );
-	uint32_t id = 0;
-	for ( uint32_t k = 0; k < numVerts; k++ ) {
-		if ( k && memcmp( verts[order[k]].xyz, verts[order[k - 1]].xyz, 12 ) )
-			id++;
-		weld[order[k]] = id;
-	}
-	std::vector<uint64_t> edges;
-	edges.reserve( idx.size() );
-	double vol = 0.0;
-	for ( size_t t = 0; t < idx.size(); t += 3 ) {
-		if ( idx[t] >= numVerts || idx[t + 1] >= numVerts || idx[t + 2] >= numVerts )
-			return 0;
-		const uint32_t a = weld[idx[t]], b = weld[idx[t + 1]], c = weld[idx[t + 2]];
-		if ( a == b || b == c || a == c )
-			return 0;		// a degenerate triangle: leave the mesh two-sided
-		edges.push_back( (uint64_t)a << 32 | b );
-		edges.push_back( (uint64_t)b << 32 | c );
-		edges.push_back( (uint64_t)c << 32 | a );
-		const float *p0 = verts[idx[t]].xyz, *p1 = verts[idx[t + 1]].xyz, *p2 = verts[idx[t + 2]].xyz;
-		vol += (double)p0[0] * ( (double)p1[1] * p2[2] - (double)p1[2] * p2[1] )
-			 - (double)p0[1] * ( (double)p1[0] * p2[2] - (double)p1[2] * p2[0] )
-			 + (double)p0[2] * ( (double)p1[0] * p2[1] - (double)p1[1] * p2[0] );
-	}
-	std::sort( edges.begin(), edges.end() );
-	for ( size_t e = 0; e < edges.size(); e++ ) {
-		if ( e && edges[e] == edges[e - 1] )
-			return 0;		// an edge used twice the same way: not a single consistent surface
-		const uint64_t rev = ( edges[e] << 32 ) | ( edges[e] >> 32 );
-		if ( !std::binary_search( edges.begin(), edges.end(), rev ) )
-			return 0;		// a border edge: open
-	}
-	if ( vol > 1e-3 ) return 1;
-	if ( vol < -1e-3 ) return -1;
-	return 0;
-}
 static void TW_ForgetWorld( void ) {
 	s_tworld = NULL;
 }
@@ -576,7 +422,6 @@ static cvar_t	*r_tworldLodHysteresis;
 static cvar_t	*r_tworldLodDebug;
 static cvar_t	*r_tworldShadowFineLod;
 static cvar_t	*r_tworldCullClosed;
-static cvar_t	*r_tworldVertexCache;
 static cvar_t	*r_tworldLight;
 static cvar_t	*r_tworldInstancing;
 static cvar_t	*r_tworldThreads;
@@ -1133,7 +978,6 @@ void R_LoadTWorld( const char *bspName )
 	r_tworld = ri.Cvar_Get( "r_tworld", "1", CVAR_ARCHIVE_ND, "Draw the cooked static world (maps/<name>.tworld) when a map has one" );
 	r_tworldStats = ri.Cvar_Get( "r_tworldStats", "0", CVAR_TEMP, "Print cooked-world draw statistics once per second" );
 	r_tworldLodHysteresis = ri.Cvar_Get( "r_tworldLodHysteresis", "0.15", CVAR_ARCHIVE_ND, "Cooked world: LOD and small-object hysteresis (default 0.15). A placement keeps its detail level (or stays drawn) until its distance passes the switch distance by this fraction, and switches back only when it comes this fraction closer than it (0 = off, one distance for both ways)" );
-	r_tworldVertexCache = ri.Cvar_Get( "r_tworldVertexCache", "0", CVAR_ARCHIVE_ND | CVAR_LATCH, "Cooked world: reorder each opaque mesh's triangles for the GPU's vertex cache when the map loads (same triangles, same picture). Off by default: it adds about 20 s to a big map's load, so the cook does it once offline instead (tools/tworld_vcache.exe); 1 = at load, for a file that was not reordered" );
 	r_tworldCullClosed = ri.Cvar_Get( "r_tworldCullClosed", "1", CVAR_ARCHIVE_ND, "Cooked world: back faces of closed opaque meshes are not drawn (the source materials are two-sided; a closed mesh's back faces are never seen from outside). 0 = off (every face drawn, old), 1 = on, 2 = on with the opposite winding (test), 3 = force culling on every opaque mesh (test only: the upper bound, breaks open shells)" );
 	r_tworldShadowFineLod = ri.Cvar_Get( "r_tworldShadowFineLod", "0", CVAR_ARCHIVE_ND, "Cooked world: placements drawn at a coarser detail level than this take their sun shadow from the main map, not the finer one (the finer map was baked from the full-detail meshes, and a coarse mesh lies below the curved surface it stands for: domes and roofs would shadow themselves in patches). 2 = always the finer map" );
 	r_tworldLodDebug = ri.Cvar_Get( "r_tworldLodDebug", "0", CVAR_TEMP, "Cooked world debug: tint placements by detail level (full: unchanged, level 1: green, level 2: red)" );
@@ -1490,8 +1334,6 @@ void R_LoadTWorld( const char *bspName )
 	// one vertex buffer and one index buffer per mesh (all detail levels), in the MD3 VBO layout
 	int numClosedSubs = 0;
 	size_t closedTris = 0;
-	double vcBefore = 0.0, vcAfter = 0.0, vcTris = 0.0;
-	const int vcStart = ri.Milliseconds();
 	for ( i = 0; i < h->numMeshes; i++ ) {
 		const twMesh_t *m = &fmesh[i];
 		const int stride = sizeof( vec4_t ) + sizeof( vec4_t ) + sizeof( vec2_t ) + sizeof( vec4_t );
@@ -1526,26 +1368,8 @@ void R_LoadTWorld( const char *bspName )
 
 		Com_sprintf( bufName, sizeof( bufName ), "tworld_%u", i );
 		vbo = R_CreateVBO( bufName, data, dataSize );
-		if ( r_tworldVertexCache->integer ) {
-			// opaque ranges reordered for the vertex cache (blended ranges keep their order: it is their draw order)
-			uint32_t *ix = (uint32_t *)Z_Malloc( sizeof( uint32_t ) * m->numIndexes, TAG_TEMP_WORKSPACE, qfalse );
-			Com_Memcpy( ix, findex + m->firstIndex, sizeof( uint32_t ) * m->numIndexes );
-			for ( l = 0; l < m->numLods; l++ ) {
-				for ( j = 0; j < m->lodNumSubs[l]; j++ ) {
-					const twSubmesh_t *s = &fsub[m->lodFirstSub[l] + j];
-					if ( ( fmat[s->material].flags & TWMAT_BLEND ) || s->firstIndex + s->numIndexes > m->numIndexes )
-						continue;
-					vcBefore += TW_CacheMissRatio( ix + s->firstIndex, s->numIndexes ) * ( s->numIndexes / 3 );
-					TW_OptimizeVertexCache( ix + s->firstIndex, s->numIndexes, m->numVerts );
-					vcAfter += TW_CacheMissRatio( ix + s->firstIndex, s->numIndexes ) * ( s->numIndexes / 3 );
-					vcTris += s->numIndexes / 3;
-				}
-			}
-			ibo = R_CreateIBO( bufName, (const byte *)ix, sizeof( uint32_t ) * m->numIndexes );
-			Z_Free( ix );
-		} else {
-			ibo = R_CreateIBO( bufName, (const byte *)( findex + m->firstIndex ), sizeof( uint32_t ) * m->numIndexes );
-		}
+		// (vertex-cache order, if wanted, is done offline by tools/tworld_vcache.exe --vcache)
+		ibo = R_CreateIBO( bufName, (const byte *)( findex + m->firstIndex ), sizeof( uint32_t ) * m->numIndexes );
 		Z_Free( data );
 
 		vbo->offsets[0] = 0;
@@ -1619,14 +1443,15 @@ void R_LoadTWorld( const char *bspName )
 				out->surf.maxIndex = m->numVerts - 1;
 			}
 
-			// back-face culling for a closed mesh: test this level's opaque parts together
-			std::vector<uint32_t> opaqueIdx;
+			// back-face culling for a closed mesh: tools/tworld_vcache.exe tests each level's opaque parts offline and
+			// writes the result into the submesh's spare field (0x434C00nn: 1 = counter-clockwise faces outward, 2 =
+			// inward); a file without it gets no culling. (Testing at load took about 25 s on Naboo.)
+			int sign = 0;
 			for ( j = 0; j < m->lodNumSubs[l]; j++ ) {
-				const twSubmesh_t *s = &fsub[m->lodFirstSub[l] + j];
-				if ( tw->subs[m->lodFirstSub[l] + j].pass == 0 && !( fmat[s->material].flags & 0xFF00 ) )
-					opaqueIdx.insert( opaqueIdx.end(), findex + m->firstIndex + s->firstIndex, findex + m->firstIndex + s->firstIndex + s->numIndexes );
+				const uint32_t tag = fsub[m->lodFirstSub[l] + j].reserved;
+				if ( ( tag & 0xFFFF0000u ) == 0x434C0000u )
+					sign = ( ( tag & 0xFF ) == 1 ) ? 1 : ( ( tag & 0xFF ) == 2 ) ? -1 : 0;
 			}
-			const int sign = TW_ClosedSign( fvert + m->firstVert, m->numVerts, opaqueIdx );
 			for ( j = 0; j < m->lodNumSubs[l]; j++ ) {
 				tworldSub_t *out = &tw->subs[m->lodFirstSub[l] + j];
 				out->closedSign = ( out->pass == 0 ) ? sign : 0;
@@ -1637,8 +1462,6 @@ void R_LoadTWorld( const char *bspName )
 			}
 		}
 	}
-	if ( vcTris > 0.0 )
-		ri.Printf( PRINT_ALL, "R_LoadTWorld: vertex cache order: %.3f -> %.3f misses per triangle over %.0f opaque triangles (r_tworldVertexCache), meshes %i ms\n", vcBefore / vcTris, vcAfter / vcTris, vcTris, ri.Milliseconds() - vcStart );
 	ri.Printf( PRINT_ALL, "R_LoadTWorld: %d submeshes (%u triangles) are closed opaque surfaces: back faces culled with r_tworldCullClosed\n", numClosedSubs, (unsigned)closedTris );
 	ri.Hunk_FreeTempMemory( shaders );
 
@@ -2670,7 +2493,7 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 				else if ( s_twCullClosed == 2 )
 					sign = -sign;	// test: the opposite winding
 				if ( sign )
-					def.face_culling = ( sign > 0 ) ? CT_FRONT_SIDED : CT_BACK_SIDED;
+					def.face_culling = ( sign > 0 ) ? CT_BACK_SIDED : CT_FRONT_SIDED;	// this renderer's front faces are the cook's clockwise ones (checked in game: CT_FRONT_SIDED on counter-clockwise outward meshes showed their insides)
 			}
 			def.polygon_offset = sub->shader->polygonOffset;
 			def.mirror = (qboolean)mirror;
