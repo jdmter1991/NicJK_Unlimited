@@ -30,6 +30,7 @@ Measured on the earlier Korriban map with 32 bots: about 8.6 ms of server time p
 - Static models no longer vanish because of a point test against the map's visibility data.
 - MD3 frame bounds are grown to cover the loaded vertices, which fixes models being culled while still on screen.
 - `cg_forceFxInterval` rate-limits force lightning and drain effects, which could stall the client when many players used them at once.
+- Physically based shading on models, read as rend2 reads it: a shader stage with `normalMap`, `ormMap`, `rmoMap`, `moxrMap`, `specMap` or `roughness` gets normal-mapped metal / roughness lighting on player models, saber hilts and other models (`r_shaderPBR 1`, the default; 0 = classic shading). A `.mtr` file next to a `.shader` of the same name is read in its place, so one material file serves rend2 and Vulkan while the OpenGL renderer keeps the `.shader`. Maps without these keywords look and run as before.
 
 Measured uncapped on the earlier Korriban map: 94 to 159 frames per second at the test positions, the same with 31 bots as with 26.
 
