@@ -468,7 +468,7 @@ void main() {
 		base.rgb *= texture( texture1, frag_detail_coord ).rgb * 2.0;
 	}
 
-	bool pbr = u_tw.spare.x > 0.5 && ( frag_anim.x < 0.5 || frag_anim.x > 5.5 );		// 6 = billboard: shaded like a static surface
+	bool pbr = u_tw.spare.x > 0.0 && ( frag_anim.x < 0.5 || frag_anim.x > 5.5 );		// 6 = billboard: shaded like a static surface
 
 	// Leaves that let light through (material flag 16, tools/set_leaf_translucency.py): the source mixes 30 % of a
 	// translucent layer into its canopies, backdrop trees, ground leaves, twigs and grass. A leaf seen against the
@@ -744,9 +744,21 @@ void main() {
 		color = vec4( skg * ( Fg / ag ), ag );
 	}
 
-	// distance haze towards the sky's horizon colour, as the source's height fog greys the far city and hills
+	// distance haze towards the sky's horizon colour, as the source's height fog greys the far city and hills. The
+	// source's fog fills a box (maps/<name>.tfog): with |spare.x| - 1 = its half size in metres (centred on the scene
+	// origin), only the part of the view ray inside it counts, so the far mountain backdrops keep their painted detail
 	if ( u_tw.spare.z > 0.0 && !cmpView ) {
-		float clear = exp( -distance( u_tw.eye.xyz, frag_world ) * u_tw.spare.z );
+		float hazeLen = distance( u_tw.eye.xyz, frag_world );
+		float boxH = abs( u_tw.spare.x ) - 1.0;
+		if ( boxH > 0.5 ) {
+			vec2 org = vec2( u_tw.skyHorizon.a, u_tw.spare.w );
+			vec2 e = u_tw.eye.xy * u_tw.eye.w + org;		// source metres
+			vec2 dv = frag_world.xy * u_tw.eye.w + org - e + 1e-3;
+			vec2 t0 = ( -boxH - e ) / dv, t1 = ( boxH - e ) / dv;
+			vec2 tn = min( t0, t1 ), tf = max( t0, t1 );
+			hazeLen *= clamp( min( min( tf.x, tf.y ), 1.0 ) - max( max( tn.x, tn.y ), 0.0 ), 0.0, 1.0 );
+		}
+		float clear = exp( -hazeLen * u_tw.spare.z );
 		if ( frag_anim.x > 4.5 && frag_anim.x < 5.5 )
 			color.rgb *= clear;							// additive glow: fades out
 		else

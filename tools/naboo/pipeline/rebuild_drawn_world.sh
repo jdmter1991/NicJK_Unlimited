@@ -27,6 +27,7 @@ py tools/bake_sun_shadow.py $G naboo_theed --detail --cards export/city/gi_input
 step lamp_occlusion; py tools/bake_lamp_occlusion.py $G naboo_theed export/city 2>&1 | tail -1 | tee -a "$L"
 # sky and bounce light of the source scene per vertex and placement (needs export/audit/sky_probe.json from
 # tools/audit_sky_probe.py, once per source scene)
+py tools/write_tfog.py tools/naboo_config.json $G naboo_theed | tee -a "$L"
 step source_light; py tools/bake_gi_inputs.py $G naboo_theed export/audit/sky_probe.json export/city/gi_inputs.txt | cut -c1-200 | tee -a "$L"
 # about 3.5 hours (progress per pass in export/city/gi_bake_<tag>.log). The parts are kept (GI_RAW_OUT): with GI_RAW_IN=export/city/gi/parts.raw the factors on the
 # bounces (tools/fit_gi_gains.py) can be changed in seconds. The renderer reads the packed form (tools/pack_gix.py).

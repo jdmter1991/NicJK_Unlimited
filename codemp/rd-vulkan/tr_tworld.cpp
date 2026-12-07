@@ -365,6 +365,7 @@ typedef struct tworld_s {
 	// the source sky for reflections (maps/<name>.tenv), in the same units: colour at the horizon, at envSky[9] of the
 	// way up (as the sine of the height) and straight up
 	float			envSky[10];
+	float			fogBoxHalfM;	// source fog box half size in x and y (metres, centred on the scene origin), 0 = none
 	qboolean		hasEnv;
 	// light for models: the baked light of upward-facing vertices on a grid, up to four heights per cell
 	short			*giGridZ;		// height slot (world z / TW_GI_SLOT), TW_GI_EMPTY = unused
@@ -421,6 +422,7 @@ static cvar_t	*r_tworldWaterBump;
 static cvar_t	*r_tworldPBR;
 static cvar_t	*r_tworldFoliageLight;
 static cvar_t	*r_tworldHaze;
+static cvar_t	*r_tworldHazeBox;
 static cvar_t	*r_tworldLamps;
 static cvar_t	*r_tworldLampDebug;
 static cvar_t	*r_tworldLampDistance;
@@ -981,6 +983,7 @@ void R_LoadTWorld( const char *bspName )
 	r_tworldPBR = ri.Cvar_Get( "r_tworldPBR", "1", CVAR_ARCHIVE_ND, "Cooked world: 1 = physically based shading (normal maps, roughness, metallic), 0 = classic shading" );
 	r_tworldFoliageLight = ri.Cvar_Get( "r_tworldFoliageLight", "0.6", CVAR_ARCHIVE_ND, "Cooked world: share of the ambient light that reaches foliage (1 = lit like open surfaces)" );
 	r_tworldHaze = ri.Cvar_Get( "r_tworldHaze", "110000", CVAR_ARCHIVE_ND, "Cooked world: distance in world units at which haze has taken half of the view (0 = no haze)" );
+	r_tworldHazeBox = ri.Cvar_Get( "r_tworldHazeBox", "1", CVAR_ARCHIVE_ND, "Cooked world: 1 = the haze counts only the part of the view inside the source scene's fog box (maps/<name>.tfog), as the source's fog does; 0 = the whole distance (far mountain backdrops fade to flat bands)" );
 	r_tworldBench = ri.Cvar_Get( "r_tworldBench", "0", CVAR_TEMP, "Cooked world: benchmark section label; every change prints the frame-time figures of the section that ended (0 = off)" );
 	r_tworldPortal = ri.Cvar_Get( "r_tworldPortal", "1", CVAR_ARCHIVE_ND, "Cooked world: inside an interior, draw the outside only through its openings (0 = draw everything)" );
 	r_tworldAO = ri.Cvar_Get( "r_tworldAO", "0.6", CVAR_ARCHIVE_ND, "Cooked world: strength of the baked ambient occlusion of each mesh (0 = off)" );
@@ -1083,6 +1086,30 @@ void R_LoadTWorld( const char *bspName )
 	VectorCopy( h->ambientColor, tw->ambientColor );
 	tw->metresPerUnit = ( h->unitsPerMetre > 0.001f ) ? 1.0f / h->unitsPerMetre : 0.0254f;
 	Com_Memcpy( tw->originM, &h->reserved[2], sizeof( tw->originM ) );		// two floats; zero in older files
+	{
+		// the source scene's fog box (maps/<name>.tfog, tools/naboo/pipeline/write_tfog.py): the distance haze counts
+		// only the part of the view ray inside it, as the source's fog does. Used when it is centred on the scene
+		// origin in x and y (the shader finds the source metres from the origin alone); otherwise the haze counts the
+		// whole distance, as before.
+		char fname[MAX_QPATH];
+		byte *fb = NULL;
+		long fl;
+		tw->fogBoxHalfM = 0.0f;
+		COM_StripExtension( bspName, fname, sizeof( fname ) );
+		Q_strcat( fname, sizeof( fname ), ".tfog" );
+		fl = ri.FS_ReadFile( fname, (void **)&fb );
+		if ( fl >= 32 && fb && !memcmp( fb, "TFOG", 4 ) && ( (const uint32_t *)fb )[1] == 1 ) {
+			const float *b = (const float *)( fb + 8 );
+			if ( fabsf( b[0] + b[3] ) < 1.0f && fabsf( b[1] + b[4] ) < 1.0f && b[3] > 1.0f && fabsf( b[3] - b[4] ) < 1.0f ) {
+				tw->fogBoxHalfM = b[3];
+				ri.Printf( PRINT_ALL, "R_LoadTWorld: %s: haze within %.0f m of the scene origin\n", fname, b[3] );
+			} else {
+				ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s: the fog box is not centred on the scene origin, not used\n", fname );
+			}
+		}
+		if ( fb )
+			ri.FS_FreeFile( fb );
+	}
 	if ( h->reserved[0] || h->reserved[1] ) {
 		for ( i = 0; i < 3; i++ ) {
 			tw->skyZenith[i] = ( ( h->reserved[0] >> ( 16 - 8 * i ) ) & 255 ) / 255.0f;
@@ -2222,7 +2249,8 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 		VectorCopy( viewOrg, f );					f[3] = tw->metresPerUnit;
 		VectorCopy( tw->skyZenith, f + 4 );			f[7] = r_tworldWaterBump->value;
 		VectorCopy( tw->skyHorizon, f + 8 );
-		f[12] = usePbr ? 1.0f : 0.0f;
+		// spare.x: sign = physically based path on / off, magnitude - 1 = the fog box half size in metres (0 = none)
+		f[12] = ( usePbr ? 1.0f : -1.0f ) * ( 1.0f + ( r_tworldHazeBox->integer ? tw->fogBoxHalfM : 0.0f ) );
 		f[13] = r_tworldFoliageLight->value;
 		f[14] = ( r_tworldHaze->value > 1.0f ) ? 0.693147f / r_tworldHaze->value : 0.0f;
 		f[35] = Com_Clamp( 0.0f, 1.0f, r_tworldIndoor->value );
