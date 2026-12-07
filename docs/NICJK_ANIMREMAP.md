@@ -12,8 +12,10 @@ warning, and that model plays its normal (vanilla) animations.
 
 ## Setup
 
-1. Copy `docs/per-model-anims-config.cfg` to `GameData/nicjk/per-model-anims-config.cfg` and remove the
-   `//` in front of the lines you want (the file explains the format).
+1. The file ships inside `nicjk/japro-assets.pk3` (repo: `assets/japro/per-model-anims-config.cfg`, next to
+   `modelscale.cfg`). To change it, edit the repo copy and rebuild the pk3, or put your own copy in
+   `GameData/nicjk/` and start with `+set fs_dirbeforepak 1` (otherwise the pk3's copy wins over a loose file).
+   Remove the `//` in front of the lines you want (the file explains the format).
 2. Both switches are on by default (`g_permodelanims 1`, `cg_permodelanims 1`).
 3. `cg_permodelanims 2` = on, plus a console line every time a player's animation
    starts, with the frames really shown and "(remapped)" when they are not the
