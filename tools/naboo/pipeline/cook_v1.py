@@ -65,6 +65,10 @@ FOAM_TEX = {"waterfall": ("T_ForestBase_Water_Tile_01_N", None), "fountain": ("T
 SWAY_BUILDERS = ("vegetation", "canopy", "treestems", "tilingbush", "foliage_card")
 CLOTH_WORDS = ("curtain", "banner", "flag", "awning")
 STILL_CLOTH_WORDS = ("metal", "pole", "rod", "frame", "gold")
+# cloth that hangs on a metal bottom bar stands still as a whole: with the bar still and the cloth above it waving
+# the flag looked torn (user, 2026-12-07). o_nab_banner_02 is the only such mesh (gold ornament at the cloth's
+# lower edge); its cloth material is used by no other cloth mesh.
+STILL_CLOTH_MATS = ("M_Banner_01_Exterior_03",)
 
 
 def san(s):
@@ -461,7 +465,8 @@ for name, m in mats.items():
             cls_count["still_plants"] = cls_count.get("still_plants", 0) + 1
         elif b in SWAY_BUILDERS:
             flags |= ANIM_SWAY << 1
-        elif any(w_ in name.lower() for w_ in CLOTH_WORDS) and not any(w_ in name.lower() for w_ in STILL_CLOTH_WORDS):
+        elif any(w_ in name.lower() for w_ in CLOTH_WORDS) and not any(w_ in name.lower() for w_ in STILL_CLOTH_WORDS) \
+                and not name.split("|")[0] in STILL_CLOTH_MATS:
             flags |= ANIM_CLOTH << 1           # the metal frames, poles and bars of awnings and banners stay still
     if cls == "basin":
         flags |= int(round(0.45 * 255)) << 8       # opacity for the instanced path (bits 8-15)
