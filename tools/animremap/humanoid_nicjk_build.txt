@@ -1,0 +1,12 @@
+# Builds NicJK's own humanoid: models/players/_humanoid_nicjk/_humanoid.gla
+#   python tools/animremap/gla_build.py tools/animremap/humanoid_nicjk_build.txt
+# = the stock Jedi Academy humanoid (frames 0 - 21375, from the game's assets1.pk3) followed by Niksata's custom
+# animations, the Yoda attacks and the 23.04.2019 Palpatine versions (frames 21376 - 22437 of the former shared NicJK
+# humanoid, copied frame for frame, so every frame number stays what it was and animation_nicjk*.cfg stay valid).
+# No MovieDuels frames: those live in MovieDuels' own humanoids (zz_md_humanoids.pk3).
+# Edit the two paths for your machine.
+base   "C:/Program Files (x86)/Steam/steamapps/common/Jedi Academy/GameData/base/assets1.pk3::models/players/_humanoid/_humanoid.gla"
+from   "../../../nicjk_shared_humanoid_28927.gla"
+frames 21376 1062 NIK_CUSTOM_ALL
+name   models/players/_humanoid_nicjk/_humanoid
+out    "../../assets/japro/models/players/_humanoid_nicjk/_humanoid.gla" "../../../hn_added.cfg"

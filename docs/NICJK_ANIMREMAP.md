@@ -10,6 +10,41 @@ client; set 0 to turn it off). Nothing changes for a model the cfg does not name
 line whose animset file, animation or skeleton cannot be found prints a yellow
 warning, and that model plays its normal (vanilla) animations.
 
+## Independent humanoids
+
+A humanoid animation set is a folder with a GLA that has the humanoid bones, and the `animation.cfg` (and
+`animevents.cfg`) that belongs to it:
+
+```
+models/players/_humanoid/          stock Jedi Academy (the fallback for every model)
+models/players/_humanoid_nicjk/    NicJK's own: stock + Niksata's custom frames        (japro-assets.pk3)
+models/players/_humanoid_vader/    MovieDuels' Vader, _humanoid_luke, _humanoid_pal... (zz_md_humanoids.pk3)
+models/players/_humanoid_<body>/   a SWTOR body type retargeted to the JA skeleton     (Durasteel Studio)
+```
+
+Nothing in the engine knows these names. A model is given a humanoid with one line in
+`per-model-anims-config.cfg`:
+
+```
+skeleton  MODEL  models/players/_humanoid_vader/_humanoid
+```
+
+- `MODEL` is the model's folder name, or `name*` for every model whose name starts with it. An exact name wins
+  over a pattern; among equals the last line wins. The server, every client and the renderer pick the same line.
+- The model is then drawn with that GLA, and every animation comes from the `animation.cfg` next to it: loops at
+  their own speed, other moves stretched to this game's length, so gameplay timing does not change. Remap lines
+  (`MODEL FROM TO [fit|free|timing]`) and `animset` lines still apply on top, when the animset's GLA is that one.
+- Each humanoid in use has its own table (up to 112 at once); models that share one share its table. Adding a
+  humanoid is adding a folder and a line: no engine change.
+- A model has one skeleton file, so it is on one humanoid: it cannot mix frames of two (a MovieDuels humanoid and
+  NicJK's custom frames), and the choice is per model, not per skin.
+- If the GLA is missing (the pk3 is not installed), the line is passed over with a yellow note and the model
+  keeps the skeleton its model file names, normally the stock humanoid. A GLA with other bones is refused the
+  same way.
+
+`zz_md_humanoids.pk3` is built from MovieDuels' MD_Assets2.pk3 with `tools/animremap/build_md_humanoids.py`
+(MovieDuels' own `_humanoid` folder is left out: it would replace the stock one).
+
 ## Setup
 
 1. The file ships loose in `GameData/nicjk/`, next to the game DLLs and `modelscale.cfg` (repo:

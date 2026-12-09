@@ -1,6 +1,21 @@
-# NicJK humanoid (_humanoid.gla) frame map
+# NicJK humanoid frame map
 
-## Current humanoid (28927 frames, 15.9 MB)
+## Independent humanoids (2026-12-09)
+
+Every humanoid animation set is now its own folder with its own GLA and animation.cfg (see
+`docs/NICJK_ANIMREMAP.md`, "Independent humanoids"):
+
+| Folder | GLA | Content |
+|---|---|---|
+| `models/players/_humanoid/` | the game's own (assets1.pk3), 21376 frames | stock Jedi Academy humanoid. NicJK ships only its `animation.cfg` (stock, plus stock stand-ins for three extra names) |
+| `models/players/_humanoid_nicjk/` | `_humanoid.gla`, 22438 frames, 12.4 MB (japro-assets.pk3) | frames 0 - 21375 stock, 21376 - 22437 Niksata's custom animations, the Yoda attacks and the 23.04.2019 Palpatine versions. Same frame numbers as in the former shared humanoid, so `animation_nicjk.cfg` and `animation_nicjk_jumps.cfg` (now in this folder) are unchanged. Built with `tools/animremap/humanoid_nicjk_build.txt`; verified frame for frame against the former shared GLA and the stock one with `tools/animremap/gla_compare.py` (0 frames differ) |
+| `models/players/_humanoid_<name>/` | MovieDuels' own GLAs, 44000 - 46000 frames each (zz_md_humanoids.pk3) | one per MovieDuels character, copied unchanged from MD_Assets2.pk3 by `tools/animremap/build_md_humanoids.py` |
+
+The MovieDuels frames 22438 - 28926 of the former shared humanoid are gone: models are drawn with MovieDuels' own
+humanoids instead. The tables below describe the former shared humanoid; rows up to frame 22437 are still valid
+for `_humanoid_nicjk`.
+
+## Former shared humanoid (28927 frames, 15.9 MB)
 
 Rebuilt with `tools/animremap/gla_build.py` from the stock JKA humanoid (`gla_merge/basejka humanoid`,
 identical to the game's assets1.pk3), then Niksata's custom animations and the Yoda attacks copied frame for frame

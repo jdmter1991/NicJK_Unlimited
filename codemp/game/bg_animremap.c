@@ -126,7 +126,7 @@ typedef struct {
 // A model's own skeleton file outside models/players/_humanoid/ (e.g. MovieDuels'
 // models/players/_humanoid_dooku/_humanoid.gla) with the humanoid bones and its
 // own animation.cfg. Kept until the anim sets are cleared (map change).
-#define AR_MAX_SKELS		32
+#define AR_MAX_SKELS		112		// independent humanoids at once: MovieDuels' sets, the SWTOR body types, NicJK's, models' own copies
 typedef struct {
 	char		gla[MAX_QPATH];		// normalized
 	qboolean	ok;
@@ -138,10 +138,11 @@ typedef struct {
 
 // "skeleton MODEL GLA" lines: which skeleton file a model is drawn with - the game reads them too,
 // so the server and every client decide its gameplay timing alike (from the model's name)
-#define AR_MAX_SKELLINES	64
+#define AR_MAX_SKELLINES	1024
 typedef struct {
-	char	model[AR_NAME];
+	char	model[AR_NAME];		// a model's folder name, or "name*" for every model whose name starts with it
 	char	gla[MAX_QPATH];
+	qboolean warned;			// its missing GLA was reported
 } arSkelLine_t;
 static arSkelLine_t	ar_skelLines[AR_MAX_SKELLINES];
 static int			ar_numSkelLines;
@@ -311,8 +312,14 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 		if ( !strcmp( ar_skels[i].gla, gla ) )
 			return ar_skels[i].ok ? &ar_skels[i] : NULL;
 	}
-	if ( ar_numSkels >= AR_MAX_SKELS )
+	if ( ar_numSkels >= AR_MAX_SKELS ) {
+		static qboolean warnedFull;
+		if ( !warnedFull ) {
+			warnedFull = qtrue;
+			Com_Printf( S_COLOR_YELLOW "AnimRemap: more than %d different skeleton files in use; %s.gla and later ones play the standard animations\n", AR_MAX_SKELS, gla );
+		}
 		return NULL;
+	}
 	s = &ar_skels[ar_numSkels++];
 	memset( s, 0, sizeof( *s ) );
 	Q_strncpyz( s->gla, gla, sizeof( s->gla ) );
@@ -660,7 +667,11 @@ static void AR_ParseFile( const char *filename, const char *fixedModel ) {
 			if ( n >= 3 && !fixedModel && ar_numSkelLines < AR_MAX_SKELLINES ) {
 				Q_strncpyz( ar_skelLines[ar_numSkelLines].model, tok[1], AR_NAME );
 				AR_NormalizeGLA( tok[2], ar_skelLines[ar_numSkelLines].gla, MAX_QPATH );
+				ar_skelLines[ar_numSkelLines].warned = qfalse;
 				ar_numSkelLines++;
+			}
+			else if ( n >= 3 && !fixedModel ) {
+				Com_Printf( S_COLOR_YELLOW "AnimRemap: %s: more than %d skeleton lines, '%s' ignored\n", where, AR_MAX_SKELLINES, tok[1] );
 			}
 			continue;
 		}
@@ -771,10 +782,32 @@ static qboolean AR_ModelGLA( const char *model, char *out, int size ) {
 	int i, len;
 
 	out[0] = 0;
-	for ( i = ar_numSkelLines - 1; i >= 0; i-- ) {
-		if ( !Q_stricmp( ar_skelLines[i].model, model ) ) {
-			Q_strncpyz( out, ar_skelLines[i].gla, size );
-			return qtrue;
+	// its "skeleton" line: an exact name wins over a "name*" pattern, and among equals the last line wins (the
+	// renderer picks the same line: rd-common/tr_animremap_gla.h). A line whose GLA file is missing is passed over
+	// with a note, so the model falls back to the GLA its model.glm names (the standard humanoid for most models)
+	{
+		int pass;
+		for ( pass = 0; pass < 2; pass++ ) {
+			for ( i = ar_numSkelLines - 1; i >= 0; i-- ) {
+				const char *pat = ar_skelLines[i].model;
+				const int plen = strlen( pat );
+				const qboolean wild = ( plen > 1 && pat[plen - 1] == '*' ) ? qtrue : qfalse;
+				if ( wild != ( pass == 1 ) || !AR_ModelMatch( pat, model ) )
+					continue;
+				len = trap->FS_Open( va( "%s.gla", ar_skelLines[i].gla ), &f, FS_READ );
+				if ( f )
+					trap->FS_Close( f );
+				if ( len <= 0 ) {
+					if ( !ar_skelLines[i].warned ) {
+						ar_skelLines[i].warned = qtrue;
+						Com_Printf( S_COLOR_YELLOW "AnimRemap: skeleton %s %s: no such GLA, %s keeps its own skeleton file\n", pat, ar_skelLines[i].gla, model );
+					}
+					pass = 2;	// as the renderer: the chosen line's file is missing, the model keeps its header's GLA
+					break;
+				}
+				Q_strncpyz( out, ar_skelLines[i].gla, size );
+				return qtrue;
+			}
 		}
 	}
 	len = trap->FS_Open( va( "models/players/%s/model.glm", model ), &f, FS_READ );

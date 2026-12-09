@@ -322,7 +322,7 @@ typedef struct animation_s {
 extern qboolean			BGPAFtextLoaded;
 extern animation_t		bgHumanoidAnimations[MAX_TOTALANIMATIONS];
 
-#define MAX_ANIM_FILES	64
+#define MAX_ANIM_FILES	160	// was 64: every independent humanoid in use takes one (bg_animremap.c AR_FindSkel)
 #define MAX_ANIM_EVENTS 512 // NicJK: was 300; MovieDuels-style per-model animevents.cfg files have up to 350 per block
 
 typedef enum

@@ -5,7 +5,8 @@ NicJK Unlimited - per-model-anims-config.cfg "skeleton" lines (renderer side)
     skeleton  MODEL  GLA
 
 makes every .glm in models/players/MODEL/ use GLA (path without or with
-.gla) instead of the one named in its header, e.g.
+.gla) instead of the one named in its header; MODEL may end in * (every
+model whose name starts with it; an exact name wins), e.g.
 
     skeleton  kyle  models/players/_humanoid_vader/_humanoid
 
@@ -50,32 +51,51 @@ static void R_AnimRemapGLAOverride( const char *modName, char *animName, int ani
 	if ( len <= 0 || !buf )
 		return;
 
-	for ( line = buf; line && *line; line = next )
+	// the model's line: an exact name wins over a "name*" pattern (every model whose name starts with it), and among
+	// equals the last line wins - the same choice as the game side (bg_animremap.c AR_ModelGLA)
 	{
-		char key[64], name[MAX_QPATH], gla[MAX_QPATH];
-		char *dot;
+		char best[MAX_QPATH];
+		int bestRank = 0;	// 1 = pattern, 2 = exact name
 
-		next = strchr( line, '\n' );
-		if ( next )
-			*next++ = 0;
-		if ( sscanf( line, "%63s %63s %63s", key, name, gla ) != 3 )
-			continue;
-		if ( Q_stricmp( key, "skeleton" ) || Q_stricmp( name, model ) )
-			continue;
-
-		dot = strrchr( gla, '.' );
-		if ( dot && !Q_stricmp( dot, ".gla" ) )
-			*dot = 0;
-		if ( !Q_stricmp( gla, animName ) )
-			break;
-		if ( ri.FS_ReadFile( va( "%s.gla", gla ), NULL ) <= 0 )
+		best[0] = 0;
+		for ( line = buf; line && *line; line = next )
 		{
-			ri.Printf( PRINT_ALL, S_COLOR_YELLOW "AnimRemap: skeleton %s %s: no such GLA, %s keeps %s\n", model, gla, modName, animName );
-			break;
+			char key[64], name[MAX_QPATH], gla[MAX_QPATH];
+			char *dot;
+			int nlen, rank;
+
+			next = strchr( line, '\n' );
+			if ( next )
+				*next++ = 0;
+			if ( sscanf( line, "%63s %63s %63s", key, name, gla ) != 3 )
+				continue;
+			if ( Q_stricmp( key, "skeleton" ) )
+				continue;
+			nlen = (int)strlen( name );
+			if ( nlen > 1 && name[nlen - 1] == '*' )
+				rank = Q_stricmpn( name, model, nlen - 1 ) ? 0 : 1;
+			else
+				rank = Q_stricmp( name, model ) ? 0 : 2;
+			if ( !rank || rank < bestRank )
+				continue;
+			dot = strrchr( gla, '.' );
+			if ( dot && !Q_stricmp( dot, ".gla" ) )
+				*dot = 0;
+			Q_strncpyz( best, gla, sizeof( best ) );
+			bestRank = rank;
 		}
-		ri.Printf( PRINT_ALL, "AnimRemap: %s uses skeleton %s instead of %s (per-model-anims-config.cfg)\n", modName, gla, animName );
-		Q_strncpyz( animName, gla, animNameSize );
-		break;
+		if ( best[0] && Q_stricmp( best, animName ) )
+		{
+			if ( ri.FS_ReadFile( va( "%s.gla", best ), NULL ) <= 0 )
+			{
+				ri.Printf( PRINT_ALL, S_COLOR_YELLOW "AnimRemap: skeleton %s %s: no such GLA, %s keeps %s\n", model, best, modName, animName );
+			}
+			else
+			{
+				ri.Printf( PRINT_ALL, "AnimRemap: %s uses skeleton %s instead of %s (per-model-anims-config.cfg)\n", modName, best, animName );
+				Q_strncpyz( animName, best, animNameSize );
+			}
+		}
 	}
 	ri.FS_FreeFile( buf );
 }
