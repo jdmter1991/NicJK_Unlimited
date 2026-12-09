@@ -307,9 +307,12 @@ jobs:
 
   macos-arm64:
     name: macOS ${{ matrix.arch }} ${{ matrix.build_type }} (${{ matrix.portable}})
-    # cross-compiled on an Intel runner (CMAKE_OSX_ARCHITECTURES=arm64): GitHub's arm64 macOS runners were often at
-    # capacity and the jobs were cancelled unstarted ("not acquired by Runner"), failing about two builds in three
-    runs-on: macos-15-intel
+    # GitHub's arm64 macOS runners are often at capacity: the jobs were then cancelled unstarted ("not acquired by
+    # Runner") and the whole run counted as failed, about two builds in three. The arm64 build is optional for a
+    # release (create-latest takes what was built), so a missing runner must not fail the run. Cross-compiling on the
+    # Intel runners was tried (158cf0b16) and does not work: OpenAL Soft's configure checks fail there.
+    runs-on: macos-15
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -380,7 +383,7 @@ jobs:
     if: ${{ false }}
     name: macOS universal2 Binary
     needs: [macos-x86_64, macos-arm64]
-    runs-on: macos-15-intel  # lipo, plutil and codesign only: any macOS runner (the arm64 ones are often at capacity)
+    runs-on: macos-15-intel  # lipo, plutil and codesign only: any macOS runner
 
     steps:
       - name: Download x86_64 artifact
