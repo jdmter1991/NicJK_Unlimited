@@ -1094,6 +1094,13 @@ image_t	*R_FindImageFile( const char *name, qboolean mipmap, qboolean allowPicmi
 		return NULL;
 	}
 
+	// a name that does not fit is a broken shader or material script, not a reason to drop out of the game
+	if ( strlen( name ) >= MAX_QPATH )
+	{
+		ri.Printf( PRINT_WARNING, "WARNING: image name \"%s\" is too long (%i characters, the limit is %i): not loaded\n", name, (int)strlen( name ), MAX_QPATH - 1 );
+		return NULL;
+	}
+
 	// need to do this here as well as in R_CreateImage, or R_FindImageFile_NoLoad() may complain about
 	//	different clamp parms used...
 	//
