@@ -747,9 +747,14 @@ static animation_t *AR_AllocTable( const animation_t *base ) {
 static animation_t AR_MakeEntry( const animation_t *a, const animation_t *b, int mode ) {
 	animation_t e = *b;
 
-	// keep the original's looping: a looping stance stays looping
+	// keep the original's looping: a looping stance stays looping. And a replacement that
+	// loops, played at its own speed (free), loops too: the stock saber stances are two held
+	// frames (no loop), a SWTOR stance on its own skeleton is a second of breathing - held on
+	// its last frame it stood frozen
 	if ( a->loopFrames != -1 )
 		e.loopFrames = ( b->loopFrames != -1 ) ? b->loopFrames : 0;
+	else if ( mode == AR_FREE && b->loopFrames != -1 )
+		e.loopFrames = b->loopFrames;
 	else
 		e.loopFrames = -1;
 
