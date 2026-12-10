@@ -843,7 +843,8 @@ static void M2FX_Draw( const m2fxFile_t *f, m2fxInstance_t *in, const vec3_t bol
 					h[j] = ( a[j] * ca + b[j] * sa ) * sx;
 					k[j] = ( b[j] * ca - a[j] * sa ) * sy;
 				}
-				M2FX_Quad( def->shader, pos, h, k, u0, v0, u1, v1, rgba );
+				// (the image runs right to left across the quad, as in WoW)
+				M2FX_Quad( def->shader, pos, h, k, u1, v0, u0, v1, rgba );
 			}
 
 			if ( drawTail ) {
