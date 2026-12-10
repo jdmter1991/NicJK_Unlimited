@@ -30,7 +30,9 @@ Models without an .m2fx file are not affected in any way.
 #define M2FX_MAX_EMITTERS	32		// per file
 #define M2FX_MAX_KEYS		32
 #define M2FX_MAX_CURVE		8
-#define M2FX_MAX_LOOPS		16
+#define M2FX_MAX_LOOPS		64
+#define M2FX_MAX_BILLBOARDS	8		// per file
+#define M2FX_MAX_BB_VERTS	16
 #define M2FX_MAX_PARTICLES	256		// per emitter
 #define M2FX_MAX_INSTANCES	64
 #define M2FX_TICK			( 1.0f / 60.0f )
@@ -101,9 +103,22 @@ typedef struct m2fxPart_s {
 	float	loops[M2FX_MAX_LOOPS];
 } m2fxPart_t;
 
+// a section of the model WoW turns to face the camera (billboard bone)
+typedef struct m2fxBillboard_s {
+	int			part;
+	qhandle_t	shader;
+	vec3_t		center;							// game model units
+	int			numVerts, numIndexes;
+	float		verts[M2FX_MAX_BB_VERTS][4];	// left, up (game units), u, v
+	int			indexes[M2FX_MAX_BB_VERTS * 3];
+	m2fxTrack_t	scale;
+} m2fxBillboard_t;
+
 typedef struct m2fxFile_s {
 	char			name[MAX_QPATH];
 	qboolean		valid;
+	int				numBillboards;
+	m2fxBillboard_t	billboards[M2FX_MAX_BILLBOARDS];
 	int				animFrames, animFps;	// the model's own loop (a weapon with moving parts)
 	int				numParts, numEmitters;
 	m2fxPart_t		parts[M2FX_MAX_PARTS];
@@ -316,6 +331,80 @@ static qboolean M2FX_ParseEmitter( const char **p, m2fxFile_t *f, int part ) {
 	return qtrue;
 }
 
+static qboolean M2FX_ParseBillboard( const char **p, m2fxFile_t *f, int part ) {
+	static m2fxBillboard_t	scratch;
+	m2fxBillboard_t			*b;
+	const char				*token;
+	int						i, n;
+
+	b = ( f->numBillboards < M2FX_MAX_BILLBOARDS ) ? &f->billboards[f->numBillboards] : &scratch;
+	memset( b, 0, sizeof( *b ) );
+	b->part = part;
+	b->scale.globalSeq = -1;
+
+	token = COM_ParseExt( p, qtrue );
+	if ( token[0] != '{' ) {
+		return qfalse;
+	}
+	while ( 1 ) {
+		token = COM_ParseExt( p, qtrue );
+		if ( !token[0] ) {
+			return qfalse;
+		}
+		if ( token[0] == '}' ) {
+			break;
+		}
+		if ( !Q_stricmp( token, "shader" ) ) {
+			b->shader = trap->R_RegisterShader( COM_ParseExt( p, qfalse ) );
+		} else if ( !Q_stricmp( token, "center" ) ) {
+			b->center[0] = M2FX_Float( p ); b->center[1] = M2FX_Float( p ); b->center[2] = M2FX_Float( p );
+		} else if ( !Q_stricmp( token, "verts" ) ) {
+			n = M2FX_Int( p );
+			for ( i = 0; i < n; i++ ) {
+				float v[4];
+				v[0] = M2FX_Float( p ); v[1] = M2FX_Float( p ); v[2] = M2FX_Float( p ); v[3] = M2FX_Float( p );
+				if ( i < M2FX_MAX_BB_VERTS ) {
+					memcpy( b->verts[i], v, sizeof( v ) );
+				}
+			}
+			b->numVerts = Q_min( n, M2FX_MAX_BB_VERTS );
+		} else if ( !Q_stricmp( token, "tris" ) ) {
+			n = M2FX_Int( p ) * 3;
+			for ( i = 0; i < n; i++ ) {
+				int v = M2FX_Int( p );
+				if ( i < M2FX_MAX_BB_VERTS * 3 ) {
+					b->indexes[i] = v;
+				}
+			}
+			b->numIndexes = Q_min( n, M2FX_MAX_BB_VERTS * 3 );
+		} else if ( !Q_stricmp( token, "scale" ) ) {
+			b->scale.globalSeq = M2FX_Int( p );
+			b->scale.interpolation = M2FX_Int( p );
+			n = M2FX_Int( p );
+			for ( i = 0; i < n; i++ ) {
+				float t = M2FX_Float( p ), v = M2FX_Float( p );
+				if ( i < M2FX_MAX_KEYS ) {
+					b->scale.times[i] = t;
+					b->scale.values[i] = v;
+				}
+			}
+			b->scale.numKeys = Q_min( n, M2FX_MAX_KEYS );
+		} else {
+			SkipRestOfLine( p );
+		}
+	}
+	for ( i = 0; i < b->numIndexes; i++ ) {
+		if ( b->indexes[i] < 0 || b->indexes[i] >= b->numVerts ) {
+			b->numIndexes = 0;
+			break;
+		}
+	}
+	if ( b != &scratch ) {
+		f->numBillboards++;
+	}
+	return qtrue;
+}
+
 static qboolean M2FX_Parse( const char *text, m2fxFile_t *f ) {
 	const char	*p = text;
 	const char	*token;
@@ -381,6 +470,10 @@ static qboolean M2FX_Parse( const char *text, m2fxFile_t *f ) {
 						part->loops[part->numLoops++] = v;
 					}
 				}
+			} else if ( !Q_stricmp( token, "billboard" ) ) {
+				if ( !M2FX_ParseBillboard( &p, f, index ) ) {
+					return qfalse;
+				}
 			} else if ( !Q_stricmp( token, "particle" ) ) {
 				if ( !M2FX_ParseEmitter( &p, f, index ) ) {
 					return qfalse;
@@ -391,6 +484,44 @@ static qboolean M2FX_Parse( const char *text, m2fxFile_t *f ) {
 		}
 	}
 	return ( f->numParts > 0 || f->animFrames > 1 ) ? qtrue : qfalse;
+}
+
+static float M2FX_Track( const m2fxTrack_t *t, const m2fxPart_t *part, float clockMs, float fallback );
+static void M2FX_ToWorld( vec3_t modelAxis[3], const vec3_t v, vec3_t out );
+
+// the sections that face the camera, on the bolt of their part
+static void M2FX_DrawBillboards( const m2fxFile_t *f, const m2fxInstance_t *in, const vec3_t boltOrigin, vec3_t modelAxis[3] ) {
+	int b, i, j, k;
+
+	for ( b = 0; b < f->numBillboards; b++ ) {
+		const m2fxBillboard_t	*bb = &f->billboards[b];
+		const m2fxPart_t		*part;
+		vec3_t					d, c;
+		float					s;
+
+		if ( bb->part != in->part || !bb->shader || bb->numIndexes < 3 ) {
+			continue;
+		}
+		part = &f->parts[bb->part];
+		s = M2FX_Track( &bb->scale, part, in->clockMs, 1.0f );
+		VectorSubtract( bb->center, part->origin, d );
+		M2FX_ToWorld( modelAxis, d, c );
+		VectorAdd( c, boltOrigin, c );
+
+		for ( i = 0; i + 2 < bb->numIndexes; i += 3 ) {
+			polyVert_t v[3];
+			for ( j = 0; j < 3; j++ ) {
+				const float *src = bb->verts[bb->indexes[i + j]];
+				for ( k = 0; k < 3; k++ ) {
+					v[j].xyz[k] = c[k] + ( cg.refdef.viewaxis[1][k] * src[0] + cg.refdef.viewaxis[2][k] * src[1] ) * s;
+				}
+				v[j].st[0] = src[2];
+				v[j].st[1] = src[3];
+				v[j].modulate[0] = v[j].modulate[1] = v[j].modulate[2] = v[j].modulate[3] = 255;
+			}
+			trap->R_AddPolysToScene( bb->shader, 3, v, 1 );
+		}
+	}
 }
 
 /*
@@ -1004,6 +1135,7 @@ void CG_M2FX_Run( int file, int part, int key, const vec3_t boltOrigin, vec3_t m
 		M2FX_Step( f, in, boltOrigin, modelAxis );
 	}
 	M2FX_Draw( f, in, boltOrigin, modelAxis );
+	M2FX_DrawBillboards( f, in, boltOrigin, modelAxis );
 
 	trap->Cvar_Update( &cg_m2fxDebug );
 	if ( cg_m2fxDebug.integer ) {
