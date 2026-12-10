@@ -129,7 +129,7 @@ typedef struct m2fxInstance_s {
 static m2fxFile_t		*s_files[M2FX_MAX_FILES];
 static int				s_numFiles;
 static m2fxInstance_t	s_instances[M2FX_MAX_INSTANCES];
-static vmCvar_t			cg_m2fx, cg_m2fxColorScale, cg_m2fxDebug;
+static vmCvar_t			cg_m2fx, cg_m2fxColorScale, cg_m2fxGamma, cg_m2fxDebug;
 static qboolean			s_registered;
 
 // ---- deterministic random numbers (the same generator as the model viewer) ------------------------------------------
@@ -364,7 +364,8 @@ int CG_M2FX_ForModel( const char *modelPath ) {
 
 	if ( !s_registered ) {
 		trap->Cvar_Register( &cg_m2fx, "cg_m2fx", "1", CVAR_ARCHIVE );
-		trap->Cvar_Register( &cg_m2fxColorScale, "cg_m2fxColorScale", "0.7", CVAR_ARCHIVE );
+		trap->Cvar_Register( &cg_m2fxColorScale, "cg_m2fxColorScale", "0.875", CVAR_ARCHIVE );
+		trap->Cvar_Register( &cg_m2fxGamma, "cg_m2fxGamma", "1", CVAR_ARCHIVE );
 		trap->Cvar_Register( &cg_m2fxDebug, "cg_m2fxDebug", "0", 0 );
 		s_registered = qtrue;
 	}
@@ -749,6 +750,7 @@ static void M2FX_Draw( const m2fxFile_t *f, m2fxInstance_t *in, const vec3_t bol
 	VectorCopy( cg.refdef.viewaxis[2], up );
 	trap->Cvar_Update( &cg_m2fxColorScale );
 	colorScale = cg_m2fxColorScale.value;
+	trap->Cvar_Update( &cg_m2fxGamma );
 
 	for ( e = 0; e < f->numEmitters; e++ ) {
 		const m2fxEmitter_t	*def = &f->emitters[e];
@@ -799,7 +801,11 @@ static void M2FX_Draw( const m2fxFile_t *f, m2fxInstance_t *in, const vec3_t bol
 				if ( additive ) {
 					c *= alpha[0];		// added light: the alpha weighs the colour
 				}
-				rgba[j] = (byte)( Com_Clamp( 0.0f, 1.0f, c ) * 255.0f + 0.5f );
+				c = Com_Clamp( 0.0f, 1.0f, c );
+				if ( cg_m2fxGamma.value != 1.0f && cg_m2fxGamma.value > 0.0f ) {
+					c = powf( c, cg_m2fxGamma.value );		// faint light is added too strongly by the renderer otherwise
+				}
+				rgba[j] = (byte)( c * 255.0f + 0.5f );
 			}
 			rgba[3] = additive ? 255 : (byte)( Com_Clamp( 0.0f, 1.0f, alpha[0] ) * 255.0f + 0.5f );
 
@@ -955,5 +961,67 @@ void CG_M2FX_Run( int file, int part, int key, const vec3_t boltOrigin, vec3_t m
 			VectorCopy( up, k );
 			M2FX_Quad( f->numEmitters ? f->emitters[f->numEmitters - 1].shader : cgs.media.whiteShader, c, h, k, 0, 0, 1, 1, colors[a] );
 		}
+	}
+}
+
+/*
+The emitters of a player or NPC model (models/players/<name>/model.m2fx): each part rides on the bolt it names
+(the attachment points wow.export writes as *att_<id> tags).
+*/
+void CG_M2FX_Player( centity_t *cent, clientInfo_t *ci ) {
+	char				path[MAX_QPATH];
+	int					file, i;
+	const m2fxFile_t	*f;
+
+	if ( !cent || !cent->ghoul2 ) {
+		return;
+	}
+	if ( cent->currentState.eType == ET_NPC ) {
+		// an NPC's model is named by the server: "models/players/<name>/model.glm*<skin>"
+		const char	*cs = CG_ConfigString( CS_MODELS + cent->currentState.modelindex );
+		char		*star;
+
+		if ( !cs || !cs[0] ) {
+			return;
+		}
+		Q_strncpyz( path, cs, sizeof( path ) );
+		star = strchr( path, '*' );
+		if ( star ) {
+			*star = 0;
+		}
+	} else {
+		if ( !ci || !ci->modelName[0] ) {
+			return;
+		}
+		Com_sprintf( path, sizeof( path ), "models/players/%s/model.glm", ci->modelName );
+	}
+	file = CG_M2FX_ForModel( path );
+	if ( !CG_M2FX_Active( file ) ) {
+		return;
+	}
+	f = s_files[file];
+	for ( i = 0; i < f->numParts; i++ ) {
+		mdxaBone_t	m;
+		vec3_t		origin, axis[3];
+		int			bolt, r;
+
+		if ( f->parts[i].bolt[0] != '*' ) {
+			continue;
+		}
+		bolt = trap->G2API_AddBolt( cent->ghoul2, 0, f->parts[i].bolt );
+		if ( bolt < 0 ) {
+			continue;
+		}
+		if ( !trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt, &m, cent->turAngles, cent->lerpOrigin, cg.time, cgs.gameModels, cent->modelScale ) ) {
+			continue;
+		}
+		// a tag made by wow.export with the model's x and y axes: its matrix columns are (-y, x, z) of the model
+		for ( r = 0; r < 3; r++ ) {
+			origin[r] = m.matrix[r][3];
+			axis[0][r] = m.matrix[r][1];
+			axis[1][r] = -m.matrix[r][0];
+			axis[2][r] = m.matrix[r][2];
+		}
+		CG_M2FX_Run( file, i, ( cent->currentState.number << 6 ) | 0x20 | i, origin, axis );
 	}
 }

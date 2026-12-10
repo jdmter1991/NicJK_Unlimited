@@ -15761,6 +15761,11 @@ void CG_Player( centity_t *cent ) {
 
 	ScaleModelAxis(&legs);
 
+	// WoW emitters of the model, attached to its bolts (cg_m2fx.c)
+	if ( !cl_paused.integer ) {
+		CG_M2FX_Player( cent, ci );
+	}
+
 	memset( &torso, 0, sizeof(torso) );
 
 	//rww - force speed "trail" effect
