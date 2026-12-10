@@ -78,6 +78,9 @@ typedef struct m2fxEmitter_s {
 	unsigned	flags;
 	int			blend, type, headTail, rows, cols;
 	vec3_t		pos;					// WoW axes, yards
+	qboolean	hasFrame;				// the emitter has its own place and axes in the game model (a posed bone)
+	vec3_t		mpos;					// game units
+	vec3_t		eaxis[3];				// the emitter's x, y, z as directions in the game model
 	float		lifeVary, rateVary, scaleVary[2];
 	float		baseSpin, baseSpinVary, spin, spinVary;
 	float		drag, tailLength, colorMult, alphaMult, zSourceOverride;
@@ -226,6 +229,17 @@ static qboolean M2FX_ParseEmitter( const char **p, m2fxFile_t *f, int part ) {
 			if ( e->cols < 1 ) e->cols = 1;
 		} else if ( !Q_stricmp( token, "pos" ) ) {
 			e->pos[0] = M2FX_Float( p ); e->pos[1] = M2FX_Float( p ); e->pos[2] = M2FX_Float( p );
+		} else if ( !Q_stricmp( token, "frame" ) ) {
+			int a, k;
+			for ( k = 0; k < 3; k++ ) {
+				e->mpos[k] = M2FX_Float( p );
+			}
+			for ( a = 0; a < 3; a++ ) {
+				for ( k = 0; k < 3; k++ ) {
+					e->eaxis[a][k] = M2FX_Float( p );
+				}
+			}
+			e->hasFrame = qtrue;
 		} else if ( !Q_stricmp( token, "vary" ) ) {
 			e->lifeVary = M2FX_Float( p ); e->rateVary = M2FX_Float( p );
 			e->scaleVary[0] = M2FX_Float( p ); e->scaleVary[1] = M2FX_Float( p );
@@ -691,9 +705,17 @@ static void M2FX_Step( const m2fxFile_t *f, m2fxInstance_t *in, const vec3_t bol
 				speed = speedBase * ( 1.0f + speedVar * R11( &seed ) );
 
 				// in the game model, relative to the bolt point
-				M2FX_ToModel( part, def->pos[0] + lx, def->pos[1] + ly, def->pos[2] + lz, mpos );
+				if ( def->hasFrame ) {
+					int k;
+					for ( k = 0; k < 3; k++ ) {
+						mpos[k] = def->mpos[k] + ( def->eaxis[0][k] * lx + def->eaxis[1][k] * ly + def->eaxis[2][k] * lz ) * part->scale;
+						mvel[k] = ( def->eaxis[0][k] * dx + def->eaxis[1][k] * dy + def->eaxis[2][k] * dz ) * speed * part->scale;
+					}
+				} else {
+					M2FX_ToModel( part, def->pos[0] + lx, def->pos[1] + ly, def->pos[2] + lz, mpos );
+					M2FX_ToModel( part, dx * speed, dy * speed, dz * speed, mvel );
+				}
 				VectorSubtract( mpos, part->origin, mpos );
-				M2FX_ToModel( part, dx * speed, dy * speed, dz * speed, mvel );
 
 				p = &st->p[st->count++];
 				if ( boneSpace ) {
