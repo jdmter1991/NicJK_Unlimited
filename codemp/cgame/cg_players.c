@@ -11517,7 +11517,8 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 	}
 	//Assume bladeNum is equal to the bolt index because bolts should be added in order of the blades.
 	//if there is an effect on this blade, play it
-	if ( !cl_paused.integer ) {
+	// (a saber whose model comes with WoW emitter data, <model>.m2fx, plays that instead: cg_m2fx.c)
+	if ( !cl_paused.integer && !CG_M2FX_Active( CG_M2FX_ForModel( client->saber[saberNum].model ) ) ) {
 		if ( !WP_SaberBladeUseSecondBladeStyle( &client->saber[saberNum], bladeNum )
 				&& client->saber[saberNum].bladeEffect )
 		{
@@ -11533,6 +11534,26 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 	}
 	//get the boltMatrix
 	trap->G2API_GetBoltMatrix(scent->ghoul2, useModelIndex, bladeNum, &boltMatrix, futureAngles, origin, cg.time, cgs.gameModels, scent->modelScale);
+
+	// WoW emitters of the saber model, attached to this blade tag (cg_m2fx.c)
+	if ( !cl_paused.integer ) {
+		int m2fx = CG_M2FX_ForModel( client->saber[saberNum].model );
+		if ( CG_M2FX_Active( m2fx ) ) {
+			int part = CG_M2FX_PartForBolt( m2fx, va( "*blade%d", bladeNum + 1 ) );
+			if ( part >= 0 ) {
+				vec3_t	m2Origin, m2Axis[3];
+				int		r;
+				// a tag made by wow.export: its matrix columns are (-y, -z, x) of the model (measured in game)
+				for ( r = 0; r < 3; r++ ) {
+					m2Origin[r] = boltMatrix.matrix[r][3];
+					m2Axis[0][r] = boltMatrix.matrix[r][2];
+					m2Axis[1][r] = -boltMatrix.matrix[r][0];
+					m2Axis[2][r] = -boltMatrix.matrix[r][1];
+				}
+				CG_M2FX_Run( m2fx, part, ( scent->currentState.number << 6 ) | ( saberNum << 4 ) | bladeNum, m2Origin, m2Axis );
+			}
+		}
+	}
 
 	// work the matrix axis stuff into the original axis and origins used.
 	BG_GiveMeVectorFromMatrix(&boltMatrix, ORIGIN, org_);
