@@ -15,6 +15,7 @@ It is optional and separate from the game's own effect system:
   cg_m2fx 0            off: the stock .efx of the model is played instead
   cg_m2fxColorScale    brightness of the sprites (the renderer draws poly
                        colours brighter than their value)
+  cg_m2fxAttach 1      particles of world-space emitters stay on their bolt too (0: left behind, as in WoW)
   cg_m2fxDebug 1       draws the model axes at each attached emitter set
 
 Models without an .m2fx file are not affected in any way.
@@ -129,7 +130,8 @@ typedef struct m2fxInstance_s {
 static m2fxFile_t		*s_files[M2FX_MAX_FILES];
 static int				s_numFiles;
 static m2fxInstance_t	s_instances[M2FX_MAX_INSTANCES];
-static vmCvar_t			cg_m2fx, cg_m2fxColorScale, cg_m2fxGamma, cg_m2fxDebug;
+static vmCvar_t			cg_m2fx, cg_m2fxColorScale, cg_m2fxGamma, cg_m2fxAttach, cg_m2fxDebug;
+static qboolean			s_attachAll;	// this run: world-space emitters are kept on their bolt too
 static qboolean			s_registered;
 
 // ---- deterministic random numbers (the same generator as the model viewer) ------------------------------------------
@@ -366,6 +368,7 @@ int CG_M2FX_ForModel( const char *modelPath ) {
 		trap->Cvar_Register( &cg_m2fx, "cg_m2fx", "1", CVAR_ARCHIVE );
 		trap->Cvar_Register( &cg_m2fxColorScale, "cg_m2fxColorScale", "0.875", CVAR_ARCHIVE );
 		trap->Cvar_Register( &cg_m2fxGamma, "cg_m2fxGamma", "1", CVAR_ARCHIVE );
+		trap->Cvar_Register( &cg_m2fxAttach, "cg_m2fxAttach", "1", CVAR_ARCHIVE );
 		trap->Cvar_Register( &cg_m2fxDebug, "cg_m2fxDebug", "0", 0 );
 		s_registered = qtrue;
 	}
@@ -556,7 +559,7 @@ static void M2FX_Step( const m2fxFile_t *f, m2fxInstance_t *in, const vec3_t bol
 		}
 		part = &f->parts[def->part];
 		st = &in->emitters[e];
-		boneSpace = ( def->flags & M2F_WORLD_SPACE ) ? qfalse : qtrue;
+		boneSpace = ( ( def->flags & M2F_WORLD_SPACE ) && !s_attachAll ) ? qfalse : qtrue;
 
 		// gravity pulls down WoW's z axis: the model's for bone-space particles, the world's otherwise
 		gravity = M2FX_Track( &def->tracks[M2TR_GRAVITY], part, in->clockMs, 0.0f );
@@ -764,7 +767,7 @@ static void M2FX_Draw( const m2fxFile_t *f, m2fxInstance_t *in, const vec3_t bol
 		}
 		part = &f->parts[def->part];
 		st = &in->emitters[e];
-		boneSpace = ( def->flags & M2F_WORLD_SPACE ) ? qfalse : qtrue;
+		boneSpace = ( ( def->flags & M2F_WORLD_SPACE ) && !s_attachAll ) ? qfalse : qtrue;
 		drawTail = ( ( def->flags & M2F_TAIL_STYLE ) || def->headTail == 1 || def->headTail == 2 ) ? qtrue : qfalse;
 		drawHead = ( ( def->flags & M2F_HEAD_STYLE ) || def->headTail == 2 || !drawTail ) ? qtrue : qfalse;
 		additive = ( def->blend == 3 || def->blend == 4 ) ? qtrue : qfalse;
@@ -895,6 +898,12 @@ void CG_M2FX_Run( int file, int part, int key, const vec3_t boltOrigin, vec3_t m
 		return;
 	}
 	f = s_files[file];
+
+	// WoW leaves the particles of "world space" emitters behind when their bone moves. On a model
+	// that is carried around all the time that pulls an orb out of its place, so by default
+	// (cg_m2fxAttach 1) every emitter stays on its bolt, as it looks on a model standing still.
+	trap->Cvar_Update( &cg_m2fxAttach );
+	s_attachAll = cg_m2fxAttach.integer ? qtrue : qfalse;
 
 	for ( i = 0; i < M2FX_MAX_INSTANCES; i++ ) {
 		m2fxInstance_t *c = &s_instances[i];
