@@ -280,6 +280,10 @@ void main() {
 #endif
 #endif
 		base = color0 * color1 * color2;
+#ifdef USE_MULRGB
+		// "layerModulate rgb2x / rgb4x" stage: the colour of the product is scaled, its alpha is not
+		base.rgb = min( base.rgb * USE_MULRGB, vec3( 1.0 ) );
+#endif
 	}
 #else // !USE_CL2
 	// triple-texture with identity colors (1.0) in color1 and color2
@@ -421,6 +425,10 @@ void main() {
 #endif
 #endif
 		base = color0 * color1;
+#ifdef USE_MUL2X
+		// "layerModulate 2x" stage: twice the product, for colour and alpha
+		base = min( base * 2.0, vec4( 1.0 ) );
+#endif
 	}
 #else
 	// double-texture with identity colors (1.0) in color1

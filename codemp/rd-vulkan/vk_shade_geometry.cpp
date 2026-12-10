@@ -260,8 +260,9 @@ static void vk_vbo_bind_geometry_ghoul2( uint32_t flags )
 	vk.cmd->vbo_offset[8] = vbo->offsets[8];	// bones
 	vk.cmd->vbo_offset[9] = vbo->offsets[9];	// weight
 
+	// (a Ghoul2 model has a second UV set: a copy of the first, or its .uv2 file; gore has one set)
 	if (flags & TESS_ST1)
-		vk.cmd->vbo_offset[3] = vbo->offsets[2];
+		vk.cmd->vbo_offset[3] = vbo->offsets[3] ? vbo->offsets[3] : vbo->offsets[2];
 
 	if (flags & TESS_ST2)
 		vk.cmd->vbo_offset[4] = vbo->offsets[2];

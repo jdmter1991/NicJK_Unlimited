@@ -76,6 +76,8 @@ typedef struct m2fxCurve_s {
 typedef struct m2fxEmitter_s {
 	int			part;
 	qhandle_t	shader;
+	qhandle_t	layerShaders[8];		// multi-texture emitters: variants of the three-layer shader, one per particle
+	int			numLayerShaders;
 	unsigned	flags;
 	int			blend, type, headTail, rows, cols;
 	vec3_t		pos;					// WoW axes, yards
@@ -114,6 +116,7 @@ typedef struct m2fxParticle_s {
 	float	sx, sy;
 	float	spin0, spinRate;
 	int		cell;
+	int		variant;		// which layer shader (start and speed of the scrolling layers)
 } m2fxParticle_t;
 
 typedef struct m2fxEmitterState_s {
@@ -221,6 +224,22 @@ static qboolean M2FX_ParseEmitter( const char **p, m2fxFile_t *f, int part ) {
 			e->blend = M2FX_Int( p );
 		} else if ( !Q_stricmp( token, "emitter" ) ) {
 			e->type = M2FX_Int( p );
+		} else if ( !Q_stricmp( token, "layers" ) ) {
+			char	base[MAX_QPATH];
+			int		i, n;
+
+			Q_strncpyz( base, COM_ParseExt( p, qfalse ), sizeof( base ) );
+			n = M2FX_Int( p );
+			e->numLayerShaders = 0;
+			for ( i = 0; i < n && i < 8; i++ ) {
+				qhandle_t h = trap->R_RegisterShader( va( "%s%d", base, i ) );
+				if ( !h ) {
+					// a renderer without layered stages: the plain shader is used
+					e->numLayerShaders = 0;
+					break;
+				}
+				e->layerShaders[e->numLayerShaders++] = h;
+			}
 		} else if ( !Q_stricmp( token, "headtail" ) ) {
 			e->headTail = M2FX_Int( p );
 		} else if ( !Q_stricmp( token, "rows" ) ) {
@@ -744,6 +763,7 @@ static void M2FX_Step( const m2fxFile_t *f, m2fxInstance_t *in, const vec3_t bol
 					p->spinRate = -p->spinRate;
 				}
 				p->cell = ( def->flags & ( M2F_RANDOM_TEXTURE | M2F_RANDOM_FLIPBOOK ) ) ? (int)( M2FX_Rand( &seed ) * cells ) : 0;
+				p->variant = (int)( M2FX_Hash3( e + 101, in->tick, s ) & 7 );
 			}
 		}
 	}
@@ -873,7 +893,7 @@ static void M2FX_Draw( const m2fxFile_t *f, m2fxInstance_t *in, const vec3_t bol
 					k[j] = ( b[j] * ca - a[j] * sa ) * sy;
 				}
 				// (the image runs right to left across the quad, as in WoW)
-				M2FX_Quad( def->shader, pos, h, k, u1, v0, u0, v1, rgba );
+				M2FX_Quad( def->numLayerShaders ? def->layerShaders[p->variant % def->numLayerShaders] : def->shader, pos, h, k, u1, v0, u0, v1, rgba );
 			}
 
 			if ( drawTail ) {
@@ -903,7 +923,7 @@ static void M2FX_Draw( const m2fxFile_t *f, m2fxInstance_t *in, const vec3_t bol
 					for ( n = 0; n < 4; n++ ) {
 						memcpy( v[n].modulate, rgba, 4 );
 					}
-					trap->R_AddPolysToScene( def->shader, 4, v, 1 );
+					trap->R_AddPolysToScene( def->numLayerShaders ? def->layerShaders[p->variant % def->numLayerShaders] : def->shader, 4, v, 1 );
 				}
 				(void)mid;
 			}

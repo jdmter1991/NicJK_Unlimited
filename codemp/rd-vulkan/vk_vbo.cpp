@@ -1025,6 +1025,40 @@ void R_BuildMDXM( model_t *mod, mdxmHeader_t *mdxm )
 		attr.tangents = (vec4_t *)(data + ofsTangents);
 		stride += sizeof (*attr.tangents);
 
+		// an optional second UV set: <model>.uv2, "GUV2", version 1, surface count, then per surface its vertex
+		// count and two floats a vertex. Used for a LOD whose surfaces have the same vertex counts.
+		void *uv2 = NULL;
+		const float *uv2Surf[1024];
+		{
+			char uv2Name[MAX_QPATH];
+			COM_StripExtension( mod->name, uv2Name, sizeof( uv2Name ) );
+			Q_strcat( uv2Name, sizeof( uv2Name ), ".uv2" );
+			int uv2Len = ri.FS_ReadFile( uv2Name, &uv2 );
+			if ( uv2 ) {
+				const int *h = (const int *)uv2;
+				qboolean ok = ( uv2Len >= 12 && h[0] == ( 'G' | ( 'U' << 8 ) | ( 'V' << 16 ) | ( '2' << 24 ) ) && h[1] == 1
+					&& h[2] == (int)mdxm->numSurfaces && mdxm->numSurfaces <= 1024 ) ? qtrue : qfalse;
+				const byte *p = (const byte *)uv2 + 12, *end = (const byte *)uv2 + uv2Len;
+				mdxmSurface_t *s2 = (mdxmSurface_t *)((byte *)lod + sizeof(mdxmLOD_t) + (mdxm->numSurfaces * sizeof(mdxmLODSurfOffset_t)));
+				for ( n = 0; ok && n < mdxm->numSurfaces; n++ ) {
+					int count;
+					if ( p + 4 > end ) { ok = qfalse; break; }
+					memcpy( &count, p, 4 );
+					p += 4;
+					if ( count != s2->numVerts || p + (size_t)count * 8 > end ) { ok = qfalse; break; }
+					uv2Surf[n] = (const float *)p;
+					p += (size_t)count * 8;
+					s2 = (mdxmSurface_t *)((byte *)s2 + s2->ofsEnd);
+				}
+				if ( !ok ) {
+					if ( i == 0 )
+						ri.Printf( PRINT_WARNING, "WARNING: %s does not fit the model, ignored\n", uv2Name );
+					ri.FS_FreeFile( uv2 );
+					uv2 = NULL;
+				}
+			}
+		}
+
 		// Fill in the index buffer and compute tangents
 		uint32_t *indices = (uint32_t *)ri.Hunk_AllocateTempMemory(sizeof(uint32_t) * numTriangles * 3);
 		uint32_t *index = indices;
@@ -1118,9 +1152,19 @@ void R_BuildMDXM( model_t *mod, mdxmHeader_t *mdxm )
 				attr.texcoords = (vec2_t *)((byte *)attr.texcoords + stride);
 			}
 
+			// The tangent slot is not read by any shader. Its first two floats hold the second UV set, which
+			// the second texture of a multitexture stage is drawn with: a copy of the first set, or the set
+			// of the model's .uv2 file (see R_LoadMDXMSecondUVs).
 			for ( k = 0; k < surf->numVerts; k++ )
 			{
 				VectorCopy4( (float*)(tangentsf + baseVertexes[n] + k), *attr.tangents );
+				if ( uv2 && uv2Surf[n] ) {
+					(*attr.tangents)[0] = uv2Surf[n][k * 2];
+					(*attr.tangents)[1] = uv2Surf[n][k * 2 + 1];
+				} else {
+					(*attr.tangents)[0] = tc[k].texCoords[0];
+					(*attr.tangents)[1] = tc[k].texCoords[1];
+				}
 				attr.tangents = (vec4_t *)((byte *)attr.tangents + stride);
 			}
 
@@ -1143,9 +1187,12 @@ void R_BuildMDXM( model_t *mod, mdxmHeader_t *mdxm )
 		vbo->offsets[0] = ofsPosition;
 		vbo->offsets[5] = ofsNormals;
 		vbo->offsets[2] = ofsTexcoords;
+		vbo->offsets[3] = ofsTangents;	// second UV set, see above
 		vbo->offsets[8] = ofsBoneRefs;
 		vbo->offsets[9] = ofsWeights;
 		//vbo->offsets[8] = ofsTangents;
+		if ( uv2 )
+			ri.FS_FreeFile( uv2 );
 
 		surf = (mdxmSurface_t *)((byte *)lod + sizeof (mdxmLOD_t) + (mdxm->numSurfaces * sizeof (mdxmLODSurfOffset_t)));
 

@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "tr_local.h"
 #include "shaders/spirv/shader_data.c"
 #include "shaders/spirv/tworld_data.c"		// cooked static world, see naboo/tools/compile_tworld_shaders.py
+#include "shaders/spirv/mul2x_data.c"		// "layerModulate 2x" stages, see shaders/compile_mul2x.py
 #include "shaders/spirv/pbr_data.c"			// shader-level PBR on models, see shaders/compile_pbr.py
 
 // Vulkan has to be specified in a bytecode format which is called SPIR-V
@@ -170,6 +171,18 @@ void vk_create_shader_modules( void )
     vk.shaders.pbr_vs[1][1] = SHADER_MODULE(vert_mdv_pbr_fog_spv);
     vk.shaders.pbr_fs[0] = SHADER_MODULE(frag_pbr_spv);
     vk.shaders.pbr_fs[1] = SHADER_MODULE(frag_pbr_fog_spv);
+
+    // "layerModulate 2x" stages: [vbo][fog]
+    vk.shaders.mul2x_fs[0][0] = SHADER_MODULE(frag_tx1_cl_mul2x_spv);
+    vk.shaders.mul2x_fs[0][1] = SHADER_MODULE(frag_tx1_cl_mul2x_fog_spv);
+    vk.shaders.mul2x_fs[1][0] = SHADER_MODULE(frag_ghoul2_tx1_cl_mul2x_spv);
+    vk.shaders.mul2x_fs[1][1] = SHADER_MODULE(frag_ghoul2_tx1_cl_mul2x_fog_spv);
+    vk.shaders.mul2x_fs[2][0] = SHADER_MODULE(frag_mdv_tx1_cl_mul2x_spv);
+    vk.shaders.mul2x_fs[2][1] = SHADER_MODULE(frag_mdv_tx1_cl_mul2x_fog_spv);
+    vk.shaders.mulrgb_fs[0][0] = SHADER_MODULE(frag_tx2_cl_mulrgb2_spv);
+    vk.shaders.mulrgb_fs[0][1] = SHADER_MODULE(frag_tx2_cl_mulrgb2_fog_spv);
+    vk.shaders.mulrgb_fs[1][0] = SHADER_MODULE(frag_tx2_cl_mulrgb4_spv);
+    vk.shaders.mulrgb_fs[1][1] = SHADER_MODULE(frag_tx2_cl_mulrgb4_fog_spv);
     VK_SET_OBJECT_NAME(vk.shaders.color_vs, "refraction vertex module", VK_DEBUG_REPORT_OBJECT_TYPE_SHADER_MODULE_EXT);
     VK_SET_OBJECT_NAME(vk.shaders.color_fs, "refraction fragment module", VK_DEBUG_REPORT_OBJECT_TYPE_SHADER_MODULE_EXT);
 
@@ -293,6 +306,14 @@ void vk_destroy_shader_modules( void )
         qvkDestroyShaderModule(vk.device, vk.shaders.pbr_vs[1][i], NULL);
         qvkDestroyShaderModule(vk.device, vk.shaders.pbr_fs[i], NULL);
         vk.shaders.pbr_vs[0][i] = vk.shaders.pbr_vs[1][i] = vk.shaders.pbr_fs[i] = VK_NULL_HANDLE;
+        for ( int v = 0; v < 3; v++ ) {
+            qvkDestroyShaderModule(vk.device, vk.shaders.mul2x_fs[v][i], NULL);
+            vk.shaders.mul2x_fs[v][i] = VK_NULL_HANDLE;
+        }
+        for ( int v = 0; v < 2; v++ ) {
+            qvkDestroyShaderModule(vk.device, vk.shaders.mulrgb_fs[v][i], NULL);
+            vk.shaders.mulrgb_fs[v][i] = VK_NULL_HANDLE;
+        }
     }
 
     for ( i = 0; i < 3; i++ )

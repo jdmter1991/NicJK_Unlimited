@@ -603,6 +603,12 @@ typedef struct shaderStage_s {
 	// Whether this object emits a glow or not.
 	bool			glow;
 
+	// "layerModulate": this stage is one more texture of the stage before it (their product, drawn with that
+	// stage's blend): 1 = product, 2 = "2x" twice the product, 3 = "rgb2x", 4 = "rgb4x" (colour only).
+	// mul2x is set on the stage that took the layers: 0 none, 1 = 2x, 2 = rgb2x, 3 = rgb4x.
+	byte			layerMod;
+	byte			mul2x;
+
 
 	uint32_t		vk_pipeline[2];
 	uint32_t		vk_2d_pipeline;
