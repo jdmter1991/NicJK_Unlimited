@@ -112,6 +112,7 @@ typedef struct m2fxBillboard_s {
 	float		verts[M2FX_MAX_BB_VERTS][4];	// left, up (game units), u, v
 	int			indexes[M2FX_MAX_BB_VERTS * 3];
 	m2fxTrack_t	scale;
+	m2fxTrack_t	spin;							// degrees, in the plane of the screen
 } m2fxBillboard_t;
 
 typedef struct m2fxFile_s {
@@ -341,6 +342,7 @@ static qboolean M2FX_ParseBillboard( const char **p, m2fxFile_t *f, int part ) {
 	memset( b, 0, sizeof( *b ) );
 	b->part = part;
 	b->scale.globalSeq = -1;
+	b->spin.globalSeq = -1;
 
 	token = COM_ParseExt( p, qtrue );
 	if ( token[0] != '{' ) {
@@ -377,18 +379,19 @@ static qboolean M2FX_ParseBillboard( const char **p, m2fxFile_t *f, int part ) {
 				}
 			}
 			b->numIndexes = Q_min( n, M2FX_MAX_BB_VERTS * 3 );
-		} else if ( !Q_stricmp( token, "scale" ) ) {
-			b->scale.globalSeq = M2FX_Int( p );
-			b->scale.interpolation = M2FX_Int( p );
+		} else if ( !Q_stricmp( token, "scale" ) || !Q_stricmp( token, "spin" ) ) {
+			m2fxTrack_t *tr = !Q_stricmp( token, "scale" ) ? &b->scale : &b->spin;
+			tr->globalSeq = M2FX_Int( p );
+			tr->interpolation = M2FX_Int( p );
 			n = M2FX_Int( p );
 			for ( i = 0; i < n; i++ ) {
 				float t = M2FX_Float( p ), v = M2FX_Float( p );
 				if ( i < M2FX_MAX_KEYS ) {
-					b->scale.times[i] = t;
-					b->scale.values[i] = v;
+					tr->times[i] = t;
+					tr->values[i] = v;
 				}
 			}
-			b->scale.numKeys = Q_min( n, M2FX_MAX_KEYS );
+			tr->numKeys = Q_min( n, M2FX_MAX_KEYS );
 		} else {
 			SkipRestOfLine( p );
 		}
@@ -497,13 +500,16 @@ static void M2FX_DrawBillboards( const m2fxFile_t *f, const m2fxInstance_t *in, 
 		const m2fxBillboard_t	*bb = &f->billboards[b];
 		const m2fxPart_t		*part;
 		vec3_t					d, c;
-		float					s;
+		float					s, a, ca, sa;
 
 		if ( bb->part != in->part || !bb->shader || bb->numIndexes < 3 ) {
 			continue;
 		}
 		part = &f->parts[bb->part];
 		s = M2FX_Track( &bb->scale, part, in->clockMs, 1.0f );
+		a = DEG2RAD( M2FX_Track( &bb->spin, part, in->clockMs, 0.0f ) );
+		ca = cosf( a );
+		sa = sinf( a );
 		VectorSubtract( bb->center, part->origin, d );
 		M2FX_ToWorld( modelAxis, d, c );
 		VectorAdd( c, boltOrigin, c );
@@ -512,8 +518,10 @@ static void M2FX_DrawBillboards( const m2fxFile_t *f, const m2fxInstance_t *in, 
 			polyVert_t v[3];
 			for ( j = 0; j < 3; j++ ) {
 				const float *src = bb->verts[bb->indexes[i + j]];
+				// spin about the bone's x (towards the camera): y' = y cos - z sin, z' = y sin + z cos (z left, y up)
+				const float upv = src[1] * ca - src[0] * sa, leftv = src[1] * sa + src[0] * ca;
 				for ( k = 0; k < 3; k++ ) {
-					v[j].xyz[k] = c[k] + ( cg.refdef.viewaxis[1][k] * src[0] + cg.refdef.viewaxis[2][k] * src[1] ) * s;
+					v[j].xyz[k] = c[k] + ( cg.refdef.viewaxis[1][k] * leftv + cg.refdef.viewaxis[2][k] * upv ) * s;
 				}
 				v[j].st[0] = src[2];
 				v[j].st[1] = src[3];
