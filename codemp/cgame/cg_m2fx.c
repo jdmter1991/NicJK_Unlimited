@@ -33,6 +33,8 @@ Models without an .m2fx file are not affected in any way.
 #define M2FX_MAX_LOOPS		64
 #define M2FX_MAX_BILLBOARDS	8		// per file
 #define M2FX_MAX_BB_VERTS	16
+#define M2FX_MAX_RIBBONS	8		// per file
+#define M2FX_MAX_EDGES		64		// per ribbon
 #define M2FX_MAX_PARTICLES	256		// per emitter
 #define M2FX_MAX_INSTANCES	64
 #define M2FX_TICK			( 1.0f / 60.0f )
@@ -115,11 +117,35 @@ typedef struct m2fxBillboard_s {
 	m2fxTrack_t	spin;							// degrees, in the plane of the screen
 } m2fxBillboard_t;
 
+// a ribbon emitter: a strip of edges its emitter leaves behind; the emitter follows the model's loop
+// along a sampled path (game model units, with its up axis)
+typedef struct m2fxRibbon_s {
+	int			part;
+	qhandle_t	shader;
+	int			blend, rows, cols;
+	float		rate, life;			// edges a second, seconds an edge lasts
+	vec3_t		color;				// 0..1
+	m2fxTrack_t	alpha, above, below, visible;	// heights in yards
+	float		loopMs, stepMs;
+	int			numSamples;
+	float		*samples;			// x y z ux uy uz per sample
+} m2fxRibbon_t;
+
+typedef struct m2fxRibbonState_s {
+	int		count;
+	float	spawnAcc;
+	vec3_t	pos[M2FX_MAX_EDGES];	// newest first; the part's model space (attached) or the world
+	vec3_t	up[M2FX_MAX_EDGES];
+	float	age[M2FX_MAX_EDGES];
+} m2fxRibbonState_t;
+
 typedef struct m2fxFile_s {
 	char			name[MAX_QPATH];
 	qboolean		valid;
 	int				numBillboards;
 	m2fxBillboard_t	billboards[M2FX_MAX_BILLBOARDS];
+	int				numRibbons;
+	m2fxRibbon_t	ribbons[M2FX_MAX_RIBBONS];
 	int				animFrames, animFps;	// the model's own loop (a weapon with moving parts)
 	int				numParts, numEmitters;
 	m2fxPart_t		parts[M2FX_MAX_PARTS];
@@ -149,6 +175,8 @@ typedef struct m2fxInstance_s {
 	unsigned			tick;
 	float				clockMs;
 	m2fxEmitterState_t	*emitters;		// one per emitter of the file (only those of this part are used)
+	m2fxRibbonState_t	*ribbons;		// one per ribbon of the file
+	qboolean			ribbonsAttached;
 } m2fxInstance_t;
 
 static m2fxFile_t		*s_files[M2FX_MAX_FILES];
@@ -408,6 +436,106 @@ static qboolean M2FX_ParseBillboard( const char **p, m2fxFile_t *f, int part ) {
 	return qtrue;
 }
 
+// "<globalSeq> <interpolation> <n> (<ms> <value>)..."
+static void M2FX_ReadTrack( const char **p, m2fxTrack_t *tr ) {
+	int i, n;
+
+	tr->globalSeq = M2FX_Int( p );
+	tr->interpolation = M2FX_Int( p );
+	n = M2FX_Int( p );
+	for ( i = 0; i < n; i++ ) {
+		float t = M2FX_Float( p ), v = M2FX_Float( p );
+		if ( i < M2FX_MAX_KEYS ) {
+			tr->times[i] = t;
+			tr->values[i] = v;
+		}
+	}
+	tr->numKeys = Q_min( n, M2FX_MAX_KEYS );
+}
+
+static qboolean M2FX_ParseRibbon( const char **p, m2fxFile_t *f, int part ) {
+	static m2fxRibbon_t	scratch;
+	m2fxRibbon_t		*r;
+	const char			*token;
+	int					i, n;
+
+	r = ( f->numRibbons < M2FX_MAX_RIBBONS ) ? &f->ribbons[f->numRibbons] : &scratch;
+	if ( r == &scratch && scratch.samples ) {
+		free( scratch.samples );
+	}
+	memset( r, 0, sizeof( *r ) );
+	r->part = part;
+	r->rows = r->cols = 1;
+	r->rate = 30.0f;
+	r->life = 0.5f;
+	VectorSet( r->color, 1, 1, 1 );
+	r->alpha.globalSeq = r->above.globalSeq = r->below.globalSeq = r->visible.globalSeq = -1;
+
+	token = COM_ParseExt( p, qtrue );
+	if ( token[0] != '{' ) {
+		return qfalse;
+	}
+	while ( 1 ) {
+		token = COM_ParseExt( p, qtrue );
+		if ( !token[0] ) {
+			return qfalse;
+		}
+		if ( token[0] == '}' ) {
+			break;
+		}
+		if ( !Q_stricmp( token, "shader" ) ) {
+			r->shader = trap->R_RegisterShader( COM_ParseExt( p, qfalse ) );
+		} else if ( !Q_stricmp( token, "blend" ) ) {
+			r->blend = M2FX_Int( p );
+		} else if ( !Q_stricmp( token, "rate" ) ) {
+			r->rate = M2FX_Float( p );
+		} else if ( !Q_stricmp( token, "life" ) ) {
+			r->life = M2FX_Float( p );
+		} else if ( !Q_stricmp( token, "rows" ) ) {
+			r->rows = Q_max( 1, M2FX_Int( p ) );
+		} else if ( !Q_stricmp( token, "cols" ) ) {
+			r->cols = Q_max( 1, M2FX_Int( p ) );
+		} else if ( !Q_stricmp( token, "color" ) ) {
+			r->color[0] = M2FX_Float( p ); r->color[1] = M2FX_Float( p ); r->color[2] = M2FX_Float( p );
+		} else if ( !Q_stricmp( token, "track" ) ) {
+			const char *name = COM_ParseExt( p, qfalse );
+			m2fxTrack_t *tr = !Q_stricmp( name, "alpha" ) ? &r->alpha : !Q_stricmp( name, "heightAbove" ) ? &r->above :
+				!Q_stricmp( name, "heightBelow" ) ? &r->below : !Q_stricmp( name, "visibility" ) ? &r->visible : NULL;
+			if ( tr ) {
+				M2FX_ReadTrack( p, tr );
+			} else {
+				SkipRestOfLine( p );
+			}
+		} else if ( !Q_stricmp( token, "path" ) ) {
+			r->loopMs = M2FX_Float( p );
+			r->stepMs = M2FX_Float( p );
+			n = M2FX_Int( p );
+			if ( n > 0 && n <= 100000 ) {
+				r->samples = (float *)malloc( n * 6 * sizeof( float ) );
+			}
+			for ( i = 0; i < n * 6; i++ ) {
+				float v = M2FX_Float( p );
+				if ( r->samples ) {
+					r->samples[i] = v;
+				}
+			}
+			r->numSamples = r->samples ? n : 0;
+		} else {
+			SkipRestOfLine( p );
+		}
+	}
+	if ( r->rate <= 0.0f ) {
+		r->rate = 30.0f;
+	}
+	if ( r->life <= 0.0f ) {
+		r->life = 0.5f;
+	}
+	if ( r != &scratch ) {
+		f->numRibbons++;
+	}
+	return qtrue;
+}
+
 static qboolean M2FX_Parse( const char *text, m2fxFile_t *f ) {
 	const char	*p = text;
 	const char	*token;
@@ -477,6 +605,10 @@ static qboolean M2FX_Parse( const char *text, m2fxFile_t *f ) {
 				if ( !M2FX_ParseBillboard( &p, f, index ) ) {
 					return qfalse;
 				}
+			} else if ( !Q_stricmp( token, "ribbon" ) ) {
+				if ( !M2FX_ParseRibbon( &p, f, index ) ) {
+					return qfalse;
+				}
 			} else if ( !Q_stricmp( token, "particle" ) ) {
 				if ( !M2FX_ParseEmitter( &p, f, index ) ) {
 					return qfalse;
@@ -528,6 +660,170 @@ static void M2FX_DrawBillboards( const m2fxFile_t *f, const m2fxInstance_t *in, 
 				v[j].modulate[0] = v[j].modulate[1] = v[j].modulate[2] = v[j].modulate[3] = 255;
 			}
 			trap->R_AddPolysToScene( bb->shader, 3, v, 1 );
+		}
+	}
+}
+
+// where a ribbon's emitter is at a time of the model's loop (game model units) and its up axis
+static void M2FX_RibbonAt( const m2fxRibbon_t *r, float ms, float *out ) {
+	const float	*a, *b;
+	float		x, fr;
+	int			i, k;
+
+	if ( r->numSamples <= 0 ) {
+		VectorClear( out );
+		VectorSet( out + 3, 0, 0, 1 );
+		return;
+	}
+	if ( r->numSamples == 1 || r->loopMs <= 0.0f || r->stepMs <= 0.0f ) {
+		memcpy( out, r->samples, 6 * sizeof( float ) );
+		return;
+	}
+	ms = fmodf( ms, r->loopMs );
+	if ( ms < 0.0f ) {
+		ms += r->loopMs;
+	}
+	x = ms / r->stepMs;
+	i = (int)x;
+	fr = x - i;
+	a = r->samples + ( i % r->numSamples ) * 6;
+	b = r->samples + ( ( i + 1 ) % r->numSamples ) * 6;
+	for ( k = 0; k < 6; k++ ) {
+		out[k] = a[k] + ( b[k] - a[k] ) * fr;
+	}
+}
+
+// one 60 Hz step of the ribbons of an instance's part; timeMs: the game time of the step (the model's loop runs on it)
+static void M2FX_StepRibbons( const m2fxFile_t *f, m2fxInstance_t *in, const vec3_t boltOrigin, vec3_t modelAxis[3], float timeMs ) {
+	int ri;
+
+	for ( ri = 0; ri < f->numRibbons; ri++ ) {
+		const m2fxRibbon_t	*r = &f->ribbons[ri];
+		const m2fxPart_t	*part;
+		m2fxRibbonState_t	*st = &in->ribbons[ri];
+		float				s[6];
+		vec3_t				c, up, d;
+		int					i, capacity;
+
+		if ( r->part != in->part || !r->shader ) {
+			continue;
+		}
+		part = &f->parts[r->part];
+		capacity = Q_min( M2FX_MAX_EDGES, (int)ceilf( r->rate * r->life ) + 3 );
+
+		M2FX_RibbonAt( r, timeMs, s );
+		VectorSubtract( s, part->origin, d );
+		if ( in->ribbonsAttached ) {
+			VectorCopy( d, c );
+			VectorCopy( s + 3, up );
+		} else {
+			M2FX_ToWorld( modelAxis, d, c );
+			VectorAdd( c, boltOrigin, c );
+			M2FX_ToWorld( modelAxis, s + 3, up );
+		}
+		VectorNormalize( up );
+
+		// age the edges (0 is the newest) and drop the expired ones from the end
+		for ( i = 0; i < st->count; i++ ) {
+			st->age[i] += M2FX_TICK;
+		}
+		while ( st->count > 0 && st->age[st->count - 1] > r->life ) {
+			st->count--;
+		}
+		if ( M2FX_Track( &r->visible, part, in->clockMs, 1.0f ) == 0.0f ) {
+			st->spawnAcc = 0.0f;
+			continue;
+		}
+
+#define M2FX_PUSH_EDGE() do { \
+			if ( st->count >= capacity ) st->count = capacity - 1; \
+			memmove( st->pos + 1, st->pos, st->count * sizeof( vec3_t ) ); \
+			memmove( st->up + 1, st->up, st->count * sizeof( vec3_t ) ); \
+			memmove( st->age + 1, st->age, st->count * sizeof( float ) ); \
+			VectorCopy( c, st->pos[0] ); VectorCopy( up, st->up[0] ); st->age[0] = 0.0f; \
+			st->count++; \
+		} while ( 0 )
+
+		if ( st->count == 0 ) {
+			M2FX_PUSH_EDGE();
+			M2FX_PUSH_EDGE();
+			st->spawnAcc = 0.0f;
+			continue;
+		}
+		// the newest edge rides on the emitter until the next one is due
+		VectorCopy( c, st->pos[0] );
+		VectorCopy( up, st->up[0] );
+		st->age[0] = 0.0f;
+		st->spawnAcc += r->rate * M2FX_TICK;
+		while ( st->spawnAcc >= 1.0f ) {
+			st->spawnAcc -= 1.0f;
+			M2FX_PUSH_EDGE();
+		}
+#undef M2FX_PUSH_EDGE
+	}
+}
+
+static void M2FX_DrawRibbons( const m2fxFile_t *f, const m2fxInstance_t *in, const vec3_t boltOrigin, vec3_t modelAxis[3] ) {
+	int ri;
+
+	for ( ri = 0; ri < f->numRibbons; ri++ ) {
+		const m2fxRibbon_t		*r = &f->ribbons[ri];
+		const m2fxPart_t		*part;
+		const m2fxRibbonState_t	*st = &in->ribbons[ri];
+		float					above, below, alpha, uSpan, v1;
+		qboolean				additive;
+		byte					rgba[4];
+		vec3_t					top[M2FX_MAX_EDGES], bottom[M2FX_MAX_EDGES];
+		int						i, k;
+
+		if ( r->part != in->part || !r->shader || st->count < 2 ) {
+			continue;
+		}
+		part = &f->parts[r->part];
+		above = M2FX_Track( &r->above, part, in->clockMs, 0.0f ) * part->scale;
+		below = M2FX_Track( &r->below, part, in->clockMs, 0.0f ) * part->scale;
+		alpha = M2FX_Track( &r->alpha, part, in->clockMs, 1.0f );
+		additive = ( r->blend == 3 || r->blend == 4 ) ? qtrue : qfalse;
+		for ( k = 0; k < 3; k++ ) {
+			float c = r->color[k] * cg_m2fxColorScale.value;
+			if ( additive ) {
+				c *= alpha;		// added light: the alpha weighs the colour
+			}
+			c = Com_Clamp( 0.0f, 1.0f, c );
+			if ( cg_m2fxGamma.value != 1.0f && cg_m2fxGamma.value > 0.0f ) {
+				c = powf( c, cg_m2fxGamma.value );
+			}
+			rgba[k] = (byte)( c * 255.0f + 0.5f );
+		}
+		rgba[3] = additive ? 255 : (byte)( Com_Clamp( 0.0f, 1.0f, alpha ) * 255.0f + 0.5f );
+		uSpan = 1.0f / r->cols;
+		v1 = 1.0f / r->rows;
+
+		for ( i = 0; i < st->count; i++ ) {
+			vec3_t p, u;
+			if ( in->ribbonsAttached ) {
+				M2FX_ToWorld( modelAxis, st->pos[i], p );
+				VectorAdd( p, boltOrigin, p );
+				M2FX_ToWorld( modelAxis, st->up[i], u );
+			} else {
+				VectorCopy( st->pos[i], p );
+				VectorCopy( st->up[i], u );
+			}
+			VectorMA( p, above, u, top[i] );
+			VectorMA( p, -below, u, bottom[i] );
+		}
+		for ( i = 0; i + 1 < st->count; i++ ) {
+			polyVert_t	v[4];
+			float		u0 = Q_min( 1.0f, st->age[i] / r->life ) * uSpan, u1 = Q_min( 1.0f, st->age[i + 1] / r->life ) * uSpan;
+
+			VectorCopy( bottom[i], v[0].xyz );		v[0].st[0] = u0; v[0].st[1] = v1;
+			VectorCopy( bottom[i + 1], v[1].xyz );	v[1].st[0] = u1; v[1].st[1] = v1;
+			VectorCopy( top[i + 1], v[2].xyz );		v[2].st[0] = u1; v[2].st[1] = 0.0f;
+			VectorCopy( top[i], v[3].xyz );			v[3].st[0] = u0; v[3].st[1] = 0.0f;
+			for ( k = 0; k < 4; k++ ) {
+				memcpy( v[k].modulate, rgba, 4 );
+			}
+			trap->R_AddPolysToScene( r->shader, 4, v, 1 );
 		}
 	}
 }
@@ -595,7 +891,7 @@ int CG_M2FX_ForModel( const char *modelPath ) {
 		Com_Printf( S_COLOR_YELLOW "CG_M2FX: %s is not an emitter file this build reads - not used\n", name );
 		return -1;
 	}
-	Com_Printf( "CG_M2FX: %s: %d part(s), %d emitter(s)\n", name, f->numParts, f->numEmitters );
+	Com_Printf( "CG_M2FX: %s: %d part(s), %d emitter(s), %d ribbon(s), %d billboard(s)\n", name, f->numParts, f->numEmitters, f->numRibbons, f->numBillboards );
 	return s_numFiles - 1;
 }
 
@@ -1099,6 +1395,7 @@ void CG_M2FX_Run( int file, int part, int key, const vec3_t boltOrigin, vec3_t m
 		if ( c->inUse && cg.time - c->lastTime > 2000 ) {
 			// not asked for in a while: its model is gone
 			free( c->emitters );
+			free( c->ribbons );
 			memset( c, 0, sizeof( *c ) );
 		}
 		if ( c->inUse && c->file == file && c->key == key && c->part == part ) {
@@ -1116,9 +1413,14 @@ void CG_M2FX_Run( int file, int part, int key, const vec3_t boltOrigin, vec3_t m
 		}
 		memset( in, 0, sizeof( *in ) );
 		in->emitters = (m2fxEmitterState_t *)calloc( f->numEmitters ? f->numEmitters : 1, sizeof( m2fxEmitterState_t ) );
-		if ( !in->emitters ) {
+		in->ribbons = (m2fxRibbonState_t *)calloc( f->numRibbons ? f->numRibbons : 1, sizeof( m2fxRibbonState_t ) );
+		if ( !in->emitters || !in->ribbons ) {
+			free( in->emitters );
+			free( in->ribbons );
+			memset( in, 0, sizeof( *in ) );
 			return;
 		}
+		in->ribbonsAttached = s_attachAll;
 		in->inUse = qtrue;
 		in->file = file;
 		in->key = key;
@@ -1134,6 +1436,11 @@ void CG_M2FX_Run( int file, int part, int key, const vec3_t boltOrigin, vec3_t m
 	if ( dt > M2FX_MAX_CATCHUP ) {
 		dt = M2FX_MAX_CATCHUP;
 	}
+	if ( in->ribbonsAttached != s_attachAll ) {
+		// the ribbons' edges were kept in the other space: start them again
+		memset( in->ribbons, 0, ( f->numRibbons ? f->numRibbons : 1 ) * sizeof( m2fxRibbonState_t ) );
+		in->ribbonsAttached = s_attachAll;
+	}
 	in->timeAcc += dt;
 	steps = (int)( in->timeAcc / M2FX_TICK );
 	in->timeAcc -= steps * M2FX_TICK;
@@ -1141,9 +1448,14 @@ void CG_M2FX_Run( int file, int part, int key, const vec3_t boltOrigin, vec3_t m
 		in->tick++;
 		in->clockMs += M2FX_TICK * 1000.0f;
 		M2FX_Step( f, in, boltOrigin, modelAxis );
+		if ( f->numRibbons ) {
+			// the game time of this step: the model's loop is started on it (CG_M2FX_ModelAnim)
+			M2FX_StepRibbons( f, in, boltOrigin, modelAxis, (float)cg.time - ( in->timeAcc + ( steps - 1 - i ) * M2FX_TICK ) * 1000.0f );
+		}
 	}
 	M2FX_Draw( f, in, boltOrigin, modelAxis );
 	M2FX_DrawBillboards( f, in, boltOrigin, modelAxis );
+	M2FX_DrawRibbons( f, in, boltOrigin, modelAxis );
 
 	trap->Cvar_Update( &cg_m2fxDebug );
 	if ( cg_m2fxDebug.integer ) {
@@ -1251,8 +1563,16 @@ void CG_M2FX_ModelAnim( int file, void *ghoul2, int modelIndex, int key ) {
 			slot = i;
 		}
 	}
-	trap->G2API_SetBoneAnim( ghoul2, modelIndex, "model_root", 0, f->animFrames, BONE_ANIM_OVERRIDE_LOOP,
-		( f->animFps > 0 ? f->animFps : 20 ) / 20.0f, cg.time, -1, 0 );
+	{
+		// started on a whole number of loops of the game time, so ribbons that follow the loop (M2FX_StepRibbons)
+		// can tell where it is from the time alone
+		int fps = f->animFps > 0 ? f->animFps : 20;
+		int loopMs = f->animFrames * 1000 / fps;
+		int start = loopMs > 0 ? cg.time - cg.time % loopMs : cg.time;
+
+		trap->G2API_SetBoneAnim( ghoul2, modelIndex, "model_root", 0, f->animFrames, BONE_ANIM_OVERRIDE_LOOP,
+			fps / 20.0f, start, -1, 0 );
+	}
 	started[slot].key = key;
 	started[slot].ghoul2 = ghoul2;
 	started[slot].time = cg.time ? cg.time : 1;
