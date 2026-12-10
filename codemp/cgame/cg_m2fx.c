@@ -23,6 +23,7 @@ Models without an .m2fx file are not affected in any way.
 */
 
 #include "cg_local.h"
+#include "ghoul2/G2.h"
 
 #define M2FX_MAX_FILES		64
 #define M2FX_MAX_PARTS		16		// per file
@@ -101,6 +102,7 @@ typedef struct m2fxPart_s {
 typedef struct m2fxFile_s {
 	char			name[MAX_QPATH];
 	qboolean		valid;
+	int				animFrames, animFps;	// the model's own loop (a weapon with moving parts)
 	int				numParts, numEmitters;
 	m2fxPart_t		parts[M2FX_MAX_PARTS];
 	m2fxEmitter_t	emitters[M2FX_MAX_EMITTERS];
@@ -314,6 +316,11 @@ static qboolean M2FX_Parse( const char *text, m2fxFile_t *f ) {
 		if ( !token[0] ) {
 			break;
 		}
+		if ( !Q_stricmp( token, "anim" ) ) {
+			f->animFrames = M2FX_Int( &p );
+			f->animFps = M2FX_Int( &p );
+			continue;
+		}
 		if ( Q_stricmp( token, "part" ) || f->numParts >= M2FX_MAX_PARTS ) {
 			return qfalse;
 		}
@@ -364,7 +371,7 @@ static qboolean M2FX_Parse( const char *text, m2fxFile_t *f ) {
 			}
 		}
 	}
-	return f->numParts > 0;
+	return ( f->numParts > 0 || f->animFrames > 1 ) ? qtrue : qfalse;
 }
 
 /*
@@ -1056,4 +1063,37 @@ void CG_M2FX_Player( centity_t *cent, clientInfo_t *ci ) {
 		}
 		CG_M2FX_Run( file, i, ( cent->currentState.number << 6 ) | 0x20 | i, origin, axis );
 	}
+}
+
+/*
+A weapon model with moving parts comes with its own skeleton and one looped animation (the .m2fx file
+says how long). The game never animates a held saber model, so it is started here, once per model instance.
+*/
+void CG_M2FX_ModelAnim( int file, void *ghoul2, int modelIndex, int key ) {
+	static struct { int key; void *ghoul2; int time; } started[32];
+	const m2fxFile_t	*f;
+	int					i, slot = 0, oldest = 0x7FFFFFFF;
+
+	if ( !CG_M2FX_Active( file ) || !ghoul2 ) {
+		return;
+	}
+	f = s_files[file];
+	if ( f->animFrames < 2 ) {
+		return;
+	}
+	for ( i = 0; i < 32; i++ ) {
+		if ( started[i].key == key && started[i].ghoul2 == ghoul2 && started[i].time ) {
+			started[i].time = cg.time;
+			return;
+		}
+		if ( started[i].time < oldest ) {
+			oldest = started[i].time;
+			slot = i;
+		}
+	}
+	trap->G2API_SetBoneAnim( ghoul2, modelIndex, "model_root", 0, f->animFrames, BONE_ANIM_OVERRIDE_LOOP,
+		( f->animFps > 0 ? f->animFps : 20 ) / 20.0f, cg.time, -1, 0 );
+	started[slot].key = key;
+	started[slot].ghoul2 = ghoul2;
+	started[slot].time = cg.time ? cg.time : 1;
 }

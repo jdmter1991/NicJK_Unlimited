@@ -2764,6 +2764,7 @@ qboolean CG_M2FX_Active( int file );
 int CG_M2FX_PartForBolt( int file, const char *bolt );
 void CG_M2FX_Run( int file, int part, int key, const vec3_t boltOrigin, vec3_t modelAxis[3] );
 void CG_M2FX_Player( centity_t *cent, clientInfo_t *ci );
+void CG_M2FX_ModelAnim( int file, void *ghoul2, int modelIndex, int key );
 void CG_MapFX_Add( void );
 
 // cg_effects.c

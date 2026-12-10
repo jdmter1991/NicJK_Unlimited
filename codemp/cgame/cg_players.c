@@ -11539,7 +11539,11 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 	if ( !cl_paused.integer ) {
 		int m2fx = CG_M2FX_ForModel( client->saber[saberNum].model );
 		if ( CG_M2FX_Active( m2fx ) ) {
-			int part = CG_M2FX_PartForBolt( m2fx, va( "*blade%d", bladeNum + 1 ) );
+			int part;
+
+			// the saber model's own loop, when it has moving parts
+			CG_M2FX_ModelAnim( m2fx, scent->ghoul2, useModelIndex, ( scent->currentState.number << 6 ) | ( saberNum << 4 ) );
+			part = CG_M2FX_PartForBolt( m2fx, va( "*blade%d", bladeNum + 1 ) );
 			if ( part >= 0 ) {
 				vec3_t	m2Origin, m2Axis[3];
 				int		r;
