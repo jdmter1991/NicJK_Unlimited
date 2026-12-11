@@ -4624,6 +4624,15 @@ int CG_TorsoAnimShown( centity_t *cent )
 	const entityState_t	*s = &cent->currentState;
 	int					two;
 
+	// NicJK: a model whose skeleton file runs with the whole body ("nicjk-torso: legs": a WoW character's motions,
+	// from wow.export) swings its arms with the legs while walking or running, weapons drawn or not, as in WoW -
+	// where this game holds the torso in its saber stance
+	if ( s->number >= 0 && s->number < MAX_CLIENTS && BG_SaberStanceAnim( s->torsoAnim )
+		&& ( PM_RunningAnim( s->legsAnim ) || PM_WalkingAnim( s->legsAnim ) ) && BG_AnimRemap_TorsoLegsClient( s->number ) )
+	{
+		return s->legsAnim;
+	}
+
 	{	// NicJK: charging its gun's alt on a SWTOR skeleton - SWTOR's charge
 		int ch = CG_GunChargeAnim( cent );
 		if ( ch >= 0 )

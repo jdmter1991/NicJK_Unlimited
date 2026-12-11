@@ -49,6 +49,10 @@ animation_t *BG_AnimRemap_Pmove( int clientNum, int animIndex, const char *model
 // was looked up this map (pmove asks for it every command).
 qboolean BG_AnimRemap_SwtorClient( int clientNum );
 
+// The client's model is on a skeleton file whose moves run with the whole body ("nicjk-torso: legs" in its
+// animation.cfg, a WoW character's motions from wow.export): walking and running are shown on the torso too.
+qboolean BG_AnimRemap_TorsoLegsClient( int clientNum );
+
 // The model (name or "model/skin") is drawn with a humanoid-bone skeleton file of its own - its "skeleton" line or
 // the GLA its model.glm names (Durasteel Studio's _humanoid_swtor, a SWTOR character on its own copy, MovieDuels'):
 // the server poses its own Ghoul2 model for it then, so its saber's traces follow the frames it is drawn with.

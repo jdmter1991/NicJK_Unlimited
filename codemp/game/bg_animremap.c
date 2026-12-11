@@ -111,6 +111,7 @@ typedef struct {
 	int		numRemaps;
 	qboolean hasTiming;
 	qboolean swtor;			// on a skeleton file with SWTOR's moves and timing (see AR_FindSkel)
+	qboolean torsoLegs;		// its skeleton file's moves run with the whole body ("nicjk-torso: legs")
 	animation_t *visual;	// NULL when numRemaps == 0
 	animation_t *pmove;		// NULL unless hasTiming
 } arSet_t;
@@ -132,6 +133,9 @@ typedef struct {
 	qboolean	ok;
 	int			slot;				// bgAllAnims slot holding the table (-1 none)
 	animation_t	*table;
+	qboolean	torsoLegs;			// its animation.cfg says "nicjk-torso: legs": walking and running move the
+								// whole body (a WoW character's motions: the arms swing with the legs, also
+								// with weapons drawn), where this game holds the torso in its stance
 	qboolean	ownTiming;			// its animation.cfg says "nicjk-timing: own" (Durasteel Studio's SWTOR
 									// moves): gameplay takes its lengths, as a model on its own SWTOR skeleton
 } arSkel_t;
@@ -147,6 +151,7 @@ typedef struct {
 static arSkelLine_t	ar_skelLines[AR_MAX_SKELLINES];
 static int			ar_numSkelLines;
 static qboolean		ar_cfgOwnTiming;	// the last AR_ReadAnimationCfg's file has the mark
+static qboolean		ar_cfgTorsoLegs;	// ... and "nicjk-torso: legs"
 static arSkel_t		ar_skels[AR_MAX_SKELS];
 static int			ar_numSkels;
 static animation_t	ar_skelTables[AR_MAX_SKELS][MAX_TOTALANIMATIONS];
@@ -269,6 +274,7 @@ static int AR_ReadAnimationCfg( const char *path, animation_t *table ) {
 	buf[len] = 0;
 	trap->FS_Close( f );
 	ar_cfgOwnTiming = strstr( buf, "nicjk-timing: own" ) ? qtrue : qfalse;
+	ar_cfgTorsoLegs = strstr( buf, "nicjk-torso: legs" ) ? qtrue : qfalse;
 
 	for ( line = buf; line && *line; line = next ) {
 		char name[AR_NAME];
@@ -340,6 +346,7 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 	s->table = ar_skelTables[s - ar_skels];
 	found = AR_ReadAnimationCfg( folderCfg, s->table );
 	s->ownTiming = ar_cfgOwnTiming;
+	s->torsoLegs = ar_cfgTorsoLegs;
 	if ( found <= 0 ) {
 		Com_Printf( S_COLOR_YELLOW "AnimRemap: %s.gla has no readable %s; the model is replaced as usual\n", gla, folderCfg );
 		return NULL;
@@ -919,6 +926,7 @@ static int AR_FindOrBuildSet( const char *model, const char *skin, const char *g
 		char tgla[MAX_QPATH];
 		arSkel_t *ts = AR_ModelGLA( model, tgla, sizeof( tgla ) ) ? AR_FindSkel( tgla ) : NULL;
 
+		set->torsoLegs = ( ts && ts->torsoLegs ) ? qtrue : qfalse;
 		if ( ts && ts->ownTiming ) {
 			int timed = 0;
 			set->swtor = qtrue;
@@ -1084,6 +1092,13 @@ qboolean BG_AnimRemap_SwtorClient( int clientNum ) {
 		|| ar_clients[clientNum].set < 0 || ar_clients[clientNum].set >= ar_numSets )
 		return qfalse;
 	return ar_sets[ar_clients[clientNum].set].swtor;
+}
+
+qboolean BG_AnimRemap_TorsoLegsClient( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS || ar_clients[clientNum].version != ar_version
+		|| ar_clients[clientNum].set < 0 || ar_clients[clientNum].set >= ar_numSets )
+		return qfalse;
+	return ar_sets[ar_clients[clientNum].set].torsoLegs;
 }
 
 void BG_AnimRemap_Reload( void ) {
