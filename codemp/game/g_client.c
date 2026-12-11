@@ -722,6 +722,15 @@ static qboolean G_SpawnAreaGround( vec3_t origin, vec3_t angles ) {
 		if ( trap->PointContents( tr.endpos, ENTITYNUM_NONE ) & ( CONTENTS_WATER | CONTENTS_LAVA | CONTENTS_SLIME | CONTENTS_NODROP ) ) {
 			continue;
 		}
+		{	// open sky above: not under stairs, arches or roofs, where bots got stuck
+			trace_t	up;
+			vec3_t	top;
+			VectorSet( top, tr.endpos[0], tr.endpos[1], tr.endpos[2] + 8192 );
+			trap->Trace( &up, tr.endpos, playerMins, playerMaxs, top, ENTITYNUM_NONE, MASK_SOLID, qfalse, 0, 0 );
+			if ( up.fraction < 1.0f && !( up.surfaceFlags & SURF_SKY ) ) {
+				continue;
+			}
+		}
 		VectorAdd( tr.endpos, playerMins, mins );
 		VectorAdd( tr.endpos, playerMaxs, maxs );
 		num = trap->EntitiesInBox( mins, maxs, touch, MAX_GENTITIES );
