@@ -676,6 +676,82 @@ go to a random point that doesn't telefrag
 ================
 */
 #define	MAX_SPAWN_POINTS	128
+/*
+NicJK: g_spawnArea "x y radius" (off when empty) keeps deathmatch spawns to one part of a big map, for tests and
+showcases (everyone fights in the same place). Read when a spawn point is picked. With a fourth number, the ground
+height there ("x y radius z"), players spawn on open ground anywhere in the circle (a square with few spawn points).
+*/
+static char		s_spawnAreaText[64];
+static float	s_spawnArea[4];
+static int		s_spawnAreaValues;
+
+static void G_ReadSpawnArea( void ) {
+	char	buf[64];
+
+	trap->Cvar_VariableStringBuffer( "g_spawnArea", buf, sizeof( buf ) );
+	if ( strcmp( buf, s_spawnAreaText ) ) {
+		Q_strncpyz( s_spawnAreaText, buf, sizeof( s_spawnAreaText ) );
+		s_spawnAreaValues = sscanf( buf, "%f %f %f %f", &s_spawnArea[0], &s_spawnArea[1], &s_spawnArea[2], &s_spawnArea[3] );
+		if ( s_spawnAreaValues < 3 || s_spawnArea[2] <= 0 )
+			s_spawnAreaValues = 0;
+	}
+}
+
+// a free place on the ground inside the area (g_spawnArea with a ground height), facing its middle
+static qboolean G_SpawnAreaGround( vec3_t origin, vec3_t angles ) {
+	int		tries;
+
+	G_ReadSpawnArea();
+	if ( s_spawnAreaValues < 4 ) {
+		return qfalse;
+	}
+	for ( tries = 0; tries < 40; tries++ ) {
+		float	a = Q_flrand( 0.0f, 2.0f * M_PI ), d = s_spawnArea[2] * sqrtf( Q_flrand( 0.0f, 1.0f ) );
+		vec3_t	start, end;
+		trace_t	tr;
+		int		i, num, touch[MAX_GENTITIES];
+		vec3_t	mins, maxs;
+		qboolean taken = qfalse;
+
+		VectorSet( start, s_spawnArea[0] + cosf( a ) * d, s_spawnArea[1] + sinf( a ) * d, s_spawnArea[3] + 128 );
+		VectorSet( end, start[0], start[1], s_spawnArea[3] - 128 );
+		trap->Trace( &tr, start, playerMins, playerMaxs, end, ENTITYNUM_NONE, MASK_PLAYERSOLID, qfalse, 0, 0 );
+		if ( tr.startsolid || tr.allsolid || tr.fraction >= 1.0f || tr.plane.normal[2] < 0.7f ) {
+			continue;	// under a roof, in a wall, or no floor near the ground height
+		}
+		if ( trap->PointContents( tr.endpos, ENTITYNUM_NONE ) & ( CONTENTS_WATER | CONTENTS_LAVA | CONTENTS_SLIME | CONTENTS_NODROP ) ) {
+			continue;
+		}
+		VectorAdd( tr.endpos, playerMins, mins );
+		VectorAdd( tr.endpos, playerMaxs, maxs );
+		num = trap->EntitiesInBox( mins, maxs, touch, MAX_GENTITIES );
+		for ( i = 0; i < num; i++ ) {
+			if ( g_entities[touch[i]].client ) {
+				taken = qtrue;
+			}
+		}
+		if ( taken ) {
+			continue;
+		}
+		VectorCopy( tr.endpos, origin );
+		origin[2] += 9;
+		VectorSet( angles, 0, RAD2DEG( atan2f( s_spawnArea[1] - origin[1], s_spawnArea[0] - origin[0] ) ), 0 );
+		return qtrue;
+	}
+	return qfalse;
+}
+
+static qboolean G_SpotOutsideSpawnArea( const gentity_t *spot ) {
+	const float *area = s_spawnArea;
+
+	G_ReadSpawnArea();
+	if ( !s_spawnAreaValues ) {
+		return qfalse;
+	}
+	return ( ( spot->s.origin[0] - area[0] ) * ( spot->s.origin[0] - area[0] )
+		+ ( spot->s.origin[1] - area[1] ) * ( spot->s.origin[1] - area[1] ) > area[2] * area[2] ) ? qtrue : qfalse;
+}
+
 gentity_t *SelectRandomDeathmatchSpawnPoint( qboolean isbot ) {
 	gentity_t	*spot;
 	int			count;
@@ -686,7 +762,7 @@ gentity_t *SelectRandomDeathmatchSpawnPoint( qboolean isbot ) {
 	spot = NULL;
 
 	while ((spot = G_Find (spot, FOFS(classname), "info_player_deathmatch")) != NULL && count < MAX_SPAWN_POINTS) {
-		if ( SpotWouldTelefrag( spot ) ) {
+		if ( SpotWouldTelefrag( spot ) || G_SpotOutsideSpawnArea( spot ) ) {
 			continue;
 		}
 
@@ -780,7 +856,7 @@ gentity_t *SelectRandomFurthestSpawnPoint ( vec3_t avoidPoint, vec3_t origin, ve
 	if ( !numSpots )
 	{//couldn't find any of the above
 		while ((spot = G_Find (spot, FOFS(classname), "info_player_deathmatch")) != NULL) {
-			if ( SpotWouldTelefrag( spot ) ) {
+			if ( SpotWouldTelefrag( spot ) || G_SpotOutsideSpawnArea( spot ) ) {
 				continue;
 			}
 
@@ -935,7 +1011,10 @@ Chooses a player start, deathmatch start, etc
 ============
 */
 gentity_t *SelectSpawnPoint ( vec3_t avoidPoint, vec3_t origin, vec3_t angles, team_t team, qboolean isbot ) {
-	return SelectRandomFurthestSpawnPoint( avoidPoint, origin, angles, team, isbot );
+	gentity_t *spot = SelectRandomFurthestSpawnPoint( avoidPoint, origin, angles, team, isbot );
+
+	G_SpawnAreaGround( origin, angles );	// NicJK: anywhere on the ground of the g_spawnArea square
+	return spot;
 
 	/*
 	gentity_t	*spot;
@@ -990,7 +1069,7 @@ gentity_t *SelectInitialSpawnPoint( vec3_t origin, vec3_t angles, team_t team, q
 		}
 	}
 
-	if ( !spot || SpotWouldTelefrag( spot ) ) {
+	if ( !spot || SpotWouldTelefrag( spot ) || G_SpotOutsideSpawnArea( spot ) ) {
 		return SelectSpawnPoint( vec3_origin, origin, angles, team, isbot );
 	}
 

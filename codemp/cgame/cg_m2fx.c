@@ -1487,6 +1487,9 @@ void CG_M2FX_Player( centity_t *cent, clientInfo_t *ci ) {
 	if ( !cent || !cent->ghoul2 ) {
 		return;
 	}
+	char	skin[MAX_QPATH];
+
+	skin[0] = 0;
 	if ( cent->currentState.eType == ET_NPC ) {
 		// an NPC's model is named by the server: "models/players/<name>/model.glm*<skin>"
 		const char	*cs = CG_ConfigString( CS_MODELS + cent->currentState.modelindex );
@@ -1499,14 +1502,33 @@ void CG_M2FX_Player( centity_t *cent, clientInfo_t *ci ) {
 		star = strchr( path, '*' );
 		if ( star ) {
 			*star = 0;
+			Q_strncpyz( skin, star + 1, sizeof( skin ) );
 		}
 	} else {
 		if ( !ci || !ci->modelName[0] ) {
 			return;
 		}
 		Com_sprintf( path, sizeof( path ), "models/players/%s/model.glm", ci->modelName );
+		Q_strncpyz( skin, ci->skinName, sizeof( skin ) );
 	}
-	file = CG_M2FX_ForModel( path );
+	file = -1;
+	if ( skin[0] && Q_stricmp( skin, "default" ) && !strchr( skin, '/' ) && !strchr( skin, '|' ) ) {
+		// a skin may have its own effects: model_<skin>.m2fx next to model.m2fx (wow.export: a helmet's fire
+		// is not drawn on the skin without the helmet)
+		char	dir[MAX_QPATH], skinPath[MAX_QPATH];
+		char	*slash;
+
+		Q_strncpyz( dir, path, sizeof( dir ) );
+		slash = strrchr( dir, '/' );
+		if ( slash ) {
+			*slash = 0;
+			Com_sprintf( skinPath, sizeof( skinPath ), "%s/model_%s.glm", dir, skin );
+			file = CG_M2FX_ForModel( skinPath );
+		}
+	}
+	if ( !CG_M2FX_Active( file ) ) {
+		file = CG_M2FX_ForModel( path );
+	}
 	if ( !CG_M2FX_Active( file ) ) {
 		return;
 	}

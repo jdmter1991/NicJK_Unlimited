@@ -51,6 +51,8 @@ a whole group by prefix, e.g. "BOTH_A1_* BOTH_A5_*".
 #include "anims.h"
 #include "bg_animremap.h"
 
+qboolean BG_InDeathAnim( int anim );
+
 #ifdef _GAME
 	#include "g_local.h"
 #elif defined(_CGAME)
@@ -907,7 +909,9 @@ static int AR_FindOrBuildSet( const char *model, const char *skin, const char *g
 						set->visual[i] = own->table[i];
 						continue;
 					}
-					set->visual[i] = AR_MakeEntry( &base[i], &own->table[i], own->table[i].loopFrames != -1 ? AR_FREE : AR_FIT );
+					// (a death is shown at its own pace too: the game's deaths last from half a second to six,
+						// one death of another game stretched over them plays in slow motion or in a blink)
+						set->visual[i] = AR_MakeEntry( &base[i], &own->table[i], ( own->table[i].loopFrames != -1 || BG_InDeathAnim( i ) ) ? AR_FREE : AR_FIT );
 					if ( AR_AnimLen( &base[i] ) != AR_AnimLen( &own->table[i] ) )
 						differ++;
 					count++;

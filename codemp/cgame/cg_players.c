@@ -3242,17 +3242,18 @@ Animation numbers (what the server sends and the game code checks) never change.
 // _humanoid if the model fell back to the default one)
 static const char *CG_AnimRemapGLA( int entNum, clientInfo_t *ci )
 {
-	static void *cachedG2[MAX_CLIENTS];
-	static char cachedModel[MAX_CLIENTS][MAX_QPATH];
+	// Read again every frame (a copy of a name): a client that just joined is drawn with another client's model
+	// until its own has loaded ("defer player models"), and its own instance may then sit at the same address -
+	// cached by the pointer, everyone after a WoW-skeleton player kept that model's frame table.
+	static int cachedTime[MAX_CLIENTS];
 	static char cachedGLA[MAX_CLIENTS][MAX_QPATH];
 	void *g2 = cg_entities[entNum].ghoul2;
 
 	if ( !g2 || !trap->G2_HaveWeGhoul2Models( g2 ) )
 		g2 = ci->ghoul2Model;
-	if ( g2 != cachedG2[entNum] || Q_stricmp( cachedModel[entNum], ci->modelName ) )
+	if ( cachedTime[entNum] != cg.time || !cg.time )
 	{
-		cachedG2[entNum] = g2;
-		Q_strncpyz( cachedModel[entNum], ci->modelName, sizeof( cachedModel[entNum] ) );
+		cachedTime[entNum] = cg.time;
 		cachedGLA[entNum][0] = 0;
 		if ( g2 && trap->G2_HaveWeGhoul2Models( g2 ) )
 			trap->G2API_GetGLAName( g2, 0, cachedGLA[entNum] );
@@ -11204,7 +11205,11 @@ void CG_G2SaberEffects(vec3_t start, vec3_t end, centity_t *owner)
 			{ //it succeeded with the ghoul2 trace
 				if (cg_fleshSparks.integer)
 					trap->FX_PlayEffectID( cgs.effects.mSaberBloodSparks, trace.endpos, trace.plane.normal, -1, -1, qfalse );
-				trap->S_StartSound(trace.endpos, trace.entityNum, CHAN_AUTO, trap->S_RegisterSound(va("sound/weapons/saber/saberhit%i.wav", Q_irand(1, 3))));
+				{	// NicJK: a weapon with its own hit sounds (a sword) makes those, not a lightsaber's
+					const clientInfo_t *oci = ( owner->currentState.number < MAX_CLIENTS ) ? &cgs.clientinfo[owner->currentState.number] : NULL;
+					qhandle_t hs = ( oci && oci->infoValid && oci->saber[0].hitSound[0] ) ? oci->saber[0].hitSound[Q_irand( 0, 2 )] : 0;
+					trap->S_StartSound(trace.endpos, trace.entityNum, CHAN_AUTO, hs ? hs : trap->S_RegisterSound(va("sound/weapons/saber/saberhit%i.wav", Q_irand(1, 3))));
+				}
 			}
 		}
 
@@ -11750,7 +11755,10 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 							if ( cg.time - client->saber[saberNum].blade[bladeNum].hitWallDebounceTime >= 100 )
 							{//ugh, need to have a real sound debouncer... or do this game-side
 								client->saber[saberNum].blade[bladeNum].hitWallDebounceTime = cg.time;
-								trap->S_StartSound ( trace.endpos, -1, CHAN_WEAPON, trap->S_RegisterSound( va("sound/weapons/saber/saberhitwall%i", Q_irand(1, 3)) ) );
+								// NicJK: a weapon with its own wall sounds (a sword) makes those, not a lightsaber's
+								trap->S_StartSound ( trace.endpos, -1, CHAN_WEAPON, client->saber[saberNum].bounceSound[0]
+									? client->saber[saberNum].bounceSound[Q_irand( 0, 2 )]
+									: trap->S_RegisterSound( va("sound/weapons/saber/saberhitwall%i", Q_irand(1, 3)) ) );
 							}
 						}
 					}
