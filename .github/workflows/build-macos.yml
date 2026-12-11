@@ -1,0 +1,176 @@
+name: build-macos
+
+# Started by the main build workflow after it has made a release (or by hand); the macOS builds are
+# added to that release. They run apart from the main build because GitHub's hosted macOS runners
+# are often at capacity: a job that gets no runner is cancelled, and the run it is in counts as
+# failed. Only Release is built (Debug archives were never released), so fewer runners are needed.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release to add the macOS builds to"
+        required: false
+        default: "latest-build"
+      commit:
+        description: "Commit to build (default: the branch tip)"
+        required: false
+        default: ""
+
+jobs:
+  macos-x86_64:
+    name: macOS ${{ matrix.arch }} ${{ matrix.build_type }} (${{ matrix.portable}})
+    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64]
+        build_type: [Release]
+        portable: [Portable]
+
+    steps:
+      - uses: actions/checkout@85e6279cec87321a52edac9c87bce653a07cf6c2 # v4.2.2
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          ref: ${{ github.event.inputs.commit || github.sha }}
+
+      - name: Setup NASM
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b
+
+      - name: Create Build Environment
+        run: cmake -E make_directory ${{ github.workspace }}/build
+
+      - name: Configure CMake
+        shell: bash
+        working-directory: ${{ github.workspace }}/build
+        run: |
+          OPTIONS="-DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} -DCMAKE_SYSTEM_PROCESSOR=${{ matrix.arch }} -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/install -DUseInternalOpenAL=ON"
+          OPTIONS+=" -DUseTurboJPEG=ON"
+          if [ "${{ matrix.portable }}" == "Portable" ]; then
+            OPTIONS+=" -DBuildPortableVersion=ON"
+          else
+            OPTIONS+=" -DBuildPortableVersion=OFF"
+          fi
+          cmake $GITHUB_WORKSPACE $OPTIONS
+
+      - name: Build
+        working-directory: ${{ github.workspace }}/build
+        shell: bash
+        run: cmake --build . -j $(getconf _NPROCESSORS_ONLN)
+
+      - name: Install
+        if: ${{ matrix.build_type == 'Release' }}
+        working-directory: ${{ github.workspace }}/build
+        shell: bash
+        run: cmake --install .
+
+      - name: Create NicJK binary archive
+        if: ${{ matrix.build_type == 'Release' }}
+        working-directory: ${{ github.workspace }}/install/JediAcademy
+        shell: bash
+        run: |
+          chmod +x nicjk.${{ matrix.arch }}.app/Contents/MacOS/nicjk.${{ matrix.arch }}
+          chmod +x nicjkded.${{ matrix.arch }}
+          codesign --force --deep --sign - nicjk.${{ matrix.arch }}.app 
+          codesign --force --deep --sign - nicjkded.${{ matrix.arch }}
+          tar -czvf NicJK-macos-${{ matrix.arch }}-${{ matrix.build_type }}-${{ matrix.portable }}.tar.gz *
+
+      - uses: actions/upload-artifact@6027e3dd177782cd8ab9af838c04fd81a07f1d47 # v4.6.2
+        if: ${{ matrix.build_type == 'Release' }}
+        with:
+          name: NicJK-macos-${{ matrix.arch }}-${{ matrix.build_type }}-${{ matrix.portable }}
+          path: ${{ github.workspace }}/install/JediAcademy/NicJK-macos-${{ matrix.arch }}-${{ matrix.build_type }}-${{ matrix.portable }}.tar.gz
+          if-no-files-found: error
+
+  macos-arm64:
+    name: macOS ${{ matrix.arch }} ${{ matrix.build_type }} (${{ matrix.portable}})
+    # arm64 runners are the scarcest; when none is free the x86_64 build is still added.
+    runs-on: macos-15
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64]
+        build_type: [Release]
+        portable: [Portable]
+
+    steps:
+      - uses: actions/checkout@85e6279cec87321a52edac9c87bce653a07cf6c2 # v4.2.2
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          ref: ${{ github.event.inputs.commit || github.sha }}
+
+      - name: Create Build Environment
+        run: cmake -E make_directory ${{ github.workspace }}/build
+
+      - name: Configure CMake
+        shell: bash
+        working-directory: ${{ github.workspace }}/build
+        run: |
+          OPTIONS="-DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} -DCMAKE_SYSTEM_PROCESSOR=${{ matrix.arch }} -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/install -DUseInternalOpenAL=ON"
+          OPTIONS+=" -DUseTurboJPEG=ON -DUseInternalPNGNeon=ON"
+          if [ "${{ matrix.portable }}" == "Portable" ]; then
+            OPTIONS+=" -DBuildPortableVersion=ON"
+          else
+            OPTIONS+=" -DBuildPortableVersion=OFF"
+          fi
+          cmake $GITHUB_WORKSPACE $OPTIONS
+
+      - name: Build
+        working-directory: ${{ github.workspace }}/build
+        shell: bash
+        run: cmake --build . -j $(getconf _NPROCESSORS_ONLN)
+
+      - name: Install
+        if: ${{ matrix.build_type == 'Release' }}
+        working-directory: ${{ github.workspace }}/build
+        shell: bash
+        run: cmake --install .
+
+      - name: Create NicJK binary archive
+        if: ${{ matrix.build_type == 'Release' }}
+        working-directory: ${{ github.workspace }}/install/JediAcademy
+        shell: bash
+        run: |
+          chmod +x nicjk.${{ matrix.arch }}.app/Contents/MacOS/nicjk.${{ matrix.arch }}
+          chmod +x nicjkded.${{ matrix.arch }}
+          codesign --force --deep --sign - nicjk.${{ matrix.arch }}.app 
+          codesign --force --deep --sign - nicjkded.${{ matrix.arch }}
+          tar -czvf NicJK-macos-${{ matrix.arch }}-${{ matrix.build_type }}-${{ matrix.portable }}.tar.gz *
+
+      - uses: actions/upload-artifact@6027e3dd177782cd8ab9af838c04fd81a07f1d47 # v4.6.2
+        if: ${{ matrix.build_type == 'Release' }}
+        with:
+          name: NicJK-macos-${{ matrix.arch }}-${{ matrix.build_type }}-${{ matrix.portable }}
+          path: ${{ github.workspace }}/install/JediAcademy/NicJK-macos-${{ matrix.arch }}-${{ matrix.build_type }}-${{ matrix.portable }}.tar.gz
+          if-no-files-found: error
+
+  create-macos:
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/NicJK_Unlimited' && (needs.macos-x86_64.result == 'success' || needs.macos-arm64.result == 'success') }}
+    needs: [macos-x86_64, macos-arm64]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download Artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: artifacts
+
+      - name: Add the macOS builds to the release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.release_tag || 'latest-build' }}"
+          for artifact_dir in artifacts/*; do
+            if [ -d "$artifact_dir" ]; then
+              for file in "$artifact_dir"/*; do
+                if [ -f "$file" ]; then
+                  filename=$(basename "$file" | sed -e 's/-Release-Non-Portable//' -e 's/-Release-Portable//' -e 's/^NicJK-/NicJK_Unlimited-/')
+                  cp "$file" "$filename"
+                  gh release upload "$TAG" "$filename" --clobber --repo ${{ github.repository }}
+                fi
+              done
+            fi
+          done
