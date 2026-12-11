@@ -1870,6 +1870,13 @@ typedef enum saber_styles_e {
 #define NEW_SABER_PARMS 1 //new .sab file features for jaPRO clientside
 
 #define SABER_NAME_LENGTH (64)
+// NicJK: saberInfo_t.holsterPlace
+#define SABER_HOLSTER_DEFAULT	0	// lightsabers: hip; WoW weapons: from wowSheathe
+#define SABER_HOLSTER_NONE		1	// stays in the hand (stock behaviour)
+#define SABER_HOLSTER_HIPS		2
+#define SABER_HOLSTER_BACK		3
+#define SABER_HOLSTER_LHIP		4
+
 typedef struct saberInfo_s {
 	char			name[SABER_NAME_LENGTH];				// entry in sabers.cfg, if any
 	char			fullName[SABER_NAME_LENGTH];			// the "Proper Name" of the saber, shown in UI
@@ -1940,6 +1947,12 @@ typedef struct saberInfo_s {
 	int				hitPersonEffect, hitPersonEffect2;		// none - if set, plays this effect when the saber/sword hits a person (instead of "saber/blood_sparks_mp.efx")
 	int				hitOtherEffect, hitOtherEffect2;		// none - if set, plays this effect when the saber/sword hits something else damagable (instead of "saber/saber_cut.efx")
 	int				bladeEffect, bladeEffect2;				// none - if set, plays this effect at the blade tag
+
+	// NicJK: where the hilt hangs while it is off (single player's holsterPlace keyword), and the WoW item data
+	// wow.export writes into its weapons (one- or two-handed, WoW's sheathe type)
+	int				holsterPlace;							// SABER_HOLSTER_* - DEFAULT: lightsabers on the hip, WoW weapons by wowSheathe
+	int				wowHands;								// 0 - 1 or 2: one- or two-handed in WoW
+	int				wowSheathe;								// 0 - WoW's sheathe type (1/2/4/7 back, 3/6 hip)
 
 	//done in game (server-side code)
 	float			knockbackScale, knockbackScale2;		// 0 - if non-zero, uses damage done to calculate an appropriate amount of knockback

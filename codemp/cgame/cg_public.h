@@ -716,6 +716,8 @@ typedef struct cgameImport_s {
 
 	struct {
 		float			(*R_Font_StrLenPixels)					( const char *text, const int iFontIndex, const float scale );
+		// NicJK engine only (cvar nicjk_cgext >= 1): a bone override matrix with translation, e.g. a hilt hung at a tag
+		qboolean		(*G2API_SetBoneAnglesMatrix)			( void *ghoul2, int modelIndex, const char *boneName, const mdxaBone_t *matrix, int flags, int blendTime, int currentTime );
 	} ext;
 } cgameImport_t;
 

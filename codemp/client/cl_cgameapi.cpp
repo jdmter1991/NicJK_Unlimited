@@ -541,6 +541,12 @@ static qboolean CL_G2API_SetBoneAngles( void *ghoul2, int modelIndex, const char
 	return re->G2API_SetBoneAngles( *((CGhoul2Info_v *)ghoul2), modelIndex, boneName, angles, flags, (const Eorientations)up, (const Eorientations)right, (const Eorientations)forward, modelList, blendTime , currentTime );
 }
 
+// NicJK: cgame import ext.G2API_SetBoneAnglesMatrix
+static qboolean CL_G2API_SetBoneAnglesMatrix( void *ghoul2, int modelIndex, const char *boneName, const mdxaBone_t *matrix, int flags, int blendTime, int currentTime ) {
+	if ( !ghoul2 || !matrix || !re->ext.G2API_SetBoneAnglesMatrixV ) return qfalse;
+	return re->ext.G2API_SetBoneAnglesMatrixV( *((CGhoul2Info_v *)ghoul2), modelIndex, boneName, *matrix, flags, blendTime, currentTime );
+}
+
 static qboolean CL_G2API_SetBoneAnim( void *ghoul2, const int modelIndex, const char *boneName, const int startFrame, const int endFrame, const int flags, const float animSpeed, const int currentTime, const float setFrame, const int blendTime ) {
 	if ( !ghoul2 ) return qfalse;
 	return re->G2API_SetBoneAnim( *((CGhoul2Info_v *)ghoul2), modelIndex, boneName, startFrame, endFrame, flags, animSpeed, currentTime, setFrame, blendTime );
@@ -1912,6 +1918,8 @@ void CL_BindCGame( void ) {
 		cgi.G2API_GetSurfaceName				= CL_G2API_GetSurfaceName;
 
 		cgi.ext.R_Font_StrLenPixels				= re->ext.Font_StrLenPixels;
+		cgi.ext.G2API_SetBoneAnglesMatrix		= CL_G2API_SetBoneAnglesMatrix;
+		Cvar_Get( "nicjk_cgext", "1", CVAR_ROM ); // tells the cgame the ext calls above exist
 
 		GetCGameAPI = (GetCGameAPI_t)cgvm->GetModuleAPI;
 		ret = GetCGameAPI( CGAME_API_VERSION, &cgi );
