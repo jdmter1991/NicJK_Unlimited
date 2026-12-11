@@ -536,6 +536,7 @@ void WP_SaberSetDefaults( saberInfo_t *saber ) {
 	saber->holsterPlace			= SABER_HOLSTER_DEFAULT;
 	saber->wowHands				= 0;
 	saber->wowSheathe			= 0;
+	saber->wowHasUnGrip			= qfalse;
 
 	//done in game (server-side code)
 	saber->knockbackScale2		= 0;			// 0 - if non-zero, uses damage done to calculate an appropriate amount of knockback
@@ -1926,6 +1927,17 @@ static void Saber_ParseWowSheathe( saberInfo_t *saber, const char **p ) {
 	}
 	saber->wowSheathe = n;
 }
+static void Saber_ParseWowUnGrip( saberInfo_t *saber, const char **p ) {
+	const char *value;
+	float m[12];
+	if ( COM_ParseString( p, &value ) )
+		return;
+	if ( sscanf( value, "%f %f %f %f %f %f %f %f %f %f %f %f", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5],
+		&m[6], &m[7], &m[8], &m[9], &m[10], &m[11] ) == 12 ) {
+		memcpy( saber->wowUnGrip, m, sizeof( m ) );
+		saber->wowHasUnGrip = qtrue;
+	}
+}
 
 
 /*
@@ -2133,6 +2145,7 @@ static keywordHash_t saberParseKeywords[] = {
 	{ "holsterPlace",			Saber_ParseHolsterPlace,		NULL	},
 	{ "wowHands",				Saber_ParseWowHands,			NULL	},
 	{ "wowSheathe",			Saber_ParseWowSheathe,			NULL	},
+	{ "wowUnGrip",			Saber_ParseWowUnGrip,			NULL	},
 	{ "noClashFlare",			Saber_ParseNoClashFlare,		NULL	},
 	{ "noClashFlare2",			Saber_ParseNoClashFlare2,		NULL	},
 	{ NULL,						NULL,							NULL	}

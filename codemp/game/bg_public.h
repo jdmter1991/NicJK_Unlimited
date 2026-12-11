@@ -1953,6 +1953,8 @@ typedef struct saberInfo_s {
 	int				holsterPlace;							// SABER_HOLSTER_* - DEFAULT: lightsabers on the hip, WoW weapons by wowSheathe
 	int				wowHands;								// 0 - 1 or 2: one- or two-handed in WoW
 	int				wowSheathe;								// 0 - WoW's sheathe type (1/2/4/7 back, 3/6 hip)
+	qboolean		wowHasUnGrip;							// qfalse - wowUnGrip was given
+	float			wowUnGrip[12];							// 3x4 rows: turns the hilt's root back to the WoW model's own axes and origin
 
 	//done in game (server-side code)
 	float			knockbackScale, knockbackScale2;		// 0 - if non-zero, uses damage done to calculate an appropriate amount of knockback

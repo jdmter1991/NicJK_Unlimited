@@ -14617,11 +14617,55 @@ static int CG_SaberHolsterPlace( const saberInfo_t *saber )
 	}
 }
 
+// NicJK: a WoW weapon (wowSheathe set) that is off hangs exactly where WoW and wowhead's viewer sheathe it: the
+// weapon model's origin and axes at the character's sheath attachment, no turn of its own. The attachment is
+// wowhead's for the item's sheathe type and hand (main hand / off hand): 26/27 back, 28 shield, 30/31 staff,
+// 32/33 hips (the main hand on the left hip, the off hand on the right).
+static int CG_WowSheathPoint( int sheathe, int hand )
+{
+	static const int points[10][2] = {
+		{ 26, 27 }, { 26, 27 }, { 30, 31 }, { 32, 33 }, { 26, 27 }, { 26, 27 }, { 26, 27 }, { 26, 27 }, { 26, 27 }, { 33, 28 }
+	};
+	if ( sheathe < 0 || sheathe > 9 )
+	{
+		sheathe = 0;
+	}
+	return points[sheathe][hand ? 1 : 0];
+}
+
+// Those sheath frames on the stock humanoid skeleton (wow.export's stockSheaths of WoW's human male, fitted to the
+// game's skeleton like its JA-skeleton characters): the game bone and the frame in that bone's bind frame (3x4 rows).
+typedef struct { int point; const char *bone; float m[12]; } cgWowSheath_t;
+static const cgWowSheath_t cgWowSheaths[] = {
+	{ 26, "thoracic", { 0.483f, -0.0871f, -0.8713f, 7.9988f, 0.8746f, 0.0f, 0.4848f, -7.1863f, -0.0422f, -0.9962f, 0.0762f, 8.4872f } },
+	{ 27, "thoracic", { 0.483f, 0.0871f, -0.8713f, 7.9989f, -0.8746f, 0.0f, -0.4848f, 7.1504f, -0.0422f, 0.9962f, 0.0762f, 9.9204f } },
+	{ 28, "thoracic", { 0.2f, -0.1133f, 0.9732f, -4.7021f, -0.9795f, 0.0f, 0.2013f, -0.0179f, -0.0228f, -0.9936f, -0.1109f, 11.0593f } },
+	{ 30, "thoracic", { -0.4826f, 0.0958f, 0.8706f, -1.7013f, 0.8746f, 0.0f, 0.4848f, 1.3261f, 0.0465f, 0.9954f, -0.0838f, 9.3606f } },
+	{ 31, "thoracic", { -0.4826f, -0.0958f, 0.8706f, -1.7013f, -0.8746f, 0.0f, -0.4848f, -1.362f, 0.0465f, -0.9954f, -0.0838f, 10.605f } },
+	{ 32, "lower_lumbar", { 0.7874f, 0.1426f, -0.5997f, -5.0457f, -0.1397f, 0.9888f, 0.0517f, 7.9411f, 0.6004f, 0.0431f, 0.7986f, -0.0079f } },
+	{ 33, "lower_lumbar", { 0.7616f, -0.1621f, -0.6275f, -4.8128f, 0.1638f, 0.9849f, -0.0556f, -7.7378f, 0.6271f, -0.0604f, 0.7766f, -0.0642f } },
+};
+
+static const cgWowSheath_t *CG_StockWowSheath( int point )
+{
+	int i;
+	for ( i = 0; i < (int)ARRAY_LEN( cgWowSheaths ); i++ )
+	{
+		if ( cgWowSheaths[i].point == point )
+		{
+			return &cgWowSheaths[i];
+		}
+	}
+	return NULL;
+}
+
+#define CG_HOLSTER_WOW	100	// (a place: the hilt at a stock WoW sheath frame)
+
 // NicJK: turns and moves a hilt hung at a hip/back tag (cg_holsterHip for lightsabers, cg_holsterSwordHip for
 // WoW and other bladeless weapons, cg_holsterBack; "pitch yaw roll x y z" in the
 // tag's frame) with a bone override on the hilt model's root bone - the blade bolts and blade effects follow it.
 // place 0 removes it. Needs the NicJK engine (nicjk_cgext); elsewhere the hilt hangs at the tag unturned.
-static void CG_SetHolsterMatrix( centity_t *cent, int saberNum, int place, qboolean sword )
+static void CG_SetHolsterMatrix( centity_t *cent, int saberNum, int place, qboolean sword, const float *wowMatrix )
 {
 	static int applied[MAX_GENTITIES][MAX_SABERS];
 	static const char *rootBones[] = { "ModView internal default", "model_root" };
@@ -14645,7 +14689,17 @@ static void CG_SetHolsterMatrix( centity_t *cent, int saberNum, int place, qbool
 		return;
 	}
 	memset( &m, 0, sizeof( m ) );
-	if ( place )
+	if ( place == CG_HOLSTER_WOW && wowMatrix )
+	{ // (a WoW weapon at its sheath frame: the whole matrix, worked out by the caller)
+		for ( i = 0; i < 3; i++ )
+		{
+			for ( j = 0; j < 4; j++ )
+			{
+				m.matrix[i][j] = wowMatrix[i * 4 + j];
+			}
+		}
+	}
+	else if ( place )
 	{
 		float v[6] = { 0, 0, 0, 0, 0, 0 };
 		vec3_t angles, axis[3];
@@ -17289,15 +17343,17 @@ stillDoSaber:
 		for ( s = 0; s < MAX_SABERS; s++ )
 		{
 			int holster = -1, link, place = 0;
+			float wowMatrix[12];
 			qboolean off;
 
 			if ( !ci->saber[s].model[0] || !trap->G2API_HasGhoul2ModelOnIndex( &(cent->ghoul2), s + 1 ) )
 			{
 				continue;
 			}
-			if ( !ownSkel && ( s == 0 || !cg_offhandHolster.integer ) )
-			{ // stock models: only the off-hand weapon
-				CG_SetHolsterMatrix( cent, s, 0, qfalse );
+			if ( !ownSkel && ( s == 0 || !cg_offhandHolster.integer )
+				&& !( ci->saber[s].wowSheathe > 0 && trap->G2API_AddBolt( cent->ghoul2, 0, "*wsheath_26" ) >= 0 ) )
+			{ // stock models: only the off-hand weapon (a model wow.export made wears both WoW weapons at its sheaths)
+				CG_SetHolsterMatrix( cent, s, 0, qfalse, NULL );
 				continue;
 			}
 			off = ( cent->currentState.saberHolstered == 2 || ( s == 1 && cent->currentState.saberHolstered == 1 ) );
@@ -17308,7 +17364,33 @@ stillDoSaber:
 					off = qfalse;
 				}
 			}
-			if ( ownSkel )
+			if ( off && ci->saber[s].wowSheathe > 0 )
+			{ // a WoW weapon: at the sheath attachment of its sheathe type and hand, as WoW wears it - an own-skeleton
+			  // model's own tag, a stock model's game bone with that frame (the root override, after the weapon's
+			  // own grip is undone)
+				const int point = CG_WowSheathPoint( ci->saber[s].wowSheathe, s );
+				holster = trap->G2API_AddBolt( cent->ghoul2, 0, va( "*wsheath_%d", point ) );
+				if ( holster < 0 && !ownSkel && s == 1 && cg_offhandHolster.integer )
+				{
+					const cgWowSheath_t *sheath = CG_StockWowSheath( point );
+					if ( sheath && ( holster = trap->G2API_AddBolt( cent->ghoul2, 0, sheath->bone ) ) >= 0 )
+					{
+						static const float identity[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 };
+						const float *u = ci->saber[s].wowHasUnGrip ? ci->saber[s].wowUnGrip : identity;
+						int r, c;
+						for ( r = 0; r < 3; r++ )
+						{
+							for ( c = 0; c < 4; c++ )
+							{
+								wowMatrix[r * 4 + c] = sheath->m[r * 4] * u[c] + sheath->m[r * 4 + 1] * u[4 + c] + sheath->m[r * 4 + 2] * u[8 + c]
+									+ ( c == 3 ? sheath->m[r * 4 + 3] : 0.0f );
+							}
+						}
+						place = CG_HOLSTER_WOW;
+					}
+				}
+			}
+			if ( ownSkel && holster < 0 )
 			{
 				holster = trap->G2API_AddBolt( cent->ghoul2, 0, s ? "*holster_l" : "*holster_r" );
 			}
@@ -17338,7 +17420,7 @@ stillDoSaber:
 			}
 			trap->G2API_SetBoltInfo( cent->ghoul2, s + 1, link );
 			CG_SetHolsterMatrix( cent, s, ( off && holster >= 0 ) ? place : 0,
-				( ci->saber[s].wowSheathe > 0 || ( ci->saber[s].saberFlags2 & SFL2_NO_BLADE ) ) );
+				( ci->saber[s].wowSheathe > 0 || ( ci->saber[s].saberFlags2 & SFL2_NO_BLADE ) ), wowMatrix );
 		}
 	}
 
