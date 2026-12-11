@@ -1382,10 +1382,12 @@ void CG_CheckSVStringEdRef(char *buf, const char *str)
 	buf[b] = 0;
 }
 
+const animation_t *CG_AnimRemapVisual( int entNum, int animIndex, clientInfo_t *ci );
+
 static void CG_BodyQueueCopy(centity_t *cent, int clientNum, int knownWeapon)
 {
 	centity_t		*source;
-	animation_t		*anim;
+	const animation_t	*anim;
 	float			animSpeed;
 	int				flags=BONE_ANIM_OVERRIDE_FREEZE;
 
@@ -1447,15 +1449,17 @@ static void CG_BodyQueueCopy(centity_t *cent, int clientNum, int knownWeapon)
 		int eFrame;
 		qboolean fallBack = qfalse;
 
+		// NicJK: the frames the player's model shows (a model on its own skeleton has its own frame numbers)
+		const animation_t *table = CG_AnimRemapVisual( clientNum, source->localAnimIndex, NULL );
 		//anim = &bgAllAnims[cent->localAnimIndex].anims[ cent->currentState.torsoAnim ];
 		if (!BG_InDeathAnim(source->currentState.torsoAnim))
 		{ //then just snap the corpse into a default
-			anim = &bgAllAnims[source->localAnimIndex].anims[ BOTH_DEAD1 ];
+			anim = &table[ BOTH_DEAD1 ];
 			fallBack = qtrue;
 		}
 		else
 		{
-			anim = &bgAllAnims[source->localAnimIndex].anims[ source->currentState.torsoAnim ];
+			anim = &table[ source->currentState.torsoAnim ];
 		}
 		animSpeed = 50.0f / anim->frameLerp;
 

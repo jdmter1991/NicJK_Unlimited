@@ -3262,6 +3262,11 @@ static const char *CG_AnimRemapGLA( int entNum, clientInfo_t *ci )
 
 const animation_t *CG_AnimRemapVisual( int entNum, int animIndex, clientInfo_t *ci )
 {
+	if ( entNum >= MAX_CLIENTS && entNum < MAX_GENTITIES && cg_entities[entNum].currentState.eType == ET_BODY )
+	{	// a corpse is drawn with its player's model: its frames are that model's
+		entNum = cg_entities[entNum].currentState.clientNum;
+		ci = NULL;
+	}
 	if ( cg_permodelanims.integer && animIndex == 0 && entNum >= 0 && entNum < MAX_CLIENTS )
 	{
 		if ( !ci )
