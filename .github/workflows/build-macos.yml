@@ -84,9 +84,10 @@ jobs:
 
   macos-arm64:
     name: macOS ${{ matrix.arch }} ${{ matrix.build_type }} (${{ matrix.portable}})
-    # arm64 runners are the scarcest: on macos-15 about two arm64 jobs in three got none. macos-14 is
-    # also arm64; when no runner is free the x86_64 build is still added and this job can be re-run.
-    runs-on: macos-14
+    # arm64 runners are the scarcest: on macos-15 about two arm64 jobs in three got none, and macos-14
+    # is retired. macos-latest is always a supported arm64 image. When no runner is free the x86_64
+    # build is still added and this job can be re-run on its own.
+    runs-on: macos-latest
     continue-on-error: true
     strategy:
       fail-fast: false
