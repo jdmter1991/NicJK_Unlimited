@@ -1657,6 +1657,17 @@ qboolean G2API_SetBoneAnglesMatrix(
 	return qfalse;
 }
 
+// NicJK: G2API_SetBoneAnglesMatrix on one model of a ghoul2 instance (refexport ext, for the cgame)
+qboolean G2API_SetBoneAnglesMatrixV(CGhoul2Info_v &ghoul2, const int modelIndex, const char *boneName, const mdxaBone_t &matrix,
+								   const int flags, int blendTime, int currentTime)
+{
+	if (modelIndex < 0 || modelIndex >= ghoul2.size())
+	{
+		return qfalse;
+	}
+	return G2API_SetBoneAnglesMatrix(&ghoul2[modelIndex], boneName, matrix, flags, NULL, blendTime, currentTime);
+}
+
 qboolean G2API_StopBoneAnglesIndex(CGhoul2Info *ghlInfo, const int index)
 {
 	if (G2_SetupModelPointers(ghlInfo))

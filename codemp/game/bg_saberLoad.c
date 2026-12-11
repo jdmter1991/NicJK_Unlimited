@@ -533,6 +533,9 @@ void WP_SaberSetDefaults( saberInfo_t *saber ) {
 	saber->hitPersonEffect2		= 0;			// none - if set, plays this effect when the saber/sword hits a person (instead of "saber/blood_sparks_mp.efx")
 	saber->hitOtherEffect2		= 0;			// none - if set, plays this effect when the saber/sword hits something else damagable (instead of "saber/saber_cut.efx")
 	saber->bladeEffect2			= 0;			// none - if set, plays this effect at the blade tag
+	saber->holsterPlace			= SABER_HOLSTER_DEFAULT;
+	saber->wowHands				= 0;
+	saber->wowSheathe			= 0;
 
 	//done in game (server-side code)
 	saber->knockbackScale2		= 0;			// 0 - if non-zero, uses damage done to calculate an appropriate amount of knockback
@@ -1891,6 +1894,39 @@ static void Saber_ParseNoClashFlare2( saberInfo_t *saber, const char **p ) {
 		saber->saberFlags2 |= SFL2_NO_CLASH_FLARE2;
 }
 
+// NicJK: holsterPlace (single player's keyword and values) and the WoW item data from wow.export
+static void Saber_ParseHolsterPlace( saberInfo_t *saber, const char **p ) {
+	const char *value;
+	if ( COM_ParseString( p, &value ) )
+		return;
+	if ( !Q_stricmp( value, "HOLSTER_NONE" ) || !Q_stricmp( value, "none" ) )
+		saber->holsterPlace = SABER_HOLSTER_NONE;
+	else if ( !Q_stricmp( value, "HOLSTER_HIPS" ) || !Q_stricmp( value, "hips" ) || !Q_stricmp( value, "hip" ) )
+		saber->holsterPlace = SABER_HOLSTER_HIPS;
+	else if ( !Q_stricmp( value, "HOLSTER_BACK" ) || !Q_stricmp( value, "back" ) )
+		saber->holsterPlace = SABER_HOLSTER_BACK;
+	else if ( !Q_stricmp( value, "HOLSTER_LHIP" ) || !Q_stricmp( value, "lhip" ) )
+		saber->holsterPlace = SABER_HOLSTER_LHIP;
+	else
+		Com_Printf( S_COLOR_YELLOW "WARNING: unknown holsterPlace \"%s\" in saber %s\n", value, saber->name );
+}
+static void Saber_ParseWowHands( saberInfo_t *saber, const char **p ) {
+	int n;
+	if ( COM_ParseInt( p, &n ) ) {
+		SkipRestOfLine( p );
+		return;
+	}
+	saber->wowHands = n;
+}
+static void Saber_ParseWowSheathe( saberInfo_t *saber, const char **p ) {
+	int n;
+	if ( COM_ParseInt( p, &n ) ) {
+		SkipRestOfLine( p );
+		return;
+	}
+	saber->wowSheathe = n;
+}
+
 
 /*
 ===============
@@ -2094,6 +2130,9 @@ static keywordHash_t saberParseKeywords[] = {
 	{ "hitOtherEffect2",		Saber_ParseHitOtherEffect2,		NULL	},
 	{ "bladeEffect",			Saber_ParseBladeEffect,			NULL	},
 	{ "bladeEffect2",			Saber_ParseBladeEffect2,		NULL	},
+	{ "holsterPlace",			Saber_ParseHolsterPlace,		NULL	},
+	{ "wowHands",				Saber_ParseWowHands,			NULL	},
+	{ "wowSheathe",			Saber_ParseWowSheathe,			NULL	},
 	{ "noClashFlare",			Saber_ParseNoClashFlare,		NULL	},
 	{ "noClashFlare2",			Saber_ParseNoClashFlare2,		NULL	},
 	{ NULL,						NULL,							NULL	}
