@@ -14669,6 +14669,7 @@ static const cgWowSheath_t *CG_StockWowSheath( int point )
 }
 
 #define CG_HOLSTER_WOW	100	// (a place: the hilt at a stock WoW sheath frame)
+#define CG_HOLSTER_RHIP	101	// (a place: a lightsaber on the right hip - the main hand's, cg_holsterHipR)
 
 // NicJK: turns and moves a hilt hung at a hip/back tag (cg_holsterHip for lightsabers, cg_holsterSwordHip for
 // WoW and other bladeless weapons, cg_holsterBack; "pitch yaw roll x y z" in the
@@ -14713,7 +14714,8 @@ static void CG_SetHolsterMatrix( centity_t *cent, int saberNum, int place, qbool
 		float v[6] = { 0, 0, 0, 0, 0, 0 };
 		vec3_t angles, axis[3];
 		sscanf( place == SABER_HOLSTER_BACK ? cg_holsterBack.string
-			: ( sword ? cg_holsterSwordHip.string : cg_holsterHip.string ), "%f %f %f %f %f %f",
+			: ( sword ? cg_holsterSwordHip.string : ( place == CG_HOLSTER_RHIP ? cg_holsterHipR.string : cg_holsterHip.string ) ),
+			"%f %f %f %f %f %f",
 			&v[0], &v[1], &v[2], &v[3], &v[4], &v[5] );
 		VectorSet( angles, v[0], v[1], v[2] );
 		AnglesToAxis( angles, axis );
@@ -17359,9 +17361,10 @@ stillDoSaber:
 			{
 				continue;
 			}
-			if ( !ownSkel && ( s == 0 || !cg_offhandHolster.integer )
+			if ( !ownSkel && ( !cg_offhandHolster.integer || ( s == 0 && ( !cg_saberHolster.integer || ci->saber[s].wowSheathe > 0 ) ) )
 				&& !( ci->saber[s].wowSheathe > 0 && trap->G2API_AddBolt( cent->ghoul2, 0, "*wsheath_26" ) >= 0 ) )
-			{ // stock models: only the off-hand weapon (a model wow.export made wears both WoW weapons at its sheaths)
+			{ // stock models: the off-hand weapon, and the main hand's lightsaber with cg_saberHolster (a WoW main-hand
+			  // weapon stays in the hand; a model wow.export made wears both WoW weapons at its sheaths)
 				CG_SetHolsterMatrix( cent, s, 0, qfalse, NULL );
 				continue;
 			}
@@ -17403,15 +17406,30 @@ stillDoSaber:
 			{
 				holster = trap->G2API_AddBolt( cent->ghoul2, 0, s ? "*holster_l" : "*holster_r" );
 			}
-			if ( off && holster < 0 && s == 1 && cg_offhandHolster.integer )
-			{
-				place = CG_SaberHolsterPlace( &ci->saber[s] );
-				if ( place )
+			if ( off && holster < 0 && !ownSkel && cg_offhandHolster.integer && ( s == 1 || cg_saberHolster.integer )
+				&& ( s == 1 || ci->saber[s].wowSheathe <= 0 ) )
+			{ // a lightsaber off on the game's skeleton - kept apart from the WoW sheaths above: a model with its own belt
+			  // tags (the Durasteel Studio's SWTOR characters on the game's skeleton: SWTOR's belt sockets, as on their
+			  // SWTOR-skeleton versions) hangs it there as it is; any other on its hips as single player does - the main
+			  // hand's on the right (*hip_r), the off hand's on the left (*hip_l)
+				if ( ci->saber[s].wowSheathe <= 0 && !( ci->saber[s].saberFlags2 & SFL2_NO_BLADE ) )
 				{
-					holster = trap->G2API_AddBolt( cent->ghoul2, 0, place == SABER_HOLSTER_BACK ? "*back" : "*hip_l" );
-					if ( holster < 0 )
+					holster = trap->G2API_AddBolt( cent->ghoul2, 0, s ? "*holster_l" : "*holster_r" );
+				}
+				if ( holster < 0 )
+				{
+					place = CG_SaberHolsterPlace( &ci->saber[s] );
+					if ( place )
 					{
-						place = 0;
+						holster = trap->G2API_AddBolt( cent->ghoul2, 0, place == SABER_HOLSTER_BACK ? "*back" : ( s ? "*hip_l" : "*hip_r" ) );
+						if ( holster < 0 )
+						{
+							place = 0;
+						}
+						else if ( place != SABER_HOLSTER_BACK && !s )
+						{
+							place = CG_HOLSTER_RHIP;
+						}
 					}
 				}
 			}

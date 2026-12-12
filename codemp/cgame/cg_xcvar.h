@@ -319,6 +319,8 @@ XCVAR_DEF( cg_poseTestPitch,						"0",					NULL,					CVAR_NONE )
 XCVAR_DEF( cg_poseLayers,							"8191",					NULL,					CVAR_NONE )		// 1 head yaw, 2 head pitch, 4 body yaw, 8 body pitch, 16 moving yaw, 32 flinch, 64 physics, 128 by hand, 256 force arm aimed, 512 upper body to its own hips / its aim, 1024 a player's legs the way it runs, 2048 a gun aimed, 4096 its other hand on a two-handed gun
 XCVAR_DEF( cg_poseDebug,							"0",					NULL,					CVAR_NONE )
 XCVAR_DEF( cg_offhandHolster,					"1",					NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_saberHolster,					"1",					NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_holsterHipR,					"180 180 0 0 9 0",			NULL,					CVAR_NONE )
 XCVAR_DEF( cg_holsterHip,						"180 0 0 0 -9 0",			NULL,					CVAR_NONE )
 XCVAR_DEF( cg_holsterBack,						"180 0 0 0 0 0",		NULL,					CVAR_NONE )
 XCVAR_DEF( cg_holsterSwordHip,					"180 0 0 0 0 0",		NULL,					CVAR_NONE )
