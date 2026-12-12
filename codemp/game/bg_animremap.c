@@ -937,7 +937,9 @@ static int AR_FindOrBuildSet( const char *model, const char *skin, const char *g
 			if ( !set->pmove )
 				set->pmove = AR_AllocTable( base );
 			for ( i = 0; i < MAX_ANIMATIONS && set->pmove; i++ ) {
-				if ( ts->table[i].numFrames <= 0 || base[i].numFrames <= 0 || base[i].loopFrames != -1 )
+				// (a loop on this skeleton stays a loop: this game holds its saber stances as one-shot poses, which a
+				// skeleton fills with its own looping ready move - timed as a one-shot, it played once and froze)
+				if ( ts->table[i].numFrames <= 0 || base[i].numFrames <= 0 || base[i].loopFrames != -1 || ts->table[i].loopFrames != -1 )
 					continue;
 				set->pmove[i] = AR_MakeEntry( &base[i], &ts->table[i], AR_TIMING );
 				if ( set->visual && skelFrames == ts->table )
