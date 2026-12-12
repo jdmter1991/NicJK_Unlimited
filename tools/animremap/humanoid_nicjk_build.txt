@@ -10,3 +10,8 @@ from   "../../../nicjk_shared_humanoid_28927.gla"
 frames 21376 1062 NIK_CUSTOM_ALL
 name   models/players/_humanoid_nicjk/_humanoid
 out    "../../assets/japro/models/players/_humanoid_nicjk/_humanoid.gla" "../../../hn_added.cfg"
+# Appended after the build (2026-12-12, not by gla_build.py): frames 22438 - 22463 the SWTOR dual stance
+# (cb_2saber_idle_right_1, retargeted to this skeleton by the Durasteel Studio - the hybrid humanoid's
+# BOTH_SABERDUAL_STANCE frames, copied as they are) and frame 22464 NicSithSidious Vanilla's copy of the fast stance
+# (frame 21830 with its wrists, hands and fingers fitted to its own hand mesh). Rebuilding with gla_build.py drops them:
+# copy them back from the committed .gla.
