@@ -309,6 +309,9 @@ jobs:
       - name: Create latest build
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # the commit list goes in through the environment: a quote or backtick in a commit
+          # subject would otherwise end the shell string (it did: "nicjk-torso: legs")
+          RELEASE_BODY: ${{ needs.generate-release-body.outputs.release_body }}
         run: |
           gh release delete latest-build --cleanup-tag --yes 2>/dev/null || true
 
@@ -327,7 +330,7 @@ jobs:
 
           gh release create latest-build \
             --title "Latest Build" \
-            --notes "${{ needs.generate-release-body.outputs.release_body }}" \
+            --notes "$RELEASE_BODY" \
             --target ${{ github.sha }} \
             --latest \
             $RELEASE_FILES
@@ -381,6 +384,9 @@ jobs:
       - name: Create latest beta build
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # the commit list goes in through the environment: a quote or backtick in a commit
+          # subject would otherwise end the shell string (it did: "nicjk-torso: legs")
+          RELEASE_BODY: ${{ needs.generate-release-body.outputs.release_body }}
         run: |
           gh release delete latest-beta --cleanup-tag --yes 2>/dev/null || true
 
@@ -399,7 +405,7 @@ jobs:
 
           gh release create latest-beta \
             --title "Beta Build" \
-            --notes "${{ needs.generate-release-body.outputs.release_body }}" \
+            --notes "$RELEASE_BODY" \
             --target ${{ github.sha }} \
             --prerelease \
             $RELEASE_FILES
