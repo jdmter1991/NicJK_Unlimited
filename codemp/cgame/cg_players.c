@@ -11482,6 +11482,7 @@ qboolean BG_SuperBreakWinAnim( int anim );
 
 void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, int renderfx, int modelIndex, int saberNum, int bladeNum, vec3_t origin, vec3_t angles, qboolean fromSaber, qboolean dontDraw)
 {
+	qboolean m2fxSheathed = qfalse;
 	vec3_t	org_, end, v, rgb1,
 			axis_[3] = {{0,0,0}, {0,0,0}, {0,0,0}};	// shut the compiler up
 	trace_t	trace;
@@ -11514,7 +11515,12 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 
 	if (saberLen <= 0 && !dontDraw)
 	{ //don't bother then.
-		return;
+		// NicJK: a WoW weapon (WoW emitter data, <model>.m2fx) keeps its glow and particles when it is sheathed,
+		// as in WoW: only its emitters are run below, no blade
+		if ( !CG_M2FX_Active( CG_M2FX_ForModel( client->saber[saberNum].model ) ) ) {
+			return;
+		}
+		m2fxSheathed = qtrue;
 	}
 
 	if ((cgs.jcinfo2 & JAPRO_CINFO2_WTTRIBES) && !(cg.predictedPlayerState.stats[STAT_RACEMODE]))
@@ -11576,6 +11582,9 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 				CG_M2FX_Run( m2fx, part, ( scent->currentState.number << 6 ) | ( saberNum << 4 ) | bladeNum, m2Origin, m2Axis );
 			}
 		}
+	}
+	if ( m2fxSheathed ) {
+		return;	// sheathed WoW weapon: emitters only
 	}
 
 	// work the matrix axis stuff into the original axis and origins used.
