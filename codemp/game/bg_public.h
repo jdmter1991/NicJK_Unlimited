@@ -2085,7 +2085,8 @@ extern int forcePowerDarkLight[NUM_FORCE_POWERS];
 #define	MAX_ARENAS_TEXT		8192
 
 #define MAX_BOTS			1024
-#define MAX_BOTS_TEXT		8192
+#define MAX_BOTS_TEXT		65536	// one bot file; was 8192
+#define MAX_BOTFILE_LIST	65536	// names of all scripts/*.bot files; was 1024, which dropped bot files past about 60
 
 #define	HYPERSPACE_TIME				4000 //For hyperspace triggers
 #define	HYPERSPACE_TELEPORT_FRAC	0.75f

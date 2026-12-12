@@ -11212,8 +11212,8 @@ void UI_BuildQ3Model_List( void )
 {
 	int			numdirs;
 	int			numfiles;
-	char		dirlist[2048];
-	char		filelist[2048];
+	static char	dirlist[65536];	// every models/players folder; 2048 held only about 150 of them
+	static char	filelist[16384];
 	char		skinname[64];
 	char		*dirptr;
 	char		*fileptr;
@@ -11227,7 +11227,7 @@ void UI_BuildQ3Model_List( void )
 	uiInfo.q3HeadCount = 0;
 
 	// iterate directory of all player models
-	numdirs = trap->FS_GetFileList("models/players", "/", dirlist, 2048 );
+	numdirs = trap->FS_GetFileList("models/players", "/", dirlist, sizeof( dirlist ) );
 	dirptr  = dirlist;
 	for (i=0; i<numdirs && uiInfo.q3HeadCount < MAX_Q3PLAYERMODELS; i++,dirptr+=dirlen+1)
 	{
@@ -11250,7 +11250,7 @@ void UI_BuildQ3Model_List( void )
 				continue;
 		}
 
-		numfiles = trap->FS_GetFileList( va("models/players/%s", dirptr), "skin", filelist, 2048 );
+		numfiles = trap->FS_GetFileList( va("models/players/%s", dirptr), "skin", filelist, sizeof( filelist ) );
 		fileptr  = filelist;
 		for (j=0; j<numfiles && uiInfo.q3HeadCount < MAX_Q3PLAYERMODELS;j++,fileptr+=filelen+1)
 		{
@@ -11452,7 +11452,7 @@ UI_BuildPlayerModel_List
 */
 void UI_BuildPlayerModel_List( qboolean inGameLoad )
 {
-	static const size_t DIR_LIST_SIZE = 16384;
+	static const size_t DIR_LIST_SIZE = 65536;
 
 	int			numdirs;
 	size_t		dirListSize = DIR_LIST_SIZE;
@@ -11510,7 +11510,7 @@ void UI_BuildPlayerModel_List( qboolean inGameLoad )
 
 		if (f)
 		{
-			char	filelist[2048];
+			static char	filelist[16384];
 			playerSpeciesInfo_t *species = NULL;
 			char                 skinname[64];
 			int                  numfiles;
