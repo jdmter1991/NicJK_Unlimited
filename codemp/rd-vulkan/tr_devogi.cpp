@@ -642,9 +642,14 @@ byte *R_DevoGI_Process( const char *mapName, const byte *fileBase, const dheader
 	// ---- 1. is there a baked file for exactly this map and these settings? ----
 	if ( !r_devoGI_rebuild->integer ) {
 		void *cache = NULL;
-		const int len = ri.FS_ReadFile( cacheName, &cache );
+		// NicJK: the file system's sizes are 32-bit: an empty file, or one of 2 GB or more
+		// (a DevoQ3Map2 bake with the live layer at a high scale), is never read
+		const int readStart = ri.Milliseconds();
+		const long size = ri.FS_ReadFile( cacheName, NULL );
+		const int len = size > 0 ? ri.FS_ReadFile( cacheName, &cache ) : 0;
+		if ( size == 0 || size < -1 )
+			ri.Printf( PRINT_ALL, "DevoGI: %s is empty or too big to read, ignored\n", cacheName );
 		if ( cache ) {
-			const int readStart = ri.Milliseconds();
 			const size_t cacheLen = len > 0 ? (size_t)len : 0;
 			haveResult = DG_ReadCache( (const byte *)cache, cacheLen, fileBase, bspHash, settingsHash, scale, result );
 			const char *question = NULL;
@@ -703,11 +708,33 @@ byte *R_DevoGI_Process( const char *mapName, const byte *fileBase, const dheader
 			return NULL;
 		}
 		const int bakeMs = ri.Milliseconds() - bakeStart;
+		/*
+		NicJK: the file keeps only what low spec uses. The bake also makes DevoJK's live layer
+		(bounce-only maps, lamp masks, light directions, model lamp light), which makes a file
+		about three times bigger - ffa5 at the default scale 12 came to 2.2 GB, more than the
+		game's file system can write or read (32-bit sizes), and the save silently wrote nothing.
+		Without them the file is still a valid bake (DG_ReadCache takes empty sections); DevoJK's
+		low spec reads it too, only without its character shadows.
+		*/
+		result.live.bounce.clear();
+		result.live.bounce.shrink_to_fit();
+		result.live.lampMask.clear();
+		result.live.lampMask.shrink_to_fit();
+		result.live.lampsBaked = false;
+		result.live.lightDir.clear();
+		result.live.lightDir.shrink_to_fit();
+		result.vertexLamps.clear();
+		result.vertexLamps.shrink_to_fit();
 		const std::vector<byte> file = DG_WriteCache( bspHash, settingsHash, result );
 		R_DevoGI_BakeName( base, false, cacheName, sizeof( cacheName ), false );
-		ri.FS_WriteFile( cacheName, file.data(), (int)file.size() );
-		ri.Printf( PRINT_ALL, "DevoGI: baked %s in %.1f s (%dx%d lightmaps, scale %d), saved %s (%d KB)\n",
-			base, bakeMs / 1000.0f, result.pageSize, result.pageSize, scale, cacheName, (int)( file.size() / 1024 ) );
+		if ( file.size() >= (size_t)0x7fffffff ) {
+			ri.Printf( PRINT_WARNING, "DevoGI: baked %s in %.1f s, but the bake file (%d MB) is too big for the game's file system and is not saved: lower r_devoGI_scale\n",
+				base, bakeMs / 1000.0f, (int)( file.size() >> 20 ) );
+		} else {
+			ri.FS_WriteFile( cacheName, file.data(), (int)file.size() );
+			ri.Printf( PRINT_ALL, "DevoGI: baked %s in %.1f s (%dx%d lightmaps, scale %d), saved %s (%d KB)\n",
+				base, bakeMs / 1000.0f, result.pageSize, result.pageSize, scale, cacheName, (int)( file.size() / 1024 ) );
+		}
 	}
 
 	gi_vertexColors.swap( result.vertexColors );
