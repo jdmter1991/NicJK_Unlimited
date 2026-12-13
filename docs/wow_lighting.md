@@ -68,6 +68,7 @@ world header. A sun more than 2 degrees from the world header's (which the shado
 |---|---|---|
 | `r_tworldWoWLight` | 1 | WoW lighting for maps with a `.twlight`; 0 = the usual tworld lighting |
 | `r_tworldWoWGI` | 1 | strength of the `.tgi` light on the ambient (0 = `.tao` AO only) |
+| `r_tworldWoWVertexLight` | 2 | scale of the WMO vertex light (2 x prepared MOCV / 255 = the client) |
 | `r_tworldWoWGIRef` | 0 | `.tgi` luminance that counts as open sky; 0 = found at load |
 | `r_tworldShadows`, `r_tworldAO` | 1, 0.6 | as before: sun shadow strength, vertex AO strength |
 
@@ -164,6 +165,13 @@ explicitly (in a cfg exec'd before the map: the engine drops command-line "+" co
 **Naboo unchanged**: renderer at the branch base (7b0c9b79b) and at this commit, `r_bloom 1`, four fixed cameras:
 frame means equal within 0.3 / 255, 50-85 % of the pixels identical; the rest is wind-swayed foliage and the camera's
 noclip drift between runs (0.2 to 7.5 units).
+
+**WMO vertex light scale** (`r_tworldWoWVertexLight`, default 2 = as WebWowViewerCpp passes it; the Seat's floor is an
+interior group whose light is almost all MOCV): floor median against the references' 37 (ratio): x2 96 (2.60) / 64
+(1.72) on c1 / c4, x1 63 (1.71) / 55 (1.48), x0 30 (0.81) / 45 (1.23); walls and thrones hardly change (0.97 / 0.77 at
+x2, 0.96 / 0.76 at x1). The references' floor reads between x0 and x1; x1 keeps the warm gold of the shots. The default
+stays the client's x2 until the rebuilt wow_antorus (the references' own map) can be compared at the same spot.
+`refstats_seat_vl.jpg`, `showcase_seat2.jpg` (the player in the Seat, glows now small blue lights).
 
 ## Open issues
 

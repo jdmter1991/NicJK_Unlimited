@@ -466,6 +466,7 @@ static cvar_t	*r_tworldBench;
 static cvar_t	*r_tworldWoWLight;
 static cvar_t	*r_tworldWoWGI;
 static cvar_t	*r_tworldWoWGIRef;
+static cvar_t	*r_tworldWoWVertexLight;
 
 // WoW lighting is on for this map: it has a .twlight file and r_tworldWoWLight is 1
 static inline qboolean TW_WoWOn( const tworld_t *tw ) {
@@ -1118,6 +1119,7 @@ void R_LoadTWorld( const char *bspName )
 	r_tworldInstancing = ri.Cvar_Get( "r_tworldInstancing", "1", CVAR_ARCHIVE_ND, "Cooked world: 1 = one instanced draw per mesh level and material, 0 = one draw per placement through the model path" );
 	r_tworldWoWLight = ri.Cvar_Get( "r_tworldWoWLight", "1", CVAR_ARCHIVE_ND, "Cooked world: maps with a maps/<name>.twlight file (WoW exports) are lit as the wow.export map viewer and WoW light them: texture x ( sky / horizon / ground ambient by the normal + direct x N.L ), with the baked sun shadow, AO and .tgi light on top; no tone curve. 0 = the usual tworld lighting. Other maps are never affected" );
 	r_tworldWoWGI = ri.Cvar_Get( "r_tworldWoWGI", "1", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: strength of the baked .tgi light (DevoGI sky visibility and bounce light) on the ambient; 0 = the vertex AO alone" );
+	r_tworldWoWVertexLight = ri.Cvar_Get( "r_tworldWoWVertexLight", "2", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: scale of the WMO vertex light (maps/<name>.twvl) on the prepared MOCV / 255; 2 = as the client passes it (WebWowViewerCpp wmoShader), 0 = off" );
 	r_tworldWoWGIRef = ri.Cvar_Get( "r_tworldWoWGIRef", "0", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: the .tgi light that counts as open sky (the ambient unchanged), per unit of the facing factor; 0 = found from the map's upward-facing baked surfaces at load" );
 	r_tworldThreads = ri.Cvar_Get( "r_tworldThreads", "-1", CVAR_ARCHIVE_ND, "Cooked world: worker threads for the per-frame culling and instance data, besides the main thread; -1 = automatic (hardware threads - 1, at most 7), 0 = single-threaded" );
 	r_tworldThreadsCheck = ri.Cvar_Get( "r_tworldThreadsCheck", "0", CVAR_TEMP, "Cooked world debug: every frame, compare the threaded culling and instance data with the one-thread path; r_tworldStats prints the result" );
@@ -2624,6 +2626,7 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 				f[22] = Com_Clamp( 0.0f, 4.0f, r_tworldWoWGI->value );
 			}
 			f[19] = tr.identityLight;
+			f[23] = Com_Clamp( 0.0f, 8.0f, r_tworldWoWVertexLight->value ) * light * tr.identityLight;		// lightPos[1].w: the WMO vertex light's scale
 		}
 		// source light: lightPos[3].xyz = the source sun (its w stays 0, so the lamp loop skips it), lightColor[3].a = on
 		if ( !wow && tw->giInst && r_tworldSourceLight->integer && ( tw->instLamps || !tw->numLights ) ) {

@@ -701,7 +701,7 @@ void main() {
 			// occlusion (.tao / .tgi) on the ambient part.
 			vec3 N = normalize( frag_normal );
 			float nz = clamp( N.z, -1.0, 1.0 );
-			vec3 P = frag_wvl.rgb;
+			vec3 P = frag_wvl.rgb * ( 0.5 * u_tw.lightPos[1].w );		// frag_wvl holds 2 x MOCV / 255; lightPos[1].w = r_tworldWoWVertexLight
 			vec3 amb = ( u_entity.ambientLight.rgb + P ) * max( nz, 0.0 ) + ( u_tw.lightPos[2].xyz + P ) * ( 1.0 - abs( nz ) ) + ( u_tw.lightPos[3].xyz + P ) * max( -nz, 0.0 );
 			float ndl = max( dot( N, u_entity.localLightOrigin.xyz ), 0.0 );
 			amb *= mix( 0.7, 1.1, 0.5 + 0.5 * ndl );
