@@ -74,6 +74,8 @@ layout(location = 16) out float frag_ao;				// the vertex's ambient openness aft
 layout(location = 8) in vec4 in_lamps;		// lamps that reach the placement (two indices + 1 per value), see tworld.frag
 layout(location = 17) flat out vec4 frag_lamps;
 layout(location = 19) flat out float frag_coarse;	// 1: drawn with a coarse mesh (tr_tworld.cpp, r_tworldShadowFineLod)
+layout(location = 10) in vec2 in_wvl;		// WoW lighting: WMO vertex light, x = 1 + r + 256 g + 65536 b (0 = none), y = lit from outside 0..1
+layout(location = 20) out vec4 frag_wvl;		// rgb: precomputed light (2 x MOCV / 255), a: lit from outside
 layout(location = 9) in vec4 in_gi;			// per instance: baked sky and bounce light per unit of the facing factor, a = 1: valid (maps/<name>.tgi)
 layout(location = 18) out vec4 frag_gi;		// rgb: sky and bounce light in the source scene's units, a = 1: light this fragment the source's way
 layout(location = 15) flat out float frag_amb;		// how much of the sky this placement cannot see (0 .. 1)		// second UV set (normal map)		// repeats of the tiling colour layer per unit of UV, 0 = none
@@ -188,30 +190,24 @@ void main() {
 	bool wow = u_tw.lightColor[3].a < -0.5;
 	frag_gi = vec4( 0.0 );
 	if ( wow ) {
-		// in_gi.a: 0 no baked light, 1 one value per placement, 2 per vertex from the light texture; + 4: a WMO material.
-		// frag_gi.a: 1 = baked light in rgb, + 2 = WMO material; -1 = unlit
 		float facing = mix( 0.5, 1.15, n.z * 0.5 + 0.5 );
-		float ga = in_gi.a;
-		float wmoMat = ( ga > 3.5 ) ? 2.0 : 0.0;
-		ga -= wmoMat * 2.0;
 		if ( in_gi.a < -0.5 ) {
 			frag_gi = vec4( 0.0, 0.0, 0.0, -1.0 );
 		} else if ( anim == 0 || anim == 2 || anim == 3 || anim == 6 ) {
-			frag_gi.a = wmoMat;
 			if ( in_position4.w < -0.5 ) {
 				float pk = -in_position4.w - 1.0;
 				float pb = floor( pk / 65536.0 );
 				float pg = floor( ( pk - pb * 65536.0 ) / 256.0 );
 				vec3 e = vec3( pk - pb * 65536.0 - pg * 256.0, pg, pb ) * ( 1.0 / 255.0 );
-				frag_gi = vec4( e * e * ( 2.0 / facing ), 1.0 + wmoMat );
-			} else if ( ga > 1.5 ) {
+				frag_gi = vec4( e * e * ( 2.0 / facing ), 1.0 );
+			} else if ( in_gi.a > 1.5 ) {
 				int si = ( int( in_gi.g ) * 4096 + int( in_gi.r ) + gl_VertexIndex - int( in_gi.b ) ) * 2;
 				int t0 = int( texelFetch( texture5, ivec2( si & 8191, si >> 13 ), 0 ).r * 65535.0 + 0.5 );
 				int t1 = int( texelFetch( texture5, ivec2( ( si + 1 ) & 8191, si >> 13 ), 0 ).r * 65535.0 + 0.5 );
 				vec3 e = vec3( float( t0 & 255 ), float( t0 >> 8 ), float( t1 & 255 ) ) * ( 1.0 / 255.0 );
-				frag_gi = vec4( e * e * ( 2.0 / facing ), 1.0 + wmoMat );
-			} else if ( ga > 0.5 ) {
-				frag_gi = vec4( in_gi.rgb * vao, 1.0 + wmoMat );
+				frag_gi = vec4( e * e * ( 2.0 / facing ), 1.0 );
+			} else if ( in_gi.a > 0.5 ) {
+				frag_gi = vec4( in_gi.rgb * vao, 1.0 );
 			}
 		}
 	} else if ( u_tw.lightColor[3].a > 0.5 && enc <= 0.0 && ( anim == 0 || anim == 2 || anim == 3 || anim == 6 ) ) {
@@ -265,5 +261,14 @@ void main() {
 	frag_amb = occ;
 	frag_ao = vao;
 	frag_lamps = in_lamps;
+	// WoW lighting: the WMO's vertex light (the client's precomputed light: 2 x the prepared MOCV, WebWowViewerCpp
+	// wmoShader) and how much the vertex is lit from outside; surfaces without it are lit from outside only
+	frag_wvl = vec4( 0.0, 0.0, 0.0, 1.0 );
+	if ( in_wvl.x > 0.5 ) {
+		float pk = in_wvl.x - 1.0;
+		float pb = floor( pk / 65536.0 );
+		float pg = floor( ( pk - pb * 65536.0 ) / 256.0 );
+		frag_wvl = vec4( vec3( pk - pb * 65536.0 - pg * 256.0, pg, pb ) * ( 2.0 / 255.0 ), clamp( in_wvl.y, 0.0, 1.0 ) );
+	}
 	gl_Position = mvp * vec4( world, 1.0 );
 }

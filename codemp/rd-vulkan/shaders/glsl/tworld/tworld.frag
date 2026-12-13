@@ -98,6 +98,7 @@ layout(location = 15) flat in float frag_amb;
 layout(location = 16) in float frag_ao;
 layout(location = 17) flat in vec4 frag_lamps;		// lamps that reach this placement: two indices + 1 per value
 layout(location = 19) flat in float frag_coarse;		// 1: drawn with a coarse mesh (tr_tworld.cpp, r_tworldShadowFineLod)
+layout(location = 20) in vec4 frag_wvl;		// WoW lighting: WMO precomputed light (rgb) and how much the vertex is lit from outside (a)
 
 // light from the nearby lamps on a surface with normal n (display-space, added to the diffuse light)
 vec3 local_lights( vec3 n ) {
@@ -691,20 +692,27 @@ void main() {
 		if ( frag_gi.a < -0.5 ) {
 			color.rgb = base.rgb * frag_tint * u_tw.lightPos[0].w;		// a material that takes no light
 		} else {
+			// WoW's own light, as the client computes it (WebWowViewerCpp commonLightFunctions calcLight /
+			// applyAndMixAmbients): the hemisphere of sky / horizon / ground ambient, each plus the surface's precomputed
+			// light (WMO vertex light), times 0.7 .. 1.1 by how much the surface faces the sun (0.9 facing away), plus
+			// the direct light. Interior WMO groups instead: their WMO's ambient colour plus the precomputed light,
+			// with the client's default interior light direction for the same factor and no direct light; mixed by how
+			// much the vertex is lit from outside. On top: the baked sun shadow on the direct part, and the baked
+			// occlusion (.tao / .tgi) on the ambient part.
 			vec3 N = normalize( frag_normal );
 			float nz = clamp( N.z, -1.0, 1.0 );
-			vec3 amb = u_entity.ambientLight.rgb * max( nz, 0.0 ) + u_tw.lightPos[2].xyz * ( 1.0 - abs( nz ) ) + u_tw.lightPos[3].xyz * max( -nz, 0.0 );
-			bool wmoMat = frag_gi.a > 1.5;		// a WMO (building) material: tworld.vert
-			vec3 occ = vec3( frag_ao );
-			if ( frag_gi.a - ( wmoMat ? 2.0 : 0.0 ) > 0.5 && u_tw.lightColor[3].g > 0.0 )
-				occ = mix( vec3( 1.0 ), clamp( frag_gi.rgb / u_tw.lightColor[3].rgb, vec3( 0.0 ), vec3( 3.0 ) ), u_tw.lightPos[1].z );
+			vec3 P = frag_wvl.rgb;
+			vec3 amb = ( u_entity.ambientLight.rgb + P ) * max( nz, 0.0 ) + ( u_tw.lightPos[2].xyz + P ) * ( 1.0 - abs( nz ) ) + ( u_tw.lightPos[3].xyz + P ) * max( -nz, 0.0 );
 			float ndl = max( dot( N, u_entity.localLightOrigin.xyz ), 0.0 );
-			amb *= occ;
-			// the viewer's WMO shading (calc_exterior_light with precomputed light): the ambient between 0.9 (facing
-			// away from the sun) and 1.1 (facing it); in a baked sun shadow as if facing away
-			if ( wmoMat )
-				amb *= mix( 0.7, 1.1, 0.5 + 0.5 * ndl * vis );
-			lit = amb + u_entity.directedLight.rgb * ( ndl * vis );
+			amb *= mix( 0.7, 1.1, 0.5 + 0.5 * ndl );
+			// (interior: the client's default interior sun, towards it ( 0.308, 0.308, 0.9 ) in WoW axes = ( 0.308, -0.308, 0.9 ) here)
+			float ndlI = max( dot( N, vec3( 0.31751, -0.31751, 0.92776 ) ), 0.0 );
+			vec3 ambI = ( frag_lamps.xyz + P ) * mix( 0.7, 1.1, 0.5 + 0.5 * ndlI );
+			float ext = frag_wvl.a;
+			vec3 occ = vec3( frag_ao );
+			if ( frag_gi.a > 0.5 && u_tw.lightColor[3].g > 0.0 )
+				occ = mix( vec3( 1.0 ), clamp( frag_gi.rgb / u_tw.lightColor[3].rgb, vec3( 0.0 ), vec3( 1.0 ) ), u_tw.lightPos[1].z );
+			lit = mix( ambI, amb, ext ) * occ + u_entity.directedLight.rgb * ( ndl * vis * ext );
 			color.rgb = base.rgb * frag_tint * lit;
 		}
 	}

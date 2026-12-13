@@ -36,7 +36,6 @@ not apply to placements.
 #include <thread>
 #include <algorithm>
 #include <array>
-#include <string>
 #include <vector>
 
 // CPU time of the cooked-world pass per section, summed between two statistics lines (r_tworldStats)
@@ -414,7 +413,7 @@ typedef struct tworld_s {
 	float			wowGIRef;		// baked light (.tgi, per unit of the facing factor) of open upward surfaces, 0 = no .tgi
 	vec3_t			wowGIRefRGB;	// its colour (luminance wowGIRef)
 	byte			*wowUnlit;		// per material: 1 = its shader stage is rgbGen identity (add / mod blends): drawn unlit
-	byte			*wowWMO;		// per material: 1 = a WMO (building) material (.twlight "wmo" lines): the viewer's WMO shading
+	float			*wowIntAmb;		// per mesh: the WMO's interior ambient colour (3 floats; maps/<name>.twvl), or NULL
 
 	// statistics of the last view drawn
 	int				c_instances, c_draws, c_indexes, c_small, c_lod[TWORLD_MAX_LODS], c_uboFail;
@@ -473,7 +472,6 @@ static inline qboolean TW_WoWOn( const tworld_t *tw ) {
 	return (qboolean)( tw && tw->hasWoW && r_tworldWoWLight && r_tworldWoWLight->integer );
 }
 static int s_twWoW;		// this pass draws with WoW lighting (set before the records are written)
-static std::vector<std::string> s_twWoWWMONames;		// .twlight "wmo" lines, until the materials are known
 
 /*
 =================
@@ -493,7 +491,6 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 	const char *p;
 
 	tw->hasWoW = qfalse;
-	s_twWoWWMONames.clear();
 	COM_StripExtension( bspName, name, sizeof( name ) );
 	Q_strcat( name, sizeof( name ), ".twlight" );
 	len = ri.FS_ReadFile( name, (void **)&buf );
@@ -522,13 +519,6 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 		for ( k = 0; line[k]; k++ )
 			if ( line[k] == '#' ) { line[k] = 0; break; }
 		key[0] = 0;
-		{
-			char sname[MAX_QPATH];
-			if ( sscanf( line, "%31s %63s", key, sname ) == 2 && !Q_stricmp( key, "wmo" ) ) {
-				s_twWoWWMONames.push_back( sname );
-				continue;
-			}
-		}
 		k = sscanf( line, "%31s %f %f %f %f %f", key, &v[0], &v[1], &v[2], &v[3], &v[4] );
 		if ( k < 2 )
 			continue;
@@ -1076,6 +1066,8 @@ void R_LoadTWorld( const char *bspName )
 	const byte			*aoVerts = NULL;		// one byte per vertex of the file, or NULL
 	byte				*giBuf = NULL;
 	const byte			*giVerts = NULL;		// four bytes per vertex of the file, or NULL
+	byte				*wvlBuf = NULL;
+	const byte			*wvlVerts = NULL;		// WoW lighting: WMO vertex light, four bytes per vertex of the file (maps/<name>.twvl), or NULL
 	uint32_t			numInstFile = 0;
 	byte				*uv2Buf = NULL;
 	const uint32_t		*findex;
@@ -1291,23 +1283,6 @@ void R_LoadTWorld( const char *bspName )
 			}
 		}
 		ri.Printf( PRINT_ALL, "R_LoadTWorld: WoW lighting: %d of %u materials unlit (rgbGen identity / vertex / const)\n", numUnlit, h->numMaterials );
-		if ( !s_twWoWWMONames.empty() ) {
-			int numWMO = 0;
-			tw->wowWMO = (byte *)ri.Hunk_Alloc( h->numMaterials + 1, h_low );
-			for ( i = 0; i < h->numMaterials; i++ ) {
-				char sn[MAX_QPATH];
-				Q_strncpyz( sn, fmat[i].shader, sizeof( sn ) );
-				for ( const std::string &wn : s_twWoWWMONames ) {
-					if ( !Q_stricmp( wn.c_str(), sn ) ) {
-						tw->wowWMO[i] = 1;
-						numWMO++;
-						break;
-					}
-				}
-			}
-			ri.Printf( PRINT_ALL, "R_LoadTWorld: WoW lighting: %d materials shaded as WMO surfaces\n", numWMO );
-			s_twWoWWMONames.clear();
-		}
 	}
 
 	// the far plane and the cull distance must cover the cooked world, whatever the BSP's worldspawn says
@@ -1505,12 +1480,36 @@ void R_LoadTWorld( const char *bspName )
 		}
 	}
 
+	if ( tw->hasWoW ) {
+		// WoW lighting: the WMOs' vertex light (maps/<name>.twvl, wow.export JATWorldBuilder.write_vertex_light): "TWVL",
+		// version 1, vertex count, mesh count, 4 bytes per vertex (rgb: the client's precomputed light MOCV after
+		// FixColorVertexAlpha, used as 2 x rgb / 255; a: 255 = lit from outside .. 0 = interior), then per mesh its
+		// interior ambient colour (3 floats)
+		char wname[MAX_QPATH];
+		long wlen;
+		COM_StripExtension( bspName, wname, sizeof( wname ) );
+		Q_strcat( wname, sizeof( wname ), ".twvl" );
+		wlen = ri.FS_ReadFile( wname, (void **)&wvlBuf );
+		if ( wlen >= 16 && wvlBuf && !memcmp( wvlBuf, "TWVL", 4 ) && ( (const uint32_t *)wvlBuf )[1] == 1
+			&& ( (const uint32_t *)wvlBuf )[2] == h->numVerts && ( (const uint32_t *)wvlBuf )[3] == h->numMeshes
+			&& (size_t)wlen == 16 + (size_t)h->numVerts * 4 + (size_t)h->numMeshes * 12 ) {
+			wvlVerts = wvlBuf + 16;
+			tw->wowIntAmb = (float *)ri.Hunk_Alloc( sizeof( float ) * 3 * ( h->numMeshes + 1 ), h_low );
+			Com_Memcpy( tw->wowIntAmb, wvlBuf + 16 + (size_t)h->numVerts * 4, (size_t)h->numMeshes * 12 );
+			ri.Printf( PRINT_ALL, "R_LoadTWorld: %s: WMO vertex light for %u vertices\n", wname, h->numVerts );
+		} else if ( wlen > 0 ) {
+			ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s does not match the world file, not used\n", wname );
+		}
+	}
+
 	tw->wowGIRef = 0.0f;
 	if ( tw->hasWoW && giVerts ) {
 		// WoW lighting with a .tgi: the baked light (sky that reaches the surface + bounce light, the sun excluded) is
-		// used relative to what an open, upward surface receives, which is the viewer's ambient unchanged. That
-		// reference: the 70th percentile of the luminance of the upward-facing baked surfaces (most of them see the
-		// open sky), per unit of the facing factor the vertex shader applies (tworld.vert: mix( 0.5, 1.15, n.z / 2 + 0.5 ))
+		// used relative to what an open, upward surface receives, which keeps WoW's ambient unchanged. That reference:
+		// the 90th percentile of the luminance of the upward-facing baked surfaces (open ground; the 70th used before
+		// counted partly hidden ground as open and darkened open maps to about 0.7), per unit of the facing factor the
+		// vertex shader applies (tworld.vert: mix( 0.5, 1.15, n.z / 2 + 0.5 )). The shader uses it as an occlusion
+		// only (at most 1): WoW has no bounce light, open areas keep WoW's brightness.
 		// (luminance, r, g, b) per sample
 		std::vector<std::array<float, 4>> lum;
 		std::vector<int> once( h->numMeshes, 0 );
@@ -1554,18 +1553,18 @@ void R_LoadTWorld( const char *bspName )
 			}
 		}
 		if ( lum.size() >= 16 ) {
-			// the colour: the mean of the samples between the 60th and the 80th percentile
+			// the colour: the mean of the samples between the 85th and the 95th percentile
 			size_t k, n = 0;
 			std::sort( lum.begin(), lum.end(), []( const std::array<float, 4> &a, const std::array<float, 4> &b ) { return a[0] < b[0]; } );
-			tw->wowGIRef = lum[lum.size() * 7 / 10][0];
+			tw->wowGIRef = lum[lum.size() * 9 / 10][0];
 			VectorClear( tw->wowGIRefRGB );
-			for ( k = lum.size() * 6 / 10; k <= lum.size() * 8 / 10 && k < lum.size(); k++, n++ ) {
+			for ( k = lum.size() * 85 / 100; k <= lum.size() * 95 / 100 && k < lum.size(); k++, n++ ) {
 				tw->wowGIRefRGB[0] += lum[k][1]; tw->wowGIRefRGB[1] += lum[k][2]; tw->wowGIRefRGB[2] += lum[k][3];
 			}
 			if ( n ) {
 				const float lm = 0.2126f * tw->wowGIRefRGB[0] + 0.7152f * tw->wowGIRefRGB[1] + 0.0722f * tw->wowGIRefRGB[2];
 				if ( lm > 1e-6f )
-					VectorScale( tw->wowGIRefRGB, tw->wowGIRef / lm, tw->wowGIRefRGB );		// that colour at the 70th percentile's luminance
+					VectorScale( tw->wowGIRefRGB, tw->wowGIRef / lm, tw->wowGIRefRGB );		// that colour at the 90th percentile's luminance
 			}
 			ri.Printf( PRINT_ALL, "R_LoadTWorld: WoW lighting: the .tgi light of open upward surfaces is %.4f (%.4f %.4f %.4f, from %d samples)\n",
 				tw->wowGIRef, tw->wowGIRefRGB[0], tw->wowGIRefRGB[1], tw->wowGIRefRGB[2], (int)lum.size() );
@@ -1637,6 +1636,13 @@ void R_LoadTWorld( const char *bspName )
 				Com_Memcpy( out + 10, uv2Table[i] + j * 2, 8 );		// the file is not aligned
 			} else {
 				out[10] = v->st[0]; out[11] = v->st[1];
+			}
+			// WoW lighting: the WMO vertex light in the two spare floats (tworld.vert in_wvl): 1 + r + 256 g + 65536 b
+			// (exact in a float; 0 = none), and how much the vertex is lit from outside
+			if ( wvlVerts ) {
+				const byte *w = wvlVerts + (size_t)( m->firstVert + j ) * 4;
+				out[12] = 1.0f + (float)w[0] + 256.0f * (float)w[1] + 65536.0f * (float)w[2];
+				out[13] = w[3] * ( 1.0f / 255.0f );
 			}
 		}
 
@@ -1786,6 +1792,8 @@ void R_LoadTWorld( const char *bspName )
 		ri.FS_FreeFile( aoBuf );
 	if ( giBuf )
 		ri.FS_FreeFile( giBuf );
+	if ( wvlBuf )
+		ri.FS_FreeFile( wvlBuf );
 	if ( uv2Buf )
 		ri.FS_FreeFile( uv2Buf );
 	ri.Hunk_FreeTempMemory( uv2Table );
@@ -1931,8 +1939,11 @@ qboolean R_TWorldEntityLight( trRefEntity_t *ent )
 				k = 1.0f + Com_Clamp( 0.0f, 4.0f, r_tworldWoWGI->value ) * ( Com_Clamp( 0.25f, 1.5f, r ) - 1.0f );
 			}
 		}
-		VectorScale( a, scale * k, ent->ambientLight );
+		// WoW's ambient factor 0.7 .. 1.1 by N.L (0.9 facing away, tworld.frag) in the model shader's terms: 0.9 x the
+		// ambient, and 0.2 x the ambient added to the directed light
+		VectorScale( a, scale * k * 0.9f, ent->ambientLight );
 		VectorScale( s_tworld->wowDirect, scale, ent->directedLight );
+		VectorMA( ent->directedLight, scale * k * 0.2f, a, ent->directedLight );
 		VectorCopy( s_tworld->wowSun, ent->lightDir );
 	} else if ( r_tworldSourceLight->integer && s_tworld->giInst ) {
 		// source light: the ambient part from the baked light around the model. The ambient colour stands for
@@ -2056,6 +2067,10 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 	if ( tw->instLamps ) {
 		const float *il = tw->instLamps[instIndex];
 		out->lamps[0] = il[0]; out->lamps[1] = il[1]; out->lamps[2] = il[2]; out->lamps[3] = il[3];
+	} else if ( s_twWoW && tw->wowIntAmb ) {
+		// WoW lighting: the WMO's interior ambient colour (tworld.frag; the lamp lists are not used on these maps)
+		const float *ia = tw->wowIntAmb + ( mesh - tw->meshes ) * 3;
+		out->lamps[0] = ia[0] * tr.identityLight; out->lamps[1] = ia[1] * tr.identityLight; out->lamps[2] = ia[2] * tr.identityLight; out->lamps[3] = 0.0f;
 	} else {
 		out->lamps[0] = out->lamps[1] = out->lamps[2] = out->lamps[3] = 0.0f;
 	}
@@ -2075,8 +2090,6 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 	if ( s_twWoW && tw->wowUnlit && tw->wowUnlit[sub->tintIndex] ) {
 		out->gi[0] = out->gi[1] = out->gi[2] = 0.0f;
 		out->gi[3] = -1.0f;
-	} else if ( s_twWoW && tw->wowWMO && tw->wowWMO[sub->tintIndex] ) {
-		out->gi[3] += 4.0f;		// a WMO material: + 4 on the kind of baked light (tworld.vert)
 	}
 	// animation type, plus the placement's sky occlusion in the fraction (0 .. 0.98)
 	out->params[2] = (float)tw->anims[sub->tintIndex] + ( tw->skyOcc ? tw->skyOcc[instIndex] * ( 0.98f / 255.0f ) : 0.0f );

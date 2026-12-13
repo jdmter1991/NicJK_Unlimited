@@ -41,7 +41,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
     ALLOC_SPEC_ENTRY( frag_spec_entries, index, struct FragSpecData, frag_spec_data, member )
 
 static VkVertexInputBindingDescription bindings[10];
-static VkVertexInputAttributeDescription attribs[10];		// the cooked world uses ten
+static VkVertexInputAttributeDescription attribs[11];		// the cooked world uses eleven
 static uint32_t num_binds;
 static uint32_t num_attrs;
 #ifdef USE_VBO
@@ -284,7 +284,9 @@ static void vk_push_vertex_input_binding_attribute( const Vk_Pipeline_Def *def )
             attribs[3 + i].location = 3 + i; attribs[3 + i].binding = 1;
             attribs[3 + i].format = VK_FORMAT_R32G32B32A32_SFLOAT; attribs[3 + i].offset = 16 * i;
         }
-        num_attrs = 10;
+        // WoW lighting's WMO vertex light (tr_tworld.cpp, maps/<name>.twvl): the two spare floats of the vertex
+        attribs[10].location = 10; attribs[10].binding = 0; attribs[10].format = VK_FORMAT_R32G32_SFLOAT; attribs[10].offset = 48;
+        num_attrs = 11;
         return;
     }
 #ifdef USE_VBO_SS
