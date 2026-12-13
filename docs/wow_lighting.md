@@ -15,38 +15,35 @@ Only for maps that ship `maps/<name>.twlight` **and** while `r_tworldWoWLight` i
 shaders were recompiled to check that the toolchain gives byte-identical SPIR-V, and every new path is behind the WoW
 flag (`lightColor[3].a = -1` in the TWorld block). The cvar can be toggled at run time.
 
-## The formula
+## The formula (WoW's own, since 2026-12-13 evening)
 
-The viewer's `calc_exterior_light` (`wow.export/src/shaders/mpv_light.inc.glsl`), in display values (no linear
-conversion, no tone curve: the viewer multiplies the texture by the light and writes the result):
+WoW's light model as the client computes it (WebWowViewerCpp, `wowViewerLib/shaders/slang/common/commonLightFunctions.slang`
+`calcLight` / `applyAndMixAmbients`; wmoShader passes the WMO vertex light as `vColor.rgb * 2.0`), in display values:
 
 ```
-ambient(N) = ambient * max(Nz, 0) + horizon * (1 - |Nz|) + ground * max(-Nz, 0)
-colour     = texture * tint * ( ambient(N) * occ + direct * max(N.L, 0) * sun_shadow )
+P          = WMO precomputed light: 2 x MOCV / 255 after CMapObjGroup::FixColorVertexAlpha (0 for M2s, terrain)
+amb_ext(N) = (sky + P) * max(Nz,0) + (horizon + P) * (1 - |Nz|) + (ground + P) * max(-Nz,0)
+amb_int(N) = (WMO ambient colour + P)                       interior groups (no sun, no sky)
+f(L)       = mix(0.7, 1.1, 0.5 + 0.5 * max(N.L, 0))         0.9 facing away .. 1.1 facing the light
+colour     = texture * tint * ( mix(amb_int * f(L_int), amb_ext * f(L_sun), ext) * occ + direct * max(N.L,0) * sun_shadow * ext )
 ```
 
-* `N` is the interpolated normal as it is (no flip for back faces, as in the viewer), per pixel.
-* `sun_shadow`: the baked sun shadow map (`<name>_shadow.dds` + `.tshadow`, `r_tworldShadows`) on the direct part
-  only, same lookup as the other tworld paths. Without a shadow map it is 1.
-* `occ`: without a `.tgi`, the vertex AO of `.tao` (strength `r_tworldAO`, default 0.6). With a `.tgi` (DevoGI sky +
-  bounce light from `wow_work/tools/ja_map/devogi/wow_bake.py`), the baked light divided by the baked light of an
-  open, upward surface, colour by colour (`r_tworldWoWGI` blends it in, default 1). The DevoGI bake contains the sky
-  that reaches the surface as well as the bounces, so adding it to the viewer's ambient (as the viewer adds WMO vertex
-  light) would count the sky twice; as a ratio it is 1 in the open, darker where the sky is hidden and tinted / raised
-  where bounce light comes in. The reference is found at load (70th percentile of the luminance of upward-facing baked
-  surfaces, per unit of the facing factor; printed as `the .tgi light of open upward surfaces is ...`), or set with
-  `r_tworldWoWGIRef`.
-* Materials whose first stage is `rgbGen identity` / `vertex` / `const` (wow.export writes these for its additive and
-  modulating blends: glows, auras) are drawn unlit (`texture * tint`), as the viewer draws its unlit batches. Alpha-blended
-  and cut-out materials (`rgbGen lightingDiffuse`) are lit like opaque ones. Blend states are unchanged.
-* Water / lava (animation 1), foam (4), glow (5) and window panes (7) keep their tworld shading.
-* No AgX, no source-light path (even with a `.tgi`), and the normal bloom stays on (`R_TWorldNoBloom` is false).
-* The tworld distance haze (`r_tworldHaze`) is off in WoW mode; the `.twlight` fog replaces it: linear from start to
-  end towards its colour (additive glows fade out).
-* Models (players, NPCs, weapons) get the same light through `R_TWorldEntityLight`: direct colour and sun from the
-  file, one ambient colour = 1/4 sky + 1/2 horizon + 1/4 ground (a body is mostly sides), scaled by the `.tgi` grid
-  light around the model where there is one; the sun part is scaled by the shadow map's visibility as before.
-* Colours carry `tr.identityLight` (the overbright scale's inverse), so the screen shows exactly texture x light.
+* `ext`: how much the vertex is lit from outside (255 for exterior and exterior-lit groups, 0 interior; per vertex from
+  `maps/<name>.twvl`; 1 for everything that is not a WMO). `L_int`: the client's default interior light direction.
+* `occ`: `.tao` AO, or with a `.tgi` the baked light / the baked light of open upward ground (90th percentile),
+  clamped to at most 1 (an occlusion: WoW has no bounce light, open areas keep WoW's brightness).
+* `sun_shadow`: the baked sun shadow map, on the direct light only.
+* Unlit materials (`rgbGen identity` / vertex / const: wow.export's additive and modulating blends) draw texture x tint.
+* Water / lava, foam, glow, window panes keep their tworld shading; no AgX; the normal bloom stays.
+* Models: one ambient colour (1/4 sky + 1/2 horizon + 1/4 ground, scaled by the `.tgi` grid light), x 0.9, plus 0.2 x it
+  in the directed light (the 0.9 .. 1.1 factor in the model shader's terms); the WoW direct colour and sun.
+
+### maps/<name>.twvl (WMO vertex light, wow.export `JATWorldBuilder.write_vertex_light`)
+
+"TWVL", u32 version 1, u32 vertex count, u32 mesh count (both must match the world file), then 4 bytes per vertex
+(rgb: the prepared MOCV, used as 2 x rgb / 255; a: 255 lit from outside .. 0 interior), then per mesh 3 floats: the WMO's
+ambient colour (MOHD) for its interior groups. The renderer packs rgb and a into the two spare floats of the vertex
+(attribute 10) and the interior colour into the instance record's lamp slots (unused on these maps).
 
 ## `maps/<name>.twlight`
 
@@ -83,15 +80,7 @@ colour; `lightColor[3].rgb` the `.tgi` reference colour; `lightPos[1].z` `.tgi` 
 The Entity block carries the sky ambient (`ambientLight`), direct (`directedLight`) and sun (`localLightOrigin`).
 Per placement and material, `gi.a = -1` marks unlit materials (instance record, only in WoW mode).
 
-### Optional: WMO materials
-
-`wmo <shader>` lines (one per material, any number) mark building (WMO) materials. They get the viewer's WMO variant
-(`calc_exterior_light` with precomputed light): the ambient times `mix(0.7, 1.1, 0.5 + 0.5 * max(N.L, 0))`, i.e.
-0.9 facing away from the sun (or in a baked sun shadow) to 1.1 facing it. The viewer also adds the WMO's vertex
-colours (MOCV) to the ambient; the cooked world has no vertex colours, so that part is missing (see open issues).
-wow.export does not write these lines yet; `JATWorldBuilder` knows each material's kind and could.
-
-## Results (2026-12-13)
+## Results, first round (2026-12-13, against the wow.export viewport; superseded below)
 
 Method: game screenshots (1280 x 720, `r_drawentities 0`, cameras by `setviewpos`, eye position, direction and FOV
 logged by `r_tworldLogView`) against the wow.export map viewer (own copy `wow_work/dev_test2`, CDP 9445) at the same
@@ -128,15 +117,61 @@ without `.twlight` files (the map batch had not reached them).
 The remaining differences are mostly not light: additive glow cards (white in the game, blue in the viewer: the M2
 colour animation is not exported), a WMO floor material drawn with a different layer, and the WMO vertex light.
 
+## Second round (2026-12-13 evening): WoW in-game as the target
+
+Exporter (wow.export `JATWorldBuilder.js`, uncommitted in wow_work/wow.export; patch in
+`wow_work/shots/wowlight/JATWorldBuilder_wowlight.patch`):
+
+* **Light zones**: `read_light` mixes the map's default light and each overlapping Light zone over it by weight,
+  innermost last, as the client does (WebWowViewerCpp `DayNightLightHolder::getLightResultsFromDB`, `mixStructure`).
+  The map viewer adds the weighted colours instead, which went above 1 where zones overlap; that was the "HDR" the old
+  exposure (`LIGHT_PEAK`) compensated. No exposure any more: LightData colours are 8-bit and used as they are. Seat of
+  the Pantheon (3070): ambient 0.21 0.35 0.42, direct 0.14 0.27 0.39 (its own zone, the same as Antorus 1712's Seat
+  zone) instead of 0.51 0.67 0.78 / 0.40 0.44 0.47.
+* **Sun**: the client's day table for the exterior direct light (WebWowViewerCpp `mathHelper.cpp`
+  `directionalLightPhiTable` 2.2165682 / 1.9198622 rad alternating every quarter day, `directionalLightThetaTable`
+  3.9269907, `polarToCartesian`, "from the light"), or LightParams' SunPolar / SunAzimuth where Flags & 0x200
+  overrides it. Noon: towards the sun ( 0.565, -0.565, 0.602 ) in game axes (37 degrees up).
+* **WMO vertex light**: `wmo_vertex_light` reads each WMO's MOCV from CASC, prepares it like the client
+  (FixColorVertexAlpha, wowdev.wiki/WMO), matches it to the OBJ's positions (groups with batches, in order) and writes
+  `maps/<name>.twvl` with the interior flag and the WMO's ambient colour.
+* **Glow cards**: M2 blending mode 4 ("Add", source alpha / one) and WMO blend mode 3 now get `blendFunc GL_SRC_ALPHA
+  GL_ONE` (they were `GL_ONE GL_ONE`, which ignores the alpha and drew the cards as big bright squares); mode 7
+  (BlendAdd) gets premultiplied alpha. Each batch's colour (colour track and its alpha, times the texture weight, first
+  key of the first animation) becomes the material's tint and opacity (folded into the tint where the blend has no
+  alpha); a cut-out batch WoW draws partly transparent is alpha-blended.
+
+Brightness against six WoW screenshots of the Seat (Antorus, Argus fight; numbers only, the pictures are not kept):
+median luminance of the whole picture / the sides (walls, thrones) / the floor strip, game divided by the references'
+mean (40 / 40 / 37):
+
+| | all | sides | floor |
+|---|---|---|---|
+| before (old light, c1, c6) | 2.90, 3.08 | 3.42, 2.08 | 3.50, 5.45 |
+| now, WoW light + shadow + AO + GI (c1, c3, c4) | 1.33, 1.23, 1.20 | 0.97, 1.60, 0.77 | 2.60, 1.09, 1.72 |
+| now, WoW light alone (c1, c3, c4) | 1.50, 1.32, 1.33 | 1.24, 1.65, 1.12 | 2.90, 1.60, 1.73 |
+
+`wow_work/shots/wowlight/refstats_old.jpg`, `refstats_seat_new.jpg` (+ .json). Against the viewport with the same light
+the game is now darker (bias -20 .. -70): the viewer lights interior groups like exterior ones and adds an unprepared
+white vertex light where a group has none (`sheet2_seat_c*.jpg`).
+
+**Bloom-off "1.35x"**: not a renderer effect. That run had started with `r_tworldWoWLight 0` archived in the test
+home's nicjk.cfg by an earlier run that timed out between its toggles, i.e. it showed the old lighting. Measured
+properly (same DLL, same cameras): `r_bloom 0` is 0.84 x as bright as `r_bloom 1` on both the WoW and the old
+lighting (the bloom's threshold 0.05 adds about a fifth everywhere). The test script now sets every toggled cvar
+explicitly (in a cfg exec'd before the map: the engine drops command-line "+" commands beyond 32).
+
+**Naboo unchanged**: renderer at the branch base (7b0c9b79b) and at this commit, `r_bloom 1`, four fixed cameras:
+frame means equal within 0.3 / 255, 50-85 % of the pixels identical; the rest is wind-swayed foliage and the camera's
+noclip drift between runs (0.2 to 7.5 units).
+
 ## Open issues
 
-* WMO vertex light (MOCV) is not in the cooked world. In the viewer a WMO group without MOCV gets white (+1 on the
-  ambient), so such buildings (EotS's towers) are much brighter there than in the game.
-* With `r_bloom 0` (a latched cvar; once a session sets it, `nicjk.cfg` keeps it) the cooked world drew about 1.35
-  times as bright as with `r_bloom 1` while the sky got darker; the cause is outside the WoW path (the same DLL with
-  `r_bloom 1` reproduces the earlier pictures exactly). Not investigated further.
-* The shadow map is baked for the world header's sun; the `.twlight` sun must stay the same (a warning is printed).
-  wow.export's sun (50 degrees, azimuth 45 in viewer axes) is not the viewer's own noon sun (straight overhead).
-* The `.tgi` reference (70th percentile of upward surfaces) makes most surfaces somewhat darker than the open-sky
-  ambient; on open maps (EotS) the bake reads darker than the viewer. `r_tworldWoWGI` / `r_tworldWoWGIRef` adjust it.
+* The Seat's floor reads 1.1 - 2.9 x the references' floor: mostly the WMO vertex light (2 x the prepared MOCV, as
+  WebWowViewerCpp passes it). Either WoW scales it differently or the references' floor area is not the same part.
+  `wow_antorus` (the references' map) was not rebuilt yet; compare there once the batch has made it.
+* The JA in-game character menu opens by itself about 40 s after joining; test runs must take at most ~3 cameras.
+* Glow cards: colour from the first key; WoW animates many of them (pulsing); particle emitters are not exported.
+* The bake (wow_bake.py) still calibrates its GI against the old light; only the ratio is used, so it does not matter
+  for the picture, but its calibration numbers are meaningless now.
 * The non-instanced path (`r_tworldInstancing 0`) is not WoW-lit.
