@@ -7,7 +7,7 @@ Branch `devogi-port`. Plan: `00_plan.md`. Source: DevoJK master 5c83df009 (by De
 ### Done
 - DevoJK's bake core copied unchanged (blob-identical to 5c83df009): `devogi_core.cpp/.h`, `devogi_gpu.cpp/.h`,
   `devogi_trace.comp`, `devogi_trace_spv.h` (commit 40844d30c).
-- Bake glue `tr_devogi.cpp` ported (commits f91aecf8a, 26ad9a4d9, 476935f68, 1cbebf8c4): settings, host callbacks, `.DAT` cache read/validate/write,
+- Bake glue `tr_devogi.cpp` ported (commits f91aecf8a, 26ad9a4d9, 476935f68, 1cbebf8c4, 0a6cb7dcd): settings, host callbacks, `.DAT` cache read/validate/write,
   rebake question, in-game bake with progress screen and console progress, bake timing, light-probe model lighting,
   vertex-colour patch, commands.
 - Hooks: `R_LoadLightmaps` (variable page size, DevoGI's extra pages, one image per page when the atlas would exceed
@@ -15,9 +15,8 @@ Branch `devogi-port`. Plan: `00_plan.md`. Source: DevoJK master 5c83df009 (by De
   `R_Register` (cvars), command table, `R_DevoGI_FindShaderText` in `tr_shader.cpp`.
 
 ### Remaining (stage 1)
-- Re-bake ffa5 at scale 12 to confirm the low-spec-only file (about 0.8 GB) saves and reloads (needs ~2.5 h).
+- ffa5 re-bake at scale 12 through the 64-bit save path: running (see Test results when done).
 - swtor_korriban (1.66 GB BSP) not tried: at these bake times it needs a long dedicated run.
-- Decide the default `r_devoGI_scale` (DevoJK's 12 means hours per map and up to ~1 GB files; 4 is ~18 min / 100 MB on ffa5).
 
 ### Modified files
 | File | Change |
@@ -40,9 +39,20 @@ No shader, descriptor-set, pipeline or SPIR-V change.
   `liveSky 6`, `r_devoLights_glow 4000`, `threads 0`, `gpu 1`, `progress 1`, `prebake 1`, `rebuild 0`).
   `liveBounces`/`liveSky` stay registered only because they are part of the bake file's settings key, so DevoQ3Map2's
   default bakes match.
-- Live/high-spec features are forced off by not porting them: `r_devoGI_live`, `r_devoGI_lowShadows`, `r_devoGI_prebakeSet`,
-  shadow, lamp-mask and light-list cvars are not registered. `dgSettings.liveOnly` is always 0, so only `_LO_GI.DAT` is
-  read or written. `_HI_GI.DAT` files are ignored.
+- Live/high-spec features are forced off by not porting them: `r_devoGI_live`, `r_devoGI_lowShadows`, shadow,
+  lamp-mask and light-list cvars are not registered. The renderer runs low spec (`liveOnly` 0) and reads only
+  `_LO_GI.DAT`.
+- **User decision 2026-12-13: "the better way" = DevoJK's quality approach.** `r_devoGI_scale` stays **12** (DevoJK's
+  default) and the bake file is written in full as DevoJK writes it (live layer, lamp masks, light directions), ready
+  for low-spec character shadows later. 476935f68's trimming and its 2 GB refusal were undone in 0a6cb7dcd.
+- Bake files of any size (0a6cb7dcd): files of 2 GB or more are written through the system's 64-bit file functions
+  (`_wfopen`/`_fseeki64` on Windows, `fopen`/`fseeko` elsewhere), only to `fs_homepath/<fs_game or base>/<qpath>`
+  (folders made on the way, size checked after writing, removed if short). They are read from a loose file in the
+  home or base folder (`fs_game` first, then `base`). Anything smaller keeps the game's file system (pk3s work).
+  Paths with `..`, `:` or a leading slash are refused.
+- `r_devoGI_prebakeSet` ported (0a6cb7dcd, DevoJK default 0): 1 and 3 also bake `<map>_HI_GI.DAT` for a future high
+  spec renderer (header checked first, as in DevoJK); 2 equals 0 because NicJK is always in low spec. Nothing in stage 1
+  reads the `_HI_GI.DAT`.
 - New cvar `r_devoGI_force` (0): relight rend2-lit maps anyway. It cannot relight maps without BSP lightmaps (the core
   refuses them) and never relights cooked-world maps.
 - Skip order in `R_DevoGI_Process`: `r_devoGI 0` -> cooked world (`maps/<name>.tworld` found anywhere in the search
@@ -68,14 +78,21 @@ No shader, descriptor-set, pipeline or SPIR-V change.
   was drawn for 0.5 s, for the length of `DG_Bake`. All host callbacks into the engine/renderer and all progress draws
   share one mutex. `Host_Progress` peeks window messages, and `DisableProcessWindowsGhosting()` is called before a bake
   (process-wide for the rest of the session).
-- Bake files keep only what low spec uses (commit 476935f68). See "Bake file size" below.
+
+### Settings changed (for MapForge's DEVOGI_SETTINGS)
+- 2026-12-13, 0a6cb7dcd: **new** `r_devoGI_prebakeSet` (default 0). It only picks which files are baked and is not
+  part of the bake's settings key. **No bake setting's name or default changed**: the key settings stay DevoJK's
+  (`scale 12, rays 128, bounces 16, liveBounces 24, aa 2, sheen 0.12, intensity 1, exposure 1, sky 0.5, liveSky 6,
+  saturation 1.6, ao 1.6, aoDistance 256, aoDirect 0.15, relight 1, entityLights 1, lampBoost 1.5, normalMaps 1,
+  r_devoLights_glow 4000`). `guessLights 1`, `threads 0` and `gpu 1` are not in the key.
+- Earlier: `r_devoGI` default 0 (DevoJK 1) and the new `r_devoGI_force 0`; neither is in the key.
 
 ### Bake file size and bake time (ffa5, RTX 2070, in game)
 | `r_devoGI_scale` | Pages | Bake time | `.DAT` size | Notes |
 |---|---|---|---|---|
 | 12 (DevoJK default) | 104 x 1536x1536 (46 BSP pages + 58 for unshared surfaces) | **8581 s (2 h 23 min)** | **2.18 GB** with DevoJK's full content: not saved (32-bit `FS_WriteFile` size, wrote 0 bytes) | before 476935f68 |
-| 12, low spec content only | same | (same bake) | about 0.79 GB (estimate: 104 x 1536² x 3 = 736 MB lightmaps + ~50 MB probes/vertex colours) | not re-baked yet |
-| 4 | 104 x 512x512 | **1099 s (18 min)** | **102 MB** (measured) | low spec content only |
+| 12, full file through 64-bit I/O | same | re-bake running | | 0a6cb7dcd |
+| 4 | 104 x 512x512 | **1099 s (18 min)** | **102 MB** (measured, trimmed file of 476935f68) | |
 
 - 2.18 GB is what DevoJK writes at its defaults for this map: 736 MB lightmaps (RGB), plus its live layer at half
   resolution: RGBA bounce maps (245 MB), 2-4 RGBA lamp-mask layers (490-980 MB) and RGBA light directions (245 MB),
@@ -83,9 +100,8 @@ No shader, descriptor-set, pipeline or SPIR-V change.
   DevoJK's own engine has the same 32-bit `FS_WriteFile`, so it would hit the same limit on this map at scale 12.
 - Most of the bake time is the direct light, which DevoJK runs on CPU threads in the game (`DG_SetGpuDirect` is never
   set by the renderer): 384 s of the 1099 s at scale 4.
-- Reasonable setting: `r_devoGI_scale 4` (about 100 MB, 18 min) to 6 (about 230 MB). Scale 12 gives about 0.8 GB with
-  NicJK's low-spec-only file and takes hours. The default stays 12 for now (DevoJK's default, which keeps DevoQ3Map2's
-  default bakes loadable); lowering it is a decision for the user.
+- Size and time grow with scale²: scale 4 is about 1/9 of scale 12. The user chose to keep DevoJK's 12 (see Decisions);
+  players who want a quick bake can set `r_devoGI_scale 4`.
 
 ### Known limits
 - Low spec only: no live sun/lamps, no character shadows, no lamp masks, no LDIR relief, no `r_devoLights` preview.
@@ -121,6 +137,7 @@ character menu over every shot), camera placed with `setviewpos`. `rd-vkbase` = 
 | rend2 map `duel1_reborn` (`lm_0000.hdr`) | skipped; with `r_devoGI_force 1` it proceeds (stopped there by `r_devoGI_prebake 0`) |
 | Bake duel1, scale 2, rays 32 | 2577 s (24 live bounces dominate on this open, sunny map; an earlier scale-4 run was stopped at 1 h, partly while another session's game ran), 75 pages, 18 MB `.DAT`; reload 141 ms, pixel-identical |
 | `devogi_rebake`, `devogi_deletecache`, `devolights` | rebake flag set and message; home-folder `duel1_LO_GI.DAT` deleted; light list printed |
+| Synthetic 2.28 GB `.DAT` (the scale-4 bake plus two 1088 MB unknown sections) | read through the 64-bit path (`read ... (2276 MB) through the system's 64-bit file functions`), accepted, 31 s to read; same lighting as the small file |
 | Progress screen (after 26ad9a4d9) | window captures 34 s apart during "Sun bounce 1 of 4" (a step without core reports): timer 0:44 -> 1:18 -> 2:27, bar and stage redraw. `results\sheet_progress.jpg` |
 | DevoQ3Map2 `.DAT` (MapForge, `mapcompiler -game ja -devogi -fast`, 0.1.55) copied as `maps/mp/duel1_LO_GI.DAT` | **accepted without a bake or question**, at the default settings (the `-fast` file carries DevoGI's "extreme" key, which matches any settings; its own page size 512 is used). Read 2663 ms (180 MB incl. live layer). Result within mean 0.5 of the in-game bake. `results\sheet_duel1_d1..d3.jpg` (baseline / in-game bake / DevoQ3Map2 bake) |
 
@@ -133,7 +150,7 @@ Offline `.DAT` rules (for MapForge and DevoQ3Map2 users):
 - `-fast`/`-extreme` bakes load at any in-game settings. A plain `-devogi` bake loads only when every `r_devoGI_*` bake
   setting (and the shader text) matches; otherwise the "Lighting settings changed. Rebake?" question comes up (30 s,
   default keeps the file).
-- Files must stay under 2 GB (32-bit file system).
+- Any size (since 0a6cb7dcd). Files of 2 GB or more must be loose files (in the home or base folder), not in a pk3.
 - Observation, duel1: DevoGI (both the in-game bake and DevoQ3Map2's) lights it much brighter and flatter than the
   original (luma 58-85 -> 106-109); the sun patch through the windows and the blue lamp pools fade into the fill.
   This is DevoGI's own output, not a port difference.
