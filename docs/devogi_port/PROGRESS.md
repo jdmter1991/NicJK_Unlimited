@@ -15,7 +15,6 @@ Branch `devogi-port`. Plan: `00_plan.md`. Source: DevoJK master 5c83df009 (by De
   `R_Register` (cvars), command table, `R_DevoGI_FindShaderText` in `tr_shader.cpp`.
 
 ### Remaining (stage 1)
-- ffa5 re-bake at scale 12 through the 64-bit save path: running (see Test results when done).
 - swtor_korriban (1.66 GB BSP) not tried: at these bake times it needs a long dedicated run.
 
 ### Modified files
@@ -91,7 +90,7 @@ No shader, descriptor-set, pipeline or SPIR-V change.
 | `r_devoGI_scale` | Pages | Bake time | `.DAT` size | Notes |
 |---|---|---|---|---|
 | 12 (DevoJK default) | 104 x 1536x1536 (46 BSP pages + 58 for unshared surfaces) | **8581 s (2 h 23 min)** | **2.18 GB** with DevoJK's full content: not saved (32-bit `FS_WriteFile` size, wrote 0 bytes) | before 476935f68 |
-| 12, full file through 64-bit I/O | same | re-bake running | | 0a6cb7dcd |
+| 12, full file through 64-bit I/O | same | **8674 s (2 h 25 min)** | **2,231,470,955 bytes (2.08 GiB)**, written through 64-bit I/O; reload **4.6 s**, no bake | 0a6cb7dcd |
 | 4 | 104 x 512x512 | **1099 s (18 min)** | **102 MB** (measured, trimmed file of 476935f68) | |
 
 - 2.18 GB is what DevoJK writes at its defaults for this map: 736 MB lightmaps (RGB), plus its live layer at half
@@ -137,6 +136,8 @@ character menu over every shot), camera placed with `setviewpos`. `rd-vkbase` = 
 | rend2 map `duel1_reborn` (`lm_0000.hdr`) | skipped; with `r_devoGI_force 1` it proceeds (stopped there by `r_devoGI_prebake 0`) |
 | Bake duel1, scale 2, rays 32 | 2577 s (24 live bounces dominate on this open, sunny map; an earlier scale-4 run was stopped at 1 h, partly while another session's game ran), 75 pages, 18 MB `.DAT`; reload 141 ms, pixel-identical |
 | `devogi_rebake`, `devogi_deletecache`, `devolights` | rebake flag set and message; home-folder `duel1_LO_GI.DAT` deleted; light list printed |
+| ffa5 scale 12 (default), 64-bit save path | baked 8674 s, saved 2.23 GB, reloaded in 4614 ms with `r_devoGI_prebake 0`; reload shots vs bake shots: 3 of 4 pixel-identical, 1 animation noise (1056 px, max 6) |
+| ffa5 scale 4 vs scale 12 | same overall light (mean luma within 1); mean abs difference 0.6-1.3 per view, max 47-73: sharper light/shadow transitions and finer contact darkening at 12. Sheets `results\sheet12_ffa5_s1..s4.jpg` (original / scale 4 / scale 12), 2x crops of the 200x200 area where 4 and 12 differ most: `results\crop12_ffa5_s1..s4.png` |
 | Synthetic 2.28 GB `.DAT` (the scale-4 bake plus two 1088 MB unknown sections) | read through the 64-bit path (`read ... (2276 MB) through the system's 64-bit file functions`), accepted, 31 s to read; same lighting as the small file |
 | Progress screen (after 26ad9a4d9) | window captures 34 s apart during "Sun bounce 1 of 4" (a step without core reports): timer 0:44 -> 1:18 -> 2:27, bar and stage redraw. `results\sheet_progress.jpg` |
 | DevoQ3Map2 `.DAT` (MapForge, `mapcompiler -game ja -devogi -fast`, 0.1.55) copied as `maps/mp/duel1_LO_GI.DAT` | **accepted without a bake or question**, at the default settings (the `-fast` file carries DevoGI's "extreme" key, which matches any settings; its own page size 512 is used). Read 2663 ms (180 MB incl. live layer). Result within mean 0.5 of the in-game bake. `results\sheet_duel1_d1..d3.jpg` (baseline / in-game bake / DevoQ3Map2 bake) |
