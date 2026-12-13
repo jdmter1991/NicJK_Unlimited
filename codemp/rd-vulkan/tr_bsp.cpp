@@ -177,7 +177,7 @@ R_LoadLightmaps
 #define	DEFAULT_LIGHTMAP_SIZE	128
 #define MAX_LIGHTMAP_PAGES 2
 
-static void R_LoadLightmaps( lump_t *l, lump_t *surfs, world_t &worldData ) {
+static void R_LoadLightmaps( lump_t *l, lump_t *surfs, world_t &worldData, int index ) {
 	byte		*buf, *buf_p;
 	dsurface_t  *surf;
 	int			len;
@@ -187,8 +187,11 @@ static void R_LoadLightmaps( lump_t *l, lump_t *surfs, world_t &worldData ) {
 	float maxIntensity = 0;
 	int numColorComponents = 3;
 
-	const int lightmapSize = DEFAULT_LIGHTMAP_SIZE;
+	int lightmapSize = DEFAULT_LIGHTMAP_SIZE;	// DevoGI may bake larger pages
 	tr.worldInternalLightmapping = qfalse;
+	// DevoGI: forget the last map's bake (vertex colours, moves, light probes); misc_bsp parts keep the main world's
+	if ( !index )
+		R_DevoGI_Reset();
 
 	len = l->filelen;
 	// test for external lightmaps
@@ -216,6 +219,41 @@ static void R_LoadLightmaps( lump_t *l, lump_t *surfs, world_t &worldData ) {
 	// we are about to upload textures
 	//R_IssuePendingRenderCommands();
 
+	/*
+	DevoGI (from DevoJK by Devoted, GPLv2; DevoJK master 5c83df009 tr_bsp.cpp): before the
+	lightmaps go to the GPU, swap in the new lighting. R_DevoGI_Process bakes it on a map's
+	first load (or reads maps/<name>_LO_GI.DAT) and hands back the same pages, only bigger
+	(128 * r_devoGI_scale pixels each), plus any pages for surfaces that get their own spot.
+	The renderer normally packs all pages into one big "atlas" texture; if that would be
+	larger than the GPU allows, every page simply becomes its own texture instead.
+	With r_devoGI 0 (the default), on maps with a cooked world and on misc_bsp parts it
+	returns NULL and nothing below changes.
+	*/
+	byte *devoGILightmaps = NULL;
+	bool devoGIPerPage = false;
+	if ( buf && !index ) {
+		const int maxScale = Q_max( 1, glConfig.maxTextureSize / DEFAULT_LIGHTMAP_SIZE );
+		int pageSize = DEFAULT_LIGHTMAP_SIZE, devoPages = 0;
+		devoGILightmaps = R_DevoGI_Process( worldData.name, fileBase, (const dheader_t *)fileBase, maxScale, &pageSize, &devoPages );
+		if ( devoGILightmaps ) {
+			buf = devoGILightmaps;
+			lightmapSize = pageSize;
+			// DevoGI may add pages: surfaces that shared a lightmap spot get their own there
+			if ( devoPages > numLightmaps )
+				numLightmaps = devoPages;
+			int perX = 1;
+			while ( perX < (int)ceilf( sqrtf( (float)numLightmaps ) ) )
+				perX *= 2;
+			const int perY = (int)ceilf( (float)numLightmaps / perX );
+			if ( Q_max( perX, perY ) * lightmapSize > glConfig.maxTextureSize ) {
+				tr.worldInternalLightmapping = qfalse;	// one image per page
+				devoGIPerPage = true;
+				ri.Printf( PRINT_ALL, "DevoGI: %d %dx%d lightmaps exceed one %d atlas, using one image per page\n",
+					numLightmaps, lightmapSize, lightmapSize, glConfig.maxTextureSize );
+			}
+		}
+	}
+
 	imageSize = lightmapSize * lightmapSize * 4 * 2;
 	image = (byte *)Z_Malloc( imageSize, TAG_BSP, qfalse );
 
@@ -230,8 +268,9 @@ static void R_LoadLightmaps( lump_t *l, lump_t *surfs, world_t &worldData ) {
 		tr.lightmapsPerAtlasSide[0] = lightmapsPerX;
 		tr.lightmapsPerAtlasSide[1] = (int)ceilf((float)numLightmaps / lightmapsPerX);
 
-		tr.lightmapAtlasSize[0] = tr.lightmapsPerAtlasSide[0] * LIGHTMAP_WIDTH;
-		tr.lightmapAtlasSize[1] = tr.lightmapsPerAtlasSide[1] * LIGHTMAP_HEIGHT;
+		// (LIGHTMAP_WIDTH/HEIGHT before DevoGI; lightmapSize is that 128 unless DevoGI relit the map)
+		tr.lightmapAtlasSize[0] = tr.lightmapsPerAtlasSide[0] * lightmapSize;
+		tr.lightmapAtlasSize[1] = tr.lightmapsPerAtlasSide[1] * lightmapSize;
 
 		// FIXME: What happens if we need more?
 		tr.numLightmaps = 1;
@@ -239,6 +278,12 @@ static void R_LoadLightmaps( lump_t *l, lump_t *surfs, world_t &worldData ) {
 	else
 	{
 		tr.numLightmaps = numLightmaps;
+		if ( devoGIPerPage ) {
+			// DevoGI pages too big for one atlas: every page is its own texture and surfaces
+			// keep their per-page lightmap coordinates (FatPackU/V and FatLightmap leave them)
+			tr.lightmapAtlasSize[0] = tr.lightmapAtlasSize[1] = 0;
+			tr.lightmapsPerAtlasSide[0] = tr.lightmapsPerAtlasSide[1] = 1;
+		}
 	}
 
 	tr.lightmaps = (image_t **)ri.Hunk_Alloc( tr.numLightmaps * sizeof(image_t *), h_low );
@@ -279,7 +324,7 @@ static void R_LoadLightmaps( lump_t *l, lump_t *surfs, world_t &worldData ) {
 			bool foundLightmap = true;
 
 			
-			if (!tr.worldInternalLightmapping)
+			if (!tr.worldInternalLightmapping && !devoGIPerPage)
 			{
 				Com_sprintf(filename, sizeof(filename), "maps/%s/lm_%04d.tga", worldData.baseName, i );
 
@@ -394,6 +439,9 @@ static void R_LoadLightmaps( lump_t *l, lump_t *surfs, world_t &worldData ) {
 	}
 
 	Z_Free( image );
+
+	if ( devoGILightmaps )
+		Z_Free( devoGILightmaps );
 }
 
 static float FatPackU( float input, int lightmapnum )
@@ -2389,9 +2437,14 @@ void RE_LoadWorldMap_Actual( const char *name, world_t &worldData, int index )
 	// load into heap
 	R_LoadShaders( &header->lumps[LUMP_SHADERS], worldData );
 	R_PreLoadFogs( &header->lumps[LUMP_FOGS] );
-	R_LoadLightmaps( &header->lumps[LUMP_LIGHTMAPS], &header->lumps[LUMP_SURFACES], worldData );
+	R_LoadLightmaps( &header->lumps[LUMP_LIGHTMAPS], &header->lumps[LUMP_SURFACES], worldData, index );
 	R_LoadPlanes (&header->lumps[LUMP_PLANES], worldData);
 	R_LoadFogs( &header->lumps[LUMP_FOGS], &header->lumps[LUMP_BRUSHES], &header->lumps[LUMP_BRUSHSIDES], worldData, index );
+	// DevoGI (from DevoJK): the bake also re-lit vertex colours (models, glass, decals...) and may have
+	// moved surfaces to their own lightmap spot. Copy that into the map data in memory now, right before
+	// the surfaces below are built from it. Nothing to do unless R_LoadLightmaps relit the map.
+	if ( !index )
+		R_DevoGI_PatchVertexColors( fileBase, header );
 	R_LoadSurfaces( &header->lumps[LUMP_SURFACES], &header->lumps[LUMP_DRAWVERTS], &header->lumps[LUMP_DRAWINDEXES], worldData, index );
 	R_LoadMarksurfaces (&header->lumps[LUMP_LEAFSURFACES], worldData);
 	R_LoadNodesAndLeafs (&header->lumps[LUMP_NODES], &header->lumps[LUMP_LEAFS], worldData);

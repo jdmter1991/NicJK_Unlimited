@@ -48,6 +48,7 @@ set(MPVulkanRendererFiles
 	"${MPDir}/rd-vulkan/tr_cmds.cpp"
 	"${MPDir}/rd-vulkan/tr_curve.cpp"
 	"${MPDir}/rd-vulkan/tr_decals.cpp"
+	"${MPDir}/rd-vulkan/tr_devogi.cpp"
 	"${MPDir}/rd-vulkan/devogi_core.cpp"
 	"${MPDir}/rd-vulkan/devogi_core.h"
 	"${MPDir}/rd-vulkan/devogi_gpu.cpp"

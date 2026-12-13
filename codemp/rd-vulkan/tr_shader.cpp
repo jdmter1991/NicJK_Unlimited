@@ -2312,6 +2312,13 @@ static const char *FindShaderInShaderText( const char *shadername ) {
 	return NULL;
 }
 
+// DevoJK / DevoGI: lets the lighting bake read a shader's text (it starts right after the
+// shader's name), to find q3map_surfacelight, glow stages, the sun and texture colours.
+// (from DevoJK by Devoted, GPLv2; NicJK's shader text index is the same as DevoJK's)
+const char *R_DevoGI_FindShaderText( const char *shaderName ) {
+	return FindShaderInShaderText( shaderName );
+}
+
 /*
 ==================
 R_FindShaderByName

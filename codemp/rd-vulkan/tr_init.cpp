@@ -759,7 +759,10 @@ static consoleCommand_t	commands[] = {
 	{ "r_cleardecals",		RE_ClearDecals },
 	{ "remapSky",			R_RemapSkyShader_f },
 	{ "clearRemaps",		R_ClearRemaps_f },
-	{ "vkinfo",				vk_info_f }
+	{ "vkinfo",				vk_info_f },
+	{ "devolights",			R_DevoLights_List_f },		// DevoGI (DevoJK): the current map's light sources
+	{ "devogi_rebake",		R_DevoGI_Rebake_f },		// DevoGI: bake the map again on its next load
+	{ "devogi_deletecache",	R_DevoGI_DeleteCache_f }	// DevoGI: delete the map's bake files from the home folder
 };
 
 static const size_t numCommands = ARRAY_LEN( commands );
@@ -1015,6 +1018,9 @@ Ghoul2 Insert End
 
 	ri.Cvar_CheckRange( r_aviMotionJpegQuality, 10, 100, qtrue );
 	ri.Cvar_CheckRange( r_screenshotJpegQuality, 10, 100, qtrue );
+
+	// DevoGI (from DevoJK by Devoted): the settings of the baked lighting (tr_devogi.cpp), off by default
+	R_DevoGI_Register();
 
 	for ( size_t i = 0; i < numCommands; i++ )
 		ri.Cmd_AddCommand( commands[i].cmd, commands[i].func, "" );

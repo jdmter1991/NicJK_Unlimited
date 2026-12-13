@@ -286,6 +286,12 @@ void R_SetupEntityLighting( const trRefdef_t *refdef, trRefEntity_t *ent ) {
 	if (!(refdef->rdflags & RDF_NOWORLDMODEL)
 		&& tr.world->lightGridData) {
 		R_SetupEntityLightingGrid(ent);
+		// DevoGI (from DevoJK by Devoted): light from DevoGI's light probes instead of the old light
+		// grid, so models match the new lighting of the walls around them. Only on maps DevoGI relit
+		// (otherwise there are no probes and the grid's light stays); never on maps with a cooked
+		// world - R_DevoGI_Process skips those, so the cooked world's light below always wins.
+		float devoSunVis = 1.0f;
+		R_DevoGI_EntityLighting( lightOrigin, ent->ambientLight, ent->directedLight, ent->lightDir, &devoSunVis );
 	}
 	else if ( !( refdef->rdflags & RDF_NOWORLDMODEL ) && R_TWorldEntityLight( ent ) ) {
 		// no light grid, but a cooked world: its sun and ambient light the entity like the world around it

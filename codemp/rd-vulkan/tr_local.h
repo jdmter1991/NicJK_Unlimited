@@ -2074,6 +2074,23 @@ void		RE_BeginRegistration( glconfig_t *glconfig );
 void		R_ColorShiftLightingBytes( const byte in[4], byte out[4], qboolean hasAlpha ); //rwwRMG - added
 void		RE_LoadWorldMap( const char *mapname );
 
+/*
+DevoGI (baked global illumination, from DevoJK by Devoted, GPLv2; tr_devogi.cpp and
+devogi_core.cpp). NicJK stage 1: the low spec full bake only, off by default (r_devoGI 0).
+  R_LoadLightmaps        -> R_DevoGI_Process       bake (or load maps/<name>_LO_GI.DAT) the new lightmaps
+  RE_LoadWorldMap_Actual -> R_DevoGI_PatchVertexColors  new vertex colours, moved lightmap spots
+  R_SetupEntityLighting  -> R_DevoGI_EntityLighting light probes for models (light grid maps)
+*/
+void		R_DevoGI_Register( void );
+void		R_DevoGI_Reset( void );
+byte		*R_DevoGI_Process( const char *mapName, const byte *fileBase, const dheader_t *header, int maxScale, int *outPageSize, int *outNumPages );
+const char	*R_DevoGI_FindShaderText( const char *shaderName );
+void		R_DevoGI_PatchVertexColors( byte *fileBase, const dheader_t *header );
+qboolean	R_DevoGI_EntityLighting( const vec3_t point, vec3_t ambient, vec3_t directed, vec3_t lightDir, float *sunVis );
+void		R_DevoLights_List_f( void );
+void		R_DevoGI_Rebake_f( void );
+void		R_DevoGI_DeleteCache_f( void );
+
 void		RE_SetWorldVisData( const byte *vis );
 
 qhandle_t	RE_RegisterServerModel( const char *name );
