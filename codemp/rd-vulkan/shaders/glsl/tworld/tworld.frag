@@ -102,6 +102,8 @@ layout(location = 19) flat in float frag_coarse;		// 1: drawn with a coarse mesh
 // light from the nearby lamps on a surface with normal n (display-space, added to the diffuse light)
 vec3 local_lights( vec3 n ) {
 	vec3 sum = vec3( 0.0 );
+	if ( u_tw.lightColor[3].a < -0.5 )
+		return sum;			// WoW lighting: these slots hold its colours (tr_tworld.cpp)
 	for ( int i = 0; i < 4; i++ ) {
 		if ( u_tw.lightPos[i].w <= 0.0 )
 			continue;
@@ -467,7 +469,11 @@ void main() {
 		base.rgb *= texture( texture1, frag_tex_coord * frag_detail ).rgb * 2.0;
 	}
 
-	bool pbr = u_tw.spare.x > 0.0 && ( frag_anim.x < 0.5 || frag_anim.x > 5.5 );		// 6 = billboard: shaded like a static surface
+	// WoW lighting (maps/<name>.twlight, lightColor[3].a = -1): static surfaces, vegetation, cloth and billboards; water,
+	// foam, glow and window panes keep their own shading
+	bool wow = u_tw.lightColor[3].a < -0.5;
+	bool wowLit = wow && ( frag_anim.x < 0.5 || ( frag_anim.x > 1.5 && frag_anim.x < 3.5 ) || ( frag_anim.x > 5.5 && frag_anim.x < 6.5 ) );
+	bool pbr = u_tw.spare.x > 0.0 && ( frag_anim.x < 0.5 || frag_anim.x > 5.5 ) && !wowLit;		// 6 = billboard: shaded like a static surface
 
 	// Leaves that let light through (material flag 16, tools/set_leaf_translucency.py): the source mixes 30 % of a
 	// translucent layer into its canopies, backdrop trees, ground leaves, twigs and grass. A leaf seen against the
@@ -483,7 +489,7 @@ void main() {
 	// PBR surface computes its own light below and overwrote all of this (same picture, less work per pixel)
 	vec3 lamps = vec3( 0.0 ), lit = vec3( 0.0 );
 	vec4 color = vec4( 0.0, 0.0, 0.0, base.a * frag_color.a );
-	if ( !pbr ) {
+	if ( !pbr && !wowLit ) {
 		lamps = local_lights( normalize( frag_normal ) ) + baked_lamps( normalize( frag_normal ) );
 		if ( u_tw.lightPos[0].z > 1.5 && ( frag_lamps.x > 0.5 ) )
 			lamps += vec3( 4.0, 0.0, 0.0 );
@@ -493,7 +499,7 @@ void main() {
 	// Source light: linear light in the source scene's units (baked sky and bounce, the source sun where the shadow map
 	// lets it through), the texture decoded to linear, the scene's own tone curve at the end. The lamps keep their
 	// tuned strength: the older model's light to the power 2.2 is 2.25 times the source units (shaded ground matches).
-	bool srcLight = frag_gi.a > 0.5;
+	bool srcLight = frag_gi.a > 0.5 && !wow;
 	vec3 sunSrc = u_tw.lightPos[3].xyz * clamp( dot( normalize( frag_normal ), u_entity.localLightOrigin.xyz ), 0.0, 1.0 );
 	if ( transl > 0.0 ) {
 		// two-sided leaf: the side the viewer sees, and the light that comes through from the other side
@@ -513,7 +519,7 @@ void main() {
 	float diffKeep = 1.0;		// what the glossy layer leaves of the diffuse layer (source light, physically based path)
 	float viewMetal = 0.0;		// the surface's metal share, for the colour-only comparison view
 	vec3 lightLin = vec3( 0.0 );
-	if ( !pbr ) {
+	if ( !pbr && !wowLit ) {
 		lightLin = frag_gi.rgb + sunSrc * vis + pow( max( lamps, vec3( 1e-5 ) ), vec3( 2.2 ) ) * ( 1.0 / 2.25 );
 		if ( srcLight )
 			color.rgb = agx( albLin * lightLin );
@@ -675,6 +681,28 @@ void main() {
 		}
 	}
 
+	// WoW lighting: the wow.export map viewer's formula (mpv_light.inc.glsl, calc_exterior_light) in display values, no
+	// tone curve:  colour = texture x ( ambient(N) + direct x max( N.L, 0 ) ), ambient(N) = sky-facing ambient x max( Nz, 0 )
+	// + horizon x ( 1 - |Nz| ) + ground x max( -Nz, 0 ). On top: the baked sun shadow on the direct part, and the
+	// ambient part scaled by the baked AO (.tao) or, with a .tgi, by the baked light relative to an open upward
+	// surface's (sky that reaches the surface + bounce light: the light the viewer adds as its precomputed light
+	// without counting the sky twice). The normal is used as it is, as the viewer does (no flip for back faces).
+	if ( wowLit ) {
+		if ( frag_gi.a < -0.5 ) {
+			color.rgb = base.rgb * frag_tint * u_tw.lightPos[0].w;		// a material that takes no light
+		} else {
+			vec3 N = normalize( frag_normal );
+			float nz = clamp( N.z, -1.0, 1.0 );
+			vec3 amb = u_entity.ambientLight.rgb * max( nz, 0.0 ) + u_tw.lightPos[2].xyz * ( 1.0 - abs( nz ) ) + u_tw.lightPos[3].xyz * max( -nz, 0.0 );
+			vec3 occ = vec3( frag_ao );
+			if ( frag_gi.a > 0.5 && u_tw.lightColor[3].g > 0.0 )
+				occ = mix( vec3( 1.0 ), clamp( frag_gi.rgb / u_tw.lightColor[3].rgb, vec3( 0.0 ), vec3( 3.0 ) ), u_tw.lightPos[1].z );
+			float ndl = max( dot( N, u_entity.localLightOrigin.xyz ), 0.0 );
+			lit = amb * occ + u_entity.directedLight.rgb * ( ndl * vis );
+			color.rgb = base.rgb * frag_tint * lit;
+		}
+	}
+
 	if ( frag_anim.x > 0.5 && frag_anim.x < 1.5 ) {
 		float t = frag_anim.y;
 		vec2 pm = frag_world.xy * u_tw.eye.w;			// metres
@@ -768,6 +796,16 @@ void main() {
 			color.rgb *= clear;							// additive glow: fades out
 		else
 			color.rgb = mix( u_tw.skyHorizon.rgb, color.rgb, clear );
+	}
+
+	// WoW lighting's fog (maps/<name>.twlight "fog"): linear from start to end (game units) towards its colour; additive
+	// glows fade out instead
+	if ( wow && u_tw.lightPos[3].w > u_tw.lightPos[2].w ) {
+		float fz = clamp( ( distance( u_tw.eye.xyz, frag_world ) - u_tw.lightPos[2].w ) / ( u_tw.lightPos[3].w - u_tw.lightPos[2].w ), 0.0, 1.0 );
+		if ( frag_anim.x > 4.5 && frag_anim.x < 5.5 )
+			color.rgb *= 1.0 - fz;
+		else
+			color.rgb = mix( color.rgb, u_tw.lightColor[0].rgb, fz );
 	}
 
 	// debugging aid (r_tworldShadows 2 / 3): the stored map depth / the receiver depth as repeating grey bands

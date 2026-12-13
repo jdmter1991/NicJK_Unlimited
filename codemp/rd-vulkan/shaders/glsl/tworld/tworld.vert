@@ -182,8 +182,33 @@ void main() {
 	// sky, sun and surface colours (tools/bake_vertex_gi.cpp). A vertex of a mesh that is placed once carries its own
 	// value in position.w; other placements carry one value, shaped here by facing and the mesh's own occlusion.
 	// Interior placements, water, foam, glow and window panes keep the older lighting.
+	// WoW lighting (lightColor[3].a = -1, maps/<name>.twlight; tworld.frag): the same baked light, per unit of the facing
+	// factor (the fragment shader applies the viewer's hemisphere by the normal instead), for every placement whatever
+	// its sky occlusion; a = -1: a material that takes no light (in_gi.a = -1)
+	bool wow = u_tw.lightColor[3].a < -0.5;
 	frag_gi = vec4( 0.0 );
-	if ( u_tw.lightColor[3].a > 0.5 && enc <= 0.0 && ( anim == 0 || anim == 2 || anim == 3 || anim == 6 ) ) {
+	if ( wow ) {
+		float facing = mix( 0.5, 1.15, n.z * 0.5 + 0.5 );
+		if ( in_gi.a < -0.5 ) {
+			frag_gi = vec4( 0.0, 0.0, 0.0, -1.0 );
+		} else if ( anim == 0 || anim == 2 || anim == 3 || anim == 6 ) {
+			if ( in_position4.w < -0.5 ) {
+				float pk = -in_position4.w - 1.0;
+				float pb = floor( pk / 65536.0 );
+				float pg = floor( ( pk - pb * 65536.0 ) / 256.0 );
+				vec3 e = vec3( pk - pb * 65536.0 - pg * 256.0, pg, pb ) * ( 1.0 / 255.0 );
+				frag_gi = vec4( e * e * ( 2.0 / facing ), 1.0 );
+			} else if ( in_gi.a > 1.5 ) {
+				int si = ( int( in_gi.g ) * 4096 + int( in_gi.r ) + gl_VertexIndex - int( in_gi.b ) ) * 2;
+				int t0 = int( texelFetch( texture5, ivec2( si & 8191, si >> 13 ), 0 ).r * 65535.0 + 0.5 );
+				int t1 = int( texelFetch( texture5, ivec2( ( si + 1 ) & 8191, si >> 13 ), 0 ).r * 65535.0 + 0.5 );
+				vec3 e = vec3( float( t0 & 255 ), float( t0 >> 8 ), float( t1 & 255 ) ) * ( 1.0 / 255.0 );
+				frag_gi = vec4( e * e * ( 2.0 / facing ), 1.0 );
+			} else if ( in_gi.a > 0.5 ) {
+				frag_gi = vec4( in_gi.rgb * vao, 1.0 );
+			}
+		}
+	} else if ( u_tw.lightColor[3].a > 0.5 && enc <= 0.0 && ( anim == 0 || anim == 2 || anim == 3 || anim == 6 ) ) {
 		if ( in_position4.w < -0.5 ) {
 			float pk = -in_position4.w - 1.0;
 			float pb = floor( pk / 65536.0 );

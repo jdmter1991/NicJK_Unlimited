@@ -35,6 +35,7 @@ not apply to placements.
 #include <mutex>
 #include <thread>
 #include <algorithm>
+#include <array>
 #include <vector>
 
 // CPU time of the cooked-world pass per section, summed between two statistics lines (r_tworldStats)
@@ -404,6 +405,15 @@ typedef struct tworld_s {
 	float			shadowLowScale[2];	// full-size texels per texel of the reduced copy
 	uint16_t		*shadowLow;			// reduced copy for CPU lookups
 
+	// WoW lighting (maps/<name>.twlight, written by wow.export's JATWorldBuilder; r_tworldWoWLight): the map viewer's
+	// light, albedo * ( hemispheric ambient by the normal's z + direct * N.L ), in display values. See docs/wow_lighting.md
+	qboolean		hasWoW;
+	vec3_t			wowSun, wowDirect, wowAmbient, wowHorizon, wowGround, wowFog;
+	float			wowFogStart, wowFogEnd;		// game units; end <= start: no fog
+	float			wowGIRef;		// baked light (.tgi, per unit of the facing factor) of open upward surfaces, 0 = no .tgi
+	vec3_t			wowGIRefRGB;	// its colour (luminance wowGIRef)
+	byte			*wowUnlit;		// per material: 1 = its shader stage is rgbGen identity (add / mod blends): drawn unlit
+
 	// statistics of the last view drawn
 	int				c_instances, c_draws, c_indexes, c_small, c_lod[TWORLD_MAX_LODS], c_uboFail;
 	int				c_lodSwitch, c_lodSwitchSum, c_lodSwitchFrames;	// placements that changed level or size-culling in the player's view
@@ -452,6 +462,90 @@ static cvar_t	*r_tworldShadowDetail;
 static cvar_t	*r_tworldSkyMirror;
 static cvar_t	*r_tworldPortal;
 static cvar_t	*r_tworldBench;
+static cvar_t	*r_tworldWoWLight;
+static cvar_t	*r_tworldWoWGI;
+static cvar_t	*r_tworldWoWGIRef;
+
+// WoW lighting is on for this map: it has a .twlight file and r_tworldWoWLight is 1
+static inline qboolean TW_WoWOn( const tworld_t *tw ) {
+	return (qboolean)( tw && tw->hasWoW && r_tworldWoWLight && r_tworldWoWLight->integer );
+}
+static int s_twWoW;		// this pass draws with WoW lighting (set before the records are written)
+
+/*
+=================
+TW_LoadWoWLight
+
+maps/<name>.twlight, text: "twlight 1", then lines "sun x y z" (unit vector towards the sun, game axes), "direct r g b",
+"ambient r g b" (sky-facing), "horizon r g b", "ground r g b" and optionally "fog r g b start end" (game units, 0 0 =
+none). '#' starts a comment. Missing colour lines fall back to the ambient (horizon, ground) or the world header.
+=================
+*/
+static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
+{
+	char name[MAX_QPATH];
+	char *buf = NULL;
+	long len;
+	int version = 0, got = 0;
+	const char *p;
+
+	tw->hasWoW = qfalse;
+	COM_StripExtension( bspName, name, sizeof( name ) );
+	Q_strcat( name, sizeof( name ), ".twlight" );
+	len = ri.FS_ReadFile( name, (void **)&buf );
+	if ( len <= 0 || !buf )
+		return;
+	VectorCopy( tw->sunDir, tw->wowSun );
+	VectorCopy( tw->sunColor, tw->wowDirect );
+	VectorCopy( tw->ambientColor, tw->wowAmbient );
+	VectorClear( tw->wowFog );
+	tw->wowFogStart = tw->wowFogEnd = 0.0f;
+	qboolean haveHorizon = qfalse, haveGround = qfalse;
+	p = buf;
+	while ( p && *p && p < buf + len ) {
+		char line[256], key[32];
+		float v[5] = { 0, 0, 0, 0, 0 };
+		const char *e = p;
+		int n, k;
+		while ( e < buf + len && *e && *e != '\n' )
+			e++;
+		n = (int)( e - p );
+		if ( n > (int)sizeof( line ) - 1 )
+			n = (int)sizeof( line ) - 1;
+		Com_Memcpy( line, p, n );
+		line[n] = 0;
+		p = ( e < buf + len && *e ) ? e + 1 : NULL;
+		for ( k = 0; line[k]; k++ )
+			if ( line[k] == '#' ) { line[k] = 0; break; }
+		key[0] = 0;
+		k = sscanf( line, "%31s %f %f %f %f %f", key, &v[0], &v[1], &v[2], &v[3], &v[4] );
+		if ( k < 2 )
+			continue;
+		if ( !Q_stricmp( key, "twlight" ) )				version = (int)v[0];
+		else if ( !Q_stricmp( key, "sun" ) && k >= 4 )		{ VectorCopy( v, tw->wowSun ); got |= 1; }
+		else if ( !Q_stricmp( key, "direct" ) && k >= 4 )	{ VectorCopy( v, tw->wowDirect ); got |= 2; }
+		else if ( !Q_stricmp( key, "ambient" ) && k >= 4 )	{ VectorCopy( v, tw->wowAmbient ); got |= 4; }
+		else if ( !Q_stricmp( key, "horizon" ) && k >= 4 )	{ VectorCopy( v, tw->wowHorizon ); haveHorizon = qtrue; }
+		else if ( !Q_stricmp( key, "ground" ) && k >= 4 )	{ VectorCopy( v, tw->wowGround ); haveGround = qtrue; }
+		else if ( !Q_stricmp( key, "fog" ) && k >= 6 )		{ VectorCopy( v, tw->wowFog ); tw->wowFogStart = v[3]; tw->wowFogEnd = v[4]; }
+	}
+	ri.FS_FreeFile( buf );
+	if ( version != 1 || VectorNormalize( tw->wowSun ) < 0.5f ) {
+		ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s: not a version 1 WoW light file, not used\n", name );
+		return;
+	}
+	if ( !haveHorizon ) VectorCopy( tw->wowAmbient, tw->wowHorizon );
+	if ( !haveGround ) VectorCopy( tw->wowAmbient, tw->wowGround );
+	if ( tw->wowFogEnd <= tw->wowFogStart )
+		tw->wowFogStart = tw->wowFogEnd = 0.0f;
+	tw->hasWoW = qtrue;
+	ri.Printf( PRINT_ALL, "R_LoadTWorld: %s: WoW lighting (r_tworldWoWLight): sun %.3f %.3f %.3f, direct %.3f %.3f %.3f, ambient %.3f %.3f %.3f%s%s\n",
+		name, tw->wowSun[0], tw->wowSun[1], tw->wowSun[2], tw->wowDirect[0], tw->wowDirect[1], tw->wowDirect[2],
+		tw->wowAmbient[0], tw->wowAmbient[1], tw->wowAmbient[2], tw->wowFogEnd > 0.0f ? ", fog" : "", ( got & 7 ) != 7 ? " (some lines missing: header values used)" : "" );
+	if ( DotProduct( tw->wowSun, tw->sunDir ) < 0.9994f )		// 2 degrees
+		ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s: its sun differs from the world file's (%.3f %.3f %.3f) by %.1f degrees: a baked sun shadow map is for the world file's sun\n",
+			name, tw->sunDir[0], tw->sunDir[1], tw->sunDir[2], acosf( Com_Clamp( -1.0f, 1.0f, DotProduct( tw->wowSun, tw->sunDir ) ) ) * ( 180.0f / (float)M_PI ) );
+}
 
 
 static const int64_t		*s_cellKeys;
@@ -721,7 +815,9 @@ full-screen bloom pass (measured: sky and stone come out about 1.2 times as brig
 */
 qboolean R_TWorldNoBloom( void )
 {
-	return (qboolean)( s_tworld && s_tworld->giInst && r_tworldSourceLight && r_tworldSourceLight->integer && r_tworldBloom && !r_tworldBloom->integer );
+	// (WoW lighting has no tone curve and keeps the normal bloom)
+	return (qboolean)( s_tworld && s_tworld->giInst && r_tworldSourceLight && r_tworldSourceLight->integer && r_tworldBloom && !r_tworldBloom->integer
+		&& !TW_WoWOn( s_tworld ) );
 }
 
 #pragma pack(push, 1)
@@ -1017,6 +1113,9 @@ void R_LoadTWorld( const char *bspName )
 	r_tworldLampDistance = ri.Cvar_Get( "r_tworldLampDistance", "4000", CVAR_ARCHIVE_ND, "Cooked world: lamp light is drawn up to this distance from the camera (world units), fading over the last quarter; 0 = no limit" );
 	r_tworldLampDebug = ri.Cvar_Get( "r_tworldLampDebug", "0", CVAR_TEMP, "Cooked world: lamp debug view, 1 = no occlusion test, 2 = placements with lamps in red" );
 	r_tworldInstancing = ri.Cvar_Get( "r_tworldInstancing", "1", CVAR_ARCHIVE_ND, "Cooked world: 1 = one instanced draw per mesh level and material, 0 = one draw per placement through the model path" );
+	r_tworldWoWLight = ri.Cvar_Get( "r_tworldWoWLight", "1", CVAR_ARCHIVE_ND, "Cooked world: maps with a maps/<name>.twlight file (WoW exports) are lit as the wow.export map viewer and WoW light them: texture x ( sky / horizon / ground ambient by the normal + direct x N.L ), with the baked sun shadow, AO and .tgi light on top; no tone curve. 0 = the usual tworld lighting. Other maps are never affected" );
+	r_tworldWoWGI = ri.Cvar_Get( "r_tworldWoWGI", "1", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: strength of the baked .tgi light (DevoGI sky visibility and bounce light) on the ambient; 0 = the vertex AO alone" );
+	r_tworldWoWGIRef = ri.Cvar_Get( "r_tworldWoWGIRef", "0", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: the .tgi light that counts as open sky (the ambient unchanged), per unit of the facing factor; 0 = found from the map's upward-facing baked surfaces at load" );
 	r_tworldThreads = ri.Cvar_Get( "r_tworldThreads", "-1", CVAR_ARCHIVE_ND, "Cooked world: worker threads for the per-frame culling and instance data, besides the main thread; -1 = automatic (hardware threads - 1, at most 7), 0 = single-threaded" );
 	r_tworldThreadsCheck = ri.Cvar_Get( "r_tworldThreadsCheck", "0", CVAR_TEMP, "Cooked world debug: every frame, compare the threaded culling and instance data with the one-thread path; r_tworldStats prints the result" );
 
@@ -1137,7 +1236,8 @@ void R_LoadTWorld( const char *bspName )
 		VectorSet( tw->skyZenith, 0.35f, 0.50f, 0.80f );
 		VectorSet( tw->skyHorizon, 0.75f, 0.80f, 0.85f );
 	}
-	tw->meshes = (tworldMesh_t *)ri.Hunk_Alloc( sizeof( tworldMesh_t ) * h->numMeshes, h_low );
+	TW_LoadWoWLight( tw, bspName );
+	tw->meshes =(tworldMesh_t *)ri.Hunk_Alloc( sizeof( tworldMesh_t ) * h->numMeshes, h_low );
 	tw->subs = (tworldSub_t *)ri.Hunk_Alloc( sizeof( tworldSub_t ) * ( h->numSubmeshes + 1 ), h_low );
 	tw->instances = (tworldInst_t *)ri.Hunk_Alloc( sizeof( tworldInst_t ) * ( h->numInstances + 1 ), h_low );
 	tw->numTints = h->numMaterials;
@@ -1165,6 +1265,21 @@ void R_LoadTWorld( const char *bspName )
 	for ( i = 0; i < h->numMaterials; i++ ) {
 		tw->details[i] = (float)( ( fmat[i].flags >> 16 ) & 0xffff );
 		tw->anims[i] = (byte)( ( fmat[i].flags >> 1 ) & 7 );
+	}
+	if ( tw->hasWoW ) {
+		// WoW lighting: materials whose (first) stage takes no light (rgbGen identity: wow.export's additive and
+		// modulating blends, glows) stay unlit, as the viewer draws its unlit batches
+		int numUnlit = 0;
+		tw->wowUnlit = (byte *)ri.Hunk_Alloc( h->numMaterials + 1, h_low );
+		for ( i = 0; i < h->numMaterials; i++ ) {
+			const shaderStage_t *st = ( shaders[i] && shaders[i] != tr.defaultShader ) ? shaders[i]->stages[0] : NULL;
+			if ( st && ( st->bundle[0].rgbGen == CGEN_IDENTITY || st->bundle[0].rgbGen == CGEN_IDENTITY_LIGHTING
+				|| st->bundle[0].rgbGen == CGEN_VERTEX || st->bundle[0].rgbGen == CGEN_EXACT_VERTEX || st->bundle[0].rgbGen == CGEN_CONST ) ) {
+				tw->wowUnlit[i] = 1;
+				numUnlit++;
+			}
+		}
+		ri.Printf( PRINT_ALL, "R_LoadTWorld: WoW lighting: %d of %u materials unlit (rgbGen identity / vertex / const)\n", numUnlit, h->numMaterials );
 	}
 
 	// the far plane and the cull distance must cover the cooked world, whatever the BSP's worldspawn says
@@ -1360,6 +1475,75 @@ void R_LoadTWorld( const char *bspName )
 					ri.FS_FreeFile( xb );
 			}
 		}
+	}
+
+	tw->wowGIRef = 0.0f;
+	if ( tw->hasWoW && giVerts ) {
+		// WoW lighting with a .tgi: the baked light (sky that reaches the surface + bounce light, the sun excluded) is
+		// used relative to what an open, upward surface receives, which is the viewer's ambient unchanged. That
+		// reference: the 70th percentile of the luminance of the upward-facing baked surfaces (most of them see the
+		// open sky), per unit of the facing factor the vertex shader applies (tworld.vert: mix( 0.5, 1.15, n.z / 2 + 0.5 ))
+		// (luminance, r, g, b) per sample
+		std::vector<std::array<float, 4>> lum;
+		std::vector<int> once( h->numMeshes, 0 );
+		uint32_t ii, vi;
+		auto addSample = [&]( const byte *g, const float div ) {
+			const float r = g[0] * g[0] * ( 2.0f / 65025.0f ) / div, gg = g[1] * g[1] * ( 2.0f / 65025.0f ) / div, b = g[2] * g[2] * ( 2.0f / 65025.0f ) / div;
+			lum.push_back( { 0.2126f * r + 0.7152f * gg + 0.0722f * b, r, gg, b } );
+		};
+		for ( ii = 0; ii < h->numInstances; ii++ )
+			once[finst[ii].mesh] = once[finst[ii].mesh] ? -1 : (int)ii + 1;
+		for ( ii = 0; ii < h->numInstances; ii++ ) {
+			const byte *g = tw->giInst + ii * 4;
+			const float *M = finst[ii].m;
+			if ( !g[3] || once[finst[ii].mesh] > 0 )
+				continue;		// singly placed meshes: their vertices below
+			// a repeated mesh's one value counts once per placement, if the placement stands upright
+			if ( M[10] < 0.7f )
+				continue;
+			addSample( g, 1.0f );
+		}
+		for ( ii = 0; ii < h->numMeshes; ii++ ) {
+			const float *M;
+			if ( once[ii] <= 0 )
+				continue;
+			M = finst[once[ii] - 1].m;
+			for ( vi = fmesh[ii].firstVert; vi < fmesh[ii].firstVert + fmesh[ii].numVerts; vi += 3 ) {		// every third vertex is plenty
+				const twVertex_t *v = &fvert[vi];
+				const byte *g = giVerts + (size_t)vi * 4;
+				vec3_t n;
+				float nl, nz;
+				if ( !g[3] )
+					continue;
+				n[0] = M[0] * v->normal[0] + M[1] * v->normal[1] + M[2] * v->normal[2];
+				n[1] = M[4] * v->normal[0] + M[5] * v->normal[1] + M[6] * v->normal[2];
+				n[2] = M[8] * v->normal[0] + M[9] * v->normal[1] + M[10] * v->normal[2];
+				nl = VectorLength( n );
+				nz = ( nl > 1e-6f ) ? n[2] / nl : 0.0f;
+				if ( nz < 0.7f )
+					continue;
+				addSample( g, 0.5f + 0.65f * ( nz * 0.5f + 0.5f ) );
+			}
+		}
+		if ( lum.size() >= 16 ) {
+			// the colour: the mean of the samples between the 60th and the 80th percentile
+			size_t k, n = 0;
+			std::sort( lum.begin(), lum.end(), []( const std::array<float, 4> &a, const std::array<float, 4> &b ) { return a[0] < b[0]; } );
+			tw->wowGIRef = lum[lum.size() * 7 / 10][0];
+			VectorClear( tw->wowGIRefRGB );
+			for ( k = lum.size() * 6 / 10; k <= lum.size() * 8 / 10 && k < lum.size(); k++, n++ ) {
+				tw->wowGIRefRGB[0] += lum[k][1]; tw->wowGIRefRGB[1] += lum[k][2]; tw->wowGIRefRGB[2] += lum[k][3];
+			}
+			if ( n ) {
+				const float lm = 0.2126f * tw->wowGIRefRGB[0] + 0.7152f * tw->wowGIRefRGB[1] + 0.0722f * tw->wowGIRefRGB[2];
+				if ( lm > 1e-6f )
+					VectorScale( tw->wowGIRefRGB, tw->wowGIRef / lm, tw->wowGIRefRGB );		// that colour at the 70th percentile's luminance
+			}
+			ri.Printf( PRINT_ALL, "R_LoadTWorld: WoW lighting: the .tgi light of open upward surfaces is %.4f (%.4f %.4f %.4f, from %d samples)\n",
+				tw->wowGIRef, tw->wowGIRefRGB[0], tw->wowGIRefRGB[1], tw->wowGIRefRGB[2], (int)lum.size() );
+		}
+		if ( tw->wowGIRef <= 1e-4f || tw->wowGIRefRGB[0] <= 1e-5f || tw->wowGIRefRGB[1] <= 1e-5f || tw->wowGIRefRGB[2] <= 1e-5f )
+			tw->wowGIRef = 0.0f;
 	}
 
 	// one vertex buffer and one index buffer per mesh (all detail levels), in the MD3 VBO layout
@@ -1702,7 +1886,27 @@ qboolean R_TWorldEntityLight( trRefEntity_t *ent )
 	VectorScale( s_tworld->ambientColor, scale, ent->ambientLight );
 	VectorScale( s_tworld->sunColor, scale, ent->directedLight );
 	VectorCopy( s_tworld->sunDir, ent->lightDir );
-	if ( r_tworldSourceLight->integer && s_tworld->giInst ) {
+	if ( TW_WoWOn( s_tworld ) ) {
+		// WoW lighting: the same light as the world around the model. A model has one ambient colour: a body is
+		// mostly sides, so the hemisphere's mean over directions with the horizon weighted most (1/4 sky, 1/2 horizon,
+		// 1/4 ground), scaled by the baked light around it where the map has a .tgi
+		vec3_t a;
+		float k = 1.0f;
+		int c;
+		for ( c = 0; c < 3; c++ )
+			a[c] = 0.25f * s_tworld->wowAmbient[c] + 0.5f * s_tworld->wowHorizon[c] + 0.25f * s_tworld->wowGround[c];
+		if ( s_tworld->wowGIRef > 0.0f && r_tworldWoWGI->value > 0.0f ) {
+			vec3_t l;
+			if ( TW_GridLight( s_tworld, ent->e.origin, l ) ) {
+				// the grid holds upward vertices' light (facing factor 1.15)
+				const float r = ( 0.2126f * l[0] + 0.7152f * l[1] + 0.0722f * l[2] ) / ( 1.15f * s_tworld->wowGIRef );
+				k = 1.0f + Com_Clamp( 0.0f, 4.0f, r_tworldWoWGI->value ) * ( Com_Clamp( 0.25f, 1.5f, r ) - 1.0f );
+			}
+		}
+		VectorScale( a, scale * k, ent->ambientLight );
+		VectorScale( s_tworld->wowDirect, scale, ent->directedLight );
+		VectorCopy( s_tworld->wowSun, ent->lightDir );
+	} else if ( r_tworldSourceLight->integer && s_tworld->giInst ) {
 		// source light: the ambient part from the baked light around the model. The ambient colour stands for
 		// open shade on the ground, which the bake gives 0.199 (green) in source units: 0.74 * light ^ ( 1 / 2.2 ).
 		vec3_t l;
@@ -1838,6 +2042,11 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 		out->gi[3] = 1.0f;
 	} else {
 		out->gi[0] = out->gi[1] = out->gi[2] = out->gi[3] = 0.0f;
+	}
+	// WoW lighting: a material that takes no light (wowUnlit) says so by a = -1 (tworld.vert)
+	if ( s_twWoW && tw->wowUnlit && tw->wowUnlit[sub->tintIndex] ) {
+		out->gi[0] = out->gi[1] = out->gi[2] = 0.0f;
+		out->gi[3] = -1.0f;
 	}
 	// animation type, plus the placement's sky occlusion in the fraction (0 .. 0.98)
 	out->params[2] = (float)tw->anims[sub->tintIndex] + ( tw->skyOcc ? tw->skyOcc[instIndex] * ( 0.98f / 255.0f ) : 0.0f );
@@ -2307,10 +2516,20 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 		return qtrue;
 
 	data = (twInstData_t *)vk_reserve_uniform( (size_t)total * sizeof( twInstData_t ), &bufOffset );
-	VectorScale( tw->ambientColor, light, u.ambientLight );
+	// WoW lighting (maps/<name>.twlight): its sky-facing ambient, direct colour and sun take the places of the
+	// header's; the display values are what the viewer shows, so they carry the overbright scale's inverse
+	const qboolean wow = TW_WoWOn( tw );
+	s_twWoW = wow ? 1 : 0;
+	if ( wow ) {
+		VectorScale( tw->wowAmbient, light * tr.identityLight, u.ambientLight );
+		VectorScale( tw->wowDirect, light * tr.identityLight, u.directedLight );
+		VectorCopy( tw->wowSun, u.localLightOrigin );
+	} else {
+		VectorScale( tw->ambientColor, light, u.ambientLight );
+		VectorScale( tw->sunColor, light, u.directedLight );
+		VectorCopy( tw->sunDir, u.localLightOrigin );
+	}
 	u.ambientLight[3] = (float)backEnd.refdef.floatTime;		// animation time
-	VectorScale( tw->sunColor, light, u.directedLight );
-	VectorCopy( tw->sunDir, u.localLightOrigin );
 	// light scale for pre-compressed textures, the same curve R_LightScaleTexture bakes into uncompressed ones
 	u.localViewOrigin[0] = r_intensity->value;
 	if ( !glConfig.deviceSupportsGamma && !vk.fboActive ) {
@@ -2342,11 +2561,29 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 		// spare.x: sign = physically based path on / off, magnitude - 1 = the fog box half size in metres (0 = none)
 		f[12] = ( usePbr ? 1.0f : -1.0f ) * ( 1.0f + ( r_tworldHazeBox->integer ? tw->fogBoxHalfM : 0.0f ) );
 		f[13] = r_tworldFoliageLight->value;
-		f[14] = ( r_tworldHaze->value > 1.0f ) ? 0.693147f / r_tworldHaze->value : 0.0f;
+		f[14] = ( r_tworldHaze->value > 1.0f && !wow ) ? 0.693147f / r_tworldHaze->value : 0.0f;		// WoW: its own fog below
 		f[35] = Com_Clamp( 0.0f, 1.0f, r_tworldIndoor->value );
 		f[43] = Com_Clamp( 0.0f, 1.0f, r_tworldAO->value );
+		if ( wow ) {
+			// WoW lighting, in slots that only the source light and the four-nearest-lamps path use (both off here; the
+			// shader's lamp loop is off with it): lightColor[3].a = -1 (on), lightPos[2] horizon ambient + fog start,
+			// lightPos[3] ground ambient + fog end (game units; end 0 = no fog), lightColor[0].rgb fog colour,
+			// lightColor[3].rgb the .tgi light of open sky (0 = none), lightPos[1].z the .tgi strength, lightPos[0].w the
+			// overbright scale's inverse (for unlit materials)
+			const float s = light * tr.identityLight;
+			const float ref = ( r_tworldWoWGIRef->value > 0.0f ) ? r_tworldWoWGIRef->value / tw->wowGIRef : 1.0f;
+			f[47] = -1.0f;
+			VectorScale( tw->wowHorizon, s, f + 24 );	f[27] = tw->wowFogStart;
+			VectorScale( tw->wowGround, s, f + 28 );	f[31] = tw->wowFogEnd;
+			VectorScale( tw->wowFog, tr.identityLight, f + 32 );
+			if ( tw->wowGIRef > 0.0f ) {
+				VectorScale( tw->wowGIRefRGB, ref, f + 44 );
+				f[22] = Com_Clamp( 0.0f, 4.0f, r_tworldWoWGI->value );
+			}
+			f[19] = tr.identityLight;
+		}
 		// source light: lightPos[3].xyz = the source sun (its w stays 0, so the lamp loop skips it), lightColor[3].a = on
-		if ( tw->giInst && r_tworldSourceLight->integer && ( tw->instLamps || !tw->numLights ) ) {
+		if ( !wow && tw->giInst && r_tworldSourceLight->integer && ( tw->instLamps || !tw->numLights ) ) {
 			f[28] = tw->giSun[0] * light; f[29] = tw->giSun[1] * light; f[30] = tw->giSun[2] * light;
 			f[47] = 1.0f + Com_Clamp( 0.0f, 4.0f, (float)r_tworldView->integer );		// 2 / 3 / 4: the comparison views
 			// the sky that metal and polished stone mirror, in slots the lamp list leaves free here: lightColor[0].rgb
@@ -2404,7 +2641,7 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 			f[18] = r_tworldLampDebug->value;
 			f[20] = (float)tw->lampTileRow;		// lightPos[1].x (lightPos[1].w stays 0)
 			f[21] = r_tworldLampDistance->value > 0.0f ? r_tworldLampDistance->value : 1e9f;		// lightPos[1].y
-		} else if ( tw->numLights && r_tworldLamps->value > 0.0f ) {
+		} else if ( tw->numLights && r_tworldLamps->value > 0.0f && !wow ) {		// (WoW lighting uses these slots)
 			// the four lights nearest the camera (distance beyond their radius)
 			int best[5] = { -1, -1, -1, -1, -1 };
 			float bestD[5] = { 1e30f, 1e30f, 1e30f, 1e30f, 1e30f };
