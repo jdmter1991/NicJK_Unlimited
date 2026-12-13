@@ -45,6 +45,10 @@ NicJK's renderer has no per-pixel light path for them yet. Differences from Devo
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <thread>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -156,7 +160,17 @@ The host: what the core gets from the renderer
 ===========================================================================
 */
 
+/*
+NicJK: while a map bakes, a small helper thread redraws the progress screen when the
+core has not reported for a while (the core reports only from some of its steps, and
+some steps run minutes without a word), so the screen never freezes. Everything that
+goes into the engine or the renderer - the core's host calls and the helper's drawing -
+takes gi_engineLock, so only one thread at a time is ever inside them.
+*/
+static std::mutex			gi_engineLock;
+
 static void Host_Print( const char *text ) {
+	std::lock_guard<std::mutex> lock( gi_engineLock );
 	ri.Printf( PRINT_ALL, "%s", text );
 }
 
@@ -166,6 +180,7 @@ static int Host_Milliseconds( void ) {
 
 // the renderer's own image loader: same files, same search order as the game uses
 static bool Host_LoadImage( const char *name, uint8_t **rgba, int *width, int *height ) {
+	std::lock_guard<std::mutex> lock( gi_engineLock );
 	byte *pic = NULL;
 	int w = 0, h = 0;
 	R_LoadImage( name, &pic, &w, &h );
@@ -181,10 +196,12 @@ static bool Host_LoadImage( const char *name, uint8_t **rgba, int *width, int *h
 }
 
 static void Host_FreeImage( uint8_t *rgba ) {
+	std::lock_guard<std::mutex> lock( gi_engineLock );
 	Z_Free( rgba );
 }
 
 static const char *Host_ShaderText( const char *shaderName ) {
+	std::lock_guard<std::mutex> lock( gi_engineLock );
 	return R_DevoGI_FindShaderText( shaderName );	// tr_shader.cpp
 }
 
@@ -193,16 +210,22 @@ The progress screen. The bake runs inside map loading, which would otherwise
 freeze the screen, so the core calls this from the main thread about ten times
 a second while its worker threads do the work: map name, current step, and a
 bar with the overall percentage.
+NicJK: plus the time since the bake started, redrawn at least twice a second by
+the helper thread (R_DevoGI_ProgressHeartbeat), and the window's messages are
+peeked so Windows never swaps the game window for a frozen "not responding" copy.
 */
-static int gi_progressFont;
-static int gi_lastProgressPrint;		// NicJK: the console gets a line every 10 %
+static int					gi_progressFont;
+static int					gi_lastProgressPrint;		// NicJK: the console gets a line every 10 %
+static char					gi_progressMapName[MAX_QPATH];
+static char					gi_progressStageName[128];
+static float				gi_progressOverall;
+static int					gi_progressStartMs;
+static std::atomic<int>		gi_progressDrawnMs( 0 );
+static std::atomic<bool>	gi_heartbeatRun( false );
 
-static void Host_Progress( const char *mapName, const char *stage, float overall, bool force ) {
-	const int tenth = (int)( overall * 10.0f );
-	if ( tenth != gi_lastProgressPrint ) {
-		gi_lastProgressPrint = tenth;
-		ri.Printf( PRINT_ALL, "DevoGI: baking %s: %3d%% (%s)\n", mapName, (int)( overall * 100.0f ), stage );
-	}
+// draws one progress frame from the gi_progress* state; call with gi_engineLock held
+static void R_DevoGI_DrawProgress( void )
+{
 	if ( !r_devoGI_progress->integer || !tr.registered || !tr.whiteShader )
 		return;
 	if ( !gi_progressFont )
@@ -216,6 +239,7 @@ static void Host_Progress( const char *mapName, const char *stage, float overall
 	const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	const float grey[4] = { 0.7f, 0.7f, 0.7f, 1.0f };
 	const qhandle_t white_h = tr.whiteShader->index;
+	const float overall = Com_Clamp( 0.0f, 1.0f, gi_progressOverall );
 
 	RE_SetColor( black );
 	RE_StretchPic( 0, 0, 640, 480, 0, 0, 1, 1, white_h );
@@ -228,23 +252,96 @@ static void Host_Progress( const char *mapName, const char *stage, float overall
 	RE_SetColor( NULL );
 
 	if ( gi_progressFont ) {
-		RE_Font_DrawString( 120, 196, va( "Baking lighting: %s", mapName ), white, gi_progressFont, -1, 1.0f );
-		RE_Font_DrawString( 120, 216, va( "%s", stage ), grey, gi_progressFont, -1, 0.8f );
-		RE_Font_DrawString( 480, 216, va( "%3d%%", (int)( overall * 100.0f ) ), white, gi_progressFont, -1, 0.8f );
+		// local buffers, not va(): the helper thread draws too
+		char line[256];
+		Com_sprintf( line, sizeof( line ), "Baking lighting: %s", gi_progressMapName );
+		RE_Font_DrawString( 120, 196, line, white, gi_progressFont, -1, 1.0f );
+		RE_Font_DrawString( 120, 216, gi_progressStageName, grey, gi_progressFont, -1, 0.8f );
+		Com_sprintf( line, sizeof( line ), "%3d%%", (int)( overall * 100.0f ) );
+		RE_Font_DrawString( 480, 216, line, white, gi_progressFont, -1, 0.8f );
+		const int secs = Q_max( 0, ( ri.Milliseconds() - gi_progressStartMs ) / 1000 );
+		Com_sprintf( line, sizeof( line ), "%d:%02d", secs / 60, secs % 60 );
+		RE_Font_DrawString( 480, 262, line, grey, gi_progressFont, -1, 0.6f );
 		RE_Font_DrawString( 120, 268, "First load only - the result is saved for next time.", grey, gi_progressFont, -1, 0.6f );
 	}
 
 	int frontEnd = 0, backEnd = 0;
 	RE_EndFrame( &frontEnd, &backEnd );
+	gi_progressDrawnMs = ri.Milliseconds();
 }
+
+#ifdef _WIN32
+// the game window's thread looked at its messages: Windows does not call it hung
+static void R_DevoGI_KeepWindowAlive( void ) {
+	MSG msg;
+	PeekMessageA( &msg, NULL, 0, 0, PM_NOREMOVE );
+}
+#else
+static void R_DevoGI_KeepWindowAlive( void ) {}
+#endif
+
+static void Host_Progress( const char *mapName, const char *stage, float overall, bool force ) {
+	std::lock_guard<std::mutex> lock( gi_engineLock );
+	const int tenth = (int)( overall * 10.0f );
+	if ( tenth != gi_lastProgressPrint ) {
+		gi_lastProgressPrint = tenth;
+		ri.Printf( PRINT_ALL, "DevoGI: baking %s: %3d%% (%s)\n", mapName, (int)( overall * 100.0f ), stage );
+	}
+	Q_strncpyz( gi_progressMapName, mapName ? mapName : "", sizeof( gi_progressMapName ) );
+	Q_strncpyz( gi_progressStageName, stage ? stage : "", sizeof( gi_progressStageName ) );
+	gi_progressOverall = overall;
+	R_DevoGI_KeepWindowAlive();
+	R_DevoGI_DrawProgress();
+}
+
+// the helper thread: redraws the last progress whenever nothing was drawn for half a second
+static void R_DevoGI_ProgressHeartbeat( void ) {
+	while ( gi_heartbeatRun ) {
+		std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) );
+		if ( ri.Milliseconds() - gi_progressDrawnMs.load() < 500 )
+			continue;
+		std::lock_guard<std::mutex> lock( gi_engineLock );
+		if ( gi_heartbeatRun )
+			R_DevoGI_DrawProgress();
+	}
+}
+
+// the progress screen for one bake (DG_Bake) on the main thread
+struct giBakeProgress {
+	std::thread		heartbeat;
+	giBakeProgress( const char *mapName ) {
+		Q_strncpyz( gi_progressMapName, mapName, sizeof( gi_progressMapName ) );
+		Q_strncpyz( gi_progressStageName, "Starting", sizeof( gi_progressStageName ) );
+		gi_progressOverall = 0.0f;
+		gi_progressStartMs = ri.Milliseconds();
+		gi_progressDrawnMs = 0;
+		gi_lastProgressPrint = -1;
+		if ( !r_devoGI_progress->integer || !tr.registered )
+			return;
+#ifdef _WIN32
+		// the main thread is busy for minutes: without this, Windows shows a frozen
+		// "not responding" copy of the window in place of the progress screen
+		DisableProcessWindowsGhosting();
+#endif
+		gi_heartbeatRun = true;
+		heartbeat = std::thread( R_DevoGI_ProgressHeartbeat );
+	}
+	~giBakeProgress() {
+		gi_heartbeatRun = false;
+		if ( heartbeat.joinable() )
+			heartbeat.join();
+	}
+};
 
 // the size of a game file, found the way the game finds it (-1: there is none)
 static long long Host_FileSize( const char *path ) {
+	std::lock_guard<std::mutex> lock( gi_engineLock );
 	return (long long)ri.FS_ReadFile( path, NULL );
 }
 
 // a game file's contents (the lamp models the map places, see gi_model_lamps)
 static int Host_ReadFile( const char *path, uint8_t **data ) {
+	std::lock_guard<std::mutex> lock( gi_engineLock );
 	void *buffer = NULL;
 	const long len = ri.FS_ReadFile( path, &buffer );
 	if ( len <= 0 || !buffer ) {
@@ -258,6 +355,7 @@ static int Host_ReadFile( const char *path, uint8_t **data ) {
 }
 
 static void Host_FreeFile( uint8_t *data ) {
+	std::lock_guard<std::mutex> lock( gi_engineLock );
 	if ( data )
 		ri.FS_FreeFile( data );
 }
@@ -594,8 +692,12 @@ byte *R_DevoGI_Process( const char *mapName, const byte *fileBase, const dheader
 			return NULL;
 		}
 		const int bakeStart = ri.Milliseconds();
-		gi_lastProgressPrint = -1;
-		if ( !DG_Bake( mapName, fileBase, settings, scale, result ) ) {
+		bool baked;
+		{
+			giBakeProgress progress( mapName );	// NicJK: keeps the progress screen alive
+			baked = DG_Bake( mapName, fileBase, settings, scale, result );
+		}
+		if ( !baked ) {
 			ri.Printf( PRINT_ALL, "DevoGI: %s could not be baked: original lighting\n", base );
 			R_DevoGI_Reset();
 			return NULL;
