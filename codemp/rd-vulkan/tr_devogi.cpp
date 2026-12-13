@@ -684,7 +684,7 @@ byte *R_DevoGI_Process( const char *mapName, const byte *fileBase, const dheader
 			else if ( askedRebake )
 				ri.Printf( PRINT_ALL, "DevoGI: baking %s again\n", cacheName );
 			else
-				ri.Printf( PRINT_ALL, "DevoGI: %s is out of date or not a valid bake for this map (map, version or settings changed), baking again\n", cacheName );
+				ri.Printf( PRINT_ALL, "DevoGI: %s is out of date or not a valid bake for this map (map, bake version or detail changed, or the file is damaged): not used\n", cacheName );
 		}
 	}
 	ri.Cvar_Set( "r_devoGI_rebuild", "0" );
