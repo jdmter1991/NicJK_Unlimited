@@ -50,6 +50,9 @@ NicJK's renderer has no per-pixel light path for them yet. Differences from Devo
 #include <mutex>
 #include <thread>
 #include <cstdio>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 #include <string>
 #include <vector>
 
@@ -90,6 +93,7 @@ static cvar_t *r_devoGI_lampBoost;
 static cvar_t *r_devoGI_guessLights;
 static cvar_t *r_devoGI_normalMaps;
 static cvar_t *r_devoGI_prebake;
+static cvar_t *r_devoGI_prebakeSet;
 
 void R_DevoGI_Register( void )
 {
@@ -113,6 +117,7 @@ void R_DevoGI_Register( void )
 	r_devoGI_threads		= ri.Cvar_Get( "r_devoGI_threads",		"0",	CVAR_ARCHIVE, "DevoGI bake threads (0 = all CPU cores)" );
 	r_devoGI_progress		= ri.Cvar_Get( "r_devoGI_progress",		"1",	CVAR_ARCHIVE, "DevoGI: show a progress screen with a percentage while a map bakes" );
 	r_devoGI_prebake		= ri.Cvar_Get( "r_devoGI_prebake",		"1",	CVAR_ARCHIVE, "DevoGI: bake a map's lighting in the game when it has none yet (0 = never bake in the game, use DevoQ3Map2 -devogi; maps without a baked file keep their original lighting)" );
+	r_devoGI_prebakeSet		= ri.Cvar_Get( "r_devoGI_prebakeSet",	"0",	CVAR_ARCHIVE, "DevoGI: which versions to bake when a map loads\n 0: only the one the current performance mode needs\n 1: high spec too\n 2: low spec too\n 3: both, so switching mode never waits\n(NicJK has only low spec yet: 1 and 3 also bake maps/<name>_HI_GI.DAT for later; 2 is the same as 0)" );
 	r_devoGI_lampBoost		= ri.Cvar_Get( "r_devoGI_lampBoost",	"1.5",	CVAR_ARCHIVE | CVAR_LATCH, "DevoGI: how much brighter than the original map the light sources are (1 = the same, 1.5 = half again, up to 4); their reach grows with it. Needs a rebake" );
 	r_devoGI_guessLights	= ri.Cvar_Get( "r_devoGI_guessLights",	"1",	CVAR_ARCHIVE, "DevoGI in-game bake: the light guesser - 1-2 big, dim filler lights per room where the map came out clearly darker than the original (light entities the old compile removed; never where the sun or sky is seen). 0 = off. Takes effect on the next bake (the external Precompile tool keeps it off unless ticked)" );
 	r_devoGI_normalMaps		= ri.Cvar_Get( "r_devoGI_normalMaps",	"1",	CVAR_ARCHIVE | CVAR_LATCH, "DevoGI: how strongly the surfaces' normal maps (.mtr normalMap, or a texture's _n / _nh twin) shape the baked light (0 = not at all, 1 = like the live light). Needs a rebake" );
@@ -513,6 +518,230 @@ NicJK stage 1 reads and writes the low spec file only.
 */
 
 /*
+===========================================================================
+NicJK: bake files of any size
+
+The game's file system counts in 32-bit sizes: it can neither write nor read a
+file of 2 GB or more, and DevoJK's bake of a big map at its default detail
+(r_devoGI_scale 12) is bigger than that (ffa5: 2.18 GB). Such files go through
+the operating system's 64-bit file functions instead: written only into the home
+folder (fs_homepath/<game>/...), read from a loose file in the home or base
+folder. Everything smaller still goes through the game's file system, so bake
+files inside pk3s keep working.
+===========================================================================
+*/
+
+static const long long	GI_FS_LIMIT = 0x7fffffffLL;	// the file system's largest file
+
+#ifdef _WIN32
+static FILE *R_DevoGI_OpenOS( const char *path, const char *mode )
+{
+	wchar_t wpath[MAX_OSPATH * 2], wmode[8];
+	if ( MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wpath, ARRAY_LEN( wpath ) ) > 0
+		&& MultiByteToWideChar( CP_UTF8, 0, mode, -1, wmode, ARRAY_LEN( wmode ) ) > 0 ) {
+		FILE *f = _wfopen( wpath, wmode );
+		if ( f )
+			return f;
+	}
+	return fopen( path, mode );	// not UTF-8: the ANSI code page, as the game's own paths
+}
+static bool R_DevoGI_SeekOS( FILE *f, long long ofs, int whence ) { return _fseeki64( f, ofs, whence ) == 0; }
+static long long R_DevoGI_TellOS( FILE *f ) { return _ftelli64( f ); }
+static void R_DevoGI_MkdirOS( const char *path ) {
+	wchar_t wpath[MAX_OSPATH * 2];
+	if ( MultiByteToWideChar( CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wpath, ARRAY_LEN( wpath ) ) > 0 )
+		_wmkdir( wpath );
+	else
+		_mkdir( path );
+}
+#else
+#include <sys/stat.h>
+static FILE *R_DevoGI_OpenOS( const char *path, const char *mode ) { return fopen( path, mode ); }
+static bool R_DevoGI_SeekOS( FILE *f, long long ofs, int whence ) { return fseeko( f, (off_t)ofs, whence ) == 0; }
+static long long R_DevoGI_TellOS( FILE *f ) { return (long long)ftello( f ); }
+static void R_DevoGI_MkdirOS( const char *path ) { mkdir( path, 0755 ); }
+#endif
+
+// the size of a loose file, -1 if there is none
+static long long R_DevoGI_SizeOS( const char *path )
+{
+	FILE *f = R_DevoGI_OpenOS( path, "rb" );
+	if ( !f )
+		return -1;
+	long long size = -1;
+	if ( R_DevoGI_SeekOS( f, 0, SEEK_END ) )
+		size = R_DevoGI_TellOS( f );
+	fclose( f );
+	return size;
+}
+
+// a game path that stays inside its folder
+static bool R_DevoGI_SafeQPath( const char *qpath )
+{
+	return qpath && qpath[0] && qpath[0] != '/' && qpath[0] != '\\' && !strstr( qpath, ".." ) && !strchr( qpath, ':' );
+}
+
+// fs_homepath/<game>/<qpath>, or the same under fs_basepath (base folder) and under "base"
+static void R_DevoGI_OSPath( const char *root, const char *game, const char *qpath, char *out, int size )
+{
+	Com_sprintf( out, size, "%s/%s/%s", root, game, qpath );
+}
+
+// the loose file of 2 GB or more that the game would find for qpath (first match in the
+// game's own order: home before base folder, the mod before base), false if none
+static bool R_DevoGI_FindBigLoose( const char *qpath, char *osPath, int size, long long *fileSize )
+{
+	if ( !R_DevoGI_SafeQPath( qpath ) )
+		return false;
+	char home[MAX_OSPATH], basePath[MAX_OSPATH], game[MAX_QPATH];
+	ri.Cvar_VariableStringBuffer( "fs_homepath", home, sizeof( home ) );
+	ri.Cvar_VariableStringBuffer( "fs_basepath", basePath, sizeof( basePath ) );
+	ri.Cvar_VariableStringBuffer( "fs_game", game, sizeof( game ) );
+	const char *roots[2] = { home, basePath };
+	const char *games[2] = { game[0] ? game : "base", "base" };
+	for ( int g = 0; g < ( game[0] && Q_stricmp( game, "base" ) ? 2 : 1 ); g++ ) {
+		for ( int r = 0; r < 2; r++ ) {
+			if ( !roots[r][0] )
+				continue;
+			char path[MAX_OSPATH];
+			R_DevoGI_OSPath( roots[r], games[g], qpath, path, sizeof( path ) );
+			const long long n = R_DevoGI_SizeOS( path );
+			if ( n < 0 )
+				continue;
+			if ( n < GI_FS_LIMIT )
+				return false;	// the game's file system finds this one itself
+			Q_strncpyz( osPath, path, size );
+			*fileSize = n;
+			return true;
+		}
+	}
+	return false;
+}
+
+// a bake file's size as the game would find it (-1: none), any size
+static long long R_DevoGI_BakeFileSize( const char *qpath )
+{
+	char osPath[MAX_OSPATH];
+	long long n = 0;
+	if ( R_DevoGI_FindBigLoose( qpath, osPath, sizeof( osPath ), &n ) )
+		return n;
+	return (long long)ri.FS_ReadFile( qpath, NULL );
+}
+
+// a whole bake file (or its first maxBytes); false: none, or it could not be read
+static bool R_DevoGI_ReadBakeFile( const char *qpath, std::vector<byte> &out, size_t maxBytes = (size_t)-1 )
+{
+	out.clear();
+	char osPath[MAX_OSPATH];
+	long long n = 0;
+	if ( R_DevoGI_FindBigLoose( qpath, osPath, sizeof( osPath ), &n ) ) {
+		FILE *f = R_DevoGI_OpenOS( osPath, "rb" );
+		if ( !f )
+			return false;
+		const size_t want = (size_t)Q_min( (long long)Q_min( maxBytes, (size_t)n ), n );
+		bool ok = true;
+		try {
+			out.resize( want );
+		} catch ( ... ) {
+			ok = false;
+		}
+		size_t got = 0;
+		while ( ok && got < want ) {
+			const size_t chunk = Q_min( want - got, (size_t)( 64 << 20 ) );
+			const size_t r = fread( out.data() + got, 1, chunk, f );
+			if ( r != chunk )
+				ok = false;
+			got += r;
+		}
+		fclose( f );
+		if ( !ok ) {
+			out.clear();
+			out.shrink_to_fit();
+			ri.Printf( PRINT_WARNING, "DevoGI: could not read %s\n", osPath );
+			return false;
+		}
+		ri.Printf( PRINT_DEVELOPER, "DevoGI: read %s (%lld MB) through the system's 64-bit file functions\n", osPath, n >> 20 );
+		return true;
+	}
+	if ( maxBytes != (size_t)-1 ) {
+		fileHandle_t f = 0;
+		const long len = ri.FS_FOpenFileRead( qpath, &f, qfalse );
+		if ( len <= 0 || !f ) {
+			if ( f )
+				ri.FS_FCloseFile( f );
+			return false;
+		}
+		out.resize( Q_min( maxBytes, (size_t)len ) );
+		const int got = ri.FS_Read( out.data(), (int)out.size(), f );
+		ri.FS_FCloseFile( f );
+		if ( got != (int)out.size() ) {
+			out.clear();
+			return false;
+		}
+		return true;
+	}
+	void *buffer = NULL;
+	const long len = ri.FS_ReadFile( qpath, &buffer );
+	if ( !buffer || len <= 0 ) {
+		if ( buffer )
+			ri.FS_FreeFile( buffer );
+		return false;
+	}
+	out.assign( (const byte *)buffer, (const byte *)buffer + len );
+	ri.FS_FreeFile( buffer );
+	return true;
+}
+
+// writes a bake file into the home folder (never anywhere else); false on failure
+static bool R_DevoGI_WriteBakeFile( const char *qpath, const std::vector<byte> &data )
+{
+	if ( !R_DevoGI_SafeQPath( qpath ) )
+		return false;
+	char home[MAX_OSPATH], game[MAX_QPATH];
+	ri.Cvar_VariableStringBuffer( "fs_homepath", home, sizeof( home ) );
+	ri.Cvar_VariableStringBuffer( "fs_game", game, sizeof( game ) );
+	if ( !home[0] )
+		return false;
+	char path[MAX_OSPATH];
+	R_DevoGI_OSPath( home, game[0] ? game : "base", qpath, path, sizeof( path ) );
+	if ( (long long)data.size() < GI_FS_LIMIT ) {
+		// small enough for the game's file system (it writes into the same home folder)
+		ri.FS_WriteFile( qpath, data.data(), (int)data.size() );
+		return R_DevoGI_SizeOS( path ) == (long long)data.size();
+	}
+	// the folders on the way (maps/, maps/mp/ ...), as FS_WriteFile makes them
+	for ( char *s = path + strlen( home ) + 1; *s; s++ ) {
+		if ( *s == '/' || *s == '\\' ) {
+			const char c = *s;
+			*s = 0;
+			R_DevoGI_MkdirOS( path );
+			*s = c;
+		}
+	}
+	FILE *f = R_DevoGI_OpenOS( path, "wb" );
+	if ( !f ) {
+		ri.Printf( PRINT_WARNING, "DevoGI: could not write %s\n", path );
+		return false;
+	}
+	size_t put = 0;
+	bool ok = true;
+	while ( ok && put < data.size() ) {
+		const size_t chunk = Q_min( data.size() - put, (size_t)( 64 << 20 ) );
+		ok = fwrite( data.data() + put, 1, chunk, f ) == chunk;
+		put += chunk;
+	}
+	ok = ( fclose( f ) == 0 ) && ok;
+	if ( !ok || R_DevoGI_SizeOS( path ) != (long long)data.size() ) {
+		ri.Printf( PRINT_WARNING, "DevoGI: could not write %s, removed\n", path );
+		remove( path );
+		return false;
+	}
+	ri.Printf( PRINT_ALL, "DevoGI: wrote %s (%lld MB) through the system's 64-bit file functions (too big for the game's file system)\n",
+		path, (long long)data.size() >> 20 );
+	return true;
+}
+
+/*
 The bake file of a map: <map>_HI_GI.DAT for high spec (r_devoGI_live 1), <map>_LO_GI.DAT
 for low spec. forReading also finds a bake saved under the old names (<map>.live.devogi,
 <map>.devogi) when there is no file with the new name; new bakes are always saved under
@@ -520,10 +749,10 @@ the new names.
 */
 static void R_DevoGI_BakeName( const char *base, bool live, char *out, int size, bool forReading ) {
 	Com_sprintf( out, size, live ? "%s_HI_GI.DAT" : "%s_LO_GI.DAT", base );
-	if ( forReading && ri.FS_ReadFile( out, NULL ) <= 0 ) {
+	if ( forReading && R_DevoGI_BakeFileSize( out ) <= 0 ) {
 		char old[MAX_QPATH];
 		Com_sprintf( old, sizeof( old ), live ? "%s.live.devogi" : "%s.devogi", base );
-		if ( ri.FS_ReadFile( old, NULL ) > 0 )
+		if ( R_DevoGI_BakeFileSize( old ) > 0 )
 			Q_strncpyz( out, old, size );
 	}
 }
@@ -635,23 +864,58 @@ byte *R_DevoGI_Process( const char *mapName, const byte *fileBase, const dheader
 	const uint64_t bspHash = DG_BspHash( fileBase );
 	const uint64_t settingsHash = DG_SettingsHash( settings, scale );
 
+	/*
+	---- 0. prebake: also prepare the other performance mode's file, if asked to ----
+	(first, so the two bakes never sit in memory at the same time; DevoJK's r_devoGI_prebakeSet)
+	NicJK runs low spec only, so the other mode is always high spec: 1 and 3 bake
+	maps/<name>_HI_GI.DAT for a later renderer that can draw it; 2 asks for nothing more.
+	*/
+	const int prebakeSet = r_devoGI_prebakeSet->integer;
+	const bool live = false;
+	const bool wantOther = r_devoGI_prebake->integer
+		&& ( prebakeSet == 3 || ( prebakeSet == 1 && !live ) || ( prebakeSet == 2 && live ) );
+	if ( wantOther ) {
+		dgSettings other = settings;
+		other.liveOnly = live ? 0 : 1;
+		const int otherScale = DG_ChooseScale( other, maxScale );
+		const uint64_t otherHash = DG_SettingsHash( other, otherScale );
+		char otherName[MAX_QPATH];
+		R_DevoGI_BakeName( base, !live, otherName, sizeof( otherName ), true );
+		// read only the file's header to see whether it is still good
+		std::vector<byte> head;
+		const bool upToDate = R_DevoGI_ReadBakeFile( otherName, head, DG_CacheHeaderSize() )
+			&& DG_CacheHeaderMatches( head.data(), head.size(), bspHash, otherHash );
+		if ( !upToDate ) {
+			ri.Printf( PRINT_ALL, "DevoGI: prebaking %s for the other performance mode\n", otherName );
+			dgResult otherResult;
+			bool ok;
+			{
+				giBakeProgress progress( mapName );
+				ok = DG_Bake( mapName, fileBase, other, otherScale, otherResult );
+			}
+			if ( ok ) {
+				R_DevoGI_BakeName( base, !live, otherName, sizeof( otherName ), false );
+				const std::vector<byte> file = DG_WriteCache( bspHash, otherHash, otherResult );
+				if ( R_DevoGI_WriteBakeFile( otherName, file ) )
+					ri.Printf( PRINT_ALL, "DevoGI: saved %s\n", otherName );
+			}
+		}
+	}
+
 	dgResult result;
 	bool haveResult = false;
 	bool askedRebake = false;
 
 	// ---- 1. is there a baked file for exactly this map and these settings? ----
 	if ( !r_devoGI_rebuild->integer ) {
-		void *cache = NULL;
-		// NicJK: the file system's sizes are 32-bit: an empty file, or one of 2 GB or more
-		// (a DevoQ3Map2 bake with the live layer at a high scale), is never read
+		// NicJK: any size (see R_DevoGI_ReadBakeFile)
 		const int readStart = ri.Milliseconds();
-		const long size = ri.FS_ReadFile( cacheName, NULL );
-		const int len = size > 0 ? ri.FS_ReadFile( cacheName, &cache ) : 0;
-		if ( size == 0 || size < -1 )
-			ri.Printf( PRINT_ALL, "DevoGI: %s is empty or too big to read, ignored\n", cacheName );
-		if ( cache ) {
-			const size_t cacheLen = len > 0 ? (size_t)len : 0;
-			haveResult = DG_ReadCache( (const byte *)cache, cacheLen, fileBase, bspHash, settingsHash, scale, result );
+		std::vector<byte> cacheFile;
+		const bool haveFile = R_DevoGI_ReadBakeFile( cacheName, cacheFile );
+		if ( haveFile ) {
+			const byte *cache = cacheFile.data();
+			const size_t cacheLen = cacheFile.size();
+			haveResult = DG_ReadCache( cache, cacheLen, fileBase, bspHash, settingsHash, scale, result );
 			const char *question = NULL;
 			if ( haveResult && DG_MaterialsChanged( result.materials.data(), result.materials.size() ) )
 				question = "Texture and shader change detected. Rebake?";
@@ -660,7 +924,7 @@ byte *R_DevoGI_Process( const char *mapName, const byte *fileBase, const dheader
 				// settings changed, or (bakes from before textures were tracked) the shaders
 				DG_SetAcceptAnySettings( true );
 				result = dgResult();
-				haveResult = DG_ReadCache( (const byte *)cache, cacheLen, fileBase, bspHash, settingsHash, scale, result );
+				haveResult = DG_ReadCache( cache, cacheLen, fileBase, bspHash, settingsHash, scale, result );
 				DG_SetAcceptAnySettings( false );
 				if ( haveResult )
 					question = result.materials.empty() ? "Texture and shader change detected. Rebake?"
@@ -668,7 +932,8 @@ byte *R_DevoGI_Process( const char *mapName, const byte *fileBase, const dheader
 				else
 					result = dgResult();	// NicJK: nothing half-read survives a rejected file
 			}
-			ri.FS_FreeFile( cache );
+			cacheFile.clear();
+			cacheFile.shrink_to_fit();
 			if ( question ) {
 				ri.Printf( PRINT_ALL, "DevoGI: %s: %s\n", base, question );
 				if ( R_DevoGI_AskRebake( base, question ) ) {
@@ -708,33 +973,16 @@ byte *R_DevoGI_Process( const char *mapName, const byte *fileBase, const dheader
 			return NULL;
 		}
 		const int bakeMs = ri.Milliseconds() - bakeStart;
-		/*
-		NicJK: the file keeps only what low spec uses. The bake also makes DevoJK's live layer
-		(bounce-only maps, lamp masks, light directions, model lamp light), which makes a file
-		about three times bigger - ffa5 at the default scale 12 came to 2.2 GB, more than the
-		game's file system can write or read (32-bit sizes), and the save silently wrote nothing.
-		Without them the file is still a valid bake (DG_ReadCache takes empty sections); DevoJK's
-		low spec reads it too, only without its character shadows.
-		*/
-		result.live.bounce.clear();
-		result.live.bounce.shrink_to_fit();
-		result.live.lampMask.clear();
-		result.live.lampMask.shrink_to_fit();
-		result.live.lampsBaked = false;
-		result.live.lightDir.clear();
-		result.live.lightDir.shrink_to_fit();
-		result.vertexLamps.clear();
-		result.vertexLamps.shrink_to_fit();
+		// the whole bake as DevoJK writes it (the live layer too: lamp masks and the sun's
+		// visibility, which low spec's character shadows will read); any size
 		const std::vector<byte> file = DG_WriteCache( bspHash, settingsHash, result );
 		R_DevoGI_BakeName( base, false, cacheName, sizeof( cacheName ), false );
-		if ( file.size() >= (size_t)0x7fffffff ) {
-			ri.Printf( PRINT_WARNING, "DevoGI: baked %s in %.1f s, but the bake file (%d MB) is too big for the game's file system and is not saved: lower r_devoGI_scale\n",
-				base, bakeMs / 1000.0f, (int)( file.size() >> 20 ) );
-		} else {
-			ri.FS_WriteFile( cacheName, file.data(), (int)file.size() );
-			ri.Printf( PRINT_ALL, "DevoGI: baked %s in %.1f s (%dx%d lightmaps, scale %d), saved %s (%d KB)\n",
-				base, bakeMs / 1000.0f, result.pageSize, result.pageSize, scale, cacheName, (int)( file.size() / 1024 ) );
-		}
+		if ( R_DevoGI_WriteBakeFile( cacheName, file ) )
+			ri.Printf( PRINT_ALL, "DevoGI: baked %s in %.1f s (%dx%d lightmaps, scale %d), saved %s (%lld KB)\n",
+				base, bakeMs / 1000.0f, result.pageSize, result.pageSize, scale, cacheName, (long long)( file.size() / 1024 ) );
+		else
+			ri.Printf( PRINT_WARNING, "DevoGI: baked %s in %.1f s, but %s (%lld MB) could not be saved\n",
+				base, bakeMs / 1000.0f, cacheName, (long long)( file.size() >> 20 ) );
 	}
 
 	gi_vertexColors.swap( result.vertexColors );
