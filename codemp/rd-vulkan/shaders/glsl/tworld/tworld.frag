@@ -694,11 +694,17 @@ void main() {
 			vec3 N = normalize( frag_normal );
 			float nz = clamp( N.z, -1.0, 1.0 );
 			vec3 amb = u_entity.ambientLight.rgb * max( nz, 0.0 ) + u_tw.lightPos[2].xyz * ( 1.0 - abs( nz ) ) + u_tw.lightPos[3].xyz * max( -nz, 0.0 );
+			bool wmoMat = frag_gi.a > 1.5;		// a WMO (building) material: tworld.vert
 			vec3 occ = vec3( frag_ao );
-			if ( frag_gi.a > 0.5 && u_tw.lightColor[3].g > 0.0 )
+			if ( frag_gi.a - ( wmoMat ? 2.0 : 0.0 ) > 0.5 && u_tw.lightColor[3].g > 0.0 )
 				occ = mix( vec3( 1.0 ), clamp( frag_gi.rgb / u_tw.lightColor[3].rgb, vec3( 0.0 ), vec3( 3.0 ) ), u_tw.lightPos[1].z );
 			float ndl = max( dot( N, u_entity.localLightOrigin.xyz ), 0.0 );
-			lit = amb * occ + u_entity.directedLight.rgb * ( ndl * vis );
+			amb *= occ;
+			// the viewer's WMO shading (calc_exterior_light with precomputed light): the ambient between 0.9 (facing
+			// away from the sun) and 1.1 (facing it); in a baked sun shadow as if facing away
+			if ( wmoMat )
+				amb *= mix( 0.7, 1.1, 0.5 + 0.5 * ndl * vis );
+			lit = amb + u_entity.directedLight.rgb * ( ndl * vis );
 			color.rgb = base.rgb * frag_tint * lit;
 		}
 	}

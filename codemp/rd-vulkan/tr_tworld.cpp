@@ -36,6 +36,7 @@ not apply to placements.
 #include <thread>
 #include <algorithm>
 #include <array>
+#include <string>
 #include <vector>
 
 // CPU time of the cooked-world pass per section, summed between two statistics lines (r_tworldStats)
@@ -413,6 +414,7 @@ typedef struct tworld_s {
 	float			wowGIRef;		// baked light (.tgi, per unit of the facing factor) of open upward surfaces, 0 = no .tgi
 	vec3_t			wowGIRefRGB;	// its colour (luminance wowGIRef)
 	byte			*wowUnlit;		// per material: 1 = its shader stage is rgbGen identity (add / mod blends): drawn unlit
+	byte			*wowWMO;		// per material: 1 = a WMO (building) material (.twlight "wmo" lines): the viewer's WMO shading
 
 	// statistics of the last view drawn
 	int				c_instances, c_draws, c_indexes, c_small, c_lod[TWORLD_MAX_LODS], c_uboFail;
@@ -471,6 +473,7 @@ static inline qboolean TW_WoWOn( const tworld_t *tw ) {
 	return (qboolean)( tw && tw->hasWoW && r_tworldWoWLight && r_tworldWoWLight->integer );
 }
 static int s_twWoW;		// this pass draws with WoW lighting (set before the records are written)
+static std::vector<std::string> s_twWoWWMONames;		// .twlight "wmo" lines, until the materials are known
 
 /*
 =================
@@ -490,6 +493,7 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 	const char *p;
 
 	tw->hasWoW = qfalse;
+	s_twWoWWMONames.clear();
 	COM_StripExtension( bspName, name, sizeof( name ) );
 	Q_strcat( name, sizeof( name ), ".twlight" );
 	len = ri.FS_ReadFile( name, (void **)&buf );
@@ -518,6 +522,13 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 		for ( k = 0; line[k]; k++ )
 			if ( line[k] == '#' ) { line[k] = 0; break; }
 		key[0] = 0;
+		{
+			char sname[MAX_QPATH];
+			if ( sscanf( line, "%31s %63s", key, sname ) == 2 && !Q_stricmp( key, "wmo" ) ) {
+				s_twWoWWMONames.push_back( sname );
+				continue;
+			}
+		}
 		k = sscanf( line, "%31s %f %f %f %f %f", key, &v[0], &v[1], &v[2], &v[3], &v[4] );
 		if ( k < 2 )
 			continue;
@@ -1280,6 +1291,23 @@ void R_LoadTWorld( const char *bspName )
 			}
 		}
 		ri.Printf( PRINT_ALL, "R_LoadTWorld: WoW lighting: %d of %u materials unlit (rgbGen identity / vertex / const)\n", numUnlit, h->numMaterials );
+		if ( !s_twWoWWMONames.empty() ) {
+			int numWMO = 0;
+			tw->wowWMO = (byte *)ri.Hunk_Alloc( h->numMaterials + 1, h_low );
+			for ( i = 0; i < h->numMaterials; i++ ) {
+				char sn[MAX_QPATH];
+				Q_strncpyz( sn, fmat[i].shader, sizeof( sn ) );
+				for ( const std::string &wn : s_twWoWWMONames ) {
+					if ( !Q_stricmp( wn.c_str(), sn ) ) {
+						tw->wowWMO[i] = 1;
+						numWMO++;
+						break;
+					}
+				}
+			}
+			ri.Printf( PRINT_ALL, "R_LoadTWorld: WoW lighting: %d materials shaded as WMO surfaces\n", numWMO );
+			s_twWoWWMONames.clear();
+		}
 	}
 
 	// the far plane and the cull distance must cover the cooked world, whatever the BSP's worldspawn says
@@ -2047,6 +2075,8 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 	if ( s_twWoW && tw->wowUnlit && tw->wowUnlit[sub->tintIndex] ) {
 		out->gi[0] = out->gi[1] = out->gi[2] = 0.0f;
 		out->gi[3] = -1.0f;
+	} else if ( s_twWoW && tw->wowWMO && tw->wowWMO[sub->tintIndex] ) {
+		out->gi[3] += 4.0f;		// a WMO material: + 4 on the kind of baked light (tworld.vert)
 	}
 	// animation type, plus the placement's sky occlusion in the fraction (0 .. 0.98)
 	out->params[2] = (float)tw->anims[sub->tintIndex] + ( tw->skyOcc ? tw->skyOcc[instIndex] * ( 0.98f / 255.0f ) : 0.0f );

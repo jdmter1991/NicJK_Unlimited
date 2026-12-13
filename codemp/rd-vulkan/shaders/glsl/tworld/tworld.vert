@@ -188,24 +188,30 @@ void main() {
 	bool wow = u_tw.lightColor[3].a < -0.5;
 	frag_gi = vec4( 0.0 );
 	if ( wow ) {
+		// in_gi.a: 0 no baked light, 1 one value per placement, 2 per vertex from the light texture; + 4: a WMO material.
+		// frag_gi.a: 1 = baked light in rgb, + 2 = WMO material; -1 = unlit
 		float facing = mix( 0.5, 1.15, n.z * 0.5 + 0.5 );
+		float ga = in_gi.a;
+		float wmoMat = ( ga > 3.5 ) ? 2.0 : 0.0;
+		ga -= wmoMat * 2.0;
 		if ( in_gi.a < -0.5 ) {
 			frag_gi = vec4( 0.0, 0.0, 0.0, -1.0 );
 		} else if ( anim == 0 || anim == 2 || anim == 3 || anim == 6 ) {
+			frag_gi.a = wmoMat;
 			if ( in_position4.w < -0.5 ) {
 				float pk = -in_position4.w - 1.0;
 				float pb = floor( pk / 65536.0 );
 				float pg = floor( ( pk - pb * 65536.0 ) / 256.0 );
 				vec3 e = vec3( pk - pb * 65536.0 - pg * 256.0, pg, pb ) * ( 1.0 / 255.0 );
-				frag_gi = vec4( e * e * ( 2.0 / facing ), 1.0 );
-			} else if ( in_gi.a > 1.5 ) {
+				frag_gi = vec4( e * e * ( 2.0 / facing ), 1.0 + wmoMat );
+			} else if ( ga > 1.5 ) {
 				int si = ( int( in_gi.g ) * 4096 + int( in_gi.r ) + gl_VertexIndex - int( in_gi.b ) ) * 2;
 				int t0 = int( texelFetch( texture5, ivec2( si & 8191, si >> 13 ), 0 ).r * 65535.0 + 0.5 );
 				int t1 = int( texelFetch( texture5, ivec2( ( si + 1 ) & 8191, si >> 13 ), 0 ).r * 65535.0 + 0.5 );
 				vec3 e = vec3( float( t0 & 255 ), float( t0 >> 8 ), float( t1 & 255 ) ) * ( 1.0 / 255.0 );
-				frag_gi = vec4( e * e * ( 2.0 / facing ), 1.0 );
-			} else if ( in_gi.a > 0.5 ) {
-				frag_gi = vec4( in_gi.rgb * vao, 1.0 );
+				frag_gi = vec4( e * e * ( 2.0 / facing ), 1.0 + wmoMat );
+			} else if ( ga > 0.5 ) {
+				frag_gi = vec4( in_gi.rgb * vao, 1.0 + wmoMat );
 			}
 		}
 	} else if ( u_tw.lightColor[3].a > 0.5 && enc <= 0.0 && ( anim == 0 || anim == 2 || anim == 3 || anim == 6 ) ) {
