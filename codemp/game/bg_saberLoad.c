@@ -208,6 +208,15 @@ const char *SaberColorToString( saber_colors_t color ) {
 	if ( color == SABER_GREEN )		return "green";
 	if ( color == SABER_BLUE )		return "blue";
 	if ( color == SABER_PURPLE )	return "purple";
+	// NicJK: the rest too, so the saber screen keeps them (it reads ui_saber_color back from color1 through this;
+	// with NULL it fell back to blue)
+	if ( color == SABER_RGB )		return "rgb";
+	if ( color == SABER_FLAME1 )	return "rgb2";
+	if ( color == SABER_ELEC1 )		return "rgb3";
+	if ( color == SABER_FLAME2 )	return "rgb4";
+	if ( color == SABER_ELEC2 )		return "rgb5";
+	if ( color == SABER_BLACK )		return "black";
+	if ( color == SABER_REDBLACK )	return "redblack";
 
 	return NULL;
 }
