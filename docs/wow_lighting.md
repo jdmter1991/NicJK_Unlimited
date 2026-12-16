@@ -68,7 +68,7 @@ world header. A sun more than 2 degrees from the world header's (which the shado
 |---|---|---|
 | `r_tworldWoWLight` | 1 | WoW lighting for maps with a `.twlight`; 0 = the usual tworld lighting |
 | `r_tworldWoWGI` | 1 | strength of the `.tgi` light on the ambient (0 = `.tao` AO only) |
-| `r_tworldWoWVertexLight` | 2 | scale of the WMO vertex light (2 x prepared MOCV / 255 = the client) |
+| `r_tworldWoWVertexLight` | 1 | scale of the WMO vertex light on the prepared MOCV / 255 (1: matches the WoW screenshots; 2: WebWowViewerCpp) |
 | `r_tworldWoWGIRef` | 0 | `.tgi` luminance that counts as open sky; 0 = found at load |
 | `r_tworldShadows`, `r_tworldAO` | 1, 0.6 | as before: sun shadow strength, vertex AO strength |
 
@@ -169,15 +169,17 @@ noclip drift between runs (0.2 to 7.5 units).
 **WMO vertex light scale** (`r_tworldWoWVertexLight`, default 2 = as WebWowViewerCpp passes it; the Seat's floor is an
 interior group whose light is almost all MOCV): floor median against the references' 37 (ratio): x2 96 (2.60) / 64
 (1.72) on c1 / c4, x1 63 (1.71) / 55 (1.48), x0 30 (0.81) / 45 (1.23); walls and thrones hardly change (0.97 / 0.77 at
-x2, 0.96 / 0.76 at x1). The references' floor reads between x0 and x1; x1 keeps the warm gold of the shots. The default
-stays the client's x2 until the rebuilt wow_antorus (the references' own map) can be compared at the same spot.
+x2, 0.96 / 0.76 at x1). The references' floor reads between x0 and x1; x1 keeps the warm gold of the shots. Since 2026-12-17 the default is x1. The rebuilt
+wow_antorus could not settle it: the references' Seat lies about 16000 yards from Antorus' raid floors (its Light zone
+at WoW ( 3066, -4515 ), the export keeps 3000 yards around the raid), so it is not in that map; map 3070's Seat uses the
+same Light zone values (ambient 0.21 0.35 0.42, direct 0.14 0.27 0.39), so the 3070 comparison is the fair one.
 `refstats_seat_vl.jpg`, `showcase_seat2.jpg` (the player in the Seat, glows now small blue lights).
 
 ## Open issues
 
 * The Seat's floor reads 1.1 - 2.9 x the references' floor: mostly the WMO vertex light (2 x the prepared MOCV, as
   WebWowViewerCpp passes it). Either WoW scales it differently or the references' floor area is not the same part.
-  `wow_antorus` (the references' map) was not rebuilt yet; compare there once the batch has made it.
+  The Seat is not part of the wow_antorus export, so it can only be compared on map 3070.
 * The JA in-game character menu opens by itself about 40 s after joining; test runs must take at most ~3 cameras.
 * Glow cards: colour from the first key; WoW animates many of them (pulsing); particle emitters are not exported.
 * The bake (wow_bake.py) still calibrates its GI against the old light; only the ratio is used, so it does not matter
