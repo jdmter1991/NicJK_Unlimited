@@ -11582,7 +11582,9 @@ static void CG_SaberMotionTrailVanilla( centity_t *cent, clientInfo_t *client, i
 		|| ( WP_SaberBladeUseSecondBladeStyle( &client->saber[saberNum], bladeNum ) && client->saber[saberNum].trailStyle2 == 1 ) );
 	int i;
 
-	VectorMA( end, tipOffset, dir, tipNow );	// (the game's trail: 3 past the blade's end; Ahsoka: where its blade ends)
+	VectorMA( end, tipOffset, dir, tipNow );	// (where the blade's core ends: the game's blade at end, Ahsoka's 1.5 before -
+											//  the game's trail reached 3 past it, which drawn on every small movement showed
+											//  as a flickering sliver beyond the tip)
 
 	if ( !trail->lastTime || cg.time < trail->lastTime || cg.time - trail->lastTime > 2000 )
 	{ // new, or not drawn for a while: start from here
@@ -11593,6 +11595,15 @@ static void CG_SaberMotionTrailVanilla( centity_t *cent, clientInfo_t *client, i
 	}
 	if ( cg.time <= trail->lastTime + 2 ) // (the game's 2 ms: no flood of tiny slices at very high frame rates)
 		return;
+	{ // a blade that has barely moved (stance sway) adds no slice: only hairline slivers along the blade would show
+		vec3_t dt, db;
+		VectorSubtract( tipNow, trail->tip, dt );
+		VectorSubtract( org_, trail->base, db );
+		if ( VectorLengthSquared( dt ) < 0.25f && VectorLengthSquared( db ) < 0.25f ) {
+			trail->lastTime = cg.time;	// (keep the old edge: the next real movement starts its slice from here)
+			return;
+		}
+	}
 
 	// the trail time: the move's own, as the game's trail; moves without one (stance, running, transitions) the default
 	trailDur = trail->duration / 5.0f;
@@ -12043,7 +12054,7 @@ CheckTrail:
 				cgAhsokaMotionGlow = 1.0f;
 		}
 		CG_SaberMotionTrailVanilla(cent, client, saberNum, bladeNum, saberTrail, org_, end, axis_[0], scolor, dontDraw,
-			(qboolean)(cg_SFXSabers.integer == 7), cg_SFXSabers.integer == 7 ? -1.5f : 3.0f,
+			(qboolean)(cg_SFXSabers.integer == 7), cg_SFXSabers.integer == 7 ? -1.5f : 0.0f,
 			0.0f, 1.0f);
 		if (cg_SFXSabers.integer == 7) {
 			// the Ahsoka blade where it is now only: no SFX trail pieces, no SFX fill - the trail above is its trail
