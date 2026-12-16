@@ -18,7 +18,7 @@
 
         // Page 1 - SFX Sabers
         ROW_SECTION(TAB2_PAGE1, 1, "SFX Sabers", "Film-style lightsaber blades and trails")
-        ROW_MULTIFL(TAB2_PAGE1, 2, "Blade Style", "Vanilla is the game's own blade. The others draw the blade and trail of that film. Theatrical TPM uses the TPM sizes.", "cg_SFXSabers", { "Vanilla" 0 "TPM" 1 "Theatrical TPM" 11 "AOTC" 2 "ROTS" 3 "OT" 4 "McQuarrie" 44 "Ahsoka" 7 }, ACT_NONE)
+        ROW_MULTIFL(TAB2_PAGE1, 2, "Blade Style", "Vanilla is the game's own blade. Vanilla + SFX Trail: the game's own blade with the SFX trail in the game's two-colour trail. The others draw the blade and trail of that film. Theatrical TPM uses the TPM sizes.", "cg_SFXSabers", { "Vanilla" 0 "Vanilla + SFX Trail" 5 "TPM" 1 "Theatrical TPM" 11 "AOTC" 2 "ROTS" 3 "OT" 4 "McQuarrie" 44 "Ahsoka" 7 }, ACT_NONE)
         ROW_YESNO(TAB2_PAGE1, 3, "ROTS Blu-ray Colors", "Yes: the Episode III Blu-ray colors. No: the ROTS 4K grade.", "cg_SFXSabersROTSBluray", ACT_NONE)
         ROW_YESNO(TAB2_PAGE1, 4, "OT Restored Colors", "Yes: the restored original trilogy colors. No: the Special Edition 4K grade.", "cg_SFXSabersOTrestored", ACT_NONE)
 
@@ -40,7 +40,7 @@
 
         // Page 2 - other saber options
         ROW_SECTION(TAB2_PAGE2, 1, "Trails and Effects", "How sabers look in motion")
-        ROW_MULTIFL(TAB2_PAGE2, 2, "Saber Trail", "The trail of a swinging blade. With an SFX blade style the film trail is drawn.", "cg_saberTrail", { "Off" 0 "On" 1 "Mirror" 2 "Shader" 3 }, ACT_NONE)
+        ROW_MULTIFL(TAB2_PAGE2, 2, "Saber Trail", "The trail of a swinging blade. The film blade styles always draw their own trail.", "cg_saberTrail", { "Off" 0 "On" 1 "Mirror" 2 "Shader" 3 }, ACT_NONE)
         ROW_YESNO(TAB2_PAGE2, 3, "Clash Flare", "Show the flare where two blades meet.", "cg_saberClash", ACT_NONE)
         ROW_YESNO(TAB2_PAGE2, 4, "Team Colored Blades", "In team games show blades in the team's color.", "cg_saberTeamColors", ACT_NONE)
         ROW_YESNO(TAB2_PAGE2, 5, "Hide RGB Colors", "Show custom RGB blade colors as the nearest standard color.", "cg_noRGBSabers", ACT_NONE)

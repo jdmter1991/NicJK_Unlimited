@@ -11847,7 +11847,7 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 	}
 CheckTrail:
 
-	if (!cg_saberTrail.integer && cg_SFXSabers.integer < 1) // Niksata Edit
+	if (!cg_saberTrail.integer && (cg_SFXSabers.integer < 1 || cg_SFXSabers.integer == 5)) // Niksata Edit (NicJK: Vanilla + SFX Trail is the game's own blade: its trail goes with cg_saberTrail too)
 	{ //don't do the trail in this case
 		goto JustDoIt;
 	}
@@ -12354,6 +12354,65 @@ JustDoIt:
 	else {
 		CG_DoSaber(org_, axis_[0], saberLen, client->saber[saberNum].blade[bladeNum].lengthMax, client->saber[saberNum].blade[bladeNum].radius,
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3 && !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);//rgb -- fix casting?
+	}
+
+	if (cg_SFXSabers.integer == 5 && saberTrail && cg.time > saberTrail->inAction)
+	{ // NicJK: "Vanilla + SFX Trail": the game's own blade (above), and the SFX trail - the area the blade swept since the
+	  // trail time, drawn afresh each frame - with the game's own two-colour trail shader instead of the SFX white one:
+	  // saberBlur's blurglow in the blade's colour and its white blurcore, both fading from the blade to the old edge.
+		const qboolean swordTrail = (qboolean)((!WP_SaberBladeUseSecondBladeStyle(&client->saber[saberNum], bladeNum) && client->saber[saberNum].trailStyle == 1)
+			|| (WP_SaberBladeUseSecondBladeStyle(&client->saber[saberNum], bladeNum) && client->saber[saberNum].trailStyle2 == 1));
+
+		saberTrail->inAction = cg.time;
+
+		if (swordTrail) {
+			fx.mShader = cgs.media.swordTrailShader;
+			VectorSet(rgb1, 32.0f, 32.0f, 32.0f); // (the game's faint sword motion trail)
+		}
+		else if (scolor == SABER_BLACK || scolor == SABER_REDBLACK) {
+			fx.mShader = cgs.media.blackBlurShader;
+		}
+		else {
+			fx.mShader = cgs.media.saberBlurShader;
+		}
+#if NEW_SABER_PARMS
+		if (!swordTrail && client->saber[saberNum].customTrailShader)
+			fx.mShader = client->saber[saberNum].customTrailShader;
+#endif
+		fx.mKillTime = 2;
+		fx.mSetFlags = FX_USE_ALPHA;
+
+		// the game's own mapping: across the trail from the blade (0) to the old edge (1), along it from the tip (0) to
+		// the hilt (1)
+		VectorCopy(rgb1, fx.mVerts[0].rgb);		// blade, hilt end
+		fx.mVerts[0].alpha = 255.0f;
+		fx.mVerts[0].ST[0] = 0.0f;
+		fx.mVerts[0].ST[1] = 1.0f;
+		fx.mVerts[0].destST[0] = 0.0f;
+		fx.mVerts[0].destST[1] = 1.0f;
+
+		VectorCopy(rgb1, fx.mVerts[1].rgb);		// blade, tip
+		fx.mVerts[1].alpha = 255.0f;
+		fx.mVerts[1].ST[0] = 0.0f;
+		fx.mVerts[1].ST[1] = 0.0f;
+		fx.mVerts[1].destST[0] = 0.0f;
+		fx.mVerts[1].destST[1] = 0.0f;
+
+		VectorCopy(rgb1, fx.mVerts[2].rgb);		// old edge, tip
+		fx.mVerts[2].alpha = 255.0f;
+		fx.mVerts[2].ST[0] = 1.0f;
+		fx.mVerts[2].ST[1] = 0.0f;
+		fx.mVerts[2].destST[0] = 1.0f;
+		fx.mVerts[2].destST[1] = 0.0f;
+
+		VectorCopy(rgb1, fx.mVerts[3].rgb);		// old edge, hilt end
+		fx.mVerts[3].alpha = 255.0f;
+		fx.mVerts[3].ST[0] = 1.0f;
+		fx.mVerts[3].ST[1] = 1.0f;
+		fx.mVerts[3].destST[0] = 1.0f;
+		fx.mVerts[3].destST[1] = 1.0f;
+
+		trap->FX_AddPrimitive(&fx);
 	}
 
 	if ((cg_SFXSabers.integer == 1 || cg_SFXSabers.integer == 11 || cg_SFXSabers.integer == 2 || cg_SFXSabers.integer == 3 || cg_SFXSabers.integer == 4 || cg_SFXSabers.integer == 44 || cg_SFXSabers.integer == 7) && saberTrail && cg.time > saberTrail->inAction) // Niksata Edit
