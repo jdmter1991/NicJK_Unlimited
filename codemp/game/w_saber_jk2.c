@@ -91,6 +91,8 @@ static qboolean WP_SabersCheckLock2_JK2( gentity_t *attacker, gentity_t *defende
 	float	diff = 0;
 	trace_t trace;
 
+	const qboolean randomLock = ( lockMode == JK2LOCK_RANDOM );	// (for the d_saberCombat log line)
+
 	//MATCH ANIMS
 	if ( lockMode == JK2LOCK_RANDOM )
 	{
@@ -192,10 +194,15 @@ static qboolean WP_SabersCheckLock2_JK2( gentity_t *attacker, gentity_t *defende
 	jk2SaberStatLocks++;
 
 	//DONE!
+	if ( d_saberCombat.integer )
+	{ // (tests: every saber lock, and whether it came from the attacks' match or the random chance)
+		G_LogPrintf( "JK2SaberLock: %d %d %s\n", attacker->s.number, defender->s.number, randomLock ? "random" : "matched" );
+	}
 	return qtrue;
 }
 
-#define JK2_TA(e) ((e)->client->ps.torsoAnim)
+// (1.02 compared torsoAnim with its toggle bit: a lock test fails while it is set - mv w_saber.c:780-1023)
+#define JK2_TA(e) JK2_TORSO_1_02( &(e)->client->ps )
 
 qboolean WP_SabersCheckLock_JK2( gentity_t *ent1, gentity_t *ent2 )
 {
