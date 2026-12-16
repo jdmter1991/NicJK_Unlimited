@@ -15,3 +15,7 @@ out    "../../assets/japro/models/players/_humanoid_nicjk/_humanoid.gla" "../../
 # BOTH_SABERDUAL_STANCE frames, copied as they are) and frame 22464 NicSithSidious Vanilla's copy of the fast stance
 # (frame 21830 with its wrists, hands and fingers fitted to its own hand mesh). Rebuilding with gla_build.py drops them:
 # copy them back from the committed .gla.
+# Appended 2026-12-16 with gla_copy_frames.py: frames 22467 and 22468 = the reference humanoid's frame 48103
+# (BOTH_SABERFAST_STANCE of "humanoid reference fix/_humanoid/_humanoid.gla", sha256 13265a5f...), byte for byte:
+#   python gla_copy_frames.py _humanoid.gla "<ref>/_humanoid.gla" out.gla 48103 48103
+# 22467 is NicJK's fast stance, 22468 NicSithSidious' own copy (animation_nicsith.cfg).
