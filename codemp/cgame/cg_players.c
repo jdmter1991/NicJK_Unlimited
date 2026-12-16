@@ -7816,21 +7816,8 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -7852,6 +7839,24 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -8274,21 +8279,8 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -8312,6 +8304,24 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -8728,21 +8738,8 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -8766,6 +8763,24 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -9205,21 +9220,8 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -9241,6 +9243,24 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -9685,21 +9705,8 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -9731,6 +9738,24 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -10151,21 +10176,8 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -10209,6 +10221,24 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -10625,21 +10655,8 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -10663,6 +10680,24 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
