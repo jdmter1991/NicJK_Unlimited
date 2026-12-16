@@ -4818,6 +4818,51 @@ extern void DismembermentByNum(gentity_t *self, int num);
 extern void G_SetVehDamageFlags( gentity_t *veh, int shipSurf, int damageLevel );
 #endif
 
+// NicJK (cheats, model tests): debugDismember <0-6 | all> [client] cuts a part off, as a saber cut would - 0 head,
+// 1 waist, 2 left arm, 3 right arm, 4 right hand, 5 left leg, 6 right leg. Shows whether a model has the game's limb
+// surfaces and caps (an exported character: Durasteel Studio). Without [client] it cuts the player who types it; with
+// it, that player (a bot wearing the model) is first put 140 units in front of you, and is killed after the cut - the
+// game shows a cut limb only on a dead body - so you see the stump and the limb from where you stand.
+extern void DismembermentByNum( gentity_t *self, int num );
+extern void TeleportPlayer( gentity_t *player, vec3_t origin, vec3_t angles, int speed );
+static void Cmd_DebugDismember_f( gentity_t *ent )
+{
+	char arg[16];
+	gentity_t *target = ent;
+	if ( trap->Argc() < 2 ) {
+		trap->SendServerCommand( ent - g_entities, "print \"usage: debugDismember <0 head | 1 waist | 2 left arm | 3 right arm | 4 right hand | 5 left leg | 6 right leg | all> [client]\n\"" );
+		return;
+	}
+	if ( trap->Argc() >= 3 ) {
+		char cl[8];
+		int n;
+		trap->Argv( 2, cl, sizeof( cl ) );
+		n = atoi( cl );
+		if ( n < 0 || n >= MAX_CLIENTS || !g_entities[n].inuse || !g_entities[n].client || g_entities[n].health <= 0
+			|| g_entities[n].client->sess.sessionTeam == TEAM_SPECTATOR ) {
+			trap->SendServerCommand( ent - g_entities, va( "print \"debugDismember: client %d is not a living player\n\"", n ) );
+			return;
+		}
+		target = &g_entities[n];
+		if ( target != ent ) {
+			vec3_t fwd, org, ang;
+			AngleVectors( ent->client->ps.viewangles, fwd, NULL, NULL );
+			fwd[2] = 0;
+			VectorNormalize( fwd );
+			VectorMA( ent->client->ps.origin, 140, fwd, org );
+			VectorSet( ang, 0, ent->client->ps.viewangles[YAW] + 180, 0 );     // (facing you)
+			TeleportPlayer( target, org, ang, 0 );
+		}
+	}
+	trap->Argv( 1, arg, sizeof( arg ) );
+	if ( !Q_stricmp( arg, "all" ) )
+		DismembermentTest( target );
+	else
+		DismembermentByNum( target, Com_Clampi( 0, 6, atoi( arg ) ) );
+	if ( target != ent )
+		G_Kill( target );
+}
+
 qboolean TryGrapple(gentity_t *ent)
 {
 	if (ent->client->ps.weaponTime > 0)
@@ -9192,6 +9237,7 @@ command_t commands[] = {
 	{ "forcechanged",		Cmd_ForceChanged_f,			0 },
 
 	{ "gc",					Cmd_GameCommand_f,			CMD_NOINTERMISSION },
+	{ "debugDismember",		Cmd_DebugDismember_f,		CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },	// NicJK: model tests
 	{ "give",				Cmd_Give_f,					CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },
 	{ "wpnitem",			Cmd_WpnItem_f,				CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },	// NicJK
 	{ "giveother",			Cmd_GiveOther_f,			CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },
