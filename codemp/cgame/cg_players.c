@@ -14675,37 +14675,18 @@ static const cgWowSheath_t *CG_StockWowSheath( int point )
 // WoW and other bladeless weapons, cg_holsterBack; "pitch yaw roll x y z" in the
 // tag's frame) with a bone override on the hilt model's root bone - the blade bolts and blade effects follow it.
 // place 0 removes it. Needs the NicJK engine (nicjk_cgext); elsewhere the hilt hangs at the tag unturned.
-static void CG_SetHolsterMatrix( centity_t *cent, int saberNum, int place, qboolean sword, const float *wowMatrix )
+// The hilt's turn and offset in the frame of the tag it hangs at, for a place (see CG_SetHolsterMatrix); place 0 = none.
+static void CG_HolsterOffsetMatrix( int place, qboolean sword, const float *wowMatrix, mdxaBone_t *m )
 {
-	static int applied[MAX_GENTITIES][MAX_SABERS];
-	static const char *rootBones[] = { "ModView internal default", "model_root" };
-	static int engineHasIt = -1;
-	int *last = &applied[cent->currentState.number][saberNum];
-	mdxaBone_t m;
 	int i, j;
-
-	if ( !place && !*last )
-	{
-		return;
-	}
-	if ( engineHasIt < 0 )
-	{ // (a ROM cvar the NicJK engine sets before it loads the cgame; another engine has no such import)
-		char buf[16];
-		trap->Cvar_VariableStringBuffer( "nicjk_cgext", buf, sizeof( buf ) );
-		engineHasIt = ( atoi( buf ) >= 1 );
-	}
-	if ( !engineHasIt )
-	{
-		return;
-	}
-	memset( &m, 0, sizeof( m ) );
+	memset( m, 0, sizeof( *m ) );
 	if ( place == CG_HOLSTER_WOW && wowMatrix )
 	{ // (a WoW weapon at its sheath frame: the whole matrix, worked out by the caller)
 		for ( i = 0; i < 3; i++ )
 		{
 			for ( j = 0; j < 4; j++ )
 			{
-				m.matrix[i][j] = wowMatrix[i * 4 + j];
+				m->matrix[i][j] = wowMatrix[i * 4 + j];
 			}
 		}
 	}
@@ -14723,11 +14704,41 @@ static void CG_SetHolsterMatrix( centity_t *cent, int saberNum, int place, qbool
 		{
 			for ( j = 0; j < 3; j++ )
 			{
-				m.matrix[i][j] = axis[j][i];
+				m->matrix[i][j] = axis[j][i];
 			}
-			m.matrix[i][3] = v[3 + i];
+			m->matrix[i][3] = v[3 + i];
 		}
 	}
+	else
+	{
+		m->matrix[0][0] = m->matrix[1][1] = m->matrix[2][2] = 1.0f;
+	}
+}
+
+static void CG_SetHolsterMatrix( centity_t *cent, int saberNum, int place, qboolean sword, const float *wowMatrix )
+{
+	static int applied[MAX_GENTITIES][MAX_SABERS];
+	static const char *rootBones[] = { "ModView internal default", "model_root" };
+	static int engineHasIt = -1;
+	int *last = &applied[cent->currentState.number][saberNum];
+	mdxaBone_t m;
+	int i;
+
+	if ( !place && !*last )
+	{
+		return;
+	}
+	if ( engineHasIt < 0 )
+	{ // (a ROM cvar the NicJK engine sets before it loads the cgame; another engine has no such import)
+		char buf[16];
+		trap->Cvar_VariableStringBuffer( "nicjk_cgext", buf, sizeof( buf ) );
+		engineHasIt = ( atoi( buf ) >= 1 );
+	}
+	if ( !engineHasIt )
+	{
+		return;
+	}
+	CG_HolsterOffsetMatrix( place, sword, wowMatrix, &m );
 	for ( i = 0; i < (int)ARRAY_LEN( rootBones ); i++ )
 	{
 		if ( trap->ext.G2API_SetBoneAnglesMatrix( cent->ghoul2, saberNum + 1, rootBones[i], &m,
@@ -14737,6 +14748,221 @@ static void CG_SetHolsterMatrix( centity_t *cent, int saberNum, int place, qbool
 		}
 	}
 	*last = place;
+}
+
+// NicJK: a player who switches from the lightsaber to another weapon wears the saber setup - each hilt, single, dual or
+// staff, as it is - on the body until the saber is drawn again (brief 7.6). This is the weapon switch only: a saber
+// that is merely switched off stays in the hand (base JKA), the off hand's in Fast stance is handled above.
+// The hilts are drawn as their own render entities at the holster tags, so the player's own model slots (1/2 the
+// weapon in each hand, 3 the jetpack) are untouched and nothing can stay linked after a switch, a respawn or a model
+// change; the place is worked out each frame from the current model's tags. Who had the saber: the local player's own
+// weapons (exact); anyone else from having been seen holding it since their last death (other clients are not sent
+// a player's weapons). Visual only.
+static qboolean cgHadSaber[MAX_CLIENTS];
+
+// The hilts drawn on the body: an instance of each client's saber model of its own. The saber instances the hands
+// use (clientInfo_t.ghoul2Weapons) are bolt-linked to a hand and are not drawn on their own. Made again when the
+// saber model or skin changes; freed at cgame shutdown (CG_FreeHolsterGhoul2).
+static void *cgHolsterG2[MAX_CLIENTS][MAX_SABERS];
+static char cgHolsterG2Model[MAX_CLIENTS][MAX_SABERS][MAX_QPATH];
+static int cgHolsterG2Skin[MAX_CLIENTS][MAX_SABERS];
+
+void CG_FreeHolsterGhoul2( void )
+{
+	int c, s;
+	for ( c = 0; c < MAX_CLIENTS; c++ )
+	{
+		for ( s = 0; s < MAX_SABERS; s++ )
+		{
+			if ( cgHolsterG2[c][s] && trap->G2_HaveWeGhoul2Models( cgHolsterG2[c][s] ) )
+			{
+				trap->G2API_CleanGhoul2Models( &cgHolsterG2[c][s] );
+			}
+			cgHolsterG2[c][s] = NULL;
+			cgHolsterG2Model[c][s][0] = 0;
+		}
+	}
+}
+
+static void *CG_HolsterGhoul2( int client, int s, const saberInfo_t *saber )
+{
+	if ( !cgHolsterG2[client][s] || Q_stricmp( cgHolsterG2Model[client][s], saber->model ) || cgHolsterG2Skin[client][s] != saber->skin )
+	{
+		if ( cgHolsterG2[client][s] && trap->G2_HaveWeGhoul2Models( cgHolsterG2[client][s] ) )
+		{
+			trap->G2API_CleanGhoul2Models( &cgHolsterG2[client][s] );
+		}
+		cgHolsterG2[client][s] = NULL;
+		trap->G2API_InitGhoul2Model( &cgHolsterG2[client][s], saber->model, 0, saber->skin, 0, 0, 0 );
+		if ( cgHolsterG2[client][s] && saber->skin )
+		{
+			trap->G2API_SetSkin( cgHolsterG2[client][s], 0, saber->skin, saber->skin );
+		}
+		Q_strncpyz( cgHolsterG2Model[client][s], saber->model, sizeof( cgHolsterG2Model[client][s] ) );
+		cgHolsterG2Skin[client][s] = saber->skin;
+	}
+	return ( cgHolsterG2[client][s] && trap->G2_HaveWeGhoul2Models( cgHolsterG2[client][s] ) ) ? cgHolsterG2[client][s] : NULL;
+}
+
+static void CG_AxisToAnglesNJ( vec3_t axis[3], vec3_t angles )
+{
+	const float len = sqrtf( axis[0][0] * axis[0][0] + axis[0][1] * axis[0][1] );
+	if ( len > 1e-5f )
+	{
+		angles[YAW] = RAD2DEG( atan2f( axis[0][1], axis[0][0] ) );
+		angles[PITCH] = RAD2DEG( atan2f( -axis[0][2], len ) );
+		angles[ROLL] = RAD2DEG( atan2f( axis[1][2], axis[2][2] ) );
+	}
+	else
+	{ // looking straight up or down
+		angles[YAW] = RAD2DEG( atan2f( -axis[1][0], axis[1][1] ) );
+		angles[PITCH] = axis[0][2] > 0 ? -90.0f : 90.0f;
+		angles[ROLL] = 0;
+	}
+}
+
+static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, const refEntity_t *body )
+{
+	const int num = cent->currentState.number;
+	const qboolean ownSkel = CG_OwnSkeletonPlayer( ci->modelName );
+	qboolean hasSaber;
+	int s;
+
+	if ( num < 0 || num >= MAX_CLIENTS || cent->currentState.eType != ET_PLAYER )
+	{
+		return;
+	}
+	if ( cent->currentState.eFlags & EF_DEAD )
+	{
+		cgHadSaber[num] = qfalse;
+		return;
+	}
+	if ( cent->currentState.weapon == WP_SABER )
+	{
+		cgHadSaber[num] = qtrue;
+		return;
+	}
+	if ( cg.snap && num == cg.snap->ps.clientNum && !cg.demoPlayback )
+	{
+		hasSaber = ( cg.predictedPlayerState.stats[STAT_WEAPONS] & ( 1 << WP_SABER ) ) ? qtrue : qfalse;
+	}
+	else
+	{
+		hasSaber = cgHadSaber[num];
+	}
+	if ( !hasSaber || !ci->saber[0].model[0] )
+	{
+		return;
+	}
+
+	for ( s = 0; s < MAX_SABERS; s++ )
+	{
+		saberInfo_t *saber = &ci->saber[s];
+		const qboolean sword = ( saber->wowSheathe > 0 || ( saber->saberFlags2 & SFL2_NO_BLADE ) ) ? qtrue : qfalse;
+		int bolt = -1, place = 0;
+		float wowMatrix[12];
+		mdxaBone_t boltMat, offset, world;
+		refEntity_t ent;
+		vec3_t axis[3];
+		int i, j;
+
+		if ( !saber->model[0] )
+		{
+			continue;
+		}
+		if ( s == 0 ? !cg_saberHolster.integer : !cg_offhandHolster.integer )
+		{
+			continue;
+		}
+		if ( saber->wowSheathe > 0 )
+		{ // a WoW weapon: its WoW sheath (the model's own tag, or the stock skeleton's frame for it)
+			const int point = CG_WowSheathPoint( saber->wowSheathe, s );
+			bolt = trap->G2API_AddBolt( cent->ghoul2, 0, va( "*wsheath_%d", point ) );
+			if ( bolt < 0 && !ownSkel )
+			{
+				const cgWowSheath_t *sheath = CG_StockWowSheath( point );
+				if ( sheath && ( bolt = trap->G2API_AddBolt( cent->ghoul2, 0, sheath->bone ) ) >= 0 )
+				{
+					static const float identity[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 };
+					const float *u = saber->wowHasUnGrip ? saber->wowUnGrip : identity;
+					int r, c;
+					for ( r = 0; r < 3; r++ )
+					{
+						for ( c = 0; c < 4; c++ )
+						{
+							wowMatrix[r * 4 + c] = sheath->m[r * 4] * u[c] + sheath->m[r * 4 + 1] * u[4 + c] + sheath->m[r * 4 + 2] * u[8 + c]
+								+ ( c == 3 ? sheath->m[r * 4 + 3] : 0.0f );
+						}
+					}
+					place = CG_HOLSTER_WOW;
+				}
+			}
+		}
+		if ( bolt < 0 && !sword )
+		{ // a lightsaber: the model's own belt socket (own skeletons, the Durasteel Studio's SWTOR characters)
+			bolt = trap->G2API_AddBolt( cent->ghoul2, 0, s ? "*holster_l" : "*holster_r" );
+		}
+		if ( bolt < 0 )
+		{ // the hip or the back (a two-handed staff on the back)
+			place = ( saber->saberFlags & SFL_TWO_HANDED ) && saber->holsterPlace == SABER_HOLSTER_NONE
+				? SABER_HOLSTER_BACK : CG_SaberHolsterPlace( saber );
+			if ( !place )
+			{
+				place = SABER_HOLSTER_HIPS;
+			}
+			bolt = trap->G2API_AddBolt( cent->ghoul2, 0, place == SABER_HOLSTER_BACK ? "*back" : ( s ? "*hip_l" : "*hip_r" ) );
+			if ( bolt >= 0 && place != SABER_HOLSTER_BACK && !s )
+			{
+				place = CG_HOLSTER_RHIP;
+			}
+		}
+		if ( bolt < 0 )
+		{
+			continue;
+		}
+
+		trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt, &boltMat, cent->turAngles, cent->lerpOrigin, cg.time,
+			cgs.gameModels, cent->modelScale );
+		CG_HolsterOffsetMatrix( place, sword, wowMatrix, &offset );
+		for ( i = 0; i < 3; i++ )
+		{ // world = bolt * offset
+			for ( j = 0; j < 4; j++ )
+			{
+				world.matrix[i][j] = boltMat.matrix[i][0] * offset.matrix[0][j] + boltMat.matrix[i][1] * offset.matrix[1][j]
+					+ boltMat.matrix[i][2] * offset.matrix[2][j] + ( j == 3 ? boltMat.matrix[i][3] : 0.0f );
+			}
+		}
+
+		memset( &ent, 0, sizeof( ent ) );
+		for ( i = 0; i < 3; i++ )
+		{
+			vec3_t col;
+			VectorSet( col, world.matrix[0][i], world.matrix[1][i], world.matrix[2][i] );
+			VectorNormalize2( col, axis[i] );
+			ent.origin[i] = world.matrix[i][3];
+		}
+		CG_AxisToAnglesNJ( axis, ent.angles );
+		AnglesToAxis( ent.angles, ent.axis );
+
+		VectorCopy( ent.origin, ent.oldorigin );
+		VectorCopy( body->lightingOrigin, ent.lightingOrigin );
+		ent.renderfx = body->renderfx & ( RF_THIRD_PERSON | RF_LIGHTING_ORIGIN | RF_MINLIGHT | RF_SHADOW_PLANE );
+		ent.shadowPlane = body->shadowPlane;
+		ent.ghoul2 = CG_HolsterGhoul2( num, s, saber );
+		if ( !ent.ghoul2 )
+		{
+			continue;
+		}
+		ent.radius = 32;
+		VectorCopy( cent->modelScale, ent.modelScale );
+		trap->R_AddRefEntityToScene( &ent );
+		if ( cg_poseDebug.integer == 8 && cg.time % 1000 < 20 )
+		{ // (tests: where the hilt of a player holding another weapon is drawn, about once a second)
+			Com_Printf( "holster(weapon switch): ent %d saber %d bolt %d place %d origin %.1f %.1f %.1f (player %.1f %.1f %.1f) angles %.0f %.0f %.0f\n",
+				num, s, bolt, place, ent.origin[0], ent.origin[1], ent.origin[2], cent->lerpOrigin[0], cent->lerpOrigin[1],
+				cent->lerpOrigin[2], ent.angles[0], ent.angles[1], ent.angles[2] );
+		}
+	}
 }
 
 void CG_Player( centity_t *cent ) {
@@ -17356,19 +17582,23 @@ stillDoSaber:
 			int holster = -1, link, place = 0;
 			float wowMatrix[12];
 			qboolean off;
+			// a melee weapon that is not a lightsaber (a WoW weapon, a bladeless sword) is put away when it is
+			// switched off; a lightsaber switched off stays in the hand, as in base JKA - only the off hand's,
+			// when a dual wielder switches it off to fight with one saber, goes to the belt (saberHolstered 1)
+			const qboolean sword = ( ci->saber[s].wowSheathe > 0 || ( ci->saber[s].saberFlags2 & SFL2_NO_BLADE ) ) ? qtrue : qfalse;
 
 			if ( !ci->saber[s].model[0] || !trap->G2API_HasGhoul2ModelOnIndex( &(cent->ghoul2), s + 1 ) )
 			{
 				continue;
 			}
-			if ( !ownSkel && ( !cg_offhandHolster.integer || ( s == 0 && ( !cg_saberHolster.integer || ci->saber[s].wowSheathe > 0 ) ) )
+			if ( !ownSkel && ( s == 1 ? !cg_offhandHolster.integer : ( !cg_saberHolster.integer || !sword ) )
 				&& !( ci->saber[s].wowSheathe > 0 && trap->G2API_AddBolt( cent->ghoul2, 0, "*wsheath_26" ) >= 0 ) )
-			{ // stock models: the off-hand weapon, and the main hand's lightsaber with cg_saberHolster (a WoW main-hand
-			  // weapon stays in the hand; a model wow.export made wears both WoW weapons at its sheaths)
+			{ // stock models: the off-hand weapon (cg_offhandHolster), and a main-hand sword (cg_saberHolster; a main-hand
+			  // lightsaber always stays in the hand; a model wow.export made wears both WoW weapons at its sheaths)
 				CG_SetHolsterMatrix( cent, s, 0, qfalse, NULL );
 				continue;
 			}
-			off = ( cent->currentState.saberHolstered == 2 || ( s == 1 && cent->currentState.saberHolstered == 1 ) );
+			off = ( ( sword && cent->currentState.saberHolstered == 2 ) || ( s == 1 && cent->currentState.saberHolstered == 1 ) );
 			for ( b = 0; off && b < ci->saber[s].numBlades; b++ )
 			{
 				if ( ci->saber[s].blade[b].length > 0 )
@@ -17382,7 +17612,7 @@ stillDoSaber:
 			  // own grip is undone)
 				const int point = CG_WowSheathPoint( ci->saber[s].wowSheathe, s );
 				holster = trap->G2API_AddBolt( cent->ghoul2, 0, va( "*wsheath_%d", point ) );
-				if ( holster < 0 && !ownSkel && s == 1 && cg_offhandHolster.integer )
+				if ( holster < 0 && !ownSkel && ( s == 1 ? cg_offhandHolster.integer : cg_saberHolster.integer ) )
 				{
 					const cgWowSheath_t *sheath = CG_StockWowSheath( point );
 					if ( sheath && ( holster = trap->G2API_AddBolt( cent->ghoul2, 0, sheath->bone ) ) >= 0 )
@@ -17406,7 +17636,7 @@ stillDoSaber:
 			{
 				holster = trap->G2API_AddBolt( cent->ghoul2, 0, s ? "*holster_l" : "*holster_r" );
 			}
-			if ( off && holster < 0 && !ownSkel && cg_offhandHolster.integer && ( s == 1 || cg_saberHolster.integer )
+			if ( off && holster < 0 && !ownSkel && ( s == 1 ? cg_offhandHolster.integer : cg_saberHolster.integer )
 				&& ( s == 1 || ci->saber[s].wowSheathe <= 0 ) )
 			{ // a lightsaber off on the game's skeleton - kept apart from the WoW sheaths above: a model with its own belt
 			  // tags (the Durasteel Studio's SWTOR characters on the game's skeleton: SWTOR's belt sockets, as on their
@@ -17450,6 +17680,8 @@ stillDoSaber:
 				( ci->saber[s].wowSheathe > 0 || ( ci->saber[s].saberFlags2 & SFL2_NO_BLADE ) ), wowMatrix );
 		}
 	}
+
+	CG_DrawWeaponSwitchHolsters( cent, ci, &legs );
 
 	if (drawPlayerSaber)
 	{

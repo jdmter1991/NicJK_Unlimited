@@ -58,6 +58,7 @@ void CG_CalcEntityLerpPositions( centity_t *cent );
 void CG_ROFF_NotetrackCallback( centity_t *cent, const char *notetrack);
 
 void UI_CleanupGhoul2(void);
+void CG_FreeHolsterGhoul2( void );
 
 static int	C_PointContents(void);
 static void C_GetLerpOrigin(void);
@@ -3424,6 +3425,7 @@ void CG_Shutdown( void )
 	BG_ClearAnimsets(); //free all dynamic allocations made through the engine
 
     CG_DestroyAllGhoul2();
+	CG_FreeHolsterGhoul2(); // NicJK: the hilts drawn on players' bodies (cg_players.c)
 
 //	Com_Printf("... FX System Cleanup\n");
 	trap->FX_FreeSystem();
