@@ -18,7 +18,7 @@
 
         // Page 1 - SFX Sabers
         ROW_SECTION(TAB2_PAGE1, 1, "SFX Sabers", "Film-style lightsaber blades and trails")
-        ROW_MULTIFL(TAB2_PAGE1, 2, "Blade Style", "Vanilla is the game's own blade. Vanilla + SFX Trail: the game's own blade with the SFX trail in the game's two-colour trail. The others draw the blade and trail of that film. Theatrical TPM uses the TPM sizes.", "cg_SFXSabers", { "Vanilla" 0 "Vanilla + SFX Trail" 5 "TPM" 1 "Theatrical TPM" 11 "AOTC" 2 "ROTS" 3 "OT" 4 "McQuarrie" 44 "Ahsoka" 7 }, ACT_NONE)
+        ROW_MULTIFL(TAB2_PAGE1, 2, "Blade Style", "Vanilla is the game's own blade. Vanilla + SFX Trail: the game's own blade and trail, the trail drawn whenever the blade moves, not only in attacks. The others draw the blade and trail of that film. Theatrical TPM uses the TPM sizes.", "cg_SFXSabers", { "Vanilla" 0 "Vanilla + SFX Trail" 5 "TPM" 1 "Theatrical TPM" 11 "AOTC" 2 "ROTS" 3 "OT" 4 "McQuarrie" 44 "Ahsoka" 7 }, ACT_NONE)
         ROW_YESNO(TAB2_PAGE1, 3, "ROTS Blu-ray Colors", "Yes: the Episode III Blu-ray colors. No: the ROTS 4K grade.", "cg_SFXSabersROTSBluray", ACT_NONE)
         ROW_YESNO(TAB2_PAGE1, 4, "OT Restored Colors", "Yes: the restored original trilogy colors. No: the Special Edition 4K grade.", "cg_SFXSabersOTrestored", ACT_NONE)
 
