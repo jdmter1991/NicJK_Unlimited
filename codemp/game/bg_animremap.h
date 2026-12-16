@@ -57,6 +57,7 @@ qboolean BG_AnimRemap_TorsoLegsClient( int clientNum );
 // the GLA its model.glm names (Durasteel Studio's _humanoid_swtor, a SWTOR character on its own copy, MovieDuels'):
 // the server poses its own Ghoul2 model for it then, so its saber's traces follow the frames it is drawn with.
 qboolean BG_AnimRemap_ModelOwnSkeleton( const char *modelSkin );
+qboolean BG_AnimRemap_ModelSkeletonGLA( const char *modelSkin, char *gla, int size );
 
 // Split "model/skin" into its parts (skin "" when missing).
 void BG_AnimRemap_SplitModel( const char *modelSkin, char *model, int modelSize, char *skin, int skinSize );

@@ -3522,6 +3522,38 @@ void CG_PlayerAnimEvents( int animFileIndex, int eventFileIndex, qboolean torso,
 	}
 }
 
+// NicJK: a client whose model is drawn with a skeleton of its own (a SWTOR set, the NicJK humanoid ...) plays that
+// skeleton's frames, so its sounds and footsteps are that skeleton's animevents.cfg - keyed to its frames. Its
+// Ghoul2 instance names the standard humanoid (the skeleton is applied where it is drawn), so the events looked up
+// from the instance were the humanoid's, whose keyframes never came round: no footsteps, no swing sounds.
+// -1: none (the usual events). Cached per client by model name.
+static int CG_OwnSkeletonEvents( int clientNum )
+{
+	static char cachedModel[MAX_CLIENTS][MAX_QPATH];
+	static int cachedEvt[MAX_CLIENTS];
+	clientInfo_t *ci = &cgs.clientinfo[clientNum];
+	char gla[MAX_QPATH];
+
+	if ( !ci->infoValid || !ci->modelName[0] )
+		return -1;
+	if ( cachedModel[clientNum][0] && !Q_stricmp( cachedModel[clientNum], ci->modelName ) )
+		return cachedEvt[clientNum];
+	Q_strncpyz( cachedModel[clientNum], ci->modelName, sizeof( cachedModel[clientNum] ) );
+	cachedEvt[clientNum] = -1;
+	if ( BG_AnimRemap_ModelSkeletonGLA( ci->modelName, gla, sizeof( gla ) ) )
+	{
+		const int slot = BG_AnimRemap_OwnSkeletonSlot( gla );
+		char *slash = Q_strrchr( gla, '/' );
+
+		if ( slot >= 0 && slash )
+		{
+			slash[1] = 0;
+			cachedEvt[clientNum] = BG_ParseAnimationEvtFile( gla, slot, bgNumAnimEvents );
+		}
+	}
+	return cachedEvt[clientNum];
+}
+
 void CG_TriggerAnimSounds( centity_t *cent )
 { //this also sets the lerp frames, so I suggest you keep calling it regardless of if you want anim sounds.
 	int		curFrame = 0;
@@ -3531,6 +3563,19 @@ void CG_TriggerAnimSounds( centity_t *cent )
 	assert(cent->localAnimIndex >= 0);
 
 	sFileIndex = cent->eventAnimIndex;
+	if ( cg_permodelanims.integer && cent->localAnimIndex == 0 )
+	{	// (a model on a skeleton of its own: that skeleton's events)
+		int num = cent->currentState.number;
+
+		if ( num >= MAX_CLIENTS && cent->currentState.eType == ET_BODY )
+			num = cent->currentState.clientNum;
+		if ( num >= 0 && num < MAX_CLIENTS )
+		{
+			const int own = CG_OwnSkeletonEvents( num );
+			if ( own >= 0 )
+				sFileIndex = own;
+		}
+	}
 
 	if (trap->G2API_GetBoneFrame(cent->ghoul2, "model_root", cg.time, &currentFrame, cgs.gameModels, 0))
 	{

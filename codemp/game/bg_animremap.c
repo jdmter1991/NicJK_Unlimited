@@ -1093,6 +1093,22 @@ qboolean BG_AnimRemap_ModelOwnSkeleton( const char *modelSkin ) {
 	return ( AR_ModelGLA( model, gla, sizeof( gla ) ) && AR_FindSkel( gla ) ) ? qtrue : qfalse;
 }
 
+// the skeleton file (GLA, no extension) a model is drawn with, when that is a skeleton of its own: its animevents.cfg
+// is keyed to that skeleton's frames
+qboolean BG_AnimRemap_ModelSkeletonGLA( const char *modelSkin, char *gla, int size ) {
+	char model[MAX_QPATH], skin[MAX_QPATH];
+
+	gla[0] = 0;
+	if ( !modelSkin || !modelSkin[0] )
+		return qfalse;
+	BG_AnimRemap_SplitModel( modelSkin, model, sizeof( model ), skin, sizeof( skin ) );
+	AR_LoadCentral();
+	if ( AR_ModelGLA( model, gla, size ) && AR_FindSkel( gla ) )
+		return qtrue;
+	gla[0] = 0;
+	return qfalse;
+}
+
 qboolean BG_AnimRemap_SwtorClient( int clientNum ) {
 	if ( clientNum < 0 || clientNum >= MAX_CLIENTS || ar_clients[clientNum].version != ar_version
 		|| ar_clients[clientNum].set < 0 || ar_clients[clientNum].set >= ar_numSets )
