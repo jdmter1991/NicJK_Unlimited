@@ -352,6 +352,7 @@ XCVAR_DEF( g_autoQuit,					"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 
 //JAPRO RACE / ACCOUNTS
 XCVAR_DEF( g_raceMode,					"0",			CVU_RaceMode,		CVAR_ARCHIVE,									qtrue )
+XCVAR_DEF( g_showcaseSpawn,				"",				NULL,				CVAR_CHEAT,										qfalse )	// NicJK: "x y z yaw" - every spawn there (showcases)
 XCVAR_DEF( g_allowRaceTele,				"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 XCVAR_DEF( g_allowRegistration,			"1",			CVU_Registration,	CVAR_ARCHIVE,									qtrue )
 XCVAR_DEF( sv_pluginKey,				"0",			NULL,				CVAR_ARCHIVE,									qfalse )
