@@ -8044,12 +8044,13 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -8070,6 +8071,8 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -8081,12 +8084,14 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
 	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
 		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
@@ -8503,12 +8508,13 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -8529,6 +8535,8 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -8540,12 +8548,14 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
 	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
 		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
@@ -8962,12 +8972,13 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -8988,6 +8999,8 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -8999,12 +9012,14 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
 	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
 		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
@@ -9448,12 +9463,13 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -9474,6 +9490,8 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -9485,12 +9503,14 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
 	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
 		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
@@ -9937,12 +9957,13 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -9963,6 +9984,8 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -9974,12 +9997,14 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
 	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
 		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
@@ -10420,12 +10445,13 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -10446,6 +10472,8 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -10457,12 +10485,14 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
 	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
 		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
@@ -10500,6 +10530,9 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 		trap->R_AddRefEntityToScene(&sbak/*, cnum*/);
 	}
 } // Niksata Edit
+
+// NicJK: the Ahsoka blade's motion glow (0 = none): set where its motion trail is drawn, as its SFX trail used to set it
+static float cgAhsokaMotionGlow = 0.0f;
 
 void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t trail_muz, float lengthMax, float radius, saber_colors_t color, int rfx, qboolean doLight, int cnum, int bnum) { // Niksata Edit
 	vec3_t	dif, mid, blade_dir, end_dir, trail_dir, base_dir, rgb;
@@ -10622,6 +10655,8 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 		if (glowscale > 1.0)
 			glowscale = 1.0;
 	}
+	if (cgAhsokaMotionGlow > glowscale) // NicJK: with the motion trail, the glow of a moving blade as with its SFX trail
+		glowscale = cgAhsokaMotionGlow;
 	effectalpha = glowscale; // Niksata Edit
 	//effectalpha *= 0.85f; // Niksata Edit - default working value
 	// Check saber color and apply specific brightness multipliers // Niksata Edit
@@ -10879,12 +10914,13 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -10905,6 +10941,8 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -10916,12 +10954,14 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
 	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
 		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
@@ -11531,7 +11571,8 @@ qboolean BG_SuperBreakWinAnim( int anim );
 // but it is drawn whenever the blade moves - stance, running, blocking, turning, transitions - as the SFX trails are,
 // not only during attacks. Moves without a trail time of their own use the game's default (SABER_TRAIL_TIME).
 static void CG_SaberMotionTrailVanilla( centity_t *cent, clientInfo_t *client, int saberNum, int bladeNum,
-	saberTrail_t *trail, const vec3_t org_, const vec3_t end, const vec3_t dir, saber_colors_t scolor, qboolean dontDraw )
+	saberTrail_t *trail, const vec3_t org_, const vec3_t end, const vec3_t dir, saber_colors_t scolor, qboolean dontDraw,
+	qboolean ahsoka, float tipOffset, float vTip, float vHilt )
 {
 	effectTrailArgStruct_t fx;
 	vec3_t rgb1, tipNow;
@@ -11541,7 +11582,7 @@ static void CG_SaberMotionTrailVanilla( centity_t *cent, clientInfo_t *client, i
 		|| ( WP_SaberBladeUseSecondBladeStyle( &client->saber[saberNum], bladeNum ) && client->saber[saberNum].trailStyle2 == 1 ) );
 	int i;
 
-	VectorMA( end, 3.0f, dir, tipNow );	// (the game's trail tip, a little past the blade's end)
+	VectorMA( end, tipOffset, dir, tipNow );	// (the game's trail: 3 past the blade's end; Ahsoka: where its blade ends)
 
 	if ( !trail->lastTime || cg.time < trail->lastTime || cg.time - trail->lastTime > 2000 )
 	{ // new, or not drawn for a while: start from here
@@ -11592,6 +11633,8 @@ static void CG_SaberMotionTrailVanilla( centity_t *cent, clientInfo_t *client, i
 		// the game's trail shaders
 		if ( scolor == SABER_BLACK || scolor == SABER_REDBLACK )
 			shader = cgs.media.blackBlurShader;
+		else if ( ahsoka && scolor >= SABER_RED && scolor <= SABER_RGB )
+			shader = cgs.media.ahsokaTrailShader[scolor];	// (the same trail in the Ahsoka colours: SFX_SabersAhsokaTrail.shader)
 		else
 			shader = cgs.media.saberBlurShader;
 #if NEW_SABER_PARMS
@@ -11620,12 +11663,14 @@ static void CG_SaberMotionTrailVanilla( centity_t *cent, clientInfo_t *client, i
 			VectorCopy( rgb1, fx.mVerts[i].rgb );
 			fx.mVerts[i].alpha = 255.0f;
 		}
-		fx.mVerts[0].ST[0] = 0.0f;	fx.mVerts[0].ST[1] = 1.0f;	fx.mVerts[0].destST[0] = 1.0f;	fx.mVerts[0].destST[1] = 1.0f;
-		fx.mVerts[1].ST[0] = 0.0f;	fx.mVerts[1].ST[1] = 0.0f;	fx.mVerts[1].destST[0] = 1.0f;	fx.mVerts[1].destST[1] = 0.0f;
-		fx.mVerts[2].ST[0] = 1.0f - oldAlpha;	fx.mVerts[2].ST[1] = 0.0f;
-		fx.mVerts[2].destST[0] = 1.0f + fx.mVerts[2].ST[0];	fx.mVerts[2].destST[1] = 0.0f;
-		fx.mVerts[3].ST[0] = 1.0f - oldAlpha;	fx.mVerts[3].ST[1] = 1.0f;
-		fx.mVerts[3].destST[0] = 1.0f + fx.mVerts[2].ST[0];	fx.mVerts[3].destST[1] = 1.0f;
+		// (along the blade: the texture from vTip at the tip to vHilt at the hilt; the Ahsoka trail textures have the
+		//  game's gradient with shorter soft ends, so they cover the whole blade)
+		fx.mVerts[0].ST[0] = 0.0f;	fx.mVerts[0].ST[1] = vHilt;	fx.mVerts[0].destST[0] = 1.0f;	fx.mVerts[0].destST[1] = vHilt;
+		fx.mVerts[1].ST[0] = 0.0f;	fx.mVerts[1].ST[1] = vTip;	fx.mVerts[1].destST[0] = 1.0f;	fx.mVerts[1].destST[1] = vTip;
+		fx.mVerts[2].ST[0] = 1.0f - oldAlpha;	fx.mVerts[2].ST[1] = vTip;
+		fx.mVerts[2].destST[0] = 1.0f + fx.mVerts[2].ST[0];	fx.mVerts[2].destST[1] = vTip;
+		fx.mVerts[3].ST[0] = 1.0f - oldAlpha;	fx.mVerts[3].ST[1] = vHilt;
+		fx.mVerts[3].destST[0] = 1.0f + fx.mVerts[2].ST[0];	fx.mVerts[3].destST[1] = vHilt;
 		fx.mShader = shader;
 		fx.mKillTime = trailDur;
 		fx.mSetFlags = FX_USE_ALPHA;
@@ -11985,8 +12030,29 @@ CheckTrail:
 	else
 		saberTrail->duration = 0;
 
-	if (cg_SFXSabers.integer == 5) { // NicJK: Vanilla + SFX Trail - the game's blade, its own trail (drawn whenever the blade moves)
-		CG_SaberMotionTrailVanilla(cent, client, saberNum, bladeNum, saberTrail, org_, end, axis_[0], scolor, dontDraw);
+	if (cg_SFXSabers.integer == 5 || cg_SFXSabers.integer == 7) {
+		// NicJK: Vanilla + SFX Trail (the game's blade) and Ahsoka (its own two-colour blade): the game's trail, drawn
+		// whenever the blade moves (CG_SaberMotionTrailVanilla)
+		if (cg_SFXSabers.integer == 7) {
+			// the Ahsoka blade's glow as bright as it was with its SFX trail: by how far the tip moved since the last frame
+			vec3_t tipAhsoka, moved;
+			VectorMA(end, -1.5f, axis_[0], tipAhsoka);
+			VectorSubtract(tipAhsoka, saberTrail->tip, moved);
+			cgAhsokaMotionGlow = (saberTrail->lastTime && cg.time - saberTrail->lastTime < 100) ? (VectorLength(moved) + 4.0f) * 0.1f : 0.0f;
+			if (cgAhsokaMotionGlow > 1.0f)
+				cgAhsokaMotionGlow = 1.0f;
+		}
+		CG_SaberMotionTrailVanilla(cent, client, saberNum, bladeNum, saberTrail, org_, end, axis_[0], scolor, dontDraw,
+			(qboolean)(cg_SFXSabers.integer == 7), cg_SFXSabers.integer == 7 ? -1.5f : 3.0f,
+			0.0f, 1.0f);
+		if (cg_SFXSabers.integer == 7) {
+			// the Ahsoka blade where it is now only: no SFX trail pieces, no SFX fill - the trail above is its trail
+			VectorCopy(org_, fx.mVerts[0].origin);
+			VectorMA(end, -1.5f, axis_[0], fx.mVerts[1].origin);
+			VectorCopy(fx.mVerts[1].origin, fx.mVerts[2].origin);
+			VectorCopy(fx.mVerts[0].origin, fx.mVerts[3].origin);
+			saberTrail = NULL;
+		}
 		goto JustDoIt;
 	}
 
@@ -12467,6 +12533,7 @@ JustDoIt:
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
 				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
+		cgAhsokaMotionGlow = 0.0f; // (set again for the next blade where its trail is drawn)
 	}// Niksata Edit
 	else {
 		CG_DoSaber(org_, axis_[0], saberLen, client->saber[saberNum].blade[bladeNum].lengthMax, client->saber[saberNum].blade[bladeNum].radius,

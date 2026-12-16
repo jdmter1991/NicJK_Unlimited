@@ -1704,6 +1704,7 @@ typedef struct cgMedia_s {
 	qhandle_t	blueSaberGlowShaderAhsoka;
 	qhandle_t	purpleSaberGlowShaderAhsoka;
 	qhandle_t	rgbSaberGlowShaderAhsoka; // Niksata Edit
+	qhandle_t	ahsokaTrailShader[SABER_RGB + 1];	// NicJK: the Ahsoka motion trail, red..purple, rgb
 
 	//sfx OT // Niksata Edit
 	qhandle_t	ShaderSaberBladeOT;

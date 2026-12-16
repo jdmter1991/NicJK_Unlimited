@@ -736,6 +736,12 @@ static void CG_RegisterSounds( void ) {
 	cgs.media.blueSaberGlowShaderAhsoka = trap->R_RegisterShader("gfx/effects/sabers/ahsoka_blue_glow"); // Niksata Edit
 	cgs.media.purpleSaberGlowShaderAhsoka = trap->R_RegisterShader("gfx/effects/sabers/ahsoka_purple_glow"); // Niksata Edit
 	cgs.media.rgbSaberGlowShaderAhsoka = trap->R_RegisterShader("gfx/effects/sabers/ahsoka_rgb_glow"); // Niksata Edit
+	{ // NicJK: the Ahsoka motion trail (shaders/SFX_SabersAhsokaTrail.shader)
+		static const char *ahsokaTrail[SABER_RGB + 1] = { "red", "orange", "yellow", "green", "blue", "purple", "rgb" };
+		int t;
+		for (t = 0; t <= SABER_RGB; t++)
+			cgs.media.ahsokaTrailShader[t] = trap->R_RegisterShader(va("gfx/effects/sabers/ahsokatrail_%s", ahsokaTrail[t]));
+	}
 
 	//sfx OT // Niksata Edit
 	cgs.media.ShaderSaberBladeOT = trap->R_RegisterShader("SFX_Sabers/ot_rgb_blade"); // Niksata Edit
