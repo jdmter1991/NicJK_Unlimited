@@ -2198,6 +2198,7 @@ qboolean WP_SaberParseParms( const char *saberName, saberInfo_t *saber ) {
 				// fall back to default and restart, should always be there
 				p = saberParms;
 				COM_BeginParseSession( "saberinfo" );
+				Com_Printf( S_COLOR_YELLOW "WP_SaberParseParms: no saber named \"%s\" is loaded; using \"%s\"\n", useSaber, DEFAULT_SABER );
 				Q_strncpyz( useSaber, DEFAULT_SABER, sizeof( useSaber ) );
 				triedDefault = qtrue;
 			}
@@ -2465,7 +2466,11 @@ void WP_SaberLoadParms( void )
 {
 	int				len, totallen, saberExtFNLen, fileCnt, i;
 	char			*holdChar, *marker;
-	char			saberExtensionListBuf[2048];			//	The list of file names read in
+	// The list of .sab file names. FS_GetFileList stops listing without a word once the names no longer fit:
+	// at 2048 bytes (about 100 files) the later .sab files were never read and every saber in them fell back to
+	// Kyle's hilt (WP_SaberParseParms) - some models got their custom hilt, others Kyle's, depending on file order.
+	static char		saberExtensionListBuf[65536];
+	int				listUsed;
 	fileHandle_t	f;
 
 	len = 0;
@@ -2477,6 +2482,11 @@ void WP_SaberLoadParms( void )
 
 	//now load in the extra .sab extensions
 	fileCnt = trap->FS_GetFileList( "ext_data/sabers", ".sab", saberExtensionListBuf, sizeof( saberExtensionListBuf ) );
+
+	for ( i = 0, listUsed = 0; i < fileCnt; i++ )
+		listUsed += strlen( saberExtensionListBuf + listUsed ) + 1;
+	if ( listUsed + MAX_QPATH + 2 >= (int)sizeof( saberExtensionListBuf ) )
+		Com_Printf( S_COLOR_YELLOW "WP_SaberLoadParms: the list of .sab files is full (%d files); later ones are not read\n", fileCnt );
 
 	holdChar = saberExtensionListBuf;
 	for ( i=0; i<fileCnt; i++, holdChar += saberExtFNLen+1 ) {
