@@ -6750,11 +6750,15 @@ static QINLINE int ClampSaberColor(int color) {
 }
 //rgb
 
+// (the SFX glow and core sizes: 0 or less would make the renderer draw thousands of glow sprites)
+#define CG_SFXSIZE(cv) ( (cv).value < 0.1f ? 0.1f : (cv).value )
+static clientInfo_t cgNoClientInfo;	// (an NPC whose client info is not set up yet: no custom colours)
+
 static void CG_RGBForSaberColor( saber_colors_t color, vec3_t rgb, int cnum, int bnum ) //rgb
 {
 	clientInfo_t *ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	} else {
 		ci = &cgs.clientinfo[cnum];
 	}
@@ -6821,7 +6825,7 @@ static void CG_RGBForSaberColorTPM(saber_colors_t color, vec3_t rgb, int cnum, i
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -6889,7 +6893,7 @@ static void CG_RGBForSaberColorTPMTheatrical(saber_colors_t color, vec3_t rgb, i
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -6957,7 +6961,7 @@ static void CG_RGBForSaberColorAOTCTheatrical(saber_colors_t color, vec3_t rgb, 
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -7025,7 +7029,7 @@ static void CG_RGBForSaberColorROTS(saber_colors_t color, vec3_t rgb, int cnum, 
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -7113,7 +7117,7 @@ static void CG_RGBForSaberColorOT(saber_colors_t color, vec3_t rgb, int cnum, in
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -7196,7 +7200,7 @@ static void CG_RGBForSaberColorMcquarrie(saber_colors_t color, vec3_t rgb, int c
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -7264,7 +7268,7 @@ static void CG_RGBForSaberColorAhsoka(saber_colors_t color, vec3_t rgb, int cnum
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -7538,10 +7542,10 @@ void CG_DoSaber( vec3_t origin, vec3_t dir, float length, float lengthMax, float
 	}
 #endif
 
+	CG_RGBForSaberColor( color, rgb , cnum, bnum ); //rgb (always: the glow and core below are tinted with it)
 	if (doLight)
 	{	// always add a light because sabers cast a nice glow before they slice you in half!!  or something...
 		float light = length*1.4f + Q_flrand(0.0f, 1.0f)*3.0f; //rgb
-		CG_RGBForSaberColor( color, rgb , cnum, bnum ); //rgb
 		trap->R_AddLightToScene( mid, light, rgb[0], rgb[1], rgb[2] ); //rgb
 	}
 
@@ -7746,14 +7750,15 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorTPM(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorTPM(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -7837,11 +7842,11 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * cg_SFXSabersCoreSizeTPM.value; // Niksata Edit original value
+	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeTPM); // Niksata Edit original value
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	effectradius = ((radius * 1.6 * v1) + /*2*/ 1.5 * 0.1f) * radiusmult; // Niksata Edit ep1
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeTPM.value; // TPM glow size
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeTPM); // TPM glow size
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
@@ -8019,10 +8024,9 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -8055,7 +8059,7 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
@@ -8079,7 +8083,8 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	else
 		AngleScale = end_len / 5;
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -8203,14 +8208,15 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorTPMTheatrical(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorTPMTheatrical(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -8294,13 +8300,13 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * cg_SFXSabersCoreSizeTPM.value; // Niksata Edit original value
+	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeTPM); // Niksata Edit original value
 
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius = ((radius * 1.6) + 1.5 * 0.1f) * radiusmult; // Remove v1 for even glow
 	effectradius = ((radius * 1.6 * v1) + /*2*/ 1.5 * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeTPM.value; // Niksata Edit ep1 theatrical
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeTPM); // Niksata Edit ep1 theatrical
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
@@ -8472,10 +8478,9 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -8508,7 +8513,7 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
@@ -8532,7 +8537,8 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	else
 		AngleScale = end_len / 5;
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -8656,14 +8662,15 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorAOTCTheatrical(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorAOTCTheatrical(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -8747,13 +8754,13 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * cg_SFXSabersCoreSizeAOTC.value; // Niksata Edit original value
+	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeAOTC); // Niksata Edit original value
 
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius = ((radius * 1.6) + 1.5 * 0.1f) * radiusmult; // Remove v1 for even glow
 	effectradius = ((radius * 1.6 * v1) + /*2*/ 1.5 * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeAOTC.value; // Niksata Edit ep1 theatrical
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeAOTC); // Niksata Edit ep1 theatrical
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
@@ -8925,10 +8932,9 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -8961,7 +8967,7 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
@@ -8985,7 +8991,8 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	else
 		AngleScale = end_len / 5;
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -9132,14 +9139,15 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorROTS(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorROTS(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -9223,11 +9231,11 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * cg_SFXSabersCoreSizeROTS.value; // Niksata Edit original value
+	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeROTS); // Niksata Edit original value
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	effectradius = ((radius * 1.6 * v1) + /*2*/ 1.5 * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeROTS.value; // Niksata Edit ep3
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeROTS); // Niksata Edit ep3
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
@@ -9405,10 +9413,9 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -9441,7 +9448,7 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
@@ -9465,7 +9472,8 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	else
 		AngleScale = end_len / 5;
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -9611,14 +9619,15 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorOT(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorOT(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -9702,7 +9711,7 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * cg_SFXSabersCoreSizeOT.value; // Niksata Edit original value
+	coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeOT); // Niksata Edit original value
 
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius = ((radius * 1.6) + 1.5 * 0.1f) * radiusmult; // Remove v1 for even glow
@@ -9716,7 +9725,7 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	}
 	effectradius = (radius + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult; // Niksata Edit ot
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeOT.value; // Niksata Edit ot
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeOT); // Niksata Edit ot
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
@@ -9888,10 +9897,9 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -9924,7 +9932,7 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
@@ -9948,7 +9956,8 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	else
 		AngleScale = end_len / 5;
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -10076,14 +10085,15 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorOT(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorOT(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -10169,11 +10179,11 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
 	if (color == SABER_BLACK || color == SABER_REDBLACK) // Niksata Edit
 	{
-		coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * cg_SFXSabersCoreSizeOT.value; // Niksata Edit original value
+		coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeOT); // Niksata Edit original value
 	}
 	else
 	{
-		coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * cg_SFXSabersCoreSizeMcquarrie.value; // Niksata Edit original value
+		coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeMcquarrie); // Niksata Edit original value
 	} // Niksata Edit
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius = ((radius * 1.6) + 1.5 * 0.1f) * radiusmult; // Remove v1 for even glow
@@ -10189,11 +10199,11 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
 	if (color == SABER_BLACK || color == SABER_REDBLACK) // Niksata Edit
 	{
-		effectradius *= cg_SFXSabersGlowSizeOT.value; // Niksata Edit ot
+		effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeOT); // Niksata Edit ot
 	}
 	else
 	{
-		effectradius *= cg_SFXSabersGlowSizeMcquarrie.value; // Niksata Edit ot
+		effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeMcquarrie); // Niksata Edit ot
 	} // Niksata Edit
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
@@ -10365,10 +10375,9 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -10401,7 +10410,7 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
@@ -10425,7 +10434,8 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	else
 		AngleScale = end_len / 5;
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -10549,14 +10559,15 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorAhsoka(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.77f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.77f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorAhsoka(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.77f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.77f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -10640,13 +10651,13 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = ((radius * 0.4f * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersCoreSizeAhsoka.value; // Niksata Edit original value
+	coreradius = ((radius * 0.4f * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeAhsoka); // Niksata Edit original value
 
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius = ((radius * 1.6) + 1.5 * 0.1f) * radiusmult; // Remove v1 for even glow
 	effectradius = ((radius * 1.6 * v1) + /*2*/ 1.5 * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeAhsoka.value; // Niksata Edit ahsoka
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeAhsoka); // Niksata Edit ahsoka
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
@@ -10818,10 +10829,9 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -10854,7 +10864,7 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
@@ -10878,7 +10888,8 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	else
 		AngleScale = end_len / 5;
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -11809,6 +11820,13 @@ CheckTrail:
 	if ((!WP_SaberBladeUseSecondBladeStyle(&client->saber[saberNum], bladeNum) && client->saber[saberNum].trailStyle > 1)
 		|| (WP_SaberBladeUseSecondBladeStyle(&client->saber[saberNum], bladeNum) && client->saber[saberNum].trailStyle2 > 1))
 	{//don't actually draw the trail at all
+		if (cg_SFXSabers.integer == 1 || cg_SFXSabers.integer == 11 || cg_SFXSabers.integer == 2 || cg_SFXSabers.integer == 3 || cg_SFXSabers.integer == 4 || cg_SFXSabers.integer == 44 || cg_SFXSabers.integer == 7)
+		{ // NicJK: the SFX blades are drawn from these four points (base, tip, trail tip, trail base): the blade alone
+			VectorCopy(org_, fx.mVerts[0].origin);
+			VectorMA(end, -1.5f, axis_[0], fx.mVerts[1].origin);
+			VectorCopy(fx.mVerts[1].origin, fx.mVerts[2].origin);
+			VectorCopy(fx.mVerts[0].origin, fx.mVerts[3].origin);
+		}
 		goto JustDoIt;
 	}
 
@@ -11941,7 +11959,7 @@ CheckTrail:
 							int cnum = cent->currentState.clientNum;
 #if NEW_SABER_PARMS
 							if (client->saber[saberNum].useCustomRGBColor) {//set if hilt definition has customRGB colors set
-								VectorSet(rgb1, client->saber[saberNum].customRGB[0], client->saber[saberNum].customRGB[1], client->saber[saberNum].customRGB[2]);
+								VectorSet(rgb1, client->saber[saberNum].customRGB[0] * 255.0f, client->saber[saberNum].customRGB[1] * 255.0f, client->saber[saberNum].customRGB[2] * 255.0f); // (customRGB is 0-1)
 								break;
 							}
 #endif
@@ -12121,14 +12139,16 @@ CheckTrail:
 		// SFX Saber trail
 		saberTrail->duration = 0;
 
-		if (!saberTrail->lastTime || !saberTrail->inAction) {
+		if (!saberTrail->lastTime || !saberTrail->inAction
+			|| cg.time - saberTrail->lastTime > 100 || cg.time < saberTrail->lastTime) {
+			// (new, or not drawn for a while - re-lit, respawned, teleported, back in view, a new map: start over
+			//  here, or the first frame reaches back to where the blade was then. The blade is drawn this frame too.)
 			VectorCopy(org_, saberTrail->base);
 			VectorMA(end, -1.5f, axis_[0], saberTrail->tip);
 			VectorCopy(saberTrail->base, saberTrail->dualbase);
 			VectorCopy(saberTrail->tip, saberTrail->dualtip);
 			saberTrail->lastTime = cg.time;
 			saberTrail->inAction = cg.time;
-			return;
 		}
 		else if (cg.time > saberTrail->lastTime) {
 			float dirlen0, dirlen1, dirlen2, lagscale;
@@ -12148,7 +12168,8 @@ CheckTrail:
 			dirlen1 = VectorLength(dir1);
 			dirlen2 = VectorLength(dir2);
 
-			if (saberMoveData[cent->currentState.saberMove].trailLength == 0) {
+			if (cent->currentState.saberMove < 0 || cent->currentState.saberMove >= LS_MOVE_MAX
+				|| saberMoveData[cent->currentState.saberMove].trailLength == 0) {
 				dirlen0 *= 0.5f;
 				dirlen1 *= 0.3f;
 			}
@@ -12201,7 +12222,7 @@ CheckTrail:
 				int cnum = cent->currentState.clientNum;
 #if NEW_SABER_PARMS
 				if (client->saber[saberNum].useCustomRGBColor) //set if hilt definition has customRGB colors set
-					VectorSet(rgb1, client->saber[saberNum].customRGB[0], client->saber[saberNum].customRGB[1], client->saber[saberNum].customRGB[2]);
+					VectorSet(rgb1, client->saber[saberNum].customRGB[0] * 255.0f, client->saber[saberNum].customRGB[1] * 255.0f, client->saber[saberNum].customRGB[2] * 255.0f); // (customRGB is 0-1)
 				else
 #endif
 					if (cnum < MAX_CLIENTS) {
@@ -12257,50 +12278,50 @@ JustDoIt:
 		CG_DoSFXSaberTPM(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}
 	else if (cg_SFXSabers.integer == 11) { // Niksata Edit
 		CG_DoSFXSaberTheatricalTPM(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else if (cg_SFXSabers.integer == 2) { // Niksata Edit
 		CG_DoSFXSaberTheatricalAOTC(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else if (cg_SFXSabers.integer == 3) { // Niksata Edit
 		CG_DoSFXSaberROTS(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else if (cg_SFXSabers.integer == 4) { // Niksata Edit
 		CG_DoSFXSaberOT(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else if (cg_SFXSabers.integer == 44) { // Niksata Edit
 		CG_DoSFXSaberMcquarrie(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else if (cg_SFXSabers.integer == 7) { // Niksata Edit
 		CG_DoSFXSaberAhsoka(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else {
 		CG_DoSaber(org_, axis_[0], saberLen, client->saber[saberNum].blade[bladeNum].lengthMax, client->saber[saberNum].blade[bladeNum].radius,
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3 && !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);//rgb -- fix casting?
 	}
 
-	if ((cg_SFXSabers.integer == 1 || cg_SFXSabers.integer == 11 || cg_SFXSabers.integer == 2 || cg_SFXSabers.integer == 3 || cg_SFXSabers.integer == 4 || cg_SFXSabers.integer == 44 || cg_SFXSabers.integer == 7) && cg.time > saberTrail->inAction) // Niksata Edit
+	if ((cg_SFXSabers.integer == 1 || cg_SFXSabers.integer == 11 || cg_SFXSabers.integer == 2 || cg_SFXSabers.integer == 3 || cg_SFXSabers.integer == 4 || cg_SFXSabers.integer == 44 || cg_SFXSabers.integer == 7) && saberTrail && cg.time > saberTrail->inAction) // Niksata Edit
 	{
 		saberTrail->inAction = cg.time;
 
