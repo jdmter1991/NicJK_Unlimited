@@ -14821,6 +14821,34 @@ static void CG_AxisToAnglesNJ( vec3_t axis[3], vec3_t angles )
 	}
 }
 
+// The turn of a hilt at its holster as its root-bone override on its own instance (the NicJK engine's import, as
+// CG_SetHolsterMatrix uses on a linked hilt). qfalse: the engine has no such import.
+static qboolean CG_HolsterOverrideRoot( void *ghoul2, const mdxaBone_t *m, int place )
+{
+	static const char *rootBones[] = { "ModView internal default", "model_root" };
+	static int engineHasIt = -1;
+	int i;
+	if ( engineHasIt < 0 )
+	{
+		char buf[16];
+		trap->Cvar_VariableStringBuffer( "nicjk_cgext", buf, sizeof( buf ) );
+		engineHasIt = ( atoi( buf ) >= 1 );
+	}
+	if ( !engineHasIt )
+	{
+		return qfalse;
+	}
+	for ( i = 0; i < (int)ARRAY_LEN( rootBones ); i++ )
+	{
+		if ( trap->ext.G2API_SetBoneAnglesMatrix( ghoul2, 0, rootBones[i], (mdxaBone_t *)m,
+			place ? BONE_ANGLES_PREMULT : 0, 0, cg.time ) )
+		{
+			break;
+		}
+	}
+	return qtrue;
+}
+
 static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, const refEntity_t *body )
 {
 	const int num = cent->currentState.number;
@@ -14863,6 +14891,7 @@ static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, cons
 		float wowMatrix[12];
 		mdxaBone_t boltMat, offset, world;
 		refEntity_t ent;
+		void *holsterG2;
 		vec3_t axis[3];
 		int i, j;
 
@@ -14924,12 +14953,25 @@ static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, cons
 		trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt, &boltMat, cent->turAngles, cent->lerpOrigin, cg.time,
 			cgs.gameModels, cent->modelScale );
 		CG_HolsterOffsetMatrix( place, sword, wowMatrix, &offset );
-		for ( i = 0; i < 3; i++ )
-		{ // world = bolt * offset
-			for ( j = 0; j < 4; j++ )
-			{
-				world.matrix[i][j] = boltMat.matrix[i][0] * offset.matrix[0][j] + boltMat.matrix[i][1] * offset.matrix[1][j]
-					+ boltMat.matrix[i][2] * offset.matrix[2][j] + ( j == 3 ? boltMat.matrix[i][3] : 0.0f );
+		holsterG2 = CG_HolsterGhoul2( num, s, saber );
+		if ( !holsterG2 )
+		{
+			continue;
+		}
+		if ( CG_HolsterOverrideRoot( holsterG2, &offset, place ) )
+		{ // the hilt at the tag and the turn as the hilt's own root-bone override - exactly as a hilt linked to the
+		  // tag gets it (CG_SetHolsterMatrix), so a model whose root bone is turned (a WoW weapon) hangs the same
+			world = boltMat;
+		}
+		else
+		{ // (an engine without the NicJK extension: the turn folded into the hilt's place)
+			for ( i = 0; i < 3; i++ )
+			{ // world = bolt * offset
+				for ( j = 0; j < 4; j++ )
+				{
+					world.matrix[i][j] = boltMat.matrix[i][0] * offset.matrix[0][j] + boltMat.matrix[i][1] * offset.matrix[1][j]
+						+ boltMat.matrix[i][2] * offset.matrix[2][j] + ( j == 3 ? boltMat.matrix[i][3] : 0.0f );
+				}
 			}
 		}
 
@@ -14948,11 +14990,7 @@ static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, cons
 		VectorCopy( body->lightingOrigin, ent.lightingOrigin );
 		ent.renderfx = body->renderfx & ( RF_THIRD_PERSON | RF_LIGHTING_ORIGIN | RF_MINLIGHT | RF_SHADOW_PLANE );
 		ent.shadowPlane = body->shadowPlane;
-		ent.ghoul2 = CG_HolsterGhoul2( num, s, saber );
-		if ( !ent.ghoul2 )
-		{
-			continue;
-		}
+		ent.ghoul2 = holsterG2;
 		ent.radius = 32;
 		VectorCopy( cent->modelScale, ent.modelScale );
 		trap->R_AddRefEntityToScene( &ent );
