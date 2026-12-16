@@ -2464,6 +2464,7 @@ static void CG_AnimRemapReload_f( void ) {
 }
 
 void CG_HolstersReload_f( void ); // cg_players.c
+void CG_SFXSaberInfo_f( void ); // cg_players.c
 
 static consoleCommand_t	commands[] = {
 	{ "+scores",					CG_ScoresDown_f },
@@ -2494,6 +2495,7 @@ static consoleCommand_t	commands[] = {
 	{ "viewpos",					CG_Viewpos_f },
 	{ "weapnext",					CG_NextWeapon_f },
 	{ "holsters_reload",			CG_HolstersReload_f },	// NicJK: read holsters.cfg again
+	{ "sfxSaberInfo",				CG_SFXSaberInfo_f },	// NicJK: what the SFX sabers draw now (style, settings, blades)
 	{ "wpn",						CG_Wpn_f },
 	{ "weapon",						CG_Weapon_f },
 	{ "selectfiremode",				CG_ToggleSingleFire_f },

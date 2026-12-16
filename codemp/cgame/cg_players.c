@@ -11694,6 +11694,104 @@ static void CG_SaberMotionTrailVanilla( centity_t *cent, clientInfo_t *client, i
 	trail->lastTime = cg.time;
 }
 
+
+// NicJK: /sfxSaberInfo - what the SFX sabers draw for you now: the selected blade style (and a value that is none), its
+// size and colour-grade settings (out-of-range values flagged), the trail setting, and per blade of your sabers its
+// colour, hilt flags and whether that style's glow / core shaders for the colour are loaded (missing assets).
+const char *SaberColorToString( saber_colors_t color ); // bg_saberLoad.c
+
+static const char *CG_SFXStyleName( int v )
+{
+	switch ( v ) {
+	case 0:		return "Vanilla";
+	case 5:		return "Vanilla + SFX Trail";
+	case 1:		return "TPM";
+	case 11:	return "Theatrical TPM";
+	case 2:		return "AOTC";
+	case 3:		return "ROTS";
+	case 4:		return "OT";
+	case 44:	return "McQuarrie";
+	case 7:		return "Ahsoka";
+	default:	return NULL;
+	}
+}
+
+static float CG_CvarNow( const char *name )
+{ // (the live value: a vmCvar is only brought up to date once a frame)
+	char buf[64];
+	trap->Cvar_VariableStringBuffer( name, buf, sizeof( buf ) );
+	return (float)atof( buf );
+}
+
+static void CG_SFXSizeLine( const char *label, const char *glowCvar, const char *coreCvar )
+{ // (the live values: a vmCvar is only brought up to date once a frame)
+	const float glow = CG_CvarNow( glowCvar ), core = CG_CvarNow( coreCvar );
+	Com_Printf( "  %s glow size %g%s, core size %g%s\n", label,
+		glow, glow < 0.1f ? " (^3below 0.1: drawn at 0.1^7)" : "",
+		core, core < 0.1f ? " (^3below 0.1: drawn at 0.1^7)" : "" );
+}
+
+void CG_SFXSaberInfo_f( void )
+{
+	const int v = (int)CG_CvarNow( "cg_SFXSabers" );
+	const int trailCv = (int)CG_CvarNow( "cg_saberTrail" );
+	const int bluray = (int)CG_CvarNow( "cg_SFXSabersROTSBluray" ), restored = (int)CG_CvarNow( "cg_SFXSabersOTrestored" );
+	const char *name = CG_SFXStyleName( v );
+	clientInfo_t *ci = &cgs.clientinfo[cg.clientNum];
+	int s, b;
+
+	if ( name )
+		Com_Printf( "SFX sabers: cg_SFXSabers %i = %s\n", v, name );
+	else
+		Com_Printf( "SFX sabers: cg_SFXSabers %i = ^3no such style^7 - the game's own blade is drawn (styles: 0, 5, 1, 11, 2, 3, 4, 44, 7)\n", v );
+	switch ( v ) {
+	case 1: case 11:	CG_SFXSizeLine( "TPM", "cg_SFXSabersGlowSizeTPM", "cg_SFXSabersCoreSizeTPM" ); break;
+	case 2:				CG_SFXSizeLine( "AOTC", "cg_SFXSabersGlowSizeAOTC", "cg_SFXSabersCoreSizeAOTC" ); break;
+	case 3:				CG_SFXSizeLine( "ROTS", "cg_SFXSabersGlowSizeROTS", "cg_SFXSabersCoreSizeROTS" );
+		Com_Printf( "  colour grade: %s (cg_SFXSabersROTSBluray %i)\n", bluray == 1 ? "Blu-ray" : "4K", bluray );
+		break;
+	case 4:				CG_SFXSizeLine( "OT", "cg_SFXSabersGlowSizeOT", "cg_SFXSabersCoreSizeOT" );
+		Com_Printf( "  colour grade: %s (cg_SFXSabersOTrestored %i)\n", restored == 1 ? "restored" : "Special Edition 4K", restored );
+		break;
+	case 44:			CG_SFXSizeLine( "McQuarrie", "cg_SFXSabersGlowSizeMcquarrie", "cg_SFXSabersCoreSizeMcquarrie" ); break;
+	case 7:				CG_SFXSizeLine( "Ahsoka", "cg_SFXSabersGlowSizeAhsoka", "cg_SFXSabersCoreSizeAhsoka" ); break;
+	default: break;
+	}
+	if ( v == 0 )
+		Com_Printf( "  trail: the game's (cg_saberTrail %i: %s)\n", trailCv, trailCv ? "in attacks" : "off" );
+	else if ( v == 5 || v == 7 )
+		Com_Printf( "  trail: the game's trail drawn whenever the blade moves%s (cg_saberTrail %i%s)\n", v == 7 ? ", Ahsoka colours" : "",
+			trailCv, ( v == 5 && !trailCv ) ? ": off" : "" );
+	else if ( name )
+		Com_Printf( "  trail: the film style's own, always drawn (cg_saberTrail %i has no effect on it)\n", trailCv );
+
+	if ( !ci->infoValid ) {
+		Com_Printf( "  (no player info yet)\n" );
+		return;
+	}
+	for ( s = 0; s < MAX_SABERS; s++ ) {
+		saberInfo_t *sab = &ci->saber[s];
+		if ( !sab->model[0] || !sab->numBlades )
+			continue;
+		for ( b = 0; b < sab->numBlades; b++ ) {
+			const saber_colors_t c = sab->blade[b].color;
+			const qboolean noTrail = (qboolean)( ( !WP_SaberBladeUseSecondBladeStyle( sab, b ) && sab->trailStyle > 1 )
+				|| ( WP_SaberBladeUseSecondBladeStyle( sab, b ) && sab->trailStyle2 > 1 ) );
+			const char *cn = SaberColorToString( c );
+			Com_Printf( "  saber %i (%s) blade %i: colour %s%s%s%s%s\n", s + 1, sab->name, b + 1, cn ? cn : va( "%i", c ),
+				noTrail ? ", ^3the hilt has no trail^7" : "",
+				sab->useCustomRGBColor ? va( ", hilt colour %i %i %i", (int)( sab->customRGB[0] * 255 ), (int)( sab->customRGB[1] * 255 ), (int)( sab->customRGB[2] * 255 ) ) : "",
+				sab->customGlowShader ? ", hilt glow shader" : "", sab->customTrailShader ? ", hilt trail shader" : "" );
+		}
+	}
+	if ( v == 7 ) {
+		for ( b = SABER_RED; b <= SABER_RGB; b++ ) {
+			if ( !cgs.media.ahsokaTrailShader[b] || cgs.media.ahsokaTrailShader[b] == cgs.media.whiteShader )
+				Com_Printf( "  ^3Ahsoka trail shader for colour %i is missing^7 (shaders/SFX_SabersAhsokaTrail.shader in japro-assets.pk3)\n", b );
+		}
+	}
+}
+
 void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, int renderfx, int modelIndex, int saberNum, int bladeNum, vec3_t origin, vec3_t angles, qboolean fromSaber, qboolean dontDraw)
 {
 	qboolean m2fxSheathed = qfalse;
