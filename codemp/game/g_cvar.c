@@ -661,6 +661,7 @@ static const cvarTable_t gameCvarTable[] = {
 static const size_t gameCvarTableSize = ARRAY_LEN( gameCvarTable );
 
 static void G_SaberProfileEnforce( void );
+static const char *G_SaberProfileHeld( const vmCvar_t *vm );
 
 void G_RegisterCvars( void ) {
 	size_t i = 0;
@@ -686,8 +687,13 @@ void G_UpdateCvars( void ) {
 				if ( cv->update )
 					cv->update();
 
-				if ( cv->trackChange )
-					trap->SendServerCommand( -1, va("print \"Server: %s changed to %s\n\"", cv->cvarName, cv->vmCvar->string ) );
+				if ( cv->trackChange ) {
+					const char *held = G_SaberProfileHeld( cv->vmCvar );	// NicJK: the fourth system keeps its own value
+					if ( held && strcmp( held, cv->vmCvar->string ) )
+						trap->SendServerCommand( -1, va("print \"Server: %s changed to %s (the jka_jk2_1.02 saber system keeps %s while it is on)\n\"", cv->cvarName, cv->vmCvar->string, held ) );
+					else
+						trap->SendServerCommand( -1, va("print \"Server: %s changed to %s\n\"", cv->cvarName, cv->vmCvar->string ) );
+				}
 			}
 		}
 	}
@@ -794,6 +800,18 @@ static void G_SaberProfileRunUpdate( const vmCvar_t *vmCvar ) {
 
 // Writes the profile into the game's copies of the cvars while the system is on; gives back the cvars' own
 // values once when it goes off. Runs after every cvar read (G_RegisterCvars, G_UpdateCvars).
+// the value the fourth system holds for this cvar while it is on, else NULL
+static const char *G_SaberProfileHeld( const vmCvar_t *vm ) {
+	size_t i;
+	if ( !G_SaberProfileActive() )
+		return NULL;
+	for ( i = 0; i < ARRAY_LEN( saberProfile_jkajk2 ); i++ ) {
+		if ( saberProfile_jkajk2[i].vmCvar == vm )
+			return saberProfile_jkajk2[i].value;
+	}
+	return NULL;
+}
+
 static void G_SaberProfileEnforce( void ) {
 	const qboolean active = G_SaberProfileActive();
 	size_t i;
