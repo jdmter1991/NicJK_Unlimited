@@ -9126,6 +9126,34 @@ void Cmd_InvalidateRace_f(gentity_t* ent);
 void Cmd_Haste_f(gentity_t* ent);
 
 /* This array MUST be sorted correctly by alphabetical name field */
+// NicJK: /showanim <BOTH_X> [ms] (cheats): plays that animation on the whole body, for a model's showcase - once,
+// the model's own length (a SWTOR set's own timing), or held ms long (a loop). Saber kept as it is.
+extern stringID_table_t animTable[MAX_ANIMATIONS+1];
+static void Cmd_ShowAnim_f( gentity_t *ent )
+{
+	char arg[MAX_STRING_CHARS];
+	int anim;
+
+	if ( trap->Argc() < 2 ) {
+		trap->SendServerCommand( ent - g_entities, "print \"Usage: /showanim <BOTH_animation>\n\"" );
+		return;
+	}
+	trap->Argv( 1, arg, sizeof( arg ) );
+	anim = GetIDForString( animTable, arg );
+	if ( anim < 0 || anim >= MAX_ANIMATIONS ) {
+		trap->SendServerCommand( ent - g_entities, va( "print \"showanim: no animation '%s'\n\"", arg ) );
+		return;
+	}
+	G_SetAnim( ent, NULL, SETANIM_BOTH, anim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD | SETANIM_FLAG_RESTART, 0 );
+	if ( trap->Argc() >= 3 ) {	// (a hold time, ms: a loop - a stance, a run - kept that long)
+		char ms[16];
+		trap->Argv( 2, ms, sizeof( ms ) );
+		if ( atoi( ms ) > 0 )
+			ent->client->ps.torsoTimer = ent->client->ps.legsTimer = atoi( ms );
+	}
+	trap->SendServerCommand( ent - g_entities, va( "print \"showanim: %s (%d ms)\n\"", arg, ent->client->ps.torsoTimer ) );
+}
+
 command_t commands[] = {
 	{ "addbot",				Cmd_AddBot_f,				0 },
 	{ "amban",				Cmd_Amban_f,				0 },
@@ -9308,6 +9336,7 @@ command_t commands[] = {
 	{ "serverconfig",		Cmd_ServerConfig_f,			0 },
 	{ "setviewpos",			Cmd_SetViewpos_f,			CMD_NOINTERMISSION|CMD_CHEAT }, //wow really??
 
+	{ "showanim",			Cmd_ShowAnim_f,				CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },
 	{ "showNet",			Cmd_ShowNet_f,				0 },
 
 	{ "siegeclass",			Cmd_SiegeClass_f,			CMD_NOINTERMISSION },
