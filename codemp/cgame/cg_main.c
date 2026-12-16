@@ -59,6 +59,7 @@ void CG_ROFF_NotetrackCallback( centity_t *cent, const char *notetrack);
 
 void UI_CleanupGhoul2(void);
 void CG_FreeHolsterGhoul2( void );
+void CG_LoadHolsterConfig( void );
 
 static int	C_PointContents(void);
 static void C_GetLerpOrigin(void);
@@ -3226,6 +3227,7 @@ Ghoul2 Insert End
 	CG_RegisterCvars();
 
 	CG_InitConsoleCommands();
+	CG_LoadHolsterConfig(); // NicJK: model-specific holster places (holsters.cfg, optional)
 	CG_PoseClear();	// NicJK
 
 	// chatlogs

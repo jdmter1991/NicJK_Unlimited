@@ -14670,6 +14670,184 @@ static const cgWowSheath_t *CG_StockWowSheath( int point )
 
 #define CG_HOLSTER_WOW	100	// (a place: the hilt at a stock WoW sheath frame)
 #define CG_HOLSTER_RHIP	101	// (a place: a lightsaber on the right hip - the main hand's, cg_holsterHipR)
+#define CG_HOLSTER_CFG	102	// (a place: a holsters.cfg line - its tag and its matrix)
+
+// NicJK: model-specific holster places - holsters.cfg (GameData/nicjk or any pk3; optional: without it, or without a
+// line for a model, nothing changes). Where a weapon that is put away hangs, by this precedence:
+//   1. model/saber  - a line for this model and this saber          e.g. NikolayAngelovFormal/saber_sidious_hd main ...
+//   2. model        - a line for this model (any saber)            e.g. NikolayAngelov*  off  *hip_l  0 0 0 0 -9 0
+//   3. the weapon's own default - its .sab holsterPlace / wowSheathe and the model's tags (*holster_r/l, *hip_r/l ...)
+//   4. the fallback - the cg_holster* offsets
+// Line: MODEL[/SABER]  main|off|both  TAG  [pitch yaw roll x y z]  (the turn and offset in the tag's frame, as the
+// cg_holster* cvars). MODEL is the folder under models/players; "Name*" matches every model starting with Name; the
+// most specific line wins. It only says WHERE: when a weapon is put away is unchanged (a lightsaber switched off stays
+// in the hand; the off hand's in Fast stance, a sword switched off and everything while another weapon is out go to
+// the belt). Read at start; /holsters_reload reads it again. Looked up again whenever a player's model or saber
+// changes (cached per player by those names).
+typedef struct {
+	char	model[64];
+	qboolean prefix;
+	char	saber[64];
+	int		slot;			// 0 main, 1 off, -1 both
+	char	tag[64];
+	float	m[12];
+} cgHolsterCfg_t;
+#define MAX_HOLSTER_CFG	512
+static cgHolsterCfg_t cgHolsterCfg[MAX_HOLSTER_CFG];
+static int cgHolsterCfgCount, cgHolsterCfgGen = 1;
+
+void CG_LoadHolsterConfig( void )
+{
+	static char buf[65536];
+	fileHandle_t f;
+	int len;
+	char *line, *next;
+
+	cgHolsterCfgCount = 0;
+	cgHolsterCfgGen++;
+	len = trap->FS_Open( "holsters.cfg", &f, FS_READ );
+	if ( !f || len <= 0 )
+	{
+		if ( f )
+			trap->FS_Close( f );
+		return;
+	}
+	if ( len >= (int)sizeof( buf ) )
+	{
+		Com_Printf( S_COLOR_YELLOW "holsters.cfg: larger than %d bytes, the rest is not read\n", (int)sizeof( buf ) - 1 );
+		len = sizeof( buf ) - 1;
+	}
+	trap->FS_Read( buf, len, f );
+	trap->FS_Close( f );
+	buf[len] = 0;
+	for ( line = buf; line && *line; line = next )
+	{
+		char name[128] = { 0 }, slot[16] = { 0 }, tag[64] = { 0 }, *c, *slash;
+		float v[6] = { 0, 0, 0, 0, 0, 0 };
+		vec3_t angles, axis[3];
+		cgHolsterCfg_t *h;
+		int n, i, j;
+
+		next = strchr( line, '\n' );
+		if ( next )
+			*next++ = 0;
+		if ( ( c = strstr( line, "//" ) ) != NULL )
+			*c = 0;
+		if ( ( c = strchr( line, '#' ) ) != NULL )
+			*c = 0;
+		n = sscanf( line, "%127s %15s %63s %f %f %f %f %f %f", name, slot, tag, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5] );
+		if ( n <= 0 )
+			continue;
+		if ( n < 3 || ( Q_stricmp( slot, "main" ) && Q_stricmp( slot, "off" ) && Q_stricmp( slot, "both" ) ) )
+		{
+			Com_Printf( S_COLOR_YELLOW "holsters.cfg: line \"%s\" left out (MODEL[/SABER] main|off|both TAG [pitch yaw roll x y z])\n", line );
+			continue;
+		}
+		if ( cgHolsterCfgCount >= MAX_HOLSTER_CFG )
+		{
+			Com_Printf( S_COLOR_YELLOW "holsters.cfg: more than %d lines, the rest are left out\n", MAX_HOLSTER_CFG );
+			break;
+		}
+		h = &cgHolsterCfg[cgHolsterCfgCount++];
+		memset( h, 0, sizeof( *h ) );
+		slash = strchr( name, '/' );
+		if ( slash )
+		{
+			*slash = 0;
+			Q_strncpyz( h->saber, slash + 1, sizeof( h->saber ) );
+		}
+		Q_strncpyz( h->model, name, sizeof( h->model ) );
+		n = strlen( h->model );
+		if ( n && h->model[n - 1] == '*' )
+		{
+			h->model[n - 1] = 0;
+			h->prefix = qtrue;
+		}
+		h->slot = !Q_stricmp( slot, "main" ) ? 0 : ( !Q_stricmp( slot, "off" ) ? 1 : -1 );
+		Q_strncpyz( h->tag, tag, sizeof( h->tag ) );
+		VectorSet( angles, v[0], v[1], v[2] );
+		AnglesToAxis( angles, axis );
+		for ( i = 0; i < 3; i++ )
+		{
+			for ( j = 0; j < 3; j++ )
+				h->m[i * 4 + j] = axis[j][i];
+			h->m[i * 4 + 3] = v[3 + i];
+		}
+	}
+	Com_Printf( "holsters.cfg: %d model-specific holster line(s)\n", cgHolsterCfgCount );
+}
+
+void CG_HolstersReload_f( void )
+{
+	CG_LoadHolsterConfig();
+}
+
+// -> the line for this model, hand and saber (most specific), or NULL; *source 1 = model/saber line, 2 = model line
+static const cgHolsterCfg_t *CG_HolsterConfigFind( const char *model, const char *saber, int s, int *source )
+{
+	const cgHolsterCfg_t *best = NULL;
+	int bestScore = 0, i;
+	for ( i = 0; i < cgHolsterCfgCount; i++ )
+	{
+		const cgHolsterCfg_t *h = &cgHolsterCfg[i];
+		int score;
+		if ( h->slot >= 0 && h->slot != s )
+			continue;
+		if ( h->saber[0] && Q_stricmp( h->saber, saber ) )
+			continue;
+		if ( h->prefix ? Q_stricmpn( h->model, model, strlen( h->model ) ) : Q_stricmp( h->model, model ) )
+			continue;
+		score = ( h->saber[0] ? 2000 : 0 ) + ( h->prefix ? (int)strlen( h->model ) : 1000 ) + ( h->slot >= 0 ? 1 : 0 );
+		if ( score > bestScore )
+		{
+			bestScore = score;
+			best = h;
+		}
+	}
+	if ( source )
+		*source = best ? ( best->saber[0] ? 1 : 2 ) : 0;
+	return best;
+}
+
+static const cgHolsterCfg_t *CG_HolsterConfig( centity_t *cent, const clientInfo_t *ci, int s, int *source )
+{
+	static struct { int gen; char key[160]; const cgHolsterCfg_t *hit; int source; } cache[MAX_CLIENTS][MAX_SABERS];
+	const int num = cent->currentState.number;
+	char key[160];
+	if ( !cgHolsterCfgCount )
+	{
+		if ( source )
+			*source = 0;
+		return NULL;
+	}
+	if ( num < 0 || num >= MAX_CLIENTS )
+	{
+		return CG_HolsterConfigFind( ci->modelName, ci->saber[s].name, s, source );
+	}
+	Com_sprintf( key, sizeof( key ), "%s|%s", ci->modelName, ci->saber[s].name );
+	if ( cache[num][s].gen != cgHolsterCfgGen || strcmp( cache[num][s].key, key ) )
+	{ // (a new model or saber, or the file read again: look it up again)
+		cache[num][s].gen = cgHolsterCfgGen;
+		Q_strncpyz( cache[num][s].key, key, sizeof( cache[num][s].key ) );
+		cache[num][s].hit = CG_HolsterConfigFind( ci->modelName, ci->saber[s].name, s, &cache[num][s].source );
+	}
+	if ( source )
+		*source = cache[num][s].source;
+	return cache[num][s].hit;
+}
+
+static const char *CG_HolsterSourceName( int source, int place )
+{
+	if ( source == 1 )
+		return "holsters.cfg model/saber";
+	if ( source == 2 )
+		return "holsters.cfg model";
+	if ( place == CG_HOLSTER_WOW )
+		return "weapon default (WoW sheath)";
+	if ( place )
+		return "weapon default (holsterPlace) + cg_holster* offsets";
+	return "model tag";
+}
 
 // NicJK: turns and moves a hilt hung at a hip/back tag (cg_holsterHip for lightsabers, cg_holsterSwordHip for
 // WoW and other bladeless weapons, cg_holsterBack; "pitch yaw roll x y z" in the
@@ -14680,7 +14858,7 @@ static void CG_HolsterOffsetMatrix( int place, qboolean sword, const float *wowM
 {
 	int i, j;
 	memset( m, 0, sizeof( *m ) );
-	if ( place == CG_HOLSTER_WOW && wowMatrix )
+	if ( ( place == CG_HOLSTER_WOW || place == CG_HOLSTER_CFG ) && wowMatrix )
 	{ // (a WoW weapon at its sheath frame: the whole matrix, worked out by the caller)
 		for ( i = 0; i < 3; i++ )
 		{
@@ -14887,7 +15065,7 @@ static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, cons
 	{
 		saberInfo_t *saber = &ci->saber[s];
 		const qboolean sword = ( saber->wowSheathe > 0 || ( saber->saberFlags2 & SFL2_NO_BLADE ) ) ? qtrue : qfalse;
-		int bolt = -1, place = 0;
+		int bolt = -1, place = 0, hsrc = 0;
 		float wowMatrix[12];
 		mdxaBone_t boltMat, offset, world;
 		refEntity_t ent;
@@ -14903,7 +15081,20 @@ static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, cons
 		{
 			continue;
 		}
-		if ( saber->wowSheathe > 0 )
+		{ // a holsters.cfg line for this model (and saber) says where (precedence 1-2)
+			const cgHolsterCfg_t *hc = CG_HolsterConfig( cent, ci, s, &hsrc );
+			if ( hc && ( bolt = trap->G2API_AddBolt( cent->ghoul2, 0, hc->tag ) ) >= 0 )
+			{
+				memcpy( wowMatrix, hc->m, sizeof( wowMatrix ) );
+				place = CG_HOLSTER_CFG;
+			}
+			else
+			{
+				bolt = -1;
+				hsrc = 0;
+			}
+		}
+		if ( bolt < 0 && saber->wowSheathe > 0 )
 		{ // a WoW weapon: its WoW sheath (the model's own tag, or the stock skeleton's frame for it)
 			const int point = CG_WowSheathPoint( saber->wowSheathe, s );
 			bolt = trap->G2API_AddBolt( cent->ghoul2, 0, va( "*wsheath_%d", point ) );
@@ -14994,11 +15185,17 @@ static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, cons
 		ent.radius = 32;
 		VectorCopy( cent->modelScale, ent.modelScale );
 		trap->R_AddRefEntityToScene( &ent );
-		if ( cg_poseDebug.integer == 8 && cg.time % 1000 < 20 )
-		{ // (tests: where the hilt of a player holding another weapon is drawn, about once a second)
-			Com_Printf( "holster(weapon switch): ent %d saber %d bolt %d place %d origin %.1f %.1f %.1f (player %.1f %.1f %.1f) angles %.0f %.0f %.0f\n",
-				num, s, bolt, place, ent.origin[0], ent.origin[1], ent.origin[2], cent->lerpOrigin[0], cent->lerpOrigin[1],
-				cent->lerpOrigin[2], ent.angles[0], ent.angles[1], ent.angles[2] );
+		if ( cg_poseDebug.integer == 8 )
+		{ // (tests: once per change - weapon, model, saber, where it hangs and from which setting)
+			static int lastSwitch[MAX_CLIENTS][MAX_SABERS];
+			const int sig = 1 + bolt + 1000 * place + 100000 * cent->currentState.weapon;
+			if ( lastSwitch[num][s] != sig )
+			{
+				lastSwitch[num][s] = sig;
+				Com_Printf( "holster(weapon switch): ent %d %s %s hand %s: another weapon out (weapon %d) - on the body (bolt %d, %s) t %d\n",
+					num, ci->modelName, s ? "off" : "main", saber->name, cent->currentState.weapon, bolt,
+					CG_HolsterSourceName( hsrc, place ), cg.time );
+			}
 		}
 	}
 }
@@ -17617,7 +17814,7 @@ stillDoSaber:
 		int s, b;
 		for ( s = 0; s < MAX_SABERS; s++ )
 		{
-			int holster = -1, link, place = 0;
+			int holster = -1, link, place = 0, hsrc = 0;
 			float wowMatrix[12];
 			qboolean off;
 			// a melee weapon that is not a lightsaber (a WoW weapon, a bladeless sword) is put away when it is
@@ -17644,7 +17841,24 @@ stillDoSaber:
 					off = qfalse;
 				}
 			}
-			if ( off && ci->saber[s].wowSheathe > 0 )
+			hsrc = 0;
+			if ( off )
+			{ // a holsters.cfg line for this model (and saber) says where (precedence 1-2)
+				const cgHolsterCfg_t *hc = CG_HolsterConfig( cent, ci, s, &hsrc );
+				if ( hc && ( holster = trap->G2API_AddBolt( cent->ghoul2, 0, hc->tag ) ) >= 0 )
+				{
+					memcpy( wowMatrix, hc->m, sizeof( wowMatrix ) );
+					place = CG_HOLSTER_CFG;
+				}
+				else
+				{
+					if ( hc && cg_poseDebug.integer == 8 )
+						Com_Printf( S_COLOR_YELLOW "holster: model %s has no tag %s (holsters.cfg) - the weapon's default is used\n", ci->modelName, hc->tag );
+					holster = -1;
+					hsrc = 0;
+				}
+			}
+			if ( holster < 0 && off && ci->saber[s].wowSheathe > 0 )
 			{ // a WoW weapon: at the sheath attachment of its sheathe type and hand, as WoW wears it - an own-skeleton
 			  // model's own tag, a stock model's game bone with that frame (the root override, after the weapon's
 			  // own grip is undone)
@@ -17706,11 +17920,15 @@ stillDoSaber:
 			{	// (tests: each change of where a saber hangs)
 				static int lastLink[MAX_GENTITIES][MAX_SABERS];
 				if ( lastLink[cent->currentState.number][s] != link + 1 )
-				{
+				{ // (once per change: model, saber, why it hangs or stays, where, from which setting)
 					lastLink[cent->currentState.number][s] = link + 1;
-					Com_Printf( "holster: ent %d saber %d link %d (holster bolt %d, place %d, holstered %d, length %.1f) t %d\n",
-						cent->currentState.number, s, link, holster, place, cent->currentState.saberHolstered,
-						ci->saber[s].blade[0].length, cg.time );
+					Com_Printf( "holster: ent %d %s %s hand %s: %s%s (bolt %d, %s; holstered %d, blade %.1f) t %d\n",
+						cent->currentState.number, ci->modelName, s ? "off" : "main", ci->saber[s].name,
+						( off && holster >= 0 ) ? ( sword ? "a sword switched off - put away" : "the off hand in Fast stance - on the belt" )
+							: ( sword ? "in the hand (drawn)" : "in the hand (a lightsaber switched off stays in the hand)" ),
+						( off && holster < 0 ) ? " - NO TAG FOR IT, stays in the hand" : "",
+						holster, ( off && holster >= 0 ) ? CG_HolsterSourceName( hsrc, place ) : "-",
+						cent->currentState.saberHolstered, ci->saber[s].blade[0].length, cg.time );
 				}
 			}
 			trap->G2API_SetBoltInfo( cent->ghoul2, s + 1, link );
