@@ -36,4 +36,10 @@
 	loadMenu { "ui/jamp/videodriver.menu" }
 	loadMenu { "ui/jamp/password_request.menu" }
 
+	// NicJK options (the new menu framework: SABERS / GRAPHICS / FORCE tabs, CONTROLS for Tribes) - last, so they draw on top
+	loadMenu { "ui/jamp/newmenu/newmenu_tab1.menu" }
+	loadMenu { "ui/jamp/newmenu/newmenu_tab2.menu" }
+	loadMenu { "ui/jamp/newmenu/newmenu_tab3.menu" }
+	loadMenu { "ui/jamp/newmenu/newmenu_tab4.menu" }
+	loadMenu { "ui/jamp/newmenu/newmenu_popups.menu" }
 }

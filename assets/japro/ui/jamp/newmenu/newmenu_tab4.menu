@@ -1,0 +1,28 @@
+#include "ui/jamp/newmenu/newmenuext.h"
+#include "ui/jamp/newmenu/newmenuconfig.h"
+
+//----------------------------------------------------------------------------------------------
+//
+//	newmenu_tab4 (FORCE): the Force option you set yourself, and what the server decides. Force
+//	power points are set in Profile > Force as before.
+//
+//----------------------------------------------------------------------------------------------
+{
+    menuDef
+    {
+        name                    newmenu_tab4
+        NEWMENU_MENU_PROPS
+        NEWMENU_TAB_LIFECYCLE(4)
+        NEWMENU_TAB_CHROME(4)
+
+        ROW_SECTION(TAB4_PAGE1, 1, "Your Settings", "Options of your own game")
+        ROW_SLIDERINT(TAB4_PAGE1, 2, "Force Effect Interval", "Least time in ms between lightning and drain effects per player: 0 = every frame (default 16). Higher is faster with many players.", "cg_forceFxInterval", 16, 0, 50, ACT_NONE)
+
+        ROW_SECTION(TAB4_PAGE1, 4, "Set by the Server", "These come from the server you play on and cannot be changed here")
+        ROW_TEXT(TAB4_PAGE1, 5, "Force rank and disabled powers", "g_maxForceRank and g_forcePowerDisable of the server.")
+        ROW_TEXT(TAB4_PAGE1, 6, "Force regeneration", "g_forceRegenTime of the server.")
+        ROW_TEXT(TAB4_PAGE1, 7, "Force tweaks", "g_tweakForce of the server (grip - push - pull and drain rules).")
+        ROW_TEXT(TAB4_PAGE1, 8, "Saber system", "Base JKA - MB2 block - JK2 1.02 or jka_jk2_1.02: picked by the server's launcher.")
+        ROW_TEXT(TAB4_PAGE1, 10, "Force power points", "Spend them in Profile - Force.")
+    }
+}
