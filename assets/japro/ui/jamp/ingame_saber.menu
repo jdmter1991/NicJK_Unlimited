@@ -747,6 +747,52 @@
 		}
 
 
+//---> NicJK: SFX blade style (cg_SFXSabers) - the preview and the game change at once
+
+		itemDef
+		{
+			name				bladestyletitle
+			group				none
+			text				"Blade Style"
+			descText			"How blades and trails are drawn: the game's own, or the SFX film styles"
+			style				WINDOW_STYLE_EMPTY
+			rect				15 252 160 24
+			font				2
+			textscale			.8
+			textstyle			0
+			textalignx			0
+			textaligny			-4
+			textalign			ITEM_ALIGN_LEFT
+			backcolor			0 0 0 0
+			forecolor			.549 .854 1 1
+			visible			1
+			decoration
+		}
+
+		itemDef
+		{
+			name				bladestyle
+			group				none
+			type				ITEM_TYPE_MULTI
+			text				""
+			rect				15 268 180 16
+			textalign			ITEM_ALIGN_LEFT
+			textalignx			0
+			textaligny			0
+			font 				2
+			textscale 			0.8
+			forecolor			.615 .615 .956 1
+			cvarFloatList		{ "Vanilla" 0 "Vanilla + SFX Trail" 5 "TPM" 1 "Theatrical TPM" 11 "AOTC" 2 "ROTS" 3 "OT" 4 "McQuarrie" 44 "Ahsoka" 7 }
+			descText			"Vanilla is the game's own blade. Vanilla + SFX Trail: the game's own blade and trail, the trail drawn whenever the blade moves. The others draw the blade and trail of that film; Ahsoka has its own blade with the Vanilla + SFX Trail trail."
+			cvar				"cg_SFXSabers"
+			visible				1
+			action
+			{
+				play			"sound/interface/button1.wav" ;
+			}
+		}
+
+
 //---> Slide Bar for Single and Staff Saber
 
 		itemDef 
