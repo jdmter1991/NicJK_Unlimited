@@ -2388,6 +2388,19 @@ void WP_SetSaber( int entNum, saberInfo_t *sabers, int saberNum, const char *sab
 	{
 		WP_SaberParseParms( saberName, &sabers[saberNum] );//get saber info
 	}
+#if defined(_GAME) || defined(_CGAME)
+	if ( JK2SABER() && saberNum == 0 && entNum < MAX_CLIENTS
+		&& ( sabers[0].numBlades > 1 || ( sabers[0].saberFlags & SFL_TWO_HANDED ) ) )
+	{ // JK2 1.02 had one single-bladed saber: a staff or two-handed main-hand hilt is kept, with its first blade only,
+	  // held as a single saber (server and every client load it the same way, so the blade drawn is the blade that hits)
+		sabers[0].numBlades = 1;
+		sabers[0].type = SABER_SINGLE;
+		sabers[0].saberFlags &= ~SFL_TWO_HANDED;
+		sabers[0].stylesLearned = 0;
+		sabers[0].stylesForbidden = 0;
+		sabers[0].singleBladeStyle = SS_NONE;
+	}
+#endif
 	if ((sabers[1].saberFlags&SFL_TWO_HANDED))
 	{//not allowed to use a 2-handed saber as second saber
 		WP_RemoveSaber( sabers, 1 );

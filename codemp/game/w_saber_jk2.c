@@ -1152,8 +1152,9 @@ qboolean G_SetSaber( gentity_t *ent, int saberNum, char *saberName, qboolean sie
 
 // Called every ClientThink while g_jk2_102sabersystem is on. JK2 had one single-bladed saber: a second saber is put
 // away and the main hand's hilt is kept (a player's own saber1, a bot's saber1 - e.g. NicSithSidious Vanilla keeps
-// saber_sidious_hd and drops saber_sidious_hd_hero). Only a main-hand saber that is not a one-bladed, one-handed saber
-// (a staff, a two-handed hilt) is replaced: by the off-hand hilt when that one is single, else by the default saber.
+// saber_sidious_hd and drops saber_sidious_hd_hero). A staff or two-handed main-hand hilt is already loaded with its
+// first blade only, as a single saber (WP_SetSaber, JK2 mode), so it is kept too; the off-hand / default saber below
+// is only a fallback for a saber that still is not single.
 // The style is kept to blue/yellow/red within the player's saber offence level (JK2: styles cycle up to FP_SABERATTACK).
 static qboolean G_JK2SingleSaberOK( const saberInfo_t *saber )
 {
