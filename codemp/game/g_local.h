@@ -2136,6 +2136,10 @@ void G_JK2ForceStats( char *buf, int size ); // w_force_jk2.c
 #define JK2SABER() ( g_jk2_102sabersystem.integer != 0 )
 #endif
 
+// Fourth saber system "jka_jk2_1.02" (g_jka_jk2_102sabersystem): on unless the JK2 1.02 mode is on (g_cvar.c).
+#define JKAJK2SABER() ( g_jka_jk2_102sabersystem.integer != 0 && !JK2SABER() )
+qboolean G_SaberProfileActive( void );
+
 // jaPRO/TaystJK gameplay options as the game reads them: while the JK2 1.02 mode is on each one is
 // treated as its neutral value (0, or 1.0 for scales, 0.5 for self damage), without changing the cvar.
 #define JK2O_TWEAKFORCE              ( JK2SABER() ? 0 : g_tweakForce.integer )

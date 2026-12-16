@@ -252,8 +252,9 @@ void CG_ParseServerinfo( void ) {
 	cgs.taystJKinfo =  atoi(Info_ValueForKey(info, "taystJKinfo")); // taystjk feature flags
 	cgs.jk2_102sabersystem = atoi(Info_ValueForKey(info, "g_jk2_102sabersystem"));
 	cgs.mb2manualblock = atoi(Info_ValueForKey(info, "g_mb2manualblock"));
-	if (cgs.jk2_102sabersystem)
-		cgs.mb2manualblock = 0; // the JK2 1.02 saber system overrides MB2 blocking
+	cgs.jkajk2sabersystem = cgs.jk2_102sabersystem ? 0 : atoi(Info_ValueForKey(info, "g_jka_jk2_102sabersystem"));
+	if (cgs.jk2_102sabersystem || cgs.jkajk2sabersystem)
+		cgs.mb2manualblock = 0; // the JK2 1.02 and jka_jk2_1.02 saber systems override MB2 blocking
 	BG_JK2SetTables( cgs.jk2_102sabersystem ? qtrue : qfalse ); // JK2 1.02 force costs and weapon rows
 
 	gamename = Info_ValueForKey(info, "gamename");
