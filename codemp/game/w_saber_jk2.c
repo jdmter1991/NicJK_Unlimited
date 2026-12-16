@@ -1150,9 +1150,16 @@ Staff/dual handling: JK2 had one single-bladed saber and three styles
 
 qboolean G_SetSaber( gentity_t *ent, int saberNum, char *saberName, qboolean siegeOverride );
 
-// Called every ClientThink while g_jk2_102sabersystem is on. A second saber or a multi-bladed
-// saber is replaced by the default single saber, and the style is kept to blue/yellow/red within
-// the player's saber offence level (JK2: styles cycle up to FP_SABERATTACK).
+// Called every ClientThink while g_jk2_102sabersystem is on. JK2 had one single-bladed saber: a second saber is put
+// away and the main hand's hilt is kept (a player's own saber1, a bot's saber1 - e.g. NicSithSidious Vanilla keeps
+// saber_sidious_hd and drops saber_sidious_hd_hero). Only a main-hand saber that is not a one-bladed, one-handed saber
+// (a staff, a two-handed hilt) is replaced: by the off-hand hilt when that one is single, else by the default saber.
+// The style is kept to blue/yellow/red within the player's saber offence level (JK2: styles cycle up to FP_SABERATTACK).
+static qboolean G_JK2SingleSaberOK( const saberInfo_t *saber )
+{
+	return ( saber->model[0] && saber->numBlades == 1 && !( saber->saberFlags & SFL_TWO_HANDED ) ) ? qtrue : qfalse;
+}
+
 void G_JK2SaberCheckSingle( gentity_t *ent )
 {
 	gclient_t *client = ent->client;
@@ -1163,14 +1170,21 @@ void G_JK2SaberCheckSingle( gentity_t *ent )
 		return;
 	}
 
-	if ( client->saber[1].model[0] || client->saber[0].numBlades > 1 || (client->saber[0].saberFlags & SFL_TWO_HANDED) )
+	if ( client->saber[1].model[0] || !G_JK2SingleSaberOK( &client->saber[0] ) )
 	{
 		char userinfo[MAX_INFO_STRING] = {0};
+		char keep[SABER_NAME_LENGTH];
+		const qboolean mainOK = G_JK2SingleSaberOK( &client->saber[0] );
 
-		G_LogPrintf( "JK2SABER: client %d (%s): saber %s + %s replaced by the single saber %s\n", (int)(ent-g_entities),
-			client->pers.netname, client->saber[0].name, client->saber[1].model[0] ? client->saber[1].name : "none", DEFAULT_SABER );
+		Q_strncpyz( keep, mainOK ? client->saber[0].name
+			: ( G_JK2SingleSaberOK( &client->saber[1] ) ? client->saber[1].name : DEFAULT_SABER ), sizeof( keep ) );
+		G_LogPrintf( "JK2SABER: client %d (%s): saber %s + %s -> the single saber %s\n", (int)(ent-g_entities),
+			client->pers.netname, client->saber[0].name, client->saber[1].model[0] ? client->saber[1].name : "none", keep );
 		trap->GetUserinfo( ent-g_entities, userinfo, sizeof( userinfo ) );
-		G_SetSaber( ent, 0, DEFAULT_SABER, qfalse );
+		if ( !mainOK )
+		{
+			G_SetSaber( ent, 0, keep, qfalse );
+		}
 		G_SetSaber( ent, 1, "none", qfalse );
 		trap->SetUserinfo( ent-g_entities, userinfo );
 		ClientUserinfoChanged( ent-g_entities );
