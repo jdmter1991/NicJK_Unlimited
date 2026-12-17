@@ -8687,6 +8687,59 @@ static void G_GrabSomeMofos(gentity_t *self)
 				correspondingAnim = BOTH_PLAYER_PA_3;
 			}
 
+			if (jp_allowExpandedMelee.integer && !(JK2O_TWEAKFORCE & FT_BUFFMELEE)
+				&& self->client->pers.cmd.forwardmove == 0 && self->client->pers.cmd.rightmove <= 0)
+			{//NicJK: JA+'s expanded melee - with no direction the third hold, to the left a throw
+				if (self->client->pers.cmd.rightmove == 0)
+				{
+					tortureAnim = BOTH_KYLE_PA_3;
+					correspondingAnim = BOTH_PLAYER_PA_3;
+				}
+				else
+				{//the throw: both face each other, the thrower holds him up and after a moment throws him back over
+				 //his shoulder (the hold, the escape and the throw itself are ClientThink_real's throw handling)
+					vec3_t dir, ang;
+
+					if (grabbed->client->ps.weapon == WP_SABER && !grabbed->client->ps.saberHolstered)
+					{
+						grabbed->client->ps.saberHolstered = 2;
+						if (grabbed->client->saber[0].soundOff)
+						{
+							G_Sound(grabbed, CHAN_AUTO, grabbed->client->saber[0].soundOff);
+						}
+						if (grabbed->client->saber[1].soundOff && grabbed->client->saber[1].model[0])
+						{
+							G_Sound(grabbed, CHAN_AUTO, grabbed->client->saber[1].soundOff);
+						}
+					}
+					VectorSubtract(grabbed->client->ps.origin, self->client->ps.origin, dir);
+					VectorCopy(self->client->ps.viewangles, ang);
+					ang[YAW] = vectoyaw(dir);
+					SetClientViewAngle(self, ang);
+					self->client->ps.forceHandExtend = HANDEXTEND_PRETHROW;
+					self->client->ps.forceHandExtendTime = level.time + 5000;
+					self->client->throwingIndex = grabbed->s.number;
+					self->client->doingThrow = level.time + 5000;
+					self->client->beingThrown = 0;
+
+					VectorSubtract(self->client->ps.origin, grabbed->client->ps.origin, dir);
+					VectorCopy(grabbed->client->ps.viewangles, ang);
+					ang[YAW] = vectoyaw(dir);
+					SetClientViewAngle(grabbed, ang);
+					grabbed->client->ps.forceHandExtend = HANDEXTEND_PRETHROWN;
+					grabbed->client->ps.forceHandExtendTime = level.time + 5000;
+					grabbed->client->throwingIndex = self->s.number;
+					grabbed->client->beingThrown = level.time + 5000;
+					grabbed->client->doingThrow = 0;
+					VectorClear(grabbed->client->ps.velocity);
+
+					G_EntitySound(grabbed, CHAN_VOICE, G_SoundIndex("*pain100.wav"));
+					G_EntitySound(self, CHAN_VOICE, G_SoundIndex("*jump1.wav"));
+					G_Sound(grabbed, CHAN_AUTO, G_SoundIndex("sound/movers/objects/objectHit.wav"));
+					return;
+				}
+			}
+
 			if (tortureAnim == -1 || correspondingAnim == -1)
 			{
 				if (self->client->ps.torsoTimer < 300 && !self->client->grappleState)

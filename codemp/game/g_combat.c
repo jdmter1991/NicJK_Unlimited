@@ -4730,6 +4730,8 @@ int gPainMOD = 0;
 int gPainHitLoc = -1;
 vec3_t gPainPoint;
 
+void BotStyle_NoteHit( gentity_t *attacker, gentity_t *targ, int damage, int mod );
+
 void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_t dir, vec3_t point, int damage, int dflags, int mod ) {
 	gclient_t	*client;
 	int			take, asave, max, subamt = 0, knockback;
@@ -6116,6 +6118,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 				take /= (targ->client->ps.fd.forcePowerLevel[FP_RAGE]+1);
 			}
 		}
+		BotStyle_NoteHit( attacker, targ, take, mod );	// (bots learn which saber style fares how against which - records only)
 		targ->health = targ->health - take;
 
 		if ( (targ->flags&FL_UNDYING) )

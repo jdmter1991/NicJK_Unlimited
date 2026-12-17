@@ -360,7 +360,7 @@ saberMoveData_t	saberMoveData[LS_MOVE_MAX] = {//							NB:randomized
 	{"Reflect LR",	BOTH_P1_S1_BR,		Q_R,	Q_BL,	AFLAG_ACTIVE,	50,		BLK_WIDE,	LS_R_TR2BL,		LS_A_BL2TR,		300	},	// LS_PARRY_LR
 	{"Reflect LL",	BOTH_P1_S1_BL,		Q_R,	Q_BR,	AFLAG_ACTIVE,	50,		BLK_WIDE,	LS_R_TL2BR,		LS_A_BR2TL,		300	},	// LS_PARRY_LL,
 
-#ifdef _CGAME
+// (NicJK: in every module - its own server uses them with jp_allowSPattacks; they were cgame-only, for JA+ servers)
 	// JA+ moves
 	{"Ja+ SpinAtk",			BOTH_FJSS_TR_BL,		Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_TIGHT,	LS_READY,	LS_READY,	200	},	// LS_SPINATTACK_JAPLUS
 	{"Ja+ StaffBackKickFwd",	BOTH_MELEE_BACKKICK,	Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_TIGHT,	LS_READY,	LS_S_R2L,	200	},	// LS_MELEE_BACKKICK
@@ -368,7 +368,7 @@ saberMoveData_t	saberMoveData[LS_MOVE_MAX] = {//							NB:randomized
 	{"Ja+ JumpBackKickSpin",	BOTH_JUMP_BACKKICK_SPIN,Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_TIGHT,	LS_READY,	LS_READY,	1000},	// LS_JUMP_BACKKICK_SPIN
 	{"Ja+ JumpBackKickFlip",	BOTH_JUMP_BACKFLIP_ATCK,Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_TIGHT,	LS_READY,	LS_READY,	1000},	// LS_JUMP_BACKFLIP_ATCK
 	{"Ja+ FlipSaberStab",		BOTH_FLIP_STAB,			Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_TIGHT,	LS_READY,	LS_READY,	850	},	// LS_FLIP_STAB
-#endif
+
 };
 
 void BG_FixSaberMoveData(void) {
@@ -400,6 +400,21 @@ void BG_FixSaberMoveData(void) {
 		else if (!strcmp(move->name, "Parry LL")) {
 			move->animToUse = doFix ? BOTH_P1_S1_BL : BOTH_P1_S1_BR;
 		}
+	}
+
+	{// NicJK: JA+'s new kicks and flips (jp_allowNewDFA) use JA+'s own animations, which NicJK does not have: on its
+	 // own server they play the closest stock Single Player moves (kick hits come from the kick animation).
+	 // A client on an original JA+ server keeps JA+'s animations.
+#ifdef _GAME
+		const qboolean jaPlusAnims = qfalse;
+#else
+		const qboolean jaPlusAnims = (qboolean)( cgs.serverMod == SVMOD_JAPLUS );
+#endif
+		saberMoveData[LS_MELEE_SPINKICK].animToUse = jaPlusAnims ? BOTH_MELEE_SPINKICK : BOTH_A7_KICK_S;
+		saberMoveData[LS_MELEE_BACKKICK].animToUse = jaPlusAnims ? BOTH_MELEE_BACKKICK : BOTH_A7_KICK_BF;
+		saberMoveData[LS_JUMP_BACKKICK_SPIN].animToUse = jaPlusAnims ? BOTH_JUMP_BACKKICK_SPIN : BOTH_A7_KICK_F_AIR;
+		saberMoveData[LS_JUMP_BACKFLIP_ATCK].animToUse = jaPlusAnims ? BOTH_JUMP_BACKFLIP_ATCK : BOTH_JUMPFLIPSLASHDOWN1;
+		saberMoveData[LS_FLIP_STAB].animToUse = jaPlusAnims ? BOTH_FLIP_STAB : BOTH_JUMPFLIPSTABDOWN;
 	}
 }
 
@@ -1847,7 +1862,6 @@ int PM_SaberBackflipAttackMove( void )
 	return LS_A_BACKFLIP_ATK;
 }
 
-#ifdef _CGAME
 static qboolean PM_CheckEnemyPresence( int dir, float radius );
 
 //JA+ with jp_allowNewDFA, a jump attack started right in front of someone becomes a short hop instead
@@ -1855,8 +1869,8 @@ static qboolean PM_JAPlusCloseRangeJumpAttack( saberMoveName_t normalMove, float
 {
 	vec3_t fwdAngles, jumpFwd;
 
-	if ( !JAPLUS_SERVER_HAS(JAPLUS_CINFO_NEWDFA)
-		|| (cp_pluginDisable.integer & JAPRO_PLUGIN_NEWDFAPRIM)
+	if ( !NJK_NEWDFA()
+		|| NJK_PLUGIN_OPTOUT( JAPRO_PLUGIN_NEWDFAPRIM )
 		|| pm->ps->saberMove == normalMove
 		|| !PM_CheckEnemyPresence( DIR_FRONT, 100.0f ) )
 	{
@@ -1873,16 +1887,13 @@ static qboolean PM_JAPlusCloseRangeJumpAttack( saberMoveName_t normalMove, float
 	pm->cmd.upmove = 0;
 	return qtrue;
 }
-#endif
 
 int PM_SaberDualJumpAttackMove( void )
 {
-#ifdef _CGAME
 	if ( PM_JAPlusCloseRangeJumpAttack( LS_JUMPATTACK_DUAL, 200 ) )
 	{
 		return LS_SPINATTACK_ALORA;
 	}
-#endif
 	//FIXME: to make this move easier to execute, should be allowed to do it
 	//		after you've already started your jump... but jump is delayed in
 	//		this anim, so how do we undo the jump?
@@ -2088,12 +2099,10 @@ saberMoveName_t PM_SaberJumpAttackMove2( void )
 		}
 		else
 		*/
-#ifdef _CGAME
 		if ( PM_JAPlusCloseRangeJumpAttack( LS_JUMPATTACK_STAFF_RIGHT, 200 ) )
 		{
 			return LS_SPINATTACK_JAPLUS;
 		}
-#endif
 		{
 			return LS_JUMPATTACK_STAFF_RIGHT;
 		}
@@ -2158,12 +2167,10 @@ saberMoveName_t PM_SaberJumpAttackMove( void )
 		return LS_A_T2B;//LS_NONE;
 	}
 	//just do it
-#ifdef _CGAME
 	if ( PM_JAPlusCloseRangeJumpAttack( LS_A_JUMP_T__B_, 300 ) )
 	{
 		return LS_BUTTERFLY_LEFT;
 	}
-#endif
 	VectorCopy( pm->ps->viewangles, fwdAngles );
 	fwdAngles[PITCH] = fwdAngles[ROLL] = 0;
 	AngleVectors( fwdAngles, jumpFwd, NULL, NULL );
@@ -2322,9 +2329,8 @@ static qboolean PM_CheckEnemyPresence( int dir, float radius )
 extern qboolean PM_SaberInReturn( int move ); //bg_panimate.c
 saberMoveName_t PM_CheckPullAttack( void )
 {
-#ifdef _CGAME
-	if ( JAPLUS_SERVER_HAS(JAPLUS_CINFO_SPATTACKS) )
-	{//JA+ brings back SP's pull attacks with jp_allowSPattacks
+	if ( NJK_SPATTACKS() )
+	{//JA+ brings back SP's pull attacks with jp_allowSPattacks (NicJK: on its own server too)
 		if ( (pm->cmd.buttons & BUTTON_ATTACK)
 			&& (pm->ps->saberMove == LS_READY || PM_SaberInReturn(pm->ps->saberMove) || PM_SaberInReflect(pm->ps->saberMove))
 			&& pm->ps->fd.saberAnimLevel >= SS_FAST
@@ -2346,7 +2352,6 @@ saberMoveName_t PM_CheckPullAttack( void )
 		}
 		return LS_NONE;
 	}
-#endif
 #if 0 //disabling these for MP, they aren't useful
 	if (!(pm->cmd.buttons & BUTTON_ATTACK))
 	{
@@ -2951,11 +2956,10 @@ int PM_KickMoveForConditions(void)
 {
 	int kickMove = -1;
 
-#ifdef _CGAME
-	if ( cgs.serverMod == SVMOD_JAPLUS )
-	{//JA+ kicks
+	if ( NJK_ON_JAPLUS() || NJK_SPATTACKS() )
+	{//JA+ kicks (NicJK: on its own server with jp_allowSPattacks)
 		if ( pm->cmd.rightmove && pm->cmd.forwardmove > 0
-			&& JAPLUS_SERVER_HAS(JAPLUS_CINFO_NEWDFA) && JAPLUS_GLA_MOVES(0) )
+			&& NJK_JAPLUS_NEWKICKS() )
 		{
 			kickMove = (pm->cmd.rightmove > 0) ? LS_MELEE_BACKKICK : LS_MELEE_SPINKICK;
 			pm->cmd.rightmove = 0;
@@ -2972,7 +2976,7 @@ int PM_KickMoveForConditions(void)
 			{
 				kickMove = LS_KICK_B;
 			}
-			else if ( JAPLUS_SERVER_HAS(JAPLUS_CINFO_SPATTACKS)
+			else if ( NJK_SPATTACKS()
 				&& pm->ps->groundEntityNum != ENTITYNUM_NONE
 				&& PM_CheckEnemyPresence( DIR_FRONT, 64.0f ) )
 			{
@@ -2987,7 +2991,7 @@ int PM_KickMoveForConditions(void)
 		else
 		{//with jp_allowSPattacks, kick toward whoever is around
 			kickMove = LS_KICK_F;
-			if ( JAPLUS_SERVER_HAS(JAPLUS_CINFO_SPATTACKS) )
+			if ( NJK_SPATTACKS() )
 			{
 				const int front = (int)PM_CheckEnemyPresence( DIR_FRONT, 100.0f );
 				const int back = (int)PM_CheckEnemyPresence( DIR_BACK, 100.0f );
@@ -3012,7 +3016,6 @@ int PM_KickMoveForConditions(void)
 		}
 		return kickMove;
 	}
-#endif
 
 	//FIXME: only if FP_SABER_OFFENSE >= 3
 	if ( pm->cmd.rightmove )
@@ -3216,7 +3219,6 @@ int PM_SaberBounceForAttack( int move );
 qboolean BG_SuperBreakLoseAnim( int anim );
 qboolean BG_SuperBreakWinAnim( int anim );
 
-#ifdef _CGAME
 static qboolean PM_JAPlusCanStartAltJumpMove( void )
 {
 	if ( pm->ps->groundEntityNum == ENTITYNUM_NONE && PM_GroundDistance() > 40.0f )
@@ -3242,8 +3244,7 @@ static qboolean PM_JAPlusAltJumpMoveAllowed( int forcePowerNeeded )
 		&& !BG_InRoll( pm->ps, pm->ps->legsAnim )
 		&& !(pm->cmd.buttons & BUTTON_ATTACK)
 		&& !pm->ps->saberInFlight
-		&& JAPLUS_SERVER_HAS(JAPLUS_CINFO_NEWDFA)
-		&& JAPLUS_GLA_MOVES(JAPRO_PLUGIN_NEWDFAALT));
+		&& NJK_NEWDFA_GLA(JAPRO_PLUGIN_NEWDFAALT));
 }
 
 static void PM_JAPlusAltJumpLaunch( float fwdSpeed, float upSpeed )
@@ -3304,7 +3305,6 @@ static qboolean PM_JAPlusAltAttackJump( void )
 	}
 	return qfalse;
 }
-#endif
 
 void PM_WeaponLightsaber(void)
 {
@@ -3511,12 +3511,10 @@ void PM_WeaponLightsaber(void)
 			}
 		}
 		else {
-#ifdef _CGAME
-			if (cgs.serverMod == SVMOD_JAPLUS && PM_JAPlusAltAttackJump())
+			if ((NJK_ON_JAPLUS() || NJK_NEWDFA()) && PM_JAPlusAltAttackJump())
 			{
 				return;
 			}
-#endif
 			if (pm->ps->fd.saberAnimLevel == SS_STAFF)
 			{ //kick instead of doing a throw
 				//if in a saber attack return anim, can interrupt it with a kick

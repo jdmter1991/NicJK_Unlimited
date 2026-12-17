@@ -1755,7 +1755,8 @@ typedef enum //# animNumber_e
 	//New anim as per Jarrod's request
 	LEGS_TURN180,
 
-#ifdef _CGAME
+	// (NicJK: JA+'s and JA++'s animation numbers in every module - game, cgame, ui - so a NicJK server sends its own
+	//  clients the ledge grab, kicks and grabs under the numbers they play; they were cgame-only, for JA+ servers)
 	//JA+ animations
 	BOTH_KISSEE,
 	BOTH_KISSER,
@@ -1799,7 +1800,7 @@ typedef enum //# animNumber_e
 
 	//JA++ new animations
 	BOTH_WORM,
-#endif
+
 
 	//======================================================
 	//cinematic anims

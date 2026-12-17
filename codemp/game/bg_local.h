@@ -149,6 +149,35 @@ void BG_CycleInven(playerState_t *ps, int direction);
 #define JK2_TORSO_1_02(ps)		( (ps)->torsoAnim | ( (ps)->torsoFlip ? JK2_ANIM_TOGGLEBIT : 0 ) )
 #define JK2_LEGS_1_02(ps)		( (ps)->legsAnim | ( (ps)->legsFlip ? JK2_ANIM_TOGGLEBIT : 0 ) )
 
+// NicJK: JA+'s ledge grab (jp_ledgeGrab) - the server's cvar; on clients its serverinfo (a NicJK server), or an
+// original JA+ server's cinfo bit (predicted as before)
+#ifdef _GAME
+#define NJK_LEDGEGRAB() ( jp_ledgeGrab.integer != 0 )
+#else
+#define NJK_LEDGEGRAB() ( cgs.jpLedgeGrab != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_LEDGEGRAB ) )
+#endif
+
+// NicJK: JA+'s Single Player attacks (jp_allowSPattacks): pull attacks, the SP kicks (two-sided, spin, hilt bash) and
+// the long leap - on NicJK's own server too (its cvar; clients its serverinfo), as before on an original JA+ server.
+// NJK_ON_JAPLUS: connected to an original JA+ server (clients only). NJK_JAPLUS_NEWKICKS: JA+'s new GLA kicks
+// NJK_NEWDFA: JA+'s new DFAs, flips and kicks (jp_allowNewDFA). NJK_NEWDFA_GLA(optOut): the ones that need JA+'s
+// own animations - on NicJK's server they play stock Single Player substitutes (BG_FixSaberMoveData), on an
+// original JA+ server only with JA+'s animations installed. NJK_PLUGIN_OPTOUT: a client's JA+ plugin opt-out.
+#ifdef _GAME
+#define NJK_SPATTACKS()			( jp_allowSPattacks.integer != 0 )
+#define NJK_ON_JAPLUS()			( qfalse )
+#define NJK_NEWDFA()			( jp_allowNewDFA.integer != 0 )
+#define NJK_NEWDFA_GLA(optOut)	( jp_allowNewDFA.integer != 0 )
+#define NJK_PLUGIN_OPTOUT(bit)	( 0 )
+#else
+#define NJK_SPATTACKS()			( cgs.jpAllowSPattacks != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_SPATTACKS ) )
+#define NJK_ON_JAPLUS()			( cgs.serverMod == SVMOD_JAPLUS )
+#define NJK_NEWDFA()			( cgs.jpAllowNewDFA != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_NEWDFA ) )
+#define NJK_NEWDFA_GLA(optOut)	( cgs.jpAllowNewDFA != 0 || ( JAPLUS_SERVER_HAS( JAPLUS_CINFO_NEWDFA ) && JAPLUS_GLA_MOVES( optOut ) ) )
+#define NJK_PLUGIN_OPTOUT(bit)	( cp_pluginDisable.integer & (bit) )
+#endif
+#define NJK_JAPLUS_NEWKICKS()	NJK_NEWDFA_GLA( 0 )
+
 // MB2 manual block is ignored while the JK2 1.02 saber system is on (1.02 blocks automatically).
 #ifdef _GAME
 #define MB2BLOCK() ( g_mb2manualblock.integer != 0 && !JK2SABER() )

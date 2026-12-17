@@ -2043,6 +2043,10 @@ static float BG_ForceWallJumpStrength( void )
 
 qboolean PM_AdjustAngleForWallJump( playerState_t *ps, usercmd_t *ucmd, qboolean doMove )
 {
+	if ( BG_InLedgeMove( ps->legsAnim ) && ( ps->pm_flags & PMF_STUCK_TO_WALL ) )
+	{//NicJK: holding a ledge - the ledge grab handles it
+		return qfalse;
+	}
 	if ( ( ( BG_InReboundJump( ps->legsAnim ) || BG_InReboundHold( ps->legsAnim ) )
 			&& ( BG_InReboundJump( ps->torsoAnim ) || BG_InReboundHold( ps->torsoAnim ) ) )
 		|| (pm->ps->pm_flags&PMF_STUCK_TO_WALL) )
@@ -2253,6 +2257,284 @@ void PM_GrabWallForJump( int anim )
 	PM_SetAnim( SETANIM_BOTH, anim, SETANIM_FLAG_RESTART|SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
 	PM_AddEvent( EV_JUMP );//make sound for grab
 	pm->ps->pm_flags |= PMF_STUCK_TO_WALL;
+}
+
+/*
+=============================================================================
+NicJK: ledge grab (jp_ledgeGrab, off by default) - JA+'s ledge grab. The movement is the Open Jedi Project's
+(OJP Enhanced, GPL-2.0, github.com/OpenJediProject/OJP: LedgeTrace, PM_CheckGrab, PM_AdjustAngleForWallGrap); the
+rules JA+ added are reimplemented here: every distance scaled by the player's model scale, no grab close to the
+ground or during a saber attack, real clients only. The five BOTH_LEDGE_* animations are OJP's (NicJK's
+_humanoid.gla; see OJP_readme.txt). A model whose animations lack them does not grab.
+Jump at a wall's top edge and hold on; left / right shimmy, back lets go, forward pulls up.
+=============================================================================
+*/
+#define LEDGE_GRAB_MAXHEIGHT	70.0f	// (OJP's distances, for a model at its normal size)
+#define LEDGE_GRAB_HEIGHT		52.4f
+#define LEDGE_GRAB_MINHEIGHT	40.0f
+#define LEDGE_GRAB_DISTANCE		40.0f
+#define LEDGE_HOR_OFFSET		22.3f
+#define LEDGE_MIN_GROUND		20.0f	// (JA+: at least 20 + 20 x scale above the ground)
+
+static float PM_LedgeScale( void )
+{
+	return ( pm->ps->iModelScale > 0 ) ? pm->ps->iModelScale / 100.0f : 1.0f;
+}
+
+// the ledge animations exist for this player's model (its own animation set, not a stand-in)
+static qboolean PM_HasLedgeAnims( void )
+{
+	const animation_t *a = pm->animations;
+	if ( !a || a[BOTH_LEDGE_GRAB].numFrames <= 0 || a[BOTH_LEDGE_MERCPULL].numFrames <= 0 )
+		return qfalse;
+	return ( a[BOTH_LEDGE_GRAB].firstFrame != a[BOTH_STAND1].firstFrame ) ? qtrue : qfalse;
+}
+
+// how far into its legs animation the player is (0..1)
+static float PM_LegsAnimPoint( playerState_t *ps )
+{
+	const animation_t *a = &pm->animations[ps->legsAnim];
+	const int len = a->numFrames * abs( a->frameLerp );
+	if ( len <= 0 )
+		return 1.0f;
+	return 1.0f - (float)ps->legsTimer / (float)len;
+}
+
+void BG_LetGoofLedge( playerState_t *ps )
+{
+	ps->pm_flags &= ~PMF_STUCK_TO_WALL;
+	ps->torsoTimer = 0;
+	ps->legsTimer = 0;
+}
+
+static void PM_SetVelocityforLedgeMove( playerState_t *ps, int anim )
+{
+	vec3_t fwdAngles, moveDir;
+	const float point = PM_LegsAnimPoint( ps );
+	const float scale = PM_LedgeScale();
+
+	VectorClear( ps->velocity );
+	VectorSet( fwdAngles, 0, ps->viewangles[YAW], 0 );
+	switch ( anim )
+	{
+	case BOTH_LEDGE_LEFT:
+	case BOTH_LEDGE_RIGHT:
+		if ( point > 0.333f && point < 0.666f )
+		{//the shimmy's middle third moves along the wall
+			AngleVectors( fwdAngles, NULL, moveDir, NULL );
+			VectorScale( moveDir, ( anim == BOTH_LEDGE_LEFT ? -30.0f : 30.0f ) * scale, ps->velocity );
+		}
+		break;
+	case BOTH_LEDGE_MERCPULL:
+		if ( point > 0.8f && point < 0.925f )
+			ps->velocity[2] = 154.0f * scale;
+		else if ( point > 0.7f && point < 0.75f )
+			ps->velocity[2] = 26.0f * scale;
+		else if ( point > 0.375f && point < 0.7f )
+			ps->velocity[2] = 140.0f * scale;
+		else if ( point < 0.375f )
+		{
+			AngleVectors( fwdAngles, moveDir, NULL, NULL );
+			VectorScale( moveDir, 140.0f * scale, ps->velocity );
+		}
+		break;
+	default:	// grab, hold: still
+		break;
+	}
+}
+
+static qboolean PM_LedgeGrabableEntity( int entityNum )
+{//world and movers can be held; not people, items, missiles
+	bgEntity_t *ent = PM_BGEntForNum( entityNum );
+
+	if ( !ent )
+		return qtrue;
+	switch ( ent->s.eType )
+	{
+	case ET_PLAYER:
+	case ET_ITEM:
+	case ET_MISSILE:
+	case ET_SPECIAL:
+	case ET_HOLOCRON:
+	case ET_NPC:
+		return qfalse;
+	default:
+		return qtrue;
+	}
+}
+
+// holding a ledge: view stuck to the wall, shimmy / let go / pull up, no other movement
+static void PM_AdjustAngleForWallGrap( playerState_t *ps, usercmd_t *ucmd )
+{
+	if ( !( ps->pm_flags & PMF_STUCK_TO_WALL ) || !BG_InLedgeMove( ps->legsAnim ) )
+		return;
+
+	if ( ps->legsAnim != BOTH_LEDGE_MERCPULL )
+	{
+		vec3_t traceTo, traceFrom, fwd, fwdAngles;
+		trace_t trace;
+		const float scale = PM_LedgeScale();
+
+		VectorSet( fwdAngles, 0, ps->viewangles[YAW], 0 );
+		AngleVectors( fwdAngles, fwd, NULL, NULL );
+		VectorCopy( ps->origin, traceFrom );
+		traceFrom[2] += ( LEDGE_GRAB_HEIGHT - 1.0f ) * scale;
+		VectorMA( traceFrom, LEDGE_GRAB_DISTANCE * scale, fwd, traceTo );
+		pm->trace( &trace, traceFrom, NULL, NULL, traceTo, ps->clientNum, pm->tracemask );
+		if ( trace.fraction == 1.0f || !PM_LedgeGrabableEntity( trace.entityNum ) )
+		{//the ledge is gone (a mover went away): let go
+			BG_LetGoofLedge( ps );
+			return;
+		}
+		ps->viewangles[YAW] = vectoyaw( trace.plane.normal ) + 180;
+	}
+	PM_SetPMViewAngle( ps, ps->viewangles, ucmd );
+	ucmd->angles[YAW] = ANGLE2SHORT( ps->viewangles[YAW] ) - ps->delta_angles[YAW];
+
+	if ( ps->legsTimer <= 50 )
+	{
+		if ( ps->legsAnim == BOTH_LEDGE_MERCPULL )
+		{//pulled up: done
+			ps->pm_flags &= ~PMF_STUCK_TO_WALL;
+		}
+		else
+		{
+			PM_SetAnim( SETANIM_BOTH, BOTH_LEDGE_HOLD, SETANIM_FLAG_OVERRIDE );
+			ps->torsoTimer = ps->legsTimer = 500;
+			ps->weaponTime = ps->legsTimer;	// no attacks while holding on
+		}
+	}
+	else if ( ps->legsAnim == BOTH_LEDGE_HOLD )
+	{
+		if ( ucmd->rightmove )
+		{
+			PM_SetAnim( SETANIM_BOTH, ucmd->rightmove < 0 ? BOTH_LEDGE_LEFT : BOTH_LEDGE_RIGHT,
+				SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_HOLDLESS );
+			ps->weaponTime = ps->legsTimer;
+		}
+		else if ( ucmd->forwardmove < 0 )
+		{
+			BG_LetGoofLedge( ps );
+		}
+		else if ( ucmd->forwardmove > 0 )
+		{
+			PM_SetAnim( SETANIM_BOTH, BOTH_LEDGE_MERCPULL, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_HOLDLESS );
+			ps->weaponTime = ps->legsTimer;
+		}
+		else
+		{
+			ps->torsoTimer = ps->legsTimer = 500;
+			ps->weaponTime = ps->legsTimer;
+		}
+	}
+
+	PM_SetVelocityforLedgeMove( ps, ps->legsAnim );
+	ucmd->rightmove = ucmd->upmove = ucmd->forwardmove = 0;
+}
+
+// a ledge in that direction: where to hang (lerpup, lerpfwd) and which way to face (lerpyaw)
+static qboolean PM_LedgeTrace( trace_t *trace, vec3_t dir, float *lerpup, float *lerpfwd, float *lerpyaw )
+{
+	vec3_t traceTo, traceFrom, wallangles;
+	const float scale = PM_LedgeScale();
+	const float base = pm->ps->origin[2] - LEDGE_MIN_GROUND + LEDGE_MIN_GROUND * scale;
+
+	if ( pm->ps->clientNum >= MAX_CLIENTS )
+		return qfalse;
+	if ( PM_GroundDistance() - LEDGE_MIN_GROUND + LEDGE_MIN_GROUND * scale < 2.0f * LEDGE_MIN_GROUND * scale )
+		return qfalse;		// (JA+: not from just above the ground)
+	if ( BG_SaberInAttack( pm->ps->saberMove ) || BG_SaberInTransitionAny( pm->ps->saberMove ) )
+		return qfalse;		// (JA+: not in the middle of a swing)
+
+	VectorCopy( pm->ps->origin, traceFrom );
+	traceFrom[2] = base + LEDGE_GRAB_MINHEIGHT * scale;
+	VectorMA( traceFrom, LEDGE_GRAB_DISTANCE * scale, dir, traceTo );
+	pm->trace( trace, traceFrom, NULL, NULL, traceTo, pm->ps->clientNum, pm->tracemask );
+
+	if ( trace->fraction < 1.0f && PM_LedgeGrabableEntity( trace->entityNum ) )
+	{//a wall: into it a little, then down from above to find its top
+		VectorMA( trace->endpos, 0.5f, dir, traceTo );
+		VectorCopy( traceTo, traceFrom );
+		traceFrom[2] += ( LEDGE_GRAB_MAXHEIGHT - LEDGE_GRAB_MINHEIGHT ) * scale;
+		pm->trace( trace, traceFrom, NULL, NULL, traceTo, pm->ps->clientNum, pm->tracemask );
+		if ( trace->fraction == 1.0f || trace->startsolid || !PM_LedgeGrabableEntity( trace->entityNum ) )
+			return qfalse;
+	}
+
+	vectoangles( trace->plane.normal, wallangles );
+	if ( wallangles[PITCH] > -45 )
+		return qfalse;		// no top, or too steep to stand a hand on
+
+	VectorCopy( trace->endpos, traceTo );
+	*lerpup = trace->endpos[2] - pm->ps->origin[2] - LEDGE_GRAB_HEIGHT * scale;
+	VectorCopy( pm->ps->origin, traceFrom );
+	traceTo[2] -= 1.0f;
+	traceFrom[2] = traceTo[2];
+	pm->trace( trace, traceFrom, NULL, NULL, traceTo, pm->ps->clientNum, pm->tracemask );
+	vectoangles( trace->plane.normal, wallangles );
+	if ( trace->fraction == 1.0f || wallangles[PITCH] > 20 || wallangles[PITCH] < -20 || !PM_LedgeGrabableEntity( trace->entityNum ) )
+		return qfalse;		// the wall below the edge is not upright
+	*lerpfwd = Distance( trace->endpos, traceFrom ) - LEDGE_HOR_OFFSET * scale;
+	*lerpyaw = vectoyaw( trace->plane.normal ) + 180;
+	return qtrue;
+}
+
+// in the air near a wall's top edge: take hold of it
+static void PM_CheckGrab( void )
+{
+	vec3_t checkDir, traceTo, fwdAngles;
+	trace_t trace;
+	float lerpup = 0, lerpfwd = 0, lerpyaw = 0;
+	qboolean found = qfalse;
+
+	if ( pm->ps->clientNum >= MAX_CLIENTS || pm->ps->pm_type == PM_SPECTATOR || pm->ps->pm_type == PM_JETPACK )
+		return;
+	if ( BG_InLedgeMove( pm->ps->legsAnim ) || BG_InSpecialJump( pm->ps->legsAnim ) )
+		return;
+	if ( pm->ps->groundEntityNum != ENTITYNUM_NONE || !PM_HasLedgeAnims() )
+		return;
+
+	VectorSet( fwdAngles, 0, pm->ps->viewangles[YAW], 0 );
+	AngleVectors( fwdAngles, checkDir, NULL, NULL );
+	if ( !VectorCompare( pm->ps->velocity, vec3_origin ) && PM_LedgeTrace( &trace, checkDir, &lerpup, &lerpfwd, &lerpyaw ) )
+		found = qtrue;
+	if ( !found )
+	{//none ahead: the way the player is trying to go
+		if ( pm->cmd.rightmove )
+		{
+			AngleVectors( fwdAngles, NULL, checkDir, NULL );
+			if ( pm->cmd.rightmove < 0 )
+				VectorScale( checkDir, -1, checkDir );
+		}
+		else if ( pm->cmd.forwardmove < 0 )
+		{
+			VectorScale( checkDir, -1, checkDir );
+		}
+		else
+		{
+			return;
+		}
+		VectorNormalize( checkDir );
+		if ( !PM_LedgeTrace( &trace, checkDir, &lerpup, &lerpfwd, &lerpyaw ) )
+			return;
+	}
+
+	VectorMA( pm->ps->origin, lerpfwd, checkDir, traceTo );
+	traceTo[2] += lerpup;
+	pm->trace( &trace, pm->ps->origin, pm->mins, pm->maxs, traceTo, pm->ps->clientNum, MASK_PLAYERSOLID );
+	if ( trace.fraction != 1.0f || trace.startsolid )
+		return;		// no room to hang there
+
+	pm->ps->viewangles[YAW] = lerpyaw;
+	PM_SetPMViewAngle( pm->ps, pm->ps->viewangles, &pm->cmd );
+	pm->cmd.angles[YAW] = ANGLE2SHORT( pm->ps->viewangles[YAW] ) - pm->ps->delta_angles[YAW];
+	pm->cmd.upmove = 0;
+	pm->ps->saberMove = 0;
+	pm->ps->saberHolstered = 2;		// both hands on the ledge
+	VectorCopy( trace.endpos, pm->ps->origin );
+	VectorClear( pm->ps->velocity );
+	PM_GrabWallForJump( BOTH_LEDGE_GRAB );
+	pm->ps->weaponTime = pm->ps->legsTimer;
 }
 
 #if _CGAME
@@ -3643,12 +3925,10 @@ static qboolean PM_CheckJump( void )
 									if ( dotF > 150 )
 									{
 										anim = BOTH_FORCEJUMP1;
-#ifdef _CGAME
-										if ( JAPLUS_SERVER_HAS(JAPLUS_CINFO_SPATTACKS) && (pm->ps->fd.forcePowersActive & (1 << FP_SPEED)) )
+										if ( NJK_SPATTACKS() && (pm->ps->fd.forcePowersActive & (1 << FP_SPEED)) )
 										{//JA+ does SP's long leap with jp_allowSPattacks while speeding (its PW_SPEED is only 100ms ahead, too short to predict with)
 											anim = (pm->cmd.buttons & BUTTON_ATTACK) ? BOTH_FORCELONGLEAP_ATTACK : BOTH_FORCELONGLEAP_START;
 										}
-#endif
 									}
 									else if ( dotF < -150 )
 									{
@@ -3679,15 +3959,13 @@ static qboolean PM_CheckJump( void )
 								case BOTH_FORCEJUMP1:
 									newAnim = BOTH_FORCELAND1;//BOTH_FORCEINAIR1;
 									break;
-#ifdef _CGAME
 								case BOTH_FORCELONGLEAP_START:
 								case BOTH_FORCELONGLEAP_ATTACK:
-									if ( cgs.serverMod == SVMOD_JAPLUS )
+									if ( NJK_ON_JAPLUS() || NJK_SPATTACKS() )
 									{
 										newAnim = BOTH_FORCELONGLEAP_LAND;
 									}
 									break;
-#endif
 								case BOTH_FORCEJUMPBACK1:
 									newAnim = BOTH_FORCELANDBACK1;//BOTH_FORCEINAIRBACK1;
 									break;
@@ -4983,6 +5261,10 @@ static void PM_AirMove( void ) {
 			PM_CheckJump();
 		}
 #endif
+		if ( NJK_LEDGEGRAB() )
+		{//NicJK: JA+'s ledge grab
+			PM_CheckGrab();
+		}
 	}
 	PM_Friction();
 
@@ -10473,6 +10755,7 @@ static void PM_Weapon( void )
 #ifdef _CGAME
 		&& !PM_JAPlusSpecialJumpCanAttack()
 #endif
+		&& !(NJK_SPATTACKS() && pm->ps->legsAnim == BOTH_FORCELONGLEAP_START)	// JA+ SP attacks: attack early in the long leap is the leap attack (NicJK's own server too)
 		) ||
 		BG_InRoll(pm->ps, pm->ps->legsAnim) ||
 		PM_InRollComplete(pm->ps, pm->ps->legsAnim))
@@ -14919,6 +15202,7 @@ void PmoveSingle (pmove_t *pmove) {
 //	PM_AdjustAngleForWallRun(pm->ps, &pm->cmd, qtrue);
 //	PM_AdjustAnglesForStabDown( pm->ps, &pm->cmd );
 	PM_AdjustAngleForWallJump( pm->ps, &pm->cmd, qtrue );
+	PM_AdjustAngleForWallGrap( pm->ps, &pm->cmd );	// NicJK: holding a ledge (jp_ledgeGrab)
 	PM_AdjustAngleForWallRunUp( pm->ps, &pm->cmd, qtrue );
 	PM_AdjustAngleForWallRun( pm->ps, &pm->cmd, qtrue );
 

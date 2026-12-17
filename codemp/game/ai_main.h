@@ -479,6 +479,7 @@ typedef struct bot_state_s
 	int styleDecisionTime;		// level.time of the next style decision
 	qboolean styleNoDesann;		// the heaviest style could not be reached by cycling
 	int styleCyclePresses;		// cycle commands sent for the current decision
+	int styleTrickBack;			// level.time to turn the second blade back on after the style-switch trick (0: none)
 
 	// multi-frame special move input (jump attacks, lunge): see Bot_SpecialSequenceInput
 	int seqType;				// BOTSEQ_*, 0 = none
@@ -487,6 +488,10 @@ typedef struct bot_state_s
 	int seqLungeCooldown;		// earliest level.time for the next lunge / crouch special
 	int seqRollCooldown;		// earliest level.time for the next roll stab
 	int seqBackCooldown;		// earliest level.time for the next back attack / stab-down
+	int seqKickCooldown;		// earliest level.time for the next JA+ SP kick / hilt bash (jp_allowSPattacks)
+	int seqLeapCooldown;
+	int seqAltJumpCooldown;		// earliest level.time for the next JA+ forward + jump + alt attack move (jp_allowNewDFA)		// earliest level.time for the next JA+ SP long leap (jp_allowSPattacks)
+	signed char seqKickFwd, seqKickRight;	// BOTSEQ_SPKICK: the direction keys that pick the kick
 	int seqPrepType;			// special the bot is waiting to start (saber must return to ready)
 	int seqPrepUntil;			// until then attack is released so the saber can return to ready
 	int defThreatTime;			// level.time a threatening enemy move was first noticed, 0 = none

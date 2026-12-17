@@ -1750,7 +1750,8 @@ stringID_table_t animTable [MAX_ANIMATIONS+1] =
 	//New anim as per Jarrod's request
 	ENUM2STRING(LEGS_TURN180),
 
-#ifdef _CGAME
+	// (NicJK: JA+'s and JA++'s animation numbers in every module - game, cgame, ui - so a NicJK server sends its own
+	//  clients the ledge grab, kicks and grabs under the numbers they play; they were cgame-only, for JA+ servers)
 	ENUM2STRING(BOTH_KISSEE),
 	ENUM2STRING(BOTH_KISSER),
 	ENUM2STRING(BOTH_KISSER1STOP),
@@ -1793,7 +1794,7 @@ stringID_table_t animTable [MAX_ANIMATIONS+1] =
 
 	//JA++ new animations
 	ENUM2STRING(BOTH_WORM),
-#endif
+
 
 	//======================================================
 	//cinematic anims

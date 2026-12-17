@@ -2394,6 +2394,9 @@ typedef struct cgs_s {
 	int         taystJKinfo;
 	int         mb2manualblock;	// server's g_mb2manualblock, for predicting the guard
 	int         jk2_102sabersystem;	// server's g_jk2_102sabersystem (JK2 1.02 saber system)
+	int			jpLedgeGrab;		// NicJK server's jp_ledgeGrab (JA+'s ledge grab)
+	int			jpAllowSPattacks;	// NicJK server's jp_allowSPattacks (JA+'s Single Player attacks)
+	int			jpAllowNewDFA;		// NicJK server's jp_allowNewDFA (JA+'s new DFAs, flips and kicks)
 	int         jkajk2sabersystem;	// server's g_jka_jk2_102sabersystem (fourth system "jka_jk2_1.02"; 0 while the JK2 1.02 one is on)
 	qboolean	pluginSet;
 	qboolean	legacyProtocol; //for compatibility with 1.00 servers

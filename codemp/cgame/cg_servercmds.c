@@ -251,6 +251,9 @@ void CG_ParseServerinfo( void ) {
 	cgs.restricts = 0;
 	cgs.taystJKinfo =  atoi(Info_ValueForKey(info, "taystJKinfo")); // taystjk feature flags
 	cgs.jk2_102sabersystem = atoi(Info_ValueForKey(info, "g_jk2_102sabersystem"));
+	cgs.jpLedgeGrab = atoi(Info_ValueForKey(info, "jp_ledgeGrab"));
+	cgs.jpAllowSPattacks = atoi(Info_ValueForKey(info, "jp_allowSPattacks"));
+	cgs.jpAllowNewDFA = atoi(Info_ValueForKey(info, "jp_allowNewDFA"));
 	cgs.mb2manualblock = atoi(Info_ValueForKey(info, "g_mb2manualblock"));
 	cgs.jkajk2sabersystem = cgs.jk2_102sabersystem ? 0 : atoi(Info_ValueForKey(info, "g_jka_jk2_102sabersystem"));
 	if (cgs.jk2_102sabersystem || cgs.jkajk2sabersystem)
