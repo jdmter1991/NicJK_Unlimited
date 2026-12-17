@@ -425,15 +425,27 @@ vec3 wow_terrain( vec3 bake ) {
 	vec2 atlasSize = vec2( textureSize( texture3, 0 ) );
 	float pct[8];
 	vec3 col[8];
+	int mat[8];
 	int n = 0;
 	for ( int i = 0; i < 8; i++ ) {
-		pct[i] = 0.0;
-		col[i] = vec3( 0.0 );
-		int mi = int( texelFetch( texture1, ivec2( ci.x * 8 + i, ci.y ), 0 ).r * 255.0 + 0.5 );
-		if ( mi == 255 )
+		mat[i] = int( texelFetch( texture1, ivec2( ci.x * 8 + i, ci.y ), 0 ).r * 255.0 + 0.5 );
+		if ( mat[i] == 255 )
 			break;
 		n = i + 1;
-		int t0 = mi * 2;
+	}
+	if ( n == 0 )
+		return bake;
+	float asum = 0.0;
+	for ( int i = 1; i < 8; i++ )
+		asum += ( i < n ) ? al[i] : 0.0;
+	float mx = 0.0;
+	for ( int i = 0; i < 8; i++ ) {
+		float w = ( i == 0 ) ? 1.0 - clamp( asum, 0.0, 1.0 ) : ( ( i < n ) ? al[i] : 0.0 );
+		pct[i] = 0.0;
+		col[i] = vec3( 0.0 );
+		if ( w <= 0.0 )
+			continue;		// (a layer of no weight adds nothing: not sampled)
+		int t0 = mat[i] * 2;
 		vec4 p0 = floor( texelFetch( texture1, ivec2( t0 & 127, 16 + ( t0 >> 7 ) ), 0 ) * 255.0 + 0.5 );
 		vec4 p1 = floor( texelFetch( texture1, ivec2( ( t0 + 1 ) & 127, 16 + ( ( t0 + 1 ) >> 7 ) ), 0 ) * 255.0 + 0.5 );
 		float S = exp2( p0.b );
@@ -449,18 +461,8 @@ vec3 wow_terrain( vec3 bake ) {
 		vec4 s = textureGrad( texture3, ( org + fract( tc ) * S ) / atlasSize, gx / atlasSize, gy / atlasSize );
 		float hs = ( p1.r + p1.g * 256.0 - 32768.0 ) * ( 1.0 / 1024.0 );
 		float ho = ( p1.b + p1.a * 256.0 - 32768.0 ) * ( 1.0 / 1024.0 );
-		pct[i] = s.a * hs + ho;		// times the layer's weight below
+		pct[i] = w * ( s.a * hs + ho );
 		col[i] = s.rgb;
-	}
-	if ( n == 0 )
-		return bake;
-	float asum = 0.0;
-	for ( int i = 1; i < 8; i++ )
-		asum += ( i < n ) ? al[i] : 0.0;
-	float mx = 0.0;
-	for ( int i = 0; i < 8; i++ ) {
-		float w = ( i == 0 ) ? 1.0 - clamp( asum, 0.0, 1.0 ) : ( ( i < n ) ? al[i] : 0.0 );
-		pct[i] *= w;
 		mx = max( mx, pct[i] );
 	}
 	float psum = 0.0;
