@@ -497,11 +497,16 @@ static void DrawSkySideBlended( image_t *image, const int mins[2], const int max
 	}
 }
 
+qboolean R_TWSkyDraw( void );	// tr_twsky.cpp
+
 static void DrawSkyBox( const shader_t *shader )
 {
 	int	i;
 	image_t **wowA = NULL, **wowB = NULL;
 	float wowF = 0.0f;
+	// WoW's live sky (r_tworldWoWSky 1: the sky dome and the zone's animated skybox model) instead of the box
+	if ( R_TWSkyDraw() )
+		return;
 	const qboolean wowSky = R_TWorldWoWSky( &wowA, &wowB, &wowF );
 	sky_min = 0;
 	sky_max = 1;

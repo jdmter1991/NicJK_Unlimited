@@ -494,6 +494,8 @@ static inline qboolean TW_WoWOn( const tworld_t *tw ) {
 }
 static int s_twWoW;		// this pass draws with WoW lighting (set before the records are written)
 
+void R_TWSkyLoad( const char *path );	// tr_twsky.cpp
+
 /*
 =================
 TW_LoadWoWLight
@@ -516,6 +518,7 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 	tw->wowSkyCount = 0;
 	tw->wowTimeFrame = -1;
 	tw->wowTimeNow = -1.0f;
+	R_TWSkyLoad( NULL );		// (tr_twsky.cpp: the live WoW sky, from the "skymodel" line)
 	COM_StripExtension( bspName, name, sizeof( name ) );
 	Q_strcat( name, sizeof( name ), ".twlight" );
 	len = ri.FS_ReadFile( name, (void **)&buf );
@@ -559,6 +562,13 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 			if ( nf == TW_WOW_DAY_FLOATS && tw->wowDayCount < TW_WOW_DAY_MAX && d[0] >= 0.0f && d[0] < 2880.0f
 				&& ( !tw->wowDayCount || d[0] > tw->wowDay[tw->wowDayCount - 1][0] ) )
 				Com_Memcpy( tw->wowDay[tw->wowDayCount++], d, sizeof( d ) );
+			continue;
+		}
+		if ( !Q_strncmp( line, "skymodel ", 9 ) ) {
+			// WoW's skybox model for the live sky (r_tworldWoWSky, tr_twsky.cpp): maps/<name>.twsky
+			char model[MAX_QPATH];
+			if ( sscanf( line + 9, "%63s", model ) == 1 )
+				R_TWSkyLoad( model );
 			continue;
 		}
 		if ( !Q_strncmp( line, "skyslice ", 9 ) ) {
@@ -682,6 +692,24 @@ WoW's day/night sky (tr_sky.cpp DrawSkyBox): the sky slices around the time of d
 to the second (0 .. 1), for a map with WoW lighting on and sky slices. Faces in sky shader order (rt bk lf ft up dn).
 =================
 */
+/*
+=================
+R_TWorldWoWTimeNow
+
+WoW's time of day for the live WoW sky (tr_twsky.cpp), half-minutes 0..2880; false without WoW lighting on a cooked
+world.
+=================
+*/
+qboolean R_TWorldWoWTimeNow( float *timeOfDay )
+{
+	tworld_t *tw = s_tworld;
+	if ( !tw || !TW_WoWOn( tw ) || tw->wowDayCount < 1 || !r_tworld || !r_tworld->integer )
+		return qfalse;
+	TW_WoWTimeUpdate( tw );
+	*timeOfDay = ( tw->wowTimeNow >= 0.0f ) ? tw->wowTimeNow : 1440.0f;
+	return qtrue;
+}
+
 qboolean R_TWorldWoWSky( image_t ***first, image_t ***second, float *f )
 {
 	tworld_t *tw = s_tworld;
