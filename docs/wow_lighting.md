@@ -34,7 +34,12 @@ colour     = texture * tint * ( mix(amb_int * f(L_int), amb_ext * f(L_sun), ext)
   clamped to at most 1 (an occlusion: WoW has no bounce light, open areas keep WoW's brightness).
 * `sun_shadow`: the baked sun shadow map, on the direct light only.
 * Unlit materials (`rgbGen identity` / vertex / const: wow.export's additive and modulating blends) draw texture x tint.
-* Water / lava, foam, glow, window panes keep their tworld shading; no AgX; the normal bloom stays.
+* Liquids (TWMAT_WATER, animation 1) are drawn like WoW's liquid (the viewer's `mpv_liquid`): their texture, which
+  wow.export makes from the light zone's close river / ocean colour plus the liquid texture, lit as a flat upward
+  surface (sky ambient x 0.7 .. 1.1 + direct x N.L under the baked sun shadow), at the material's opacity, plus the sun
+  glint on the ripples. The tworld water shading (light and sky reflection only, no texture) showed WoW's light as
+  flat white water; with `r_tworldWoWLight 0` it is unchanged.
+* Foam, glow and window panes keep their tworld shading; no AgX; the normal bloom stays.
 * Models: one ambient colour (1/4 sky + 1/2 horizon + 1/4 ground, scaled by the `.tgi` grid light), x 0.9, plus 0.2 x it
   in the directed light (the 0.9 .. 1.1 factor in the model shader's terms); the WoW direct colour and sun.
 

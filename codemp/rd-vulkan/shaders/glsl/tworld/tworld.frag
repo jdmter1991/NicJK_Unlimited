@@ -729,8 +729,19 @@ void main() {
 		vec3 R = reflect( -V, N );
 		vec3 sky = mix( u_tw.skyHorizon.rgb, u_tw.skyZenith.rgb, pow( clamp( R.z, 0.0, 1.0 ), 0.5 ) );
 		float glint = pow( max( dot( R, u_entity.localLightOrigin.xyz ), 0.0 ), 1500.0 ) * 3.0 * vis;
-		color.rgb = lit * ( 1.0 - F ) + sky * ( F * 0.7 ) + u_entity.directedLight.rgb * glint;	// 0.7: part of what a real surface would mirror is buildings, not sky
-		color.a = mix( frag_color.a, 1.0, F );
+		if ( wow ) {
+			// WoW lighting: WoW's liquid (the map viewer's mpv_liquid, the client's liquid colour): the texture holds the
+			// light zone's close river / ocean colour plus the liquid texture (wow.export JATWorldBuilder.liquid_material),
+			// lit like a flat, upward surface with WoW's light, at the material's opacity (0.7); plus the sun's glint on
+			// the ripples. (The tworld water below ignores the texture and showed its light alone: white with WoW's light.)
+			float ndlW = max( u_entity.localLightOrigin.z, 0.0 );
+			vec3 litW = u_entity.ambientLight.rgb * mix( 0.7, 1.1, 0.5 + 0.5 * ndlW ) + u_entity.directedLight.rgb * ( ndlW * vis );
+			color.rgb = base.rgb * frag_tint * litW + u_entity.directedLight.rgb * glint;
+			color.a = base.a * frag_color.a;
+		} else {
+			color.rgb = lit * ( 1.0 - F ) + sky * ( F * 0.7 ) + u_entity.directedLight.rgb * glint;	// 0.7: part of what a real surface would mirror is buildings, not sky
+			color.a = mix( frag_color.a, 1.0, F );
+		}
 	} else if ( frag_anim.x > 4.5 && frag_anim.x < 5.5 ) {
 		color = vec4( frag_tint * base.a, 1.0 );
 		// fixtures the source leaves switched off in daylight (opacity value 0.5): lit only where the sky is occluded
