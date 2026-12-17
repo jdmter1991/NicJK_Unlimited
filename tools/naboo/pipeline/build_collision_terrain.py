@@ -81,6 +81,16 @@ mid_b = Z[0:-2:2, 1:-1:2]; mid_t = Z[2::2, 1:-1:2]; mid_l = Z[1:-1:2, 0:-2:2]; m
 dev = np.maximum.reduce([np.abs(mid_b - (c00 + c10) / 2), np.abs(mid_t - (c01 + c11) / 2), np.abs(mid_l - (c00 + c01) / 2), np.abs(mid_r - (c10 + c11) / 2),
                          np.abs(mid_c - (c10 + c01) / 2)])          # the block's diagonal runs from corner 10 to corner 01, as the source mesh's quads split
 fine = dev > TOL
+# repaired step cells (tools/ground_repair.py, written by the cook): flat ground with a vertical face, exactly as drawn
+CLIFF = None
+_rp = os.path.join(ed, "dump", "extras", "terrain_near_repair.npz")
+if os.path.exists(_rp):
+    CLIFF = np.load(_rp)["cliff"][j0:j1, i0:i1]
+    _cb = np.zeros(fine.shape, bool)
+    for oj in (0, 1):
+        for oi in (0, 1):
+            _cb |= CLIFF[oj::2, oi::2][:fine.shape[0], :fine.shape[1]]
+    fine |= _cb
 nby, nbx = fine.shape
 
 
@@ -96,9 +106,27 @@ bj, bi = np.nonzero(~fine)
 coarse = quad_tris(bj * 2, bi * 2, 2)
 fj, fi = np.nonzero(fine)
 parts = [coarse]
+cliff_info = {}
 for oj in (0, 1):
     for oi in (0, 1):
-        parts.append(quad_tris(fj * 2 + oj, fi * 2 + oi, 1))
+        cj, ci = fj * 2 + oj, fi * 2 + oi
+        if CLIFF is not None:
+            keep_ = ~CLIFF[cj, ci]
+            cj, ci = cj[keep_], ci[keep_]
+        parts.append(quad_tris(cj, ci, 1))
+if CLIFF is not None and CLIFF.any():
+    sys.path.insert(0, HERE)
+    import ground_repair as _gr
+    _full = np.zeros((g.shape[0] - 1, g.shape[1] - 1), bool)
+    _full[j0:j0 + CLIFF.shape[0], i0:i0 + CLIFF.shape[1]] = CLIFF
+    _rz = np.load(_rp)
+    _F, _W = _gr.cliff_mesh(g, _full, _rz["field"].astype(np.float64) if "field" in _rz.files else None)
+    if len(_F):
+        parts.append(_F)
+    if len(_W):
+        parts.append(_W)
+    cliff_info = {"cells": int(CLIFF.sum()), "floor_tris": int(len(_F)), "wall_tris": int(len(_W))}
+    print("repaired step cells:", cliff_info)
 terr_m = np.concatenate(parts)
 n = np.cross(terr_m[:, 1] - terr_m[:, 0], terr_m[:, 2] - terr_m[:, 0])
 if (n[:, 2] < 0).mean() > 0.5:
@@ -265,6 +293,6 @@ np.save(os.path.join(cdir, "water_boxes.npy"), boxes)
 rep = {"seconds": round(time.time() - t0, 1), "old_terrain_tris": int(is_terr.sum()), "object_tris": int(len(objects)), "blocks_2m": int((~fine).sum()),
        "blocks_1m": int(fine.sum()), "new_terrain_tris": int(len(terr)), "total_tris": int(len(out)), "tolerance_m": TOL,
        "carved_below_source_vertices": int((g[j0:j1 + 1, i0:i1 + 1, 2] < g0[j0:j1 + 1, i0:i1 + 1, 2] - 0.01).sum()),
-       "water_cells": n_cells, "water_boxes": int(len(boxes)), "water_depth_m": WDEPTH, "skirts": skirt_info, "deep_water_floor": floor_info, "terrain_under_floors": under_info}
+       "water_cells": n_cells, "water_boxes": int(len(boxes)), "water_depth_m": WDEPTH, "skirts": skirt_info, "deep_water_floor": floor_info, "repaired_steps": cliff_info, "terrain_under_floors": under_info}
 json.dump(rep, open(os.path.join(cdir, "terrain_rebuild.json"), "w"), indent=1)
 print(json.dumps(rep, indent=1))
