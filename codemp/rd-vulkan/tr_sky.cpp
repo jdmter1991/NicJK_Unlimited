@@ -508,6 +508,9 @@ static void DrawSkyBox( const shader_t *shader )
 	if ( R_TWSkyDraw() )
 		return;
 	const qboolean wowSky = R_TWorldWoWSky( &wowA, &wowB, &wowF );
+	image_t **stormA = NULL, **stormB = NULL;
+	float stormF = 0.0f, stormW = 0.0f;
+	const qboolean stormSky = ( wowSky && R_TWorldWoWStormSky( &stormA, &stormB, &stormF, &stormW ) ) ? qtrue : qfalse;
 	sky_min = 0;
 	sky_max = 1;
 
@@ -567,6 +570,12 @@ static void DrawSkyBox( const shader_t *shader )
 			DrawSkySide( wowA[sky_texorder[i]], sky_mins_subd, sky_maxs_subd );
 			if ( wowB != wowA )
 				DrawSkySideBlended( wowB[sky_texorder[i]], sky_mins_subd, sky_maxs_subd, wowF );
+			// WoW's weather: its storm sky over it by the weather's strength
+			if ( stormSky ) {
+				DrawSkySideBlended( stormA[sky_texorder[i]], sky_mins_subd, sky_maxs_subd, stormW );
+				if ( stormB != stormA )
+					DrawSkySideBlended( stormB[sky_texorder[i]], sky_mins_subd, sky_maxs_subd, stormW * stormF );
+			}
 		} else {
 			DrawSkySide(shader->sky->outerbox[sky_texorder[i]], sky_mins_subd, sky_maxs_subd);
 		}

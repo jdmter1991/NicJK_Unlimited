@@ -3557,22 +3557,68 @@ void SetMoverState( gentity_t *ent, moverState_t moverState, int time );
 
 /*
 ================
+G_WoWWeatherState
+
+A kind of weather (fog, drizzle, rain, snow, thunder, sand, wind) at a grade (1 light, 2 medium, 3 heavy) as WoW's
+weather state (the Weather.db2 row WoW's servers send: 1 fog, 2 drizzle, 3-5 rain, 6-8 snow, 22 / 41 / 42
+sandstorm) and whether it thunders, for a zone whose weather is the climate's kinds (the map's .twweather "climate"
+line: rain, snow, sand; NULL = any): rain shows as snow where the zone only snows and snow as rain where it only
+rains, a thunderstorm is heavy rain with thunder (heavy snow where the zone only snows), wind is a sandstorm where the
+zone has them; fog and drizzle come where the zone has any weather. 0 = fine.
+================
+*/
+static int G_WoWWeatherState( const char *kind, int grade, const char *climate, qboolean *thunder ) {
+	const qboolean any = !climate ? qtrue : qfalse;
+	const qboolean rain = ( any || strstr( climate, "rain" ) ) ? qtrue : qfalse;
+	const qboolean snow = ( any || strstr( climate, "snow" ) ) ? qtrue : qfalse;
+	const qboolean sand = ( any || strstr( climate, "sand" ) ) ? qtrue : qfalse;
+	const int g = ( grade < 1 ) ? 1 : ( grade > 3 ) ? 3 : grade;
+	*thunder = qfalse;
+	if ( !Q_stricmp( kind, "fog" ) )
+		return ( rain || snow || sand ) ? 1 : 0;
+	if ( !Q_stricmp( kind, "drizzle" ) )
+		return ( rain || snow ) ? 2 : 0;
+	if ( !Q_stricmp( kind, "rain" ) )
+		return rain ? 2 + g : snow ? 5 + g : 0;
+	if ( !Q_stricmp( kind, "snow" ) )
+		return snow ? 5 + g : rain ? 2 + g : 0;
+	if ( !Q_stricmp( kind, "thunder" ) ) {
+		if ( rain ) {
+			*thunder = qtrue;
+			return 5;
+		}
+		return snow ? 8 : 0;
+	}
+	if ( !Q_stricmp( kind, "sand" ) || !Q_stricmp( kind, "wind" ) ) {
+		if ( !Q_stricmp( kind, "wind" ) && any )
+			return 0;		// wind alone is no weather unless the zone has sandstorms
+		return sand ? ( g == 1 ? 22 : g == 2 ? 41 : 42 ) : 0;
+	}
+	return atoi( kind );	// a state number given directly
+}
+
+/*
+================
 G_WoWWeatherFrame
 
-WoW's weather on WoW maps (maps with a maps/<name>.twlight, made by wow.export): g_wowWeather real (the real
-weather at the server host, g_wowworld.c G_WoWRealWeather, with its own intensity), none, rain, snow, sand, or auto
-(the map's own weather from maps/<name>.twweather, "default <kind> <intensity>"; none without it), at
-g_wowWeatherIntensity 0..1 (real and auto: their own). Also the host's clock for WoW's day/night (G_WoWClockFrame). The map's .twweather may give each kind WoW's texture and colour
-("<kind> <texture> <r> <g> <b>"). Sent to the clients in one effect configstring ("*wow <kind> <intensity> <texture>
-<r g b>", cgame CG_ParseWeatherEffect), rewritten when the weather changes, so a client that joins later gets it too.
+WoW's weather on WoW maps (maps with a maps/<name>.twlight, made by wow.export), as WoW's servers send it: a weather
+state (G_WoWWeatherState) with an intensity, for the map's zone. g_wowWeather: real (the real weather at the server
+host, g_wowworld.c G_WoWRealWeather, with its grade), none, fog, drizzle, rain, snow, thunder, sand, or a Weather.db2
+state number, at g_wowWeatherIntensity 0..1 (below 0.4 light, below 0.7 medium, else heavy, as WoW's servers grade
+it). g_wowWeatherClimate 1: only the weather WoW's servers give the map's zone (its .twweather "climate" line; real
+weather of other kinds shows as the nearest the zone has, or fine); 0: any. Also the host's clock for WoW's
+day/night (G_WoWClockFrame). Sent to the clients in one effect configstring "*wow <state> <intensity> <thunder>"
+(cgame CG_ParseWeatherEffect; the renderer's tr_wowweather.cpp draws it), rewritten when the weather changes, so a
+client that joins later gets it too.
 ================
 */
 static void G_WoWWeatherFrame( void ) {
 	static int csIndex = -1, wowMap = -1, lastMod = -1, forLevel = -1;
-	static char mapText[2048];
-	char kind[16], cs[MAX_QPATH * 2], tex[MAX_QPATH];
-	float intensity, rgb[3] = { -1.0f, -1.0f, -1.0f };
-	const char *p, *tok;
+	static char climate[64];
+	char kind[16], cs[MAX_QPATH];
+	float grade;
+	int state;
+	qboolean thunder;
 
 	if ( forLevel != level.startTime ) {
 		// (a new map or a restart: the configstrings were cleared; the module may have stayed loaded)
@@ -3583,18 +3629,28 @@ static void G_WoWWeatherFrame( void ) {
 		fileHandle_t f;
 		int len;
 		wowMap = 0;
-		mapText[0] = 0;
+		Q_strncpyz( climate, "none", sizeof( climate ) );
 		len = trap->FS_Open( va( "%s.twlight", level.rawmapname ), &f, FS_READ );
 		if ( f ) {
 			trap->FS_Close( f );
 			wowMap = ( len > 0 ) ? 1 : 0;
 		}
 		if ( wowMap ) {
+			static char text[4096];
 			len = trap->FS_Open( va( "%s.twweather", level.rawmapname ), &f, FS_READ );
 			if ( f ) {
-				if ( len > 0 && len < (int)sizeof( mapText ) ) {
-					trap->FS_Read( mapText, len, f );
-					mapText[len] = 0;
+				if ( len > 0 && len < (int)sizeof( text ) ) {
+					const char *c;
+					trap->FS_Read( text, len, f );
+					text[len] = 0;
+					c = strstr( text, "\nclimate " );
+					if ( c ) {
+						int n = 0;
+						c += 9;
+						while ( c[n] && c[n] != '\n' && c[n] != '\r' && n < (int)sizeof( climate ) - 1 )
+							n++;
+						Q_strncpyz( climate, c, n + 1 );
+					}
 				}
 				trap->FS_Close( f );
 			}
@@ -3606,58 +3662,28 @@ static void G_WoWWeatherFrame( void ) {
 	{
 		qboolean realChanged = qfalse;
 		char realKind[16];
-		float realIntensity = 0.0f;
+		float realGrade = 0.0f;
 		const qboolean real = !Q_stricmp( g_wowWeather.string, "real" ) ? qtrue : qfalse;
+		const int mod = g_wowWeather.modificationCount + g_wowWeatherIntensity.modificationCount + g_wowWeatherClimate.modificationCount;
 		if ( real )
-			realChanged = G_WoWRealWeather( realKind, sizeof( realKind ), &realIntensity );
-		if ( !realChanged && g_wowWeather.modificationCount + g_wowWeatherIntensity.modificationCount == lastMod )
+			realChanged = G_WoWRealWeather( realKind, sizeof( realKind ), &realGrade );
+		if ( !realChanged && mod == lastMod )
 			return;
-		lastMod = g_wowWeather.modificationCount + g_wowWeatherIntensity.modificationCount;
-		Q_strncpyz( kind, real ? realKind : g_wowWeather.string, sizeof( kind ) );
-		intensity = real ? realIntensity : g_wowWeatherIntensity.value;
-	}
-	if ( !Q_stricmp( kind, "auto" ) ) {
-		// the map's own weather
-		Q_strncpyz( kind, "none", sizeof( kind ) );
-		p = mapText;
-		while ( 1 ) {
-			tok = COM_ParseExt( &p, qtrue );
-			if ( !tok[0] )
-				break;
-			if ( !Q_stricmp( tok, "default" ) ) {
-				Q_strncpyz( kind, COM_ParseExt( &p, qfalse ), sizeof( kind ) );
-				intensity = atof( COM_ParseExt( &p, qfalse ) );
-				break;
-			}
-			SkipRestOfLine( &p );
+		lastMod = mod;
+		if ( real ) {
+			Q_strncpyz( kind, realKind, sizeof( kind ) );
+			grade = realGrade;
+		} else {
+			const float i = g_wowWeatherIntensity.value;
+			Q_strncpyz( kind, g_wowWeather.string, sizeof( kind ) );
+			grade = ( i < 0.4f ) ? 1.0f : ( i < 0.7f ) ? 2.0f : 3.0f;
 		}
 	}
-	if ( Q_stricmp( kind, "rain" ) && Q_stricmp( kind, "snow" ) && Q_stricmp( kind, "sand" ) )
-		Q_strncpyz( kind, "none", sizeof( kind ) );
-	// WoW's texture and colour for that kind, from the map's file
-	Q_strncpyz( tex, "-", sizeof( tex ) );
-	p = mapText;
-	while ( 1 ) {
-		tok = COM_ParseExt( &p, qtrue );
-		if ( !tok[0] )
-			break;
-		if ( !Q_stricmp( tok, kind ) ) {
-			int k;
-			Q_strncpyz( tex, COM_ParseExt( &p, qfalse ), sizeof( tex ) );
-			for ( k = 0; k < 3; k++ ) {
-				tok = COM_ParseExt( &p, qfalse );
-				if ( !tok[0] )
-					break;
-				rgb[k] = atof( tok );
-			}
-			break;
-		}
-		SkipRestOfLine( &p );
-	}
-	if ( rgb[2] >= 0.0f )
-		Com_sprintf( cs, sizeof( cs ), "*wow %s %.2f %s %.3f %.3f %.3f", kind, Com_Clamp( 0.0f, 1.0f, intensity ), tex, rgb[0], rgb[1], rgb[2] );
-	else
-		Com_sprintf( cs, sizeof( cs ), "*wow %s %.2f %s", kind, Com_Clamp( 0.0f, 1.0f, intensity ), tex );
+	state = G_WoWWeatherState( kind, (int)grade, g_wowWeatherClimate.integer ? climate : NULL, &thunder );
+	// (the intensity WoW's servers send within each grade: the middle of 0.27-0.4, 0.4-0.7, 0.7-1)
+	Com_sprintf( cs, sizeof( cs ), "*wow %i %.2f %i", state, grade <= 1.0f ? 0.33f : grade <= 2.0f ? 0.55f : 0.85f, thunder ? 1 : 0 );
+	G_Printf( "WoW weather: %s, grade %.0f -> state %i%s (zone climate: %s%s)\n", kind, grade, state, thunder ? " with thunder" : "",
+		climate, g_wowWeatherClimate.integer ? "" : ", not applied" );
 	if ( csIndex < 0 )
 		csIndex = G_EffectIndex( cs );
 	else

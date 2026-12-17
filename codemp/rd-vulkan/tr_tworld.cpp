@@ -297,6 +297,7 @@ typedef struct twCell_s {
 #define TW_WOW_DAY_MAX		96
 #define TW_WOW_DAY_FLOATS	28
 #define TW_WOW_SKY_MAX		16
+#define TW_WOW_STORM_FLOATS	34		// a storm line: the day line's 28, then fog start, density, end (game units), colour
 
 typedef struct tworld_s {
 	surfaceType_t	surfaceType;	// SF_TWORLD, must be first: the opaque pass
@@ -425,6 +426,16 @@ typedef struct tworld_s {
 	float			wowSkyTime[TW_WOW_SKY_MAX];
 	image_t			*wowSky[TW_WOW_SKY_MAX][6];
 	float			wowTimeNow;			// the time of day it was worked out for (half-minutes), -1 = none yet
+	// WoW's day in bad weather (the .twlight's storm lines: the storm LightParams of every light zone, with their fog)
+	// and its sky slices (stormslice lines); the weather (tr_wowweather.cpp) blends towards them by its strength
+	int				wowStormCount;
+	float			wowStorm[TW_WOW_DAY_MAX][TW_WOW_STORM_FLOATS];
+	int				wowStormSkyCount;
+	float			wowStormSkyTime[TW_WOW_SKY_MAX];
+	image_t			*wowStormSky[TW_WOW_SKY_MAX][6];
+	float			wowWeatherNow;		// the weather's strength it was worked out for
+	float			wowStormFogStart, wowStormFogDensity;	// the weather's fog: game units, per game unit (0 = none)
+	vec3_t			wowStormFog;
 	float			wowFogStart, wowFogEnd;		// game units; end <= start: no fog
 	float			wowGIRef;		// baked light (.tgi, per unit of the facing factor) of open upward surfaces, 0 = no .tgi
 	vec3_t			wowGIRefRGB;	// its colour (luminance wowGIRef)
@@ -522,6 +533,10 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 	tw->hasWoW = qfalse;
 	tw->wowDayCount = 0;
 	tw->wowSkyCount = 0;
+	tw->wowStormCount = 0;
+	tw->wowStormSkyCount = 0;
+	tw->wowWeatherNow = -1.0f;
+	tw->wowStormFogDensity = 0.0f;
 	tw->wowTimeFrame = -1;
 	tw->wowTimeNow = -1.0f;
 	R_TWSkyLoad( NULL );		// (tr_twsky.cpp: the live WoW sky, from the "skymodel" line)
@@ -570,6 +585,23 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 				Com_Memcpy( tw->wowDay[tw->wowDayCount++], d, sizeof( d ) );
 			continue;
 		}
+		if ( !Q_strncmp( line, "storm ", 6 ) ) {
+			// a storm line: as a day line, then the weather's fog
+			float d[TW_WOW_STORM_FLOATS];
+			char *c = line + 6, *end;
+			int nf = 0;
+			while ( nf < TW_WOW_STORM_FLOATS ) {
+				d[nf] = (float)strtod( c, &end );
+				if ( end == c )
+					break;
+				c = end;
+				nf++;
+			}
+			if ( nf == TW_WOW_STORM_FLOATS && tw->wowStormCount < TW_WOW_DAY_MAX && d[0] >= 0.0f && d[0] < 2880.0f
+				&& ( !tw->wowStormCount || d[0] > tw->wowStorm[tw->wowStormCount - 1][0] ) )
+				Com_Memcpy( tw->wowStorm[tw->wowStormCount++], d, sizeof( d ) );
+			continue;
+		}
 		if ( !Q_strncmp( line, "skymodel ", 9 ) ) {
 			// WoW's skybox model for the live sky (r_tworldWoWSky, tr_twsky.cpp): maps/<name>.twsky
 			char model[MAX_QPATH];
@@ -594,6 +626,26 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 				}
 				if ( ok )
 					tw->wowSkyTime[tw->wowSkyCount++] = st;
+			}
+			continue;
+		}
+		if ( !Q_strncmp( line, "stormslice ", 11 ) ) {
+			// a storm sky slice (as a sky slice): its time and the faces' path without the face name (<prefix>rt ... <prefix>dn)
+			static const char *suf[6] = { "rt", "bk", "lf", "ft", "up", "dn" };
+			char prefix[MAX_QPATH];
+			float st;
+			if ( sscanf( line + 11, "%f %63s", &st, prefix ) == 2 && tw->wowStormSkyCount < TW_WOW_SKY_MAX && st >= 0.0f && st < 2880.0f
+				&& ( !tw->wowStormSkyCount || st > tw->wowStormSkyTime[tw->wowStormSkyCount - 1] ) ) {
+				int f, ok = 1;
+				for ( f = 0; f < 6; f++ ) {
+					char img[MAX_QPATH];
+					Com_sprintf( img, sizeof( img ), "%s%s", prefix, suf[f] );
+					tw->wowStormSky[tw->wowStormSkyCount][f] = R_FindImageFile( img, (imgFlags_t)( IMGFLAG_MIPMAP | IMGFLAG_PICMIP | IMGFLAG_CLAMPTOEDGE ) );
+					if ( !tw->wowStormSky[tw->wowStormSkyCount][f] )
+						ok = 0;
+				}
+				if ( ok )
+					tw->wowStormSkyTime[tw->wowStormSkyCount++] = st;
 			}
 			continue;
 		}
@@ -662,8 +714,13 @@ static void TW_WoWTimeUpdate( tworld_t *tw )
 		t = fmodf( 1440.0f + tr.refdef.floatTime / len * 2880.0f, 2880.0f );
 	}
 	t = fmodf( t, 2880.0f );
-	if ( t == tw->wowTimeNow )
-		return;
+	{
+		vec3_t flash;
+		const float w = R_WoWWeatherSky( flash );
+		if ( t == tw->wowTimeNow && w == tw->wowWeatherNow && !VectorLength( flash ) )
+			return;
+		tw->wowWeatherNow = w;
+	}
 	tw->wowTimeNow = t;
 	for ( a = tw->wowDayCount - 1; a > 0 && tw->wowDay[a][0] > t; a-- )
 		;
@@ -685,6 +742,50 @@ static void TW_WoWTimeUpdate( tworld_t *tw )
 		tw->wowGround[c]	= ra[13 + c] + ( rb[13 + c] - ra[13 + c] ) * f;
 		tw->skyZenith[c]	= ra[16 + c] + ( rb[16 + c] - ra[16 + c] ) * f;
 		tw->skyHorizon[c]	= ra[19 + c] + ( rb[19 + c] - ra[19 + c] ) * f;
+	}
+	// WoW's weather: towards the storm light (the storm LightParams, as WoW's weather turns its light) by the
+	// weather's strength, with its fog; a lightning flash brightens the light and the sky (R_WoWWeatherSky)
+	tw->wowStormFogDensity = 0.0f;
+	{
+		vec3_t flash;
+		const float w = R_WoWWeatherSky( flash );
+		if ( w > 0.0f && tw->wowStormCount ) {
+			const float *sa, *sb;
+			float sf, so[TW_WOW_STORM_FLOATS];
+			int i;
+			for ( a = tw->wowStormCount - 1; a > 0 && tw->wowStorm[a][0] > t; a-- )
+				;
+			if ( tw->wowStorm[a][0] > t )
+				a = tw->wowStormCount - 1;
+			b = ( a + 1 ) % tw->wowStormCount;
+			sa = tw->wowStorm[a]; sb = tw->wowStorm[b];
+			{
+				float span = sb[0] - sa[0], into = t - sa[0];
+				if ( span <= 0.0f ) span += 2880.0f;
+				if ( into < 0.0f ) into += 2880.0f;
+				sf = ( b == a ) ? 0.0f : Com_Clamp( 0.0f, 1.0f, into / span );
+			}
+			for ( i = 1; i < TW_WOW_STORM_FLOATS; i++ )
+				so[i] = sa[i] + ( sb[i] - sa[i] ) * sf;
+			for ( c = 0; c < 3; c++ ) {
+				tw->wowDirect[c]	+= ( so[4 + c] - tw->wowDirect[c] ) * w;
+				tw->wowAmbient[c]	+= ( so[7 + c] - tw->wowAmbient[c] ) * w;
+				tw->wowHorizon[c]	+= ( so[10 + c] - tw->wowHorizon[c] ) * w;
+				tw->wowGround[c]	+= ( so[13 + c] - tw->wowGround[c] ) * w;
+				tw->skyZenith[c]	+= ( so[16 + c] - tw->skyZenith[c] ) * w;
+				tw->skyHorizon[c]	+= ( so[19 + c] - tw->skyHorizon[c] ) * w;
+				tw->wowStormFog[c]	= so[31 + c];
+			}
+			tw->wowStormFogStart = so[28];
+			tw->wowStormFogDensity = so[29] * w;
+		}
+		for ( c = 0; c < 3; c++ ) {
+			tw->wowAmbient[c] += flash[c];
+			tw->wowHorizon[c] += flash[c];
+			tw->wowGround[c] += flash[c];
+			tw->skyZenith[c] += flash[c];
+			tw->skyHorizon[c] += flash[c];
+		}
 	}
 	if ( VectorNormalize( tw->wowSun ) < 0.5f )
 		VectorSet( tw->wowSun, 0.0f, 0.0f, 1.0f );
@@ -716,6 +817,26 @@ qboolean R_TWorldWoWTimeNow( float *timeOfDay )
 	return qtrue;
 }
 
+/*
+=================
+R_TWorldWoWLightNow
+
+WoW's light now (the day's, with the weather's): sky-facing ambient, direct colour and the direction towards the sun,
+for WoW's weather particles (tr_wowweather.cpp); false without WoW lighting.
+=================
+*/
+qboolean R_TWorldWoWLightNow( vec3_t ambient, vec3_t direct, vec3_t sun )
+{
+	tworld_t *tw = s_tworld;
+	if ( !tw || !TW_WoWOn( tw ) || !r_tworld || !r_tworld->integer )
+		return qfalse;
+	TW_WoWTimeUpdate( tw );
+	VectorCopy( tw->wowAmbient, ambient );
+	VectorCopy( tw->wowDirect, direct );
+	VectorCopy( tw->wowSun, sun );
+	return qtrue;
+}
+
 qboolean R_TWorldWoWSky( image_t ***first, image_t ***second, float *f )
 {
 	tworld_t *tw = s_tworld;
@@ -737,6 +858,42 @@ qboolean R_TWorldWoWSky( image_t ***first, image_t ***second, float *f )
 	if ( into < 0.0f ) into += 2880.0f;
 	*first = tw->wowSky[a];
 	*second = tw->wowSky[b];
+	*f = ( a == b ) ? 0.0f : Com_Clamp( 0.0f, 1.0f, into / span );
+	return qtrue;
+}
+
+/*
+=================
+R_TWorldWoWStormSky
+
+The storm sky slices around the time of day (as R_TWorldWoWSky) and the weather's strength, to draw over the sky;
+false without bad weather or storm slices.
+=================
+*/
+qboolean R_TWorldWoWStormSky( image_t ***first, image_t ***second, float *f, float *w )
+{
+	tworld_t *tw = s_tworld;
+	float t, span, into;
+	int a, b;
+
+	if ( !tw || !TW_WoWOn( tw ) || tw->wowStormSkyCount < 1 || !r_tworld || !r_tworld->integer )
+		return qfalse;
+	TW_WoWTimeUpdate( tw );
+	*w = R_WoWWeatherSky( NULL );
+	if ( *w <= 0.0f )
+		return qfalse;
+	t = ( tw->wowTimeNow >= 0.0f ) ? tw->wowTimeNow : 1440.0f;
+	for ( a = tw->wowStormSkyCount - 1; a > 0 && tw->wowStormSkyTime[a] > t; a-- )
+		;
+	if ( tw->wowStormSkyTime[a] > t )
+		a = tw->wowStormSkyCount - 1;
+	b = ( a + 1 ) % tw->wowStormSkyCount;
+	span = tw->wowStormSkyTime[b] - tw->wowStormSkyTime[a];
+	into = t - tw->wowStormSkyTime[a];
+	if ( span <= 0.0f ) span += 2880.0f;
+	if ( into < 0.0f ) into += 2880.0f;
+	*first = tw->wowStormSky[a];
+	*second = tw->wowStormSky[b];
 	*f = ( a == b ) ? 0.0f : Com_Clamp( 0.0f, 1.0f, into / span );
 	return qtrue;
 }
@@ -3011,6 +3168,12 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 			VectorScale( tw->wowHorizon, s, f + 24 );	f[27] = tw->wowFogStart;
 			VectorScale( tw->wowGround, s, f + 28 );	f[31] = tw->wowFogEnd;
 			VectorScale( tw->wowFog, tr.identityLight, f + 32 );
+			if ( tw->wowStormFogDensity > 0.0f && tw->wowFogEnd <= tw->wowFogStart ) {
+				// WoW's weather fog: WoW's exponential fog from its start, at the density (a negative end says so)
+				f[27] = tw->wowStormFogStart;
+				f[31] = -tw->wowStormFogDensity;
+				VectorScale( tw->wowStormFog, tr.identityLight, f + 32 );
+			}
 			if ( tw->wowGIRef > 0.0f ) {
 				VectorScale( tw->wowGIRefRGB, ref, f + 44 );
 				f[22] = Com_Clamp( 0.0f, 4.0f, r_tworldWoWGI->value );

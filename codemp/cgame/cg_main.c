@@ -541,6 +541,65 @@ static void CG_AS_Register(void)
 	trap->AS_ParseSets();
 }
 
+// WoW's weather now (CG_ParseWeatherEffect) and its sounds: the state's ambient loop from the map's .twweather (its
+// "state" line's last word), and the thunder's (state 86's) while it thunders
+static int cg_wowWeatherState, cg_wowWeatherThunder;
+static struct {
+	char		map[MAX_QPATH];
+	int			ids[32];
+	sfxHandle_t	sfx[32];
+	int			count;
+} cg_wowSounds;
+
+static sfxHandle_t CG_WoWWeatherSfx( int id ) {
+	int i;
+	if ( Q_stricmp( cg_wowSounds.map, cgs.rawmapname ) ) {
+		fileHandle_t f;
+		static char text[8192];
+		const int len = trap->FS_Open( va( "maps/%s.twweather", cgs.rawmapname ), &f, FS_READ );
+		Q_strncpyz( cg_wowSounds.map, cgs.rawmapname, sizeof( cg_wowSounds.map ) );
+		cg_wowSounds.count = 0;
+		if ( f ) {
+			if ( len > 0 && len < (int)sizeof( text ) ) {
+				const char *p = text;
+				trap->FS_Read( text, len, f );
+				text[len] = 0;
+				while ( p && *p && cg_wowSounds.count < 32 ) {
+					const char *e = strchr( p, '\n' );
+					char line[256], snd[MAX_QPATH];
+					int n = e ? (int)( e - p ) : (int)strlen( p ), sid;
+					float dummy;
+					if ( n > (int)sizeof( line ) - 1 )
+						n = (int)sizeof( line ) - 1;
+					memcpy( line, p, n );
+					line[n] = 0;
+					p = e ? e + 1 : NULL;
+					if ( sscanf( line, "state %i %*i %f %*f %*f %*f %*f %*f %*i %63s", &sid, &dummy, snd ) == 3 && Q_stricmp( snd, "-" ) ) {
+						cg_wowSounds.ids[cg_wowSounds.count] = sid;
+						cg_wowSounds.sfx[cg_wowSounds.count] = trap->S_RegisterSound( snd );
+						cg_wowSounds.count++;
+					}
+				}
+			}
+			trap->FS_Close( f );
+		}
+	}
+	for ( i = 0; i < cg_wowSounds.count; i++ )
+		if ( cg_wowSounds.ids[i] == id )
+			return cg_wowSounds.sfx[i];
+	return 0;
+}
+
+void CG_WoWWeatherSound( void ) {
+	sfxHandle_t sfx;
+	if ( !cg_wowWeatherState && !cg_wowWeatherThunder )
+		return;
+	if ( cg_wowWeatherState && ( sfx = CG_WoWWeatherSfx( cg_wowWeatherState ) ) != 0 )
+		trap->S_AddLoopingSound( cg.clientNum, cg.refdef.vieworg, vec3_origin, sfx );
+	if ( cg_wowWeatherThunder && ( sfx = CG_WoWWeatherSfx( 86 ) ) != 0 )
+		trap->S_AddLoopingSound( cg.clientNum, cg.refdef.vieworg, vec3_origin, sfx );
+}
+
 //a global weather effect (rain, snow, etc)
 void CG_ParseWeatherEffect(const char *str)
 {
@@ -548,13 +607,17 @@ void CG_ParseWeatherEffect(const char *str)
 	sptr++; //pass the '*'
 
 	// WoW's weather on WoW maps (the server's g_wowWeather, G_WoWWeatherFrame): one configstring that is rewritten
-	// when the weather changes, "*wow <kind> <intensity> ...": the previous weather goes, the new one comes
+	// when the weather changes, "*wow <state> <intensity> <thunder>": the renderer fades the new weather in over the
+	// old one (tr_wowweather.cpp); its sound loops (CG_WoWWeatherSound)
 	if (!Q_stricmpn(sptr, "wow ", 4) || !Q_stricmp(sptr, "wow"))
 	{
-		trap->R_WorldEffectCommand("clear");
-		cg.coldBreathEffects = (!Q_stricmpn(sptr, "wow snow", 8)) ? qtrue : qfalse;
-		if (Q_stricmpn(sptr, "wow none", 8) && Q_stricmp(sptr, "wow"))
-			trap->R_WorldEffectCommand(sptr);
+		int state = 0, thunder = 0;
+		float intensity = 0.0f;
+		sscanf(sptr + 3, "%i %f %i", &state, &intensity, &thunder);
+		cg_wowWeatherState = state;
+		cg_wowWeatherThunder = thunder;
+		cg.coldBreathEffects = (state >= 6 && state <= 8) ? qtrue : qfalse;
+		trap->R_WorldEffectCommand(sptr);
 		return;
 	}
 

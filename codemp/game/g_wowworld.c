@@ -9,8 +9,10 @@ while r_tworldWoWTime is -2 (its default).
 
 Weather (g_wowWeather real): every g_wowWeatherRefresh minutes a background thread asks open-meteo.com for the
 current weather at the host (g_wowLocation "lat,lon", or "auto": the host's approximate place from its public address,
-by ip-api.com) and maps the WMO weather code to rain or snow and an intensity. Plain HTTP, no keys. G_WoWWeatherFrame
-(g_main.c) sends the result to the clients. Nothing is fetched on other maps or with g_wowWeather set otherwise.
+by ip-api.com) and turns the WMO weather code and the wind into a kind of weather (fog, drizzle, rain, snow, thunder,
+wind) and a grade (1 light, 2 medium, 3 heavy). Plain HTTP, no keys. G_WoWWeatherFrame (g_main.c) turns that into
+WoW's weather state for the map's climate and sends it to the clients. Nothing is fetched on other maps or with
+g_wowWeather set otherwise.
 ===========================================================================
 */
 
@@ -40,8 +42,8 @@ typedef int wowSock_t;
 // the fetch result, written by the thread, read by the game frame
 static volatile int	s_wowFetchBusy;			// a fetch is running
 static volatile int	s_wowFetchDone;			// a result is waiting to be taken
-static char			s_wowFetchKind[16];		// none, rain, snow
-static float		s_wowFetchIntensity;
+static char			s_wowFetchKind[16];		// none, fog, drizzle, rain, snow, thunder, wind
+static float		s_wowFetchIntensity;	// the grade: 1 light, 2 medium, 3 heavy
 static int			s_wowFetchCode;			// the WMO weather code, -1 = failed
 static char			s_wowFetchError[128];
 static char			s_wowFetchLocation[64];	// "lat,lon" or "auto"
@@ -114,23 +116,28 @@ static qboolean WoW_JsonNumber( const char *json, const char *key, float *v ) {
 	return qtrue;
 }
 
-// WMO weather code (open-meteo) -> what WoW would show: rain (drizzle, rain, showers, thunderstorms) or snow
-// (snow fall, grains, showers), with WoW's light / medium / heavy intensities
-static void WoW_FromWMO( int code, char *kind, int kindLen, float *intensity ) {
+// WMO weather code (open-meteo) and the wind (km/h) -> a kind of weather and its grade (1 light, 2 medium, 3 heavy):
+// fog (45, 48), drizzle (51-57), rain (61-67, 80-82), snow (71-77, 85, 86), thunder (95-99), else wind when it blows
+// at 30 km/h or more (a sandstorm where the zone has them), else none
+static void WoW_FromWMO( int code, float wind, char *kind, int kindLen, float *grade ) {
 	Q_strncpyz( kind, "none", kindLen );
-	*intensity = 0.0f;
-	if ( code >= 51 && code <= 57 ) {				// drizzle (55, 57 dense)
-		Q_strncpyz( kind, "rain", kindLen ); *intensity = ( code == 55 || code == 57 ) ? 0.35f : 0.2f;
-	} else if ( code >= 61 && code <= 67 ) {		// rain 61 slight, 63 moderate, 65 heavy; 66, 67 freezing
-		Q_strncpyz( kind, "rain", kindLen ); *intensity = ( code == 61 || code == 66 ) ? 0.35f : ( code == 63 ) ? 0.6f : 0.9f;
+	*grade = 0.0f;
+	if ( code == 45 || code == 48 ) {
+		Q_strncpyz( kind, "fog", kindLen ); *grade = 2.0f;
+	} else if ( code >= 51 && code <= 57 ) {
+		Q_strncpyz( kind, "drizzle", kindLen ); *grade = 1.0f;
+	} else if ( code >= 61 && code <= 67 ) {		// 61 slight, 63 moderate, 65 heavy; 66, 67 freezing
+		Q_strncpyz( kind, "rain", kindLen ); *grade = ( code == 61 || code == 66 ) ? 1.0f : ( code == 63 ) ? 2.0f : 3.0f;
 	} else if ( code >= 80 && code <= 82 ) {		// rain showers
-		Q_strncpyz( kind, "rain", kindLen ); *intensity = ( code == 80 ) ? 0.4f : ( code == 81 ) ? 0.65f : 0.95f;
+		Q_strncpyz( kind, "rain", kindLen ); *grade = (float)( code - 79 );
 	} else if ( code >= 95 ) {						// thunderstorm
-		Q_strncpyz( kind, "rain", kindLen ); *intensity = 1.0f;
+		Q_strncpyz( kind, "thunder", kindLen ); *grade = 3.0f;
 	} else if ( code >= 71 && code <= 77 ) {		// snow 71 slight, 73 moderate, 75 heavy, 77 grains
-		Q_strncpyz( kind, "snow", kindLen ); *intensity = ( code == 71 || code == 77 ) ? 0.35f : ( code == 73 ) ? 0.6f : 0.9f;
+		Q_strncpyz( kind, "snow", kindLen ); *grade = ( code == 71 || code == 77 ) ? 1.0f : ( code == 73 ) ? 2.0f : 3.0f;
 	} else if ( code == 85 || code == 86 ) {		// snow showers
-		Q_strncpyz( kind, "snow", kindLen ); *intensity = ( code == 85 ) ? 0.5f : 0.9f;
+		Q_strncpyz( kind, "snow", kindLen ); *grade = ( code == 85 ) ? 1.0f : 3.0f;
+	} else if ( wind >= 30.0f ) {
+		Q_strncpyz( kind, "wind", kindLen ); *grade = ( wind >= 60.0f ) ? 3.0f : ( wind >= 45.0f ) ? 2.0f : 1.0f;
 	}
 }
 
@@ -141,7 +148,7 @@ static void *WoW_FetchThread( void *arg )
 #endif
 {
 	static char buf[16384];
-	float lat = 0.0f, lon = 0.0f, code = -1.0f;
+	float lat = 0.0f, lon = 0.0f, code = -1.0f, wind = 0.0f;
 	qboolean have = qfalse;
 	(void)arg;
 
@@ -158,18 +165,20 @@ static void *WoW_FetchThread( void *arg )
 	}
 	if ( have ) {
 		char path[256];
-		Com_sprintf( path, sizeof( path ), "/v1/forecast?latitude=%.2f&longitude=%.2f&current=weather_code", lat, lon );
+		Com_sprintf( path, sizeof( path ), "/v1/forecast?latitude=%.2f&longitude=%.2f&current=weather_code,wind_speed_10m", lat, lon );
 		if ( WoW_HttpGet( "api.open-meteo.com", path, buf, sizeof( buf ) ) ) {
 			const char *cur = strstr( buf, "\"current\":" );
 			if ( !cur || !WoW_JsonNumber( cur, "weather_code", &code ) )
 				code = -1.0f;
+			if ( cur && !WoW_JsonNumber( cur, "wind_speed_10m", &wind ) )
+				wind = 0.0f;
 		}
 		if ( code < 0.0f )
 			Q_strncpyz( s_wowFetchError, "no current weather from open-meteo.com", sizeof( s_wowFetchError ) );
 	}
 	s_wowFetchCode = (int)code;
 	if ( code >= 0.0f )
-		WoW_FromWMO( (int)code, s_wowFetchKind, sizeof( s_wowFetchKind ), &s_wowFetchIntensity );
+		WoW_FromWMO( (int)code, wind, s_wowFetchKind, sizeof( s_wowFetchKind ), &s_wowFetchIntensity );
 	s_wowFetchDone = 1;
 	s_wowFetchBusy = 0;
 #ifdef _WIN32
@@ -214,7 +223,7 @@ static void WoW_StartFetch( void ) {
 ================
 G_WoWRealWeather
 
-g_wowWeather "real": the last fetched real weather at the host into kind / intensity; starts a new fetch every
+g_wowWeather "real": the last fetched real weather at the host into kind / grade (WoW_FromWMO); starts a new fetch every
 g_wowWeatherRefresh minutes (the first at once). qtrue when the weather changed since the last call.
 ================
 */
@@ -236,7 +245,7 @@ qboolean G_WoWRealWeather( char *kind, int kindLen, float *intensity ) {
 				changed = qtrue;
 			Q_strncpyz( lastKind, s_wowFetchKind, sizeof( lastKind ) );
 			lastIntensity = s_wowFetchIntensity;
-			trap->Print( "WoW weather: real weather at the host: WMO code %i -> %s %.2f\n", s_wowFetchCode, lastKind, lastIntensity );
+			trap->Print( "WoW weather: real weather at the host: WMO code %i -> %s, grade %.0f\n", s_wowFetchCode, lastKind, lastIntensity );
 		} else {
 			trap->Print( "WoW weather: %s; keeping %s\n", s_wowFetchError, lastKind );
 		}

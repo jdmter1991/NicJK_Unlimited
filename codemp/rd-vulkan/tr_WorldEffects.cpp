@@ -1342,6 +1342,7 @@ void R_InitWorldEffects(void)
 	mParticleClouds.clear();
 	mWindZones.clear();
 	mOutside.Reset();
+	R_WoWWeatherClear();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -1359,13 +1360,29 @@ void RB_RenderWorldEffects(void)
 {
 	if (!tr.world ||
 		(tr.refdef.rdflags & RDF_NOWORLDMODEL) ||
-		(backEnd.refdef.rdflags & RDF_SKYBOXPORTAL) ||
-		!mParticleClouds.size())
-	{	//  no world rendering or no world or no particle clouds
+		(backEnd.refdef.rdflags & RDF_SKYBOXPORTAL))
+	{	//  no world rendering or no world
 		return;
 	}
 
 	float				tmp[16];
+
+	// WoW's weather on cooked WoW maps (tr_wowweather.cpp)
+	{
+		Com_Memcpy(tmp, vk_world.modelview_transform, 64);
+		Com_Memcpy(vk_world.modelview_transform, backEnd.viewParms.world.modelViewMatrix, 64);
+		vk_update_mvp(NULL);
+		RB_WoWWeatherRender();
+		tess.numVertexes = 0;
+		tess.numIndexes = 0;
+		Com_Memcpy(vk_world.modelview_transform, tmp, 64);
+		vk_update_mvp(NULL);
+	}
+
+	if (!mParticleClouds.size())
+	{	// no particle clouds
+		return;
+	}
 
 	Com_Memcpy(tmp, vk_world.modelview_transform, 64);
 	Com_Memcpy(vk_world.modelview_transform, backEnd.viewParms.world.modelViewMatrix, 64);
@@ -1683,94 +1700,16 @@ void RE_WorldEffectCommand(const char *command)
 		nCloud.mWaterParticles = true;
 	}
 
-	// Create A Snow Storm
-	//---------------------
-	// WoW's weather (the server's g_wowWeather on WoW maps, cgame CG_ParseWeatherEffect): "wow <kind> <intensity
-	// 0..1> [texture] [r g b]", kind rain, snow or sand. Built like the rain, snow and sand storms above, with WoW's
-	// density (by the intensity, as the client scales its particle count), and its texture and colour when given
+	// WoW's weather (the server's g_wowWeather on WoW maps, cgame CG_ParseWeatherEffect): "wow <state> <intensity>
+	// <thunder>", drawn as the WoW client draws it (tr_wowweather.cpp)
 	//---------------------
 	else if (Q_stricmp(token, "wow") == 0)
 	{
-		char kind[16], tex[MAX_QPATH];
-		float intensity, rgb[3] = { -1.0f, -1.0f, -1.0f };
-		int k;
-		if (mParticleClouds.full())
-		{
-			return;
-		}
-		Q_strncpyz(kind, COM_ParseExt(&command, qfalse), sizeof(kind));
-		intensity = atof(COM_ParseExt(&command, qfalse));
-		if (intensity < 0.05f)
-		{
-			return;
-		}
-		if (intensity > 1.0f)
-			intensity = 1.0f;
-		Q_strncpyz(tex, COM_ParseExt(&command, qfalse), sizeof(tex));
-		if (!strcmp(tex, "-"))
-			tex[0] = 0;
-		for (k = 0; k < 3; k++)
-		{
-			token = COM_ParseExt(&command, qfalse);
-			if (!token[0])
-				break;
-			rgb[k] = atof(token);
-		}
-		if (Q_stricmp(kind, "rain") && Q_stricmp(kind, "snow") && Q_stricmp(kind, "sand"))
-		{
-			return;
-		}
-		CWeatherParticleCloud* made = NULL;
-		if (Q_stricmp(kind, "rain") == 0)
-		{
-			CWeatherParticleCloud& nCloud = mParticleClouds.push_back();
-			made = &nCloud;
-			nCloud.Initialize((int)(200 + 1800 * intensity), tex[0] ? tex : "gfx/world/rain.jpg", 3);
-			nCloud.mHeight		= 80.0f;
-			nCloud.mWidth		= 1.2f;
-			nCloud.mGravity		= 2000.0f;
-			nCloud.mFilterMode	= 1;
-			nCloud.mBlendMode	= 1;
-			nCloud.mFade		= 100.0f;
-			nCloud.mColor		= 0.5f;
-			nCloud.mOrientWithVelocity = true;
-			nCloud.mWaterParticles = true;
-		}
-		else if (Q_stricmp(kind, "snow") == 0)
-		{
-			CWeatherParticleCloud& nCloud = mParticleClouds.push_back();
-			made = &nCloud;
-			nCloud.Initialize((int)(200 + 1300 * intensity), tex[0] ? tex : "gfx/effects/snowflake1.bmp");
-			nCloud.mBlendMode			= 1;
-			nCloud.mRotationChangeNext	= 0;
-			nCloud.mColor		= 0.75f;
-			nCloud.mWaterParticles = true;
-		}
-		else
-		{
-			CWeatherParticleCloud& nCloud = mParticleClouds.push_back();
-			made = &nCloud;
-			nCloud.Initialize((int)(80 + 420 * intensity), tex[0] ? tex : "gfx/effects/alpha_smoke2b.tga");
-			nCloud.mGravity		= 0;
-			nCloud.mWidth		= 70;
-			nCloud.mHeight		= 70;
-			nCloud.mColor[0]	= 0.9f;
-			nCloud.mColor[1]	= 0.6f;
-			nCloud.mColor[2]	= 0.0f;
-			nCloud.mColor[3]	= 0.5f;
-			nCloud.mFade		= 5.0f;
-			nCloud.mMass.mMax	= 30.0f;
-			nCloud.mMass.mMin	= 10.0f;
-			nCloud.mSpawnRange.mMins[2]	= -150;
-			nCloud.mSpawnRange.mMaxs[2]	= 150;
-			nCloud.mRotationChangeNext	= 0;
-		}
-		if (made && rgb[2] >= 0.0f)
-		{
-			made->mColor[0] = rgb[0]; made->mColor[1] = rgb[1]; made->mColor[2] = rgb[2];
-		}
+		R_WoWWeatherCommand(command);
 	}
 
+	// Create A Snow Storm
+	//---------------------
 	else if (Q_stricmp(token, "snow") == 0)
 	{
 		if (mParticleClouds.full())

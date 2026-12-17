@@ -2028,6 +2028,13 @@ void		R_AddDrawSurf( surfaceType_t *surface, shader_t *shader, int fogIndex, int
 // tr_tworld.cpp: cooked static world drawn next to the BSP
 void		R_LoadTWorld( const char *bspName );
 qboolean	R_TWorldWoWSky( image_t ***first, image_t ***second, float *f );
+qboolean	R_TWorldWoWStormSky( image_t ***first, image_t ***second, float *f, float *w );
+qboolean	R_TWorldWoWLightNow( vec3_t ambient, vec3_t direct, vec3_t sun );
+// WoW's weather (tr_wowweather.cpp): "wow <state> <intensity> <thunder>" from the server's g_wowWeather
+void		R_WoWWeatherCommand( const char *args );
+void		R_WoWWeatherClear( void );
+void		RB_WoWWeatherRender( void );
+float		R_WoWWeatherSky( vec3_t flash );
 void		R_AddTWorldSurface( void );
 // GPU frame timing per stage (vk_gpuprofile.cpp, r_gpuProfile; adapted from DevoJK's r_devoProfile)
 enum {

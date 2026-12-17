@@ -2766,6 +2766,7 @@ void CG_WoWClockFrame( void ) {
 	}
 }
 
+void CG_WoWWeatherSound( void );
 void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demoPlayback ) {
 	int		inwater;
 	const char *cstr;
@@ -3076,6 +3077,7 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 	// build the render lists
 	if ( !cg.hyperspace ) {
 		CG_AddPacketEntities(qfalse);            // adter calcViewValues, so predicted player state is correct
+		CG_WoWWeatherSound();                    // WoW's weather sound loops (cg_main.c)
 		CG_MapFX_Add();                          // the map's ambient effects (maps/<name>.tfx: cg_mapfx.c)
 		CG_AddMarks();
 #if _NEWTRAILS

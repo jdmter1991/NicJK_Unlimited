@@ -933,8 +933,12 @@ void main() {
 
 	// WoW lighting's fog (maps/<name>.twlight "fog"): linear from start to end (game units) towards its colour; additive
 	// glows fade out instead
-	if ( wow && u_tw.lightPos[3].w > u_tw.lightPos[2].w ) {
-		float fz = clamp( ( distance( u_tw.eye.xyz, frag_world ) - u_tw.lightPos[2].w ) / ( u_tw.lightPos[3].w - u_tw.lightPos[2].w ), 0.0, 1.0 );
+	// WoW's weather fog (a negative end: minus its density per game unit): WoW's exponential fog from the start
+	if ( wow && ( u_tw.lightPos[3].w > u_tw.lightPos[2].w || u_tw.lightPos[3].w < 0.0 ) ) {
+		float d = distance( u_tw.eye.xyz, frag_world );
+		float fz = ( u_tw.lightPos[3].w < 0.0 )
+			? 1.0 - exp( max( d - u_tw.lightPos[2].w, 0.0 ) * u_tw.lightPos[3].w )
+			: clamp( ( d - u_tw.lightPos[2].w ) / ( u_tw.lightPos[3].w - u_tw.lightPos[2].w ), 0.0, 1.0 );
 		if ( frag_anim.x > 4.5 && frag_anim.x < 5.5 )
 			color.rgb *= 1.0 - fz;
 		else
