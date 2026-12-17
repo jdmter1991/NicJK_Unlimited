@@ -207,12 +207,21 @@ void BG_CycleInven(playerState_t *ps, int direction);
 #define NJK_SABERNODRAIN()		( cgs.exSaberNoForceDrain )
 #endif
 
-// MB2 manual block is ignored while the JK2 1.02 saber system is on (1.02 blocks automatically).
+// Manual Block Button (BUTTON_BLOCK, +block): allowed by the server's g_manualBlock (clients: its server info).
+// Each saber system declares who owns the block input: SHARED - the universal Manual Block Button, read through
+// BG_ManualBlockHeld, with the system's own block rules deciding what it blocks; NATIVE - the system's own block
+// button and rules (none yet; a faithful port of a game with its own block, such as Revenge of the Sith, would be).
 #ifdef _GAME
-#define MB2BLOCK() ( g_mb2manualblock.integer != 0 && !JK2SABER() )
+#define NJK_MANUALBLOCK_ALLOWED() ( g_manualBlock.integer != 0 )
 #else
-#define MB2BLOCK() ( cgs.mb2manualblock != 0 && !JK2SABER() )
+#define NJK_MANUALBLOCK_ALLOWED() ( cgs.manualBlock != 0 )
 #endif
+typedef enum {
+	SABER_BLOCK_INPUT_SHARED,
+	SABER_BLOCK_INPUT_NATIVE
+} saberBlockInputPolicy_t;
+saberBlockInputPolicy_t BG_SaberBlockInputPolicy( void );
+qboolean BG_ManualBlockHeld( const playerState_t *ps, const usercmd_t *cmd );
 
 #ifdef _GAME
 #define JK2SWINGS(ps) (ps && (g_tweakSaber.integer & (1<<5)/*ST_NO_REDCHAIN*/) && !ps->stats[STAT_RACEMODE])

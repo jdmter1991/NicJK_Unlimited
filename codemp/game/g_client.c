@@ -4508,7 +4508,9 @@ void ClientSpawn(gentity_t *ent) {
 	//spawn with 100
 	client->ps.jetpackFuel = 100;
 	client->ps.cloakFuel = 100;
-	client->mb2bp = 100.0f;
+	client->mbPoints = 100.0f;	// NicJK: the Manual Block Button's block points
+	client->mbRegenTime = 0;
+	client->mbDrainTime = 0;
 
 	client->pers = saved;
 	client->sess = savedSess;

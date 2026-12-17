@@ -439,6 +439,7 @@ void CL_SystemInfoChanged( void ) {
 	// https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=475
 	// in some cases, outdated cp commands might get sent with this new serverId
 	cl.serverId = atoi( Info_ValueForKey( systemInfo, "sv_serverid" ) );
+	clc.serverUcmd32 = (qboolean)( atoi( Info_ValueForKey( systemInfo, "sv_ucmd32" ) ) != 0 );
 
 	// don't set any vars when playing a demo
 	if ( clc.demoplaying ) {

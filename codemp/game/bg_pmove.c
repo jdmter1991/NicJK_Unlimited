@@ -14629,17 +14629,85 @@ static void PM_JAPlusNewMoveControl( qboolean *stiffenedUp )
 #undef PM_ANY_MOVE_INPUT
 #endif
 
-// MB2-style manual block: the movement keys of a guard with attack held give the side blocked, in the
-// guarding player's own view (W top, A left, D right, W+A top left ... S+A bottom left); -1 none
-int BG_MB2ManualBlockQuad( int forwardmove, int rightmove ) {
-	if ( forwardmove > 0 ) return ( rightmove < 0 ) ? Q_TL : ( ( rightmove > 0 ) ? Q_TR : Q_T );
-	if ( forwardmove < 0 ) return ( rightmove < 0 ) ? Q_BL : ( ( rightmove > 0 ) ? Q_BR : -1 );
-	return ( rightmove < 0 ) ? Q_L : ( ( rightmove > 0 ) ? Q_R : -1 );
+// NicJK: the Manual Block Button (BUTTON_BLOCK, +block). Which code owns the block input: every saber system NicJK
+// has - JKA, JK2 1.02 and jka_jk2_1.02 - uses the shared button; a system with a block of its own (a faithful port
+// such as Revenge of the Sith would be) returns SABER_BLOCK_INPUT_NATIVE here, and then the shared button does nothing.
+saberBlockInputPolicy_t BG_SaberBlockInputPolicy( void ) {
+	return SABER_BLOCK_INPUT_SHARED;
+}
+
+// held this frame: allowed by the server, the system uses the shared button, and a lit saber in hand, alive
+qboolean BG_ManualBlockHeld( const playerState_t *ps, const usercmd_t *cmd ) {
+	return ( NJK_MANUALBLOCK_ALLOWED() && BG_SaberBlockInputPolicy() == SABER_BLOCK_INPUT_SHARED
+		&& (cmd->buttons & BUTTON_BLOCK) && ps->clientNum < MAX_CLIENTS
+		&& ps->weapon == WP_SABER && !ps->saberInFlight && !BG_SabersOff( ps )
+		&& ps->stats[STAT_HEALTH] > 0 && ps->pm_type == PM_NORMAL ) ? qtrue : qfalse;
+}
+
+// every pmove, before anything reads the command: while the block is held the player defends - no swing, kick,
+// kata or throw starts (attack and alt attack let go) and he moves at walking pace. playerState userInt3 is the
+// block state (1 while held), recomputed each frame from the command, so nothing stays stuck after death, respawn,
+// a weapon or saber change or a disconnect. What it blocks is the system's own decision (WP_SaberCanBlock and
+// WP_SaberCanBlock_JK2 on the server, from its own copy of this state).
+void BG_ManualBlockCmd( playerState_t *ps, usercmd_t *cmd ) {
+	if ( !BG_ManualBlockHeld( ps, cmd ) ) {
+		ps->userInt3 = 0;
+		return;
+	}
+	ps->userInt3 = 1;
+	cmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+	if ( cmd->forwardmove > 64 ) cmd->forwardmove = 64;
+	if ( cmd->forwardmove < -64 ) cmd->forwardmove = -64;
+	if ( cmd->rightmove > 64 ) cmd->rightmove = 64;
+	if ( cmd->rightmove < -64 ) cmd->rightmove = -64;
+}
+
+// NicJK: the Manual Block Button's stance - while the block is held with the saber at rest, the torso holds a block
+// pose that follows the movement keys, in the player's own view: none the idle guard (BOTH_MANUALBLOCK_GUARD, the
+// user's pose - saber in both hands; a skeleton whose animation.cfg lacks it uses the top parry), W top, W+A / W+D top
+// left / right, A / D left / right (the upper side parries: the game has no level side parry), S+A / S+D bottom left /
+// right, S alone the idle guard. Each style its own parry set (single, dual, staff). Only at rest (LS_READY): a block
+// that happens plays the system's own parry, and the block pose comes back after it. The timer is kept topped up so
+// walking / standing do not take the torso back. What is blocked stays the saber system's decision.
+void PM_ManualBlockStance( void ) {
+	// pose sets: top, top right, top left, bottom right, bottom left
+	static const int poseSingle[5] = { BOTH_P1_S1_T_, BOTH_P1_S1_TR, BOTH_P1_S1_TL, BOTH_P1_S1_BR, BOTH_P1_S1_BL };
+	static const int poseDual[5] = { BOTH_P6_S6_T_, BOTH_P6_S6_TR, BOTH_P6_S6_TL, BOTH_P6_S6_BR, BOTH_P6_S6_BL };
+	static const int poseStaff[5] = { BOTH_P7_S7_T_, BOTH_P7_S7_TR, BOTH_P7_S7_TL, BOTH_P7_S7_BR, BOTH_P7_S7_BL };
+	const int *poses = poseSingle;
+	const int fm = pm->cmd.forwardmove, rm = pm->cmd.rightmove;
+	int dir = -1, guardAnim;
+
+	if ( !pm->ps->userInt3 || pm->ps->weapon != WP_SABER || pm->ps->clientNum >= MAX_CLIENTS
+		|| pm->ps->weaponTime > 0 || pm->ps->forceHandExtend != HANDEXTEND_NONE
+		|| pm->ps->saberMove != LS_READY
+		|| BG_SabersOff( pm->ps ) || pm->ps->saberInFlight || pm->ps->stats[STAT_HEALTH] <= 0 )
+	{
+		return;
+	}
+	if ( pm->ps->fd.saberAnimLevel == SS_DUAL )
+		poses = poseDual;
+	else if ( pm->ps->fd.saberAnimLevel == SS_STAFF )
+		poses = poseStaff;
+
+	if ( fm > 0 )		dir = ( rm > 0 ) ? 1 : ( ( rm < 0 ) ? 2 : 0 );	// W: top right / top left / top
+	else if ( fm < 0 )	dir = ( rm > 0 ) ? 3 : ( ( rm < 0 ) ? 4 : -1 );	// S: bottom right / bottom left / the guard
+	else if ( rm > 0 )	dir = 1;										// D: right
+	else if ( rm < 0 )	dir = 2;										// A: left
+
+	if ( dir >= 0 )
+		guardAnim = poses[dir];
+	else if ( poses == poseSingle )
+		guardAnim = ( pm->animations[BOTH_MANUALBLOCK_GUARD].numFrames > 0 ) ? BOTH_MANUALBLOCK_GUARD : BOTH_P1_S1_T_;
+	else
+		guardAnim = poses[0];
+	PM_SetAnim( SETANIM_TORSO, guardAnim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD );
+	if ( pm->ps->torsoAnim == guardAnim && pm->ps->torsoTimer < 100 )
+		pm->ps->torsoTimer = 100;
 }
 
 void PmoveSingle (pmove_t *pmove) {
-	if ( JK2SABER() && pmove->ps->clientNum < MAX_CLIENTS ) { PmoveSingle_JK2( pmove ); return; } // JK2 1.02 (bg_pmove_jk2.c)
-	int mb2ManualQuad = -1;
+	if ( JK2SABER() && pmove->ps->clientNum < MAX_CLIENTS ) { BG_ManualBlockCmd( pmove->ps, &pmove->cmd ); PmoveSingle_JK2( pmove ); return; } // JK2 1.02 (bg_pmove_jk2.c)
 	qboolean stiffenedUp = qfalse;
 	float gDist = 0;
 	qboolean noAnimate = qfalse;
@@ -14648,38 +14716,7 @@ void PmoveSingle (pmove_t *pmove) {
 	pm = pmove;
 	PM_WeaponDefCmd();	// NicJK: a weapon of its own picked: its base, and which
 
-	// MB2-style manual block (g_mb2manualblock): alt attack held with a lit saber is the guard.
-	// While guarding there is no saber throw, kick or kata from alt attack, and no running.
-	// Alt attack together with use is the saber throw. userInt3 carries the guard to everyone.
-	if ( MB2BLOCK() && pm->ps->weapon == WP_SABER && pm->ps->clientNum < MAX_CLIENTS )
-	{
-		const qboolean guard = ( (pm->cmd.buttons & BUTTON_ALT_ATTACK) && !(pm->cmd.buttons & BUTTON_USE)
-			&& !pm->ps->saberInFlight && !BG_SabersOff( pm->ps ) && pm->ps->stats[STAT_HEALTH] > 0 ) ? qtrue : qfalse;
-
-		pm->ps->userInt3 = guard ? 1 : 0;
-		if ( guard )
-		{
-			// guard with attack held is a manual block, not a swing (the server times it and decides it)
-			if ( pm->cmd.buttons & BUTTON_ATTACK )
-			{
-				mb2ManualQuad = BG_MB2ManualBlockQuad( pm->cmd.forwardmove, pm->cmd.rightmove );
-				pm->cmd.buttons &= ~BUTTON_ATTACK;
-			}
-			pm->cmd.buttons &= ~BUTTON_ALT_ATTACK;
-			if ( pm->cmd.forwardmove > 64 ) pm->cmd.forwardmove = 64;
-			if ( pm->cmd.forwardmove < -64 ) pm->cmd.forwardmove = -64;
-			if ( pm->cmd.rightmove > 64 ) pm->cmd.rightmove = 64;
-			if ( pm->cmd.rightmove < -64 ) pm->cmd.rightmove = -64;
-		}
-		else if ( (pm->cmd.buttons & BUTTON_ALT_ATTACK) && (pm->cmd.buttons & BUTTON_USE) )
-		{
-			pm->cmd.buttons &= ~BUTTON_USE;	// the throw, not a use
-		}
-	}
-	else if ( MB2BLOCK() )
-	{
-		pm->ps->userInt3 = 0;
-	}
+	BG_ManualBlockCmd( pm->ps, &pm->cmd );	// NicJK: the Manual Block Button
 
 #ifdef _CGAME
 	if (cgs.serverMod != SVMOD_JAPLUS || pm->ps->weapon != WP_MELEE) {
@@ -16275,38 +16312,7 @@ void PmoveSingle (pmove_t *pmove) {
 		PM_Footsteps();
 	}
 
-	// MB2-style manual block: a plain guard keeps the style's own stance (as in MB2); a manual block (guard
-	// with attack held and a direction key) shows the parry pose for that side. The timer is kept topped up
-	// so the walking/standing animations do not take the torso back while it is held.
-	if ( mb2ManualQuad >= 0 && pm->ps->userInt3 && pm->ps->weapon == WP_SABER && pm->ps->clientNum < MAX_CLIENTS
-		&& pm->ps->weaponTime <= 0 && pm->ps->forceHandExtend == HANDEXTEND_NONE
-		&& ( pm->ps->saberMove == LS_READY || ( pm->ps->saberMove >= LS_PARRY_UP && pm->ps->saberMove <= LS_PARRY_LL ) )
-		&& !BG_SabersOff( pm->ps ) && !pm->ps->saberInFlight && pm->ps->stats[STAT_HEALTH] > 0 )
-	{
-		static const int poseSingle[] = { BOTH_P1_S1_T_, BOTH_P1_S1_TR, BOTH_P1_S1_TR, BOTH_P1_S1_BR, BOTH_P1_S1_BR, BOTH_P1_S1_BL, BOTH_P1_S1_TL, BOTH_P1_S1_TL };
-		static const int poseDual[] = { BOTH_P6_S6_T_, BOTH_P6_S6_TR, BOTH_P6_S6_TR, BOTH_P6_S6_BR, BOTH_P6_S6_BR, BOTH_P6_S6_BL, BOTH_P6_S6_TL, BOTH_P6_S6_TL };
-		static const int poseStaff[] = { BOTH_P7_S7_T_, BOTH_P7_S7_TR, BOTH_P7_S7_TR, BOTH_P7_S7_BR, BOTH_P7_S7_BR, BOTH_P7_S7_BL, BOTH_P7_S7_TL, BOTH_P7_S7_TL };
-		// pose index: top, top right, right, bottom right, (unused), bottom left, left, top left
-		int idx, guardAnim;
-		switch ( mb2ManualQuad ) {
-		case Q_T:  idx = 0; break;
-		case Q_TR: idx = 1; break;
-		case Q_R:  idx = 2; break;
-		case Q_BR: idx = 3; break;
-		case Q_BL: idx = 5; break;
-		case Q_L:  idx = 6; break;
-		case Q_TL: idx = 7; break;
-		default:   idx = 0; break;
-		}
-		guardAnim = poseSingle[idx];
-		if ( pm->ps->fd.saberAnimLevel == SS_DUAL )
-			guardAnim = poseDual[idx];
-		else if ( pm->ps->fd.saberAnimLevel == SS_STAFF )
-			guardAnim = poseStaff[idx];
-		PM_SetAnim( SETANIM_TORSO, guardAnim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD );
-		if ( pm->ps->torsoAnim == guardAnim && pm->ps->torsoTimer < 100 )
-			pm->ps->torsoTimer = 100;
-	}
+	PM_ManualBlockStance();	// NicJK: the Manual Block Button's stance
 
 	// entering / leaving water splashes
 	PM_WaterEvents();

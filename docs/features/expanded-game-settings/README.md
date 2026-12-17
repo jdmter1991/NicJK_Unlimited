@@ -4,8 +4,9 @@ NicJK's expanded game settings: gameplay additions a server can turn on one by o
 **off by default**, and all of them can be set in the game's host menu under Advanced > NicJK Expanded Options
 (the Expanded Game Settings section) or from the console.
 
-Clients predict every movement and attack addition: the setting reaches them in the server info, so the moves
-feel the same as any other.
+Clients predict every movement and attack addition: the settings reach them in the server info, packed into one
+key (`njkx`, written by `G_UpdateExpandedInfo` from the game's own values) so they cannot push the 1024-character
+server info over its limit. The moves feel the same as any other.
 
 | Setting | Adds | Page |
 |---|---|---|

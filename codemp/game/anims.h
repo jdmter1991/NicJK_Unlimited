@@ -1857,6 +1857,8 @@ typedef enum //# animNumber_e
 	BOTH_CIN_49,		//# Level specific cinematic
 	BOTH_CIN_50,		//# Level specific cinematic
 
+	BOTH_MANUALBLOCK_GUARD,	//# NicJK: the Manual Block Button's guard - saber in both hands, upright in front (1 frame)
+
 	//# #eol
 	MAX_ANIMATIONS,
 	MAX_TOTALANIMATIONS,

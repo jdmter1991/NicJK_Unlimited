@@ -2272,6 +2272,7 @@ static void PmoveSingle_JK2( pmove_t *pmove ) {
 	PM_Footsteps_JK2();
 
 	// entering / leaving water splashes
+	{ extern void PM_ManualBlockStance( void ); PM_ManualBlockStance(); }	// NicJK: the Manual Block Button's stance
 	PM_WaterEvents();
 
 	// snap some parts of playerstate to save network bandwidth (the engine rounds to nearest)

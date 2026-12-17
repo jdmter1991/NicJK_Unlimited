@@ -1388,6 +1388,9 @@ typedef struct siegePers_s
 #define BUTTON_DASH				8192
 #define BUTTON_STRAFEBOT		16384
 #define BUTTON_TARGET			32768
+// NicJK: the Manual Block Button (+block). Bit 16: sent only between engines that both use the 32-bit button field
+// (the server's systeminfo "sv_ucmd32", the client's userinfo "ucmd32" - see msg_ucmdButtonBits); otherwise never set
+#define BUTTON_BLOCK			(1<<16)
 
 // Here's an interesting bit.  The bots in TA used buttons to do additional gestures.
 // I ripped them out because I didn't want too many buttons given the fact that I was already adding some for JK2.

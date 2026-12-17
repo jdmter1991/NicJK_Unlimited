@@ -17,6 +17,7 @@
 		descAlignment				ITEM_ALIGN_CENTER		
 		popup
 		outOfBoundsClick
+		disableColor			.45 .45 .45 1		// (options the selected saber system does not have)
 
 		onESC 
 		{ 
@@ -124,6 +125,11 @@
 			text				"Ledge Grab:"
 			descText			"Players grab ledges while jumping or falling, hang, move along and climb up."
 			cvar				"g_ledgeGrab"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			rect				5 75 270 20 
 			textalign			ITEM_ALIGN_RIGHT
 			textalignx			150
@@ -165,6 +171,11 @@
 			text				"Single Player Attacks:"
 			descText			"Pull attacks, the staff's SP kicks and hilt bash, and the long leap attack."
 			cvar				"g_spAttacks"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			rect				5 99 270 20 
 			textalign			ITEM_ALIGN_RIGHT
 			textalignx			150
@@ -206,6 +217,11 @@
 			text				"Acrobatic Attacks:"
 			descText			"Close-range jump attacks, flip stab, flip attack, jump spin kick, staff spin and back kicks."
 			cvar				"g_acrobaticAttacks"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			rect				5 123 270 20 
 			textalign			ITEM_ALIGN_RIGHT
 			textalignx			150
@@ -247,6 +263,11 @@
 			text				"Melee Grabs:"
 			descText			"Fists: attack + alt attack grabs whoever is in front (needed for Expanded Melee)."
 			cvar				"g_debugMelee"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			rect				5 147 270 20 
 			textalign			ITEM_ALIGN_RIGHT
 			textalignx			150
@@ -288,6 +309,11 @@
 			text				"Expanded Melee:"
 			descText			"Melee grabs: to the left a throw, with no direction the third hold."
 			cvar				"g_expandedMelee"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			rect				5 171 270 20 
 			textalign			ITEM_ALIGN_RIGHT
 			textalignx			150
@@ -329,6 +355,11 @@
 			text				"Boss Melee:"
 			descText			"Tavion's ground slam, Alora's spin throw and Kyle's grab holds from Single Player."
 			cvar				"g_bossMelee"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			rect				5 195 270 20 
 			textalign			ITEM_ALIGN_RIGHT
 			textalignx			150
@@ -370,6 +401,11 @@
 			text				"Single Player Force:"
 			descText			"Single Player Force animations; with grabs also Sith Kiss and Jedi Tornado (fists)."
 			cvar				"g_spForces"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			cvarFloatList
 			{
 				"Off"	0
@@ -417,6 +453,11 @@
 			text				"Force Combos:"
 			descText			"Protect, Absorb and Rage together; Speed with Rage faster still."
 			cvar				"g_forceCombo"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			rect				285 99 270 20 
 			textalign			ITEM_ALIGN_RIGHT
 			textalignx			150
@@ -458,6 +499,11 @@
 			text				"Gripper Speed:"
 			descText			"How fast a player moves while gripping someone."
 			cvar				"g_gripSpeedScale"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			cvarFloatList
 			{
 				"Default"	0
@@ -507,6 +553,11 @@
 			text				"Saber While Gripped:"
 			descText			"What a gripped player's saber does."
 			cvar				"g_gripOpenSaber"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			cvarFloatList
 			{
 				"Turns Off"	0
@@ -554,6 +605,11 @@
 			text				"Free Special Moves:"
 			descText			"Special saber moves cost no Force."
 			cvar				"g_saberNoForceDrain"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			cvarFloatList
 			{
 				"Off"	0
@@ -601,6 +657,11 @@
 			text				"Push Knocked Down:"
 			descText			"Push and Pull work on players who are knocked down."
 			cvar				"g_pushPullKnockDown"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			rect				285 195 270 20 
 			textalign			ITEM_ALIGN_RIGHT
 			textalignx			150
@@ -642,6 +703,11 @@
 			text				"Absorb Scale:"
 			descText			"How much Force Absorb gives back from Lightning, Drain and Grip."
 			cvar				"g_absorbScale"
+			cvarTest			"g_jk2_102sabersystem"
+			disableCvar
+			{
+				"1"
+			}
 			cvarFloatList
 			{
 				"Default"	0
@@ -669,6 +735,68 @@
 			{ 
 				hide 			nicjkExpButton13
 			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton20
+			style				WINDOW_STYLE_SHADER
+			rect 				5 219 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem20
+			group				grpsettings
+			type				ITEM_TYPE_YESNO
+			text				"Manual Block Button:"
+			descText			"Players may block with a held Manual Block key (each turns it on in the saber options)."
+			cvar				"g_manualBlock"
+			rect				5 219 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton20
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton20
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkexp_jk2note
+			group				none
+			text				"Greyed out: the JK2 1.02 saber system has none of these"
+			cvarTest			"g_jk2_102sabersystem"
+			showCvar
+			{
+				"1"
+			}
+      			rect				5 330 550 16
+			font				4
+			textscale			0.8
+			textalign			ITEM_ALIGN_CENTER		
+			textalignx			275
+			textaligny			-2	
+			forecolor			1 .682 0 1
+      			visible				1 
+      			decoration 
 		}
 
 		itemDef 

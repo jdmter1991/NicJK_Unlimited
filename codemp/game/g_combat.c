@@ -4793,6 +4793,14 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 		return;
 	}
 
+	if ( mod == MOD_SABER && targ->client && attacker && attacker->client && attacker != targ && damage > 0 ) {
+		// NicJK: Manual Block Button statistics (bot evaluation): saber hits that landed, overall and while holding the block
+		extern int g_manualBlockStats[8];
+		g_manualBlockStats[0]++;
+		if ( targ->client->ps.userInt3 )
+			g_manualBlockStats[1]++;
+	}
+
 	if ( (targ->flags&FL_SHIELDED) && mod != MOD_SABER  && !targ->client)
 	{//magnetically protected, this thing can only be damaged by lightsabers
 		return;

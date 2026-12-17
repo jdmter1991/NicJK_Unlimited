@@ -326,7 +326,7 @@ static int botSchedWhy[6];	/* why a bot counted as in a fight: hurt, in the air,
 //          below is not taken, whatever asked for it (a fight, an evasion, a path)
 #define BOTF_CLIFF		2097152
 // 4194304: walk in a saber fight. Close to a visible saber enemy the bot moves at walking speed
-//          (better footing, and with MB2 blocking it keeps the guard and regains block points).
+//          (better footing).
 //          It still runs to close a gap, after an enemy who is getting away, when evading or
 //          breaking off hurt, while jumping or doing a special, with a gun, and with a flag.
 #define BOTF_WALK		4194304
@@ -337,9 +337,8 @@ static int botSchedWhy[6];	/* why a bot counted as in a fight: hurt, in the air,
 //          once ("instant counter"); after blocking a swing, strike straight back ("riposte");
 //          at the edge of reach and with nothing happening, circle him instead of closing straight.
 #define BOTF_DUEL		8388608
-// 16777216: MB2 manual block (with g_mb2manualblock): a swing read in time is met with a manual block
-//          (attack pressed while guarding, direction keys on the side the swing comes from), aimed for
-//          the perfect block too when read well enough, which disarms the attacker. 1.5 s cooldown.
+// 16777216: unused (was: the Manual Block Button; bots now use it whenever g_manualBlock is on - see
+//          the Manual Block section in BotInputToUserCommand).
 #define BOTF_MBLOCK		16777216
 // 33554432: tactics for the JK2 1.02 saber rules (g_jk2_102sabersystem); does nothing without them.
 //          Guard instead of swinging into a swing that lands first, the red DFA, tapping in saber
@@ -597,11 +596,7 @@ static void Bot_ObjectiveThink(bot_state_t* bs);
 static int botEvalObj[8];		// thinks by job: none, carry home, get our dropped flag, chase their carrier, escort, go for their flag, guard
 static int botEvalObjDirect, botEvalObjWp, botEvalWpThinks, botEvalNoWpThinks;
 static int botEvalCliffStops, botEvalFallDeaths, botEvalCliffJumps;
-extern int g_mb2Stats[6];
-extern int G_MB2PerfectBlockZone( gentity_t *attacker );
-static int botEvalMb2LowBp, botEvalMb2Manual, botEvalMb2SwingNoGuard;
-extern int g_mb2MbStats[4];
-static int botEvalMb2Guard, botEvalMb2PbTry, botEvalWalkFrames, botEvalRunFrames;
+static int botEvalManualBlockFrames, botEvalManualBlockReads, botEvalManualBlockBackoff, botEvalManualBlockRipostes, botEvalWalkFrames, botEvalRunFrames;
 static int botEvalDuelHold, botEvalDuelCounter, botEvalDuelRiposte, botEvalDuelCircle;
 /*
 ==============
@@ -1115,12 +1110,27 @@ static void BotEval_Report(void) {
 	trap->Print("BOTEVAL duel timing: frames held at the edge of reach %d, counters into a recovering enemy %d, ripostes after a block %d, frames circling %d\n",
 		botEvalDuelHold, botEvalDuelCounter, botEvalDuelRiposte, botEvalDuelCircle);
 	trap->Print("BOTEVAL combat walking: frames walked %d, frames run while an enemy was close %d\n", botEvalWalkFrames, botEvalRunFrames);
-	if ((g_mb2manualblock.integer && !g_jk2_102sabersystem.integer)) {
-		trap->Print("BOTEVAL mb2 block: guarded hits blocked %d of which perfect blocks %d, guarded hits that got through %d, disarms %d, hits on players not guarding %d, from behind %d; bot guard frames %d, perfect-block aims %d\n",
-			g_mb2Stats[0], g_mb2Stats[1], g_mb2Stats[2], g_mb2Stats[3], g_mb2Stats[4], g_mb2Stats[5], botEvalMb2Guard, botEvalMb2PbTry);
-		trap->Print("BOTEVAL mb2 block: bot frames backing off with no block points left %d\n", botEvalMb2LowBp);
-		trap->Print("BOTEVAL mb2 manual block: started %d (by bots %d), matched the swing %d, matched + perfect = attacker disarmed %d, attacker kept his saber (guarding) %d; bot frames swinging instead of guarding %d\n",
-			g_mb2MbStats[0], botEvalMb2Manual, g_mb2MbStats[1], g_mb2MbStats[2], g_mb2MbStats[3], botEvalMb2SwingNoGuard);
+	{
+		extern int g_manualBlockStats[8];
+		trap->Print("BOTEVAL saber blocks %d, saber hits landed %d\n", g_manualBlockStats[2], g_manualBlockStats[0]);
+	}
+	if (g_manualBlock.integer) {
+		extern int g_manualBlockStats[8];
+		trap->Print("BOTEVAL manual block button: swings read %d, bot frames holding the block %d, ripostes %d, frames backing off (low block points) %d\n",
+			botEvalManualBlockReads, botEvalManualBlockFrames, botEvalManualBlockRipostes, botEvalManualBlockBackoff);
+		trap->Print("BOTEVAL manual block button: saber blocks %d (while holding the block %d), saber hits landed %d (on players holding the block %d)\n",
+			g_manualBlockStats[2], g_manualBlockStats[3], g_manualBlockStats[0], g_manualBlockStats[1]);
+		trap->Print("BOTEVAL manual block button: blocks with a direction held %d, of which the parry was the side held %d; special moves blocked %d, guards broken (block points ran out) %d\n",
+			g_manualBlockStats[4], g_manualBlockStats[5], g_manualBlockStats[6], g_manualBlockStats[7]);
+		{
+			extern int g_manualBlockFail[32];
+			int r;
+			trap->Print("BOTEVAL manual block button: block checks while held %d; refused by check #:", g_manualBlockFail[0]);
+			for ( r = 1; r < 32; r++ )
+				if ( g_manualBlockFail[r] )
+					trap->Print(" %d=%d", r, g_manualBlockFail[r]);
+			trap->Print("\n");
+		}
 	}
 	trap->Print("BOTEVAL cliffs: jumps with nothing to land on refused %d\n", botEvalCliffJumps);
 	trap->Print("BOTEVAL cliffs: steps over an edge refused %d; deaths by falling %d, of which right after a navigation jump %d, after being hit %d, other %d\n",
@@ -1854,6 +1864,9 @@ An enemy with Absorb up turns lightning, drain and grip into force for himself.
 */
 void Bot_HoldButtons(bot_state_t* bs, int buttons, int ms);
 qboolean Bot_SendGenCmd(bot_state_t* bs, int genCmd, int debounceMs);
+// the Manual Block Button: until this time a read enemy swing is about to land on the bot - it starts no swing, style
+// change or Force power then (each would leave its saber unable to block when the hit arrives)
+static int botMbThreatUntil[MAX_CLIENTS];
 static int BotPred_BladeHits(gentity_t* attacker, gentity_t* target, int horizonMs);
 static qboolean Bot_ForceCrowded(bot_state_t* bs, float radius) {
 	int i;
@@ -2144,7 +2157,7 @@ static void Bot_ForceTactics(bot_state_t* bs) {
 		}
 	} else if ((known & (1 << FP_SABERTHROW)) && ps->weapon == WP_SABER && ps->fd.saberAnimLevel != SS_STAFF && !ps->saberInFlight
 		&& !ps->saberHolstered && ps->fd.forcePower >= 30 && Bot_ForceOK(bs, FP_SABERTHROW, qfalse) && Q_irand(1, 100) <= BT(bs, BT_THROW_CHANCE)) {
-		Bot_HoldButtons(bs, (g_mb2manualblock.integer && !g_jk2_102sabersystem.integer) ? (BUTTON_ALT_ATTACK | BUTTON_USE) : BUTTON_ALT_ATTACK, 800);	// with MB2 blocking alt attack alone is the guard
+		Bot_HoldButtons(bs, BUTTON_ALT_ATTACK, 800);
 		nextUse[bs->client] = level.time + Q_irand(5000, 9000) * pause / 100;
 		botEvalForceUse[4]++;
 	}
@@ -2244,6 +2257,12 @@ swinging at us, when we are hurt.
 static qboolean BotJ2_GenCmdNow(bot_state_t* bs, usercmd_t* ucmd, int genCmd, int debounceMs) {
 	if (ucmd->generic_cmd || bs->inputGenCmd || level.time < bs->inputGenCmdTime) {
 		return qfalse;
+	}
+	if (level.time < botMbThreatUntil[bs->client]
+		&& (genCmd == GENCMD_SABERATTACKCYCLE || (genCmd >= GENCMD_FORCE_HEAL && genCmd <= GENCMD_FORCE_SEEING))
+		&& !(genCmd == GENCMD_FORCE_THROW && g_entities[bs->client].client
+			&& g_entities[bs->client].client->ps.fd.forceGripBeingGripped > level.time)) {
+		return qfalse;	// the Manual Block Button: a read swing is about to land
 	}
 	ucmd->generic_cmd = (byte)genCmd;
 	bs->inputGenCmdTime = level.time + debounceMs;
@@ -2737,101 +2756,95 @@ static void BotInputToUserCommand_Head(bot_state_t* bs, bot_input_t* bi, usercmd
 		}
 	}
 
-	// MB2-style manual blocking (g_mb2manualblock): hold the guard when a saber can reach us, and
-	// aim at the side an incoming swing comes from to perfect-block it. Higher skill reads more
-	// swings and reacts sooner. Alt attack together with use stays the saber throw.
-	if ((g_mb2manualblock.integer && !g_jk2_102sabersystem.integer) && cl && cl->ps.weapon == WP_SABER && (ucmd->buttons & BUTTON_USE)
-		&& !(bs->inputHoldUntil > level.time && (bs->inputHoldButtons & BUTTON_USE))
-		&& !(botUsePress[bs->client] > level.time && botUsePress[bs->client] < level.time + 3000)) {
-		// the old "press use now and then in case something is usable" would turn a guard into a saber
-		// throw (alt attack + use): with MB2 blocking, use is only pressed when meant
-		ucmd->buttons &= ~BUTTON_USE;
-	}
-	if ((g_mb2manualblock.integer && !g_jk2_102sabersystem.integer) && cl && cl->ps.weapon == WP_SABER && cl->ps.stats[STAT_HEALTH] > 0
-		&& !(ucmd->buttons & BUTTON_USE) && !(bs->currentEnemy && bs->currentEnemy->client && bs->frame_Enemy_Vis)) {
-		// no enemy chosen, or not in sight: still guard against anyone swinging a saber close by
-		int i;
-		for (i = 0; i < MAX_CLIENTS; i++) {
-			const gentity_t *o = &g_entities[i];
-			if (i == bs->client || !o->inuse || !o->client || o->health <= 0 || OnSameTeam(&g_entities[bs->client], (gentity_t *)o)
-				|| o->client->ps.weapon != WP_SABER || !BG_SaberInAttack(o->client->ps.saberMove)) {
-				continue;
-			}
-			if (DistanceSquared(o->client->ps.origin, cl->ps.origin) < 140.0f * 140.0f) {
-				ucmd->buttons &= ~BUTTON_ATTACK;	// guarding and swinging do not go together (attack would be a manual block)
-				ucmd->buttons |= BUTTON_ALT_ATTACK;
-				botEvalMb2Guard++;
-				break;
-			}
-		}
-	}
-	if ((g_mb2manualblock.integer && !g_jk2_102sabersystem.integer) && cl && cl->ps.weapon == WP_SABER && cl->ps.stats[STAT_HEALTH] > 0
-		&& bs->currentEnemy && bs->currentEnemy->client && bs->frame_Enemy_Vis && !(ucmd->buttons & BUTTON_USE)) {
-		static int pbMove[MAX_CLIENTS], pbGo[MAX_CLIENTS], mbGo[MAX_CLIENTS];
-		const qboolean wantsSwing = (ucmd->buttons & BUTTON_ATTACK) ? qtrue : qfalse;
+	// the Manual Block Button (g_manualBlock): with it on, bots fight defensively - block, then strike back. Off: none
+	// of this runs and the bot logic is untouched.
+	//  - a read enemy swing in reach (its wind-up or the swing; one read per swing, 20 % per skill level): no swing,
+	//    style change or Force power of our own; hold the block, aimed at the swing's side, when it is about to land
+	//    (0.4 s) or he is very close
+	//  - he is open (his blade bounced off a block, he is staggered, returning, or has no saber out): strike now
+	//  - our block points under 15: step back at walking pace until they come back; strike only at openings
+	if (g_manualBlock.integer && cl && cl->ps.weapon == WP_SABER && cl->ps.stats[STAT_HEALTH] > 0
+		&& !BG_SabersOff(&cl->ps) && !cl->ps.saberInFlight && bs->currentEnemy && bs->currentEnemy->client && bs->frame_Enemy_Vis) {
+		extern qboolean PM_SaberInStart(int move);
+		extern qboolean PM_SaberInReturn(int move);
+		extern qboolean PM_SaberInBounce(int move);
+		extern qboolean PM_SaberInBrokenParry(int move);
+		extern qboolean PM_SaberInKnockaway(int move);
+		extern qboolean PM_SaberInDeflect(int move);
+		static int mbMove[MAX_CLIENTS], mbGo[MAX_CLIENTS];
 		const gclient_t *ec = bs->currentEnemy->client;
-		const float d = bs->frame_Enemy_Len;
-		const qboolean enemySwinging = (ec->ps.weapon == WP_SABER && (BG_SaberInAttack(ec->ps.saberMove) || BG_SaberInSpecial(ec->ps.saberMove))) ? qtrue : qfalse;
+		const float dist = bs->frame_Enemy_Len;
+		const qboolean enemySaber = (ec->ps.weapon == WP_SABER && !BG_SabersOff(&ec->ps) && !ec->ps.saberInFlight) ? qtrue : qfalse;
+		const qboolean enemySwinging = (enemySaber && (BG_SaberInAttack(ec->ps.saberMove) || BG_SaberInSpecial(ec->ps.saberMove)
+			|| PM_SaberInStart(ec->ps.saberMove))) ? qtrue : qfalse;
+		const qboolean enemyOpen = (!enemySaber || PM_SaberInBounce(ec->ps.saberMove) || PM_SaberInBrokenParry(ec->ps.saberMove)
+			|| PM_SaberInDeflect(ec->ps.saberMove) || PM_SaberInReturn(ec->ps.saberMove)
+			|| ec->ps.forceHandExtend != HANDEXTEND_NONE) ? qtrue : qfalse;
+		const qboolean ownReady = (!BG_SaberInAttack(cl->ps.saberMove) && !PM_SaberInBrokenParry(cl->ps.saberMove)
+			&& !PM_SaberInBounce(cl->ps.saberMove)) ? qtrue : qfalse;
 		int skill = (int)bs->settings.skill;
 		if (skill < 1) skill = 1;
 		if (skill > 5) skill = 5;
-		if (cl->mb2bp < 12.0f && d < 240.0f) {
-			// out of block points: a guard now only gets the saber knocked away. Back off at
-			// walking pace, which also lets the points come back.
-			ucmd->forwardmove = -64;
-			if (ucmd->rightmove > 64) ucmd->rightmove = 64;
-			if (ucmd->rightmove < -64) ucmd->rightmove = -64;
-			ucmd->buttons &= ~BUTTON_ATTACK;
-			botEvalMb2LowBp++;
-		} else if (wantsSwing && !(enemySwinging && BotPred_BladeHits(bs->currentEnemy, &g_entities[bs->client], 250) >= 0)) {
-			// the bot means to swing and nothing is about to land: swing, without the guard (in MB2 attack
-			// while guarding is a manual block, not a swing)
-			ucmd->buttons &= ~BUTTON_ALT_ATTACK;
-			botEvalMb2SwingNoGuard++;
-		} else if (ec->ps.weapon == WP_SABER && !BG_SabersOff(&ec->ps) && (d < 150.0f || (d < 240.0f && enemySwinging))) {
-			ucmd->buttons &= ~BUTTON_ATTACK;
-			ucmd->buttons |= BUTTON_ALT_ATTACK;
-			botEvalMb2Guard++;
-			if (enemySwinging) {
-				if (pbMove[bs->client] != ec->ps.saberMove) {	// a new swing: decide once whether this one is read
-					pbMove[bs->client] = ec->ps.saberMove;
-					pbGo[bs->client] = (Q_irand(1, 100) <= skill * 18) ? 1 : 0;
-					mbGo[bs->client] = (Q_irand(1, 100) <= skill * 14) ? 1 : 0;
-				}
-				if ((bs->features & BOTF_MBLOCK) && mbGo[bs->client] && level.time >= cl->mb2mbReady
-					&& BotPred_BladeHits(bs->currentEnemy, &g_entities[bs->client], 100 + skill * 30) >= 0) {
-					// manual block: press attack with the keys for the side the swing comes from
-					const int want = G_MB2PerfectBlockZone(bs->currentEnemy);
-					int fm = 0, rm = 0;
-					if (want == Q_T || want == Q_TL || want == Q_TR) fm = 64;
-					if (want == Q_BL || want == Q_BR) fm = -64;
-					if (want == Q_L || want == Q_TL || want == Q_BL) rm = -64;
-					if (want == Q_R || want == Q_TR || want == Q_BR) rm = 64;
-					if (fm || rm) {
-						ucmd->forwardmove = fm;
-						ucmd->rightmove = rm;
-						ucmd->buttons |= BUTTON_ATTACK;
-						mbGo[bs->client] = 0;	// one try per swing
-						botEvalMb2Manual++;
-					}
-				}
-				if (pbGo[bs->client] && BotPred_BladeHits(bs->currentEnemy, &g_entities[bs->client], 120 + skill * 40) >= 0) {
-					const int zone = G_MB2PerfectBlockZone(bs->currentEnemy);
-					const float off = g_mb2pbZone.value + 4.0f;
-					float dyaw = 0, dpitch = 0;
-					if (zone == Q_TL || zone == Q_L || zone == Q_BL) dyaw = off;	// aim left of him
-					if (zone == Q_TR || zone == Q_R || zone == Q_BR) dyaw = -off;
-					if (zone == Q_TL || zone == Q_T || zone == Q_TR) dpitch = -off;	// aim above him
-					if (zone == Q_BL || zone == Q_BR) dpitch = off;
-					if (zone >= 0) {
-						ucmd->angles[YAW] += ANGLE2SHORT(dyaw);
-						ucmd->angles[PITCH] += ANGLE2SHORT(dpitch);
-						botEvalMb2PbTry++;
-					}
-				}
-			} else {
-				pbMove[bs->client] = -1;
+		if (!enemySwinging) {
+			mbMove[bs->client] = -1;
+		} else if (mbMove[bs->client] != ec->ps.saberMove) {	// a new swing: decide once whether this one is read
+			mbMove[bs->client] = ec->ps.saberMove;
+			mbGo[bs->client] = (Q_irand(1, 100) <= skill * 20) ? 1 : 0;
+			if (mbGo[bs->client]) botEvalManualBlockReads++;
+		}
+
+		if (cl->mbPoints < 15.0f) {
+			// out of block points: keep out of reach until they come back; only an opening is worth a strike
+			if (dist < 200.0f && !enemyOpen) {
+				ucmd->forwardmove = -64;
+				if (ucmd->rightmove > 64) ucmd->rightmove = 64;
+				if (ucmd->rightmove < -64) ucmd->rightmove = -64;
+				ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+				botEvalManualBlockBackoff++;
 			}
+		}
+		else if (enemySwinging && mbGo[bs->client] && dist < 260.0f) {
+			// a read swing in reach: keep the saber free, and hold the block when it is about to land
+			botMbThreatUntil[bs->client] = level.time + 150;
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_FORCEPOWER | BUTTON_FORCEGRIP
+				| BUTTON_FORCE_LIGHTNING | BUTTON_FORCE_DRAIN);
+			if (dist < 110.0f || BotPred_BladeHits(bs->currentEnemy, &g_entities[bs->client], 400) >= 0) {
+				// the block pose follows the movement keys: the side the block will parry on - the enemy's swing's start
+				// quadrant mirrored into our view (G_ManualBlockSideForAttack) - so the pose already points where the
+				// synced parry goes; a swing from below or unknown: by where his blade is
+				const int q = (ec->ps.saberMove > LS_NONE && ec->ps.saberMove < LS_MOVE_MAX) ? saberMoveData[ec->ps.saberMove].startQuad : -1;
+				int fm = 64, rm = 0;
+				if (q == Q_T) { fm = 64; rm = 0; }
+				else if (q == Q_TL || q == Q_L) { fm = 64; rm = 64; }		// his left: our upper right
+				else if (q == Q_TR || q == Q_R) { fm = 64; rm = -64; }		// his right: our upper left
+				else if (q == Q_BL) { fm = -64; rm = 64; }					// our lower right
+				else if (q == Q_BR) { fm = -64; rm = -64; }					// our lower left
+				else {
+					const bladeInfo_t *bl = &ec->saber[0].blade[0];
+					vec3_t eye, tip, diff, fwdA = { 0, 0, 0 }, right;
+					float rightdot;
+					VectorCopy(cl->ps.origin, eye);
+					eye[2] += cl->ps.viewheight;
+					VectorMA(bl->muzzlePoint, bl->length * 0.66f, bl->muzzleDir, tip);
+					VectorSubtract(tip, eye, diff);
+					diff[2] = 0;
+					VectorNormalize(diff);
+					fwdA[YAW] = cl->ps.viewangles[YAW];
+					AngleVectors(fwdA, NULL, right, NULL);
+					rightdot = DotProduct(right, diff);
+					fm = -64;
+					rm = (rightdot >= 0) ? 64 : -64;
+				}
+				ucmd->forwardmove = fm;
+				ucmd->rightmove = rm;
+				ucmd->buttons |= BUTTON_BLOCK;
+				botEvalManualBlockFrames++;
+			}
+		}
+		else if (enemyOpen && enemySaber && dist <= 130.0f && ownReady && !(ucmd->buttons & BUTTON_BLOCK)) {
+			// he is open: strike back now
+			ucmd->buttons |= BUTTON_ATTACK;
+			botEvalManualBlockRipostes++;
 		}
 	}
 	if (cl && cl->ps.groundEntityNum != ENTITYNUM_NONE && cl->ps.stats[STAT_HEALTH] > 0
@@ -3479,6 +3492,12 @@ Extended bot input helpers
 qboolean Bot_SendGenCmd(bot_state_t* bs, int genCmd, int debounceMs) {
 	if (level.time < bs->inputGenCmdTime || bs->inputGenCmd) {
 		return qfalse;
+	}
+	if (level.time < botMbThreatUntil[bs->client]
+		&& (genCmd == GENCMD_SABERATTACKCYCLE || (genCmd >= GENCMD_FORCE_HEAL && genCmd <= GENCMD_FORCE_SEEING))
+		&& !(genCmd == GENCMD_FORCE_THROW && g_entities[bs->client].client
+			&& g_entities[bs->client].client->ps.fd.forceGripBeingGripped > level.time)) {
+		return qfalse;	// a read swing is about to land: keep the saber free to block
 	}
 	if (botFpRecover[bs->client] && !botGenCmdBypass && genCmd >= GENCMD_FORCE_HEAL && genCmd <= GENCMD_FORCE_SEEING
 		&& !(genCmd == GENCMD_FORCE_THROW && g_entities[bs->client].client
@@ -14149,7 +14168,7 @@ static void Bot_SelectStyleTwoBlades( bot_state_t *bs, gclient_t *cl ) {
 	current = cl->ps.fd.saberAnimLevel;
 	vP = Bot_StyleValue( primary, enemyStyle );
 	vS = Bot_StyleValue( secondary, enemyStyle );
-	if ( !dual && g_spAttacks.integer && !g_mb2manualblock.integer && !g_jk2_102sabersystem.integer
+	if ( !dual && g_spAttacks.integer && !g_jk2_102sabersystem.integer
 		&& bs->frame_Enemy_Vis && bs->frame_Enemy_Len < 300 ) {
 		vP += 0.3f;	// SP attacks: up close the staff has the hilt bash and the double kicks (knockdowns)
 	}
@@ -15734,7 +15753,7 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 				}
 			}
 			if (!want && style == SS_STAFF && !secondary && g_spAttacks.integer && !g_jk2_102sabersystem.integer
-				&& !g_mb2manualblock.integer && level.time >= bs->seqKickCooldown && dist <= 110 && bs->frame_Enemy_Vis
+				&& level.time >= bs->seqKickCooldown && dist <= 110 && bs->frame_Enemy_Vis
 				&& sp->weaponTime <= 400	// (the kick starts as the saber returns: not in the middle of a long move)
 				&& !enemySwinging		// a swing coming in is parried first, which takes the kick's moment
 				&& !(sp->saberMove >= LS_S_TL2BR && sp->saberMove <= LS_S_T2B)	// a swing start runs on into its attack
@@ -15764,7 +15783,7 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 					bs->seqKickCooldown = level.time + Q_irand(900, 1600);	// nobody placed for a kick: look again soon
 				}
 			}
-			if (!want && g_bossMelee.integer && !g_jk2_102sabersystem.integer && !g_mb2manualblock.integer
+			if (!want && g_bossMelee.integer && !g_jk2_102sabersystem.integer
 				&& sp->weaponTime <= 400 && !(sp->saberMove >= LS_S_TL2BR && sp->saberMove <= LS_S_T2B)	// (it starts as the saber returns)
 				&& level.time >= bs->seqBossCooldown && bs->frame_Enemy_Vis && sp->fd.forcePower >= 55 && dist <= 160
 				&& !sp->saberInFlight && !enemySwinging) {
@@ -15791,7 +15810,7 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 					want = BOTSEQ_BOSSMELEE;
 				}
 			}
-			if (!want && g_acrobaticAttacks.integer && !g_jk2_102sabersystem.integer && !g_mb2manualblock.integer && ready
+			if (!want && g_acrobaticAttacks.integer && !g_jk2_102sabersystem.integer && ready
 				&& level.time >= bs->seqAltJumpCooldown && bs->frame_Enemy_Vis && sp->fd.forcePower >= 30 && dist <= 140
 				&& !sp->saberInFlight) {
 				// acrobatic attacks: forward + jump + alt attack, chosen by style as PM_JAPlusAltAttackJump does - the strong

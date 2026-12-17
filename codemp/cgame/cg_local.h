@@ -2392,7 +2392,7 @@ typedef struct cgs_s {
 	int			jcinfo;
 	int			jcinfo2;
 	int         taystJKinfo;
-	int         mb2manualblock;	// server's g_mb2manualblock, for predicting the guard
+	int         manualBlock;	// server's g_manualBlock: the Manual Block Button is allowed (for predicting it)
 	int         jk2_102sabersystem;	// server's g_jk2_102sabersystem (JK2 1.02 saber system)
 	int			exLedgeGrab;		// NicJK server's g_ledgeGrab (the ledge grab)
 	int			exSPAttacks;	// NicJK server's g_spAttacks (the Single Player attacks)
