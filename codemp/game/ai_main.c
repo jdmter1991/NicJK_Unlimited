@@ -770,7 +770,8 @@ static int botEvalNavSteers, botEvalNavJumps, botEvalNavGoals;
 #define BOTSEQ_PULLATTACK	7	// JA+ SP attacks: Force Pull, then back + attack into the pull swing as the enemy arrives
 #define BOTSEQ_LONGLEAP		8	// JA+ SP attacks: run with Force Speed, then jump + attack into the long leap attack
 #define BOTSEQ_ALTJUMP		9	// JA+ new DFAs (jp_allowNewDFA): forward + jump + alt attack - flip stab, jump spin kick, flip attack
-#define BOTSEQ_MAX			10
+#define BOTSEQ_BOSSMELEE	10	// Single Player boss melee (jp_allowSPBossMelee): crouch + alt attack - Tavion's slam; + back with dual sabers Alora's spin throw
+#define BOTSEQ_MAX			11
 
 static int botEvalSeqTried[BOTSEQ_MAX], botEvalSeqStarted[BOTSEQ_MAX];	// indexed by BOTSEQ_*
 
@@ -1145,6 +1146,7 @@ static void BotEval_Report(void) {
 		botEvalSeqTried[BOTSEQ_SPKICK], botEvalSeqStarted[BOTSEQ_SPKICK], botEvalSeqTried[BOTSEQ_PULLATTACK], botEvalSeqStarted[BOTSEQ_PULLATTACK],
 		botEvalSeqTried[BOTSEQ_LONGLEAP], botEvalSeqStarted[BOTSEQ_LONGLEAP]);
 	trap->Print("BOTEVAL JA+ new DFAs: forward + jump + alt attack moves tried %d started %d\n", botEvalSeqTried[BOTSEQ_ALTJUMP], botEvalSeqStarted[BOTSEQ_ALTJUMP]);
+	trap->Print("BOTEVAL SP boss melee: ground slams / spin throws tried %d started %d\n", botEvalSeqTried[BOTSEQ_BOSSMELEE], botEvalSeqStarted[BOTSEQ_BOSSMELEE]);
 	trap->Print("BOTEVAL defence: evasions %d, disengages when hurt %d, defensive force uses %d\n", botEvalEvades, botEvalDisengages, botEvalDefForce);
 	trap->Print("BOTEVAL crouch special failures: not ducked %d, rolling %d, saber busy %d, in air %d, other %d\n",
 		botEvalLungeFail[0], botEvalLungeFail[1], botEvalLungeFail[2], botEvalLungeFail[3], botEvalLungeFail[4]);
@@ -3212,7 +3214,7 @@ static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercm
 		const playerState_t *sps = &g_entities[bs->client].client->ps;
 
 		const qboolean inFwdRoll = (sps->legsAnim == BOTH_ROLL_F) ? qtrue : qfalse;
-		const int maxFrames = (bs->seqType == BOTSEQ_ROLLSTAB) ? 44 : (bs->seqType == BOTSEQ_LONGLEAP) ? 48 : (bs->seqType == BOTSEQ_PULLATTACK) ? 24 : (bs->seqType == BOTSEQ_SPKICK) ? 16 : 9;
+		const int maxFrames = (bs->seqType == BOTSEQ_ROLLSTAB) ? 44 : (bs->seqType == BOTSEQ_LONGLEAP) ? 48 : (bs->seqType == BOTSEQ_PULLATTACK) ? 24 : (bs->seqType == BOTSEQ_SPKICK) ? 16 : (bs->seqType == BOTSEQ_BOSSMELEE) ? 18 : 9;
 		const int keepGenCmd = ucmd->generic_cmd;
 		qboolean started;
 
@@ -3222,6 +3224,7 @@ static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercm
 		case BOTSEQ_PULLATTACK:	started = (sps->saberMove == LS_PULL_ATTACK_STAB || sps->saberMove == LS_PULL_ATTACK_SWING) ? qtrue : qfalse; break;
 		case BOTSEQ_LONGLEAP:	started = (sps->saberMove == LS_LEAP_ATTACK) ? qtrue : qfalse; break;
 		case BOTSEQ_ALTJUMP:	started = (sps->saberMove == LS_FLIP_STAB || sps->saberMove == LS_JUMP_BACKKICK_SPIN || sps->saberMove == LS_JUMP_BACKFLIP_ATCK) ? qtrue : qfalse; break;
+		case BOTSEQ_BOSSMELEE:	started = (sps->legsAnim == BOTH_TAVION_SCEPTERGROUND || sps->saberMove == LS_ALORA_SPIN_THROW) ? qtrue : qfalse; break;
 		case BOTSEQ_BACKATTACK:	started = (sps->saberMove == LS_A_BACK || sps->saberMove == LS_A_BACK_CR || sps->saberMove == LS_A_BACKSTAB) ? qtrue : qfalse; break;
 		default:				started = BG_SaberInSpecial(sps->saberMove); break;
 		}
@@ -3278,6 +3281,12 @@ static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercm
 				ucmd->forwardmove = bs->seqKickFwd;
 				ucmd->rightmove = bs->seqKickRight;
 				if (bs->seqFrame >= 1) ucmd->buttons |= BUTTON_ALT_ATTACK;
+				break;
+			case BOTSEQ_BOSSMELEE:
+				// crouch, then alt attack (with back for the spin throw); no other direction
+				ucmd->forwardmove = bs->seqKickFwd;
+				ucmd->upmove = -127;
+				if (bs->seqFrame >= 2) ucmd->buttons |= BUTTON_ALT_ATTACK;
 				break;
 			case BOTSEQ_ALTJUMP:
 				// forward, then forward + jump + alt attack together (PM_JAPlusAltAttackJump: rising or on the ground)
@@ -15755,6 +15764,33 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 					bs->seqKickCooldown = level.time + Q_irand(900, 1600);	// nobody placed for a kick: look again soon
 				}
 			}
+			if (!want && jp_allowSPBossMelee.integer && !g_jk2_102sabersystem.integer && !g_mb2manualblock.integer
+				&& sp->weaponTime <= 400 && !(sp->saberMove >= LS_S_TL2BR && sp->saberMove <= LS_S_T2B)	// (it starts as the saber returns)
+				&& level.time >= bs->seqBossCooldown && bs->frame_Enemy_Vis && sp->fd.forcePower >= 55 && dist <= 160
+				&& !sp->saberInFlight && !enemySwinging) {
+				// Single Player boss melee. Tavion's ground slam knocks down and throws everyone within 300 (and hurts
+				// those within 150) but roots the bot for nearly three seconds: worth it with two or more enemies close,
+				// or one close and open. Alora's spin throw (dual sabers) hits all around: two close, or one open.
+				const qboolean dualSpin = (sp->fd.saberAnimLevelBase == SS_DUAL && style == SS_DUAL) ? qtrue : qfalse;
+				const qboolean open = (enemyRecovering || enemyVulnerable) ? qtrue : qfalse;
+				int around = 0, i;
+				for (i = 0; i < MAX_CLIENTS; i++) {
+					const gentity_t *o = &g_entities[i];
+					if (i == bs->client || !o->inuse || !o->client || o->health <= 0 || o->client->sess.sessionTeam == TEAM_SPECTATOR
+						|| OnSameTeam(&g_entities[bs->client], (gentity_t *)o)) {
+						continue;
+					}
+					if (DistanceSquared(o->client->ps.origin, bs->origin) < (dualSpin ? 110.0f * 110.0f : 160.0f * 160.0f)) {
+						around++;
+					}
+				}
+				bs->seqBossCooldown = level.time + Q_irand(800, 1400);	// look again soon
+				if ((around >= 2 && Q_irand(1, 100) <= 60) || (open && dist <= (dualSpin ? 90 : 120) && Q_irand(1, 100) <= 25)) {
+					bs->seqKickFwd = dualSpin ? -127 : 0;
+					bs->seqBossCooldown = level.time + Q_irand(10000, 16000);
+					want = BOTSEQ_BOSSMELEE;
+				}
+			}
 			if (!want && jp_allowNewDFA.integer && !g_jk2_102sabersystem.integer && !g_mb2manualblock.integer && ready
 				&& level.time >= bs->seqAltJumpCooldown && bs->frame_Enemy_Vis && sp->fd.forcePower >= 30 && dist <= 140
 				&& !sp->saberInFlight) {
@@ -15820,7 +15856,7 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 			&& want == BOTSEQ_JUMPATTACK && style == SS_STRONG) {
 			want = 0;	// JK2 1.02: the red DFA comes only from a jump at the start of a swing (Bot_JK2Tactics)
 		}
-		if (want && !ready && want != BOTSEQ_ROLLSTAB && want != BOTSEQ_SPKICK) {	// (a kick sequence lets go of attack itself: the kick starts as the saber returns)
+		if (want && !ready && want != BOTSEQ_ROLLSTAB && want != BOTSEQ_SPKICK && want != BOTSEQ_BOSSMELEE) {	// (a kick sequence lets go of attack itself: the kick starts as the saber returns)
 			// the saber is mid-swing: stop pressing attack for a moment so it returns to ready
 			bs->seqPrepType = want;
 			bs->seqPrepUntil = level.time + 300;

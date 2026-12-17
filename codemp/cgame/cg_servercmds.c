@@ -254,6 +254,11 @@ void CG_ParseServerinfo( void ) {
 	cgs.jpLedgeGrab = atoi(Info_ValueForKey(info, "jp_ledgeGrab"));
 	cgs.jpAllowSPattacks = atoi(Info_ValueForKey(info, "jp_allowSPattacks"));
 	cgs.jpAllowNewDFA = atoi(Info_ValueForKey(info, "jp_allowNewDFA"));
+	cgs.jpAllowSPBossMelee = atoi(Info_ValueForKey(info, "jp_allowSPBossMelee"));
+	cgs.jpAllowSPForces = atoi(Info_ValueForKey(info, "jp_allowSPForces"));
+	cgs.jpForceCombo = atoi(Info_ValueForKey(info, "jp_forceCombo"));
+	cgs.jpGripSpeedScale = atof(Info_ValueForKey(info, "jp_gripSpeedScale"));
+	cgs.jpSaberNoForceDrain = atoi(Info_ValueForKey(info, "jp_saberNoForceDrain"));
 	cgs.mb2manualblock = atoi(Info_ValueForKey(info, "g_mb2manualblock"));
 	cgs.jkajk2sabersystem = cgs.jk2_102sabersystem ? 0 : atoi(Info_ValueForKey(info, "g_jka_jk2_102sabersystem"));
 	if (cgs.jk2_102sabersystem || cgs.jkajk2sabersystem)

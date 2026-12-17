@@ -1726,6 +1726,8 @@ typedef enum {
 	LS_JUMP_BACKKICK_SPIN,
 	LS_JUMP_BACKFLIP_ATCK,
 	LS_FLIP_STAB,
+	// NicJK: Single Player boss melee (jp_allowSPBossMelee)
+	LS_ALORA_SPIN_THROW,
 
 
 	LS_MOVE_MAX//

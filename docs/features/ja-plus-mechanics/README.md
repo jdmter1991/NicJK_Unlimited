@@ -14,8 +14,9 @@ features as before.
 | `jp_allowSPattacks 1` | Single Player attacks: pull attacks, SP kicks, hilt bash, long leap | [sp-attacks.md](sp-attacks.md) |
 | `jp_allowNewDFA 1` | New DFAs, flips and kicks | [new-dfa.md](new-dfa.md) |
 | `jp_allowExpandedMelee 1` | Melee grabs: the throw and the third hold | [expanded-melee.md](expanded-melee.md) |
+| `jp_allowSPBossMelee 1` | Single Player boss melee: ground slam, spin throw, Kyle's holds | [sp-boss-melee.md](sp-boss-melee.md) |
+| `jp_allowSPForces 1`/`2` and others | Single Player Force animations, Sith Kiss, Jedi Tornado, force combos and more | [sp-forces.md](sp-forces.md) |
 
-Still to come: Single Player boss melee and the JA+ Force moves (see the project plan).
 
 ## Animations
 

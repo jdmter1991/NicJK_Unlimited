@@ -2397,6 +2397,11 @@ typedef struct cgs_s {
 	int			jpLedgeGrab;		// NicJK server's jp_ledgeGrab (JA+'s ledge grab)
 	int			jpAllowSPattacks;	// NicJK server's jp_allowSPattacks (JA+'s Single Player attacks)
 	int			jpAllowNewDFA;		// NicJK server's jp_allowNewDFA (JA+'s new DFAs, flips and kicks)
+	int			jpAllowSPBossMelee;	// NicJK server's jp_allowSPBossMelee (Single Player boss melee)
+	int			jpAllowSPForces;	// NicJK server's jp_allowSPForces (JA+'s Single Player Force)
+	int			jpForceCombo;		// NicJK server's jp_forceCombo
+	float		jpGripSpeedScale;	// NicJK server's jp_gripSpeedScale
+	int			jpSaberNoForceDrain;	// NicJK server's jp_saberNoForceDrain
 	int         jkajk2sabersystem;	// server's g_jka_jk2_102sabersystem (fourth system "jka_jk2_1.02"; 0 while the JK2 1.02 one is on)
 	qboolean	pluginSet;
 	qboolean	legacyProtocol; //for compatibility with 1.00 servers

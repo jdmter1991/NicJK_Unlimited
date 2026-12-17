@@ -3986,7 +3986,7 @@ static int JP_JAPlusSaberDamage(gentity_t *self)
 			return G_GetAttackDamage(self, 2, 60, 0.5f);
 		if (saberMove == LS_SPINATTACK || saberMove == LS_SPINATTACK_DUAL)
 			return 10;
-		if (saberMove == LS_SPINATTACK_ALORA)
+		if (saberMove == LS_SPINATTACK_ALORA || saberMove == LS_ALORA_SPIN_THROW)
 			return (int)(G_GetAttackDamage(self, 2, 60, 0.5f) * 0.25f);
 		if ((BG_KickingAnim(self->client->ps.legsAnim) || BG_KickingAnim(self->client->ps.torsoAnim)) && saberMove != LS_A_BACKFLIP_ATK)
 			return 2;
@@ -8107,6 +8107,176 @@ static void G_TossTheMofo(gentity_t *ent, vec3_t tossDir, float tossStr)
 	}
 }
 
+// NicJK, jp_allowSPBossMelee: Kyle's grab holds with the Single Player timing (g_active.cpp's grapple code):
+// the hits land at the same moments of the hold as there (counted from its start, so other skeletons with
+// other animation lengths keep them), with its damage for a grabbed enemy. The punches end with a throw back
+// and a knockdown, the knee and throw with its fourth blow, and the third hold - which hurts nobody in stock
+// multiplayer - throws him off in the flying animation. self is the grabber, victim the one held.
+static qboolean G_SPGrappleBeats( gentity_t *self, gentity_t *victim )
+{
+	static const int pa1[][3] = { { 16, 3, 5 }, { 2016, 5, 8 }, { 3066, 10, 20 } };
+	static const int pa2[][3] = { { 1293, 7, 10 }, { 1793, 3, 5 }, { 2443, 10, 15 }, { 3443, 10, 20 } };
+	static const int pa3[][3] = { { 1400, 5, 8 }, { 2100, 5, 8 }, { 3550, 7, 12 } };
+	const int anim = self->client->ps.torsoAnim;
+	const int (*beats)[3];
+	int numBeats, beat, elapsed;
+
+	switch ( anim )
+	{
+	case BOTH_KYLE_PA_1: beats = pa1; numBeats = 3; break;
+	case BOTH_KYLE_PA_2: beats = pa2; numBeats = 4; break;
+	case BOTH_KYLE_PA_3: beats = pa3; numBeats = 3; break;
+	default: return qfalse;
+	}
+	beat = self->client->grappleState - 1;
+	if ( beat < 0 || beat >= numBeats )
+	{
+		return qtrue;
+	}
+	elapsed = (int)BG_AnimLength( self->localAnimIndex, (animNumber_t)anim ) - self->client->ps.torsoTimer;
+	if ( elapsed < beats[beat][0] )
+	{
+		return qtrue;
+	}
+
+	{
+		const int vAnim = victim->client->ps.torsoAnim, vTime = victim->client->ps.torsoTimer;
+		const qboolean last = ( beat == numBeats - 1 ) ? qtrue : qfalse;
+
+		G_Damage( victim, self, self, NULL, self->client->ps.origin, Q_irand( beats[beat][1], beats[beat][2] ), 0, MOD_MELEE );
+		if ( victim->health > 0 && !( last && anim != BOTH_KYLE_PA_2 ) )
+		{//the hit may have put him in a pain anim: he stays in the hold
+			victim->client->ps.torsoAnim = vAnim;
+			victim->client->ps.torsoTimer = vTime;
+			victim->client->ps.legsAnim = vAnim;
+			victim->client->ps.legsTimer = vTime;
+			victim->client->ps.weaponTime = vTime;
+		}
+		self->client->grappleState++;
+		if ( !last )
+		{
+			return qtrue;
+		}
+	}
+
+	// the end of the hold
+	self->client->grappleState = 0;
+	victim->client->grappleState = 0;
+	if ( anim != BOTH_KYLE_PA_2 && victim->health > 0 )
+	{
+		vec3_t dir;
+
+		VectorSubtract( victim->client->ps.origin, self->client->ps.origin, dir );
+		dir[2] = 0;
+		VectorNormalize( dir );
+		dir[2] = 0.25f;
+		if ( anim == BOTH_KYLE_PA_3 )
+		{//thrown off in the flying animation
+			G_SetAnim( victim, &victim->client->pers.cmd, SETANIM_BOTH, BOTH_PLAYER_PA_3_FLY, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, 0 );
+			G_Damage( victim, self, self, NULL, self->client->ps.origin, Q_irand( 10, 20 ), 0, MOD_MELEE );
+		}
+		G_Throw( victim, dir, 100 );
+		if ( victim->health > 0 && BG_KnockDownable( &victim->client->ps ) )
+		{
+			victim->client->ps.forceHandExtend = HANDEXTEND_KNOCKDOWN;
+			victim->client->ps.forceHandExtendTime = level.time + 1300;
+			victim->client->ps.forceDodgeAnim = 0;
+		}
+		victim->client->ps.otherKiller = self->s.number;
+		victim->client->ps.otherKillerTime = level.time + 5000;
+		victim->client->ps.otherKillerDebounceTime = level.time + 100;
+	}
+	return qtrue;
+}
+
+// NicJK, jp_allowSPBossMelee: Tavion's ground slam (Single Player's Tavion_ScepterSlam, done with the
+// player's right hand / saber): a warm-up as it starts, then about 1.55 seconds in, where the blow lands in
+// front of him, everyone within 300 is thrown out (harder the closer) and knocked down if on the ground or
+// within 150, where he also takes 20-30.
+static void G_BossSlam( gentity_t *self )
+{
+	gclient_t *cl = self->client;
+
+	if ( cl->bossSlamState == 0 )
+	{
+		G_PlayEffectID( G_EffectIndex( "scepter/slam_warmup.efx" ), cl->renderInfo.handRPoint, vec3_origin );
+		G_Sound( self, CHAN_ITEM, G_SoundIndex( "sound/weapons/scepter/slam_warmup.wav" ) );
+		cl->bossSlamState = 1;
+	}
+	if ( cl->bossSlamState == 1 && cl->ps.legsTimer <= 1200 )
+	{
+		const float radius = 300.0f, halfRad = radius / 2.0f;
+		vec3_t fwd, handle, bottom, mins, maxs, entDir, flat;
+		int touch[MAX_GENTITIES], numEnts, i;
+		trace_t tr;
+
+		cl->bossSlamState = 2;
+		VectorSet( flat, 0, cl->ps.viewangles[YAW], 0 );
+		AngleVectors( flat, fwd, NULL, NULL );
+		VectorCopy( cl->renderInfo.handRPoint, handle );
+		if ( VectorCompare( handle, vec3_origin ) )
+		{//no hand position yet: just in front
+			VectorMA( cl->ps.origin, 32.0f, fwd, handle );
+		}
+		VectorCopy( handle, bottom );
+		bottom[2] -= 128.0f;
+		JP_Trace( &tr, handle, NULL, NULL, bottom, self->s.number, MASK_SOLID, qfalse, 0, 0 );
+		G_PlayEffectID( G_EffectIndex( "scepter/slam.efx" ), tr.endpos, tr.plane.normal );
+		G_Sound( self, CHAN_WEAPON, G_SoundIndex( "sound/weapons/scepter/slam.wav" ) );
+
+		for ( i = 0; i < 3; i++ )
+		{
+			mins[i] = tr.endpos[i] - radius;
+			maxs[i] = tr.endpos[i] + radius;
+		}
+		numEnts = trap->EntitiesInBox( mins, maxs, touch, MAX_GENTITIES );
+		for ( i = 0; i < numEnts; i++ )
+		{
+			gentity_t *ent = &g_entities[touch[i]];
+			float dist, throwStr;
+
+			if ( ent == self || !ent->inuse || !ent->client || ent->health <= 0 || (ent->flags & FL_NO_KNOCKBACK)
+				|| ent->client->sess.sessionTeam == TEAM_SPECTATOR || !G_CanBeEnemy( self, ent )
+				|| (ent->s.eType == ET_NPC && ent->s.NPC_class == CLASS_VEHICLE) )
+			{
+				continue;
+			}
+			VectorSubtract( ent->client->ps.origin, tr.endpos, entDir );
+			dist = VectorNormalize( entDir );
+			if ( dist > radius )
+			{
+				continue;
+			}
+			if ( dist < halfRad )
+			{
+				G_Damage( ent, self, self, vec3_origin, ent->client->ps.origin, Q_irand( 20, 30 ), DAMAGE_NO_KNOCKBACK, MOD_MELEE );
+			}
+			if ( ent->s.NPC_class == CLASS_RANCOR || ent->s.NPC_class == CLASS_ATST )
+			{
+				continue;
+			}
+			throwStr = 10.0f + (radius - dist) / 4.0f;
+			if ( throwStr > 85.0f )
+			{
+				throwStr = 85.0f;
+			}
+			entDir[2] += 0.1f;
+			VectorNormalize( entDir );
+			G_Throw( ent, entDir, throwStr );
+			if ( ent->health > 0 && (dist < halfRad || ent->client->ps.groundEntityNum != ENTITYNUM_NONE)
+				&& ent->client->ps.forceHandExtend != HANDEXTEND_KNOCKDOWN && BG_KnockDownable( &ent->client->ps ) && G_KickDownable( ent ) )
+			{
+				ent->client->ps.forceHandExtend = HANDEXTEND_KNOCKDOWN;
+				ent->client->ps.forceHandExtendTime = level.time + 1100;
+				ent->client->ps.forceDodgeAnim = 0;
+				ent->client->ps.otherKiller = self->s.number;
+				ent->client->ps.otherKillerTime = level.time + 5000;
+				ent->client->ps.otherKillerDebounceTime = level.time + 100;
+			}
+		}
+	}
+}
+
 static gentity_t *G_KickTrace( gentity_t *ent, vec3_t kickDir, float kickDist, vec3_t kickEnd, int kickDamage, float kickPush )
 {
 	vec3_t	traceOrg, traceEnd, kickMins, kickMaxs;
@@ -8872,9 +9042,17 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 		return;
 	}
 
+	if (self->client->ps.legsAnim != BOTH_TAVION_SCEPTERGROUND)
+	{//(a new ground slam starts from its warm-up again)
+		self->client->bossSlamState = 0;
+	}
 	if ((BG_KickingAnim(self->client->ps.legsAnim) || (!(SaberKickTweak(self)) /*!d_saberKickTweak.integer*/ && (self->client->ps.legsAnim == BOTH_JUMPATTACK7))))//JAPRO
 	{ //do some kick traces and stuff if we're in the appropriate anim
 		G_KickSomeMofos(self);
+	}
+	else if (self->client->ps.legsAnim == BOTH_TAVION_SCEPTERGROUND && jp_allowSPBossMelee.integer)
+	{ //Tavion's ground slam
+		G_BossSlam(self);
 	}
 	else if (self->client->ps.torsoAnim == BOTH_KYLE_GRAB)
 	{ //try to grab someone
@@ -8973,7 +9151,10 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 					}
 
 					//check for smashy events
-					if (self->client->ps.torsoAnim == BOTH_KYLE_PA_1)
+					if (jp_allowSPBossMelee.integer && G_SPGrappleBeats(self, grappler))
+					{//NicJK: the Single Player timing of Kyle's holds
+					}
+					else if (self->client->ps.torsoAnim == BOTH_KYLE_PA_1)
 					{ //grab punch
                         if (self->client->grappleState == 1)
 						{ //smack

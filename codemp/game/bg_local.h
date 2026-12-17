@@ -178,6 +178,35 @@ void BG_CycleInven(playerState_t *ps, int direction);
 #endif
 #define NJK_JAPLUS_NEWKICKS()	NJK_NEWDFA_GLA( 0 )
 
+// NicJK: Single Player boss melee (jp_allowSPBossMelee) - Tavion's ground slam, Alora's spin throw
+#ifdef _GAME
+#define NJK_SPBOSSMELEE()		( jp_allowSPBossMelee.integer != 0 )
+#else
+#define NJK_SPBOSSMELEE()		( cgs.jpAllowSPBossMelee != 0 )
+#endif
+#define NJK_BOSSSLAM_POWER		50		// Force for Tavion's ground slam
+
+// NicJK: JA+'s Single Player Force (jp_allowSPForces) - 1 the SP Force animations, 2 also Sith Kiss and Jedi Tornado
+#ifdef _GAME
+#define NJK_SPFORCES()			( jp_allowSPForces.integer )
+#else
+#define NJK_SPFORCES()			( cgs.jpAllowSPForces )
+#endif
+// NicJK: JA+'s jp_forceCombo and jp_gripSpeedScale (speeds, so predicted)
+#ifdef _GAME
+#define NJK_FORCECOMBO()		( jp_forceCombo.integer )
+#define NJK_GRIPSPEED()			( jp_gripSpeedScale.value )
+#else
+#define NJK_FORCECOMBO()		( cgs.jpForceCombo )
+#define NJK_GRIPSPEED()			( cgs.jpGripSpeedScale )
+#endif
+// NicJK: JA+'s jp_saberNoForceDrain - 1 special saber moves cost no force, 2 katas neither
+#ifdef _GAME
+#define NJK_SABERNODRAIN()		( jp_saberNoForceDrain.integer )
+#else
+#define NJK_SABERNODRAIN()		( cgs.jpSaberNoForceDrain )
+#endif
+
 // MB2 manual block is ignored while the JK2 1.02 saber system is on (1.02 blocks automatically).
 #ifdef _GAME
 #define MB2BLOCK() ( g_mb2manualblock.integer != 0 && !JK2SABER() )

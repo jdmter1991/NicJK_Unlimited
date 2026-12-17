@@ -490,7 +490,8 @@ typedef struct bot_state_s
 	int seqBackCooldown;		// earliest level.time for the next back attack / stab-down
 	int seqKickCooldown;		// earliest level.time for the next JA+ SP kick / hilt bash (jp_allowSPattacks)
 	int seqLeapCooldown;
-	int seqAltJumpCooldown;		// earliest level.time for the next JA+ forward + jump + alt attack move (jp_allowNewDFA)		// earliest level.time for the next JA+ SP long leap (jp_allowSPattacks)
+	int seqAltJumpCooldown;
+	int seqBossCooldown;		// earliest level.time for the next ground slam / spin throw (jp_allowSPBossMelee)		// earliest level.time for the next JA+ forward + jump + alt attack move (jp_allowNewDFA)		// earliest level.time for the next JA+ SP long leap (jp_allowSPattacks)
 	signed char seqKickFwd, seqKickRight;	// BOTSEQ_SPKICK: the direction keys that pick the kick
 	int seqPrepType;			// special the bot is waiting to start (saber must return to ready)
 	int seqPrepUntil;			// until then attack is released so the saber can return to ready

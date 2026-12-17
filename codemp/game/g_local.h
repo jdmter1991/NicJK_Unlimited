@@ -1143,6 +1143,9 @@ struct gclient_s {
 	int			throwingIndex;
 	int			beingThrown;
 	int			doingThrow;
+	int			bossSlamState;
+	int			jpTornadoBy;	// NicJK jp_allowSPForces 2: held in a Jedi Tornado by client jpTornadoBy-1 (0 none)
+	qboolean	jpTornadoThrown;	// ... and already thrown	// NicJK jp_allowSPBossMelee: 0 none, 1 Tavion's ground slam warming up, 2 slammed
 
 	float		hiddenDist;//How close ents have to be to pick you up as an enemy
 	vec3_t		hiddenDir;//Normalized direction in which NPCs can't see you (you are hidden)

@@ -12571,10 +12571,14 @@ void BG_AdjustClientSpeed(playerState_t *ps, usercmd_t *cmd, int svTime)
 		{
 			//keep grip at normal runspeed if in racemode like jk2
 		}
+		else if (NJK_GRIPSPEED() > 0.0f)
+		{//NicJK: JA+'s jp_gripSpeedScale
+			ps->speed *= (NJK_GRIPSPEED() < 0.4f) ? 0.4f : (NJK_GRIPSPEED() > 1.01f) ? 1.01f : NJK_GRIPSPEED();
+		}
 #ifdef _GAME
 		else if (JK2O_TWEAKFORCE & FT_FASTGRIP)
 #else
-		if (cgs.serverMod == SVMOD_JAPLUS || (cgs.serverMod == SVMOD_JAPRO && cgs.jcinfo & JAPRO_CINFO_FASTGRIP))
+		else if (cgs.serverMod == SVMOD_JAPLUS || (cgs.serverMod == SVMOD_JAPRO && cgs.jcinfo & JAPRO_CINFO_FASTGRIP))
 #endif
 			ps->speed *= 0.8f;
 		else
@@ -12582,6 +12586,22 @@ void BG_AdjustClientSpeed(playerState_t *ps, usercmd_t *cmd, int svTime)
 	}
 //[JAPRO - Serverside + Clientside - Force - Add fast grip option - End]
 
+	if (NJK_FORCECOMBO())
+	{//NicJK: JA+'s jp_forceCombo - speed x1.7, rage x1.3 on top of it, the slowdown after rage only while it is off
+		if (ps->fd.forcePowersActive & (1 << FP_SPEED))
+		{
+			ps->speed *= 1.7f;
+		}
+		if (ps->fd.forcePowersActive & (1 << FP_RAGE))
+		{
+			ps->speed *= 1.3f;
+		}
+		else if (ps->fd.forceRageRecoveryTime > svTime)
+		{
+			ps->speed *= 0.75f;
+		}
+	}
+	else
 //JAPRO - Serverside - Force Combo - Start
 #ifdef _GAME
  	if ((JK2O_TWEAKFORCE & FT_FORCECOMBO) && ps->fd.forcePowersActive & (1 << FP_SPEED) && ps->fd.forcePowersActive & (1 << FP_RAGE))
@@ -14753,6 +14773,7 @@ void PmoveSingle (pmove_t *pmove) {
 		pm->ps->saberMove == LS_A_BACKSTAB || pm->ps->saberMove == LS_A_FLIP_STAB ||
 		pm->ps->saberMove == LS_A_FLIP_SLASH || pm->ps->saberMove == LS_A_JUMP_T__B_ ||
 		pm->ps->saberMove == LS_DUAL_LR || pm->ps->saberMove == LS_DUAL_FB
+		|| pm->ps->saberMove == LS_ALORA_SPIN_THROW	// (rooted, as Alora)
 #ifdef _CGAME
 		|| (cgs.serverMod == SVMOD_JAPLUS && (pm->ps->saberMove == LS_SPINATTACK_ALORA || pm->ps->saberMove == LS_SPINATTACK_JAPLUS))
 #endif
@@ -14818,6 +14839,14 @@ void PmoveSingle (pmove_t *pmove) {
 			PM_JAPlusNewMoveControl(&stiffenedUp);
 		}
 #endif
+	}
+	else if (pm->ps->torsoAnim == BOTH_ALORA_SPIN_THROW && pm->ps->forceHandExtend == HANDEXTEND_TAUNT && NJK_SPFORCES() >= 2)
+	{//Jedi Tornado (jp_allowSPForces 2): the thrower spins where he stands
+		stiffenedUp = qtrue;
+	}
+	else if (pm->ps->legsAnim == BOTH_TAVION_SCEPTERGROUND && pm->ps->legsTimer > 0)
+	{//Tavion's ground slam (jp_allowSPBossMelee): rooted, as in Single Player
+		stiffenedUp = qtrue;
 	}
 	else if (BG_InGrappleMove(pm->ps->torsoAnim))
 	{
@@ -15036,6 +15065,28 @@ void PmoveSingle (pmove_t *pmove) {
 		if (pm->cmd.upmove > 0)
 		{
 			pm->cmd.upmove = 0;
+		}
+	}
+
+	if (NJK_SPFORCES() && (pm->cmd.forwardmove || pm->cmd.rightmove || pm->cmd.upmove || (pm->cmd.buttons & (BUTTON_ATTACK|BUTTON_ALT_ATTACK))))
+	{//JA+'s Single Player Force animations (jp_allowSPForces) give way as soon as you move or attack
+		switch (pm->ps->torsoAnim)
+		{
+		case BOTH_MINDTRICK1: case BOTH_MINDTRICK2:
+		case BOTH_FORCEHEAL_START: case BOTH_FORCEHEAL_STOP: case BOTH_FORCEHEAL_QUICK:
+		case BOTH_FORCE_RAGE:
+		case BOTH_FORCE_DRAIN: case BOTH_FORCE_DRAIN_START: case BOTH_FORCE_DRAIN_HOLD: case BOTH_FORCE_DRAIN_RELEASE:
+		case BOTH_FORCE_ABSORB: case BOTH_FORCE_ABSORB_START: case BOTH_FORCE_ABSORB_END:
+		case BOTH_FORCE_PROTECT: case BOTH_FORCE_PROTECT_FAST:
+			if (pm->ps->forceHandExtend == HANDEXTEND_TAUNT)
+			{
+				pm->ps->forceHandExtendTime = 0;
+				pm->ps->torsoTimer = 0;
+				pm->ps->legsTimer = 0;
+			}
+			break;
+		default:
+			break;
 		}
 	}
 

@@ -368,6 +368,7 @@ saberMoveData_t	saberMoveData[LS_MOVE_MAX] = {//							NB:randomized
 	{"Ja+ JumpBackKickSpin",	BOTH_JUMP_BACKKICK_SPIN,Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_TIGHT,	LS_READY,	LS_READY,	1000},	// LS_JUMP_BACKKICK_SPIN
 	{"Ja+ JumpBackKickFlip",	BOTH_JUMP_BACKFLIP_ATCK,Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_TIGHT,	LS_READY,	LS_READY,	1000},	// LS_JUMP_BACKFLIP_ATCK
 	{"Ja+ FlipSaberStab",		BOTH_FLIP_STAB,			Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_TIGHT,	LS_READY,	LS_READY,	850	},	// LS_FLIP_STAB
+	{"AloraSpinThrow",		BOTH_ALORA_SPIN_THROW,	Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_WIDE,	LS_READY,	LS_READY,	200	},	// LS_ALORA_SPIN_THROW
 
 };
 
@@ -2327,6 +2328,14 @@ static qboolean PM_CheckEnemyPresence( int dir, float radius )
 #define SABER_ALT_ATTACK_POWER_FB	25//30/50?
 
 extern qboolean PM_SaberInReturn( int move ); //bg_panimate.c
+
+// the force a special saber move costs (NicJK: none with JA+'s jp_saberNoForceDrain - 1 the specials, 2 katas too)
+static void PM_SaberSpecialDrain( int cost, qboolean kata )
+{
+	if ( NJK_SABERNODRAIN() >= (kata ? 2 : 1) )
+		return;
+	BG_ForcePowerDrain( pm->ps, FP_GRIP, cost );
+}
 saberMoveName_t PM_CheckPullAttack( void )
 {
 	if ( NJK_SPATTACKS() )
@@ -2346,7 +2355,7 @@ saberMoveName_t PM_CheckPullAttack( void )
 			}
 			else
 			{
-				BG_ForcePowerDrain( pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB );
+				PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 				return (pm->ps->fd.saberAnimLevel == SS_FAST) ? LS_PULL_ATTACK_STAB : LS_PULL_ATTACK_SWING;
 			}
 		}
@@ -2452,7 +2461,7 @@ saberMoveName_t PM_CheckPullAttack( void )
 			*/
 			if ( doMove )
 			{
-				BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB );
+				PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 				return pullAttackMove;
 			}
 		}
@@ -2582,7 +2591,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 			&& BG_EnoughForcePowerForMove( SABER_ALT_ATTACK_POWER_LR ) )//have enough power
 		{//cartwheel right
 			if (allowCartwheels || (pm->ps->fd.saberAnimLevel == SS_STAFF)) { //dunno why do this if they cant cart..?
-				BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_LR);
+				PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_LR, qfalse );
 			}
 			if ( overrideJumpRightAttackMove != LS_INVALID )
 			{//overridden with another move
@@ -2645,7 +2654,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 			&& BG_EnoughForcePowerForMove( SABER_ALT_ATTACK_POWER_LR ) )//have enough power
 		{//cartwheel left
 			if (allowCartwheels || (pm->ps->fd.saberAnimLevel == SS_STAFF)) { //dunno why do this if they cant cart..?
-				BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_LR);
+				PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_LR, qfalse );
 			}
 
 			if ( overrideJumpLeftAttackMove != LS_INVALID )
@@ -2720,7 +2729,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 				if ( newmove != LS_A_T2B
 					&& newmove != LS_NONE )
 				{
-					BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB);
+					PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 				}
 			}
 			else if (!noSpecials &&
@@ -2738,7 +2747,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 					if ( newmove != LS_A_T2B
 						&& newmove != LS_NONE )
 					{
-						BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB);
+						PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 					}
 				}
 			}
@@ -2766,7 +2775,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 #ifdef _GAME
 						if (!(JK2O_TWEAKSABER & ST_REDDFANOFORCE))
 #endif
-							BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB);
+							PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 					}
 				}
 			}
@@ -2793,7 +2802,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 					newmove = PM_SaberJumpAttackMove();
 					if ( newmove != LS_A_T2B && newmove != LS_NONE )
 					{
-						BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB);
+						PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 					}
 				}
 			}
@@ -2812,7 +2821,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 #ifdef _GAME
 					if (!(JK2O_TWEAKFORCE & FT_NO_CROUCHATTACK_FP))
 #endif
-						BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB);
+						PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 				}
 			}
 			else if ((pm->ps->fd.saberAnimLevel == SS_FAST || pm->ps->fd.saberAnimLevel == SS_DUAL) && !pm->ps->stats[STAT_RACEMODE] &&
@@ -2833,7 +2842,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 #ifdef _GAME
 					if (!(JK2O_TWEAKFORCE & FT_NO_CROUCHATTACK_FP))
 #endif
-						BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB);
+						PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 				}
 			}
 			else if ( !noSpecials )
@@ -2843,7 +2852,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 					&& BG_EnoughForcePowerForMove(SABER_ALT_ATTACK_POWER_FB) )
 				{
 					newmove = stabDownMove;
-					BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB);
+					PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 				}
 				else
 				{
@@ -3276,7 +3285,7 @@ static qboolean PM_JAPlusAltAttackJump( void )
 	if ( baseStyle != SS_DUAL && baseStyle != SS_STAFF && style == SS_STRONG
 		&& PM_JAPlusCanStartAltJumpMove() && PM_JAPlusAltJumpMoveAllowed( SABER_ALT_ATTACK_POWER_FB ) )
 	{
-		BG_ForcePowerDrain( pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB );
+		PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 		pm->ps->velocity[2] = -150;
 		pm->cmd.upmove = 0;
 		PM_SetSaberMove( LS_FLIP_STAB );
@@ -3286,7 +3295,7 @@ static qboolean PM_JAPlusAltAttackJump( void )
 	if ( ((baseStyle == SS_DUAL && style != SS_DUAL) || (baseStyle != SS_DUAL && style == SS_STAFF))
 		&& PM_JAPlusCanStartAltJumpMove() && PM_JAPlusAltJumpMoveAllowed( SABER_ALT_ATTACK_POWER_FB ) )
 	{
-		BG_ForcePowerDrain( pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB );
+		PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 		PM_JAPlusAltJumpLaunch( 150, 280 );
 		pm->cmd.upmove = 0;
 		PM_SetSaberMove( LS_JUMP_BACKKICK_SPIN );
@@ -3298,12 +3307,70 @@ static qboolean PM_JAPlusAltAttackJump( void )
 		&& PM_JAPlusCanStartAltJumpMove() && PM_JAPlusAltJumpMoveAllowed( 30 ) )
 	{
 		PM_JAPlusAltJumpLaunch( 75, 140 );
-		BG_ForcePowerDrain( pm->ps, FP_GRIP, 30 );
+		PM_SaberSpecialDrain( 30, qfalse );
 		pm->cmd.upmove = 0;
 		PM_SetSaberMove( LS_JUMP_BACKFLIP_ATCK );
 		return qtrue;
 	}
 	return qfalse;
+}
+
+// NicJK: Single Player boss melee - Tavion's ground slam (BOTH_TAVION_SCEPTERGROUND): crouched, alt attack with
+// no direction, on the ground with the saber at ready. Rooted for the whole move; the slam itself (about 1.55
+// seconds in: knockdown and throw around the point of impact) is the server's (G_BossSlam).
+static qboolean PM_CheckBossSlam( void )
+{
+	if ( !( (pm->ps->pm_flags & PMF_DUCKED) || pm->cmd.upmove < 0 )
+		|| pm->cmd.forwardmove || pm->cmd.rightmove
+		|| pm->ps->groundEntityNum == ENTITYNUM_NONE
+		|| pm->ps->weaponTime > 0
+		|| pm->ps->saberMove != LS_READY
+		|| pm->ps->saberInFlight
+		|| BG_InSpecialJump( pm->ps->legsAnim )
+		|| BG_InRoll( pm->ps, pm->ps->legsAnim ) )
+	{
+		return qfalse;
+	}
+	if ( pm->ps->fd.forcePower < NJK_BOSSSLAM_POWER )
+	{
+		PM_AddEvent( EV_NOAMMO );
+		return qfalse;
+	}
+	BG_ForcePowerDrain( pm->ps, FP_GRIP, NJK_BOSSSLAM_POWER );
+	PM_SetAnim( SETANIM_BOTH, BOTH_TAVION_SCEPTERGROUND, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+	pm->ps->weaponTime = pm->ps->torsoTimer;
+	VectorClear( pm->ps->velocity );	// (rooted for the move by the stiffening in PmoveSingle)
+	pm->cmd.upmove = 0;
+	return qtrue;
+}
+
+// NicJK: Single Player boss melee - Alora's spin throw (BOTH_ALORA_SPIN_THROW; in Single Player only an animation):
+// dual sabers in the dual style, crouched, alt attack + back, on the ground with the sabers at ready. A rooted
+// spin with both blades out that hits everyone around (saber damage as Alora's spin slash, a quarter per hit).
+static qboolean PM_CheckBossSpinThrow( void )
+{
+	if ( pm->ps->fd.saberAnimLevelBase != SS_DUAL || pm->ps->fd.saberAnimLevel != SS_DUAL
+		|| !( (pm->ps->pm_flags & PMF_DUCKED) || pm->cmd.upmove < 0 )
+		|| pm->cmd.forwardmove >= 0 || pm->cmd.rightmove
+		|| pm->ps->groundEntityNum == ENTITYNUM_NONE
+		|| pm->ps->weaponTime > 0
+		|| pm->ps->saberMove != LS_READY
+		|| pm->ps->saberInFlight
+		|| pm->ps->saberHolstered
+		|| BG_InRoll( pm->ps, pm->ps->legsAnim ) )
+	{
+		return qfalse;
+	}
+	if ( pm->ps->fd.forcePower < NJK_BOSSSLAM_POWER )
+	{
+		PM_AddEvent( EV_NOAMMO );
+		return qfalse;
+	}
+	BG_ForcePowerDrain( pm->ps, FP_GRIP, NJK_BOSSSLAM_POWER );
+	VectorClear( pm->ps->velocity );
+	pm->cmd.upmove = 0;
+	PM_SetSaberMove( LS_ALORA_SPIN_THROW );
+	return qtrue;
 }
 
 void PM_WeaponLightsaber(void)
@@ -3345,7 +3412,7 @@ void PM_WeaponLightsaber(void)
 							PM_AddEvent(EV_SABER_UNHOLSTER);
 						}
 						PM_SetSaberMove( LS_ROLL_STAB );
-						BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER_FB);
+						PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 					}
 				}
 			}
@@ -3512,6 +3579,10 @@ void PM_WeaponLightsaber(void)
 		}
 		else {
 			if ((NJK_ON_JAPLUS() || NJK_NEWDFA()) && PM_JAPlusAltAttackJump())
+			{
+				return;
+			}
+			if (NJK_SPBOSSMELEE() && (PM_CheckBossSpinThrow() || PM_CheckBossSlam()))
 			{
 				return;
 			}
@@ -3893,13 +3964,13 @@ weapChecks:
 			}
 			pm->ps->weaponstate = WEAPON_FIRING;
 			//G_DrainPowerForSpecialMove( pm->gent, FP_SABER_OFFENSE, SABER_ALT_ATTACK_POWER );//FP_SPEED, SINGLE_SPECIAL_POWER );
-			BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER);
+			PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER, qtrue );
 		}
 		else if ( overrideMove != LS_NONE )
 		{
 			PM_SetSaberMove( overrideMove );
 			pm->ps->weaponstate = WEAPON_FIRING;
-			BG_ForcePowerDrain(pm->ps, FP_GRIP, SABER_ALT_ATTACK_POWER);
+			PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER, qtrue );
 		}
 		if ( overrideMove != LS_NONE )
 		{//not cancelled
@@ -4504,6 +4575,7 @@ void PM_SetSaberMove(short newMove)
 				|| newMove == LS_UPSIDE_DOWN_ATTACK
 				|| newMove == LS_PULL_ATTACK_STAB
 				|| newMove == LS_PULL_ATTACK_SWING
+				|| newMove == LS_ALORA_SPIN_THROW
 #ifdef _CGAME
 				|| (cgs.serverMod == SVMOD_JAPLUS && (newMove == LS_SPINATTACK_ALORA || newMove == LS_BUTTERFLY_LEFT || newMove == LS_SPINATTACK_JAPLUS))
 #endif

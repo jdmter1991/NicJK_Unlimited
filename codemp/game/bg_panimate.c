@@ -344,6 +344,7 @@ qboolean BG_SaberInAttack( int move )
 	case LS_PULL_ATTACK_STAB:
 	case LS_PULL_ATTACK_SWING:
 	case LS_SPINATTACK_ALORA:
+	case LS_ALORA_SPIN_THROW:
 	case LS_DUAL_FB:
 	case LS_DUAL_LR:
 	case LS_HILT_BASH:
@@ -442,6 +443,7 @@ qboolean BG_SaberInSpecial( int move )
 	case LS_PULL_ATTACK_STAB:
 	case LS_PULL_ATTACK_SWING:
 	case LS_SPINATTACK_ALORA:
+	case LS_ALORA_SPIN_THROW:
 	case LS_DUAL_FB:
 	case LS_DUAL_LR:
 	case LS_HILT_BASH:
@@ -826,6 +828,18 @@ int BG_InGrappleMove(int anim)
 		}
 	}
 #endif
+	if ( NJK_SPFORCES() >= 2 )
+	{//NicJK: JA+'s Sith Kiss and Jedi Tornado (jp_allowSPForces 2) on its own server
+		switch ( anim )
+		{
+		case BOTH_FORCE_DRAIN_GRAB_START:
+		case BOTH_FORCE_DRAIN_GRAB_HOLD:
+			return 2;
+		case BOTH_FORCE_DRAIN_GRABBED:
+		case BOTH_COWER1_START:
+			return 3;
+		}
+	}
 
 	switch (anim)
 	{
