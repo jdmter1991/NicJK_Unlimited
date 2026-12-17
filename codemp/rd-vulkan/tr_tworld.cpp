@@ -430,6 +430,11 @@ typedef struct tworld_s {
 	vec3_t			wowGIRefRGB;	// its colour (luminance wowGIRef)
 	byte			*wowUnlit;		// per material: 1 = its shader stage is rgbGen identity (add / mod blends): drawn unlit
 	float			*wowIntAmb;		// per mesh: the WMO's interior ambient colour (3 floats; maps/<name>.twvl), or NULL
+	// WoW's own terrain texturing (maps/<name>.twterrain, r_tworldWoWTerrain): per material its chunk table and alpha
+	// maps (NULL: not WoW terrain), and the map's ground texture atlas; such materials take tile code 250
+	image_t			**terrTable;
+	image_t			**terrAlpha;
+	image_t			*terrAtlas;
 
 	// statistics of the last view drawn
 	int				c_instances, c_draws, c_indexes, c_small, c_lod[TWORLD_MAX_LODS], c_uboFail;
@@ -481,6 +486,7 @@ static cvar_t	*r_tworldPortal;
 static cvar_t	*r_tworldBench;
 static cvar_t	*r_tworldWoWLight;
 static cvar_t	*r_tworldWoWFx;
+static cvar_t	*r_tworldWoWTerrain;
 static cvar_t	*r_tworldWoWTime;
 static cvar_t	*r_tworldWoWDayLength;
 static cvar_t	*r_tworldWoWServerTime;
@@ -1230,6 +1236,100 @@ static void R_LoadTWorldPBR( tworld_t *tw, const char *bspName )
 
 /*
 =================
+TW_ReadWoWTerrain
+
+Optional maps/<name>.twterrain (wow.export JATerrainWriter): WoW's own terrain texturing. Binary: 'TWTR', version 1,
+the world file's mesh and vertex counts, the number of materials and of terrain meshes, the ground texture atlas
+(char[64]); per material its index, its chunk table and alpha map images (char[64] each); per terrain mesh its index,
+its vertex count, and per vertex the chunk's place (two floats: 2 * chunk column + u, 2 * chunk row + v) and its
+MCCV vertex colour (r, g, b, 1). Those vertices carry the place in the second UV set and the colour where the WMO
+vertex light would be (tworld.vert in_wvl), the materials take tile code 250 (tworld.frag) with the chunk table in
+the detail slot, the atlas in the tile slot and the alpha maps in the extra slot. Everything or nothing: when an
+image is missing the map keeps its baked tile textures. Returns per mesh its vertex data inside *buf, or NULL.
+=================
+*/
+static const byte **TW_ReadWoWTerrain( tworld_t *tw, const char *bspName, const twHeader_t *h, const twMesh_t *fmesh, byte **buf )
+{
+	char			name[MAX_QPATH], img[MAX_QPATH];
+	long			len;
+	const byte		*b;
+	const byte		**meshVerts;
+	uint32_t		numMats, numTerr, e;
+	size_t			o;
+	image_t			*atlas;
+
+	*buf = NULL;
+	if ( !r_tworldWoWTerrain->integer || vk.maxBoundDescriptorSets < VK_DESC_COUNT )
+		return NULL;
+	COM_StripExtension( bspName, name, sizeof( name ) );
+	Q_strcat( name, sizeof( name ), ".twterrain" );
+	len = ri.FS_ReadFile( name, (void **)buf );
+	if ( len <= 0 || !*buf )
+		return NULL;
+	b = *buf;
+	if ( len < 88 || memcmp( b, "TWTR", 4 ) || ( (const uint32_t *)b )[1] != 1 || ( (const uint32_t *)b )[2] != h->numMeshes
+		|| ( (const uint32_t *)b )[3] != h->numVerts ) {
+		ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s does not match the world file, not used\n", name );
+		ri.FS_FreeFile( *buf );
+		*buf = NULL;
+		return NULL;
+	}
+	numMats = ( (const uint32_t *)b )[4];
+	numTerr = ( (const uint32_t *)b )[5];
+	Q_strncpyz( img, (const char *)b + 24, sizeof( img ) < 64 ? sizeof( img ) : 64 );
+	atlas = R_FindImageFile( img, (imgFlags_t)( IMGFLAG_MIPMAP | IMGFLAG_NO_COMPRESSION | IMGFLAG_NOLIGHTSCALE ) );
+	if ( !atlas || !( atlas->flags & IMGFLAG_NOSCALE ) ) {
+		ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s: ground texture atlas %s.dds not found, not used\n", name, img );
+		ri.FS_FreeFile( *buf );
+		*buf = NULL;
+		return NULL;
+	}
+	tw->terrTable = (image_t **)ri.Hunk_Alloc( sizeof( image_t * ) * ( h->numMaterials + 1 ), h_low );
+	tw->terrAlpha = (image_t **)ri.Hunk_Alloc( sizeof( image_t * ) * ( h->numMaterials + 1 ), h_low );
+	o = 88;
+	for ( e = 0; e < numMats; e++, o += 132 ) {
+		uint32_t mi;
+		image_t *ti, *ai;
+		if ( o + 132 > (size_t)len )
+			break;
+		mi = *(const uint32_t *)( b + o );
+		Q_strncpyz( img, (const char *)b + o + 4, 64 );
+		ti = R_FindImageFile( img, (imgFlags_t)( IMGFLAG_NO_COMPRESSION | IMGFLAG_NOLIGHTSCALE | IMGFLAG_NOSCALE | IMGFLAG_CLAMPTOEDGE ) );
+		Q_strncpyz( img, (const char *)b + o + 68, 64 );
+		ai = R_FindImageFile( img, (imgFlags_t)( IMGFLAG_NO_COMPRESSION | IMGFLAG_NOLIGHTSCALE | IMGFLAG_NOSCALE | IMGFLAG_CLAMPTOEDGE ) );
+		if ( mi >= h->numMaterials || !ti || !ai || ti->width != 128 || ti->height != 32 || ai->height != 1024 )
+			break;
+		tw->terrTable[mi] = ti;
+		tw->terrAlpha[mi] = ai;
+	}
+	meshVerts = NULL;
+	if ( e == numMats ) {
+		meshVerts = (const byte **)Z_Malloc( sizeof( byte * ) * ( h->numMeshes + 1 ), TAG_TEMP_WORKSPACE, qtrue );
+		for ( e = 0; e < numTerr && o + 8 <= (size_t)len; e++ ) {
+			const uint32_t mi = *(const uint32_t *)( b + o ), nv = *(const uint32_t *)( b + o + 4 );
+			o += 8;
+			if ( mi >= h->numMeshes || nv != fmesh[mi].numVerts || o + (size_t)nv * 12 > (size_t)len )
+				break;
+			meshVerts[mi] = b + o;
+			o += (size_t)nv * 12;
+		}
+	}
+	if ( !meshVerts || e != numTerr ) {
+		ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s: an image or a mesh does not match, not used\n", name );
+		if ( meshVerts )
+			Z_Free( (void *)meshVerts );
+		tw->terrTable = tw->terrAlpha = NULL;
+		ri.FS_FreeFile( *buf );
+		*buf = NULL;
+		return NULL;
+	}
+	tw->terrAtlas = atlas;
+	ri.Printf( PRINT_ALL, "R_LoadTWorld: %s: WoW terrain texturing, %u materials, %u meshes, atlas %i x %i\n", name, numMats, numTerr, atlas->width, atlas->height );
+	return meshVerts;
+}
+
+/*
+=================
 R_LoadTWorldWoWFx
 
 Optional maps/<name>.twfx (wow.export JATWorldBuilder.write_effects): WoW's effect cards - fog, mist, light shafts,
@@ -1323,6 +1423,8 @@ void R_LoadTWorld( const char *bspName )
 	const byte			*wvlVerts = NULL;		// WoW lighting: WMO vertex light, four bytes per vertex of the file (maps/<name>.twvl), or NULL
 	uint32_t			numInstFile = 0;
 	byte				*uv2Buf = NULL;
+	byte				*terrBuf = NULL;
+	const byte			**terrVerts = NULL;		// WoW terrain: per mesh its vertex data in terrBuf (TW_ReadWoWTerrain), or NULL
 	const uint32_t		*findex;
 	shader_t		**shaders;
 	tworld_t		*tw;
@@ -1370,6 +1472,7 @@ void R_LoadTWorld( const char *bspName )
 	r_tworldLampDebug = ri.Cvar_Get( "r_tworldLampDebug", "0", CVAR_TEMP, "Cooked world: lamp debug view, 1 = no occlusion test, 2 = placements with lamps in red" );
 	r_tworldInstancing = ri.Cvar_Get( "r_tworldInstancing", "1", CVAR_ARCHIVE_ND, "Cooked world: 1 = one instanced draw per mesh level and material, 0 = one draw per placement through the model path" );
 	r_tworldWoWLight = ri.Cvar_Get( "r_tworldWoWLight", "1", CVAR_ARCHIVE_ND, "Cooked world: maps with a maps/<name>.twlight file (WoW exports) are lit as the wow.export map viewer and WoW light them: texture x ( sky / horizon / ground ambient by the normal + direct x N.L ), with the baked sun shadow, AO and .tgi light on top; no tone curve. 0 = the usual tworld lighting. Other maps are never affected" );
+	r_tworldWoWTerrain = ri.Cvar_Get( "r_tworldWoWTerrain", "1", CVAR_ARCHIVE_ND | CVAR_LATCH, "Cooked world: maps with a maps/<name>.twterrain file (WoW exports) texture their ground the way WoW does: per map chunk up to eight tiling ground textures at full resolution, blended by the chunk's alpha maps with WoW's height blend, times the vertex colour; the baked tile texture only in the distance. 0 = the baked tile textures everywhere (blurry close up). Takes effect at the next map load" );
 	r_tworldWoWFx = ri.Cvar_Get( "r_tworldWoWFx", "1", CVAR_ARCHIVE_ND | CVAR_LATCH, "Cooked world: maps with a maps/<name>.twfx file (WoW exports) draw WoW's effect cards (fog, mist, light shafts, clouds) as WoW does: two-texture combiners, scrolling textures, fading when seen edge-on. 0 = their first texture only. Takes effect at the next map load" );
 	r_tworldWoWTime = ri.Cvar_Get( "r_tworldWoWTime", "-2", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: WoW's time of day for maps whose .twlight has WoW's day: -2 = the server host's real time of day (as WoW follows the realm's clock), 0-2880 half-minutes fixed (720 = 6:00, 1440 = noon, 2160 = 18:00), -1 = WoW's day/night cycle running on the game time (r_tworldWoWDayLength)" );
 	r_tworldWoWServerTime = ri.Cvar_Get( "r_tworldWoWServerTime", "-1", CVAR_TEMP, "Cooked world, WoW lighting: the server host's time of day in half-minutes, set by cgame (-1 = none)" );
@@ -1570,6 +1673,9 @@ void R_LoadTWorld( const char *bspName )
 	tw->subOrder = (int *)ri.Hunk_Alloc( sizeof( int ) * ( h->numSubmeshes + 1 ), h_low );
 	tw->fillCount = (int *)ri.Hunk_Alloc( sizeof( int ) * ( h->numSubmeshes + 1 ) * TW_FILL_JOBS, h_low );
 	tw->blendSurfaceType = SF_TWORLD;
+
+	if ( tw->hasWoW )
+		terrVerts = TW_ReadWoWTerrain( tw, bspName, h, fmesh, &terrBuf );
 
 	// optional second UV set (maps/<name>.tuv2): "TUV2", version 1, count, then per entry the mesh index, its vertex
 	// count and two floats per vertex. Meshes whose colour texture uses another UV set than their normal map.
@@ -1902,6 +2008,13 @@ void R_LoadTWorld( const char *bspName )
 				out[12] = 1.0f + (float)w[0] + 256.0f * (float)w[1] + 65536.0f * (float)w[2];
 				out[13] = w[3] * ( 1.0f / 255.0f );
 			}
+			// WoW terrain: the chunk's place in the second UV set, the vertex colour (MCCV) where the vertex light would be
+			if ( terrVerts && terrVerts[i] ) {
+				const byte *tv = terrVerts[i] + (size_t)j * 12;
+				Com_Memcpy( out + 10, tv, 8 );
+				out[12] = 1.0f + (float)tv[8] + 256.0f * (float)tv[9] + 65536.0f * (float)tv[10];
+				out[13] = 1.0f;
+			}
 		}
 
 		if ( mergeBuffers ) {
@@ -2055,6 +2168,10 @@ void R_LoadTWorld( const char *bspName )
 	if ( uv2Buf )
 		ri.FS_FreeFile( uv2Buf );
 	ri.Hunk_FreeTempMemory( uv2Table );
+	if ( terrVerts )
+		Z_Free( (void *)terrVerts );
+	if ( terrBuf )
+		ri.FS_FreeFile( terrBuf );
 	{
 		// optional sky occlusion: "TSKY", version 1, placement count, then one byte per placement
 		char kname[MAX_QPATH];
@@ -2119,6 +2236,14 @@ void R_LoadTWorld( const char *bspName )
 	R_LoadTWorldLampOcclusion( tw, bspName );
 	R_LoadTWorldPBR( tw, bspName );
 	R_LoadTWorldWoWFx( tw, bspName );
+	if ( tw->terrAtlas ) {
+		// WoW terrain materials: tile code 250, the atlas in the tile slot (TW_ReadWoWTerrain)
+		for ( i = 0; i < tw->numTints; i++ )
+			if ( tw->terrTable[i] ) {
+				tw->tilePacks[i] = 1024.0f * 250.0f;
+				tw->tileImages[i] = tw->terrAtlas;
+			}
+	}
 	R_LoadTWorldLayers( tw, bspName );
 	s_tworld = tw;
 }
@@ -3161,6 +3286,10 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 				vk_reset_descriptor( VK_DESC_UNIFORM );
 				vk_update_descriptor( VK_DESC_UNIFORM, vk.cmd->uniform_descriptor );
 				vk_update_descriptor_offset( VK_DESC_UNIFORM_GLOBAL_BINDING, ly->uboOffset );
+			} else if ( tw->terrTable && tw->terrTable[sub->tintIndex] ) {
+				// WoW terrain (tile code 250): the chunk table in the detail slot, the alpha maps in the extra slot
+				vk_update_descriptor( VK_DESC_TEXTURE0 + 1, tw->terrTable[sub->tintIndex]->descriptor_set );
+				vk_update_descriptor( VK_DESC_TWORLD_EXTRA, tw->terrAlpha[sub->tintIndex]->descriptor_set );
 			} else {
 				vk_update_descriptor( VK_DESC_TWORLD_EXTRA, tr.whiteImage->descriptor_set );
 			}

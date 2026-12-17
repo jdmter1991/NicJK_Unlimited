@@ -392,6 +392,91 @@ vec3 srgb_encode( vec3 c ) {
 	return mix( c * 12.92, 1.055 * pow( max( c, vec3( 1e-8 ) ), vec3( 1.0 / 2.4 ) ) - 0.055, step( vec3( 0.0031308 ), c ) );
 }
 
+// WoW's terrain (tile code 250, maps/<name>.twterrain, tr_tworld.cpp TW_ReadWoWTerrain): the ground drawn as WoW and the
+// wow.export map viewer draw it (mpv_terrain_full.fragment): per map chunk up to eight tiling ground textures, each
+// repeated chunk_uv * ( 8 / layer scale ), weighted by the chunk's alpha maps (layer 0 = 1 - the others) and WoW's height
+// blend (each texture's height times its height scale plus its height offset; the most prominent layer wins, the others
+// fade over one unit), times the vertex colour (MCCV) x 2 (frag_wvl). The second UV set holds the chunk's place:
+// 2 * column + u, 2 * row + v. texture1 = the tile's chunk table (per chunk and layer its ground material, then per
+// material its atlas cell, texture size, layer scale, height scale and offset), texture4 = the tile's alpha maps (64 x 64
+// per chunk, RGBA = layers 1-4, layers 5-7 in a second half), texture3 = the map's ground texture atlas (cells with
+// wrapped borders of max( 64, size / 4 ) texels at every mip level, rgb colour, a height). Filtered lookups are limited
+// to half a border, and where a pixel covers more than half a texel of the baked tile texture (texture0) that bake takes
+// over, as WoW's far terrain.
+vec3 wow_terrain( vec3 bake ) {
+	vec2 uv = frag_tex_coord2;
+	vec2 dx = dFdx( uv ), dy = dFdy( uv );
+	float bakeTexels = float( textureSize( texture0, 0 ).x ) * ( 1.0 / 16.0 );		// per chunk
+	float foot = sqrt( max( length( dx ) * length( dy ), 1e-12 ) ) * bakeTexels;
+	float far = smoothstep( 0.5, 1.0, foot );
+	if ( far >= 1.0 )
+		return bake;
+	vec2 cc = floor( uv * 0.5 );
+	vec2 cuv = clamp( uv - cc * 2.0, vec2( 0.0 ), vec2( 1.0 ) );
+	ivec2 ci = ivec2( cc );
+
+	// alpha maps: clamped to the chunk's own 64 x 64 texels, as the viewer's clamp-to-edge does
+	vec2 asz = vec2( textureSize( texture4, 0 ) );
+	vec2 at = cc * 64.0 + clamp( cuv * 64.0, vec2( 0.5 ), vec2( 63.5 ) );
+	vec4 a0 = texture( texture4, at / asz );
+	vec4 a1 = ( asz.x > 1536.0 ) ? texture( texture4, ( at + vec2( 1024.0, 0.0 ) ) / asz ) : vec4( 0.0 );
+	float al[8] = float[8]( 1.0, a0.r, a0.g, a0.b, a0.a, a1.r, a1.g, a1.b );
+
+	vec2 atlasSize = vec2( textureSize( texture3, 0 ) );
+	float pct[8];
+	vec3 col[8];
+	int n = 0;
+	for ( int i = 0; i < 8; i++ ) {
+		pct[i] = 0.0;
+		col[i] = vec3( 0.0 );
+		int mi = int( texelFetch( texture1, ivec2( ci.x * 8 + i, ci.y ), 0 ).r * 255.0 + 0.5 );
+		if ( mi == 255 )
+			break;
+		n = i + 1;
+		int t0 = mi * 2;
+		vec4 p0 = floor( texelFetch( texture1, ivec2( t0 & 127, 16 + ( t0 >> 7 ) ), 0 ) * 255.0 + 0.5 );
+		vec4 p1 = floor( texelFetch( texture1, ivec2( ( t0 + 1 ) & 127, 16 + ( ( t0 + 1 ) >> 7 ) ), 0 ) * 255.0 + 0.5 );
+		float S = exp2( p0.b );
+		float rep = 8.0 / exp2( p0.a );
+		float g = max( 64.0, S * 0.25 );
+		vec2 org = p0.rg * 128.0 + g;
+		vec2 tc = cuv * rep;
+		vec2 gx = dx * ( rep * S ), gy = dy * ( rep * S );		// texels per pixel
+		float lim = 0.5 * g;
+		float lgx = length( gx ), lgy = length( gy );
+		if ( lgx > lim ) gx *= lim / lgx;
+		if ( lgy > lim ) gy *= lim / lgy;
+		vec4 s = textureGrad( texture3, ( org + fract( tc ) * S ) / atlasSize, gx / atlasSize, gy / atlasSize );
+		float hs = ( p1.r + p1.g * 256.0 - 32768.0 ) * ( 1.0 / 1024.0 );
+		float ho = ( p1.b + p1.a * 256.0 - 32768.0 ) * ( 1.0 / 1024.0 );
+		pct[i] = s.a * hs + ho;		// times the layer's weight below
+		col[i] = s.rgb;
+	}
+	if ( n == 0 )
+		return bake;
+	float asum = 0.0;
+	for ( int i = 1; i < 8; i++ )
+		asum += ( i < n ) ? al[i] : 0.0;
+	float mx = 0.0;
+	for ( int i = 0; i < 8; i++ ) {
+		float w = ( i == 0 ) ? 1.0 - clamp( asum, 0.0, 1.0 ) : ( ( i < n ) ? al[i] : 0.0 );
+		pct[i] *= w;
+		mx = max( mx, pct[i] );
+	}
+	float psum = 0.0;
+	for ( int i = 0; i < 8; i++ ) {
+		pct[i] *= 1.0 - clamp( mx - pct[i], 0.0, 1.0 );
+		psum += pct[i];
+	}
+	vec3 c = vec3( 0.0 );
+	for ( int i = 0; i < 8; i++ )
+		c += col[i] * ( psum > 0.0 ? pct[i] / psum : pct[i] );
+	c *= frag_wvl.rgb;		// MCCV x 2
+	// the atlas reached the GPU unscaled (.dds): the engine's texture light curve, as the bake got it on upload
+	c = pow( min( c * u_entity.localViewOrigin.x, vec3( 1.0 ) ), vec3( u_entity.localViewOrigin.y ) ) * u_entity.localViewOrigin.z;
+	return mix( c, bake, far );
+}
+
 layout (constant_id = 0) const int alpha_test_func = 0;
 layout (constant_id = 1) const float alpha_test_value = 0.0;
 
@@ -473,6 +558,8 @@ void main() {
 		if ( ( md & 4 ) != 0 )
 			c.a *= frag_fade;
 		base = vec4( min( c.rgb, vec3( 1.0 ) ), clamp( c.a, 0.0, 1.0 ) );
+	} else if ( frag_tile.y > 249.5 && frag_tile.y < 250.5 ) {
+		base = vec4( wow_terrain( base.rgb ), 1.0 );
 	} else if ( frag_tile.x > 0.5 ) {
 		base.rgb = min( base.rgb * texture( texture3, frag_tex_coord * frag_tile ).rgb * 2.0, vec3( 1.0 ) );
 	}
@@ -719,6 +806,8 @@ void main() {
 			vec3 N = normalize( frag_normal );
 			float nz = clamp( N.z, -1.0, 1.0 );
 			vec3 P = frag_wvl.rgb * ( 0.5 * u_tw.lightPos[1].w );		// frag_wvl holds 2 x MOCV / 255; lightPos[1].w = r_tworldWoWVertexLight
+			if ( frag_tile.y > 249.5 && frag_tile.y < 250.5 )
+				P = vec3( 0.0 );		// WoW terrain: frag_wvl is its vertex colour, already in the surface colour
 			vec3 amb = ( u_entity.ambientLight.rgb + P ) * max( nz, 0.0 ) + ( u_tw.lightPos[2].xyz + P ) * ( 1.0 - abs( nz ) ) + ( u_tw.lightPos[3].xyz + P ) * max( -nz, 0.0 );
 			float ndl = max( dot( N, u_entity.localLightOrigin.xyz ), 0.0 );
 			amb *= mix( 0.7, 1.1, 0.5 + 0.5 * ndl );
