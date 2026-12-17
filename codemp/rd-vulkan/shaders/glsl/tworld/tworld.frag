@@ -97,6 +97,7 @@ layout(location = 14) in vec2 frag_tex_coord2;
 layout(location = 15) flat in float frag_amb;
 layout(location = 16) in float frag_ao;
 layout(location = 17) flat in vec4 frag_lamps;		// lamps that reach this placement: two indices + 1 per value
+layout(location = 21) flat in vec4 frag_fx;			// WoW effect (tile code 251): texture scroll, UV per second (tworld.vert)
 layout(location = 19) flat in float frag_coarse;		// 1: drawn with a coarse mesh (tr_tworld.cpp, r_tworldShadowFineLod)
 layout(location = 20) in vec4 frag_wvl;		// WoW lighting: WMO precomputed light (rgb) and how much the vertex is lit from outside (a)
 
@@ -456,6 +457,22 @@ void main() {
 		vec2 ruv = vec2( frag_tex_coord2.x, frag_tex_coord2.y - 1.0 ) / frag_tile.x + vec2( 0.0, 1.0 );
 		vec4 rt = texture( texture3, ruv );
 		base = vec4( srgb_encode( min( srgb_decode( base.rgb ) * srgb_decode( rt.rgb ), vec3( 1.0 ) ) ), rt.a );
+	} else if ( frag_tile.y > 250.5 && frag_tile.y < 251.5 ) {
+		// WoW's effect cards (maps/<name>.twfx, tr_tworld.cpp R_LoadTWorldWoWFx), as the map viewer's mpv_m2 draws them
+		// plus WoW's texture scrolling: Combiners_Mod_Mod t1 x t2, Mod_Mod2x 2 x t1 x t2 (alpha too), the second
+		// texture (tile slot) on the second UV set or the first; Diffuse_EdgeFade: alpha x ( N.V )^2
+		int md = int( frag_tile.x + 0.5 );
+		float t = frag_anim.y;
+		vec4 c = texture( texture0, frag_tex_coord + t * frag_fx.xy );
+		if ( ( md & 8 ) != 0 ) {
+			vec2 uv2 = ( ( md & 16 ) != 0 ) ? frag_tex_coord2 : frag_tex_coord;
+			c *= texture( texture3, uv2 + t * frag_fx.zw );
+			if ( ( md & 3 ) == 2 )
+				c *= 2.0;
+		}
+		if ( ( md & 4 ) != 0 )
+			c.a *= frag_fade;
+		base = vec4( min( c.rgb, vec3( 1.0 ) ), clamp( c.a, 0.0, 1.0 ) );
 	} else if ( frag_tile.x > 0.5 ) {
 		base.rgb = min( base.rgb * texture( texture3, frag_tex_coord * frag_tile ).rgb * 2.0, vec3( 1.0 ) );
 	}

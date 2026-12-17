@@ -3555,6 +3555,115 @@ qboolean G_PointInBounds( vec3_t point, vec3_t mins, vec3_t maxs );
 int g_siegeRespawnCheck = 0;
 void SetMoverState( gentity_t *ent, moverState_t moverState, int time );
 
+/*
+================
+G_WoWWeatherFrame
+
+WoW's weather on WoW maps (maps with a maps/<name>.twlight, made by wow.export): g_wowWeather real (the real
+weather at the server host, g_wowworld.c G_WoWRealWeather, with its own intensity), none, rain, snow, sand, or auto
+(the map's own weather from maps/<name>.twweather, "default <kind> <intensity>"; none without it), at
+g_wowWeatherIntensity 0..1 (real and auto: their own). Also the host's clock for WoW's day/night (G_WoWClockFrame). The map's .twweather may give each kind WoW's texture and colour
+("<kind> <texture> <r> <g> <b>"). Sent to the clients in one effect configstring ("*wow <kind> <intensity> <texture>
+<r g b>", cgame CG_ParseWeatherEffect), rewritten when the weather changes, so a client that joins later gets it too.
+================
+*/
+static void G_WoWWeatherFrame( void ) {
+	static int csIndex = -1, wowMap = -1, lastMod = -1, forLevel = -1;
+	static char mapText[2048];
+	char kind[16], cs[MAX_QPATH * 2], tex[MAX_QPATH];
+	float intensity, rgb[3] = { -1.0f, -1.0f, -1.0f };
+	const char *p, *tok;
+
+	if ( forLevel != level.startTime ) {
+		// (a new map or a restart: the configstrings were cleared; the module may have stayed loaded)
+		forLevel = level.startTime;
+		csIndex = wowMap = lastMod = -1;
+	}
+	if ( wowMap < 0 ) {
+		fileHandle_t f;
+		int len;
+		wowMap = 0;
+		mapText[0] = 0;
+		len = trap->FS_Open( va( "%s.twlight", level.rawmapname ), &f, FS_READ );
+		if ( f ) {
+			trap->FS_Close( f );
+			wowMap = ( len > 0 ) ? 1 : 0;
+		}
+		if ( wowMap ) {
+			len = trap->FS_Open( va( "%s.twweather", level.rawmapname ), &f, FS_READ );
+			if ( f ) {
+				if ( len > 0 && len < (int)sizeof( mapText ) ) {
+					trap->FS_Read( mapText, len, f );
+					mapText[len] = 0;
+				}
+				trap->FS_Close( f );
+			}
+		}
+	}
+	if ( !wowMap )
+		return;
+	G_WoWClockFrame();
+	{
+		qboolean realChanged = qfalse;
+		char realKind[16];
+		float realIntensity = 0.0f;
+		const qboolean real = !Q_stricmp( g_wowWeather.string, "real" ) ? qtrue : qfalse;
+		if ( real )
+			realChanged = G_WoWRealWeather( realKind, sizeof( realKind ), &realIntensity );
+		if ( !realChanged && g_wowWeather.modificationCount + g_wowWeatherIntensity.modificationCount == lastMod )
+			return;
+		lastMod = g_wowWeather.modificationCount + g_wowWeatherIntensity.modificationCount;
+		Q_strncpyz( kind, real ? realKind : g_wowWeather.string, sizeof( kind ) );
+		intensity = real ? realIntensity : g_wowWeatherIntensity.value;
+	}
+	if ( !Q_stricmp( kind, "auto" ) ) {
+		// the map's own weather
+		Q_strncpyz( kind, "none", sizeof( kind ) );
+		p = mapText;
+		while ( 1 ) {
+			tok = COM_ParseExt( &p, qtrue );
+			if ( !tok[0] )
+				break;
+			if ( !Q_stricmp( tok, "default" ) ) {
+				Q_strncpyz( kind, COM_ParseExt( &p, qfalse ), sizeof( kind ) );
+				intensity = atof( COM_ParseExt( &p, qfalse ) );
+				break;
+			}
+			SkipRestOfLine( &p );
+		}
+	}
+	if ( Q_stricmp( kind, "rain" ) && Q_stricmp( kind, "snow" ) && Q_stricmp( kind, "sand" ) )
+		Q_strncpyz( kind, "none", sizeof( kind ) );
+	// WoW's texture and colour for that kind, from the map's file
+	Q_strncpyz( tex, "-", sizeof( tex ) );
+	p = mapText;
+	while ( 1 ) {
+		tok = COM_ParseExt( &p, qtrue );
+		if ( !tok[0] )
+			break;
+		if ( !Q_stricmp( tok, kind ) ) {
+			int k;
+			Q_strncpyz( tex, COM_ParseExt( &p, qfalse ), sizeof( tex ) );
+			for ( k = 0; k < 3; k++ ) {
+				tok = COM_ParseExt( &p, qfalse );
+				if ( !tok[0] )
+					break;
+				rgb[k] = atof( tok );
+			}
+			break;
+		}
+		SkipRestOfLine( &p );
+	}
+	if ( rgb[2] >= 0.0f )
+		Com_sprintf( cs, sizeof( cs ), "*wow %s %.2f %s %.3f %.3f %.3f", kind, Com_Clamp( 0.0f, 1.0f, intensity ), tex, rgb[0], rgb[1], rgb[2] );
+	else
+		Com_sprintf( cs, sizeof( cs ), "*wow %s %.2f %s", kind, Com_Clamp( 0.0f, 1.0f, intensity ), tex );
+	if ( csIndex < 0 )
+		csIndex = G_EffectIndex( cs );
+	else
+		trap->SetConfigstring( CS_EFFECTS + csIndex, cs );
+}
+
 void G_RunFrame( int levelTime ) {
 	int			i;
 	int			j;
@@ -3577,6 +3686,7 @@ void G_RunFrame( int levelTime ) {
 	// map testing: every g_logPlayerPos milliseconds, the position of every live player (bots too), so that places
 	// where players end up below the drawn ground (holes in a map's collision) can be found from the log
 	BG_JK2SetTables( JK2SABER() ); // JK2 1.02 force costs and weapon rows follow g_jk2_102sabersystem
+	G_WoWWeatherFrame();
 
 	if ( g_logPlayerPos.integer > 0 ) {
 		static int lastPosLog = 0;

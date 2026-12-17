@@ -294,6 +294,10 @@ typedef struct twCell_s {
 #define TW_CELL_SMALL		1024.0f
 #define TW_CELL_LARGE		8192.0f
 
+#define TW_WOW_DAY_MAX		96
+#define TW_WOW_DAY_FLOATS	28
+#define TW_WOW_SKY_MAX		16
+
 typedef struct tworld_s {
 	surfaceType_t	surfaceType;	// SF_TWORLD, must be first: the opaque pass
 	surfaceType_t	blendSurfaceType;	// SF_TWORLD again: the blended pass
@@ -359,6 +363,7 @@ typedef struct tworld_s {
 	float			*pbrPacks;			// roughness * 255 + 256 * metallic * 255 + 65536 * flags
 	image_t			**tileImages;		// tiling colour layer per material, or NULL
 	float			*tilePacks;			// 2 * repeats in U + 1024 * repeats in V
+	float			*fxScroll;			// per material: WoW effect texture scroll (maps/<name>.twfx), 4 floats, or NULL
 	// layered stone (maps/<name>.tlayer): materials whose colour the shader computes from the source's own formula
 	int				numLayers;
 	struct twLayer_s	*layers;
@@ -409,6 +414,17 @@ typedef struct tworld_s {
 	// light, albedo * ( hemispheric ambient by the normal's z + direct * N.L ), in display values. See docs/wow_lighting.md
 	qboolean		hasWoW;
 	vec3_t			wowSun, wowDirect, wowAmbient, wowHorizon, wowGround, wowFog;
+	// WoW's day (the .twlight's day lines, every half hour): time (half-minutes 0-2880), then sun, direct, ambient,
+	// horizon, ground, sky top, sky horizon, close river, close ocean (3 floats each); TW_WoWTimeUpdate
+	int				wowDayCount;
+	float			wowDay[TW_WOW_DAY_MAX][TW_WOW_DAY_FLOATS];
+	int				wowTimeFrame;		// the frame the day's light was last worked out for
+	// WoW's sky box at times of day (the .twlight's skyslice lines): the time (half-minutes) and its six faces in
+	// the order of a sky shader's outer box (rt bk lf ft up dn); R_TWorldWoWSky
+	int				wowSkyCount;
+	float			wowSkyTime[TW_WOW_SKY_MAX];
+	image_t			*wowSky[TW_WOW_SKY_MAX][6];
+	float			wowTimeNow;			// the time of day it was worked out for (half-minutes), -1 = none yet
 	float			wowFogStart, wowFogEnd;		// game units; end <= start: no fog
 	float			wowGIRef;		// baked light (.tgi, per unit of the facing factor) of open upward surfaces, 0 = no .tgi
 	vec3_t			wowGIRefRGB;	// its colour (luminance wowGIRef)
@@ -464,6 +480,10 @@ static cvar_t	*r_tworldSkyMirror;
 static cvar_t	*r_tworldPortal;
 static cvar_t	*r_tworldBench;
 static cvar_t	*r_tworldWoWLight;
+static cvar_t	*r_tworldWoWFx;
+static cvar_t	*r_tworldWoWTime;
+static cvar_t	*r_tworldWoWDayLength;
+static cvar_t	*r_tworldWoWServerTime;
 static cvar_t	*r_tworldWoWGI;
 static cvar_t	*r_tworldWoWGIRef;
 static cvar_t	*r_tworldWoWVertexLight;
@@ -492,6 +512,10 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 	const char *p;
 
 	tw->hasWoW = qfalse;
+	tw->wowDayCount = 0;
+	tw->wowSkyCount = 0;
+	tw->wowTimeFrame = -1;
+	tw->wowTimeNow = -1.0f;
 	COM_StripExtension( bspName, name, sizeof( name ) );
 	Q_strcat( name, sizeof( name ), ".twlight" );
 	len = ri.FS_ReadFile( name, (void **)&buf );
@@ -520,6 +544,43 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 		for ( k = 0; line[k]; k++ )
 			if ( line[k] == '#' ) { line[k] = 0; break; }
 		key[0] = 0;
+		if ( !Q_strncmp( line, "day ", 4 ) ) {
+			// a day line: time and 27 values (TW_WoWTimeUpdate), in order of time
+			float d[TW_WOW_DAY_FLOATS];
+			char *c = line + 4, *end;
+			int nf = 0;
+			while ( nf < TW_WOW_DAY_FLOATS ) {
+				d[nf] = (float)strtod( c, &end );
+				if ( end == c )
+					break;
+				c = end;
+				nf++;
+			}
+			if ( nf == TW_WOW_DAY_FLOATS && tw->wowDayCount < TW_WOW_DAY_MAX && d[0] >= 0.0f && d[0] < 2880.0f
+				&& ( !tw->wowDayCount || d[0] > tw->wowDay[tw->wowDayCount - 1][0] ) )
+				Com_Memcpy( tw->wowDay[tw->wowDayCount++], d, sizeof( d ) );
+			continue;
+		}
+		if ( !Q_strncmp( line, "skyslice ", 9 ) ) {
+			// a sky slice: its time and the faces' path without the face name (<prefix>rt ... <prefix>dn)
+			static const char *suf[6] = { "rt", "bk", "lf", "ft", "up", "dn" };
+			char prefix[MAX_QPATH];
+			float st;
+			if ( sscanf( line + 9, "%f %63s", &st, prefix ) == 2 && tw->wowSkyCount < TW_WOW_SKY_MAX && st >= 0.0f && st < 2880.0f
+				&& ( !tw->wowSkyCount || st > tw->wowSkyTime[tw->wowSkyCount - 1] ) ) {
+				int f, ok = 1;
+				for ( f = 0; f < 6; f++ ) {
+					char img[MAX_QPATH];
+					Com_sprintf( img, sizeof( img ), "%s%s", prefix, suf[f] );
+					tw->wowSky[tw->wowSkyCount][f] = R_FindImageFile( img, (imgFlags_t)( IMGFLAG_MIPMAP | IMGFLAG_PICMIP | IMGFLAG_CLAMPTOEDGE ) );
+					if ( !tw->wowSky[tw->wowSkyCount][f] )
+						ok = 0;
+				}
+				if ( ok )
+					tw->wowSkyTime[tw->wowSkyCount++] = st;
+			}
+			continue;
+		}
 		k = sscanf( line, "%31s %f %f %f %f %f", key, &v[0], &v[1], &v[2], &v[3], &v[4] );
 		if ( k < 2 )
 			continue;
@@ -544,9 +605,106 @@ static void TW_LoadWoWLight( tworld_t *tw, const char *bspName )
 	ri.Printf( PRINT_ALL, "R_LoadTWorld: %s: WoW lighting (r_tworldWoWLight): sun %.3f %.3f %.3f, direct %.3f %.3f %.3f, ambient %.3f %.3f %.3f%s%s\n",
 		name, tw->wowSun[0], tw->wowSun[1], tw->wowSun[2], tw->wowDirect[0], tw->wowDirect[1], tw->wowDirect[2],
 		tw->wowAmbient[0], tw->wowAmbient[1], tw->wowAmbient[2], tw->wowFogEnd > 0.0f ? ", fog" : "", ( got & 7 ) != 7 ? " (some lines missing: header values used)" : "" );
+	if ( tw->wowDayCount )
+		ri.Printf( PRINT_ALL, "R_LoadTWorld: %s: WoW's day: %i times, %i sky slices (r_tworldWoWTime, r_tworldWoWDayLength)\n", name, tw->wowDayCount, tw->wowSkyCount );
 	if ( DotProduct( tw->wowSun, tw->sunDir ) < 0.9994f )		// 2 degrees
 		ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s: its sun differs from the world file's (%.3f %.3f %.3f) by %.1f degrees: a baked sun shadow map is for the world file's sun\n",
 			name, tw->sunDir[0], tw->sunDir[1], tw->sunDir[2], acosf( Com_Clamp( -1.0f, 1.0f, DotProduct( tw->wowSun, tw->sunDir ) ) ) * ( 180.0f / (float)M_PI ) );
+}
+
+/*
+=================
+TW_WoWTimeUpdate
+
+WoW's day/night: the light of the time of day, interpolated between the .twlight's day lines as the client
+interpolates LightData (linear between keys, wrapping at midnight), into the values the frame uses (sun, direct,
+ambient, horizon, ground, the sky colours of the reflections). r_tworldWoWTime: -2 = the server host's real time of
+day (r_tworldWoWServerTime, set by cgame from the server's g_wowClock; as -1 when the server sends none), 0-2880
+half-minutes fixed (1440 = the map viewer's time, as the build), -1 = WoW's clock running on the game time
+(tr.refdef.floatTime: the server's time, the same on every client), one day in r_tworldWoWDayLength minutes. Once per
+frame.
+=================
+*/
+static void TW_WoWTimeUpdate( tworld_t *tw )
+{
+	float t, f;
+	int a, b, c;
+	const float *ra, *rb;
+
+	if ( !tw || !tw->hasWoW || tw->wowDayCount < 1 || tw->wowTimeFrame == tr.frameCount )
+		return;
+	tw->wowTimeFrame = tr.frameCount;
+	t = r_tworldWoWTime->value;
+	if ( t < -1.5f ) {
+		// the server host's time of day (cgame CG_WoWClockFrame from the server's g_wowClock), else the running day
+		t = r_tworldWoWServerTime->value;
+		if ( t < 0.0f )
+			t = -1.0f;
+	}
+	if ( t < 0.0f ) {
+		const float len = 60.0f * ( r_tworldWoWDayLength->value > 0.1f ? r_tworldWoWDayLength->value : 48.0f );
+		t = fmodf( 1440.0f + tr.refdef.floatTime / len * 2880.0f, 2880.0f );
+	}
+	t = fmodf( t, 2880.0f );
+	if ( t == tw->wowTimeNow )
+		return;
+	tw->wowTimeNow = t;
+	for ( a = tw->wowDayCount - 1; a > 0 && tw->wowDay[a][0] > t; a-- )
+		;
+	if ( tw->wowDay[a][0] > t )
+		a = tw->wowDayCount - 1;		// before the first key: from the last one, over midnight
+	b = ( a + 1 ) % tw->wowDayCount;
+	ra = tw->wowDay[a]; rb = tw->wowDay[b];
+	{
+		float span = rb[0] - ra[0], into = t - ra[0];
+		if ( span <= 0.0f ) span += 2880.0f;
+		if ( into < 0.0f ) into += 2880.0f;
+		f = ( b == a ) ? 0.0f : Com_Clamp( 0.0f, 1.0f, into / span );
+	}
+	for ( c = 0; c < 3; c++ ) {
+		tw->wowSun[c]		= ra[1 + c] + ( rb[1 + c] - ra[1 + c] ) * f;
+		tw->wowDirect[c]	= ra[4 + c] + ( rb[4 + c] - ra[4 + c] ) * f;
+		tw->wowAmbient[c]	= ra[7 + c] + ( rb[7 + c] - ra[7 + c] ) * f;
+		tw->wowHorizon[c]	= ra[10 + c] + ( rb[10 + c] - ra[10 + c] ) * f;
+		tw->wowGround[c]	= ra[13 + c] + ( rb[13 + c] - ra[13 + c] ) * f;
+		tw->skyZenith[c]	= ra[16 + c] + ( rb[16 + c] - ra[16 + c] ) * f;
+		tw->skyHorizon[c]	= ra[19 + c] + ( rb[19 + c] - ra[19 + c] ) * f;
+	}
+	if ( VectorNormalize( tw->wowSun ) < 0.5f )
+		VectorSet( tw->wowSun, 0.0f, 0.0f, 1.0f );
+}
+
+/*
+=================
+R_TWorldWoWSky
+
+WoW's day/night sky (tr_sky.cpp DrawSkyBox): the sky slices around the time of day and how far it is from the first
+to the second (0 .. 1), for a map with WoW lighting on and sky slices. Faces in sky shader order (rt bk lf ft up dn).
+=================
+*/
+qboolean R_TWorldWoWSky( image_t ***first, image_t ***second, float *f )
+{
+	tworld_t *tw = s_tworld;
+	float t, span, into;
+	int a, b;
+
+	if ( !tw || !TW_WoWOn( tw ) || tw->wowSkyCount < 1 || !r_tworld || !r_tworld->integer )
+		return qfalse;
+	TW_WoWTimeUpdate( tw );
+	t = ( tw->wowTimeNow >= 0.0f ) ? tw->wowTimeNow : 1440.0f;
+	for ( a = tw->wowSkyCount - 1; a > 0 && tw->wowSkyTime[a] > t; a-- )
+		;
+	if ( tw->wowSkyTime[a] > t )
+		a = tw->wowSkyCount - 1;
+	b = ( a + 1 ) % tw->wowSkyCount;
+	span = tw->wowSkyTime[b] - tw->wowSkyTime[a];
+	into = t - tw->wowSkyTime[a];
+	if ( span <= 0.0f ) span += 2880.0f;
+	if ( into < 0.0f ) into += 2880.0f;
+	*first = tw->wowSky[a];
+	*second = tw->wowSky[b];
+	*f = ( a == b ) ? 0.0f : Com_Clamp( 0.0f, 1.0f, into / span );
+	return qtrue;
 }
 
 
@@ -1042,6 +1200,72 @@ static void R_LoadTWorldPBR( tworld_t *tw, const char *bspName )
 	ri.FS_FreeFile( buffer );
 }
 
+/*
+=================
+R_LoadTWorldWoWFx
+
+Optional maps/<name>.twfx (wow.export JATWorldBuilder.write_effects): WoW's effect cards - fog, mist, light shafts,
+clouds - drawn as WoW draws them (the map viewer's mpv_m2 shaders, plus the scrolling it leaves out). Text: "twfx 1",
+then per material: its index, the mode (1 = t1 x t2, 2 = 2 x t1 x t2, + 4 fade when seen edge-on, + 8 second texture,
++ 16 the second texture on the second UV set, maps/<name>.tuv2), the first texture's scroll u v and the second's
+(UV per second), the second texture or "-". Such a material takes tile code 251 (tworld.frag) and the second texture
+the tile slot; its scroll rides in the placement's lamp values (TW_WriteInstRecord). r_tworldWoWFx 0: not used.
+=================
+*/
+static void R_LoadTWorldWoWFx( tworld_t *tw, const char *bspName )
+{
+	char		name[MAX_QPATH];
+	char		*buffer = NULL;
+	const char	*p, *tok;
+	long		len;
+	int			n = 0;
+
+	if ( !r_tworldWoWFx->integer || vk.maxBoundDescriptorSets < 5 )
+		return;
+	COM_StripExtension( bspName, name, sizeof( name ) );
+	Q_strcat( name, sizeof( name ), ".twfx" );
+	len = ri.FS_ReadFile( name, (void **)&buffer );
+	if ( len <= 0 || !buffer )
+		return;
+	p = buffer;
+	tok = COM_ParseExt( &p, qtrue );
+	if ( Q_stricmp( tok, "twfx" ) || atoi( COM_ParseExt( &p, qfalse ) ) != 1 ) {
+		ri.Printf( PRINT_WARNING, "R_LoadTWorldWoWFx: %s is not a twfx 1 file\n", name );
+		ri.FS_FreeFile( buffer );
+		return;
+	}
+	tw->fxScroll = (float *)ri.Hunk_Alloc( sizeof( float ) * 4 * ( tw->numTints + 1 ), h_low );
+	while ( 1 ) {
+		int mi, mode, k;
+		float sc[4];
+		tok = COM_ParseExt( &p, qtrue );
+		if ( !tok[0] )
+			break;
+		mi = atoi( tok );
+		mode = atoi( COM_ParseExt( &p, qfalse ) );
+		for ( k = 0; k < 4; k++ )
+			sc[k] = atof( COM_ParseExt( &p, qfalse ) );
+		tok = COM_ParseExt( &p, qfalse );
+		if ( mi < 0 || mi >= tw->numTints || mode < 0 || mode > 127 )
+			continue;
+		if ( ( mode & 8 ) ) {
+			image_t *im = ( tok[0] && strcmp( tok, "-" ) ) ? R_FindImageFile( tok, (imgFlags_t)( IMGFLAG_MIPMAP | IMGFLAG_NOLIGHTSCALE ) ) : NULL;
+			if ( !im ) {
+				ri.Printf( PRINT_WARNING, "R_LoadTWorldWoWFx: %s: material %i: second texture %s not found\n", name, mi, tok );
+				mode &= ~( 8 | 16 | 3 );
+			} else {
+				tw->tileImages[mi] = im;
+			}
+		}
+		tw->tilePacks[mi] = (float)( 2 * mode + 1024 * 251 );
+		for ( k = 0; k < 4; k++ )
+			tw->fxScroll[mi * 4 + k] = sc[k];
+		n++;
+	}
+	ri.Printf( PRINT_ALL, "R_LoadTWorldWoWFx: %s: %i materials drawn as WoW's effects\n", name, n );
+	ri.FS_FreeFile( buffer );
+}
+
 #define TW_ERR( msg ) { ri.Printf( PRINT_WARNING, "R_LoadTWorld: %s: " msg "\n", name ); ri.FS_FreeFile( buffer ); return; }
 
 /*
@@ -1118,6 +1342,10 @@ void R_LoadTWorld( const char *bspName )
 	r_tworldLampDebug = ri.Cvar_Get( "r_tworldLampDebug", "0", CVAR_TEMP, "Cooked world: lamp debug view, 1 = no occlusion test, 2 = placements with lamps in red" );
 	r_tworldInstancing = ri.Cvar_Get( "r_tworldInstancing", "1", CVAR_ARCHIVE_ND, "Cooked world: 1 = one instanced draw per mesh level and material, 0 = one draw per placement through the model path" );
 	r_tworldWoWLight = ri.Cvar_Get( "r_tworldWoWLight", "1", CVAR_ARCHIVE_ND, "Cooked world: maps with a maps/<name>.twlight file (WoW exports) are lit as the wow.export map viewer and WoW light them: texture x ( sky / horizon / ground ambient by the normal + direct x N.L ), with the baked sun shadow, AO and .tgi light on top; no tone curve. 0 = the usual tworld lighting. Other maps are never affected" );
+	r_tworldWoWFx = ri.Cvar_Get( "r_tworldWoWFx", "1", CVAR_ARCHIVE_ND | CVAR_LATCH, "Cooked world: maps with a maps/<name>.twfx file (WoW exports) draw WoW's effect cards (fog, mist, light shafts, clouds) as WoW does: two-texture combiners, scrolling textures, fading when seen edge-on. 0 = their first texture only. Takes effect at the next map load" );
+	r_tworldWoWTime = ri.Cvar_Get( "r_tworldWoWTime", "-2", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: WoW's time of day for maps whose .twlight has WoW's day: -2 = the server host's real time of day (as WoW follows the realm's clock), 0-2880 half-minutes fixed (720 = 6:00, 1440 = noon, 2160 = 18:00), -1 = WoW's day/night cycle running on the game time (r_tworldWoWDayLength)" );
+	r_tworldWoWServerTime = ri.Cvar_Get( "r_tworldWoWServerTime", "-1", CVAR_TEMP, "Cooked world, WoW lighting: the server host's time of day in half-minutes, set by cgame (-1 = none)" );
+	r_tworldWoWDayLength = ri.Cvar_Get( "r_tworldWoWDayLength", "48", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: minutes of game time per WoW day when r_tworldWoWTime is -1" );
 	r_tworldWoWGI = ri.Cvar_Get( "r_tworldWoWGI", "1", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: strength of the baked .tgi light (DevoGI sky visibility and bounce light) on the ambient; 0 = the vertex AO alone" );
 	r_tworldWoWVertexLight = ri.Cvar_Get( "r_tworldWoWVertexLight", "1", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: scale of the WMO vertex light (maps/<name>.twvl) on the prepared MOCV / 255; 1 = matches WoW screenshots of the Seat of the Pantheon, 2 = as WebWowViewerCpp passes it to its shader, 0 = off" );
 	r_tworldWoWGIRef = ri.Cvar_Get( "r_tworldWoWGIRef", "0", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: the .tgi light that counts as open sky (the ambient unchanged), per unit of the facing factor; 0 = found from the map's upward-facing baked surfaces at load" );
@@ -1862,6 +2090,7 @@ void R_LoadTWorld( const char *bspName )
 	R_LoadTWorldShadow( tw, bspName );
 	R_LoadTWorldLampOcclusion( tw, bspName );
 	R_LoadTWorldPBR( tw, bspName );
+	R_LoadTWorldWoWFx( tw, bspName );
 	R_LoadTWorldLayers( tw, bspName );
 	s_tworld = tw;
 }
@@ -1925,6 +2154,7 @@ qboolean R_TWorldEntityLight( trRefEntity_t *ent )
 	VectorScale( s_tworld->sunColor, scale, ent->directedLight );
 	VectorCopy( s_tworld->sunDir, ent->lightDir );
 	if ( TW_WoWOn( s_tworld ) ) {
+		TW_WoWTimeUpdate( s_tworld );
 		// WoW lighting: the same light as the world around the model. A model has one ambient colour: a body is
 		// mostly sides, so the hemisphere's mean over directions with the horizon weighted most (1/4 sky, 1/2 horizon,
 		// 1/4 ground), scaled by the baked light around it where the map has a .tgi
@@ -2075,6 +2305,11 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 		out->lamps[0] = ia[0] * tr.identityLight; out->lamps[1] = ia[1] * tr.identityLight; out->lamps[2] = ia[2] * tr.identityLight; out->lamps[3] = 0.0f;
 	} else {
 		out->lamps[0] = out->lamps[1] = out->lamps[2] = out->lamps[3] = 0.0f;
+	}
+	// a WoW effect (tile code 251, R_LoadTWorldWoWFx): its textures' scroll in place of the lamps (tworld.vert)
+	if ( tw->fxScroll && ( (int)tw->tilePacks[sub->tintIndex] >> 10 ) == 251 ) {
+		const float *sc = tw->fxScroll + sub->tintIndex * 4;
+		out->lamps[0] = sc[0]; out->lamps[1] = sc[1]; out->lamps[2] = sc[2]; out->lamps[3] = sc[3];
 	}
 	if ( tw->giXBase && tw->giXBase[instIndex] >= 0 && tw->giInst && tw->giInst[instIndex * 4 + 3] ) {
 		// its own light per vertex: the first sample's number in two exact parts, a = 2
@@ -2565,6 +2800,8 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 	// header's; the display values are what the viewer shows, so they carry the overbright scale's inverse
 	const qboolean wow = TW_WoWOn( tw );
 	s_twWoW = wow ? 1 : 0;
+	if ( wow )
+		TW_WoWTimeUpdate( tw );
 	if ( wow ) {
 		VectorScale( tw->wowAmbient, light * tr.identityLight, u.ambientLight );
 		VectorScale( tw->wowDirect, light * tr.identityLight, u.directedLight );

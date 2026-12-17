@@ -2027,6 +2027,7 @@ void		R_AddDrawSurf( surfaceType_t *surface, shader_t *shader, int fogIndex, int
 
 // tr_tworld.cpp: cooked static world drawn next to the BSP
 void		R_LoadTWorld( const char *bspName );
+qboolean	R_TWorldWoWSky( image_t ***first, image_t ***second, float *f );
 void		R_AddTWorldSurface( void );
 // GPU frame timing per stage (vk_gpuprofile.cpp, r_gpuProfile; adapted from DevoJK's r_devoProfile)
 enum {

@@ -208,6 +208,12 @@ XCVAR_DEF( g_saberDuelSPDamage,			"1",			NULL,				CVAR_ARCHIVE,									qtrue ) 
 XCVAR_DEF( g_forceDuelSPDamage,			"0",			NULL,				CVAR_ARCHIVE,									qtrue ) //s ?
 XCVAR_DEF( g_saberDisable,				"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 XCVAR_DEF( g_blueDamageScale,			"1",			NULL,				CVAR_ARCHIVE,									qtrue ) //sad hack
+XCVAR_DEF( g_wowClock,					"",				NULL,				CVAR_SERVERINFO,								qfalse )
+XCVAR_DEF( g_wowLocation,				"auto",			NULL,				CVAR_ARCHIVE,									qfalse )
+XCVAR_DEF( g_wowRealTime,				"1",			NULL,				CVAR_ARCHIVE,									qtrue )
+XCVAR_DEF( g_wowWeather,				"real",			NULL,				CVAR_ARCHIVE,									qtrue )
+XCVAR_DEF( g_wowWeatherIntensity,		"0.5",			NULL,				CVAR_ARCHIVE,									qtrue )
+XCVAR_DEF( g_wowWeatherRefresh,			"15",			NULL,				CVAR_ARCHIVE,									qfalse )
 XCVAR_DEF( g_yellowDamageScale,			"1",			NULL,				CVAR_ARCHIVE,									qtrue ) //sad hack
 XCVAR_DEF( g_redDamageScale,			"1",			NULL,				CVAR_ARCHIVE,									qtrue ) //sad hack
 XCVAR_DEF( g_redDFADamageScale,			"1",			NULL,				CVAR_ARCHIVE,									qtrue )

@@ -2737,6 +2737,35 @@ static int cg_siegeClassIndex = -2;
 void	CG_AddAllStrafeTrails( void );
 #endif
 
+/*
+=================
+CG_WoWClockFrame
+
+WoW maps: the server host's time of day (the server info's g_wowClock, "<half-minutes> <level time>", game
+g_wowworld.c), kept running with the server time, in r_tworldWoWServerTime for the renderer (r_tworldWoWTime -2);
+-1 without it.
+=================
+*/
+void CG_WoWClockFrame( void ) {
+	static float lastSet = -2.0f;
+	const char *info = CG_ConfigString( CS_SERVERINFO );
+	const char *clk = Info_ValueForKey( info, "g_wowClock" );
+	float hm = -1.0f;
+	int at = 0;
+	if ( clk && clk[0] && sscanf( clk, "%f %i", &hm, &at ) == 2 && hm >= 0.0f ) {
+		hm += ( cg.time - at ) / 30000.0f;		// half-minutes since it was taken
+		hm = fmodf( hm, 2880.0f );
+		if ( hm < 0.0f )
+			hm += 2880.0f;
+	} else {
+		hm = -1.0f;
+	}
+	if ( fabsf( hm - lastSet ) > 0.05f ) {
+		lastSet = hm;
+		trap->Cvar_Set( "r_tworldWoWServerTime", va( "%.2f", hm ) );
+	}
+}
+
 void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demoPlayback ) {
 	int		inwater;
 	const char *cstr;
@@ -2757,6 +2786,7 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 	}
 
 	cg.time = serverTime;
+	CG_WoWClockFrame();
 	cg.demoPlayback = demoPlayback;
 
 	if (cg.snap) {

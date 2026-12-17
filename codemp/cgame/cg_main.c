@@ -547,6 +547,17 @@ void CG_ParseWeatherEffect(const char *str)
 	char *sptr = (char *)str;
 	sptr++; //pass the '*'
 
+	// WoW's weather on WoW maps (the server's g_wowWeather, G_WoWWeatherFrame): one configstring that is rewritten
+	// when the weather changes, "*wow <kind> <intensity> ...": the previous weather goes, the new one comes
+	if (!Q_stricmpn(sptr, "wow ", 4) || !Q_stricmp(sptr, "wow"))
+	{
+		trap->R_WorldEffectCommand("clear");
+		cg.coldBreathEffects = (!Q_stricmpn(sptr, "wow snow", 8)) ? qtrue : qfalse;
+		if (Q_stricmpn(sptr, "wow none", 8) && Q_stricmp(sptr, "wow"))
+			trap->R_WorldEffectCommand(sptr);
+		return;
+	}
+
 	if (Q_stricmpn(sptr, "die", 3) && Q_stricmpn(sptr, "clear", 5) && Q_stricmpn(sptr, "freeze", 6)
 	&& Q_stricmpn(sptr, "zone", 4) && Q_stricmpn(sptr, "acidrain", 8) && Q_stricmpn(sptr, "spacedust", 9)
 	&& Q_stricmpn(sptr, "sand", 4) && Q_stricmpn(sptr, "outsideshake", 12) && Q_stricmpn(sptr, "outsidepain", 11))

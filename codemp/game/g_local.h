@@ -2173,3 +2173,7 @@ void G_JK2ForceStats( char *buf, int size ); // w_force_jk2.c
 void G_UpdateCvars( void );
 
 extern gameImport_t *trap;
+
+// g_wowworld.c: WoW maps' day/night and weather following real life at the host
+qboolean G_WoWRealWeather( char *kind, int kindLen, float *intensity );
+void G_WoWClockFrame( void );

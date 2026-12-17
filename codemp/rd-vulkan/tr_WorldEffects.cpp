@@ -389,6 +389,7 @@ private:
 	// The Outside Cache
 	////////////////////////////////////////////////////////////////////////////////////
 	bool			mCacheInit;			// Has It Been Cached?
+	bool			mCacheSkipped;		// A world too large to cache without zones: tested per point
 
 	struct SWeatherZone
 	{
@@ -464,7 +465,8 @@ private:
 			}
 			return (!(contents&CONTENTS_INSIDE));
 		}
-		return !!(contents&CONTENTS_OUTSIDE);
+		// (a large world without weather zones - the WoW maps - has no outside marks: open space counts as outside)
+		return mCacheSkipped ? true : !!(contents&CONTENTS_OUTSIDE);
 	}
 
 
@@ -479,6 +481,7 @@ public:
 		mOutsideShake = false;
 		mOutsidePain = 0.0;
 		mCacheInit = false;
+		mCacheSkipped = false;
 		SWeatherZone::mMarkedOutside = false;
 		for (int wz=0; wz<mWeatherZones.size(); wz++)
 		{
@@ -499,7 +502,7 @@ public:
 
 	bool			Initialized()
 	{
-		return mCacheInit;
+		return (mCacheInit || mCacheSkipped);
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////
@@ -537,7 +540,7 @@ public:
 	////////////////////////////////////////////////////////////////////////////////////
 	void			Cache()
 	{
-		if (!tr.world || mCacheInit)
+		if (!tr.world || mCacheInit || mCacheSkipped)
 		{
 			return;
 		}
@@ -555,6 +558,16 @@ public:
 		//---------------------------------------------------------------------
 		if (!mWeatherZones.size())
 		{
+			// (a world this large - the WoW maps' BSPs span 130000 units - would take billions of contents checks to
+			// cache: such a world tests each point as it goes instead, PointOutside without the cache)
+			const float *mn = tr.world->bmodels[0].bounds[0], *mx = tr.world->bmodels[0].bounds[1];
+			const double cells = (double)((mx[0] - mn[0]) / POINTCACHE_CELL_SIZE) * ((mx[1] - mn[1]) / POINTCACHE_CELL_SIZE) * ((mx[2] - mn[2]) / POINTCACHE_CELL_SIZE);
+			if (cells > 64.0e6)
+			{
+				ri.Printf( PRINT_ALL, "Weather: no weather zones in a large world (%.0f cells): outside tested per point\n", cells);
+				mCacheSkipped = true;
+				return;
+			}
 			ri.Printf( PRINT_ALL, "WARNING: No Weather Zones Encountered\n");
 			AddWeatherZone(tr.world->bmodels[0].bounds[0], tr.world->bmodels[0].bounds[1]);
 		}
@@ -1672,6 +1685,92 @@ void RE_WorldEffectCommand(const char *command)
 
 	// Create A Snow Storm
 	//---------------------
+	// WoW's weather (the server's g_wowWeather on WoW maps, cgame CG_ParseWeatherEffect): "wow <kind> <intensity
+	// 0..1> [texture] [r g b]", kind rain, snow or sand. Built like the rain, snow and sand storms above, with WoW's
+	// density (by the intensity, as the client scales its particle count), and its texture and colour when given
+	//---------------------
+	else if (Q_stricmp(token, "wow") == 0)
+	{
+		char kind[16], tex[MAX_QPATH];
+		float intensity, rgb[3] = { -1.0f, -1.0f, -1.0f };
+		int k;
+		if (mParticleClouds.full())
+		{
+			return;
+		}
+		Q_strncpyz(kind, COM_ParseExt(&command, qfalse), sizeof(kind));
+		intensity = atof(COM_ParseExt(&command, qfalse));
+		if (intensity < 0.05f)
+		{
+			return;
+		}
+		if (intensity > 1.0f)
+			intensity = 1.0f;
+		Q_strncpyz(tex, COM_ParseExt(&command, qfalse), sizeof(tex));
+		if (!strcmp(tex, "-"))
+			tex[0] = 0;
+		for (k = 0; k < 3; k++)
+		{
+			token = COM_ParseExt(&command, qfalse);
+			if (!token[0])
+				break;
+			rgb[k] = atof(token);
+		}
+		if (Q_stricmp(kind, "rain") && Q_stricmp(kind, "snow") && Q_stricmp(kind, "sand"))
+		{
+			return;
+		}
+		CWeatherParticleCloud* made = NULL;
+		if (Q_stricmp(kind, "rain") == 0)
+		{
+			CWeatherParticleCloud& nCloud = mParticleClouds.push_back();
+			made = &nCloud;
+			nCloud.Initialize((int)(200 + 1800 * intensity), tex[0] ? tex : "gfx/world/rain.jpg", 3);
+			nCloud.mHeight		= 80.0f;
+			nCloud.mWidth		= 1.2f;
+			nCloud.mGravity		= 2000.0f;
+			nCloud.mFilterMode	= 1;
+			nCloud.mBlendMode	= 1;
+			nCloud.mFade		= 100.0f;
+			nCloud.mColor		= 0.5f;
+			nCloud.mOrientWithVelocity = true;
+			nCloud.mWaterParticles = true;
+		}
+		else if (Q_stricmp(kind, "snow") == 0)
+		{
+			CWeatherParticleCloud& nCloud = mParticleClouds.push_back();
+			made = &nCloud;
+			nCloud.Initialize((int)(200 + 1300 * intensity), tex[0] ? tex : "gfx/effects/snowflake1.bmp");
+			nCloud.mBlendMode			= 1;
+			nCloud.mRotationChangeNext	= 0;
+			nCloud.mColor		= 0.75f;
+			nCloud.mWaterParticles = true;
+		}
+		else
+		{
+			CWeatherParticleCloud& nCloud = mParticleClouds.push_back();
+			made = &nCloud;
+			nCloud.Initialize((int)(80 + 420 * intensity), tex[0] ? tex : "gfx/effects/alpha_smoke2b.tga");
+			nCloud.mGravity		= 0;
+			nCloud.mWidth		= 70;
+			nCloud.mHeight		= 70;
+			nCloud.mColor[0]	= 0.9f;
+			nCloud.mColor[1]	= 0.6f;
+			nCloud.mColor[2]	= 0.0f;
+			nCloud.mColor[3]	= 0.5f;
+			nCloud.mFade		= 5.0f;
+			nCloud.mMass.mMax	= 30.0f;
+			nCloud.mMass.mMin	= 10.0f;
+			nCloud.mSpawnRange.mMins[2]	= -150;
+			nCloud.mSpawnRange.mMaxs[2]	= 150;
+			nCloud.mRotationChangeNext	= 0;
+		}
+		if (made && rgb[2] >= 0.0f)
+		{
+			made->mColor[0] = rgb[0]; made->mColor[1] = rgb[1]; made->mColor[2] = rgb[2];
+		}
+	}
+
 	else if (Q_stricmp(token, "snow") == 0)
 	{
 		if (mParticleClouds.full())

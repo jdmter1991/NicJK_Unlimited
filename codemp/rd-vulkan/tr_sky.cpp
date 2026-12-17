@@ -461,9 +461,48 @@ static void DrawSkySide( image_t *image, const int mins[2], const int maxs[2] )
 	}
 }
 
+// WoW's day/night sky (R_TWorldWoWSky): the next sky slice over the current one, at the alpha of how far the time
+// of day is between them, in 32 steps (a blended copy of the sky box pipeline per step; vk_find_pipeline_ext makes
+// it once and finds it after, also after a vid_restart)
+static void DrawSkySideBlended( image_t *image, const int mins[2], const int maxs[2], float alpha )
+{
+	Vk_Pipeline_Def def;
+	uint32_t pipe;
+	const int step = (int)( alpha * 32.0f + 0.5f );
+	if ( step <= 0 )
+		return;
+	if ( step >= 32 ) {
+		DrawSkySide( image, mins, maxs );
+		return;
+	}
+	Com_Memset( &def, 0, sizeof( def ) );
+	def.shader_type = TYPE_SINGLE_TEXTURE_FIXED_COLOR;
+	def.color.rgb = tr.identityLightByte;
+	def.color.alpha = (byte)( step * 255 / 32 );
+	def.state_bits = GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA;
+	def.face_culling = CT_FRONT_SIDED;
+	pipe = vk_find_pipeline_ext( 0, &def, qfalse );
+	tess.numVertexes = 0;
+	tess.numIndexes = 0;
+	FillSkySide( mins, maxs, s_skyTexCoords );
+	if ( tess.numIndexes ) {
+		vk_bind( image );
+		tess.svars.texcoordPtr[0] = tess.texCoords[0];
+		vk_bind_pipeline( pipe );
+		vk_bind_index();
+		vk_bind_geometry( TESS_XYZ | TESS_ST0 );
+		vk_draw_geometry( r_showsky->integer ? DEPTH_RANGE_ZERO : DEPTH_RANGE_ONE, qtrue );
+		tess.numVertexes = 0;
+		tess.numIndexes = 0;
+	}
+}
+
 static void DrawSkyBox( const shader_t *shader )
 {
 	int	i;
+	image_t **wowA = NULL, **wowB = NULL;
+	float wowF = 0.0f;
+	const qboolean wowSky = R_TWorldWoWSky( &wowA, &wowB, &wowF );
 	sky_min = 0;
 	sky_max = 1;
 
@@ -519,7 +558,13 @@ static void DrawSkyBox( const shader_t *shader )
 			}
 		}
 
-		DrawSkySide(shader->sky->outerbox[sky_texorder[i]], sky_mins_subd, sky_maxs_subd);
+		if ( wowSky ) {
+			DrawSkySide( wowA[sky_texorder[i]], sky_mins_subd, sky_maxs_subd );
+			if ( wowB != wowA )
+				DrawSkySideBlended( wowB[sky_texorder[i]], sky_mins_subd, sky_maxs_subd, wowF );
+		} else {
+			DrawSkySide(shader->sky->outerbox[sky_texorder[i]], sky_mins_subd, sky_maxs_subd);
+		}
 	}
 }
 

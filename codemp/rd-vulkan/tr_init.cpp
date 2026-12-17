@@ -933,7 +933,7 @@ void R_Register( void )
 	r_hdr								= ri.Cvar_Get("r_hdr",								"1",						CVAR_ARCHIVE | CVAR_LATCH, "");
 	r_mapGreyScale						= ri.Cvar_Get("r_mapGreyScale",						"0",						CVAR_ARCHIVE_ND | CVAR_LATCH, "");
 	ri.Cvar_CheckRange(r_mapGreyScale, -1, 1, qfalse);
-	r_ext_max_anisotropy				= ri.Cvar_Get("r_ext_max_anisotropy",				"2",						CVAR_ARCHIVE_ND | CVAR_LATCH, "");
+	r_ext_max_anisotropy				= ri.Cvar_Get("r_ext_max_anisotropy",				"16",						CVAR_ARCHIVE_ND | CVAR_LATCH, "Anisotropic filtering samples (16: textures stay sharp at grazing angles, as in WoW)");
 	ri.Cvar_CheckRange(r_ext_max_anisotropy, 1, 16, qtrue);
 	r_greyscale							= ri.Cvar_Get("r_greyscale",						"0",						CVAR_ARCHIVE_ND, "");
 	ri.Cvar_CheckRange(r_greyscale, -1, 1, qfalse);

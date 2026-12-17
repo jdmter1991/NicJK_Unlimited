@@ -73,6 +73,7 @@ layout(location = 14) out vec2 frag_tex_coord2;
 layout(location = 16) out float frag_ao;				// the vertex's ambient openness after the strength setting
 layout(location = 8) in vec4 in_lamps;		// lamps that reach the placement (two indices + 1 per value), see tworld.frag
 layout(location = 17) flat out vec4 frag_lamps;
+layout(location = 21) flat out vec4 frag_fx;		// WoW effect (tile code 251): scroll of the first texture (xy) and the second (zw), UV per second
 layout(location = 19) flat out float frag_coarse;	// 1: drawn with a coarse mesh (tr_tworld.cpp, r_tworldShadowFineLod)
 layout(location = 10) in vec2 in_wvl;		// WoW lighting: WMO vertex light, x = 1 + r + 256 g + 65536 b (0 = none), y = lit from outside 0..1
 layout(location = 20) out vec4 frag_wvl;		// rgb: precomputed light (2 x MOCV / 255), a: lit from outside
@@ -261,6 +262,15 @@ void main() {
 	frag_amb = occ;
 	frag_ao = vao;
 	frag_lamps = in_lamps;
+	frag_fx = vec4( 0.0 );
+	if ( tv > 250.5 && tv < 251.5 ) {
+		// a WoW effect card (maps/<name>.twfx): the lamp values carry its scroll; the fade value, how much it faces
+		// the viewer, WoW's Diffuse_EdgeFade: ( N.V )^2
+		frag_fx = in_lamps;
+		frag_lamps = vec4( 0.0 );
+		float ndv = dot( n, normalize( u_tw.eye.xyz - world ) );
+		frag_fade = clamp( ndv * ndv, 0.0, 1.0 );
+	}
 	// WoW lighting: the WMO's vertex light (the client's precomputed light: 2 x the prepared MOCV, WebWowViewerCpp
 	// wmoShader) and how much the vertex is lit from outside; surfaces without it are lit from outside only
 	frag_wvl = vec4( 0.0, 0.0, 0.0, 1.0 );
