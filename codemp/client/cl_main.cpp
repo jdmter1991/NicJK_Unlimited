@@ -1465,12 +1465,13 @@ void CL_Configstrings_f( void ) {
 ==================
 CL_Here_f
 
-Debug marker: "/here [note]" appends the eye position and view angles of the player to here_marks.txt in the
-mod folder of the home path, prints them, and takes a screenshot named here_<map>_<n> without the HUD and in first
-person, so the spot can be rendered from the same view in the source scene and compared.
+Debug marker: "/here [note]" takes a screenshot named here_<map>_<n> without the HUD and appends the camera of that
+frame (origin, angles, field of view), the note and the player's eye position to here_marks.txt in the mod folder
+of the home path, so the spot can be rendered from the same view in the source scene and compared.
 ==================
 */
 static int cl_hereCount = -1;
+static char cl_hereNote[256], cl_hereShot[MAX_QPATH];
 
 void CL_Here_f( void ) {
 	if ( cls.state != CA_ACTIVE ) {
@@ -1478,12 +1479,6 @@ void CL_Here_f( void ) {
 		return;
 	}
 	const char *map = Cvar_VariableString( "mapname" );
-	vec3_t eye;
-	VectorCopy( cl.snap.ps.origin, eye );
-	eye[2] += cl.snap.ps.viewheight;
-	const float pitch = AngleNormalize180( cl.snap.ps.viewangles[PITCH] );
-	const float yaw = AngleNormalize360( cl.snap.ps.viewangles[YAW] );
-	const float roll = AngleNormalize180( cl.snap.ps.viewangles[ROLL] );
 
 	if ( cl_hereCount < 0 ) {
 		// continue the numbering of an existing file
@@ -1507,26 +1502,62 @@ void CL_Here_f( void ) {
 	for ( char *c = shot; *c; c++ )
 		if ( *c == '/' || *c == '\\' ) *c = '_';
 
+	Q_strncpyz( cl_hereNote, note, sizeof( cl_hereNote ) );
+	Q_strncpyz( cl_hereShot, shot, sizeof( cl_hereShot ) );
+
+	// hide the HUD (and the player where the game allows first person; with a saber out it stays third person),
+	// let a few frames draw, then record the camera of the frame the screenshot is taken from
+	const int draw2D = Cvar_VariableIntegerValue( "cg_draw2D" );
+	const int third = Cvar_VariableIntegerValue( "cg_thirdPerson" );
+	Cbuf_AddText( va( "cg_draw2D 0; cg_thirdPerson 0; wait; wait; wait; here_record; screenshot %s; wait; wait; cg_draw2D %d; cg_thirdPerson %d; here_report\n",
+		shot, draw2D, third ) );
+}
+
+/*
+==================
+CL_HereRecord_f / CL_HereReport_f: the two halves of /here that run in the frames after it
+here_marks.txt columns (tab separated): n, time, map, camera origin, camera pitch yaw roll, fov x y, screenshot,
+note, player eye origin
+==================
+*/
+extern refdef_t cl_lastWorldView;
+extern qboolean cl_lastWorldViewValid;
+static char cl_hereLine[768];
+
+void CL_HereRecord_f( void ) {
+	if ( cls.state != CA_ACTIVE || !cl_hereShot[0] ) return;
+	const char *map = Cvar_VariableString( "mapname" );
+	vec3_t eye, org, ang;
+	VectorCopy( cl.snap.ps.origin, eye );
+	eye[2] += cl.snap.ps.viewheight;
+	float fx = 0.0f, fy = 0.0f;
+	if ( cl_lastWorldViewValid ) {
+		VectorCopy( cl_lastWorldView.vieworg, org );
+		vectoangles( cl_lastWorldView.viewaxis[0], ang );	// pitch and yaw; the camera never rolls here
+		ang[ROLL] = 0.0f;
+		fx = cl_lastWorldView.fov_x;
+		fy = cl_lastWorldView.fov_y;
+	} else {
+		VectorCopy( eye, org );
+		VectorCopy( cl.snap.ps.viewangles, ang );
+	}
 	time_t now = time( NULL );
 	char stamp[32];
 	strftime( stamp, sizeof( stamp ), "%Y-%m-%d %H:%M:%S", localtime( &now ) );
-	char line[640];
-	Com_sprintf( line, sizeof( line ), "%d\t%s\t%s\t%.1f %.1f %.1f\t%.2f %.2f %.2f\tscreenshots/%s.jpg\t%s\n",
-		cl_hereCount, stamp, map, eye[0], eye[1], eye[2], pitch, yaw, roll, shot, note );
-
+	Com_sprintf( cl_hereLine, sizeof( cl_hereLine ), "%d\t%s\t%s\t%.1f %.1f %.1f\t%.2f %.2f %.2f\t%.2f %.2f\tscreenshots/%s.jpg\t%s\t%.1f %.1f %.1f\n",
+		cl_hereCount, stamp, map, org[0], org[1], org[2], AngleNormalize180( ang[PITCH] ), AngleNormalize360( ang[YAW] ),
+		AngleNormalize180( ang[ROLL] ), fx, fy, cl_hereShot, cl_hereNote, eye[0], eye[1], eye[2] );
 	fileHandle_t f;
 	if ( FS_FOpenFileByMode( "here_marks.txt", &f, FS_APPEND ) >= 0 && f ) {
-		FS_Write( line, (int)strlen( line ), f );
+		FS_Write( cl_hereLine, (int)strlen( cl_hereLine ), f );
 		FS_FCloseFile( f );
 	}
-	Com_Printf( "here %d: %s eye %.1f %.1f %.1f angles %.2f %.2f %.2f%s%s\n", cl_hereCount, map, eye[0], eye[1], eye[2],
-		pitch, yaw, roll, note[0] ? " note: " : "", note );
+}
 
-	// a clean first-person view for the screenshot, then the old settings back
-	const int draw2D = Cvar_VariableIntegerValue( "cg_draw2D" );
-	const int third = Cvar_VariableIntegerValue( "cg_thirdPerson" );
-	Cbuf_AddText( va( "cg_draw2D 0; cg_thirdPerson 0; wait; wait; wait; screenshot %s; wait; wait; cg_draw2D %d; cg_thirdPerson %d\n",
-		shot, draw2D, third ) );
+void CL_HereReport_f( void ) {
+	if ( !cl_hereShot[0] ) return;
+	Com_Printf( "here %d saved: %s", cl_hereCount, cl_hereLine );
+	cl_hereShot[0] = 0;
 }
 
 /*
@@ -3570,6 +3601,8 @@ void CL_Init( void ) {
 	Cmd_AddCommand ("stoprecord", CL_StopRecord_f, "Stop recording a demo" );
 	Cmd_AddCommand ("configstrings", CL_Configstrings_f, "Prints the configstrings list" );
 	Cmd_AddCommand ("here", CL_Here_f, "Debug marker: saves the view position and angles (and an optional note) to here_marks.txt and takes a screenshot" );
+	Cmd_AddCommand ("here_record", CL_HereRecord_f, NULL );
+	Cmd_AddCommand ("here_report", CL_HereReport_f, NULL );
 	Cmd_AddCommand ("clientinfo", CL_Clientinfo_f, "Prints the userinfo variables" );
 	Cmd_AddCommand ("snd_restart", CL_Snd_Restart_f, "Restart sound" );
 	Cmd_AddCommand ("vid_restart", CL_Vid_Restart_f, "Restart the renderer - or change the resolution" );

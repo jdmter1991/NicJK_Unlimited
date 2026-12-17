@@ -31,6 +31,18 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "FxUtil.h"
 
 extern IHeapAllocator *G2VertSpaceClient;
+
+// the last world view the game drew (for the /here marker: the camera the screenshot is taken from)
+refdef_t cl_lastWorldView;
+qboolean cl_lastWorldViewValid = qfalse;
+
+static void CL_R_RenderScene( const refdef_t *fd ) {
+	if ( fd && !( fd->rdflags & RDF_NOWORLDMODEL ) && fd->width >= cls.glconfig.vidWidth / 2 ) {
+		cl_lastWorldView = *fd;
+		cl_lastWorldViewValid = qtrue;
+	}
+	re->RenderScene( fd );
+}
 extern botlib_export_t *botlib_export;
 
 // cgame interface
@@ -1170,7 +1182,7 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		return 0;
 
 	case CG_R_RENDERSCENE:
-		re->RenderScene( (const refdef_t *)VMA(1) );
+		CL_R_RenderScene( (const refdef_t *)VMA(1) );
 		return 0;
 
 	case CG_R_SETCOLOR:
@@ -1798,7 +1810,7 @@ void CL_BindCGame( void ) {
 		cgi.R_RegisterShaderNoMip				= re->RegisterShaderNoMip;
 		cgi.R_RegisterSkin						= re->RegisterSkin;
 		cgi.R_RemapShader						= re->RemapShader;
-		cgi.R_RenderScene						= re->RenderScene;
+		cgi.R_RenderScene						= CL_R_RenderScene;
 		cgi.R_SetColor							= re->SetColor;
 		cgi.R_SetLightStyle						= re->SetLightStyle;
 		cgi.R_SetRangedFog						= re->SetRangedFog;
