@@ -1,6 +1,6 @@
-# Ledge grab (`jp_ledgeGrab`)
+# Ledge grab (`g_ledgeGrab`)
 
-`jp_ledgeGrab 1` (server, default 0) lets players grab a ledge while jumping or falling next to it, hang,
+`g_ledgeGrab 1` (server, default 0) lets players grab a ledge while jumping or falling next to it, hang,
 shuffle left and right, and pull themselves up.
 
 ## Use

@@ -266,7 +266,7 @@ qboolean BG_SaberInAttackPure( int move )
 	}
 	return qfalse;
 }
-// NicJK: the ledge grab's animations (JA+'s ledge grab, from the Open Jedi Project's GPL code - see bg_pmove.c)
+// NicJK: the ledge grab's animations (the ledge grab, from the Open Jedi Project's GPL code - see bg_pmove.c)
 qboolean BG_InLedgeMove( int anim )
 {
 	switch ( anim )
@@ -479,7 +479,7 @@ qboolean BG_KickMove( int move )
 	case LS_JUMP_BACKKICK_SPIN:
 		return qtrue;
 	case LS_JUMP_BACKFLIP_ATCK:
-	case LS_FLIP_STAB:	// kicks with JA+'s animations; NicJK's stand-ins are saber flips
+	case LS_FLIP_STAB:	// kicks with the animations; NicJK's stand-ins are saber flips
 		return (qboolean)NJK_ON_JAPLUS();
 #ifdef _CGAME
 	case LS_A_BACKFLIP_ATK: //JA+ kicks with it when new DFAs are on
@@ -829,7 +829,7 @@ int BG_InGrappleMove(int anim)
 	}
 #endif
 	if ( NJK_SPFORCES() >= 2 )
-	{//NicJK: JA+'s Sith Kiss and Jedi Tornado (jp_allowSPForces 2) on its own server
+	{//NicJK: the Sith Kiss and Jedi Tornado (g_spForces 2) on its own server
 		switch ( anim )
 		{
 		case BOTH_FORCE_DRAIN_GRAB_START:

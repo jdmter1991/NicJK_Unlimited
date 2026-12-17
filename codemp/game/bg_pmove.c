@@ -2261,9 +2261,9 @@ void PM_GrabWallForJump( int anim )
 
 /*
 =============================================================================
-NicJK: ledge grab (jp_ledgeGrab, off by default) - JA+'s ledge grab. The movement is the Open Jedi Project's
+NicJK: ledge grab (g_ledgeGrab, off by default) - the ledge grab. The movement is the Open Jedi Project's
 (OJP Enhanced, GPL-2.0, github.com/OpenJediProject/OJP: LedgeTrace, PM_CheckGrab, PM_AdjustAngleForWallGrap); the
-rules JA+ added are reimplemented here: every distance scaled by the player's model scale, no grab close to the
+rules added are reimplemented here: every distance scaled by the player's model scale, no grab close to the
 ground or during a saber attack, real clients only. The five BOTH_LEDGE_* animations are OJP's (NicJK's
 _humanoid.gla; see OJP_readme.txt). A model whose animations lack them does not grab.
 Jump at a wall's top edge and hold on; left / right shimmy, back lets go, forward pulls up.
@@ -2274,7 +2274,7 @@ Jump at a wall's top edge and hold on; left / right shimmy, back lets go, forwar
 #define LEDGE_GRAB_MINHEIGHT	40.0f
 #define LEDGE_GRAB_DISTANCE		40.0f
 #define LEDGE_HOR_OFFSET		22.3f
-#define LEDGE_MIN_GROUND		20.0f	// (JA+: at least 20 + 20 x scale above the ground)
+#define LEDGE_MIN_GROUND		20.0f	// (at least 20 + 20 x scale above the ground)
 
 static float PM_LedgeScale( void )
 {
@@ -2442,9 +2442,9 @@ static qboolean PM_LedgeTrace( trace_t *trace, vec3_t dir, float *lerpup, float 
 	if ( pm->ps->clientNum >= MAX_CLIENTS )
 		return qfalse;
 	if ( PM_GroundDistance() - LEDGE_MIN_GROUND + LEDGE_MIN_GROUND * scale < 2.0f * LEDGE_MIN_GROUND * scale )
-		return qfalse;		// (JA+: not from just above the ground)
+		return qfalse;		// (not from just above the ground)
 	if ( BG_SaberInAttack( pm->ps->saberMove ) || BG_SaberInTransitionAny( pm->ps->saberMove ) )
-		return qfalse;		// (JA+: not in the middle of a swing)
+		return qfalse;		// (not in the middle of a swing)
 
 	VectorCopy( pm->ps->origin, traceFrom );
 	traceFrom[2] = base + LEDGE_GRAB_MINHEIGHT * scale;
@@ -3926,7 +3926,7 @@ static qboolean PM_CheckJump( void )
 									{
 										anim = BOTH_FORCEJUMP1;
 										if ( NJK_SPATTACKS() && (pm->ps->fd.forcePowersActive & (1 << FP_SPEED)) )
-										{//JA+ does SP's long leap with jp_allowSPattacks while speeding (its PW_SPEED is only 100ms ahead, too short to predict with)
+										{//does SP's long leap with g_spAttacks while speeding (its PW_SPEED is only 100ms ahead, too short to predict with)
 											anim = (pm->cmd.buttons & BUTTON_ATTACK) ? BOTH_FORCELONGLEAP_ATTACK : BOTH_FORCELONGLEAP_START;
 										}
 									}
@@ -5262,7 +5262,7 @@ static void PM_AirMove( void ) {
 		}
 #endif
 		if ( NJK_LEDGEGRAB() )
-		{//NicJK: JA+'s ledge grab
+		{//NicJK: the ledge grab
 			PM_CheckGrab();
 		}
 	}
@@ -10755,7 +10755,7 @@ static void PM_Weapon( void )
 #ifdef _CGAME
 		&& !PM_JAPlusSpecialJumpCanAttack()
 #endif
-		&& !(NJK_SPATTACKS() && pm->ps->legsAnim == BOTH_FORCELONGLEAP_START)	// JA+ SP attacks: attack early in the long leap is the leap attack (NicJK's own server too)
+		&& !(NJK_SPATTACKS() && pm->ps->legsAnim == BOTH_FORCELONGLEAP_START)	// SP attacks: attack early in the long leap is the leap attack (NicJK's own server too)
 		) ||
 		BG_InRoll(pm->ps, pm->ps->legsAnim) ||
 		PM_InRollComplete(pm->ps, pm->ps->legsAnim))
@@ -12572,7 +12572,7 @@ void BG_AdjustClientSpeed(playerState_t *ps, usercmd_t *cmd, int svTime)
 			//keep grip at normal runspeed if in racemode like jk2
 		}
 		else if (NJK_GRIPSPEED() > 0.0f)
-		{//NicJK: JA+'s jp_gripSpeedScale
+		{//NicJK: the g_gripSpeedScale
 			ps->speed *= (NJK_GRIPSPEED() < 0.4f) ? 0.4f : (NJK_GRIPSPEED() > 1.01f) ? 1.01f : NJK_GRIPSPEED();
 		}
 #ifdef _GAME
@@ -12587,7 +12587,7 @@ void BG_AdjustClientSpeed(playerState_t *ps, usercmd_t *cmd, int svTime)
 //[JAPRO - Serverside + Clientside - Force - Add fast grip option - End]
 
 	if (NJK_FORCECOMBO())
-	{//NicJK: JA+'s jp_forceCombo - speed x1.7, rage x1.3 on top of it, the slowdown after rage only while it is off
+	{//NicJK: the g_forceCombo - speed x1.7, rage x1.3 on top of it, the slowdown after rage only while it is off
 		if (ps->fd.forcePowersActive & (1 << FP_SPEED))
 		{
 			ps->speed *= 1.7f;
@@ -14841,11 +14841,11 @@ void PmoveSingle (pmove_t *pmove) {
 #endif
 	}
 	else if (pm->ps->torsoAnim == BOTH_ALORA_SPIN_THROW && pm->ps->forceHandExtend == HANDEXTEND_TAUNT && NJK_SPFORCES() >= 2)
-	{//Jedi Tornado (jp_allowSPForces 2): the thrower spins where he stands
+	{//Jedi Tornado (g_spForces 2): the thrower spins where he stands
 		stiffenedUp = qtrue;
 	}
 	else if (pm->ps->legsAnim == BOTH_TAVION_SCEPTERGROUND && pm->ps->legsTimer > 0)
-	{//Tavion's ground slam (jp_allowSPBossMelee): rooted, as in Single Player
+	{//Tavion's ground slam (g_bossMelee): rooted, as in Single Player
 		stiffenedUp = qtrue;
 	}
 	else if (BG_InGrappleMove(pm->ps->torsoAnim))
@@ -15069,7 +15069,7 @@ void PmoveSingle (pmove_t *pmove) {
 	}
 
 	if (NJK_SPFORCES() && (pm->cmd.forwardmove || pm->cmd.rightmove || pm->cmd.upmove || (pm->cmd.buttons & (BUTTON_ATTACK|BUTTON_ALT_ATTACK))))
-	{//JA+'s Single Player Force animations (jp_allowSPForces) give way as soon as you move or attack
+	{//the Single Player Force animations (g_spForces) give way as soon as you move or attack
 		switch (pm->ps->torsoAnim)
 		{
 		case BOTH_MINDTRICK1: case BOTH_MINDTRICK2:
@@ -15253,7 +15253,7 @@ void PmoveSingle (pmove_t *pmove) {
 //	PM_AdjustAngleForWallRun(pm->ps, &pm->cmd, qtrue);
 //	PM_AdjustAnglesForStabDown( pm->ps, &pm->cmd );
 	PM_AdjustAngleForWallJump( pm->ps, &pm->cmd, qtrue );
-	PM_AdjustAngleForWallGrap( pm->ps, &pm->cmd );	// NicJK: holding a ledge (jp_ledgeGrab)
+	PM_AdjustAngleForWallGrap( pm->ps, &pm->cmd );	// NicJK: holding a ledge (g_ledgeGrab)
 	PM_AdjustAngleForWallRunUp( pm->ps, &pm->cmd, qtrue );
 	PM_AdjustAngleForWallRun( pm->ps, &pm->cmd, qtrue );
 

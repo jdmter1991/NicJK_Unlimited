@@ -149,62 +149,62 @@ void BG_CycleInven(playerState_t *ps, int direction);
 #define JK2_TORSO_1_02(ps)		( (ps)->torsoAnim | ( (ps)->torsoFlip ? JK2_ANIM_TOGGLEBIT : 0 ) )
 #define JK2_LEGS_1_02(ps)		( (ps)->legsAnim | ( (ps)->legsFlip ? JK2_ANIM_TOGGLEBIT : 0 ) )
 
-// NicJK: JA+'s ledge grab (jp_ledgeGrab) - the server's cvar; on clients its serverinfo (a NicJK server), or an
-// original JA+ server's cinfo bit (predicted as before)
+// NicJK: the ledge grab (g_ledgeGrab) - the server's cvar; on clients its serverinfo (a NicJK server), or an
+// original server's cinfo bit (predicted as before)
 #ifdef _GAME
-#define NJK_LEDGEGRAB() ( jp_ledgeGrab.integer != 0 )
+#define NJK_LEDGEGRAB() ( g_ledgeGrab.integer != 0 )
 #else
-#define NJK_LEDGEGRAB() ( cgs.jpLedgeGrab != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_LEDGEGRAB ) )
+#define NJK_LEDGEGRAB() ( cgs.exLedgeGrab != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_LEDGEGRAB ) )
 #endif
 
-// NicJK: JA+'s Single Player attacks (jp_allowSPattacks): pull attacks, the SP kicks (two-sided, spin, hilt bash) and
-// the long leap - on NicJK's own server too (its cvar; clients its serverinfo), as before on an original JA+ server.
-// NJK_ON_JAPLUS: connected to an original JA+ server (clients only). NJK_JAPLUS_NEWKICKS: JA+'s new GLA kicks
-// NJK_NEWDFA: JA+'s new DFAs, flips and kicks (jp_allowNewDFA). NJK_NEWDFA_GLA(optOut): the ones that need JA+'s
+// NicJK: the Single Player attacks (g_spAttacks): pull attacks, the SP kicks (two-sided, spin, hilt bash) and
+// the long leap - on NicJK's own server too (its cvar; clients its serverinfo), as before on other servers that have them.
+// NJK_ON_JAPLUS: connected to another mod's server that has them (clients only). NJK_NEWKICKS: the extra GLA kicks
+// NJK_NEWDFA: acrobatic attacks: flips, jump attacks and kicks (g_acrobaticAttacks). NJK_NEWDFA_GLA(optOut): the ones that need 's
 // own animations - on NicJK's server they play stock Single Player substitutes (BG_FixSaberMoveData), on an
-// original JA+ server only with JA+'s animations installed. NJK_PLUGIN_OPTOUT: a client's JA+ plugin opt-out.
+// original server only with the animations installed. NJK_PLUGIN_OPTOUT: a client's plugin opt-out.
 #ifdef _GAME
-#define NJK_SPATTACKS()			( jp_allowSPattacks.integer != 0 )
+#define NJK_SPATTACKS()			( g_spAttacks.integer != 0 )
 #define NJK_ON_JAPLUS()			( qfalse )
-#define NJK_NEWDFA()			( jp_allowNewDFA.integer != 0 )
-#define NJK_NEWDFA_GLA(optOut)	( jp_allowNewDFA.integer != 0 )
+#define NJK_NEWDFA()			( g_acrobaticAttacks.integer != 0 )
+#define NJK_NEWDFA_GLA(optOut)	( g_acrobaticAttacks.integer != 0 )
 #define NJK_PLUGIN_OPTOUT(bit)	( 0 )
 #else
-#define NJK_SPATTACKS()			( cgs.jpAllowSPattacks != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_SPATTACKS ) )
+#define NJK_SPATTACKS()			( cgs.exSPAttacks != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_SPATTACKS ) )
 #define NJK_ON_JAPLUS()			( cgs.serverMod == SVMOD_JAPLUS )
-#define NJK_NEWDFA()			( cgs.jpAllowNewDFA != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_NEWDFA ) )
-#define NJK_NEWDFA_GLA(optOut)	( cgs.jpAllowNewDFA != 0 || ( JAPLUS_SERVER_HAS( JAPLUS_CINFO_NEWDFA ) && JAPLUS_GLA_MOVES( optOut ) ) )
+#define NJK_NEWDFA()			( cgs.exAcrobaticAttacks != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_NEWDFA ) )
+#define NJK_NEWDFA_GLA(optOut)	( cgs.exAcrobaticAttacks != 0 || ( JAPLUS_SERVER_HAS( JAPLUS_CINFO_NEWDFA ) && JAPLUS_GLA_MOVES( optOut ) ) )
 #define NJK_PLUGIN_OPTOUT(bit)	( cp_pluginDisable.integer & (bit) )
 #endif
-#define NJK_JAPLUS_NEWKICKS()	NJK_NEWDFA_GLA( 0 )
+#define NJK_NEWKICKS()	NJK_NEWDFA_GLA( 0 )
 
-// NicJK: Single Player boss melee (jp_allowSPBossMelee) - Tavion's ground slam, Alora's spin throw
+// NicJK: Single Player boss melee (g_bossMelee) - Tavion's ground slam, Alora's spin throw
 #ifdef _GAME
-#define NJK_SPBOSSMELEE()		( jp_allowSPBossMelee.integer != 0 )
+#define NJK_SPBOSSMELEE()		( g_bossMelee.integer != 0 )
 #else
-#define NJK_SPBOSSMELEE()		( cgs.jpAllowSPBossMelee != 0 )
+#define NJK_SPBOSSMELEE()		( cgs.exBossMelee != 0 )
 #endif
 #define NJK_BOSSSLAM_POWER		50		// Force for Tavion's ground slam
 
-// NicJK: JA+'s Single Player Force (jp_allowSPForces) - 1 the SP Force animations, 2 also Sith Kiss and Jedi Tornado
+// NicJK: the Single Player Force (g_spForces) - 1 the SP Force animations, 2 also Sith Kiss and Jedi Tornado
 #ifdef _GAME
-#define NJK_SPFORCES()			( jp_allowSPForces.integer )
+#define NJK_SPFORCES()			( g_spForces.integer )
 #else
-#define NJK_SPFORCES()			( cgs.jpAllowSPForces )
+#define NJK_SPFORCES()			( cgs.exSPForces )
 #endif
-// NicJK: JA+'s jp_forceCombo and jp_gripSpeedScale (speeds, so predicted)
+// NicJK: the g_forceCombo and g_gripSpeedScale (speeds, so predicted)
 #ifdef _GAME
-#define NJK_FORCECOMBO()		( jp_forceCombo.integer )
-#define NJK_GRIPSPEED()			( jp_gripSpeedScale.value )
+#define NJK_FORCECOMBO()		( g_forceCombo.integer )
+#define NJK_GRIPSPEED()			( g_gripSpeedScale.value )
 #else
-#define NJK_FORCECOMBO()		( cgs.jpForceCombo )
-#define NJK_GRIPSPEED()			( cgs.jpGripSpeedScale )
+#define NJK_FORCECOMBO()		( cgs.exForceCombo )
+#define NJK_GRIPSPEED()			( cgs.exGripSpeedScale )
 #endif
-// NicJK: JA+'s jp_saberNoForceDrain - 1 special saber moves cost no force, 2 katas neither
+// NicJK: the g_saberNoForceDrain - 1 special saber moves cost no force, 2 katas neither
 #ifdef _GAME
-#define NJK_SABERNODRAIN()		( jp_saberNoForceDrain.integer )
+#define NJK_SABERNODRAIN()		( g_saberNoForceDrain.integer )
 #else
-#define NJK_SABERNODRAIN()		( cgs.jpSaberNoForceDrain )
+#define NJK_SABERNODRAIN()		( cgs.exSaberNoForceDrain )
 #endif
 
 // MB2 manual block is ignored while the JK2 1.02 saber system is on (1.02 blocks automatically).

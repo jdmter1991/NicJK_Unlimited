@@ -8107,7 +8107,7 @@ static void G_TossTheMofo(gentity_t *ent, vec3_t tossDir, float tossStr)
 	}
 }
 
-// NicJK, jp_allowSPBossMelee: Kyle's grab holds with the Single Player timing (g_active.cpp's grapple code):
+// NicJK, g_bossMelee: Kyle's grab holds with the Single Player timing (g_active.cpp's grapple code):
 // the hits land at the same moments of the hold as there (counted from its start, so other skeletons with
 // other animation lengths keep them), with its damage for a grabbed enemy. The punches end with a throw back
 // and a knockdown, the knee and throw with its fourth blow, and the third hold - which hurts nobody in stock
@@ -8189,7 +8189,7 @@ static qboolean G_SPGrappleBeats( gentity_t *self, gentity_t *victim )
 	return qtrue;
 }
 
-// NicJK, jp_allowSPBossMelee: Tavion's ground slam (Single Player's Tavion_ScepterSlam, done with the
+// NicJK, g_bossMelee: Tavion's ground slam (Single Player's Tavion_ScepterSlam, done with the
 // player's right hand / saber): a warm-up as it starts, then about 1.55 seconds in, where the blow lands in
 // front of him, everyone within 300 is thrown out (harder the closer) and knocked down if on the ground or
 // within 150, where he also takes 20-30.
@@ -8857,9 +8857,9 @@ static void G_GrabSomeMofos(gentity_t *self)
 				correspondingAnim = BOTH_PLAYER_PA_3;
 			}
 
-			if (jp_allowExpandedMelee.integer && !(JK2O_TWEAKFORCE & FT_BUFFMELEE)
+			if (g_expandedMelee.integer && !(JK2O_TWEAKFORCE & FT_BUFFMELEE)
 				&& self->client->pers.cmd.forwardmove == 0 && self->client->pers.cmd.rightmove <= 0)
-			{//NicJK: JA+'s expanded melee - with no direction the third hold, to the left a throw
+			{//NicJK: expanded melee - with no direction the third hold, to the left a throw
 				if (self->client->pers.cmd.rightmove == 0)
 				{
 					tortureAnim = BOTH_KYLE_PA_3;
@@ -9050,7 +9050,7 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 	{ //do some kick traces and stuff if we're in the appropriate anim
 		G_KickSomeMofos(self);
 	}
-	else if (self->client->ps.legsAnim == BOTH_TAVION_SCEPTERGROUND && jp_allowSPBossMelee.integer)
+	else if (self->client->ps.legsAnim == BOTH_TAVION_SCEPTERGROUND && g_bossMelee.integer)
 	{ //Tavion's ground slam
 		G_BossSlam(self);
 	}
@@ -9151,7 +9151,7 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 					}
 
 					//check for smashy events
-					if (jp_allowSPBossMelee.integer && G_SPGrappleBeats(self, grappler))
+					if (g_bossMelee.integer && G_SPGrappleBeats(self, grappler))
 					{//NicJK: the Single Player timing of Kyle's holds
 					}
 					else if (self->client->ps.torsoAnim == BOTH_KYLE_PA_1)

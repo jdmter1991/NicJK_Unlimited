@@ -360,7 +360,7 @@ saberMoveData_t	saberMoveData[LS_MOVE_MAX] = {//							NB:randomized
 	{"Reflect LR",	BOTH_P1_S1_BR,		Q_R,	Q_BL,	AFLAG_ACTIVE,	50,		BLK_WIDE,	LS_R_TR2BL,		LS_A_BL2TR,		300	},	// LS_PARRY_LR
 	{"Reflect LL",	BOTH_P1_S1_BL,		Q_R,	Q_BR,	AFLAG_ACTIVE,	50,		BLK_WIDE,	LS_R_TL2BR,		LS_A_BR2TL,		300	},	// LS_PARRY_LL,
 
-// (NicJK: in every module - its own server uses them with jp_allowSPattacks; they were cgame-only, for JA+ servers)
+// (NicJK: in every module - its own server uses them with g_spAttacks)
 	// JA+ moves
 	{"Ja+ SpinAtk",			BOTH_FJSS_TR_BL,		Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_TIGHT,	LS_READY,	LS_READY,	200	},	// LS_SPINATTACK_JAPLUS
 	{"Ja+ StaffBackKickFwd",	BOTH_MELEE_BACKKICK,	Q_R,	Q_R,	AFLAG_ACTIVE,	100,	BLK_TIGHT,	LS_READY,	LS_S_R2L,	200	},	// LS_MELEE_BACKKICK
@@ -403,9 +403,9 @@ void BG_FixSaberMoveData(void) {
 		}
 	}
 
-	{// NicJK: JA+'s new kicks and flips (jp_allowNewDFA) use JA+'s own animations, which NicJK does not have: on its
+	{// NicJK: the acrobatic kicks and flips (g_acrobaticAttacks) use the own animations, which NicJK does not have: on its
 	 // own server they play the closest stock Single Player moves (kick hits come from the kick animation).
-	 // A client on an original JA+ server keeps JA+'s animations.
+	 // A client on an original server keeps the animations.
 #ifdef _GAME
 		const qboolean jaPlusAnims = qfalse;
 #else
@@ -1865,7 +1865,7 @@ int PM_SaberBackflipAttackMove( void )
 
 static qboolean PM_CheckEnemyPresence( int dir, float radius );
 
-//JA+ with jp_allowNewDFA, a jump attack started right in front of someone becomes a short hop instead
+//with g_acrobaticAttacks, a jump attack started right in front of someone becomes a short hop instead
 static qboolean PM_JAPlusCloseRangeJumpAttack( saberMoveName_t normalMove, float upSpeed )
 {
 	vec3_t fwdAngles, jumpFwd;
@@ -2329,7 +2329,7 @@ static qboolean PM_CheckEnemyPresence( int dir, float radius )
 
 extern qboolean PM_SaberInReturn( int move ); //bg_panimate.c
 
-// the force a special saber move costs (NicJK: none with JA+'s jp_saberNoForceDrain - 1 the specials, 2 katas too)
+// the force a special saber move costs (NicJK: none with the g_saberNoForceDrain - 1 the specials, 2 katas too)
 static void PM_SaberSpecialDrain( int cost, qboolean kata )
 {
 	if ( NJK_SABERNODRAIN() >= (kata ? 2 : 1) )
@@ -2339,7 +2339,7 @@ static void PM_SaberSpecialDrain( int cost, qboolean kata )
 saberMoveName_t PM_CheckPullAttack( void )
 {
 	if ( NJK_SPATTACKS() )
-	{//JA+ brings back SP's pull attacks with jp_allowSPattacks (NicJK: on its own server too)
+	{//SP's pull attacks with g_spAttacks
 		if ( (pm->cmd.buttons & BUTTON_ATTACK)
 			&& (pm->ps->saberMove == LS_READY || PM_SaberInReturn(pm->ps->saberMove) || PM_SaberInReflect(pm->ps->saberMove))
 			&& pm->ps->fd.saberAnimLevel >= SS_FAST
@@ -2966,9 +2966,9 @@ int PM_KickMoveForConditions(void)
 	int kickMove = -1;
 
 	if ( NJK_ON_JAPLUS() || NJK_SPATTACKS() )
-	{//JA+ kicks (NicJK: on its own server with jp_allowSPattacks)
+	{//the SP kicks (g_spAttacks)
 		if ( pm->cmd.rightmove && pm->cmd.forwardmove > 0
-			&& NJK_JAPLUS_NEWKICKS() )
+			&& NJK_NEWKICKS() )
 		{
 			kickMove = (pm->cmd.rightmove > 0) ? LS_MELEE_BACKKICK : LS_MELEE_SPINKICK;
 			pm->cmd.rightmove = 0;
@@ -2998,7 +2998,7 @@ int PM_KickMoveForConditions(void)
 			pm->cmd.forwardmove = 0;
 		}
 		else
-		{//with jp_allowSPattacks, kick toward whoever is around
+		{//with g_spAttacks, kick toward whoever is around
 			kickMove = LS_KICK_F;
 			if ( NJK_SPATTACKS() )
 			{

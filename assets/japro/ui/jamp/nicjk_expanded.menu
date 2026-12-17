@@ -1,0 +1,717 @@
+//----------------------------------------------------------------------------------------------
+//	NicJK Expanded Options: the expanded game settings (gameplay additions, each off by default),
+//	opened from the host menu's Advanced page (advancedcreateserver.menu)
+//----------------------------------------------------------------------------------------------
+{
+	menuDef  
+	{
+		name					"nicjk_expanded"
+		fullScreen				MENU_FALSE				
+		rect					40 50 560 380
+		visible					MENU_FALSE
+		focusColor				1 1 1 1
+		descX					320
+		descY					426
+		descScale				1
+		descColor				1 .682 0 .8
+		descAlignment				ITEM_ALIGN_CENTER		
+		popup
+		outOfBoundsClick
+
+		onESC 
+		{ 
+			play				"sound/interface/button1.wav" ; 
+			close				nicjk_expanded ; 
+			open				advancedcreateserver ;
+		}
+
+		itemDef 
+		{
+			name				setup_background
+			group				none
+			style				WINDOW_STYLE_FILLED
+			rect				0 0 560 420	
+			backcolor			0 0 .4 .95
+			forecolor			1 1 1 1
+			border				1
+			bordercolor			0 0 .6 1
+			visible				1
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkexp_title
+			group				none
+			style				WINDOW_STYLE_SHADER
+			background			"gfx/menus/menu_blendbox"
+			text				"NicJK Expanded Options"
+      			rect				115 5 330 16
+			font				3
+			textscale			0.7
+			textalign			ITEM_ALIGN_CENTER		
+			textalignx			165
+			textaligny			-1
+			forecolor			.549 .854 1 1
+      			visible			1 
+      			decoration 
+		}
+
+		itemDef 
+		{
+			name				nicjkexp_section
+			group				none
+			text				"Expanded Game Settings"
+      			rect				5 28 550 20
+			font				3
+			textscale			0.9
+			textalign			ITEM_ALIGN_CENTER		
+			textalignx			275
+			textaligny			-2	
+			forecolor			.549 .854 1 1
+      			visible				1 
+      			decoration 
+		}
+
+		itemDef 
+		{
+			name				nicjkexp_moves
+			group				none
+			text				"Moves"
+      			rect				5 52 270 20
+			font				3
+			textscale			0.8
+			textalign			ITEM_ALIGN_CENTER		
+			textalignx			135
+			textaligny			-2	
+			forecolor			.549 .854 1 1
+      			visible				1 
+      			decoration 
+		}
+
+		itemDef 
+		{
+			name				nicjkexp_force
+			group				none
+			text				"Force"
+      			rect				285 52 270 20
+			font				3
+			textscale			0.8
+			textalign			ITEM_ALIGN_CENTER		
+			textalignx			135
+			textaligny			-2	
+			forecolor			.549 .854 1 1
+      			visible				1 
+      			decoration 
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton1
+			style				WINDOW_STYLE_SHADER
+			rect 				5 75 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem1
+			group				grpsettings
+			type				ITEM_TYPE_YESNO
+			text				"Ledge Grab:"
+			descText			"Players grab ledges while jumping or falling, hang, move along and climb up."
+			cvar				"g_ledgeGrab"
+			rect				5 75 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton1
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton1
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton2
+			style				WINDOW_STYLE_SHADER
+			rect 				5 99 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem2
+			group				grpsettings
+			type				ITEM_TYPE_YESNO
+			text				"Single Player Attacks:"
+			descText			"Pull attacks, the staff's SP kicks and hilt bash, and the long leap attack."
+			cvar				"g_spAttacks"
+			rect				5 99 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton2
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton2
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton3
+			style				WINDOW_STYLE_SHADER
+			rect 				5 123 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem3
+			group				grpsettings
+			type				ITEM_TYPE_YESNO
+			text				"Acrobatic Attacks:"
+			descText			"Close-range jump attacks, flip stab, flip attack, jump spin kick, staff spin and back kicks."
+			cvar				"g_acrobaticAttacks"
+			rect				5 123 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton3
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton3
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton4
+			style				WINDOW_STYLE_SHADER
+			rect 				5 147 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem4
+			group				grpsettings
+			type				ITEM_TYPE_YESNO
+			text				"Melee Grabs:"
+			descText			"Fists: attack + alt attack grabs whoever is in front (needed for Expanded Melee)."
+			cvar				"g_debugMelee"
+			rect				5 147 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton4
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton4
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton5
+			style				WINDOW_STYLE_SHADER
+			rect 				5 171 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem5
+			group				grpsettings
+			type				ITEM_TYPE_YESNO
+			text				"Expanded Melee:"
+			descText			"Melee grabs: to the left a throw, with no direction the third hold."
+			cvar				"g_expandedMelee"
+			rect				5 171 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton5
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton5
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton6
+			style				WINDOW_STYLE_SHADER
+			rect 				5 195 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem6
+			group				grpsettings
+			type				ITEM_TYPE_YESNO
+			text				"Boss Melee:"
+			descText			"Tavion's ground slam, Alora's spin throw and Kyle's grab holds from Single Player."
+			cvar				"g_bossMelee"
+			rect				5 195 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton6
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton6
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton7
+			style				WINDOW_STYLE_SHADER
+			rect 				285 75 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem7
+			group				grpsettings
+			type				ITEM_TYPE_MULTI
+			text				"Single Player Force:"
+			descText			"Single Player Force animations; with grabs also Sith Kiss and Jedi Tornado (fists)."
+			cvar				"g_spForces"
+			cvarFloatList
+			{
+				"Off"	0
+				"Animations"	1
+				"With Grabs"	2
+			}
+			rect				285 75 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton7
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton7
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton8
+			style				WINDOW_STYLE_SHADER
+			rect 				285 99 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem8
+			group				grpsettings
+			type				ITEM_TYPE_YESNO
+			text				"Force Combos:"
+			descText			"Protect, Absorb and Rage together; Speed with Rage faster still."
+			cvar				"g_forceCombo"
+			rect				285 99 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton8
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton8
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton9
+			style				WINDOW_STYLE_SHADER
+			rect 				285 123 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem9
+			group				grpsettings
+			type				ITEM_TYPE_MULTI
+			text				"Gripper Speed:"
+			descText			"How fast a player moves while gripping someone."
+			cvar				"g_gripSpeedScale"
+			cvarFloatList
+			{
+				"Default"	0
+				"40%"	0.4
+				"60%"	0.6
+				"80%"	0.8
+				"100%"	1
+			}
+			rect				285 123 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton9
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton9
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton10
+			style				WINDOW_STYLE_SHADER
+			rect 				285 147 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem10
+			group				grpsettings
+			type				ITEM_TYPE_MULTI
+			text				"Saber While Gripped:"
+			descText			"What a gripped player's saber does."
+			cvar				"g_gripOpenSaber"
+			cvarFloatList
+			{
+				"Turns Off"	0
+				"Stays Lit"	1
+				"Falls (Low Force)"	2
+			}
+			rect				285 147 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton10
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton10
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton11
+			style				WINDOW_STYLE_SHADER
+			rect 				285 171 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem11
+			group				grpsettings
+			type				ITEM_TYPE_MULTI
+			text				"Free Special Moves:"
+			descText			"Special saber moves cost no Force."
+			cvar				"g_saberNoForceDrain"
+			cvarFloatList
+			{
+				"Off"	0
+				"Specials"	1
+				"Specials + Katas"	2
+			}
+			rect				285 171 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton11
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton11
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton12
+			style				WINDOW_STYLE_SHADER
+			rect 				285 195 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem12
+			group				grpsettings
+			type				ITEM_TYPE_YESNO
+			text				"Push Knocked Down:"
+			descText			"Push and Pull work on players who are knocked down."
+			cvar				"g_pushPullKnockDown"
+			rect				285 195 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton12
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton12
+			}
+		}
+
+		itemDef 
+		{
+			name				nicjkExpButton13
+			style				WINDOW_STYLE_SHADER
+			rect 				285 219 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem13
+			group				grpsettings
+			type				ITEM_TYPE_MULTI
+			text				"Absorb Scale:"
+			descText			"How much Force Absorb gives back from Lightning, Drain and Grip."
+			cvar				"g_absorbScale"
+			cvarFloatList
+			{
+				"Default"	0
+				"x1"	1
+				"x1.5"	1.5
+				"x2"	2
+			}
+			rect				285 219 270 20 
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			150
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" 
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton13
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton13
+			}
+		}
+
+		itemDef 
+		{
+			name					doneButton
+			group					none
+			style					WINDOW_STYLE_SHADER
+			rect					200 352 160 30
+			background				"gfx/menus/menu_buttonback"
+			forecolor				1 1 1 1
+			decoration
+			visible				0
+		}
+
+		itemDef 
+		{
+			name					done
+			text					@MENUS_DONE
+			descText				"Back to the advanced settings"
+			type					ITEM_TYPE_BUTTON
+			font					3
+			textscale				1
+			style					WINDOW_STYLE_EMPTY
+			rect					200 352 160 30
+			textalignx				80
+			textaligny				0
+			textalign				ITEM_ALIGN_CENTER
+			forecolor			1 .682 0 1
+			visible				1 
+			action 
+			{ 
+				play				"sound/interface/button1.wav" ;
+				close				nicjk_expanded ; 
+				open				advancedcreateserver ; 
+			}
+			mouseEnter 
+			{ 
+				show				doneButton
+			}
+			mouseExit 
+			{ 
+				hide				doneButton
+			}	  	  
+		}
+	}
+}

@@ -1718,7 +1718,7 @@ typedef enum {
 	LS_REFLECT_LR,
 	LS_REFLECT_LL,
 
-// (NicJK: in every module - its own server uses them with jp_allowSPattacks; they were cgame-only, for JA+ servers)
+// (NicJK: in every module - its own server uses them with g_spAttacks)
 	// JA+ moves
 	LS_SPINATTACK_JAPLUS,
 	LS_MELEE_BACKKICK,
@@ -1726,7 +1726,7 @@ typedef enum {
 	LS_JUMP_BACKKICK_SPIN,
 	LS_JUMP_BACKFLIP_ATCK,
 	LS_FLIP_STAB,
-	// NicJK: Single Player boss melee (jp_allowSPBossMelee)
+	// NicJK: Single Player boss melee (g_bossMelee)
 	LS_ALORA_SPIN_THROW,
 
 

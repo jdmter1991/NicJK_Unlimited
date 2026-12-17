@@ -647,7 +647,7 @@ int ForcePowerUsableOn(gentity_t *attacker, gentity_t *other, forcePowers_t forc
 	}
 
 //[JAPRO - Serverside - Force - Allow push/pull on knocked down players - Start]
-	if (!(JK2O_TWEAKFORCE & FT_PUSHPULLKD) && !jp_pushPullKnockDown.integer && other && other->client && (forcePower == FP_PUSH ||	forcePower == FP_PULL))
+	if (!(JK2O_TWEAKFORCE & FT_PUSHPULLKD) && !g_pushPullKnockDown.integer && other && other->client && (forcePower == FP_PUSH ||	forcePower == FP_PULL))
 	{
 		if (BG_InKnockDown(other->client->ps.legsAnim))
 			return 0;
@@ -956,9 +956,9 @@ int WP_AbsorbConversion(gentity_t *attacked, int atdAbsLevel, gentity_t *attacke
 
 	//let the attacker absorb an amount of force used in this attack based on his level of absorb
 	addTot = (atForceSpent/3)*attacked->client->ps.fd.forcePowerLevel[FP_ABSORB];
-	if (jp_fixAbsorb.value > 0.0f && (atPower == FP_LIGHTNING || atPower == FP_DRAIN || atPower == FP_GRIP))
-	{//NicJK: JA+'s jp_fixAbsorb - the force spent, by the absorb level's third, times the scale, rounded
-		addTot = (int)floor( atForceSpent * (attacked->client->ps.fd.forcePowerLevel[FP_ABSORB] / 3.0f) * jp_fixAbsorb.value + 0.5f );
+	if (g_absorbScale.value > 0.0f && (atPower == FP_LIGHTNING || atPower == FP_DRAIN || atPower == FP_GRIP))
+	{//NicJK: the g_absorbScale - the force spent, by the absorb level's third, times the scale, rounded
+		addTot = (int)floor( atForceSpent * (attacked->client->ps.fd.forcePowerLevel[FP_ABSORB] / 3.0f) * g_absorbScale.value + 0.5f );
 	}
 
 	if (addTot < 1 && atForceSpent >= 1)
@@ -1229,14 +1229,14 @@ void WP_ForcePowerStart( gentity_t *self, forcePowers_t forcePower, int override
 	}
 }
 
-// NicJK: JA+'s Single Player Force animations (jp_allowSPForces). A power plays its Single Player animation through
+// NicJK: the Single Player Force animations (g_spForces). A power plays its Single Player animation through
 // the taunt hand (full body while standing, torso only while moving) when you stand on the ground, not knocked down,
 // not in a grab, and give no movement keys; moving or attacking ends it (PmoveSingle).
 static qboolean G_SPForceAnimOK( gentity_t *self, qboolean checkWeapon, qboolean checkInput )
 {
 	const playerState_t *ps = &self->client->ps;
 
-	if ( !jp_allowSPForces.integer || self->health <= 0 )
+	if ( !g_spForces.integer || self->health <= 0 )
 		return qfalse;
 	if ( checkWeapon && ps->weaponTime > 0 )
 		return qfalse;
@@ -1257,7 +1257,7 @@ static void G_SPForceAnim( gentity_t *self, int anim, int ms )
 	ps->forceHandExtendTime = level.time + ( ms > 0 ? ms : BG_AnimLength( self->localAnimIndex, (animNumber_t)anim ) );
 }
 
-// NicJK, jp_allowSPForces 2: JA+'s grabs - Sith Kiss (drain with the fists) and Jedi Tornado (push with the fists).
+// NicJK, g_spForces 2: the Force grabs - Sith Kiss (drain with the fists) and Jedi Tornado (push with the fists).
 // The victim's absorb, at least as strong as the power, keeps him free.
 static qboolean G_SPGrabAbsorbed( gentity_t *victim, int powerLevel )
 {
@@ -1284,7 +1284,7 @@ static qboolean G_SPGrabberReady( gentity_t *self, forcePowers_t power )
 {
 	const playerState_t *ps = &self->client->ps;
 
-	return ( jp_allowSPForces.integer >= 2 && ps->weapon == WP_MELEE && ps->fd.forcePowerLevel[power] >= FORCE_LEVEL_2
+	return ( g_spForces.integer >= 2 && ps->weapon == WP_MELEE && ps->fd.forcePowerLevel[power] >= FORCE_LEVEL_2
 		&& ps->groundEntityNum != ENTITYNUM_NONE && ps->groundEntityNum >= MAX_CLIENTS
 		&& !BG_InGrappleMove( ps->torsoAnim ) && !BG_InGrappleMove( ps->legsAnim ) ) ? qtrue : qfalse;
 }
@@ -1497,7 +1497,7 @@ static void G_JediTornadoThink( gentity_t *self )
 static gentity_t *G_SithKissHolder( gentity_t *victim );
 extern qboolean saberKnockOutOfHand( gentity_t *saberent, gentity_t *saberOwner, vec3_t velocity );
 
-// a grabbed player's push (jp_allowSPForces 2, dark side, push 3): a chance to break free - 12% from a Sith Kiss,
+// a grabbed player's push (g_spForces 2, dark side, push 3): a chance to break free - 12% from a Sith Kiss,
 // 14% from a Jedi Tornado. -> qtrue: he is free and the push goes on; qfalse: still held, no push
 static qboolean G_SPGrabPushEscape( gentity_t *self )
 {
@@ -2018,7 +2018,7 @@ void ForceProtect( gentity_t *self )
 
 //JAPRO - Serverside - Allow force combos - Start
 	// Make sure to turn off Force Rage and Force Absorb.
-	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO) && !jp_forceCombo.integer)
+	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO) && !g_forceCombo.integer)
 	{
 		if (self->client->ps.fd.forcePowersActive & (1 << FP_RAGE) )
 		{
@@ -2071,7 +2071,7 @@ void ForceAbsorb( gentity_t *self )
 	}
 
 //JAPRO - Serverside - Allow force combos - Start
-	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO) && !jp_forceCombo.integer)
+	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO) && !g_forceCombo.integer)
 	{// Make sure to turn off Force Rage and Force Protection.
 		if (self->client->ps.fd.forcePowersActive & (1 << FP_RAGE) )
 		{
@@ -2140,7 +2140,7 @@ void ForceRage( gentity_t *self )
 
 //JAPRO - Serverside - Allow force combos - Start
 	//Make sure to turn off Force Protection and Force Absorb.
-	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO) && !jp_forceCombo.integer)
+	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO) && !g_forceCombo.integer)
 	{
 		if (self->client->ps.fd.forcePowersActive & (1 << FP_PROTECT) )
 		{
@@ -2467,13 +2467,13 @@ void ForceDrain( gentity_t *self )
 //	self->client->ps.forceHandExtend = HANDEXTEND_FORCEPUSH;
 //	self->client->ps.forceHandExtendTime = level.time + 1000;
 	if ( G_SithKissStart( self ) )
-	{//Sith Kiss (jp_allowSPForces 2): the drain is a grab
+	{//Sith Kiss (g_spForces 2): the drain is a grab
 		G_Sound( self, CHAN_BODY, G_SoundIndex("sound/weapons/force/drain.wav") );
 		WP_ForcePowerStart( self, FP_DRAIN, 500 );
 		return;
 	}
 	if ( self->client->ps.fd.forcePowerLevel[FP_DRAIN] >= FORCE_LEVEL_2 && G_SPForceAnimOK( self, qfalse, qtrue ) )
-	{//JA+'s Single Player drain (jp_allowSPForces): its start, then its hold while drain is held (WP_ForcePowerRun)
+	{//the Single Player drain (g_spForces): its start, then its hold while drain is held (WP_ForcePowerRun)
 		G_SPForceAnim( self, BOTH_FORCE_DRAIN, 0 );
 	}
 	else
@@ -2562,7 +2562,7 @@ void ForceDrainDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, vec3_t 
 					}
 				}
 				//G_Damage( traceEnt, self, self, dir, impactPoint, dmg, 0, MOD_FORCE_DARK );
-				if (dmg > 0 && jp_allowSPForces.integer >= 2 && self->client->ps.fd.forceDrainEntNum == traceEnt->s.number)
+				if (dmg > 0 && g_spForces.integer >= 2 && self->client->ps.fd.forceDrainEntNum == traceEnt->s.number)
 				{//Sith Kiss: a half (a third at level 3) of the drain each tick, rounded
 					const int div = (self->client->ps.fd.forcePowerLevel[FP_DRAIN] >= FORCE_LEVEL_3) ? 3 : 2;
 					dmg = (dmg * 2 / div + 1) / 2;
@@ -2906,7 +2906,7 @@ int ForceShootDrain( gentity_t *self )
 	else
 		self->client->ps.activeForcePass = self->client->ps.fd.forcePowerLevel[FP_DRAIN] + FORCE_LEVEL_3;
 
-	BG_ForcePowerDrain( &self->client->ps, FP_DRAIN, (jp_allowSPForces.integer >= 2 && self->client->ps.fd.forceDrainEntNum < MAX_CLIENTS)
+	BG_ForcePowerDrain( &self->client->ps, FP_DRAIN, (g_spForces.integer >= 2 && self->client->ps.fd.forceDrainEntNum < MAX_CLIENTS)
 		? ((self->client->ps.fd.forcePowerLevel[FP_DRAIN] >= FORCE_LEVEL_3) ? 1 : 2) : 5 ); //used to be 1, but this did, too, anger the God of Balance. (NicJK: less while holding a Sith Kiss)
 
 #if _draintest
@@ -3422,7 +3422,7 @@ void ForceTelepathy(gentity_t *self)
 			G_Sound( self, CHAN_AUTO, G_SoundIndex("sound/weapons/force/distract.wav") );
 
 			if ( G_SPForceAnimOK( self, qfalse, qtrue ) )
-			{//JA+'s Single Player mind trick (jp_allowSPForces)
+			{//the Single Player mind trick (g_spForces)
 				G_SPForceAnim( self, self->client->ps.fd.forcePowerLevel[FP_TELEPATHY] >= FORCE_LEVEL_3 ? BOTH_MINDTRICK2 : BOTH_MINDTRICK1, 1000 );
 			}
 			else
@@ -3505,7 +3505,7 @@ void ForceTelepathy(gentity_t *self)
 			G_Sound( self, CHAN_AUTO, G_SoundIndex("sound/weapons/force/distract.wav") );
 
 			if ( G_SPForceAnimOK( self, qfalse, qtrue ) )
-			{//JA+'s Single Player mind trick (jp_allowSPForces)
+			{//the Single Player mind trick (g_spForces)
 				G_SPForceAnim( self, self->client->ps.fd.forcePowerLevel[FP_TELEPATHY] >= FORCE_LEVEL_3 ? BOTH_MINDTRICK2 : BOTH_MINDTRICK1, 1000 );
 			}
 			else
@@ -3711,7 +3711,7 @@ void ForceThrow( gentity_t *self, qboolean pull )
 
 	visionArc = 0;
 
-	if (!pull && jp_allowSPForces.integer >= 2 && self->client->ps.forceHandExtend == HANDEXTEND_TAUNT
+	if (!pull && g_spForces.integer >= 2 && self->client->ps.forceHandExtend == HANDEXTEND_TAUNT
 		&& (self->client->ps.torsoAnim == BOTH_FORCE_DRAIN_GRABBED || self->client->ps.torsoAnim == BOTH_COWER1_START)
 		&& !G_SPGrabPushEscape( self ))
 	{//held in a Sith Kiss or Jedi Tornado: only a lucky push gets out
@@ -3787,7 +3787,7 @@ void ForceThrow( gentity_t *self, qboolean pull )
 		WP_ForcePowerStart( self, powerUse, 0 );
 
 	if ( !pull && G_JediTornadoStart( self ) )
-	{//Jedi Tornado (jp_allowSPForces 2): the push is a grab
+	{//Jedi Tornado (g_spForces 2): the push is a grab
 		G_Sound( self, CHAN_BODY, G_SoundIndex( "sound/weapons/force/push.wav" ) );
 		return;
 	}
@@ -4754,7 +4754,7 @@ void WP_ForcePowerStop( gentity_t *self, forcePowers_t forcePower )
 		}
 		else if (self->client->ps.forceHandExtend == HANDEXTEND_TAUNT
 			&& (self->client->ps.forceDodgeAnim == BOTH_FORCE_DRAIN || self->client->ps.forceDodgeAnim == BOTH_FORCE_DRAIN_HOLD))
-		{//JA+'s Single Player drain: let go with its release, if you still stand for it
+		{//the Single Player drain: let go with its release, if you still stand for it
 			if (self->client->ps.fd.forcePowerLevel[FP_DRAIN] >= FORCE_LEVEL_2 && G_SPForceAnimOK( self, qtrue, qtrue ))
 			{
 				G_SPForceAnim( self, BOTH_FORCE_DRAIN_RELEASE, 0 );
@@ -5282,7 +5282,7 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 		self->client->ps.stats[STAT_HEALTH] = self->health;
 		break;
 	case FP_DRAIN:
-		if (jp_allowSPForces.integer >= 2 && self->client->ps.fd.forceDrainEntNum < MAX_CLIENTS)
+		if (g_spForces.integer >= 2 && self->client->ps.fd.forceDrainEntNum < MAX_CLIENTS)
 		{//Sith Kiss: held while he stays grabbable and within reach
 			gentity_t *v = &g_entities[self->client->ps.fd.forceDrainEntNum];
 			if (!G_SPGrabbable( self, v, FP_DRAIN ) && !(v->inuse && v->client && BG_InGrappleMove( v->client->ps.torsoAnim )
@@ -5306,7 +5306,7 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 		else if (self->client->ps.forceHandExtend == HANDEXTEND_TAUNT
 			&& (self->client->ps.forceDodgeAnim == BOTH_FORCE_DRAIN || self->client->ps.forceDodgeAnim == BOTH_FORCE_DRAIN_HOLD)
 			&& self->client->ps.fd.forcePowerLevel[FP_DRAIN] >= FORCE_LEVEL_2 && G_SPForceAnimOK( self, qfalse, qfalse ))
-		{//JA+'s Single Player drain: once its start has played, its hold for as long as it lasts
+		{//the Single Player drain: once its start has played, its hold for as long as it lasts
 			if (self->client->ps.forceDodgeAnim != BOTH_FORCE_DRAIN || self->client->ps.forceHandExtendTime <= level.time + 50)
 			{
 				G_SPForceAnim( self, BOTH_FORCE_DRAIN_HOLD, 1000 );
@@ -6096,7 +6096,7 @@ qboolean G_SpecialRollGetup(gentity_t *self)
 
 void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd );
 void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd ) {
-	if ( jp_allowSPForces.integer >= 2 && self->client )
+	if ( g_spForces.integer >= 2 && self->client )
 	{//Jedi Tornado, the held one's side
 		G_JediTornadoThink( self );
 	}
@@ -6412,13 +6412,13 @@ void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 
 		//keep the saber off during this period
 //[JAPRO - Serverside - Force - Fix Saber in grip - Start]
-		if (jp_gripOpenSaber.integer == 1)
-		{//NicJK: JA+'s jp_gripOpenSaber 1 - the saber stays lit; a thrown one is let go of
+		if (g_gripOpenSaber.integer == 1)
+		{//NicJK: the g_gripOpenSaber 1 - the saber stays lit; a thrown one is let go of
 			if (self->client->ps.saberInFlight && !self->client->ps.saberHolstered)
 				Cmd_ToggleSaber_f(self);
 		}
-		else if (jp_gripOpenSaber.integer == 2)
-		{//NicJK: JA+'s jp_gripOpenSaber 2 - with little force left (35%) the saber is knocked from the hand
+		else if (g_gripOpenSaber.integer == 2)
+		{//NicJK: the g_gripOpenSaber 2 - with little force left (35%) the saber is knocked from the hand
 			if (self->client->ps.weapon == WP_SABER && self->client->ps.saberEntityNum)
 			{
 				if (self->client->ps.saberInFlight || self->client->ps.fd.forcePower > 0.35f * self->client->ps.fd.forcePowerMax)

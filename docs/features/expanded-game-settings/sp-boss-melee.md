@@ -1,6 +1,6 @@
-# Single Player boss melee (`jp_allowSPBossMelee`)
+# Single Player boss melee (`g_bossMelee`)
 
-`jp_allowSPBossMelee 1` (server, default 0) gives players three melee attacks of Jedi Academy's single player
+`g_bossMelee 1` (server, default 0) gives players three melee attacks of Jedi Academy's single player
 bosses. Clients predict them from the server info. Nothing changes while it is 0.
 
 ## Moves
@@ -22,7 +22,7 @@ own; this is NicJK's.
 
 **Grab holds.** The three holds land their hits at the moments the Single Player boss did, with its damage:
 the punches (forward) end by throwing the victim back and knocking him down, the knee and throw (back) has four
-blows, and the third hold (strafe, or no direction with `jp_allowExpandedMelee`), which does no damage in
+blows, and the third hold (strafe, or no direction with `g_expandedMelee`), which does no damage in
 stock multiplayer, has three blows and ends by throwing the victim off.
 
 ## Bots
@@ -41,7 +41,7 @@ Taken from the Single Player game code (OpenJK, GPL):
 - Alora: the spin throw (`BOTH_ALORA_SPIN_THROW`) has no attack code in Single Player; NicJK's is above. Her spin
   slash is already a multiplayer saber move.
 - Desann, Luke, Rosh, Reborn, Shadowtroopers: their melee is the generic saber kicks (already in multiplayer,
-  and with `jp_allowSPattacks`), plus the Force Drain grab, which belongs to the JA+ Force moves.
+  and with `g_spAttacks`), plus the Force Drain grab, which belongs to the Single Player Force moves.
 - Tuskens and Noghri: staff strikes made for holding a staff; not used.
 - Boba Fett, Galak, Rax, the Kothos twins: no melee of their own.
 - Creatures (rancor, wampa, howler): other skeletons, not usable by players.

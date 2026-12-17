@@ -766,11 +766,11 @@ static int botEvalNavSteers, botEvalNavJumps, botEvalNavGoals;
 #define BOTSEQ_ROLLSTAB		3
 #define BOTSEQ_BACKATTACK	4
 #define BOTSEQ_STABDOWN		5
-#define BOTSEQ_SPKICK		6	// JA+ SP attacks (jp_allowSPattacks): staff kicks - hilt bash, double kicks, spin kick
-#define BOTSEQ_PULLATTACK	7	// JA+ SP attacks: Force Pull, then back + attack into the pull swing as the enemy arrives
-#define BOTSEQ_LONGLEAP		8	// JA+ SP attacks: run with Force Speed, then jump + attack into the long leap attack
-#define BOTSEQ_ALTJUMP		9	// JA+ new DFAs (jp_allowNewDFA): forward + jump + alt attack - flip stab, jump spin kick, flip attack
-#define BOTSEQ_BOSSMELEE	10	// Single Player boss melee (jp_allowSPBossMelee): crouch + alt attack - Tavion's slam; + back with dual sabers Alora's spin throw
+#define BOTSEQ_SPKICK		6	// SP attacks (g_spAttacks): staff kicks - hilt bash, double kicks, spin kick
+#define BOTSEQ_PULLATTACK	7	// SP attacks: Force Pull, then back + attack into the pull swing as the enemy arrives
+#define BOTSEQ_LONGLEAP		8	// SP attacks: run with Force Speed, then jump + attack into the long leap attack
+#define BOTSEQ_ALTJUMP		9	// acrobatic attacks (g_acrobaticAttacks): forward + jump + alt attack - flip stab, jump spin kick, flip attack
+#define BOTSEQ_BOSSMELEE	10	// Single Player boss melee (g_bossMelee): crouch + alt attack - Tavion's slam; + back with dual sabers Alora's spin throw
 #define BOTSEQ_MAX			11
 
 static int botEvalSeqTried[BOTSEQ_MAX], botEvalSeqStarted[BOTSEQ_MAX];	// indexed by BOTSEQ_*
@@ -1142,10 +1142,10 @@ static void BotEval_Report(void) {
 	trap->Print("BOTEVAL roll stabs tried %d started %d; back attacks tried %d started %d; stab-downs tried %d started %d\n",
 		botEvalSeqTried[BOTSEQ_ROLLSTAB], botEvalSeqStarted[BOTSEQ_ROLLSTAB], botEvalSeqTried[BOTSEQ_BACKATTACK], botEvalSeqStarted[BOTSEQ_BACKATTACK],
 		botEvalSeqTried[BOTSEQ_STABDOWN], botEvalSeqStarted[BOTSEQ_STABDOWN]);
-	trap->Print("BOTEVAL JA+ SP attacks: kicks tried %d started %d; pull attacks tried %d started %d; long leaps tried %d started %d\n",
+	trap->Print("BOTEVAL SP attacks: kicks tried %d started %d; pull attacks tried %d started %d; long leaps tried %d started %d\n",
 		botEvalSeqTried[BOTSEQ_SPKICK], botEvalSeqStarted[BOTSEQ_SPKICK], botEvalSeqTried[BOTSEQ_PULLATTACK], botEvalSeqStarted[BOTSEQ_PULLATTACK],
 		botEvalSeqTried[BOTSEQ_LONGLEAP], botEvalSeqStarted[BOTSEQ_LONGLEAP]);
-	trap->Print("BOTEVAL JA+ new DFAs: forward + jump + alt attack moves tried %d started %d\n", botEvalSeqTried[BOTSEQ_ALTJUMP], botEvalSeqStarted[BOTSEQ_ALTJUMP]);
+	trap->Print("BOTEVAL acrobatic attacks: forward + jump + alt attack moves tried %d started %d\n", botEvalSeqTried[BOTSEQ_ALTJUMP], botEvalSeqStarted[BOTSEQ_ALTJUMP]);
 	trap->Print("BOTEVAL SP boss melee: ground slams / spin throws tried %d started %d\n", botEvalSeqTried[BOTSEQ_BOSSMELEE], botEvalSeqStarted[BOTSEQ_BOSSMELEE]);
 	trap->Print("BOTEVAL defence: evasions %d, disengages when hurt %d, defensive force uses %d\n", botEvalEvades, botEvalDisengages, botEvalDefForce);
 	trap->Print("BOTEVAL crouch special failures: not ducked %d, rolling %d, saber busy %d, in air %d, other %d\n",
@@ -2088,12 +2088,12 @@ static void Bot_ForceTactics(bot_state_t* bs) {
 	d = bs->frame_Enemy_Len;
 	pause = BT(bs, BT_FORCE_PAUSE);
 
-	if (jp_allowSPattacks.integer && (bs->features & BOTF_SPECIALS) && !g_jk2_102sabersystem.integer && level.time >= bs->seqLeapCooldown
+	if (g_spAttacks.integer && (bs->features & BOTF_SPECIALS) && !g_jk2_102sabersystem.integer && level.time >= bs->seqLeapCooldown
 		&& (known & (1 << FP_SPEED)) && !(g_forcePowerDisable.integer & (1 << FP_SPEED)) && ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1
 		&& ps->weapon == WP_SABER && !ps->saberHolstered && !ps->saberInFlight && ps->groundEntityNum != ENTITYNUM_NONE
 		&& !(ps->fd.forcePowersActive & (1 << FP_SPEED)) && ps->fd.forcePower >= 60 && d >= 280 && d <= 520
 		&& fabs(en->client->ps.origin[2] - ps->origin[2]) < 48.0f && Bot_ForceOK(bs, FP_SPEED, qfalse)) {
-		// JA+ SP attacks: the long leap attack closes a long gap in one move, landing with a swing - worth
+		// SP attacks: the long leap attack closes a long gap in one move, landing with a swing - worth
 		// it on an enemy at range (keeping away, using a gun or healing) with a clear run to him
 		vec3_t to;
 		VectorSubtract(en->client->ps.origin, ps->origin, to);
@@ -2127,14 +2127,14 @@ static void Bot_ForceTactics(bot_state_t* bs) {
 		}
 	} else if ((known & (1 << FP_PULL)) && !(g_forcePowerDisable.integer & (1 << FP_PULL)) && d >= 150 && d <= 320
 		&& ps->fd.forcePower >= 40 && Bot_ForceOK(bs, FP_PULL, qfalse)
-		&& Q_irand(1, 100) <= BT(bs, BT_PULL_CHANCE) * ((jp_allowSPattacks.integer && (bs->features & BOTF_SPECIALS) && ps->fd.forcePower >= 60
+		&& Q_irand(1, 100) <= BT(bs, BT_PULL_CHANCE) * ((g_spAttacks.integer && (bs->features & BOTF_SPECIALS) && ps->fd.forcePower >= 60
 			&& (ps->fd.saberAnimLevel == SS_MEDIUM || ps->fd.saberAnimLevel == SS_STRONG)) ? 2 : 1)) {	// with the pull swing to follow, a pull is worth twice as much
 		if (Bot_SendGenCmd(bs, GENCMD_FORCE_PULL, 300)) {	// bring him into reach while he cannot resist
 			nextUse[bs->client] = level.time + Q_irand(2500, 4000) * pause / 100;
 			botEvalForceUse[2]++;
-			// JA+ SP attacks: the medium and strong pull swing (full damage) meets him as he arrives; the
+			// SP attacks: the medium and strong pull swing (full damage) meets him as he arrives; the
 			// fast style's pull stab does a fifth of that, not worth the 25 Force
-			if (jp_allowSPattacks.integer && (bs->features & BOTF_SPECIALS) && ps->weapon == WP_SABER && !ps->saberHolstered
+			if (g_spAttacks.integer && (bs->features & BOTF_SPECIALS) && ps->weapon == WP_SABER && !ps->saberHolstered
 				&& (ps->fd.saberAnimLevel == SS_MEDIUM || ps->fd.saberAnimLevel == SS_STRONG) && ps->fd.forcePower >= 60
 				&& !g_jk2_102sabersystem.integer) {
 				bs->seqType = BOTSEQ_PULLATTACK;
@@ -2152,7 +2152,7 @@ static void Bot_ForceTactics(bot_state_t* bs) {
 
 extern qboolean PM_SaberInReturn(int move);	// bg_panimate.c
 
-// JA+ SP attacks: PM_CheckEnemyPresence as the kick code does it - a 12-unit box traced from the bot along its
+// SP attacks: PM_CheckEnemyPresence as the kick code does it - a 12-unit box traced from the bot along its
 // view (0 front, 1 back, 2 right, 3 left), true when the first thing hit is a player or NPC
 static qboolean Bot_SPPresence(bot_state_t* bs, const playerState_t *ps, int dir, float radius) {
 	static const vec3_t mins = { -12, -12, -12 }, maxs = { 12, 12, 12 };
@@ -14149,9 +14149,9 @@ static void Bot_SelectStyleTwoBlades( bot_state_t *bs, gclient_t *cl ) {
 	current = cl->ps.fd.saberAnimLevel;
 	vP = Bot_StyleValue( primary, enemyStyle );
 	vS = Bot_StyleValue( secondary, enemyStyle );
-	if ( !dual && jp_allowSPattacks.integer && !g_mb2manualblock.integer && !g_jk2_102sabersystem.integer
+	if ( !dual && g_spAttacks.integer && !g_mb2manualblock.integer && !g_jk2_102sabersystem.integer
 		&& bs->frame_Enemy_Vis && bs->frame_Enemy_Len < 300 ) {
-		vP += 0.3f;	// JA+ SP attacks: up close the staff has the hilt bash and the double kicks (knockdowns)
+		vP += 0.3f;	// SP attacks: up close the staff has the hilt bash and the double kicks (knockdowns)
 	}
 	want = ( vS > vP + ( current == secondary ? 0.0f : 0.25f ) ) ? secondary : primary;
 	if ( want != current && ( current == primary || current == secondary ) ) {
@@ -15733,13 +15733,13 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 					}
 				}
 			}
-			if (!want && style == SS_STAFF && !secondary && jp_allowSPattacks.integer && !g_jk2_102sabersystem.integer
+			if (!want && style == SS_STAFF && !secondary && g_spAttacks.integer && !g_jk2_102sabersystem.integer
 				&& !g_mb2manualblock.integer && level.time >= bs->seqKickCooldown && dist <= 110 && bs->frame_Enemy_Vis
 				&& sp->weaponTime <= 400	// (the kick starts as the saber returns: not in the middle of a long move)
 				&& !enemySwinging		// a swing coming in is parried first, which takes the kick's moment
 				&& !(sp->saberMove >= LS_S_TL2BR && sp->saberMove <= LS_S_T2B)	// a swing start runs on into its attack
 				&& !(sp->pm_flags & PMF_DUCKED)) {
-				// JA+ SP attacks, staff: a kick knocks down whoever it hits, saber up or not, and the
+				// SP attacks, staff: a kick knocks down whoever it hits, saber up or not, and the
 				// stab-down finishes him. The engine picks the kick from the keys and who is around:
 				// flanked (in front and behind, or on both sides, or three about) the double / spin kick
 				// with no key; someone right in front (64) the hilt bash with forward; at a side, that side.
@@ -15764,7 +15764,7 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 					bs->seqKickCooldown = level.time + Q_irand(900, 1600);	// nobody placed for a kick: look again soon
 				}
 			}
-			if (!want && jp_allowSPBossMelee.integer && !g_jk2_102sabersystem.integer && !g_mb2manualblock.integer
+			if (!want && g_bossMelee.integer && !g_jk2_102sabersystem.integer && !g_mb2manualblock.integer
 				&& sp->weaponTime <= 400 && !(sp->saberMove >= LS_S_TL2BR && sp->saberMove <= LS_S_T2B)	// (it starts as the saber returns)
 				&& level.time >= bs->seqBossCooldown && bs->frame_Enemy_Vis && sp->fd.forcePower >= 55 && dist <= 160
 				&& !sp->saberInFlight && !enemySwinging) {
@@ -15791,10 +15791,10 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 					want = BOTSEQ_BOSSMELEE;
 				}
 			}
-			if (!want && jp_allowNewDFA.integer && !g_jk2_102sabersystem.integer && !g_mb2manualblock.integer && ready
+			if (!want && g_acrobaticAttacks.integer && !g_jk2_102sabersystem.integer && !g_mb2manualblock.integer && ready
 				&& level.time >= bs->seqAltJumpCooldown && bs->frame_Enemy_Vis && sp->fd.forcePower >= 30 && dist <= 140
 				&& !sp->saberInFlight) {
-				// JA+ new DFAs: forward + jump + alt attack, chosen by style as PM_JAPlusAltAttackJump does - the strong
+				// acrobatic attacks: forward + jump + alt attack, chosen by style as PM_JAPlusAltAttackJump does - the strong
 				// single saber's flip stab (close), the staff's (and dual's single-blade stance's) jump spin kick, a
 				// knockdown from a short hop, and the medium / dual flip attack right in front of the enemy
 				const int base = sp->fd.saberAnimLevelBase;

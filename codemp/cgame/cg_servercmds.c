@@ -251,14 +251,14 @@ void CG_ParseServerinfo( void ) {
 	cgs.restricts = 0;
 	cgs.taystJKinfo =  atoi(Info_ValueForKey(info, "taystJKinfo")); // taystjk feature flags
 	cgs.jk2_102sabersystem = atoi(Info_ValueForKey(info, "g_jk2_102sabersystem"));
-	cgs.jpLedgeGrab = atoi(Info_ValueForKey(info, "jp_ledgeGrab"));
-	cgs.jpAllowSPattacks = atoi(Info_ValueForKey(info, "jp_allowSPattacks"));
-	cgs.jpAllowNewDFA = atoi(Info_ValueForKey(info, "jp_allowNewDFA"));
-	cgs.jpAllowSPBossMelee = atoi(Info_ValueForKey(info, "jp_allowSPBossMelee"));
-	cgs.jpAllowSPForces = atoi(Info_ValueForKey(info, "jp_allowSPForces"));
-	cgs.jpForceCombo = atoi(Info_ValueForKey(info, "jp_forceCombo"));
-	cgs.jpGripSpeedScale = atof(Info_ValueForKey(info, "jp_gripSpeedScale"));
-	cgs.jpSaberNoForceDrain = atoi(Info_ValueForKey(info, "jp_saberNoForceDrain"));
+	cgs.exLedgeGrab = atoi(Info_ValueForKey(info, "g_ledgeGrab"));
+	cgs.exSPAttacks = atoi(Info_ValueForKey(info, "g_spAttacks"));
+	cgs.exAcrobaticAttacks = atoi(Info_ValueForKey(info, "g_acrobaticAttacks"));
+	cgs.exBossMelee = atoi(Info_ValueForKey(info, "g_bossMelee"));
+	cgs.exSPForces = atoi(Info_ValueForKey(info, "g_spForces"));
+	cgs.exForceCombo = atoi(Info_ValueForKey(info, "g_forceCombo"));
+	cgs.exGripSpeedScale = atof(Info_ValueForKey(info, "g_gripSpeedScale"));
+	cgs.exSaberNoForceDrain = atoi(Info_ValueForKey(info, "g_saberNoForceDrain"));
 	cgs.mb2manualblock = atoi(Info_ValueForKey(info, "g_mb2manualblock"));
 	cgs.jkajk2sabersystem = cgs.jk2_102sabersystem ? 0 : atoi(Info_ValueForKey(info, "g_jka_jk2_102sabersystem"));
 	if (cgs.jk2_102sabersystem || cgs.jkajk2sabersystem)

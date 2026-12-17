@@ -1,6 +1,6 @@
-# Single Player attacks (`jp_allowSPattacks`)
+# Single Player attacks (`g_spAttacks`)
 
-`jp_allowSPattacks 1` (server, default 0) brings back moves from Jedi Academy's single player campaign.
+`g_spAttacks 1` (server, default 0) brings back moves from Jedi Academy's single player campaign.
 
 ## Moves
 
