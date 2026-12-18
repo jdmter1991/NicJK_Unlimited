@@ -22,7 +22,16 @@ from lod_quality import lod_badness
 
 cfg = json.load(open(sys.argv[1], encoding="utf-8"))
 dump = sys.argv[2]
-only = set(sys.argv[3:])
+only = set(a for a in sys.argv[3:] if a != "--config")
+# --config: the meshes named by the patterns in config lod.remake (the palace backdrop towers since beta 11, the
+# flower pots, jars, pottery, planters and flower boxes since 2026-12-17); the other meshes keep their levels
+PATTERNS = cfg.get("lod", {}).get("remake", []) if "--config" in sys.argv[3:] else []
+if PATTERNS:
+    import fnmatch
+    _names = json.load(open(os.path.join(dump, "scene.json"), encoding="utf-8"))["meshes"].keys()
+    only |= {n for n in _names if any(fnmatch.fnmatchcase(n, p) for p in PATTERNS)}
+    if not only:
+        print("no mesh matches", PATTERNS); sys.exit(0)
 RATIOS = cfg.get("lod", {}).get("ratios", [0.3, 0.08])
 MIN_TRIS = cfg.get("lod", {}).get("min_tris", [200, 1200])
 WELD = float(os.environ.get("LOD_WELD", cfg.get("lod", {}).get("weld_m", 0.0001)))

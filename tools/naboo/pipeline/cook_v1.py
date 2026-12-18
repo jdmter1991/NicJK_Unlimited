@@ -1216,7 +1216,66 @@ IDENT = np.array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], np.float32)
 terrain_tiles = 0
 
 
-def build_terrain(g, tile, strides, mat_for_tile, uv_for_tile, prefix, hole=None, carved=None, diag=None):
+_NRM_G = {}
+
+
+def _floor_normals(g, F):
+    """normals for the repaired ground's floor triangles (n, 3, 3) that shade like the terrain around them: where a
+    corner lies on the terrain, the terrain's own smooth normal there (as build_terrain makes them); elsewhere (the
+    fill's surface) the mean of the faces meeting at that point, so the fill reads as part of the original ground"""
+    import ground_repair as _gr
+    key = id(g)
+    if key not in _NRM_G:
+        dzdx = np.gradient(g[:, :, 2], axis=1) / np.gradient(g[:, :, 0], axis=1)
+        dzdy = np.gradient(g[:, :, 2], axis=0) / np.gradient(g[:, :, 1], axis=0)
+        n_ = np.stack([-dzdx, -dzdy, np.ones_like(dzdx)], -1); n_ /= np.linalg.norm(n_, axis=-1, keepdims=True)
+        _NRM_G.clear(); _NRM_G[key] = n_
+    ng = _NRM_G[key]
+    p = F.reshape(-1, 3)
+    x0, y0 = g[0, 0, 0], g[0, 0, 1]
+    fx = np.clip(p[:, 0] - x0, 0, g.shape[1] - 1.001); fy = np.clip(p[:, 1] - y0, 0, g.shape[0] - 1.001)
+    i = np.floor(fx).astype(np.int64); j = np.floor(fy).astype(np.int64); tx_ = (fx - i)[:, None]; ty_ = (fy - j)[:, None]
+    nt = ng[j, i] * (1 - tx_) * (1 - ty_) + ng[j, i + 1] * tx_ * (1 - ty_) + ng[j + 1, i] * (1 - tx_) * ty_ + ng[j + 1, i + 1] * tx_ * ty_
+    tz = _gr.bilinear(g, p[:, 0], p[:, 1])
+    # smooth face normals, welded by position (1 cm)
+    fn = np.cross(F[:, 1] - F[:, 0], F[:, 2] - F[:, 0])
+    fn = np.where(fn[:, 2:3] < 0, -fn, fn)
+    k = np.round(p[:, :2] * 100).astype(np.int64)
+    _, inv = np.unique(k, axis=0, return_inverse=True)
+    inv = inv.ravel()
+    acc = np.zeros((inv.max() + 1, 3))
+    np.add.at(acc, inv, np.repeat(fn, 3, 0))
+    nf = acc[inv]; nf /= np.maximum(np.linalg.norm(nf, axis=1, keepdims=True), 1e-12)
+    on = np.abs(p[:, 2] - tz) < 0.03
+    n = np.where(on[:, None], nt, nf)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
+def cliff_part(g, cells, tmat, wall_mat, uv_for_tile, tx, ty, side, uv_g0, uv_g1):
+    """vertices and triangles (engine units) of the repaired step cells of one tile: flat parts in the tile's material,
+    vertical faces in the quay stone (tools/ground_repair.py)"""
+    import ground_repair as _gr
+    F, W = _gr.cliff_mesh(g, cells, NEAR_FIELD, NEAR_FILL)
+    Ps, Ns, Ts, Ms = [], [], [], []
+    if len(F):
+        p = F.reshape(-1, 3)
+        uv = np.stack([(p[:, 0] - uv_g0[0]) / (uv_g1[0] - uv_g0[0]), (p[:, 1] - uv_g0[1]) / (uv_g1[1] - uv_g0[1])], -1)
+        Ps.append(p); Ns.append(_floor_normals(g, F)); Ts.append(uv_for_tile(uv, tx, ty, side)); Ms.append(np.full(len(F), tmat, np.int64))
+    if len(W):
+        n = np.cross(W[:, 1] - W[:, 0], W[:, 2] - W[:, 0]); n[:, 2] = 0.0
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        along = np.stack([-n[:, 1], n[:, 0]], -1)                     # horizontal direction of each wall
+        p = W.reshape(-1, 3)
+        al = np.repeat(along, 3, 0)
+        uv = np.stack([(p[:, 0] * al[:, 0] + p[:, 1] * al[:, 1]) / 2.0, -p[:, 2] / 2.0], -1)   # stone repeats every 2 m
+        Ps.append(p); Ns.append(np.repeat(n, 3, 0)); Ts.append(uv); Ms.append(np.full(len(W), wall_mat, np.int64))
+    if not Ps:
+        return None
+    P = np.concatenate(Ps); N = np.concatenate(Ns); T = np.concatenate(Ts); M = np.concatenate(Ms)
+    return ((P - ORG) * UPM).astype(np.float32), N.astype(np.float32), T.astype(np.float32), np.arange(len(P)).reshape(-1, 3).astype(np.int64), M
+
+
+def build_terrain(g, tile, strides, mat_for_tile, uv_for_tile, prefix, hole=None, carved=None, diag=None, cliff=None, wall_mat=None):
     """g: (side, side, 3) metres indexed [y][x]. hole = (x0, y0, x1, y1) metres: triangles entirely inside are left out.
     Each grid cell a b / c d (a = low x, low y) is split along b-c, as the source mesh's quads are in Blender;
     diag[y][x] true marks the few cells the source splits along a-d (tools/audit_blender.py, terrain_near_diag.npy).
@@ -1264,12 +1323,25 @@ def build_terrain(g, tile, strides, mat_for_tile, uv_for_tile, prefix, hole=None
                     ad = np.ones(len(a_), bool)                 # the old split, for comparison
                 tris = np.concatenate([np.where(ad[:, None], np.stack([a_, b_, d_], 1), np.stack([a_, b_, c_], 1)),
                                        np.where(ad[:, None], np.stack([a_, d_, c_], 1), np.stack([b_, d_, c_], 1))]).astype(np.int64)
+                part = None
+                if cliff is not None and st_ == 1:
+                    cc_ = cliff[np.ix_(ys[:-1], xs[:-1])]
+                    if cc_.any():
+                        tris = tris[~np.concatenate([cc_.ravel(), cc_.ravel()])]
+                        sub_ = np.zeros_like(cliff); sub_[np.ix_(ys[:-1], xs[:-1])] = cc_
+                        part = cliff_part(g, sub_, tmat, wall_mat if wall_mat is not None else tmat, uv_for_tile, tx, ty, side,
+                                          (x0, y0), (x1, y1))
                 if hole is not None:
                     inside = (Pm[:, 0] > hole[0]) & (Pm[:, 0] < hole[2]) & (Pm[:, 1] > hole[1]) & (Pm[:, 1] < hole[3])
                     tris = tris[~inside[tris].all(1)]
-                if len(tris) == 0:
+                if len(tris) == 0 and part is None:
                     break
-                lods.append((P, N, T, tris, np.full(len(tris), tmat, np.int64)))
+                mats_ = np.full(len(tris), tmat, np.int64)
+                if part is not None:
+                    Pc, Nc, Tc, tc, mc = part
+                    tris = np.concatenate([tris, tc + len(P)]); mats_ = np.concatenate([mats_, mc])
+                    P = np.concatenate([P, Pc]); N = np.concatenate([N, Nc]); T = np.concatenate([T, Tc])
+                lods.append((P, N, T, tris, mats_))
             if not lods:
                 continue
             nm = "%s_%d_%d" % (prefix, tx, ty)
@@ -1283,9 +1355,34 @@ terr = scene.get("terrain_grid")
 _nd = os.path.join(dump, "meshes", "terrain_near_diag.npy")
 NEAR_DIAG = np.load(_nd) if os.path.exists(_nd) else None
 near_bounds = None
+NEAR_CLIFF = None; NEAR_FIELD = None; NEAR_FILL = None
 if terr:
     g = np.load(os.path.join(dump, "meshes", terr["file"]))["grid"].astype(np.float64)
     near_bounds = (g[0, 0, 0], g[0, 0, 1], g[-1, -1, 0], g[-1, -1, 1])
+    _grc = cfg.get("ground_repair", {})
+    if _grc.get("enabled", False):
+        # the source's ramps and rounded edges at quays, canal walls, terraces and plinths become flat ground with a
+        # vertical face (tools/ground_repair.py; user decision of 2026-12-17). The collision step reads the result.
+        import ground_repair as _gr
+        _gr_bounds = cfg.get("regions", {}).get(_grc.get("region", "city"), {}).get("collision_bounds_m")
+        # walls and floors from the export's object collision, the lowest points of the standing objects (trees,
+        # benches, lamps, pots): slots between walkways and walls are filled and the ground comes up under props
+        _gr_objs = _gr.object_tris(export_dir, g, ORG, UPM)
+        _gr_bases = _gr.prop_bases(dump, bounds=_gr_bounds)
+        _gr_decks = _gr.deck_ends(dump, g, bounds=_gr_bounds)
+        g, _gr_info, NEAR_CLIFF, NEAR_FIELD = _gr.repair_all(g, _grc, _gr_bounds, _gr_objs, _gr_bases, _gr_decks)
+        # method "fill" (tools/ground_fill.py): exact triangles for the band cells along every barrier
+        NEAR_FILL = _gr_info.pop("fill_mesh", None)
+        carve_stats["ground_repair"] = _gr_info
+        _sv = {"cliff": NEAR_CLIFF, "field": (NEAR_FIELD if NEAR_FIELD is not None else np.zeros(1)).astype(np.float32)}
+        if NEAR_FILL is not None:
+            _sv.update(fill_cell=NEAR_FILL["cell"], fill_tri=NEAR_FILL["tri"].astype(np.float64), fill_kind=NEAR_FILL["kind"])
+        np.savez(os.path.join(dump, "extras", "terrain_near_repair.npz"), **_sv)
+        print("ground repair:", _gr_info, flush=True)
+    else:
+        _rp = os.path.join(dump, "extras", "terrain_near_repair.npz")
+        if os.path.exists(_rp):
+            os.remove(_rp)
 
     # ground baked per terrain tile from the source's terrain material (tools/bake_ground.py)
     GROUND = None
@@ -1337,7 +1434,12 @@ if terr:
     if WATER is not None:
         np.savez(os.path.join(dump, "extras", "water_final.npz"), water=WATER[0].astype(np.float32), x0=WATER[1], y0=WATER[2], cell=WATER[3],
                  fill=(WATER_FILL[0] if WATER_FILL is not None else np.zeros(WATER[0].shape, bool)))
-    terrain_tiles += build_terrain(g, int(GROUND["tile_cells"]) if GROUND else int(terr.get("tile_cells", 128)), cfg.get("near_strides", terr.get("strides", [2, 8, 32])), near_mat, near_uv, "__terrain", carved=near_carved, diag=NEAR_DIAG)
+    _wall_name = cfg.get("ground_repair", {}).get("wall_material", "M_Fence|SS_Naboo_Concrete_01.004")
+    _wall_mat = mat_of.get(_wall_name)
+    if _wall_mat is None or _wall_mat < 0:
+        _wall_mat = TERRAIN
+    terrain_tiles += build_terrain(g, int(GROUND["tile_cells"]) if GROUND else int(terr.get("tile_cells", 128)), cfg.get("near_strides", terr.get("strides", [2, 8, 32])), near_mat, near_uv, "__terrain", carved=near_carved, diag=NEAR_DIAG,
+                                   cliff=NEAR_CLIFF, wall_mat=_wall_mat)
 else:
     tc_info = scene.get("terrain_crop")
     if tc_info:

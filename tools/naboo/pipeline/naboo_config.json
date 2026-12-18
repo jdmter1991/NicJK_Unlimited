@@ -25,7 +25,7 @@
    "terrain_grid": true,
    "collision_bounds_m": [
     420.0,
-    -520.0,
+    -560.0,
     1000.0,
     330.0
    ],
@@ -93,6 +93,8 @@
   ]
  },
  "lod": {
+  "_note_remake": "meshes whose reduced levels tools/remake_lods.py remakes closed (remake_lods.py <config> <dump> --config): the palace backdrop towers (beta 11, user decision 2026-12-07: other buildings keep theirs) and, since 2026-12-17 (user), the flower pots and similar small props whose old levels had holes",
+  "remake": ["o_nab_palacebackdroptower_*", "flowerpot*", "o_nab_jar_*", "o_nab_pottery*", "o_nab_planter*", "o_nab_flowerpotwall_*", "o_nat_nab_flowerbox_*", "o_nab_coffepot_*"],
   "ratios": [
    0.3,
    0.08
@@ -187,10 +189,37 @@
  "water_gap_m": 0.0,
  "far_water_gap_m": 0.0,
  "_note_exact_geometry": "2026-11-26, user: the whole map's geometry should match the source file exactly. Terrain lowering under water and generated gap-fill water are off; only invisible gameplay helpers (deep-water floor, kill volume, bot walls) are added.",
+ "ground_repair": {
+  "_note": "2026-12-17, user: repair the source's terrain deformities (ramps and rounded edges at quays, canal walls, terraces, stairs) so the ground meets the walls, with collision; an exception to the exact-geometry rule (tools/ground_repair.py)",
+  "enabled": true,
+  "region": "city",
+  "step_m": 0.35,
+  "radius": 3,
+  "level_tolerance_m": 0.25,
+  "natural_radius": 6,
+  "natural_share": 0.4,
+  "max_move_m": 4.0,
+  "iterations": 3,
+  "trench_radius": 1,
+  "trench_passes": 2,
+  "prop_max_gap_m": 1.2,
+  "prop_reach_m": 0.9,
+  "wall_material": "M_Fence|SS_Naboo_Concrete_01.004",
+  "_note_quay": "quay_fill: ditches between a walkway and a canal balustrade, a bridge deck end or a wall standing low get the walkway level out to the barrier (under an object up to its underside), the step cut exactly at its line; covered ground = under a deck spanning one way with 1.5 m head room",
+  "quay_fill": true, "quay_radius": 4, "quay_passes": 6, "quay_radius_water": 8, "water_level_m": 433.0,
+  "_note_trenches": "2026-12-18: the slot fill raised plaza vertices next to plinths to the plinth tops (spikes, ledges); the ditch and wall-foot fills cover its cases",
+  "trench_passes": 0,
+  "_note_method": "2026-12-18, user approved: method fill = the source grid stays; every wall, quay and balustrade gets an exact fill surface out to its walkway (tools/ground_fill.py), the same mesh drawn and collided",
+  "method": "fill"
+ },
  "collision_terrain": {
   "floor_cover_radius_units": 300.0,
   "drop_terrain_under_floors": false
  },
+ "_note_bot_routes": "2026-12-18, user: bot waypoints follow the streets around the city centre, not the woods and outskirts: route points need street furniture (O_NAB_* kerbs, lamps, benches, stairs, buildings, walls) around them",
+ "bot_routes": {"streets_only": true, "street_radius_units": 1000.0, "street_min_objects": 8, "max_radius_units": 14000.0},
+ "_note_centre_spawns": "2026-12-18, user: spawns consolidated in the city centre and the palace (add_palace_spawns.py runs after centre_spawns.py)",
+ "centre_spawns": {"max_radius": 7500.0, "new_radius": 6500.0, "min_separation": 450.0, "target_spawns": 64},
  "avoid_zones": [
   {
    "name": "west garden lawn (plain grass and blob bushes, user 2026-11-27)",
