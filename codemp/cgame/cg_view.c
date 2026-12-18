@@ -3078,6 +3078,7 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 	if ( !cg.hyperspace ) {
 		CG_AddPacketEntities(qfalse);            // adter calcViewValues, so predicted player state is correct
 		CG_WoWWeatherSound();                    // WoW's weather sound loops (cg_main.c)
+		CG_M2FX_MapFrame();                      // the map's WoW particle effects (cg_m2fx.c, maps/<map>.twpfx)
 		CG_MapFX_Add();                          // the map's ambient effects (maps/<name>.tfx: cg_mapfx.c)
 		CG_AddMarks();
 #if _NEWTRAILS

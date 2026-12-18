@@ -25,7 +25,7 @@ Models without an .m2fx file are not affected in any way.
 #include "cg_local.h"
 #include "ghoul2/G2.h"
 
-#define M2FX_MAX_FILES		64
+#define M2FX_MAX_FILES		256
 #define M2FX_MAX_PARTS		16		// per file
 #define M2FX_MAX_EMITTERS	32		// per file
 #define M2FX_MAX_KEYS		32
@@ -36,7 +36,7 @@ Models without an .m2fx file are not affected in any way.
 #define M2FX_MAX_RIBBONS	8		// per file
 #define M2FX_MAX_EDGES		64		// per ribbon
 #define M2FX_MAX_PARTICLES	256		// per emitter
-#define M2FX_MAX_INSTANCES	64
+#define M2FX_MAX_INSTANCES	512
 #define M2FX_TICK			( 1.0f / 60.0f )
 #define M2FX_MAX_CATCHUP	0.25f	// seconds simulated at most per frame
 
@@ -1598,4 +1598,137 @@ void CG_M2FX_ModelAnim( int file, void *ghoul2, int modelIndex, int key ) {
 	started[slot].key = key;
 	started[slot].ghoul2 = ghoul2;
 	started[slot].time = cg.time ? cg.time : 1;
+}
+
+
+/*
+===========================================================================
+The map's particle effects: maps/<map>.twpfx (wow.export's JATWorldBuilder.write_particles) places WoW models with
+emitters - torches, braziers, the smoke around Sargeras' sword - each with its exact emitter data (.m2fx), played
+here like a carried model's, and its stock effect (.efx) for cg_m2fx 0:
+  twpfx 1
+  pfx <m2fx> <efx|-> <origin x y z> <forward x y z> <left x y z> <up x y z> <scale>
+Only those within cg_m2fxMapDistance of the view run (their particles start again when the view comes back).
+===========================================================================
+*/
+
+#define M2FX_MAX_MAPFX		4096
+#define M2FX_MAPFX_KEY		0x40000000	// instance keys of map effects (players use their entity number << 6)
+
+typedef struct m2fxMapFx_s {
+	int		file;			// -1: no .m2fx this build reads
+	int		efx;			// the stock effect (0: none)
+	vec3_t	origin;
+	vec3_t	axis[3];		// the model's x, y, z in the world, times its scale
+	int		nextEfx;		// cg.time the stock effect is played again
+} m2fxMapFx_t;
+
+static m2fxMapFx_t	*s_mapFx;
+static int			s_numMapFx;
+static char			s_mapFxFor[MAX_QPATH];
+static vmCvar_t		cg_m2fxMapDistance, cg_m2fxMap;
+
+static void M2FX_LoadMap( const char *mapname ) {
+	char			name[MAX_QPATH], m2fx[MAX_QPATH], efx[MAX_QPATH];
+	fileHandle_t	fh;
+	int				len, k, models = 0;
+	char			*buf, *line, *next;
+
+	Q_strncpyz( s_mapFxFor, mapname, sizeof( s_mapFxFor ) );
+	s_numMapFx = 0;
+	COM_StripExtension( mapname, name, sizeof( name ) );
+	Q_strcat( name, sizeof( name ), ".twpfx" );
+	len = trap->FS_Open( name, &fh, FS_READ );
+	if ( len <= 0 || !fh ) {
+		if ( fh ) {
+			trap->FS_Close( fh );
+		}
+		return;
+	}
+	buf = (char *)malloc( len + 1 );
+	if ( !s_mapFx ) {
+		s_mapFx = (m2fxMapFx_t *)malloc( sizeof( m2fxMapFx_t ) * M2FX_MAX_MAPFX );
+	}
+	if ( !buf || !s_mapFx ) {
+		free( buf );
+		trap->FS_Close( fh );
+		return;
+	}
+	trap->FS_Read( buf, len, fh );
+	trap->FS_Close( fh );
+	buf[len] = 0;
+	for ( line = buf; line && *line && s_numMapFx < M2FX_MAX_MAPFX; line = next ) {
+		m2fxMapFx_t	*m = &s_mapFx[s_numMapFx];
+		float		v[13];
+		next = strchr( line, '\n' );
+		if ( next ) {
+			*next++ = 0;
+		}
+		if ( sscanf( line, "pfx %63s %63s %f %f %f %f %f %f %f %f %f %f %f %f %f", m2fx, efx,
+			&v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12] ) != 15 ) {
+			continue;
+		}
+		VectorCopy( v, m->origin );
+		for ( k = 0; k < 3; k++ ) {
+			VectorScale( &v[3 + k * 3], v[12], m->axis[k] );
+		}
+		m->file = CG_M2FX_ForModel( m2fx );
+		m->efx = Q_stricmp( efx, "-" ) ? trap->FX_RegisterEffect( efx ) : 0;
+		m->nextEfx = 0;
+		if ( m->file >= 0 || m->efx ) {
+			s_numMapFx++;
+		}
+	}
+	free( buf );
+	for ( k = 0; k < s_numFiles; k++ ) {
+		models += s_files[k]->valid ? 1 : 0;
+	}
+	Com_Printf( "CG_M2FX: %s: %d map effects (%d emitter files loaded)\n", name, s_numMapFx, models );
+}
+
+/*
+Plays the map's particle effects near the view (from CG_DrawActiveFrame, every frame).
+*/
+void CG_M2FX_MapFrame( void ) {
+	static qboolean	reg;
+	int				i, p;
+	float			maxDist;
+
+	if ( !reg ) {
+		trap->Cvar_Register( &cg_m2fxMap, "cg_m2fxMap", "1", CVAR_ARCHIVE );
+		trap->Cvar_Register( &cg_m2fxMapDistance, "cg_m2fxMapDistance", "4096", CVAR_ARCHIVE );
+		reg = qtrue;
+	}
+	CG_M2FX_ForModel( NULL );		// (registers this module's cvars)
+	if ( Q_stricmp( s_mapFxFor, cgs.mapname ) ) {
+		M2FX_LoadMap( cgs.mapname );
+	}
+	trap->Cvar_Update( &cg_m2fxMap );
+	trap->Cvar_Update( &cg_m2fxMapDistance );
+	if ( !s_numMapFx || !cg_m2fxMap.integer || cl_paused.integer ) {
+		return;
+	}
+	maxDist = cg_m2fxMapDistance.value > 256.0f ? cg_m2fxMapDistance.value : 256.0f;
+	for ( i = 0; i < s_numMapFx; i++ ) {
+		m2fxMapFx_t	*m = &s_mapFx[i];
+		if ( DistanceSquared( m->origin, cg.refdef.vieworg ) > maxDist * maxDist ) {
+			continue;
+		}
+		if ( m->file >= 0 && CG_M2FX_Active( m->file ) ) {
+			const m2fxFile_t *f = s_files[m->file];
+			for ( p = 0; p < f->numParts; p++ ) {
+				vec3_t	bolt, o;
+				// the part's bolt point in the world: the placement's origin + the point turned with the model
+				M2FX_ToWorld( m->axis, f->parts[p].origin, o );
+				VectorAdd( m->origin, o, bolt );
+				CG_M2FX_Run( m->file, p, M2FX_MAPFX_KEY | i, bolt, m->axis );
+			}
+		} else if ( m->efx && cg.time >= m->nextEfx ) {
+			// the stock effect, played again every 50 ms as wow.export makes it for a looping runner
+			vec3_t fwd;
+			VectorNormalize2( m->axis[2], fwd );
+			trap->FX_PlayEffectID( m->efx, m->origin, fwd, -1, -1, qfalse );
+			m->nextEfx = cg.time + 50;
+		}
+	}
 }
