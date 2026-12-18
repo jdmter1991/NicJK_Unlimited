@@ -1597,6 +1597,28 @@ long FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean unique
 	*file = FS_HandleForFile();
 	fsh[*file].handleFiles.unique = uniqueFILE;
 
+	// NicJK: files meant to be edited by hand (they sit loose in GameData/nicjk next to the game DLLs) win over a copy
+	// inside a pk3. The normal order searches each folder's pk3s before the folder itself, so an older
+	// japro-assets.pk3 that still carried them would hide the user's edits. (.cfg files may come from folders on pure
+	// servers too.)
+	if ( !Q_stricmp( filename, "modelscale.cfg" ) || !Q_stricmp( filename, "per-model-anims-config.cfg" ) ) {
+		for ( search = fs_searchpaths ; search ; search = search->next ) {
+			if ( !search->dir )
+				continue;
+			dir = search->dir;
+			netpath = FS_BuildOSPath( dir->path, dir->gamedir, filename );
+			fsh[*file].handleFiles.file.o = fopen( netpath, "rb" );
+			if ( !fsh[*file].handleFiles.file.o )
+				continue;
+			Q_strncpyz( fsh[*file].name, filename, sizeof( fsh[*file].name ) );
+			fsh[*file].zipFile = qfalse;
+			if ( fs_debug->integer ) {
+				Com_Printf( "FS_FOpenFileRead: %s (loose file first, found in '%s%c%s')\n", filename, dir->path, PATH_SEP, dir->gamedir );
+			}
+			return FS_fplength( fsh[*file].handleFiles.file.o );
+		}
+	}
+
 	// this new bool is in for an optimisation, if you (eg) opened a BSP file under fs_copyfiles==2,
 	//	then it triggered a copy operation to update your local HD version, then this will re-open the
 	//	file handle on your local version, not the net build. This uses a bit more CPU to re-do the loop
@@ -3429,11 +3451,31 @@ static qboolean FS_CanRestartInPlace( void ) {
 
 //===========================================================================
 
+// the file name of a pk3 entry that may sit in a ja_ folder ("ja_swtor/zzzfoo.pk3" -> "zzzfoo.pk3")
+static const char *FS_PakEntryName( const char *entry ) {
+	const char *slash = strrchr( entry, '/' );
+	return slash ? slash + 1 : entry;
+}
+
 static int QDECL paksort( const void *a, const void *b ) {
 	char	*aa, *bb;
 
 	aa = *(char **)a;
 	bb = *(char **)b;
+
+	// NicJK: pk3s in ja_ folders sort by their own file name, as if they were in the game folder itself, so
+	// moving a pk3 into a ja_ folder doesn't change which one wins; the same name in two places: folder order
+	{
+		const char *na = FS_PakEntryName( aa ), *nb = FS_PakEntryName( bb );
+		if ( na != aa || nb != bb ) {
+			int c;
+			int dla = !Q_stricmpn( na, "dl_", 3 ), dlb = !Q_stricmpn( nb, "dl_", 3 );
+			if ( dla != dlb )
+				return dla ? 1 : -1;
+			c = FS_PathCmp( na, nb );
+			return c ? c : FS_PathCmp( aa, bb );
+		}
+	}
 
 	// downloaded files have priority
 	// this is needed because otherwise even if a clientside was downloaded, there is no gurantee it is actually used.
@@ -3494,6 +3536,47 @@ static void FS_AddGameDirectory( const char *path, const char *dir ) {
 	thedir = search;
 
 	pakfiles = Sys_ListFiles( curpath, ".pk3", NULL, &numfiles, qfalse );
+
+	// NicJK: pk3s in folders whose name starts with "ja_" (base/ja_swtor/, base/ja_eu/ ...) load as if they were
+	// in the game folder itself. One level only; other folders are ignored, as before.
+	{
+		int			numdirs = 0, d, extra = 0, n = 0;
+		char		**dirs = Sys_ListFiles( curpath, "/", NULL, &numdirs, qfalse );
+		char		***subs = NULL;
+		int			*numsub = NULL;
+
+		if ( dirs && numdirs > 0 ) {
+			subs = (char ***)Z_Malloc( numdirs * sizeof( char ** ), TAG_FILESYS, qtrue );
+			numsub = (int *)Z_Malloc( numdirs * sizeof( int ), TAG_FILESYS, qtrue );
+			for ( d = 0; d < numdirs; d++ ) {
+				if ( Q_stricmpn( dirs[d], "ja_", 3 ) || strchr( dirs[d], '/' ) || strchr( dirs[d], '\\' ) || strstr( dirs[d], ".." ) )
+					continue;
+				subs[d] = Sys_ListFiles( va( "%s%c%s", curpath, PATH_SEP, dirs[d] ), ".pk3", NULL, &numsub[d], qfalse );
+				if ( subs[d] ) extra += numsub[d];
+			}
+		}
+		if ( extra > 0 ) {
+			// one list in the layout Sys_ListFiles gives, so Sys_FreeFileList frees it
+			char **all = (char **)Z_Malloc( ( numfiles + extra + 1 ) * sizeof( char * ), TAG_LISTFILES, qtrue );
+			int k;
+			for ( k = 0; pakfiles && k < numfiles; k++ )
+				all[n++] = CopyString( pakfiles[k] );
+			for ( d = 0; d < numdirs; d++ ) {
+				for ( k = 0; subs[d] && k < numsub[d]; k++ )
+					all[n++] = CopyString( va( "%s/%s", dirs[d], subs[d][k] ) );
+			}
+			all[n] = NULL;
+			Sys_FreeFileList( pakfiles );
+			pakfiles = all;
+			numfiles = n;
+		}
+		if ( subs ) {
+			for ( d = 0; d < numdirs; d++ ) if ( subs[d] ) Sys_FreeFileList( subs[d] );
+			Z_Free( subs );
+			Z_Free( numsub );
+		}
+		Sys_FreeFileList( dirs );
+	}
 
 	if ( numfiles > 1 ) {
 		qsort( pakfiles, numfiles, sizeof(char*), paksort );
@@ -3952,7 +4035,7 @@ void FS_LoadReflists( void ) {
 			} else if (f_b && Q_stristr(mv_blacklist, packstr)) {
 				search->pack->noref = qtrue;
 				search->pack->referenced = 0;
-			} else if (!Q_stricmpn(search->pack->pakBasename, "noDL", 4)) {//Filename starts with noDL, skip it!
+			} else if (!Q_stricmpn(FS_PakEntryName(search->pack->pakBasename), "noDL", 4)) {//Filename starts with noDL, skip it!
 				search->pack->noref = qtrue;
 				search->pack->referenced = 0;
 			} else if (f_f && Q_stristr(mv_forcelist, packstr)) {

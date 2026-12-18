@@ -51,6 +51,8 @@ a whole group by prefix, e.g. "BOTH_A1_* BOTH_A5_*".
 #include "anims.h"
 #include "bg_animremap.h"
 
+qboolean BG_InDeathAnim( int anim );
+
 #ifdef _GAME
 	#include "g_local.h"
 #elif defined(_CGAME)
@@ -111,6 +113,7 @@ typedef struct {
 	int		numRemaps;
 	qboolean hasTiming;
 	qboolean swtor;			// on a skeleton file with SWTOR's moves and timing (see AR_FindSkel)
+	qboolean torsoLegs;		// its skeleton file's moves run with the whole body ("nicjk-torso: legs")
 	animation_t *visual;	// NULL when numRemaps == 0
 	animation_t *pmove;		// NULL unless hasTiming
 } arSet_t;
@@ -126,26 +129,31 @@ typedef struct {
 // A model's own skeleton file outside models/players/_humanoid/ (e.g. MovieDuels'
 // models/players/_humanoid_dooku/_humanoid.gla) with the humanoid bones and its
 // own animation.cfg. Kept until the anim sets are cleared (map change).
-#define AR_MAX_SKELS		32
+#define AR_MAX_SKELS		112		// independent humanoids at once: MovieDuels' sets, the SWTOR body types, NicJK's, models' own copies
 typedef struct {
 	char		gla[MAX_QPATH];		// normalized
 	qboolean	ok;
 	int			slot;				// bgAllAnims slot holding the table (-1 none)
 	animation_t	*table;
+	qboolean	torsoLegs;			// its animation.cfg says "nicjk-torso: legs": walking and running move the
+								// whole body (a WoW character's motions: the arms swing with the legs, also
+								// with weapons drawn), where this game holds the torso in its stance
 	qboolean	ownTiming;			// its animation.cfg says "nicjk-timing: own" (Durasteel Studio's SWTOR
 									// moves): gameplay takes its lengths, as a model on its own SWTOR skeleton
 } arSkel_t;
 
 // "skeleton MODEL GLA" lines: which skeleton file a model is drawn with - the game reads them too,
 // so the server and every client decide its gameplay timing alike (from the model's name)
-#define AR_MAX_SKELLINES	64
+#define AR_MAX_SKELLINES	1024
 typedef struct {
-	char	model[AR_NAME];
+	char	model[AR_NAME];		// a model's folder name, or "name*" for every model whose name starts with it
 	char	gla[MAX_QPATH];
+	qboolean warned;			// its missing GLA was reported
 } arSkelLine_t;
 static arSkelLine_t	ar_skelLines[AR_MAX_SKELLINES];
 static int			ar_numSkelLines;
 static qboolean		ar_cfgOwnTiming;	// the last AR_ReadAnimationCfg's file has the mark
+static qboolean		ar_cfgTorsoLegs;	// ... and "nicjk-torso: legs"
 static arSkel_t		ar_skels[AR_MAX_SKELS];
 static int			ar_numSkels;
 static animation_t	ar_skelTables[AR_MAX_SKELS][MAX_TOTALANIMATIONS];
@@ -268,6 +276,7 @@ static int AR_ReadAnimationCfg( const char *path, animation_t *table ) {
 	buf[len] = 0;
 	trap->FS_Close( f );
 	ar_cfgOwnTiming = strstr( buf, "nicjk-timing: own" ) ? qtrue : qfalse;
+	ar_cfgTorsoLegs = strstr( buf, "nicjk-torso: legs" ) ? qtrue : qfalse;
 
 	for ( line = buf; line && *line; line = next ) {
 		char name[AR_NAME];
@@ -311,8 +320,14 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 		if ( !strcmp( ar_skels[i].gla, gla ) )
 			return ar_skels[i].ok ? &ar_skels[i] : NULL;
 	}
-	if ( ar_numSkels >= AR_MAX_SKELS )
+	if ( ar_numSkels >= AR_MAX_SKELS ) {
+		static qboolean warnedFull;
+		if ( !warnedFull ) {
+			warnedFull = qtrue;
+			Com_Printf( S_COLOR_YELLOW "AnimRemap: more than %d different skeleton files in use; %s.gla and later ones play the standard animations\n", AR_MAX_SKELS, gla );
+		}
 		return NULL;
+	}
 	s = &ar_skels[ar_numSkels++];
 	memset( s, 0, sizeof( *s ) );
 	Q_strncpyz( s->gla, gla, sizeof( s->gla ) );
@@ -333,6 +348,7 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 	s->table = ar_skelTables[s - ar_skels];
 	found = AR_ReadAnimationCfg( folderCfg, s->table );
 	s->ownTiming = ar_cfgOwnTiming;
+	s->torsoLegs = ar_cfgTorsoLegs;
 	if ( found <= 0 ) {
 		Com_Printf( S_COLOR_YELLOW "AnimRemap: %s.gla has no readable %s; the model is replaced as usual\n", gla, folderCfg );
 		return NULL;
@@ -660,7 +676,11 @@ static void AR_ParseFile( const char *filename, const char *fixedModel ) {
 			if ( n >= 3 && !fixedModel && ar_numSkelLines < AR_MAX_SKELLINES ) {
 				Q_strncpyz( ar_skelLines[ar_numSkelLines].model, tok[1], AR_NAME );
 				AR_NormalizeGLA( tok[2], ar_skelLines[ar_numSkelLines].gla, MAX_QPATH );
+				ar_skelLines[ar_numSkelLines].warned = qfalse;
 				ar_numSkelLines++;
+			}
+			else if ( n >= 3 && !fixedModel ) {
+				Com_Printf( S_COLOR_YELLOW "AnimRemap: %s: more than %d skeleton lines, '%s' ignored\n", where, AR_MAX_SKELLINES, tok[1] );
 			}
 			continue;
 		}
@@ -736,9 +756,14 @@ static animation_t *AR_AllocTable( const animation_t *base ) {
 static animation_t AR_MakeEntry( const animation_t *a, const animation_t *b, int mode ) {
 	animation_t e = *b;
 
-	// keep the original's looping: a looping stance stays looping
+	// keep the original's looping: a looping stance stays looping. And a replacement that
+	// loops, played at its own speed (free), loops too: the stock saber stances are two held
+	// frames (no loop), a SWTOR stance on its own skeleton is a second of breathing - held on
+	// its last frame it stood frozen
 	if ( a->loopFrames != -1 )
 		e.loopFrames = ( b->loopFrames != -1 ) ? b->loopFrames : 0;
+	else if ( mode == AR_FREE && b->loopFrames != -1 )
+		e.loopFrames = b->loopFrames;
 	else
 		e.loopFrames = -1;
 
@@ -771,10 +796,32 @@ static qboolean AR_ModelGLA( const char *model, char *out, int size ) {
 	int i, len;
 
 	out[0] = 0;
-	for ( i = ar_numSkelLines - 1; i >= 0; i-- ) {
-		if ( !Q_stricmp( ar_skelLines[i].model, model ) ) {
-			Q_strncpyz( out, ar_skelLines[i].gla, size );
-			return qtrue;
+	// its "skeleton" line: an exact name wins over a "name*" pattern, and among equals the last line wins (the
+	// renderer picks the same line: rd-common/tr_animremap_gla.h). A line whose GLA file is missing is passed over
+	// with a note, so the model falls back to the GLA its model.glm names (the standard humanoid for most models)
+	{
+		int pass;
+		for ( pass = 0; pass < 2; pass++ ) {
+			for ( i = ar_numSkelLines - 1; i >= 0; i-- ) {
+				const char *pat = ar_skelLines[i].model;
+				const int plen = strlen( pat );
+				const qboolean wild = ( plen > 1 && pat[plen - 1] == '*' ) ? qtrue : qfalse;
+				if ( wild != ( pass == 1 ) || !AR_ModelMatch( pat, model ) )
+					continue;
+				len = trap->FS_Open( va( "%s.gla", ar_skelLines[i].gla ), &f, FS_READ );
+				if ( f )
+					trap->FS_Close( f );
+				if ( len <= 0 ) {
+					if ( !ar_skelLines[i].warned ) {
+						ar_skelLines[i].warned = qtrue;
+						Com_Printf( S_COLOR_YELLOW "AnimRemap: skeleton %s %s: no such GLA, %s keeps its own skeleton file\n", pat, ar_skelLines[i].gla, model );
+					}
+					pass = 2;	// as the renderer: the chosen line's file is missing, the model keeps its header's GLA
+					break;
+				}
+				Q_strncpyz( out, ar_skelLines[i].gla, size );
+				return qtrue;
+			}
 		}
 	}
 	len = trap->FS_Open( va( "models/players/%s/model.glm", model ), &f, FS_READ );
@@ -862,7 +909,9 @@ static int AR_FindOrBuildSet( const char *model, const char *skin, const char *g
 						set->visual[i] = own->table[i];
 						continue;
 					}
-					set->visual[i] = AR_MakeEntry( &base[i], &own->table[i], own->table[i].loopFrames != -1 ? AR_FREE : AR_FIT );
+					// (a death is shown at its own pace too: the game's deaths last from half a second to six,
+						// one death of another game stretched over them plays in slow motion or in a blink)
+						set->visual[i] = AR_MakeEntry( &base[i], &own->table[i], ( own->table[i].loopFrames != -1 || BG_InDeathAnim( i ) ) ? AR_FREE : AR_FIT );
 					if ( AR_AnimLen( &base[i] ) != AR_AnimLen( &own->table[i] ) )
 						differ++;
 					count++;
@@ -881,13 +930,16 @@ static int AR_FindOrBuildSet( const char *model, const char *skin, const char *g
 		char tgla[MAX_QPATH];
 		arSkel_t *ts = AR_ModelGLA( model, tgla, sizeof( tgla ) ) ? AR_FindSkel( tgla ) : NULL;
 
+		set->torsoLegs = ( ts && ts->torsoLegs ) ? qtrue : qfalse;
 		if ( ts && ts->ownTiming ) {
 			int timed = 0;
 			set->swtor = qtrue;
 			if ( !set->pmove )
 				set->pmove = AR_AllocTable( base );
 			for ( i = 0; i < MAX_ANIMATIONS && set->pmove; i++ ) {
-				if ( ts->table[i].numFrames <= 0 || base[i].numFrames <= 0 || base[i].loopFrames != -1 )
+				// (a loop on this skeleton stays a loop: this game holds its saber stances as one-shot poses, which a
+				// skeleton fills with its own looping ready move - timed as a one-shot, it played once and froze)
+				if ( ts->table[i].numFrames <= 0 || base[i].numFrames <= 0 || base[i].loopFrames != -1 || ts->table[i].loopFrames != -1 )
 					continue;
 				set->pmove[i] = AR_MakeEntry( &base[i], &ts->table[i], AR_TIMING );
 				if ( set->visual && skelFrames == ts->table )
@@ -1041,11 +1093,34 @@ qboolean BG_AnimRemap_ModelOwnSkeleton( const char *modelSkin ) {
 	return ( AR_ModelGLA( model, gla, sizeof( gla ) ) && AR_FindSkel( gla ) ) ? qtrue : qfalse;
 }
 
+// the skeleton file (GLA, no extension) a model is drawn with, when that is a skeleton of its own: its animevents.cfg
+// is keyed to that skeleton's frames
+qboolean BG_AnimRemap_ModelSkeletonGLA( const char *modelSkin, char *gla, int size ) {
+	char model[MAX_QPATH], skin[MAX_QPATH];
+
+	gla[0] = 0;
+	if ( !modelSkin || !modelSkin[0] )
+		return qfalse;
+	BG_AnimRemap_SplitModel( modelSkin, model, sizeof( model ), skin, sizeof( skin ) );
+	AR_LoadCentral();
+	if ( AR_ModelGLA( model, gla, size ) && AR_FindSkel( gla ) )
+		return qtrue;
+	gla[0] = 0;
+	return qfalse;
+}
+
 qboolean BG_AnimRemap_SwtorClient( int clientNum ) {
 	if ( clientNum < 0 || clientNum >= MAX_CLIENTS || ar_clients[clientNum].version != ar_version
 		|| ar_clients[clientNum].set < 0 || ar_clients[clientNum].set >= ar_numSets )
 		return qfalse;
 	return ar_sets[ar_clients[clientNum].set].swtor;
+}
+
+qboolean BG_AnimRemap_TorsoLegsClient( int clientNum ) {
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS || ar_clients[clientNum].version != ar_version
+		|| ar_clients[clientNum].set < 0 || ar_clients[clientNum].set >= ar_numSets )
+		return qfalse;
+	return ar_sets[ar_clients[clientNum].set].torsoLegs;
 }
 
 void BG_AnimRemap_Reload( void ) {

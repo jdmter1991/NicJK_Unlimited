@@ -39,7 +39,7 @@ void UI_RegisterCvars( void );
 void UI_UpdateCvars( void );
 
 #define MAX_FORCE_CONFIGS		128
-#define MAX_SABER_HILTS			256 //64
+#define MAX_SABER_HILTS			1024 //64 - NicJK: room for every exported hilt (the list stopped at 255 with a warning)
 
 //
 // ui_main.c
@@ -145,7 +145,7 @@ typedef struct playerInfo_s {
 #define MAX_MODS				64
 #define MAX_DEMOS				2048 // 256
 #define MAX_MOVIES				2048 // 256
-#define MAX_Q3PLAYERMODELS		1024 //256
+#define MAX_Q3PLAYERMODELS		8192 //256, then 1024, which cut the skin list short
 
 #define DEMO_DIRECTORY "demos"
 #define DEMO_EXTENSION "dm_"

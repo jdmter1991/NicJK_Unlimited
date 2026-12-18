@@ -9,7 +9,7 @@ on the player model, configured by a text file. Off unless g_permodelanims
 Animation numbers sent over the network, every check in the game code, bots
 and stock clients are unchanged. Only the frames a model shows for a given
 animation number are swapped, and gameplay timing is unchanged unless a line
-uses the "timing" mode. See GameData/nicjk/per-model-anims-config.cfg for the format.
+uses the "timing" mode. See GameData/nicjk/per-model-anims-config.cfg (repo: assets/nicjk/) for the format.
 ===========================================================================
 */
 
@@ -49,10 +49,15 @@ animation_t *BG_AnimRemap_Pmove( int clientNum, int animIndex, const char *model
 // was looked up this map (pmove asks for it every command).
 qboolean BG_AnimRemap_SwtorClient( int clientNum );
 
+// The client's model is on a skeleton file whose moves run with the whole body ("nicjk-torso: legs" in its
+// animation.cfg, a WoW character's motions from wow.export): walking and running are shown on the torso too.
+qboolean BG_AnimRemap_TorsoLegsClient( int clientNum );
+
 // The model (name or "model/skin") is drawn with a humanoid-bone skeleton file of its own - its "skeleton" line or
 // the GLA its model.glm names (Durasteel Studio's _humanoid_swtor, a SWTOR character on its own copy, MovieDuels'):
 // the server poses its own Ghoul2 model for it then, so its saber's traces follow the frames it is drawn with.
 qboolean BG_AnimRemap_ModelOwnSkeleton( const char *modelSkin );
+qboolean BG_AnimRemap_ModelSkeletonGLA( const char *modelSkin, char *gla, int size );
 
 // Split "model/skin" into its parts (skin "" when missing).
 void BG_AnimRemap_SplitModel( const char *modelSkin, char *model, int modelSize, char *skin, int skinSize );

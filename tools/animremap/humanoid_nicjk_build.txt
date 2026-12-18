@@ -1,0 +1,27 @@
+# Builds NicJK's own humanoid: models/players/_humanoid_nicjk/_humanoid.gla
+#   python tools/animremap/gla_build.py tools/animremap/humanoid_nicjk_build.txt
+# = the stock Jedi Academy humanoid (frames 0 - 21375, from the game's assets1.pk3) followed by Niksata's custom
+# animations, the Yoda attacks and the 23.04.2019 Palpatine versions (frames 21376 - 22437 of the former shared NicJK
+# humanoid, copied frame for frame, so every frame number stays what it was and animation_nicjk*.cfg stay valid).
+# No MovieDuels frames: those live in MovieDuels' own humanoids (zz_md_humanoids.pk3).
+# Edit the two paths for your machine.
+base   "C:/Program Files (x86)/Steam/steamapps/common/Jedi Academy/GameData/base/assets1.pk3::models/players/_humanoid/_humanoid.gla"
+from   "../../../nicjk_shared_humanoid_28927.gla"
+frames 21376 1062 NIK_CUSTOM_ALL
+name   models/players/_humanoid_nicjk/_humanoid
+out    "../../assets/japro/models/players/_humanoid_nicjk/_humanoid.gla" "../../../hn_added.cfg"
+# Appended after the build (2026-12-12, not by gla_build.py): frames 22438 - 22463 the SWTOR dual stance
+# (cb_2saber_idle_right_1, retargeted to this skeleton by the Durasteel Studio - the hybrid humanoid's
+# BOTH_SABERDUAL_STANCE frames, copied as they are) and frame 22464 NicSithSidious Vanilla's copy of the fast stance
+# (frame 21830 with its wrists, hands and fingers fitted to its own hand mesh). Rebuilding with gla_build.py drops them:
+# copy them back from the committed .gla.
+# Appended 2026-12-16 with gla_copy_frames.py: frames 22467 and 22468 = the reference humanoid's frame 48103
+# (BOTH_SABERFAST_STANCE of "humanoid reference fix/_humanoid/_humanoid.gla", sha256 13265a5f...), byte for byte:
+#   python gla_copy_frames.py _humanoid.gla "<ref>/_humanoid.gla" out.gla 48103 48103
+# 22467 is NicJK's fast stance (22468, NicSithSidious' former own copy, is no longer used).
+# Appended 2026-12-16 with gla_copy_frames.py: frames 22469 - 22492 = the hybrid SWTOR humanoid's BOTH_SABERSLOW_STANCE
+# (zz_humanoid_swtor_hybrid.pk3, frames 22372 - 22395: SWTOR's Sith Warrior idle, cb_saber_idle_warrior_01), byte for
+# byte - NicJK's medium stance (BOTH_STAND2):
+#   python gla_copy_frames.py _humanoid.gla "<base>/zz_humanoid_swtor_hybrid.pk3::models/players/_humanoid_swtor_hybrid/_humanoid.gla" out.gla 22372:24
+# Since 2026-12-16 animation_nicjk.cfg uses only: FLIP_F 21663 (Palpatine charge), LAND1 21402 (force charge attack),
+# SABERDUAL_STANCE 22438, SABERFAST_STANCE 22467, SABERSLOW_STANCE 12482, STAND2 22469 - every other move is vanilla.

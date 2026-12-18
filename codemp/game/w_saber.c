@@ -41,7 +41,6 @@ int saberSpinSound = 0;
 
 //would be cleaner if these were renamed to BG_ and proto'd in a header.
 qboolean PM_SaberInTransition( int move );
-qboolean G_MB2SaberBlock( gentity_t *attacker, gentity_t *defender, vec3_t hitloc, int attackStr );
 qboolean PM_SaberInDeflect( int move );
 qboolean PM_SaberInBrokenParry( int move );
 qboolean PM_SaberInBounce( int move );
@@ -1162,6 +1161,7 @@ typedef enum
 
 #define SABER_HITDAMAGE 35
 void WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean missileBlock );
+void G_ManualBlockReact( gentity_t *attacker, gentity_t *defender, vec3_t hitloc, int dmg );
 
 int G_SaberLockAnim( int attackerSaberStyle, int defenderSaberStyle, int topOrSide, int lockOrBreakOrSuperBreak, int winOrLose )
 {
@@ -2000,6 +2000,11 @@ static QINLINE int G_GetParryForBlock(int block)
 	}
 
 	return LS_NONE;
+}
+
+// NicJK: G_GetParryForBlock for w_saber_jk2.c (the Manual Block Button's stagger)
+int G_ManualBlockParryForBlock( int block ) {
+	return G_GetParryForBlock( block );
 }
 
 int PM_SaberBounceForAttack( int move );
@@ -3986,7 +3991,7 @@ static int JP_JAPlusSaberDamage(gentity_t *self)
 			return G_GetAttackDamage(self, 2, 60, 0.5f);
 		if (saberMove == LS_SPINATTACK || saberMove == LS_SPINATTACK_DUAL)
 			return 10;
-		if (saberMove == LS_SPINATTACK_ALORA)
+		if (saberMove == LS_SPINATTACK_ALORA || saberMove == LS_ALORA_SPIN_THROW)
 			return (int)(G_GetAttackDamage(self, 2, 60, 0.5f) * 0.25f);
 		if ((BG_KickingAnim(self->client->ps.legsAnim) || BG_KickingAnim(self->client->ps.torsoAnim)) && saberMove != LS_A_BACKFLIP_ATK)
 			return 2;
@@ -4993,14 +4998,19 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 
 		didHit = qtrue;
 
-		if ((g_mb2manualblock.integer && !g_jk2_102sabersystem.integer)
-			? (g_entities[tr.entityNum].client && !unblockable && dmg > SABER_NONATTACK_DAMAGE
-				&& G_MB2SaberBlock(self, &g_entities[tr.entityNum], tr.endpos, attackStr))	// MB2: the guard decides, whatever the damage style
-			: (!SaberSPStyle(self)//let's trying making blocks have to be blocked by a saber
-			&& g_entities[tr.entityNum].client
-			&& !unblockable
-			&& WP_SaberCanBlock(&g_entities[tr.entityNum], tr.endpos, 0, MOD_SABER, qfalse, attackStr)))
+		if (g_entities[tr.entityNum].client
+			// SP style damage: only a blade that strikes the defender's blade is blocked - except a held Manual Block
+			// (NicJK), a deliberate block that the system's block rules decide in either damage style
+			&& (!SaberSPStyle(self) || g_entities[tr.entityNum].client->ps.userInt3)//let's trying making blocks have to be blocked by a saber
+			&& (!unblockable || g_entities[tr.entityNum].client->ps.userInt3)	// NicJK: a held Manual Block may meet a special
+			&& WP_SaberCanBlock(&g_entities[tr.entityNum], tr.endpos, 0, MOD_SABER, qfalse, attackStr))
 		{//hit a client who blocked the attack (fake: didn't actually hit their saber)
+			if ( g_entities[tr.entityNum].client->ps.userInt3 )
+			{	// NicJK: a held Manual Block - the synced block (G_ManualBlockReact), no saber lock, no damage
+				G_ManualBlockReact( self, &g_entities[tr.entityNum], tr.endpos, dmg );
+				return didHit;
+			}
+
 			if (dmg <= SABER_NONATTACK_DAMAGE)
 			{
 				self->client->ps.saberIdleWound = level.time + g_saberDmgDelay_Idle.integer;
@@ -5203,29 +5213,6 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 		if (otherOwner->client && otherOwner->client->ps.stats[STAT_RACEMODE])
 			return qfalse;
 
-		if ( (g_mb2manualblock.integer && !g_jk2_102sabersystem.integer) && otherOwner->client && !otherOwner->client->ps.saberInFlight
-			&& dmg > SABER_NONATTACK_DAMAGE && !unblockable
-			&& !BG_SaberInAttack( otherOwner->client->ps.saberMove ) && !BG_SaberInSpecial( otherOwner->client->ps.saberMove ) )
-		{ //MB2: the blade met a saber that is not swinging. Only a guard blocks, and it pays for it; otherwise
-		  //the swing goes through to its owner. Once per swing per pair (the blade can touch for several frames).
-			static int mb2ClashNext[MAX_CLIENTS][MAX_CLIENTS];
-			const int a = self->s.number, b = otherOwner->s.number;
-			if ( a < MAX_CLIENTS && b < MAX_CLIENTS )
-			{
-				if ( mb2ClashNext[a][b] > level.time + 2000 ) mb2ClashNext[a][b] = 0;
-				if ( level.time < mb2ClashNext[a][b] )
-				{
-					return qfalse;
-				}
-				mb2ClashNext[a][b] = level.time + 350;
-			}
-			if ( !G_MB2SaberBlock( self, otherOwner, tr.endpos, attackStr ) )
-			{
-				G_Damage( otherOwner, self, self, dir, tr.endpos, dmg, 0, MOD_SABER );
-				return qtrue;
-			}
-		}
-
 		if ( otherOwner 
 			&& otherOwner->client 
 			&& otherOwner->client->ps.saberInFlight )
@@ -5333,6 +5320,13 @@ blockStuff:
 			&& rSaberNum == 0 )
 		{
 			return qfalse;
+		}
+
+		if ( otherOwner && otherOwner->client && otherOwner->client->ps.userInt3
+			&& WP_SaberCanBlock( otherOwner, tr.endpos, 0, MOD_SABER, qfalse, 0 ) )
+		{	// NicJK: the blade met a held Manual Block: the synced block (G_ManualBlockReact)
+			G_ManualBlockReact( self, otherOwner, tr.endpos, dmg );
+			return didHit;
 		}
 
 		otherSaberLevel = G_SaberAttackPower(otherOwner, SaberAttacking(otherOwner));
@@ -5461,7 +5455,9 @@ blockStuff:
 				 !PM_SaberInBounce(self->client->ps.saberMove) &&
 				 dmg > SABER_NONATTACK_DAMAGE &&
 				 !didOffense &&
-				 !otherUnblockable )
+				 !otherUnblockable &&
+				 // NicJK: a held Manual Block's parry breaks only to a stronger stance than the blocker's own
+				 ( !otherOwner->client->ps.userInt3 || selfSaberLevel > otherSaberLevel ) )
 		{ //they are in a parry, and we are slamming down on them with a move of equal or greater force than their defense, so send them into a broken parry.. unless they are already in one.
 			if (otherOwner->client->ps.saberEntityNum) //make sure he has his saber still
 			{
@@ -5624,7 +5620,10 @@ blockStuff:
 					otherOwner->client->ps.saberEventFlags |= SEF_PARRIED;
 					self->client->ps.saberEventFlags |= SEF_BLOCKED;
 
-					if (attackStr + self->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] > otherIdleStr + otherOwner->client->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] && !(JK2O_TWEAKSABER & ST_NO_REDCHAIN))
+					if ( ( otherOwner->client->ps.userInt3
+							? attackStr > otherIdleStr	// NicJK: a held Manual Block - a stance contest: only a stronger stance breaks it
+							: attackStr + self->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] > otherIdleStr + otherOwner->client->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] )
+						&& !(JK2O_TWEAKSABER & ST_NO_REDCHAIN))
 					{
 						crushTheParry = qtrue;
 					}
@@ -6443,7 +6442,7 @@ static QINLINE qboolean CheckThrownSaberDamaged(gentity_t *saberent, gentity_t *
 
 			if (tr.fraction == 1 || tr.entityNum == ent->s.number)
 			{ //Slice them
-				if (!saberOwner->client->ps.isJediMaster && ((g_mb2manualblock.integer && !g_jk2_102sabersystem.integer) ? G_MB2SaberBlock(saberOwner, ent, tr.endpos, 999) : WP_SaberCanBlock(ent, tr.endpos, 0, MOD_SABER, qfalse, 999)))
+				if (!saberOwner->client->ps.isJediMaster && WP_SaberCanBlock(ent, tr.endpos, 0, MOD_SABER, qfalse, 999))
 				{ //they blocked it
 					WP_SaberBlockNonRandom(ent, tr.endpos, qfalse);
 
@@ -8107,6 +8106,176 @@ static void G_TossTheMofo(gentity_t *ent, vec3_t tossDir, float tossStr)
 	}
 }
 
+// NicJK, g_bossMelee: Kyle's grab holds with the Single Player timing (g_active.cpp's grapple code):
+// the hits land at the same moments of the hold as there (counted from its start, so other skeletons with
+// other animation lengths keep them), with its damage for a grabbed enemy. The punches end with a throw back
+// and a knockdown, the knee and throw with its fourth blow, and the third hold - which hurts nobody in stock
+// multiplayer - throws him off in the flying animation. self is the grabber, victim the one held.
+static qboolean G_SPGrappleBeats( gentity_t *self, gentity_t *victim )
+{
+	static const int pa1[][3] = { { 16, 3, 5 }, { 2016, 5, 8 }, { 3066, 10, 20 } };
+	static const int pa2[][3] = { { 1293, 7, 10 }, { 1793, 3, 5 }, { 2443, 10, 15 }, { 3443, 10, 20 } };
+	static const int pa3[][3] = { { 1400, 5, 8 }, { 2100, 5, 8 }, { 3550, 7, 12 } };
+	const int anim = self->client->ps.torsoAnim;
+	const int (*beats)[3];
+	int numBeats, beat, elapsed;
+
+	switch ( anim )
+	{
+	case BOTH_KYLE_PA_1: beats = pa1; numBeats = 3; break;
+	case BOTH_KYLE_PA_2: beats = pa2; numBeats = 4; break;
+	case BOTH_KYLE_PA_3: beats = pa3; numBeats = 3; break;
+	default: return qfalse;
+	}
+	beat = self->client->grappleState - 1;
+	if ( beat < 0 || beat >= numBeats )
+	{
+		return qtrue;
+	}
+	elapsed = (int)BG_AnimLength( self->localAnimIndex, (animNumber_t)anim ) - self->client->ps.torsoTimer;
+	if ( elapsed < beats[beat][0] )
+	{
+		return qtrue;
+	}
+
+	{
+		const int vAnim = victim->client->ps.torsoAnim, vTime = victim->client->ps.torsoTimer;
+		const qboolean last = ( beat == numBeats - 1 ) ? qtrue : qfalse;
+
+		G_Damage( victim, self, self, NULL, self->client->ps.origin, Q_irand( beats[beat][1], beats[beat][2] ), 0, MOD_MELEE );
+		if ( victim->health > 0 && !( last && anim != BOTH_KYLE_PA_2 ) )
+		{//the hit may have put him in a pain anim: he stays in the hold
+			victim->client->ps.torsoAnim = vAnim;
+			victim->client->ps.torsoTimer = vTime;
+			victim->client->ps.legsAnim = vAnim;
+			victim->client->ps.legsTimer = vTime;
+			victim->client->ps.weaponTime = vTime;
+		}
+		self->client->grappleState++;
+		if ( !last )
+		{
+			return qtrue;
+		}
+	}
+
+	// the end of the hold
+	self->client->grappleState = 0;
+	victim->client->grappleState = 0;
+	if ( anim != BOTH_KYLE_PA_2 && victim->health > 0 )
+	{
+		vec3_t dir;
+
+		VectorSubtract( victim->client->ps.origin, self->client->ps.origin, dir );
+		dir[2] = 0;
+		VectorNormalize( dir );
+		dir[2] = 0.25f;
+		if ( anim == BOTH_KYLE_PA_3 )
+		{//thrown off in the flying animation
+			G_SetAnim( victim, &victim->client->pers.cmd, SETANIM_BOTH, BOTH_PLAYER_PA_3_FLY, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, 0 );
+			G_Damage( victim, self, self, NULL, self->client->ps.origin, Q_irand( 10, 20 ), 0, MOD_MELEE );
+		}
+		G_Throw( victim, dir, 100 );
+		if ( victim->health > 0 && BG_KnockDownable( &victim->client->ps ) )
+		{
+			victim->client->ps.forceHandExtend = HANDEXTEND_KNOCKDOWN;
+			victim->client->ps.forceHandExtendTime = level.time + 1300;
+			victim->client->ps.forceDodgeAnim = 0;
+		}
+		victim->client->ps.otherKiller = self->s.number;
+		victim->client->ps.otherKillerTime = level.time + 5000;
+		victim->client->ps.otherKillerDebounceTime = level.time + 100;
+	}
+	return qtrue;
+}
+
+// NicJK, g_bossMelee: Tavion's ground slam (Single Player's Tavion_ScepterSlam, done with the
+// player's right hand / saber): a warm-up as it starts, then about 1.55 seconds in, where the blow lands in
+// front of him, everyone within 300 is thrown out (harder the closer) and knocked down if on the ground or
+// within 150, where he also takes 20-30.
+static void G_BossSlam( gentity_t *self )
+{
+	gclient_t *cl = self->client;
+
+	if ( cl->bossSlamState == 0 )
+	{
+		G_PlayEffectID( G_EffectIndex( "scepter/slam_warmup.efx" ), cl->renderInfo.handRPoint, vec3_origin );
+		G_Sound( self, CHAN_ITEM, G_SoundIndex( "sound/weapons/scepter/slam_warmup.wav" ) );
+		cl->bossSlamState = 1;
+	}
+	if ( cl->bossSlamState == 1 && cl->ps.legsTimer <= 1200 )
+	{
+		const float radius = 300.0f, halfRad = radius / 2.0f;
+		vec3_t fwd, handle, bottom, mins, maxs, entDir, flat;
+		int touch[MAX_GENTITIES], numEnts, i;
+		trace_t tr;
+
+		cl->bossSlamState = 2;
+		VectorSet( flat, 0, cl->ps.viewangles[YAW], 0 );
+		AngleVectors( flat, fwd, NULL, NULL );
+		VectorCopy( cl->renderInfo.handRPoint, handle );
+		if ( VectorCompare( handle, vec3_origin ) )
+		{//no hand position yet: just in front
+			VectorMA( cl->ps.origin, 32.0f, fwd, handle );
+		}
+		VectorCopy( handle, bottom );
+		bottom[2] -= 128.0f;
+		JP_Trace( &tr, handle, NULL, NULL, bottom, self->s.number, MASK_SOLID, qfalse, 0, 0 );
+		G_PlayEffectID( G_EffectIndex( "scepter/slam.efx" ), tr.endpos, tr.plane.normal );
+		G_Sound( self, CHAN_WEAPON, G_SoundIndex( "sound/weapons/scepter/slam.wav" ) );
+
+		for ( i = 0; i < 3; i++ )
+		{
+			mins[i] = tr.endpos[i] - radius;
+			maxs[i] = tr.endpos[i] + radius;
+		}
+		numEnts = trap->EntitiesInBox( mins, maxs, touch, MAX_GENTITIES );
+		for ( i = 0; i < numEnts; i++ )
+		{
+			gentity_t *ent = &g_entities[touch[i]];
+			float dist, throwStr;
+
+			if ( ent == self || !ent->inuse || !ent->client || ent->health <= 0 || (ent->flags & FL_NO_KNOCKBACK)
+				|| ent->client->sess.sessionTeam == TEAM_SPECTATOR || !G_CanBeEnemy( self, ent )
+				|| (ent->s.eType == ET_NPC && ent->s.NPC_class == CLASS_VEHICLE) )
+			{
+				continue;
+			}
+			VectorSubtract( ent->client->ps.origin, tr.endpos, entDir );
+			dist = VectorNormalize( entDir );
+			if ( dist > radius )
+			{
+				continue;
+			}
+			if ( dist < halfRad )
+			{
+				G_Damage( ent, self, self, vec3_origin, ent->client->ps.origin, Q_irand( 20, 30 ), DAMAGE_NO_KNOCKBACK, MOD_MELEE );
+			}
+			if ( ent->s.NPC_class == CLASS_RANCOR || ent->s.NPC_class == CLASS_ATST )
+			{
+				continue;
+			}
+			throwStr = 10.0f + (radius - dist) / 4.0f;
+			if ( throwStr > 85.0f )
+			{
+				throwStr = 85.0f;
+			}
+			entDir[2] += 0.1f;
+			VectorNormalize( entDir );
+			G_Throw( ent, entDir, throwStr );
+			if ( ent->health > 0 && (dist < halfRad || ent->client->ps.groundEntityNum != ENTITYNUM_NONE)
+				&& ent->client->ps.forceHandExtend != HANDEXTEND_KNOCKDOWN && BG_KnockDownable( &ent->client->ps ) && G_KickDownable( ent ) )
+			{
+				ent->client->ps.forceHandExtend = HANDEXTEND_KNOCKDOWN;
+				ent->client->ps.forceHandExtendTime = level.time + 1100;
+				ent->client->ps.forceDodgeAnim = 0;
+				ent->client->ps.otherKiller = self->s.number;
+				ent->client->ps.otherKillerTime = level.time + 5000;
+				ent->client->ps.otherKillerDebounceTime = level.time + 100;
+			}
+		}
+	}
+}
+
 static gentity_t *G_KickTrace( gentity_t *ent, vec3_t kickDir, float kickDist, vec3_t kickEnd, int kickDamage, float kickPush )
 {
 	vec3_t	traceOrg, traceEnd, kickMins, kickMaxs;
@@ -8687,6 +8856,59 @@ static void G_GrabSomeMofos(gentity_t *self)
 				correspondingAnim = BOTH_PLAYER_PA_3;
 			}
 
+			if (g_expandedMelee.integer && !(JK2O_TWEAKFORCE & FT_BUFFMELEE)
+				&& self->client->pers.cmd.forwardmove == 0 && self->client->pers.cmd.rightmove <= 0)
+			{//NicJK: expanded melee - with no direction the third hold, to the left a throw
+				if (self->client->pers.cmd.rightmove == 0)
+				{
+					tortureAnim = BOTH_KYLE_PA_3;
+					correspondingAnim = BOTH_PLAYER_PA_3;
+				}
+				else
+				{//the throw: both face each other, the thrower holds him up and after a moment throws him back over
+				 //his shoulder (the hold, the escape and the throw itself are ClientThink_real's throw handling)
+					vec3_t dir, ang;
+
+					if (grabbed->client->ps.weapon == WP_SABER && !grabbed->client->ps.saberHolstered)
+					{
+						grabbed->client->ps.saberHolstered = 2;
+						if (grabbed->client->saber[0].soundOff)
+						{
+							G_Sound(grabbed, CHAN_AUTO, grabbed->client->saber[0].soundOff);
+						}
+						if (grabbed->client->saber[1].soundOff && grabbed->client->saber[1].model[0])
+						{
+							G_Sound(grabbed, CHAN_AUTO, grabbed->client->saber[1].soundOff);
+						}
+					}
+					VectorSubtract(grabbed->client->ps.origin, self->client->ps.origin, dir);
+					VectorCopy(self->client->ps.viewangles, ang);
+					ang[YAW] = vectoyaw(dir);
+					SetClientViewAngle(self, ang);
+					self->client->ps.forceHandExtend = HANDEXTEND_PRETHROW;
+					self->client->ps.forceHandExtendTime = level.time + 5000;
+					self->client->throwingIndex = grabbed->s.number;
+					self->client->doingThrow = level.time + 5000;
+					self->client->beingThrown = 0;
+
+					VectorSubtract(self->client->ps.origin, grabbed->client->ps.origin, dir);
+					VectorCopy(grabbed->client->ps.viewangles, ang);
+					ang[YAW] = vectoyaw(dir);
+					SetClientViewAngle(grabbed, ang);
+					grabbed->client->ps.forceHandExtend = HANDEXTEND_PRETHROWN;
+					grabbed->client->ps.forceHandExtendTime = level.time + 5000;
+					grabbed->client->throwingIndex = self->s.number;
+					grabbed->client->beingThrown = level.time + 5000;
+					grabbed->client->doingThrow = 0;
+					VectorClear(grabbed->client->ps.velocity);
+
+					G_EntitySound(grabbed, CHAN_VOICE, G_SoundIndex("*pain100.wav"));
+					G_EntitySound(self, CHAN_VOICE, G_SoundIndex("*jump1.wav"));
+					G_Sound(grabbed, CHAN_AUTO, G_SoundIndex("sound/movers/objects/objectHit.wav"));
+					return;
+				}
+			}
+
 			if (tortureAnim == -1 || correspondingAnim == -1)
 			{
 				if (self->client->ps.torsoTimer < 300 && !self->client->grappleState)
@@ -8819,9 +9041,17 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 		return;
 	}
 
+	if (self->client->ps.legsAnim != BOTH_TAVION_SCEPTERGROUND)
+	{//(a new ground slam starts from its warm-up again)
+		self->client->bossSlamState = 0;
+	}
 	if ((BG_KickingAnim(self->client->ps.legsAnim) || (!(SaberKickTweak(self)) /*!d_saberKickTweak.integer*/ && (self->client->ps.legsAnim == BOTH_JUMPATTACK7))))//JAPRO
 	{ //do some kick traces and stuff if we're in the appropriate anim
 		G_KickSomeMofos(self);
+	}
+	else if (self->client->ps.legsAnim == BOTH_TAVION_SCEPTERGROUND && g_bossMelee.integer)
+	{ //Tavion's ground slam
+		G_BossSlam(self);
 	}
 	else if (self->client->ps.torsoAnim == BOTH_KYLE_GRAB)
 	{ //try to grab someone
@@ -8920,7 +9150,10 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 					}
 
 					//check for smashy events
-					if (self->client->ps.torsoAnim == BOTH_KYLE_PA_1)
+					if (g_bossMelee.integer && G_SPGrappleBeats(self, grappler))
+					{//NicJK: the Single Player timing of Kyle's holds
+					}
+					else if (self->client->ps.torsoAnim == BOTH_KYLE_PA_1)
 					{ //grab punch
                         if (self->client->grappleState == 1)
 						{ //smack
@@ -9840,6 +10073,179 @@ int WP_MissileBlockForBlock( int saberBlock )
 	return saberBlock;
 }
 
+
+// ===========================================================================================================
+// NicJK: the Manual Block Button - block points and the synced block
+//
+// While the button is held, saber attacks are always blocked as long as block points remain (WP_SaberCanBlock,
+// WP_SaberCanBlock_JK2). Holding drains the points slowly; each blocked swing costs points by the attacker's stance
+// (specials most), charged once per swing; they come back when the block has not been held or used for a moment.
+// At 0 the guard breaks (a broken parry, the stagger) and hits land until the points come back. The bar (cgame) is
+// ps.cloakFuel unless the player has the cloak item.
+//
+// The block itself is not left to the random outcomes of the clash code: the defender knocks the blade away on the
+// side the attacker's swing comes from (its start quadrant, mirrored into the defender's view) with base JKA's
+// knockaway animation, and the attacker's blade bounces back off it (BLOCKED_ATK_BOUNCE), so the two animations meet.
+// Specials cannot be interrupted: they play on, and only the defender blocks.
+// ===========================================================================================================
+#define MB_HOLD_DRAIN		4.0f	// points per second while the block is held
+#define MB_REGEN			10.0f	// points per second when regenerating
+#define MB_REGEN_DELAY		2000	// ms after holding or blocking before the points come back
+
+qboolean G_ManualBlockOwnsFuel( gentity_t *ent ) {
+	return ( g_manualBlock.integer && ent && ent->client && ent->s.number < MAX_CLIENTS
+		&& !( ent->client->ps.stats[STAT_HOLDABLE_ITEMS] & ( 1 << HI_CLOAK ) )
+		&& !ent->client->ps.powerups[PW_CLOAKED] ) ? qtrue : qfalse;
+}
+
+// every server frame, for every client (ClientEndFrame)
+void G_ManualBlockThink( gentity_t *ent ) {
+	gclient_t *cl = ent->client;
+	float dt;
+
+	if ( !cl || ent->s.number >= MAX_CLIENTS || !g_manualBlock.integer )
+		return;
+	dt = ( level.time - level.previousTime ) * 0.001f;
+	if ( dt <= 0.0f || dt > 0.5f )
+		dt = 0.05f;
+	if ( cl->ps.stats[STAT_HEALTH] > 0 && cl->sess.sessionTeam != TEAM_SPECTATOR ) {
+		if ( cl->ps.userInt3 ) {
+			cl->mbPoints -= MB_HOLD_DRAIN * dt;
+			if ( cl->mbPoints < 0.0f )
+				cl->mbPoints = 0.0f;
+			cl->mbRegenTime = level.time + MB_REGEN_DELAY;
+		}
+		else if ( level.time >= cl->mbRegenTime && cl->mbPoints < 100.0f ) {
+			cl->mbPoints += MB_REGEN * dt;
+			if ( cl->mbPoints > 100.0f )
+				cl->mbPoints = 100.0f;
+		}
+	}
+	if ( G_ManualBlockOwnsFuel( ent ) )
+		cl->ps.cloakFuel = (int)( cl->mbPoints + 0.5f );
+}
+
+// what blocking this attacker's swing costs
+static int G_ManualBlockCost( gentity_t *attacker ) {
+	if ( BG_SaberInSpecial( attacker->client->ps.saberMove ) )
+		return 35;
+	switch ( attacker->client->ps.fd.saberAnimLevel ) {
+	case SS_FAST:		return 8;
+	case SS_TAVION:		return 10;
+	case SS_DUAL:		return 12;
+	case SS_MEDIUM:		return 14;
+	case SS_STAFF:		return 14;
+	case SS_STRONG:		return 20;
+	case SS_DESANN:		return 20;
+	default:			return 14;
+	}
+}
+
+// the defender's parry for the attacker's swing: where it comes from, mirrored (his left is our right)
+static int G_ManualBlockSideForAttack( gentity_t *attacker, gentity_t *defender, vec3_t hitloc ) {
+	const int move = attacker->client->ps.saberMove;
+	if ( move > LS_NONE && move < LS_MOVE_MAX ) {
+		switch ( saberMoveData[move].startQuad ) {
+		case Q_T:	return BLOCKED_TOP;
+		case Q_TL:
+		case Q_L:	return BLOCKED_UPPER_RIGHT;
+		case Q_TR:
+		case Q_R:	return BLOCKED_UPPER_LEFT;
+		case Q_BL:	return BLOCKED_LOWER_RIGHT;
+		case Q_BR:	return BLOCKED_LOWER_LEFT;
+		default:	break;
+		}
+	}
+	WP_SaberBlockNonRandom( defender, hitloc, qfalse );	// from below or unknown: by where it touches
+	return defender->client->ps.saberBlocked;
+}
+
+static int WP_ManualBlockPoseSide( int torsoAnim );
+extern int g_manualBlockStats[8];
+
+// a held block meets an attacker's saber: charge the points (once per swing), parry in sync with the swing and
+// bounce the attacker's blade, or break the guard when the points run out. Always "blocked": the hit does no damage.
+void G_ManualBlockReact( gentity_t *attacker, gentity_t *defender, vec3_t hitloc, int dmg ) {
+	gclient_t *dc = defender->client;
+	gentity_t *te;
+	int side, cost, heldSide;
+	qboolean special;
+
+	if ( !dc || !attacker || !attacker->client )
+		return;
+	if ( dmg <= SABER_NONATTACK_DAMAGE )
+		return;	// an idle touch: nothing
+	if ( dc->mbDrainBy == attacker->s.number && dc->mbDrainMove == attacker->client->ps.saberMove
+		&& level.time - dc->mbDrainTime < 1200 )
+		return;	// this swing is already blocked
+	dc->mbDrainBy = attacker->s.number;
+	dc->mbDrainMove = attacker->client->ps.saberMove;
+	dc->mbDrainTime = level.time;
+	dc->mbRegenTime = level.time + MB_REGEN_DELAY;
+
+	special = BG_SaberInSpecial( attacker->client->ps.saberMove );
+	cost = G_ManualBlockCost( attacker );
+	heldSide = WP_ManualBlockPoseSide( dc->ps.torsoAnim );
+	side = G_ManualBlockSideForAttack( attacker, defender, hitloc );
+
+	te = G_TempEntity( hitloc, EV_SABER_BLOCK );
+	VectorCopy( hitloc, te->s.origin );
+	te->s.eventParm = 1;
+
+	g_manualBlockStats[2]++;
+	g_manualBlockStats[3]++;
+	if ( heldSide != BLOCKED_NONE ) {
+		g_manualBlockStats[4]++;
+		if ( heldSide == side )
+			g_manualBlockStats[5]++;
+	}
+	if ( special )
+		g_manualBlockStats[6]++;
+
+	if ( dc->mbPoints > (float)cost ) {
+		dc->mbPoints -= (float)cost;
+		// the block motion: the knockaway for that side - base JKA's animated block that knocks the incoming blade
+		// aside (its plain parry is a 2-frame pose) - played as a bounce move, in time with the attacker's bounce
+		dc->ps.saberMove = BG_KnockawayForParry( side );
+		dc->ps.saberBlocked = BLOCKED_BOUNCE_MOVE;
+		dc->ps.saberEventFlags |= SEF_PARRIED;
+		if ( !special && !PM_SaberInBounce( attacker->client->ps.saberMove )
+			&& !PM_SaberInBrokenParry( attacker->client->ps.saberMove ) ) {
+			attacker->client->ps.saberBlocked = BLOCKED_ATK_BOUNCE;	// his blade bounces off ours
+			attacker->client->ps.saberEventFlags |= SEF_BLOCKED;
+		}
+	}
+	else {	// out of points: the guard breaks
+		dc->mbPoints = 0.0f;
+		dc->ps.saberMove = BG_BrokenParryForParry( G_GetParryForBlock( side ) );
+		dc->ps.saberBlocked = BLOCKED_PARRY_BROKEN;
+		g_manualBlockStats[7]++;
+	}
+	if ( G_ManualBlockOwnsFuel( defender ) )
+		dc->ps.cloakFuel = (int)( dc->mbPoints + 0.5f );
+}
+
+// NicJK: Manual Block Button statistics for the bot evaluation (BOTEVAL), counted on the server:
+// 0 saber hits landed, 1 of them on players holding the block, 2 saber blocks, 3 of them while holding the block,
+// 4 of those with a directional pose held, 5 of those whose pose was the side of the swing, 6 special moves blocked,
+// 7 guards broken (points ran out)
+int g_manualBlockStats[8];
+qboolean PM_SaberInReturn( int move );
+qboolean PM_SaberInTransition( int move );
+int g_manualBlockFail[32];	// why WP_SaberCanBlock refused a hit while the block was held, by its return in order
+
+// the side a held Manual Block pose points to, as a BLOCKED_ value (BLOCKED_NONE: the idle guard or no pose)
+static int WP_ManualBlockPoseSide( int torsoAnim ) {
+	switch ( torsoAnim ) {
+	case BOTH_P1_S1_T_: case BOTH_P6_S6_T_: case BOTH_P7_S7_T_: return BLOCKED_TOP;
+	case BOTH_P1_S1_TR: case BOTH_P6_S6_TR: case BOTH_P7_S7_TR: return BLOCKED_UPPER_RIGHT;
+	case BOTH_P1_S1_TL: case BOTH_P6_S6_TL: case BOTH_P7_S7_TL: return BLOCKED_UPPER_LEFT;
+	case BOTH_P1_S1_BR: case BOTH_P6_S6_BR: case BOTH_P7_S7_BR: return BLOCKED_LOWER_RIGHT;
+	case BOTH_P1_S1_BL: case BOTH_P6_S6_BL: case BOTH_P7_S7_BL: return BLOCKED_LOWER_LEFT;
+	default: return BLOCKED_NONE;
+	}
+}
+
 void WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean missileBlock )
 {
 	vec3_t diff, fwdangles={0,0,0}, right;
@@ -9910,6 +10316,11 @@ void WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean missileBlo
 	if ( missileBlock )
 	{
 		self->client->ps.saberBlocked = WP_MissileBlockForBlock( self->client->ps.saberBlocked );
+	}
+	else
+	{
+		if ( !self->client->ps.userInt3 )
+			g_manualBlockStats[2]++;	// held blocks: G_ManualBlockReact
 	}
 }
 
@@ -10066,240 +10477,22 @@ static int G_SaberLevelForStance(int stance) { // Niksata Edit
 	return 0;
 } // Niksata Edit
 
-/*
-==============
-MB2-style manual blocking (g_mb2manualblock 1)
-
-Modelled on Movie Battles II's rules as its players document them (closed source; mainly the
-2026 "R21+ Dueling Guide" by Leons on community.moviebattles.org):
-- A swing is blocked only while the defender holds the guard (alt attack) with a lit saber and
-  the hit comes from the front. Nothing blocks automatically.
-- Each blocked swing costs block points: 100 * attacker style offence / defender style defence,
-  scaled by what both are doing. Block points come back only while not running and not attacking.
-  Too few points left and the swing gets through.
-- Perfect block: the defender aims at the side the swing comes from (one of seven zones round the
-  attacker's body). It costs nothing, gives 2 points back and bounces the attacker.
-- A defender at 0 points who is hit while guarding loses the saber.
-Projectiles are blocked as in base JKA.
-==============
-*/
-int g_mb2Stats[6];	// guarded hits blocked, perfect blocks, guarded hits that got through, disarms, unguarded hits, hits from behind
-int g_mb2MbStats[4];	// manual blocks started, matched the swing, matched + perfect (attacker disarmed), attacker kept his saber (he was guarding)
-extern int BG_MB2ManualBlockQuad( int forwardmove, int rightmove );
-static const int mb2Offence[SS_NUM_SABER_STYLES] = { 9, 7, 9, 12, 11, 8, 8, 8 };	// none, blue, yellow, red, purple, cyan, duals, staff
-static const int mb2Defence[SS_NUM_SABER_STYLES] = { 50, 55, 50, 48, 48, 48, 50, 53 };
-
-static int G_MB2Zone( float dyaw, float dpitch, float z ) {
-	const int h = ( dyaw > z ) ? -1 : ( ( dyaw < -z ) ? 1 : 0 );	// -1 the defender aims left of the attacker, 1 right
-	const int v = ( dpitch < -z ) ? 1 : ( ( dpitch > z ) ? -1 : 0 );	// 1 above, -1 below
-	if ( v == 1 ) return ( h < 0 ) ? Q_TL : ( ( h > 0 ) ? Q_TR : Q_T );
-	if ( v == 0 ) return ( h < 0 ) ? Q_L : ( ( h > 0 ) ? Q_R : -1 );
-	return ( h < 0 ) ? Q_BL : ( ( h > 0 ) ? Q_BR : -1 );
-}
-
-// the zone, in the defender's view, a swing starting at quad q (attacker's own frame) comes from
-static int G_MB2Mirror( int q ) {
-	switch ( q ) {
-	case Q_TR: return Q_TL;
-	case Q_TL: return Q_TR;
-	case Q_R: return Q_L;
-	case Q_L: return Q_R;
-	case Q_BR: return Q_BL;
-	case Q_BL: return Q_BR;
-	case Q_T: return Q_T;
-	default: return -1;
-	}
-}
-
-int G_MB2PerfectBlockZone( gentity_t *attacker ) {	// for the bots: where to aim to perfect block this swing
-	if ( !attacker || !attacker->client || attacker->client->ps.saberMove <= LS_NONE || attacker->client->ps.saberMove >= LS_MOVE_MAX ) return -1;
-	return G_MB2Mirror( saberMoveData[attacker->client->ps.saberMove].startQuad );
-}
-
-qboolean G_MB2SaberBlock( gentity_t *attacker, gentity_t *defender, vec3_t hitloc, int attackStr ) {
-	gclient_t *dc;
-	float factor, drain, pbZone;
-	int dStyle, aStyle, zone, want;
-	vec3_t dEye, aChest, to, ang;
-	qboolean thrown = ( attackStr == 999 ) ? qtrue : qfalse;
-
-	if ( !defender || !defender->client || !attacker || !attacker->client ) {
-		return qfalse;
-	}
-	dc = defender->client;
-	if ( dc->ps.weapon != WP_SABER || BG_SabersOff( &dc->ps ) || dc->ps.saberInFlight || !dc->ps.saberEntityNum
-		|| dc->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] < FORCE_LEVEL_1 || BG_InKnockDown( dc->ps.legsAnim ) ) {
-		g_mb2Stats[4]++;
-		return qfalse;
-	}
-	if ( !dc->ps.userInt3 ) {
-		g_mb2Stats[4]++;
-		return qfalse;	// not guarding: no block
-	}
-	// the front: a wider arc with more saber defence
-	factor = ( dc->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] >= FORCE_LEVEL_3 ) ? -0.2f : ( ( dc->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] == FORCE_LEVEL_2 ) ? -0.1f : 0.0f );
-	if ( !InFront( hitloc, dc->ps.origin, dc->ps.viewangles, factor ) ) {
-		g_mb2Stats[5]++;
-		return qfalse;
-	}
-	if ( dc->mb2bp <= 0.0f ) {
-		// guarding with nothing left: the saber is knocked away and the swing lands
-		if ( dc->ps.saberEntityNum && !dc->ps.saberInFlight ) {
-			vec3_t fling;
-			VectorSubtract( dc->ps.origin, attacker->client->ps.origin, fling );
-			VectorNormalize( fling );
-			VectorScale( fling, 300, fling );
-			fling[2] = 150;
-			saberKnockOutOfHand( &g_entities[dc->ps.saberEntityNum], defender, fling );
-			g_mb2Stats[3]++;
-		}
-		g_mb2Stats[2]++;
-		return qfalse;
-	}
-
-	// perfect block: aimed at the side the swing comes from
-	want = thrown ? -1 : G_MB2PerfectBlockZone( attacker );
-	VectorCopy( dc->ps.origin, dEye );
-	dEye[2] += dc->ps.viewheight;
-	VectorCopy( attacker->client->ps.origin, aChest );
-	aChest[2] += 16;
-	VectorSubtract( aChest, dEye, to );
-	vectoangles( to, ang );
-	pbZone = g_mb2pbZone.value > 1.0f ? g_mb2pbZone.value : 1.0f;
-	zone = G_MB2Zone( AngleNormalize180( dc->ps.viewangles[YAW] - ang[YAW] ), AngleNormalize180( dc->ps.viewangles[PITCH] - ang[PITCH] ), pbZone );
-	// manual block (guard + attack + direction keys, see G_MB2BlockThink): open and covering this swing's side
-	{
-		const qboolean mbOk = ( !thrown && want >= 0 && level.time < dc->mb2mbUntil && dc->mb2mbQuad == want ) ? qtrue : qfalse;
-		if ( mbOk ) {
-			dc->mb2mbUntil = 0;
-			g_mb2MbStats[1]++;
-			if ( zone == want ) {
-				// manual block on a perfect block: the attacker loses his saber, unless he was guarding himself
-				if ( attacker->client->ps.userInt3 ) {
-					g_mb2MbStats[3]++;
-				} else if ( attacker->client->ps.saberEntityNum && !attacker->client->ps.saberInFlight ) {
-					vec3_t fling;
-					VectorSubtract( attacker->client->ps.origin, dc->ps.origin, fling );
-					VectorNormalize( fling );
-					VectorScale( fling, 300, fling );
-					fling[2] = 150;
-					saberKnockOutOfHand( &g_entities[attacker->client->ps.saberEntityNum], attacker, fling );
-					g_mb2MbStats[2]++;
-					g_mb2Stats[3]++;
-				}
-			} else {
-				// matched the side but not aimed: a block at half the cost
-				aStyle = attacker->client->ps.fd.saberAnimLevel;
-				dStyle = dc->ps.fd.saberAnimLevel;
-				if ( aStyle < 0 || aStyle >= SS_NUM_SABER_STYLES ) aStyle = SS_MEDIUM;
-				if ( dStyle < 0 || dStyle >= SS_NUM_SABER_STYLES ) dStyle = SS_MEDIUM;
-				drain = 50.0f * (float)mb2Offence[aStyle] / (float)mb2Defence[dStyle];
-				if ( dc->mb2bp < drain ) {
-					dc->mb2bp = 0.0f;
-					g_mb2Stats[2]++;
-					return qfalse;
-				}
-				dc->mb2bp -= drain;
-				attacker->client->ps.saberBlocked = BLOCKED_ATK_BOUNCE;
-				g_mb2Stats[0]++;
-				return qtrue;
-			}
-		}
-	}
-	if ( want >= 0 && zone == want ) {
-		dc->mb2bp += 2.0f;
-		if ( dc->mb2bp > 100.0f ) dc->mb2bp = 100.0f;
-		attacker->client->mb2bp -= 5.0f;
-		if ( attacker->client->mb2bp < 0.0f ) attacker->client->mb2bp = 0.0f;
-		attacker->client->ps.saberBlocked = BLOCKED_ATK_BOUNCE;
-		g_mb2Stats[1]++;
-		g_mb2Stats[0]++;
-		return qtrue;
-	}
-
-	// ordinary block: pay for it
-	aStyle = attacker->client->ps.fd.saberAnimLevel;
-	dStyle = dc->ps.fd.saberAnimLevel;
-	if ( aStyle < 0 || aStyle >= SS_NUM_SABER_STYLES ) aStyle = SS_MEDIUM;
-	if ( dStyle < 0 || dStyle >= SS_NUM_SABER_STYLES ) dStyle = SS_MEDIUM;
-	drain = 100.0f * (float)mb2Offence[aStyle] / (float)mb2Defence[dStyle];
-	if ( thrown ) {
-		drain *= 0.75f;
-	} else {
-		const float aSpeed = sqrt( attacker->client->ps.velocity[0] * attacker->client->ps.velocity[0] + attacker->client->ps.velocity[1] * attacker->client->ps.velocity[1] );
-		if ( attacker->client->ps.groundEntityNum == ENTITYNUM_NONE ) drain *= 1.2f;
-		else if ( aSpeed > 200.0f ) drain *= 0.8f;
-		if ( PM_SaberInTransition( attacker->client->ps.saberMove ) ) drain *= 0.5f;	// a later swing of a chain
-	}
-	if ( level.time < dc->mb2mbUntil ) drain *= 1.2f;	// a manual block on the wrong side
-	if ( dc->ps.pm_flags & PMF_DUCKED ) drain *= 1.5f;
-	if ( dc->ps.groundEntityNum == ENTITYNUM_NONE ) drain *= 1.3f;
-	if ( dc->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] == FORCE_LEVEL_1 ) drain *= 1.4f;
-	if ( dc->mb2bp < drain ) {
-		dc->mb2bp = 0.0f;
-		g_mb2Stats[2]++;
-		return qfalse;	// not enough left: it gets through
-	}
-	dc->mb2bp -= drain;
-	g_mb2Stats[0]++;
-	return qtrue;
-}
-
-// every client frame: regain block points, show them in the fuel bar
-void G_MB2BlockThink( gentity_t *ent ) {
-	gclient_t *cl = ent->client;
-	float speed;
-
-	if ( !cl ) {
-		return;
-	}
-	if ( !(g_mb2manualblock.integer && !g_jk2_102sabersystem.integer) ) {
-		cl->ps.userInt3 = 0;
-		cl->ps.userInt2 = 0;
-		return;
-	}
-	if ( cl->mb2bp > 100.0f || cl->mb2bp < 0.0f ) cl->mb2bp = 100.0f;
-	{
-		// manual block: pressing attack while guarding opens it for 400 ms on the side the direction keys
-		// give; once every 1.5 s (MB2). userInt2 tells the client it is open.
-		const usercmd_t *uc = &cl->pers.cmd;
-		const qboolean guarding = ( ( uc->buttons & BUTTON_ALT_ATTACK ) && !( uc->buttons & BUTTON_USE ) && cl->ps.weapon == WP_SABER
-			&& !BG_SabersOff( &cl->ps ) && !cl->ps.saberInFlight && cl->ps.stats[STAT_HEALTH] > 0 ) ? qtrue : qfalse;
-		const qboolean attack = ( uc->buttons & BUTTON_ATTACK ) ? qtrue : qfalse;
-		if ( cl->mb2mbReady > level.time + 5000 ) cl->mb2mbReady = 0;
-		if ( cl->mb2mbUntil > level.time + 5000 ) cl->mb2mbUntil = 0;
-		if ( guarding && attack && !cl->mb2mbAttackWas && level.time >= cl->mb2mbReady ) {
-			const int q = BG_MB2ManualBlockQuad( uc->forwardmove, uc->rightmove );
-			if ( q >= 0 ) {
-				cl->mb2mbQuad = q;
-				cl->mb2mbUntil = level.time + 400;
-				cl->mb2mbReady = level.time + 1500;
-				g_mb2MbStats[0]++;
-			}
-		}
-		if ( !guarding ) cl->mb2mbUntil = 0;
-		cl->mb2mbAttackWas = attack;
-		cl->ps.userInt2 = ( level.time < cl->mb2mbUntil ) ? 1 : 0;
-	}
-	if ( cl->mb2bpNextRegen > level.time + 5000 ) cl->mb2bpNextRegen = 0;
-	speed = sqrt( cl->ps.velocity[0] * cl->ps.velocity[0] + cl->ps.velocity[1] * cl->ps.velocity[1] );
-	if ( level.time >= cl->mb2bpNextRegen ) {
-		cl->mb2bpNextRegen = level.time + ( g_mb2bpRegenTime.integer > 20 ? g_mb2bpRegenTime.integer : 20 );
-		if ( cl->ps.stats[STAT_HEALTH] > 0 && cl->ps.groundEntityNum != ENTITYNUM_NONE && speed <= 190.0f
-			&& !BG_SaberInAttack( cl->ps.saberMove ) && !BG_SaberInSpecial( cl->ps.saberMove ) ) {
-			cl->mb2bp += ( cl->ps.pm_flags & PMF_DUCKED ) ? g_mb2bpRegen.value * 0.5f : g_mb2bpRegen.value;
-			if ( cl->mb2bp > 100.0f ) cl->mb2bp = 100.0f;
-		}
-	}
-	if ( cl->ps.weapon == WP_SABER && !( cl->ps.stats[STAT_HOLDABLE_ITEMS] & ( 1 << HI_CLOAK ) ) && !cl->ps.powerups[PW_CLOAKED] ) {
-		cl->ps.cloakFuel = (int)cl->mb2bp;
-	}
-}
-
 int WP_SaberCanBlock(gentity_t* self, vec3_t point, int dflags, int mod, qboolean projectile, int attackStr) // Niksata Edit
 {
 	qboolean thrownSaber = qfalse;
 	float blockFactor = 0;
+	// NicJK, the Manual Block Button held (userInt3, this frame's pmove): a deliberate block - the random stance roll
+	// does not fail it; the stance check against the attack, the saber's state, the defence level and the facing
+	// decide as before. Saber hits only: projectiles as before.
+	const qboolean manual = ( self && self->client && !projectile && self->client->ps.userInt3 ) ? qtrue : qfalse;
+
+	// NicJK: with the block held, a saber that is only returning from a swing or moving between positions may block
+	// (a deliberate block cuts the return short); attacks in progress still cannot
+	const qboolean manualFromMove = ( manual && ( PM_SaberInReturn( self->client->ps.saberMove )
+		|| PM_SaberInTransition( self->client->ps.saberMove ) ) ) ? qtrue : qfalse;
+
+	if ( manual )
+		g_manualBlockFail[0]++;	// checks made while the block was held
 
 	if (g_jk2_102sabersystem.integer)
 	{ // JK2 1.02 saber system: the 1.02 random block table (also for projectiles and thrown sabers)
@@ -10307,39 +10500,54 @@ int WP_SaberCanBlock(gentity_t* self, vec3_t point, int dflags, int mod, qboolea
 	}
 
 	if (!self || !self->client || !point)
-		return 0;
+		{ if ( manual ) g_manualBlockFail[1]++; return 0; }
+
+	if ( manual )
+	{	// NicJK: the Manual Block Button held - always blocks while block points remain; not with no saber to block
+		// with, in a broken parry (the stagger) or in an attack of one's own
+		if ( self->client->mbPoints <= 0.0f )
+			{ g_manualBlockFail[20]++; return 0; }
+		if ( !self->client->ps.saberEntityNum || BG_SabersOff( &self->client->ps ) || self->client->ps.weapon != WP_SABER
+			|| self->client->ps.saberInFlight )
+			{ g_manualBlockFail[21]++; return 0; }
+		if ( PM_SaberInBrokenParry( self->client->ps.saberMove ) )
+			{ g_manualBlockFail[22]++; return 0; }
+		if ( BG_SaberInAttack( self->client->ps.saberMove ) || SaberAttacking( self ) )
+			{ g_manualBlockFail[23]++; return 0; }
+		return 1;
+	}
 
 	if (BG_SaberInAttack(self->client->ps.saberMove))
-		return 0;
+		{ if ( manual ) g_manualBlockFail[2]++; return 0; }
 
 	if (SaberAttacking(self)) //attacking, can't block now
-		return 0;
+		{ if ( manual ) g_manualBlockFail[3]++; return 0; }
 
-	if (PM_InSaberAnim(self->client->ps.torsoAnim) && !self->client->ps.saberBlocked && self->client->ps.saberMove != LS_READY && self->client->ps.saberMove != LS_NONE) {
+	if (PM_InSaberAnim(self->client->ps.torsoAnim) && !self->client->ps.saberBlocked && self->client->ps.saberMove != LS_READY && self->client->ps.saberMove != LS_NONE && !manualFromMove) {
 		if (self->client->ps.saberMove < LS_PARRY_UP || self->client->ps.saberMove > LS_REFLECT_LL)
-			return 0;
+			{ if ( manual ) g_manualBlockFail[4]++; return 0; }
 	}
 
 	if (PM_SaberInBrokenParry(self->client->ps.saberMove))
-		return 0;
+		{ if ( manual ) g_manualBlockFail[5]++; return 0; }
 
 	if (!self->client->ps.saberEntityNum) //saber is knocked away
-		return 0;
+		{ if ( manual ) g_manualBlockFail[6]++; return 0; }
 
 	if (BG_SabersOff(&self->client->ps))
-		return 0;
+		{ if ( manual ) g_manualBlockFail[7]++; return 0; }
 
 	if (self->client->ps.weapon != WP_SABER)
-		return 0;
+		{ if ( manual ) g_manualBlockFail[8]++; return 0; }
 
 	if (self->client->ps.weaponstate == WEAPON_RAISING)
-		return 0;
+		{ if ( manual ) g_manualBlockFail[9]++; return 0; }
 
 	if (self->client->ps.saberInFlight)
-		return 0;
+		{ if ( manual ) g_manualBlockFail[10]++; return 0; }
 
-	if (self->client->pers.cmd.buttons & BUTTON_ATTACK) //don't block when player is trying to slash, if it's a projectile or he's doing a very strong attack
-		return 0;
+	if ((self->client->pers.cmd.buttons & BUTTON_ATTACK) && !manual) //don't block when player is trying to slash, if it's a projectile or he's doing a very strong attack
+		{ if ( manual ) g_manualBlockFail[11]++; return 0; }
 
 	if (attackStr == 999) { //Moved down here
 		attackStr = 0;
@@ -10356,23 +10564,23 @@ int WP_SaberCanBlock(gentity_t* self, vec3_t point, int dflags, int mod, qboolea
 		const float chanceMax = japp_saberBlockChanceMax.value;
 		const float chanceScalar = japp_saberBlockChanceScale.value;
 		const float chance = Q_clamp(chanceMin, (1.0f - (diff / parity)) * chanceScalar, chanceMax);
-		if (flrand(0.0f, 1.0f) > chance) {
-			return 0;
+		if (!manual && flrand(0.0f, 1.0f) > chance) {
+			{ if ( manual ) g_manualBlockFail[12]++; return 0; }
 		}
 	}
 	// Fallback to original stance check for non-japp mode
 	else if (!projectile && !thrownSaber && !SaberSPStyle(self) && !WP_SaberCanBlockSwing(self->client->ps.fd.saberAnimLevel, attackStr)) {
-		return qfalse;
+		{ if ( manual ) g_manualBlockFail[13]++; return qfalse; }
 	}
 
-	if (self->client->ps.saberMove != LS_READY && !self->client->ps.saberBlocking)
-		return 0;
+	if (self->client->ps.saberMove != LS_READY && !self->client->ps.saberBlocking && !manualFromMove)
+		{ if ( manual ) g_manualBlockFail[14]++; return 0; }
 
 	if (self->client->ps.saberBlockTime >= level.time)
-		return 0;
+		{ if ( manual ) g_manualBlockFail[15]++; return 0; }
 
 	if (self->client->ps.forceHandExtend != HANDEXTEND_NONE)
-		return 0;
+		{ if ( manual ) g_manualBlockFail[16]++; return 0; }
 
 	if (JK2O_TWEAKWEAPONS & WT_TRIBES) {
 		blockFactor = 0.99f;
@@ -10388,7 +10596,7 @@ int WP_SaberCanBlock(gentity_t* self, vec3_t point, int dflags, int mod, qboolea
 	else if (self->client->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] == FORCE_LEVEL_1)
 		blockFactor = 0.9f;
 	else //for now we just don't get to autoblock with no def
-		return 0;
+		{ if ( manual ) g_manualBlockFail[17]++; return 0; }
 
 	if (thrownSaber)
 		blockFactor -= 0.25f;
@@ -10397,7 +10605,7 @@ int WP_SaberCanBlock(gentity_t* self, vec3_t point, int dflags, int mod, qboolea
 		blockFactor -= 0.25f;
 
 	if (!InFront(point, self->client->ps.origin, self->client->ps.viewangles, blockFactor)) //orig 0.2f , higher BlockFactor means less block.
-		return 0;
+		{ if ( manual ) g_manualBlockFail[18]++; return 0; }
 
 	if (projectile)
 		WP_SaberBlockNonRandom(self, point, projectile);

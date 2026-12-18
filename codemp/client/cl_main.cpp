@@ -1912,6 +1912,7 @@ void CL_CheckForResend( void ) {
 
 		Com_sprintf(data, sizeof(data), "connect \"%s\"", info );
 		NET_OutOfBandData( NS_CLIENT, &clc.serverAddress, (byte *)data, strlen(data) );
+		clc.userinfoUcmd32 = (qboolean)( atoi( Info_ValueForKey( info, "ucmd32" ) ) != 0 );	// NicJK: what the server reads, for the whole connection
 
 		// the most current userinfo has been sent, so watch for any
 		// newer changes to userinfo variables
@@ -3364,7 +3365,11 @@ static void CL_ColorName_f(void) {
 	cl_colorStringCount->integer = storebitcount;
 }
 
-#define G2_VERT_SPACE_CLIENT_SIZE 256
+// in KB. Client saber-hit traces transform the whole model at the trace LOD; a high-poly model with one LOD (more
+// than about 13,000 vertices) overflowed the old 256 KB and dropped the client with "Ran out of transform space".
+// The server's space was raised to 256 MB for the same reason; this is malloc'd once and never cleared, so unused
+// pages cost nothing.
+#define G2_VERT_SPACE_CLIENT_SIZE (64 * 1024)
 
 /*
 ===============
@@ -3537,6 +3542,7 @@ void CL_Init( void ) {
 
 	// userinfo
 	cl_name = Cvar_Get ("name", "Padawan", CVAR_USERINFO | CVAR_ARCHIVE_ND, "Player name" );
+	Cvar_Get( "ucmd32", "1", CVAR_USERINFO | CVAR_ROM, "This engine sends 32-bit command buttons where the server reads them (NicJK)" );
 	Cvar_Get ("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE, "Data rate" );
 	Cvar_Get ("snaps", "40", CVAR_USERINFO | CVAR_ARCHIVE, "Client snapshots per second" );
 	Cvar_Get ("model", DEFAULT_MODEL"/default", CVAR_USERINFO | CVAR_ARCHIVE, "Player model" );

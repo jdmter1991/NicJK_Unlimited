@@ -362,6 +362,7 @@ extern PFN_vkCreateImage								qvkCreateImage;
 extern PFN_vkCreateImageView							qvkCreateImageView;
 extern PFN_vkCreatePipelineLayout						qvkCreatePipelineLayout;
 extern PFN_vkCreatePipelineCache						qvkCreatePipelineCache;
+extern PFN_vkGetPipelineCacheData						qvkGetPipelineCacheData;
 extern PFN_vkCreateRenderPass							qvkCreateRenderPass;
 extern PFN_vkCreateSampler								qvkCreateSampler;
 extern PFN_vkCreateSemaphore							qvkCreateSemaphore;
@@ -470,6 +471,7 @@ typedef struct {
 	int allow_discard;
 	int acff; // none, rgb, rgba, alpha
 	int pbr; // shader-level PBR (normalMap / ormMap ... stage) on a VBO model: TYPE_SINGLE_TEXTURE uses the pbr modules
+	int mul2x; // "layerModulate" gain: 1 = 2x (TYPE_BLEND2_MUL, mul2x modules), 2 / 3 = rgb2x / rgb4x (TYPE_BLEND3_MUL, mulrgb modules)
 	struct {
 		byte rgb;
 		byte alpha;
@@ -921,6 +923,8 @@ typedef struct {
 
 		VkShaderModule pbr_vs[2][2];	// shader-level PBR on models: [ghoul2, mdv][fog]
 		VkShaderModule pbr_fs[2];		// [fog]
+		VkShaderModule mul2x_fs[3][2];	// "layerModulate 2x": [vbo][fog]
+		VkShaderModule mulrgb_fs[2][2];	// "layerModulate rgb2x / rgb4x", three textures, no vbo: [2x, 4x][fog]
 
 		VkShaderModule bloom_fs;
 		VkShaderModule blur_fs;

@@ -251,9 +251,21 @@ void CG_ParseServerinfo( void ) {
 	cgs.restricts = 0;
 	cgs.taystJKinfo =  atoi(Info_ValueForKey(info, "taystJKinfo")); // taystjk feature flags
 	cgs.jk2_102sabersystem = atoi(Info_ValueForKey(info, "g_jk2_102sabersystem"));
-	cgs.mb2manualblock = atoi(Info_ValueForKey(info, "g_mb2manualblock"));
-	if (cgs.jk2_102sabersystem)
-		cgs.mb2manualblock = 0; // the JK2 1.02 saber system overrides MB2 blocking
+	{	// NicJK: the expanded game settings and the Manual Block Button, one key (G_UpdateExpandedInfo); missing values read 0
+		int v[9] = { 0 };
+		float grip = 0.0f;
+		sscanf( Info_ValueForKey( info, "njkx" ), "%d %d %d %d %d %d %f %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &grip, &v[7], &v[8] );
+		cgs.exLedgeGrab = v[0];
+		cgs.exSPAttacks = v[1];
+		cgs.exAcrobaticAttacks = v[2];
+		cgs.exBossMelee = v[3];
+		cgs.exSPForces = v[4];
+		cgs.exForceCombo = v[5];
+		cgs.exGripSpeedScale = grip;
+		cgs.exSaberNoForceDrain = v[7];
+		cgs.manualBlock = v[8];
+	}
+	cgs.jkajk2sabersystem = cgs.jk2_102sabersystem ? 0 : atoi(Info_ValueForKey(info, "g_jka_jk2_102sabersystem"));
 	BG_JK2SetTables( cgs.jk2_102sabersystem ? qtrue : qfalse ); // JK2 1.02 force costs and weapon rows
 
 	gamename = Info_ValueForKey(info, "gamename");
@@ -1382,10 +1394,12 @@ void CG_CheckSVStringEdRef(char *buf, const char *str)
 	buf[b] = 0;
 }
 
+const animation_t *CG_AnimRemapVisual( int entNum, int animIndex, clientInfo_t *ci );
+
 static void CG_BodyQueueCopy(centity_t *cent, int clientNum, int knownWeapon)
 {
 	centity_t		*source;
-	animation_t		*anim;
+	const animation_t	*anim;
 	float			animSpeed;
 	int				flags=BONE_ANIM_OVERRIDE_FREEZE;
 
@@ -1447,15 +1461,17 @@ static void CG_BodyQueueCopy(centity_t *cent, int clientNum, int knownWeapon)
 		int eFrame;
 		qboolean fallBack = qfalse;
 
+		// NicJK: the frames the player's model shows (a model on its own skeleton has its own frame numbers)
+		const animation_t *table = CG_AnimRemapVisual( clientNum, source->localAnimIndex, NULL );
 		//anim = &bgAllAnims[cent->localAnimIndex].anims[ cent->currentState.torsoAnim ];
 		if (!BG_InDeathAnim(source->currentState.torsoAnim))
 		{ //then just snap the corpse into a default
-			anim = &bgAllAnims[source->localAnimIndex].anims[ BOTH_DEAD1 ];
+			anim = &table[ BOTH_DEAD1 ];
 			fallBack = qtrue;
 		}
 		else
 		{
-			anim = &bgAllAnims[source->localAnimIndex].anims[ source->currentState.torsoAnim ];
+			anim = &table[ source->currentState.torsoAnim ];
 		}
 		animSpeed = 50.0f / anim->frameLerp;
 

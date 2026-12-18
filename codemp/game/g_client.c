@@ -676,6 +676,91 @@ go to a random point that doesn't telefrag
 ================
 */
 #define	MAX_SPAWN_POINTS	128
+/*
+NicJK: g_spawnArea "x y radius" (off when empty) keeps deathmatch spawns to one part of a big map, for tests and
+showcases (everyone fights in the same place). Read when a spawn point is picked. With a fourth number, the ground
+height there ("x y radius z"), players spawn on open ground anywhere in the circle (a square with few spawn points).
+*/
+static char		s_spawnAreaText[64];
+static float	s_spawnArea[4];
+static int		s_spawnAreaValues;
+
+static void G_ReadSpawnArea( void ) {
+	char	buf[64];
+
+	trap->Cvar_VariableStringBuffer( "g_spawnArea", buf, sizeof( buf ) );
+	if ( strcmp( buf, s_spawnAreaText ) ) {
+		Q_strncpyz( s_spawnAreaText, buf, sizeof( s_spawnAreaText ) );
+		s_spawnAreaValues = sscanf( buf, "%f %f %f %f", &s_spawnArea[0], &s_spawnArea[1], &s_spawnArea[2], &s_spawnArea[3] );
+		if ( s_spawnAreaValues < 3 || s_spawnArea[2] <= 0 )
+			s_spawnAreaValues = 0;
+	}
+}
+
+// a free place on the ground inside the area (g_spawnArea with a ground height), facing its middle
+static qboolean G_SpawnAreaGround( vec3_t origin, vec3_t angles ) {
+	int		tries;
+
+	G_ReadSpawnArea();
+	if ( s_spawnAreaValues < 4 ) {
+		return qfalse;
+	}
+	for ( tries = 0; tries < 40; tries++ ) {
+		float	a = Q_flrand( 0.0f, 2.0f * M_PI ), d = s_spawnArea[2] * sqrtf( Q_flrand( 0.0f, 1.0f ) );
+		vec3_t	start, end;
+		trace_t	tr;
+		int		i, num, touch[MAX_GENTITIES];
+		vec3_t	mins, maxs;
+		qboolean taken = qfalse;
+
+		VectorSet( start, s_spawnArea[0] + cosf( a ) * d, s_spawnArea[1] + sinf( a ) * d, s_spawnArea[3] + 128 );
+		VectorSet( end, start[0], start[1], s_spawnArea[3] - 128 );
+		trap->Trace( &tr, start, playerMins, playerMaxs, end, ENTITYNUM_NONE, MASK_PLAYERSOLID, qfalse, 0, 0 );
+		if ( tr.startsolid || tr.allsolid || tr.fraction >= 1.0f || tr.plane.normal[2] < 0.7f ) {
+			continue;	// under a roof, in a wall, or no floor near the ground height
+		}
+		if ( trap->PointContents( tr.endpos, ENTITYNUM_NONE ) & ( CONTENTS_WATER | CONTENTS_LAVA | CONTENTS_SLIME | CONTENTS_NODROP ) ) {
+			continue;
+		}
+		{	// open sky above: not under stairs, arches or roofs, where bots got stuck
+			trace_t	up;
+			vec3_t	top;
+			VectorSet( top, tr.endpos[0], tr.endpos[1], tr.endpos[2] + 8192 );
+			trap->Trace( &up, tr.endpos, playerMins, playerMaxs, top, ENTITYNUM_NONE, MASK_SOLID, qfalse, 0, 0 );
+			if ( up.fraction < 1.0f && !( up.surfaceFlags & SURF_SKY ) ) {
+				continue;
+			}
+		}
+		VectorAdd( tr.endpos, playerMins, mins );
+		VectorAdd( tr.endpos, playerMaxs, maxs );
+		num = trap->EntitiesInBox( mins, maxs, touch, MAX_GENTITIES );
+		for ( i = 0; i < num; i++ ) {
+			if ( g_entities[touch[i]].client ) {
+				taken = qtrue;
+			}
+		}
+		if ( taken ) {
+			continue;
+		}
+		VectorCopy( tr.endpos, origin );
+		origin[2] += 9;
+		VectorSet( angles, 0, RAD2DEG( atan2f( s_spawnArea[1] - origin[1], s_spawnArea[0] - origin[0] ) ), 0 );
+		return qtrue;
+	}
+	return qfalse;
+}
+
+static qboolean G_SpotOutsideSpawnArea( const gentity_t *spot ) {
+	const float *area = s_spawnArea;
+
+	G_ReadSpawnArea();
+	if ( !s_spawnAreaValues ) {
+		return qfalse;
+	}
+	return ( ( spot->s.origin[0] - area[0] ) * ( spot->s.origin[0] - area[0] )
+		+ ( spot->s.origin[1] - area[1] ) * ( spot->s.origin[1] - area[1] ) > area[2] * area[2] ) ? qtrue : qfalse;
+}
+
 gentity_t *SelectRandomDeathmatchSpawnPoint( qboolean isbot ) {
 	gentity_t	*spot;
 	int			count;
@@ -686,7 +771,7 @@ gentity_t *SelectRandomDeathmatchSpawnPoint( qboolean isbot ) {
 	spot = NULL;
 
 	while ((spot = G_Find (spot, FOFS(classname), "info_player_deathmatch")) != NULL && count < MAX_SPAWN_POINTS) {
-		if ( SpotWouldTelefrag( spot ) ) {
+		if ( SpotWouldTelefrag( spot ) || G_SpotOutsideSpawnArea( spot ) ) {
 			continue;
 		}
 
@@ -780,7 +865,7 @@ gentity_t *SelectRandomFurthestSpawnPoint ( vec3_t avoidPoint, vec3_t origin, ve
 	if ( !numSpots )
 	{//couldn't find any of the above
 		while ((spot = G_Find (spot, FOFS(classname), "info_player_deathmatch")) != NULL) {
-			if ( SpotWouldTelefrag( spot ) ) {
+			if ( SpotWouldTelefrag( spot ) || G_SpotOutsideSpawnArea( spot ) ) {
 				continue;
 			}
 
@@ -935,7 +1020,10 @@ Chooses a player start, deathmatch start, etc
 ============
 */
 gentity_t *SelectSpawnPoint ( vec3_t avoidPoint, vec3_t origin, vec3_t angles, team_t team, qboolean isbot ) {
-	return SelectRandomFurthestSpawnPoint( avoidPoint, origin, angles, team, isbot );
+	gentity_t *spot = SelectRandomFurthestSpawnPoint( avoidPoint, origin, angles, team, isbot );
+
+	G_SpawnAreaGround( origin, angles );	// NicJK: anywhere on the ground of the g_spawnArea square
+	return spot;
 
 	/*
 	gentity_t	*spot;
@@ -990,7 +1078,7 @@ gentity_t *SelectInitialSpawnPoint( vec3_t origin, vec3_t angles, team_t team, q
 		}
 	}
 
-	if ( !spot || SpotWouldTelefrag( spot ) ) {
+	if ( !spot || SpotWouldTelefrag( spot ) || G_SpotOutsideSpawnArea( spot ) ) {
 		return SelectSpawnPoint( vec3_origin, origin, angles, team, isbot );
 	}
 
@@ -3535,23 +3623,54 @@ void G_AnimRemap_ListClients(void)
 	}
 }
 
+// Both tables are looked up for every Pmove and every animation update; the inputs (model, skin, Ghoul2 instance,
+// skeleton) do not change within a game frame, so each client's answer is kept for the frame instead of splitting the
+// model name and asking the Ghoul2 code for the GLA name each time.
+typedef struct {
+	int				time;
+	void			*ghoul2;
+	int				animIndex;
+	const animation_t	*visual;
+	animation_t		*pmove;
+} animRemapCache_t;
+static animRemapCache_t g_animRemapCache[MAX_CLIENTS];
+
+static animRemapCache_t *G_AnimRemap_Cached(gentity_t *ent)
+{
+	animRemapCache_t *c;
+	char model[MAX_QPATH], skin[MAX_QPATH], gla[MAX_QPATH];
+	if (ent->s.number < 0 || ent->s.number >= MAX_CLIENTS)
+		return NULL;
+	c = &g_animRemapCache[ent->s.number];
+	if (c->time == level.time && c->ghoul2 == ent->ghoul2 && c->animIndex == ent->localAnimIndex && c->visual)
+		return c;
+	c->time = level.time;
+	c->ghoul2 = ent->ghoul2;
+	c->animIndex = ent->localAnimIndex;
+	c->visual = bgAllAnims[ent->localAnimIndex].anims;
+	c->pmove = NULL;
+	if (G_AnimRemap_ClientModel(ent, model, skin, gla, sizeof(model)))
+	{
+		c->visual = BG_AnimRemap_Visual(ent->s.number, ent->localAnimIndex, model, skin, gla);
+		c->pmove = BG_AnimRemap_Pmove(ent->s.number, ent->localAnimIndex, model, skin, gla);
+	}
+	if (!c->pmove)
+		c->pmove = bgAllAnims[ent->localAnimIndex].anims;
+	return c;
+}
+
 // Frames used to pose this client's server-side Ghoul2 model (what saber traces hit)
 const animation_t *G_AnimRemap_Visual(gentity_t *ent)
 {
-	char model[MAX_QPATH], skin[MAX_QPATH], gla[MAX_QPATH];
-	if (G_AnimRemap_ClientModel(ent, model, skin, gla, sizeof(model)))
-		return BG_AnimRemap_Visual(ent->s.number, ent->localAnimIndex, model, skin, gla);
-	return bgAllAnims[ent->localAnimIndex].anims;
+	animRemapCache_t *c = G_AnimRemap_Cached(ent);
+	return c ? c->visual : bgAllAnims[ent->localAnimIndex].anims;
 }
 
 // Table for this client's pmove: only differs for lines in "timing" mode
 animation_t *G_AnimRemap_Pmove(gentity_t *ent)
 {
-	char model[MAX_QPATH], skin[MAX_QPATH], gla[MAX_QPATH];
-	animation_t *t = NULL;
-	if (G_AnimRemap_ClientModel(ent, model, skin, gla, sizeof(model)))
-		t = BG_AnimRemap_Pmove(ent->s.number, ent->localAnimIndex, model, skin, gla);
-	return t ? t : bgAllAnims[ent->localAnimIndex].anims;
+	animRemapCache_t *c = G_AnimRemap_Cached(ent);
+	return c ? c->pmove : bgAllAnims[ent->localAnimIndex].anims;
 }
 
 void G_UpdateClientAnims(gentity_t *self, float animSpeedScale)
@@ -4294,6 +4413,19 @@ void ClientSpawn(gentity_t *ent) {
 	}
 	client->pers.teamState.state = TEAM_ACTIVE;
 
+	// NicJK: g_showcaseSpawn "x y z yaw" (cheats): everyone spawns there - showcases and recorded fights in one
+	// place. Each client a little to its side (by its number), facing the middle, so they do not telefrag
+	if ( g_showcaseSpawn.string[0] && sv_cheats.integer && client->sess.sessionTeam != TEAM_SPECTATOR ) {
+		float sx, sy, sz, syaw = 0;
+		if ( sscanf( g_showcaseSpawn.string, "%f %f %f %f", &sx, &sy, &sz, &syaw ) >= 3 ) {
+			const float side = ( index & 1 ) ? 1.0f : -1.0f;
+			const float off = 90.0f * ( 1 + index / 2 );
+			const float a = DEG2RAD( syaw + 90.0f );
+			VectorSet( spawn_origin, sx + side * off * cos( a ), sy + side * off * sin( a ), sz );
+			VectorSet( spawn_angles, 0, syaw - side * 90.0f, 0 );
+		}
+	}
+
 	// toggle the teleport bit so the client knows to not lerp
 	// and never clear the voted flag
 	flags = ent->client->ps.eFlags & (EF_TELEPORT_BIT);
@@ -4376,7 +4508,9 @@ void ClientSpawn(gentity_t *ent) {
 	//spawn with 100
 	client->ps.jetpackFuel = 100;
 	client->ps.cloakFuel = 100;
-	client->mb2bp = 100.0f;
+	client->mbPoints = 100.0f;	// NicJK: the Manual Block Button's block points
+	client->mbRegenTime = 0;
+	client->mbDrainTime = 0;
 
 	client->pers = saved;
 	client->sess = savedSess;

@@ -2552,6 +2552,7 @@ Q_EXPORT refexport_t* QDECL GetRefAPI ( int apiVersion, refimport_t *rimp ) {
 	*/
 
 	re.ext.Font_StrLenPixels = RE_Font_StrLenPixelsNew;
+	re.ext.G2API_SetBoneAnglesMatrixV		= G2API_SetBoneAnglesMatrixV;
 
 	return &re;
 }

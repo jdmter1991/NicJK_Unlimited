@@ -3242,17 +3242,18 @@ Animation numbers (what the server sends and the game code checks) never change.
 // _humanoid if the model fell back to the default one)
 static const char *CG_AnimRemapGLA( int entNum, clientInfo_t *ci )
 {
-	static void *cachedG2[MAX_CLIENTS];
-	static char cachedModel[MAX_CLIENTS][MAX_QPATH];
+	// Read again every frame (a copy of a name): a client that just joined is drawn with another client's model
+	// until its own has loaded ("defer player models"), and its own instance may then sit at the same address -
+	// cached by the pointer, everyone after a WoW-skeleton player kept that model's frame table.
+	static int cachedTime[MAX_CLIENTS];
 	static char cachedGLA[MAX_CLIENTS][MAX_QPATH];
 	void *g2 = cg_entities[entNum].ghoul2;
 
 	if ( !g2 || !trap->G2_HaveWeGhoul2Models( g2 ) )
 		g2 = ci->ghoul2Model;
-	if ( g2 != cachedG2[entNum] || Q_stricmp( cachedModel[entNum], ci->modelName ) )
+	if ( cachedTime[entNum] != cg.time || !cg.time )
 	{
-		cachedG2[entNum] = g2;
-		Q_strncpyz( cachedModel[entNum], ci->modelName, sizeof( cachedModel[entNum] ) );
+		cachedTime[entNum] = cg.time;
 		cachedGLA[entNum][0] = 0;
 		if ( g2 && trap->G2_HaveWeGhoul2Models( g2 ) )
 			trap->G2API_GetGLAName( g2, 0, cachedGLA[entNum] );
@@ -3262,6 +3263,11 @@ static const char *CG_AnimRemapGLA( int entNum, clientInfo_t *ci )
 
 const animation_t *CG_AnimRemapVisual( int entNum, int animIndex, clientInfo_t *ci )
 {
+	if ( entNum >= MAX_CLIENTS && entNum < MAX_GENTITIES && cg_entities[entNum].currentState.eType == ET_BODY )
+	{	// a corpse is drawn with its player's model: its frames are that model's
+		entNum = cg_entities[entNum].currentState.clientNum;
+		ci = NULL;
+	}
 	if ( cg_permodelanims.integer && animIndex == 0 && entNum >= 0 && entNum < MAX_CLIENTS )
 	{
 		if ( !ci )
@@ -3278,9 +3284,16 @@ animation_t *CG_AnimRemapPmove( int entNum, int animIndex )
 {
 	clientInfo_t *ci;
 
+	static int permodelTime = -1, permodelOn = 0;
+
 	if ( animIndex != 0 || entNum < 0 || entNum >= MAX_CLIENTS )
 		return NULL;
-	if ( !atoi( Info_ValueForKey( CG_ConfigString( CS_SERVERINFO ), "g_permodelanims" ) ) )
+	// prediction runs this for every replayed command: read the serverinfo once per frame, not each time
+	if ( permodelTime != cg.time ) {
+		permodelTime = cg.time;
+		permodelOn = atoi( Info_ValueForKey( CG_ConfigString( CS_SERVERINFO ), "g_permodelanims" ) );
+	}
+	if ( !permodelOn )
 		return NULL;
 	ci = &cgs.clientinfo[entNum];
 	if ( !ci->infoValid )
@@ -3509,6 +3522,38 @@ void CG_PlayerAnimEvents( int animFileIndex, int eventFileIndex, qboolean torso,
 	}
 }
 
+// NicJK: a client whose model is drawn with a skeleton of its own (a SWTOR set, the NicJK humanoid ...) plays that
+// skeleton's frames, so its sounds and footsteps are that skeleton's animevents.cfg - keyed to its frames. Its
+// Ghoul2 instance names the standard humanoid (the skeleton is applied where it is drawn), so the events looked up
+// from the instance were the humanoid's, whose keyframes never came round: no footsteps, no swing sounds.
+// -1: none (the usual events). Cached per client by model name.
+static int CG_OwnSkeletonEvents( int clientNum )
+{
+	static char cachedModel[MAX_CLIENTS][MAX_QPATH];
+	static int cachedEvt[MAX_CLIENTS];
+	clientInfo_t *ci = &cgs.clientinfo[clientNum];
+	char gla[MAX_QPATH];
+
+	if ( !ci->infoValid || !ci->modelName[0] )
+		return -1;
+	if ( cachedModel[clientNum][0] && !Q_stricmp( cachedModel[clientNum], ci->modelName ) )
+		return cachedEvt[clientNum];
+	Q_strncpyz( cachedModel[clientNum], ci->modelName, sizeof( cachedModel[clientNum] ) );
+	cachedEvt[clientNum] = -1;
+	if ( BG_AnimRemap_ModelSkeletonGLA( ci->modelName, gla, sizeof( gla ) ) )
+	{
+		const int slot = BG_AnimRemap_OwnSkeletonSlot( gla );
+		char *slash = Q_strrchr( gla, '/' );
+
+		if ( slot >= 0 && slash )
+		{
+			slash[1] = 0;
+			cachedEvt[clientNum] = BG_ParseAnimationEvtFile( gla, slot, bgNumAnimEvents );
+		}
+	}
+	return cachedEvt[clientNum];
+}
+
 void CG_TriggerAnimSounds( centity_t *cent )
 { //this also sets the lerp frames, so I suggest you keep calling it regardless of if you want anim sounds.
 	int		curFrame = 0;
@@ -3518,6 +3563,19 @@ void CG_TriggerAnimSounds( centity_t *cent )
 	assert(cent->localAnimIndex >= 0);
 
 	sFileIndex = cent->eventAnimIndex;
+	if ( cg_permodelanims.integer && cent->localAnimIndex == 0 )
+	{	// (a model on a skeleton of its own: that skeleton's events)
+		int num = cent->currentState.number;
+
+		if ( num >= MAX_CLIENTS && cent->currentState.eType == ET_BODY )
+			num = cent->currentState.clientNum;
+		if ( num >= 0 && num < MAX_CLIENTS )
+		{
+			const int own = CG_OwnSkeletonEvents( num );
+			if ( own >= 0 )
+				sFileIndex = own;
+		}
+	}
 
 	if (trap->G2API_GetBoneFrame(cent->ghoul2, "model_root", cg.time, &currentFrame, cgs.gameModels, 0))
 	{
@@ -4616,6 +4674,15 @@ int CG_TorsoAnimShown( centity_t *cent )
 {
 	const entityState_t	*s = &cent->currentState;
 	int					two;
+
+	// NicJK: a model whose skeleton file runs with the whole body ("nicjk-torso: legs": a WoW character's motions,
+	// from wow.export) swings its arms with the legs while walking or running, weapons drawn or not, as in WoW -
+	// where this game holds the torso in its saber stance
+	if ( s->number >= 0 && s->number < MAX_CLIENTS && BG_SaberStanceAnim( s->torsoAnim )
+		&& ( PM_RunningAnim( s->legsAnim ) || PM_WalkingAnim( s->legsAnim ) ) && BG_AnimRemap_TorsoLegsClient( s->number ) )
+	{
+		return s->legsAnim;
+	}
 
 	{	// NicJK: charging its gun's alt on a SWTOR skeleton - SWTOR's charge
 		int ch = CG_GunChargeAnim( cent );
@@ -6728,11 +6795,15 @@ static QINLINE int ClampSaberColor(int color) {
 }
 //rgb
 
+// (the SFX glow and core sizes: 0 or less would make the renderer draw thousands of glow sprites)
+#define CG_SFXSIZE(cv) ( (cv).value < 0.1f ? 0.1f : (cv).value )
+static clientInfo_t cgNoClientInfo;	// (an NPC whose client info is not set up yet: no custom colours)
+
 static void CG_RGBForSaberColor( saber_colors_t color, vec3_t rgb, int cnum, int bnum ) //rgb
 {
 	clientInfo_t *ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	} else {
 		ci = &cgs.clientinfo[cnum];
 	}
@@ -6799,7 +6870,7 @@ static void CG_RGBForSaberColorTPM(saber_colors_t color, vec3_t rgb, int cnum, i
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -6867,7 +6938,7 @@ static void CG_RGBForSaberColorTPMTheatrical(saber_colors_t color, vec3_t rgb, i
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -6935,7 +7006,7 @@ static void CG_RGBForSaberColorAOTCTheatrical(saber_colors_t color, vec3_t rgb, 
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -7003,7 +7074,7 @@ static void CG_RGBForSaberColorROTS(saber_colors_t color, vec3_t rgb, int cnum, 
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -7091,7 +7162,7 @@ static void CG_RGBForSaberColorOT(saber_colors_t color, vec3_t rgb, int cnum, in
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -7174,7 +7245,7 @@ static void CG_RGBForSaberColorMcquarrie(saber_colors_t color, vec3_t rgb, int c
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -7242,7 +7313,7 @@ static void CG_RGBForSaberColorAhsoka(saber_colors_t color, vec3_t rgb, int cnum
 {
 	clientInfo_t* ci = NULL;
 	if (cnum >= MAX_CLIENTS) {
-		ci = cg_entities[cnum].npcClient;
+		ci = cg_entities[cnum].npcClient ? cg_entities[cnum].npcClient : &cgNoClientInfo;
 	}
 	else {
 		ci = &cgs.clientinfo[cnum];
@@ -7516,10 +7587,10 @@ void CG_DoSaber( vec3_t origin, vec3_t dir, float length, float lengthMax, float
 	}
 #endif
 
+	CG_RGBForSaberColor( color, rgb , cnum, bnum ); //rgb (always: the glow and core below are tinted with it)
 	if (doLight)
 	{	// always add a light because sabers cast a nice glow before they slice you in half!!  or something...
 		float light = length*1.4f + Q_flrand(0.0f, 1.0f)*3.0f; //rgb
-		CG_RGBForSaberColor( color, rgb , cnum, bnum ); //rgb
 		trap->R_AddLightToScene( mid, light, rgb[0], rgb[1], rgb[2] ); //rgb
 	}
 
@@ -7724,14 +7795,15 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorTPM(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorTPM(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -7789,21 +7861,8 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -7815,16 +7874,34 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * cg_SFXSabersCoreSizeTPM.value; // Niksata Edit original value
+	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeTPM); // Niksata Edit original value
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	effectradius = ((radius * 1.6 * v1) + /*2*/ 1.5 * 0.1f) * radiusmult; // Niksata Edit ep1
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeTPM.value; // TPM glow size
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeTPM); // TPM glow size
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -7997,10 +8074,9 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -8013,12 +8089,13 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -8033,12 +8110,14 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -8050,14 +8129,17 @@ void CG_DoSFXSaberTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -8181,14 +8263,15 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorTPMTheatrical(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorTPMTheatrical(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -8246,21 +8329,8 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -8272,18 +8342,36 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * cg_SFXSabersCoreSizeTPM.value; // Niksata Edit original value
+	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeTPM); // Niksata Edit original value
 
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius = ((radius * 1.6) + 1.5 * 0.1f) * radiusmult; // Remove v1 for even glow
 	effectradius = ((radius * 1.6 * v1) + /*2*/ 1.5 * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeTPM.value; // Niksata Edit ep1 theatrical
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeTPM); // Niksata Edit ep1 theatrical
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -8450,10 +8538,9 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -8466,12 +8553,13 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -8486,12 +8574,14 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -8503,14 +8593,17 @@ void CG_DoSFXSaberTheatricalTPM(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -8634,14 +8727,15 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorAOTCTheatrical(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorAOTCTheatrical(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -8699,21 +8793,8 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -8725,18 +8806,36 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * cg_SFXSabersCoreSizeAOTC.value; // Niksata Edit original value
+	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeAOTC); // Niksata Edit original value
 
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius = ((radius * 1.6) + 1.5 * 0.1f) * radiusmult; // Remove v1 for even glow
 	effectradius = ((radius * 1.6 * v1) + /*2*/ 1.5 * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeAOTC.value; // Niksata Edit ep1 theatrical
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeAOTC); // Niksata Edit ep1 theatrical
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -8903,10 +9002,9 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -8919,12 +9017,13 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -8939,12 +9038,14 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -8956,14 +9057,17 @@ void CG_DoSFXSaberTheatricalAOTC(vec3_t blade_muz, vec3_t blade_tip, vec3_t trai
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -9110,14 +9214,15 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorROTS(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorROTS(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -9175,21 +9280,8 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -9201,16 +9293,34 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * cg_SFXSabersCoreSizeROTS.value; // Niksata Edit original value
+	coreradius = ((radius * 0.4f * v2) + Q_flrand(-0.9f, 0.9f) * 0.1f) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeROTS); // Niksata Edit original value
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	effectradius = ((radius * 1.6 * v1) + /*2*/ 1.5 * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeROTS.value; // Niksata Edit ep3
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeROTS); // Niksata Edit ep3
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -9383,10 +9493,9 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -9399,12 +9508,13 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -9419,12 +9529,14 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -9436,14 +9548,17 @@ void CG_DoSFXSaberROTS(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -9589,14 +9704,15 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorOT(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorOT(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -9654,21 +9770,8 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -9680,7 +9783,7 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * cg_SFXSabersCoreSizeOT.value; // Niksata Edit original value
+	coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeOT); // Niksata Edit original value
 
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius = ((radius * 1.6) + 1.5 * 0.1f) * radiusmult; // Remove v1 for even glow
@@ -9694,12 +9797,30 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	}
 	effectradius = (radius + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult; // Niksata Edit ot
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeOT.value; // Niksata Edit ot
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeOT); // Niksata Edit ot
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -9866,10 +9987,9 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -9882,12 +10002,13 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -9902,12 +10023,14 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -9919,14 +10042,17 @@ void CG_DoSFXSaberOT(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -10054,14 +10180,15 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorOT(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorOT(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.66f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.66f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -10119,21 +10246,8 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -10147,11 +10261,11 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
 	if (color == SABER_BLACK || color == SABER_REDBLACK) // Niksata Edit
 	{
-		coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * cg_SFXSabersCoreSizeOT.value; // Niksata Edit original value
+		coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeOT); // Niksata Edit original value
 	}
 	else
 	{
-		coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * cg_SFXSabersCoreSizeMcquarrie.value; // Niksata Edit original value
+		coreradius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeMcquarrie); // Niksata Edit original value
 	} // Niksata Edit
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius = ((radius * 1.6) + 1.5 * 0.1f) * radiusmult; // Remove v1 for even glow
@@ -10167,16 +10281,34 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
 	if (color == SABER_BLACK || color == SABER_REDBLACK) // Niksata Edit
 	{
-		effectradius *= cg_SFXSabersGlowSizeOT.value; // Niksata Edit ot
+		effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeOT); // Niksata Edit ot
 	}
 	else
 	{
-		effectradius *= cg_SFXSabersGlowSizeMcquarrie.value; // Niksata Edit ot
+		effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeMcquarrie); // Niksata Edit ot
 	} // Niksata Edit
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -10343,10 +10475,9 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -10359,12 +10490,13 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -10379,12 +10511,14 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -10396,14 +10530,17 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -10438,6 +10575,9 @@ void CG_DoSFXSaberMcquarrie(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip
 		trap->R_AddRefEntityToScene(&sbak/*, cnum*/);
 	}
 } // Niksata Edit
+
+// NicJK: the Ahsoka blade's motion glow (0 = none): set where its motion trail is drawn, as its SFX trail used to set it
+static float cgAhsokaMotionGlow = 0.0f;
 
 void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t trail_muz, float lengthMax, float radius, saber_colors_t color, int rfx, qboolean doLight, int cnum, int bnum) { // Niksata Edit
 	vec3_t	dif, mid, blade_dir, end_dir, trail_dir, base_dir, rgb;
@@ -10527,14 +10667,15 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 
 	VectorMA(blade_muz, blade_len * 0.5f, blade_dir, mid);
 
+	// (the colour always: the glow and core below are tinted with it - black blades switch only the light off)
+	CG_RGBForSaberColorAhsoka(color, rgb, cnum, bnum);
+	if (color == SABER_RGB) {
+		VectorScale(rgb, 0.77f, rgb);  // RGB sabers get 40% brightness
+	}
+	else {
+		VectorScale(rgb, 0.77f, rgb); // Other colors get 66% brightness
+	}
 	if (doLight) {
-		CG_RGBForSaberColorAhsoka(color, rgb, cnum, bnum);
-		if (color == SABER_RGB) {
-			VectorScale(rgb, 0.77f, rgb);  // RGB sabers get 40% brightness
-		}
-		else {
-			VectorScale(rgb, 0.77f, rgb); // Other colors get 66% brightness
-		}
 		trap->R_AddLightToScene(mid, (blade_len * 2.0f) + (Q_flrand(0.0f, 1.0f) * 10.0f), rgb[0], rgb[1], rgb[2]);
 	}
 
@@ -10559,6 +10700,8 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 		if (glowscale > 1.0)
 			glowscale = 1.0;
 	}
+	if (cgAhsokaMotionGlow > glowscale) // NicJK: with the motion trail, the glow of a moving blade as with its SFX trail
+		glowscale = cgAhsokaMotionGlow;
 	effectalpha = glowscale; // Niksata Edit
 	//effectalpha *= 0.85f; // Niksata Edit - default working value
 	// Check saber color and apply specific brightness multipliers // Niksata Edit
@@ -10592,21 +10735,8 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	else
 		DisDif = 0;
 
-	AngleScale = 1.2f - (DisDif / blade_len) * (DisDif / blade_len);
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.2f)
-		AngleScale = 0.2f;
-
-	effectalpha *= AngleScale;
-
-	AngleScale += 0.3f;
-
-	if (AngleScale > 1.0f)
-		AngleScale = 1.0f;
-	if (AngleScale < 0.4f)
-		AngleScale = 0.4f;
+	// NicJK: the glow keeps its width at every view angle (the strength is evened out below, once the radius is known)
+	AngleScale = 1.0f;
 
 	Com_Memset(&saber, 0, sizeof(refEntity_t));
 
@@ -10618,18 +10748,36 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	//pulse = Q_fabs(sinf((float)cg.time / 25.0f)) * 0.25f; // Niksata Edit
 
 	//effectradius = ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersGlowSize.value; // Niksata Edit original value
-	coreradius = ((radius * 0.4f * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * cg_SFXSabersCoreSizeAhsoka.value; // Niksata Edit original value
+	coreradius = ((radius * 0.4f * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult * CG_SFXSIZE(cg_SFXSabersCoreSizeAhsoka); // Niksata Edit original value
 
 	//coreradius = ((radius * 0.4 * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius = ((radius * 1.6) + 1.5 * 0.1f) * radiusmult; // Remove v1 for even glow
 	effectradius = ((radius * 1.6 * v1) + /*2*/ 1.5 * 0.1f) * radiusmult; // Niksata Edit ep3
 	//effectradius *= /*0.70f*/ 0.65f; // Niksata Edit ep3
-	effectradius *= cg_SFXSabersGlowSizeAhsoka.value; // Niksata Edit ahsoka
+	effectradius *= CG_SFXSIZE(cg_SFXSabersGlowSizeAhsoka); // Niksata Edit ahsoka
 
 	//float ignite_len, ignite_radius;
 	//ignite_len = lengthMax * 0.25f;
 	//ignite_radius = effectradius * effectradius * 1.5f;
 	//ignite_radius -= blade_len;
+	{ // NicJK: the glow's colour the same at every view angle. The glow is sprites 0.65 radius apart along the blade;
+	  // seen at an angle th to the line of sight they lie sin(th) as far apart on screen, so 1/sin(th) more of them
+	  // overlap - until, end-on, all of them do. Their strength times sin(th) (no less than one sprite's worth of the
+	  // whole chain) keeps each pixel of the glow as bright as a blade seen side-on. (It faded by 1.2 - cos^2 down to
+	  // 0.2 and shrank to 0.4: the glow all but vanished from 60 degrees on, leaving the white core.)
+		vec3_t toMid;
+		float c, sinTh, minS;
+		VectorSubtract(mid, cg.refdef.vieworg, toMid);
+		VectorNormalize(toMid);
+		c = Q_fabs(DotProduct(toMid, blade_dir));
+		if (c > 1.0f)
+			c = 1.0f;
+		sinTh = sqrtf(1.0f - c * c);
+		minS = (blade_len > 0.001f) ? (2.0f * effectradius / blade_len) : 1.0f;
+		if (minS > 1.0f)
+			minS = 1.0f;
+		effectalpha *= (sinTh > minS) ? sinTh : minS;
+	}
 	float ignite_len = lengthMax * 0.25f, ignite_radius = (effectradius * effectradius * 1.5f) - blade_len;
 	//Com_Printf("effectradius %f ignite_radius %f\n", effectradius, ignite_radius);
 
@@ -10796,10 +10944,9 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 		}
 	}
 
-	if (end_len > 1) // Niksata Edit
-		//return; // Niksata Edit
-
-		VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
+	// (the tip's distance always - the "if (end_len > 1)" here had lost its return and held only this line, so a still
+	//  blade used a stale distance)
+	VectorSubtract(blade_tip, cg.refdef.vieworg, dif);
 	DisTip = VectorLength(dif);
 
 	VectorSubtract(trail_tip, cg.refdef.vieworg, dif);
@@ -10812,12 +10959,13 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	else
 		DisDif = 0;
 
-	if (DisDif > end_len * 0.9)
-		effectalpha *= 0.3;
-	else if (DisDif > end_len * 0.8)
-		effectalpha *= 0.5;
-	else if (DisDif > end_len * 0.7)
-		effectalpha *= 0.7;
+	if (end_len > 0.001f && DisDif > end_len * 0.7f)
+	{ // NicJK: the tip edge's glow eases from 1 to 0.3 as it turns towards the camera (it stepped 0.7 / 0.5 / 0.3)
+		float f = (DisDif / end_len - 0.7f) / 0.2f;
+		if (f > 1.0f)
+			f = 1.0f;
+		effectalpha *= 1.0f - 0.7f * f;
+	}
 
 	saber.renderfx = rfx;
 	if (end_len - (effectradius * AngleScale) > 0) {
@@ -10832,12 +10980,14 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 		else {
 			for (i = 0; i < 3; i++)
 				saber.shaderRGBA[i] = rgb[i] * effectalpha;
-			saber.shaderRGBA[3] = 0xff255 * effectalpha;
+			saber.shaderRGBA[3] = 255 * effectalpha;
 		}
 		trap->R_AddRefEntityToScene(&saber/*, cnum*/);
 	}
 
 	// Do the hot core
+	if (end_len < 1.0f) // NicJK: a still tip has no edge to draw (a zero-length line here faced any way, frame to frame)
+		return;
 	VectorMA(blade_tip, end_len, end_dir, saber.origin);
 	VectorMA(blade_tip, -0.1f, end_dir, saber.oldorigin);
 
@@ -10849,14 +10999,17 @@ void CG_DoSFXSaberAhsoka(vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, v
 	}
 	saber.reType = RT_LINE;
 
-	if (end_len > 9)
-		AngleScale = 5;
-	else if (end_len < 3)
-		AngleScale = 1;
+	// NicJK: the tip edge's width grows smoothly with the tip's movement, 1x the core at 3 units to 5x at 25 (it jumped:
+	// 1x -> 0.6x at 3 units and 1.8x -> 5x at 9, so a swaying or steadily moving blade flickered at the tip)
+	if (end_len <= 3.0f)
+		AngleScale = 1.0f;
+	else if (end_len >= 25.0f)
+		AngleScale = 5.0f;
 	else
-		AngleScale = end_len / 5;
+		AngleScale = 1.0f + (end_len - 3.0f) * (4.0f / 22.0f);
 
-	AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
+	if (end_len > 0.001f) // (a still blade: end_len 0 - no division by it)
+		AngleScale -= (((DisDif / end_len) * (DisDif / end_len)) * AngleScale);
 
 	if (AngleScale < 0.01)
 		AngleScale = 0.0;
@@ -11183,7 +11336,11 @@ void CG_G2SaberEffects(vec3_t start, vec3_t end, centity_t *owner)
 			{ //it succeeded with the ghoul2 trace
 				if (cg_fleshSparks.integer)
 					trap->FX_PlayEffectID( cgs.effects.mSaberBloodSparks, trace.endpos, trace.plane.normal, -1, -1, qfalse );
-				trap->S_StartSound(trace.endpos, trace.entityNum, CHAN_AUTO, trap->S_RegisterSound(va("sound/weapons/saber/saberhit%i.wav", Q_irand(1, 3))));
+				{	// NicJK: a weapon with its own hit sounds (a sword) makes those, not a lightsaber's
+					const clientInfo_t *oci = ( owner->currentState.number < MAX_CLIENTS ) ? &cgs.clientinfo[owner->currentState.number] : NULL;
+					qhandle_t hs = ( oci && oci->infoValid && oci->saber[0].hitSound[0] ) ? oci->saber[0].hitSound[Q_irand( 0, 2 )] : 0;
+					trap->S_StartSound(trace.endpos, trace.entityNum, CHAN_AUTO, hs ? hs : trap->S_RegisterSound(va("sound/weapons/saber/saberhit%i.wav", Q_irand(1, 3))));
+				}
 			}
 		}
 
@@ -11454,8 +11611,235 @@ void CG_SaberCompWork(vec3_t start, vec3_t end, centity_t *owner, int saberNum, 
 
 qboolean BG_SuperBreakWinAnim( int anim );
 
+// NicJK: cg_SFXSabers 5 "Vanilla + SFX Trail" - a trail of its own: it looks exactly like the game's trail (slices from
+// where the blade is to where it was, each kept and fading for the move's trail time, saberBlur in the blade's colour),
+// but it is drawn whenever the blade moves - stance, running, blocking, turning, transitions - as the SFX trails are,
+// not only during attacks. Moves without a trail time of their own use the game's default (SABER_TRAIL_TIME).
+static void CG_SaberMotionTrailVanilla( centity_t *cent, clientInfo_t *client, int saberNum, int bladeNum,
+	saberTrail_t *trail, const vec3_t org_, const vec3_t end, const vec3_t dir, saber_colors_t scolor, qboolean dontDraw,
+	qboolean ahsoka, float tipOffset, float vTip, float vHilt )
+{
+	effectTrailArgStruct_t fx;
+	vec3_t rgb1, tipNow;
+	qhandle_t shader;
+	float trailDur, diff, oldAlpha;
+	const qboolean swordTrail = (qboolean)( ( !WP_SaberBladeUseSecondBladeStyle( &client->saber[saberNum], bladeNum ) && client->saber[saberNum].trailStyle == 1 )
+		|| ( WP_SaberBladeUseSecondBladeStyle( &client->saber[saberNum], bladeNum ) && client->saber[saberNum].trailStyle2 == 1 ) );
+	int i;
+
+	VectorMA( end, tipOffset, dir, tipNow );	// (where the blade's core ends: the game's blade at end, Ahsoka's 1.5 before -
+											//  the game's trail reached 3 past it, which drawn on every small movement showed
+											//  as a flickering sliver beyond the tip)
+
+	if ( !trail->lastTime || cg.time < trail->lastTime || cg.time - trail->lastTime > 2000 )
+	{ // new, or not drawn for a while: start from here
+		VectorCopy( org_, trail->base );
+		VectorCopy( tipNow, trail->tip );
+		trail->lastTime = cg.time;
+		return;
+	}
+	if ( cg.time <= trail->lastTime + 2 ) // (the game's 2 ms: no flood of tiny slices at very high frame rates)
+		return;
+	{ // a blade that has barely moved (stance sway) adds no slice: only hairline slivers along the blade would show
+		vec3_t dt, db;
+		VectorSubtract( tipNow, trail->tip, dt );
+		VectorSubtract( org_, trail->base, db );
+		if ( VectorLengthSquared( dt ) < 0.25f && VectorLengthSquared( db ) < 0.25f ) {
+			trail->lastTime = cg.time;	// (keep the old edge: the next real movement starts its slice from here)
+			return;
+		}
+	}
+
+	// the trail time: the move's own, as the game's trail; moves without one (stance, running, transitions) the default
+	trailDur = trail->duration / 5.0f;
+	if ( !trailDur )
+		trailDur = BG_SuperBreakWinAnim( cent->currentState.torsoAnim ) ? 150.0f : SABER_TRAIL_TIME;
+
+	if ( !dontDraw )
+	{
+		// the game's trail colours (a hilt's own RGB colour turns it into an RGB blade, as in the game's trail)
+#if NEW_SABER_PARMS
+		if ( client->saber[saberNum].useCustomRGBColor )
+			scolor = SABER_RGB;
+#endif
+		switch ( scolor ) {
+		case SABER_RED:		VectorSet( rgb1, 255.0f, 0.0f, 0.0f ); break;
+		case SABER_ORANGE:	VectorSet( rgb1, 255.0f, 64.0f, 0.0f ); break;
+		case SABER_YELLOW:	VectorSet( rgb1, 255.0f, 255.0f, 0.0f ); break;
+		case SABER_GREEN:	VectorSet( rgb1, 0.0f, 255.0f, 0.0f ); break;
+		case SABER_PURPLE:	VectorSet( rgb1, 220.0f, 0.0f, 255.0f ); break;
+		case SABER_BLACK:
+		case SABER_REDBLACK:	VectorSet( rgb1, 0.0f, 0.0f, 0.0f ); break;
+		case SABER_RGB:
+#if NEW_SABER_PARMS
+			if ( client->saber[saberNum].useCustomRGBColor ) {
+				VectorScale( client->saber[saberNum].customRGB, 255.0f, rgb1 );	// (customRGB is 0-1)
+				break;
+			}
+#endif
+			if ( cent->currentState.clientNum < MAX_CLIENTS )
+				VectorCopy( saberNum == 0 ? cgs.clientinfo[cent->currentState.clientNum].rgb1 : cgs.clientinfo[cent->currentState.clientNum].rgb2, rgb1 );
+			else
+				VectorSet( rgb1, 0.0f, 64.0f, 255.0f );
+			break;
+		case SABER_BLUE:
+		default:		VectorSet( rgb1, 0.0f, 64.0f, 255.0f ); break;
+		}
+
+		// the game's trail shaders
+		if ( scolor == SABER_BLACK || scolor == SABER_REDBLACK )
+			shader = cgs.media.blackBlurShader;
+		else if ( ahsoka && scolor >= SABER_RED && scolor <= SABER_RGB )
+			shader = cgs.media.ahsokaTrailShader[scolor];	// (the same trail in the Ahsoka colours: SFX_SabersAhsokaTrail.shader)
+		else
+			shader = cgs.media.saberBlurShader;
+#if NEW_SABER_PARMS
+		if ( client->saber[saberNum].customTrailShader )
+			shader = client->saber[saberNum].customTrailShader;
+#endif
+		if ( swordTrail ) {
+			shader = cgs.media.swordTrailShader;
+			VectorSet( rgb1, 32.0f, 32.0f, 32.0f );	// (the game's faint sword motion trail)
+			trailDur *= 2.0f;
+		}
+
+		// the game's slice: new hilt end, new tip, old tip, old hilt end; across it the texture slides so the slice
+		// fades out over the trail time
+		diff = cg.time - trail->lastTime;
+		oldAlpha = 1.0f - ( diff / trailDur );
+		if ( oldAlpha < 0.0f )
+			oldAlpha = 0.0f;
+
+		memset( &fx, 0, sizeof( fx ) );
+		VectorCopy( org_, fx.mVerts[0].origin );
+		VectorCopy( tipNow, fx.mVerts[1].origin );
+		VectorCopy( trail->tip, fx.mVerts[2].origin );
+		VectorCopy( trail->base, fx.mVerts[3].origin );
+		for ( i = 0; i < 4; i++ ) {
+			VectorCopy( rgb1, fx.mVerts[i].rgb );
+			fx.mVerts[i].alpha = 255.0f;
+		}
+		// (along the blade: the texture from vTip at the tip to vHilt at the hilt; the Ahsoka trail textures have the
+		//  game's gradient with shorter soft ends, so they cover the whole blade)
+		fx.mVerts[0].ST[0] = 0.0f;	fx.mVerts[0].ST[1] = vHilt;	fx.mVerts[0].destST[0] = 1.0f;	fx.mVerts[0].destST[1] = vHilt;
+		fx.mVerts[1].ST[0] = 0.0f;	fx.mVerts[1].ST[1] = vTip;	fx.mVerts[1].destST[0] = 1.0f;	fx.mVerts[1].destST[1] = vTip;
+		fx.mVerts[2].ST[0] = 1.0f - oldAlpha;	fx.mVerts[2].ST[1] = vTip;
+		fx.mVerts[2].destST[0] = 1.0f + fx.mVerts[2].ST[0];	fx.mVerts[2].destST[1] = vTip;
+		fx.mVerts[3].ST[0] = 1.0f - oldAlpha;	fx.mVerts[3].ST[1] = vHilt;
+		fx.mVerts[3].destST[0] = 1.0f + fx.mVerts[2].ST[0];	fx.mVerts[3].destST[1] = vHilt;
+		fx.mShader = shader;
+		fx.mKillTime = trailDur;
+		fx.mSetFlags = FX_USE_ALPHA;
+		trap->FX_AddPrimitive( &fx );
+	}
+
+	// always: where the blade is now, so the next slice starts here
+	VectorCopy( org_, trail->base );
+	VectorCopy( tipNow, trail->tip );
+	trail->lastTime = cg.time;
+}
+
+
+// NicJK: /sfxSaberInfo - what the SFX sabers draw for you now: the selected blade style (and a value that is none), its
+// size and colour-grade settings (out-of-range values flagged), the trail setting, and per blade of your sabers its
+// colour, hilt flags and whether that style's glow / core shaders for the colour are loaded (missing assets).
+const char *SaberColorToString( saber_colors_t color ); // bg_saberLoad.c
+
+static const char *CG_SFXStyleName( int v )
+{
+	switch ( v ) {
+	case 0:		return "Vanilla";
+	case 5:		return "Vanilla + SFX Trail";
+	case 1:		return "TPM";
+	case 11:	return "Theatrical TPM";
+	case 2:		return "AOTC";
+	case 3:		return "ROTS";
+	case 4:		return "OT";
+	case 44:	return "McQuarrie";
+	case 7:		return "Ahsoka";
+	default:	return NULL;
+	}
+}
+
+static float CG_CvarNow( const char *name )
+{ // (the live value: a vmCvar is only brought up to date once a frame)
+	char buf[64];
+	trap->Cvar_VariableStringBuffer( name, buf, sizeof( buf ) );
+	return (float)atof( buf );
+}
+
+static void CG_SFXSizeLine( const char *label, const char *glowCvar, const char *coreCvar )
+{ // (the live values: a vmCvar is only brought up to date once a frame)
+	const float glow = CG_CvarNow( glowCvar ), core = CG_CvarNow( coreCvar );
+	Com_Printf( "  %s glow size %g%s, core size %g%s\n", label,
+		glow, glow < 0.1f ? " (^3below 0.1: drawn at 0.1^7)" : "",
+		core, core < 0.1f ? " (^3below 0.1: drawn at 0.1^7)" : "" );
+}
+
+void CG_SFXSaberInfo_f( void )
+{
+	const int v = (int)CG_CvarNow( "cg_SFXSabers" );
+	const int trailCv = (int)CG_CvarNow( "cg_saberTrail" );
+	const int bluray = (int)CG_CvarNow( "cg_SFXSabersROTSBluray" ), restored = (int)CG_CvarNow( "cg_SFXSabersOTrestored" );
+	const char *name = CG_SFXStyleName( v );
+	clientInfo_t *ci = &cgs.clientinfo[cg.clientNum];
+	int s, b;
+
+	if ( name )
+		Com_Printf( "SFX sabers: cg_SFXSabers %i = %s\n", v, name );
+	else
+		Com_Printf( "SFX sabers: cg_SFXSabers %i = ^3no such style^7 - the game's own blade is drawn (styles: 0, 5, 1, 11, 2, 3, 4, 44, 7)\n", v );
+	switch ( v ) {
+	case 1: case 11:	CG_SFXSizeLine( "TPM", "cg_SFXSabersGlowSizeTPM", "cg_SFXSabersCoreSizeTPM" ); break;
+	case 2:				CG_SFXSizeLine( "AOTC", "cg_SFXSabersGlowSizeAOTC", "cg_SFXSabersCoreSizeAOTC" ); break;
+	case 3:				CG_SFXSizeLine( "ROTS", "cg_SFXSabersGlowSizeROTS", "cg_SFXSabersCoreSizeROTS" );
+		Com_Printf( "  colour grade: %s (cg_SFXSabersROTSBluray %i)\n", bluray == 1 ? "Blu-ray" : "4K", bluray );
+		break;
+	case 4:				CG_SFXSizeLine( "OT", "cg_SFXSabersGlowSizeOT", "cg_SFXSabersCoreSizeOT" );
+		Com_Printf( "  colour grade: %s (cg_SFXSabersOTrestored %i)\n", restored == 1 ? "restored" : "Special Edition 4K", restored );
+		break;
+	case 44:			CG_SFXSizeLine( "McQuarrie", "cg_SFXSabersGlowSizeMcquarrie", "cg_SFXSabersCoreSizeMcquarrie" ); break;
+	case 7:				CG_SFXSizeLine( "Ahsoka", "cg_SFXSabersGlowSizeAhsoka", "cg_SFXSabersCoreSizeAhsoka" ); break;
+	default: break;
+	}
+	if ( v == 0 )
+		Com_Printf( "  trail: the game's (cg_saberTrail %i: %s)\n", trailCv, trailCv ? "in attacks" : "off" );
+	else if ( v == 5 || v == 7 )
+		Com_Printf( "  trail: the game's trail drawn whenever the blade moves%s (cg_saberTrail %i%s)\n", v == 7 ? ", Ahsoka colours" : "",
+			trailCv, ( v == 5 && !trailCv ) ? ": off" : "" );
+	else if ( name )
+		Com_Printf( "  trail: the film style's own, always drawn (cg_saberTrail %i has no effect on it)\n", trailCv );
+
+	if ( !ci->infoValid ) {
+		Com_Printf( "  (no player info yet)\n" );
+		return;
+	}
+	for ( s = 0; s < MAX_SABERS; s++ ) {
+		saberInfo_t *sab = &ci->saber[s];
+		if ( !sab->model[0] || !sab->numBlades )
+			continue;
+		for ( b = 0; b < sab->numBlades; b++ ) {
+			const saber_colors_t c = sab->blade[b].color;
+			const qboolean noTrail = (qboolean)( ( !WP_SaberBladeUseSecondBladeStyle( sab, b ) && sab->trailStyle > 1 )
+				|| ( WP_SaberBladeUseSecondBladeStyle( sab, b ) && sab->trailStyle2 > 1 ) );
+			const char *cn = SaberColorToString( c );
+			Com_Printf( "  saber %i (%s) blade %i: colour %s%s%s%s%s\n", s + 1, sab->name, b + 1, cn ? cn : va( "%i", c ),
+				noTrail ? ", ^3the hilt has no trail^7" : "",
+				sab->useCustomRGBColor ? va( ", hilt colour %i %i %i", (int)( sab->customRGB[0] * 255 ), (int)( sab->customRGB[1] * 255 ), (int)( sab->customRGB[2] * 255 ) ) : "",
+				sab->customGlowShader ? ", hilt glow shader" : "", sab->customTrailShader ? ", hilt trail shader" : "" );
+		}
+	}
+	if ( v == 7 ) {
+		for ( b = SABER_RED; b <= SABER_RGB; b++ ) {
+			if ( !cgs.media.ahsokaTrailShader[b] || cgs.media.ahsokaTrailShader[b] == cgs.media.whiteShader )
+				Com_Printf( "  ^3Ahsoka trail shader for colour %i is missing^7 (shaders/SFX_SabersAhsokaTrail.shader in japro-assets.pk3)\n", b );
+		}
+	}
+}
+
 void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, int renderfx, int modelIndex, int saberNum, int bladeNum, vec3_t origin, vec3_t angles, qboolean fromSaber, qboolean dontDraw)
 {
+	qboolean m2fxSheathed = qfalse;
 	vec3_t	org_, end, v, rgb1,
 			axis_[3] = {{0,0,0}, {0,0,0}, {0,0,0}};	// shut the compiler up
 	trace_t	trace;
@@ -11488,7 +11872,12 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 
 	if (saberLen <= 0 && !dontDraw)
 	{ //don't bother then.
-		return;
+		// NicJK: a WoW weapon (WoW emitter data, <model>.m2fx) keeps its glow and particles when it is sheathed,
+		// as in WoW: only its emitters are run below, no blade
+		if ( !CG_M2FX_Active( CG_M2FX_ForModel( client->saber[saberNum].model ) ) ) {
+			return;
+		}
+		m2fxSheathed = qtrue;
 	}
 
 	if ((cgs.jcinfo2 & JAPRO_CINFO2_WTTRIBES) && !(cg.predictedPlayerState.stats[STAT_RACEMODE]))
@@ -11510,7 +11899,8 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 	}
 	//Assume bladeNum is equal to the bolt index because bolts should be added in order of the blades.
 	//if there is an effect on this blade, play it
-	if ( !cl_paused.integer ) {
+	// (a saber whose model comes with WoW emitter data, <model>.m2fx, plays that instead: cg_m2fx.c)
+	if ( !cl_paused.integer && !CG_M2FX_Active( CG_M2FX_ForModel( client->saber[saberNum].model ) ) ) {
 		if ( !WP_SaberBladeUseSecondBladeStyle( &client->saber[saberNum], bladeNum )
 				&& client->saber[saberNum].bladeEffect )
 		{
@@ -11526,6 +11916,33 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 	}
 	//get the boltMatrix
 	trap->G2API_GetBoltMatrix(scent->ghoul2, useModelIndex, bladeNum, &boltMatrix, futureAngles, origin, cg.time, cgs.gameModels, scent->modelScale);
+
+	// WoW emitters of the saber model, attached to this blade tag (cg_m2fx.c)
+	if ( !cl_paused.integer ) {
+		int m2fx = CG_M2FX_ForModel( client->saber[saberNum].model );
+		if ( CG_M2FX_Active( m2fx ) ) {
+			int part;
+
+			// the saber model's own loop, when it has moving parts
+			CG_M2FX_ModelAnim( m2fx, scent->ghoul2, useModelIndex, ( scent->currentState.number << 6 ) | ( saberNum << 4 ) );
+			part = CG_M2FX_PartForBolt( m2fx, va( "*blade%d", bladeNum + 1 ) );
+			if ( part >= 0 ) {
+				vec3_t	m2Origin, m2Axis[3];
+				int		r;
+				// a tag made by wow.export: its matrix columns are (-y, -z, x) of the model (measured in game)
+				for ( r = 0; r < 3; r++ ) {
+					m2Origin[r] = boltMatrix.matrix[r][3];
+					m2Axis[0][r] = boltMatrix.matrix[r][2];
+					m2Axis[1][r] = -boltMatrix.matrix[r][0];
+					m2Axis[2][r] = -boltMatrix.matrix[r][1];
+				}
+				CG_M2FX_Run( m2fx, part, ( scent->currentState.number << 6 ) | ( saberNum << 4 ) | bladeNum, m2Origin, m2Axis );
+			}
+		}
+	}
+	if ( m2fxSheathed ) {
+		return;	// sheathed WoW weapon: emitters only
+	}
 
 	// work the matrix axis stuff into the original axis and origins used.
 	BG_GiveMeVectorFromMatrix(&boltMatrix, ORIGIN, org_);
@@ -11605,13 +12022,17 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 
 	if (!dontDraw)
 	{
+		// the blade's base-to-tip world trace: the compensation below and the wall-mark loop used to trace it twice
+		trace_t bladeTrace;
+		CG_Trace( &bladeTrace, org_, NULL, NULL, end, ENTITYNUM_NONE, MASK_SOLID );
+
 		if (cg_saberModelTraceEffect.integer)
 		{
 			CG_G2SaberEffects(org_, end, cent);
 		}
 		else if (cg_saberClientVisualCompensation.integer)
 		{
-			CG_Trace( &trace, org_, NULL, NULL, end, ENTITYNUM_NONE, MASK_SOLID );
+			trace = bladeTrace;
 
 			if (trace.fraction != 1)
 			{ //nudge the endpos a very small amount from the beginning to the end, so the comp trace hits at the end.
@@ -11642,8 +12063,8 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 				CG_Trace( &trace, end, NULL, NULL, org_, ENTITYNUM_NONE, MASK_SOLID );
 			}
 			else
-			{//tracing from base to end
-				CG_Trace( &trace, org_, NULL, NULL, end, ENTITYNUM_NONE, MASK_SOLID );
+			{//tracing from base to end (traced once above)
+				trace = bladeTrace;
 			}
 
 			if ( trace.fraction < 1.0f )
@@ -11700,7 +12121,10 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 							if ( cg.time - client->saber[saberNum].blade[bladeNum].hitWallDebounceTime >= 100 )
 							{//ugh, need to have a real sound debouncer... or do this game-side
 								client->saber[saberNum].blade[bladeNum].hitWallDebounceTime = cg.time;
-								trap->S_StartSound ( trace.endpos, -1, CHAN_WEAPON, trap->S_RegisterSound( va("sound/weapons/saber/saberhitwall%i", Q_irand(1, 3)) ) );
+								// NicJK: a weapon with its own wall sounds (a sword) makes those, not a lightsaber's
+								trap->S_StartSound ( trace.endpos, -1, CHAN_WEAPON, client->saber[saberNum].bounceSound[0]
+									? client->saber[saberNum].bounceSound[Q_irand( 0, 2 )]
+									: trap->S_RegisterSound( va("sound/weapons/saber/saberhitwall%i", Q_irand(1, 3)) ) );
 							}
 						}
 					}
@@ -11734,7 +12158,7 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 	}
 CheckTrail:
 
-	if (!cg_saberTrail.integer && cg_SFXSabers.integer < 1) // Niksata Edit
+	if (!cg_saberTrail.integer && (cg_SFXSabers.integer < 1 || cg_SFXSabers.integer == 5)) // Niksata Edit (NicJK: Vanilla + SFX Trail is the game's own blade: its trail goes with cg_saberTrail too)
 	{ //don't do the trail in this case
 		goto JustDoIt;
 	}
@@ -11742,6 +12166,13 @@ CheckTrail:
 	if ((!WP_SaberBladeUseSecondBladeStyle(&client->saber[saberNum], bladeNum) && client->saber[saberNum].trailStyle > 1)
 		|| (WP_SaberBladeUseSecondBladeStyle(&client->saber[saberNum], bladeNum) && client->saber[saberNum].trailStyle2 > 1))
 	{//don't actually draw the trail at all
+		if (cg_SFXSabers.integer == 1 || cg_SFXSabers.integer == 11 || cg_SFXSabers.integer == 2 || cg_SFXSabers.integer == 3 || cg_SFXSabers.integer == 4 || cg_SFXSabers.integer == 44 || cg_SFXSabers.integer == 7)
+		{ // NicJK: the SFX blades are drawn from these four points (base, tip, trail tip, trail base): the blade alone
+			VectorCopy(org_, fx.mVerts[0].origin);
+			VectorMA(end, -1.5f, axis_[0], fx.mVerts[1].origin);
+			VectorCopy(fx.mVerts[1].origin, fx.mVerts[2].origin);
+			VectorCopy(fx.mVerts[0].origin, fx.mVerts[3].origin);
+		}
 		goto JustDoIt;
 	}
 
@@ -11752,6 +12183,32 @@ CheckTrail:
 		saberTrail->duration = saberMoveData[cent->currentState.saberMove].trailLength;
 	else
 		saberTrail->duration = 0;
+
+	if (cg_SFXSabers.integer == 5 || cg_SFXSabers.integer == 7) {
+		// NicJK: Vanilla + SFX Trail (the game's blade) and Ahsoka (its own two-colour blade): the game's trail, drawn
+		// whenever the blade moves (CG_SaberMotionTrailVanilla)
+		if (cg_SFXSabers.integer == 7) {
+			// the Ahsoka blade's glow as bright as it was with its SFX trail: by how far the tip moved since the last frame
+			vec3_t tipAhsoka, moved;
+			VectorMA(end, -1.5f, axis_[0], tipAhsoka);
+			VectorSubtract(tipAhsoka, saberTrail->tip, moved);
+			cgAhsokaMotionGlow = (saberTrail->lastTime && cg.time - saberTrail->lastTime < 100) ? (VectorLength(moved) + 4.0f) * 0.1f : 0.0f;
+			if (cgAhsokaMotionGlow > 1.0f)
+				cgAhsokaMotionGlow = 1.0f;
+		}
+		CG_SaberMotionTrailVanilla(cent, client, saberNum, bladeNum, saberTrail, org_, end, axis_[0], scolor, dontDraw,
+			(qboolean)(cg_SFXSabers.integer == 7), cg_SFXSabers.integer == 7 ? -1.5f : 0.0f,
+			0.0f, 1.0f);
+		if (cg_SFXSabers.integer == 7) {
+			// the Ahsoka blade where it is now only: no SFX trail pieces, no SFX fill - the trail above is its trail
+			VectorCopy(org_, fx.mVerts[0].origin);
+			VectorMA(end, -1.5f, axis_[0], fx.mVerts[1].origin);
+			VectorCopy(fx.mVerts[1].origin, fx.mVerts[2].origin);
+			VectorCopy(fx.mVerts[0].origin, fx.mVerts[3].origin);
+			saberTrail = NULL;
+		}
+		goto JustDoIt;
+	}
 
 	if (cg_SFXSabers.integer < 1) { // Niksata Edit
 		if (cent->currentState.saberMove < 0 || cent->currentState.saberMove >= LS_MOVE_MAX) {
@@ -11874,7 +12331,7 @@ CheckTrail:
 							int cnum = cent->currentState.clientNum;
 #if NEW_SABER_PARMS
 							if (client->saber[saberNum].useCustomRGBColor) {//set if hilt definition has customRGB colors set
-								VectorSet(rgb1, client->saber[saberNum].customRGB[0], client->saber[saberNum].customRGB[1], client->saber[saberNum].customRGB[2]);
+								VectorSet(rgb1, client->saber[saberNum].customRGB[0] * 255.0f, client->saber[saberNum].customRGB[1] * 255.0f, client->saber[saberNum].customRGB[2] * 255.0f); // (customRGB is 0-1)
 								break;
 							}
 #endif
@@ -12054,14 +12511,16 @@ CheckTrail:
 		// SFX Saber trail
 		saberTrail->duration = 0;
 
-		if (!saberTrail->lastTime || !saberTrail->inAction) {
+		if (!saberTrail->lastTime || !saberTrail->inAction
+			|| cg.time - saberTrail->lastTime > 100 || cg.time < saberTrail->lastTime) {
+			// (new, or not drawn for a while - re-lit, respawned, teleported, back in view, a new map: start over
+			//  here, or the first frame reaches back to where the blade was then. The blade is drawn this frame too.)
 			VectorCopy(org_, saberTrail->base);
 			VectorMA(end, -1.5f, axis_[0], saberTrail->tip);
 			VectorCopy(saberTrail->base, saberTrail->dualbase);
 			VectorCopy(saberTrail->tip, saberTrail->dualtip);
 			saberTrail->lastTime = cg.time;
 			saberTrail->inAction = cg.time;
-			return;
 		}
 		else if (cg.time > saberTrail->lastTime) {
 			float dirlen0, dirlen1, dirlen2, lagscale;
@@ -12081,7 +12540,8 @@ CheckTrail:
 			dirlen1 = VectorLength(dir1);
 			dirlen2 = VectorLength(dir2);
 
-			if (saberMoveData[cent->currentState.saberMove].trailLength == 0) {
+			if (cent->currentState.saberMove < 0 || cent->currentState.saberMove >= LS_MOVE_MAX
+				|| saberMoveData[cent->currentState.saberMove].trailLength == 0) {
 				dirlen0 *= 0.5f;
 				dirlen1 *= 0.3f;
 			}
@@ -12134,7 +12594,7 @@ CheckTrail:
 				int cnum = cent->currentState.clientNum;
 #if NEW_SABER_PARMS
 				if (client->saber[saberNum].useCustomRGBColor) //set if hilt definition has customRGB colors set
-					VectorSet(rgb1, client->saber[saberNum].customRGB[0], client->saber[saberNum].customRGB[1], client->saber[saberNum].customRGB[2]);
+					VectorSet(rgb1, client->saber[saberNum].customRGB[0] * 255.0f, client->saber[saberNum].customRGB[1] * 255.0f, client->saber[saberNum].customRGB[2] * 255.0f); // (customRGB is 0-1)
 				else
 #endif
 					if (cnum < MAX_CLIENTS) {
@@ -12190,50 +12650,51 @@ JustDoIt:
 		CG_DoSFXSaberTPM(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}
 	else if (cg_SFXSabers.integer == 11) { // Niksata Edit
 		CG_DoSFXSaberTheatricalTPM(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else if (cg_SFXSabers.integer == 2) { // Niksata Edit
 		CG_DoSFXSaberTheatricalAOTC(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else if (cg_SFXSabers.integer == 3) { // Niksata Edit
 		CG_DoSFXSaberROTS(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else if (cg_SFXSabers.integer == 4) { // Niksata Edit
 		CG_DoSFXSaberOT(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else if (cg_SFXSabers.integer == 44) { // Niksata Edit
 		CG_DoSFXSaberMcquarrie(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
 	}// Niksata Edit
 	else if (cg_SFXSabers.integer == 7) { // Niksata Edit
 		CG_DoSFXSaberAhsoka(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3
-				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);
+				&& !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, (saberNum == 0 && cg_saberStaffMultiColor.integer && bladeNum >= 1) ? 1 : saberNum); // (a staff\'s second blade in its own colour: the 2nd colour slot)
+		cgAhsokaMotionGlow = 0.0f; // (set again for the next blade where its trail is drawn)
 	}// Niksata Edit
 	else {
 		CG_DoSaber(org_, axis_[0], saberLen, client->saber[saberNum].blade[bladeNum].lengthMax, client->saber[saberNum].blade[bladeNum].radius,
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3 && !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);//rgb -- fix casting?
 	}
 
-	if ((cg_SFXSabers.integer == 1 || cg_SFXSabers.integer == 11 || cg_SFXSabers.integer == 2 || cg_SFXSabers.integer == 3 || cg_SFXSabers.integer == 4 || cg_SFXSabers.integer == 44 || cg_SFXSabers.integer == 7) && cg.time > saberTrail->inAction) // Niksata Edit
+	if ((cg_SFXSabers.integer == 1 || cg_SFXSabers.integer == 11 || cg_SFXSabers.integer == 2 || cg_SFXSabers.integer == 3 || cg_SFXSabers.integer == 4 || cg_SFXSabers.integer == 44 || cg_SFXSabers.integer == 7) && saberTrail && cg.time > saberTrail->inAction) // Niksata Edit
 	{
 		saberTrail->inAction = cg.time;
 
@@ -14534,6 +14995,605 @@ static double cgpLast;
 extern double CG_ProfNowUs( void );
 #define CGP_MARK(i) do { if (cgPlayerSectOn) { const double n_ = CG_ProfNowUs(); cgPlayerSect[i] += n_ - cgpLast; cgpLast = n_; } } while (0)
 
+// NicJK: where an off-hand weapon hangs while it is off (saberInfo_t.holsterPlace; lightsabers on the hip like
+// SWTOR, WoW weapons where WoW sheathes them: sheathe types 1/2/4/7 back, 3/6 hip). 0 = stays in the hand.
+static int CG_SaberHolsterPlace( const saberInfo_t *saber )
+{
+	switch ( saber->holsterPlace )
+	{
+	case SABER_HOLSTER_NONE:
+		return 0;
+	case SABER_HOLSTER_BACK:
+		return SABER_HOLSTER_BACK;
+	case SABER_HOLSTER_HIPS:
+	case SABER_HOLSTER_LHIP:
+		return SABER_HOLSTER_HIPS;
+	default:
+		break;
+	}
+	switch ( saber->wowSheathe )
+	{
+	case 1: case 2: case 4: case 7:
+		return SABER_HOLSTER_BACK;
+	default:
+		return SABER_HOLSTER_HIPS;
+	}
+}
+
+// NicJK: a WoW weapon (wowSheathe set) that is off hangs exactly where WoW and wowhead's viewer sheathe it: the
+// weapon model's origin and axes at the character's sheath attachment, no turn of its own. The attachment is
+// wowhead's for the item's sheathe type and hand (main hand / off hand): 26/27 back, 28 shield, 30/31 staff,
+// 32/33 hips (the main hand on the left hip, the off hand on the right).
+static int CG_WowSheathPoint( int sheathe, int hand )
+{
+	static const int points[10][2] = {
+		{ 26, 27 }, { 26, 27 }, { 30, 31 }, { 32, 33 }, { 26, 27 }, { 26, 27 }, { 26, 27 }, { 26, 27 }, { 26, 27 }, { 33, 28 }
+	};
+	if ( sheathe < 0 || sheathe > 9 )
+	{
+		sheathe = 0;
+	}
+	return points[sheathe][hand ? 1 : 0];
+}
+
+// Those sheath frames on the stock humanoid skeleton (wow.export's stockSheaths of WoW's human male, fitted to the
+// game's skeleton like its JA-skeleton characters): the game bone and the frame in that bone's bind frame (3x4 rows).
+typedef struct { int point; const char *bone; float m[12]; } cgWowSheath_t;
+static const cgWowSheath_t cgWowSheaths[] = {
+	{ 26, "thoracic", { 0.483f, -0.0871f, -0.8713f, 7.9988f, 0.8746f, 0.0f, 0.4848f, -7.1863f, -0.0422f, -0.9962f, 0.0762f, 8.4872f } },
+	{ 27, "thoracic", { 0.483f, 0.0871f, -0.8713f, 7.9989f, -0.8746f, 0.0f, -0.4848f, 7.1504f, -0.0422f, 0.9962f, 0.0762f, 9.9204f } },
+	{ 28, "thoracic", { 0.2f, -0.1133f, 0.9732f, -4.7021f, -0.9795f, 0.0f, 0.2013f, -0.0179f, -0.0228f, -0.9936f, -0.1109f, 11.0593f } },
+	{ 30, "thoracic", { -0.4826f, 0.0958f, 0.8706f, -1.7013f, 0.8746f, 0.0f, 0.4848f, 1.3261f, 0.0465f, 0.9954f, -0.0838f, 9.3606f } },
+	{ 31, "thoracic", { -0.4826f, -0.0958f, 0.8706f, -1.7013f, -0.8746f, 0.0f, -0.4848f, -1.362f, 0.0465f, -0.9954f, -0.0838f, 10.605f } },
+	{ 32, "lower_lumbar", { 0.7874f, 0.1426f, -0.5997f, -5.0457f, -0.1397f, 0.9888f, 0.0517f, 7.9411f, 0.6004f, 0.0431f, 0.7986f, -0.0079f } },
+	{ 33, "lower_lumbar", { 0.7616f, -0.1621f, -0.6275f, -4.8128f, 0.1638f, 0.9849f, -0.0556f, -7.7378f, 0.6271f, -0.0604f, 0.7766f, -0.0642f } },
+};
+
+static const cgWowSheath_t *CG_StockWowSheath( int point )
+{
+	int i;
+	for ( i = 0; i < (int)ARRAY_LEN( cgWowSheaths ); i++ )
+	{
+		if ( cgWowSheaths[i].point == point )
+		{
+			return &cgWowSheaths[i];
+		}
+	}
+	return NULL;
+}
+
+#define CG_HOLSTER_WOW	100	// (a place: the hilt at a stock WoW sheath frame)
+#define CG_HOLSTER_RHIP	101	// (a place: a lightsaber on the right hip - the main hand's, cg_holsterHipR)
+#define CG_HOLSTER_CFG	102	// (a place: a holsters.cfg line - its tag and its matrix)
+
+// NicJK: model-specific holster places - holsters.cfg (GameData/nicjk or any pk3; optional: without it, or without a
+// line for a model, nothing changes). Where a weapon that is put away hangs, by this precedence:
+//   1. model/saber  - a line for this model and this saber          e.g. NikolayAngelovFormal/saber_sidious_hd main ...
+//   2. model        - a line for this model (any saber)            e.g. NikolayAngelov*  off  *hip_l  0 0 0 0 -9 0
+//   3. the weapon's own default - its .sab holsterPlace / wowSheathe and the model's tags (*holster_r/l, *hip_r/l ...)
+//   4. the fallback - the cg_holster* offsets
+// Line: MODEL[/SABER]  main|off|both  TAG  [pitch yaw roll x y z]  (the turn and offset in the tag's frame, as the
+// cg_holster* cvars). MODEL is the folder under models/players; "Name*" matches every model starting with Name; the
+// most specific line wins. It only says WHERE: when a weapon is put away is unchanged (a lightsaber switched off stays
+// in the hand; the off hand's in Fast stance, a sword switched off and everything while another weapon is out go to
+// the belt). Read at start; /holsters_reload reads it again. Looked up again whenever a player's model or saber
+// changes (cached per player by those names).
+typedef struct {
+	char	model[64];
+	qboolean prefix;
+	char	saber[64];
+	int		slot;			// 0 main, 1 off, -1 both
+	char	tag[64];
+	float	m[12];
+} cgHolsterCfg_t;
+#define MAX_HOLSTER_CFG	512
+static cgHolsterCfg_t cgHolsterCfg[MAX_HOLSTER_CFG];
+static int cgHolsterCfgCount, cgHolsterCfgGen = 1;
+
+void CG_LoadHolsterConfig( void )
+{
+	static char buf[65536];
+	fileHandle_t f;
+	int len;
+	char *line, *next;
+
+	cgHolsterCfgCount = 0;
+	cgHolsterCfgGen++;
+	len = trap->FS_Open( "holsters.cfg", &f, FS_READ );
+	if ( !f || len <= 0 )
+	{
+		if ( f )
+			trap->FS_Close( f );
+		return;
+	}
+	if ( len >= (int)sizeof( buf ) )
+	{
+		Com_Printf( S_COLOR_YELLOW "holsters.cfg: larger than %d bytes, the rest is not read\n", (int)sizeof( buf ) - 1 );
+		len = sizeof( buf ) - 1;
+	}
+	trap->FS_Read( buf, len, f );
+	trap->FS_Close( f );
+	buf[len] = 0;
+	for ( line = buf; line && *line; line = next )
+	{
+		char name[128] = { 0 }, slot[16] = { 0 }, tag[64] = { 0 }, *c, *slash;
+		float v[6] = { 0, 0, 0, 0, 0, 0 };
+		vec3_t angles, axis[3];
+		cgHolsterCfg_t *h;
+		int n, i, j;
+
+		next = strchr( line, '\n' );
+		if ( next )
+			*next++ = 0;
+		if ( ( c = strstr( line, "//" ) ) != NULL )
+			*c = 0;
+		if ( ( c = strchr( line, '#' ) ) != NULL )
+			*c = 0;
+		n = sscanf( line, "%127s %15s %63s %f %f %f %f %f %f", name, slot, tag, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5] );
+		if ( n <= 0 )
+			continue;
+		if ( n < 3 || ( Q_stricmp( slot, "main" ) && Q_stricmp( slot, "off" ) && Q_stricmp( slot, "both" ) ) )
+		{
+			Com_Printf( S_COLOR_YELLOW "holsters.cfg: line \"%s\" left out (MODEL[/SABER] main|off|both TAG [pitch yaw roll x y z])\n", line );
+			continue;
+		}
+		if ( cgHolsterCfgCount >= MAX_HOLSTER_CFG )
+		{
+			Com_Printf( S_COLOR_YELLOW "holsters.cfg: more than %d lines, the rest are left out\n", MAX_HOLSTER_CFG );
+			break;
+		}
+		h = &cgHolsterCfg[cgHolsterCfgCount++];
+		memset( h, 0, sizeof( *h ) );
+		slash = strchr( name, '/' );
+		if ( slash )
+		{
+			*slash = 0;
+			Q_strncpyz( h->saber, slash + 1, sizeof( h->saber ) );
+		}
+		Q_strncpyz( h->model, name, sizeof( h->model ) );
+		n = strlen( h->model );
+		if ( n && h->model[n - 1] == '*' )
+		{
+			h->model[n - 1] = 0;
+			h->prefix = qtrue;
+		}
+		h->slot = !Q_stricmp( slot, "main" ) ? 0 : ( !Q_stricmp( slot, "off" ) ? 1 : -1 );
+		Q_strncpyz( h->tag, tag, sizeof( h->tag ) );
+		VectorSet( angles, v[0], v[1], v[2] );
+		AnglesToAxis( angles, axis );
+		for ( i = 0; i < 3; i++ )
+		{
+			for ( j = 0; j < 3; j++ )
+				h->m[i * 4 + j] = axis[j][i];
+			h->m[i * 4 + 3] = v[3 + i];
+		}
+	}
+	Com_Printf( "holsters.cfg: %d model-specific holster line(s)\n", cgHolsterCfgCount );
+}
+
+void CG_HolstersReload_f( void )
+{
+	CG_LoadHolsterConfig();
+}
+
+// -> the line for this model, hand and saber (most specific), or NULL; *source 1 = model/saber line, 2 = model line
+static const cgHolsterCfg_t *CG_HolsterConfigFind( const char *model, const char *saber, int s, int *source )
+{
+	const cgHolsterCfg_t *best = NULL;
+	int bestScore = 0, i;
+	for ( i = 0; i < cgHolsterCfgCount; i++ )
+	{
+		const cgHolsterCfg_t *h = &cgHolsterCfg[i];
+		int score;
+		if ( h->slot >= 0 && h->slot != s )
+			continue;
+		if ( h->saber[0] && Q_stricmp( h->saber, saber ) )
+			continue;
+		if ( h->prefix ? Q_stricmpn( h->model, model, strlen( h->model ) ) : Q_stricmp( h->model, model ) )
+			continue;
+		score = ( h->saber[0] ? 2000 : 0 ) + ( h->prefix ? (int)strlen( h->model ) : 1000 ) + ( h->slot >= 0 ? 1 : 0 );
+		if ( score > bestScore )
+		{
+			bestScore = score;
+			best = h;
+		}
+	}
+	if ( source )
+		*source = best ? ( best->saber[0] ? 1 : 2 ) : 0;
+	return best;
+}
+
+static const cgHolsterCfg_t *CG_HolsterConfig( centity_t *cent, const clientInfo_t *ci, int s, int *source )
+{
+	static struct { int gen; char key[160]; const cgHolsterCfg_t *hit; int source; } cache[MAX_CLIENTS][MAX_SABERS];
+	const int num = cent->currentState.number;
+	char key[160];
+	if ( !cgHolsterCfgCount )
+	{
+		if ( source )
+			*source = 0;
+		return NULL;
+	}
+	if ( num < 0 || num >= MAX_CLIENTS )
+	{
+		return CG_HolsterConfigFind( ci->modelName, ci->saber[s].name, s, source );
+	}
+	Com_sprintf( key, sizeof( key ), "%s|%s", ci->modelName, ci->saber[s].name );
+	if ( cache[num][s].gen != cgHolsterCfgGen || strcmp( cache[num][s].key, key ) )
+	{ // (a new model or saber, or the file read again: look it up again)
+		cache[num][s].gen = cgHolsterCfgGen;
+		Q_strncpyz( cache[num][s].key, key, sizeof( cache[num][s].key ) );
+		cache[num][s].hit = CG_HolsterConfigFind( ci->modelName, ci->saber[s].name, s, &cache[num][s].source );
+	}
+	if ( source )
+		*source = cache[num][s].source;
+	return cache[num][s].hit;
+}
+
+static const char *CG_HolsterSourceName( int source, int place )
+{
+	if ( source == 1 )
+		return "holsters.cfg model/saber";
+	if ( source == 2 )
+		return "holsters.cfg model";
+	if ( place == CG_HOLSTER_WOW )
+		return "weapon default (WoW sheath)";
+	if ( place )
+		return "weapon default (holsterPlace) + cg_holster* offsets";
+	return "model tag";
+}
+
+// NicJK: turns and moves a hilt hung at a hip/back tag (cg_holsterHip for lightsabers, cg_holsterSwordHip for
+// WoW and other bladeless weapons, cg_holsterBack; "pitch yaw roll x y z" in the
+// tag's frame) with a bone override on the hilt model's root bone - the blade bolts and blade effects follow it.
+// place 0 removes it. Needs the NicJK engine (nicjk_cgext); elsewhere the hilt hangs at the tag unturned.
+// The hilt's turn and offset in the frame of the tag it hangs at, for a place (see CG_SetHolsterMatrix); place 0 = none.
+static void CG_HolsterOffsetMatrix( int place, qboolean sword, const float *wowMatrix, mdxaBone_t *m )
+{
+	int i, j;
+	memset( m, 0, sizeof( *m ) );
+	if ( ( place == CG_HOLSTER_WOW || place == CG_HOLSTER_CFG ) && wowMatrix )
+	{ // (a WoW weapon at its sheath frame: the whole matrix, worked out by the caller)
+		for ( i = 0; i < 3; i++ )
+		{
+			for ( j = 0; j < 4; j++ )
+			{
+				m->matrix[i][j] = wowMatrix[i * 4 + j];
+			}
+		}
+	}
+	else if ( place )
+	{
+		float v[6] = { 0, 0, 0, 0, 0, 0 };
+		vec3_t angles, axis[3];
+		sscanf( place == SABER_HOLSTER_BACK ? cg_holsterBack.string
+			: ( sword ? cg_holsterSwordHip.string : ( place == CG_HOLSTER_RHIP ? cg_holsterHipR.string : cg_holsterHip.string ) ),
+			"%f %f %f %f %f %f",
+			&v[0], &v[1], &v[2], &v[3], &v[4], &v[5] );
+		VectorSet( angles, v[0], v[1], v[2] );
+		AnglesToAxis( angles, axis );
+		for ( i = 0; i < 3; i++ )
+		{
+			for ( j = 0; j < 3; j++ )
+			{
+				m->matrix[i][j] = axis[j][i];
+			}
+			m->matrix[i][3] = v[3 + i];
+		}
+	}
+	else
+	{
+		m->matrix[0][0] = m->matrix[1][1] = m->matrix[2][2] = 1.0f;
+	}
+}
+
+static void CG_SetHolsterMatrix( centity_t *cent, int saberNum, int place, qboolean sword, const float *wowMatrix )
+{
+	static int applied[MAX_GENTITIES][MAX_SABERS];
+	static const char *rootBones[] = { "ModView internal default", "model_root" };
+	static int engineHasIt = -1;
+	int *last = &applied[cent->currentState.number][saberNum];
+	mdxaBone_t m;
+	int i;
+
+	if ( !place && !*last )
+	{
+		return;
+	}
+	if ( engineHasIt < 0 )
+	{ // (a ROM cvar the NicJK engine sets before it loads the cgame; another engine has no such import)
+		char buf[16];
+		trap->Cvar_VariableStringBuffer( "nicjk_cgext", buf, sizeof( buf ) );
+		engineHasIt = ( atoi( buf ) >= 1 );
+	}
+	if ( !engineHasIt )
+	{
+		return;
+	}
+	CG_HolsterOffsetMatrix( place, sword, wowMatrix, &m );
+	for ( i = 0; i < (int)ARRAY_LEN( rootBones ); i++ )
+	{
+		if ( trap->ext.G2API_SetBoneAnglesMatrix( cent->ghoul2, saberNum + 1, rootBones[i], &m,
+			place ? BONE_ANGLES_PREMULT : 0, 0, cg.time ) )
+		{
+			break;
+		}
+	}
+	*last = place;
+}
+
+// NicJK: a player who switches from the lightsaber to another weapon wears the saber setup - each hilt, single, dual or
+// staff, as it is - on the body until the saber is drawn again (brief 7.6). This is the weapon switch only: a saber
+// that is merely switched off stays in the hand (base JKA), the off hand's in Fast stance is handled above.
+// The hilts are drawn as their own render entities at the holster tags, so the player's own model slots (1/2 the
+// weapon in each hand, 3 the jetpack) are untouched and nothing can stay linked after a switch, a respawn or a model
+// change; the place is worked out each frame from the current model's tags. Who had the saber: the local player's own
+// weapons (exact); anyone else from having been seen holding it since their last death (other clients are not sent
+// a player's weapons). Visual only.
+static qboolean cgHadSaber[MAX_CLIENTS];
+
+// The hilts drawn on the body: an instance of each client's saber model of its own. The saber instances the hands
+// use (clientInfo_t.ghoul2Weapons) are bolt-linked to a hand and are not drawn on their own. Made again when the
+// saber model or skin changes; freed at cgame shutdown (CG_FreeHolsterGhoul2).
+static void *cgHolsterG2[MAX_CLIENTS][MAX_SABERS];
+static char cgHolsterG2Model[MAX_CLIENTS][MAX_SABERS][MAX_QPATH];
+static int cgHolsterG2Skin[MAX_CLIENTS][MAX_SABERS];
+
+void CG_FreeHolsterGhoul2( void )
+{
+	int c, s;
+	for ( c = 0; c < MAX_CLIENTS; c++ )
+	{
+		for ( s = 0; s < MAX_SABERS; s++ )
+		{
+			if ( cgHolsterG2[c][s] && trap->G2_HaveWeGhoul2Models( cgHolsterG2[c][s] ) )
+			{
+				trap->G2API_CleanGhoul2Models( &cgHolsterG2[c][s] );
+			}
+			cgHolsterG2[c][s] = NULL;
+			cgHolsterG2Model[c][s][0] = 0;
+		}
+	}
+}
+
+static void *CG_HolsterGhoul2( int client, int s, const saberInfo_t *saber )
+{
+	if ( !cgHolsterG2[client][s] || Q_stricmp( cgHolsterG2Model[client][s], saber->model ) || cgHolsterG2Skin[client][s] != saber->skin )
+	{
+		if ( cgHolsterG2[client][s] && trap->G2_HaveWeGhoul2Models( cgHolsterG2[client][s] ) )
+		{
+			trap->G2API_CleanGhoul2Models( &cgHolsterG2[client][s] );
+		}
+		cgHolsterG2[client][s] = NULL;
+		trap->G2API_InitGhoul2Model( &cgHolsterG2[client][s], saber->model, 0, saber->skin, 0, 0, 0 );
+		if ( cgHolsterG2[client][s] && saber->skin )
+		{
+			trap->G2API_SetSkin( cgHolsterG2[client][s], 0, saber->skin, saber->skin );
+		}
+		Q_strncpyz( cgHolsterG2Model[client][s], saber->model, sizeof( cgHolsterG2Model[client][s] ) );
+		cgHolsterG2Skin[client][s] = saber->skin;
+	}
+	return ( cgHolsterG2[client][s] && trap->G2_HaveWeGhoul2Models( cgHolsterG2[client][s] ) ) ? cgHolsterG2[client][s] : NULL;
+}
+
+static void CG_AxisToAnglesNJ( vec3_t axis[3], vec3_t angles )
+{
+	const float len = sqrtf( axis[0][0] * axis[0][0] + axis[0][1] * axis[0][1] );
+	if ( len > 1e-5f )
+	{
+		angles[YAW] = RAD2DEG( atan2f( axis[0][1], axis[0][0] ) );
+		angles[PITCH] = RAD2DEG( atan2f( -axis[0][2], len ) );
+		angles[ROLL] = RAD2DEG( atan2f( axis[1][2], axis[2][2] ) );
+	}
+	else
+	{ // looking straight up or down
+		angles[YAW] = RAD2DEG( atan2f( -axis[1][0], axis[1][1] ) );
+		angles[PITCH] = axis[0][2] > 0 ? -90.0f : 90.0f;
+		angles[ROLL] = 0;
+	}
+}
+
+// The turn of a hilt at its holster as its root-bone override on its own instance (the NicJK engine's import, as
+// CG_SetHolsterMatrix uses on a linked hilt). qfalse: the engine has no such import.
+static qboolean CG_HolsterOverrideRoot( void *ghoul2, const mdxaBone_t *m, int place )
+{
+	static const char *rootBones[] = { "ModView internal default", "model_root" };
+	static int engineHasIt = -1;
+	int i;
+	if ( engineHasIt < 0 )
+	{
+		char buf[16];
+		trap->Cvar_VariableStringBuffer( "nicjk_cgext", buf, sizeof( buf ) );
+		engineHasIt = ( atoi( buf ) >= 1 );
+	}
+	if ( !engineHasIt )
+	{
+		return qfalse;
+	}
+	for ( i = 0; i < (int)ARRAY_LEN( rootBones ); i++ )
+	{
+		if ( trap->ext.G2API_SetBoneAnglesMatrix( ghoul2, 0, rootBones[i], (mdxaBone_t *)m,
+			place ? BONE_ANGLES_PREMULT : 0, 0, cg.time ) )
+		{
+			break;
+		}
+	}
+	return qtrue;
+}
+
+static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, const refEntity_t *body )
+{
+	const int num = cent->currentState.number;
+	const qboolean ownSkel = CG_OwnSkeletonPlayer( ci->modelName );
+	qboolean hasSaber;
+	int s;
+
+	if ( num < 0 || num >= MAX_CLIENTS || cent->currentState.eType != ET_PLAYER )
+	{
+		return;
+	}
+	if ( cent->currentState.eFlags & EF_DEAD )
+	{
+		cgHadSaber[num] = qfalse;
+		return;
+	}
+	if ( cent->currentState.weapon == WP_SABER )
+	{
+		cgHadSaber[num] = qtrue;
+		return;
+	}
+	if ( cg.snap && num == cg.snap->ps.clientNum && !cg.demoPlayback )
+	{
+		hasSaber = ( cg.predictedPlayerState.stats[STAT_WEAPONS] & ( 1 << WP_SABER ) ) ? qtrue : qfalse;
+	}
+	else
+	{
+		hasSaber = cgHadSaber[num];
+	}
+	if ( !hasSaber || !ci->saber[0].model[0] )
+	{
+		return;
+	}
+
+	for ( s = 0; s < MAX_SABERS; s++ )
+	{
+		saberInfo_t *saber = &ci->saber[s];
+		const qboolean sword = ( saber->wowSheathe > 0 || ( saber->saberFlags2 & SFL2_NO_BLADE ) ) ? qtrue : qfalse;
+		int bolt = -1, place = 0, hsrc = 0;
+		float wowMatrix[12];
+		mdxaBone_t boltMat, offset, world;
+		refEntity_t ent;
+		void *holsterG2;
+		vec3_t axis[3];
+		int i, j;
+
+		if ( !saber->model[0] )
+		{
+			continue;
+		}
+		if ( s == 0 ? !cg_saberHolster.integer : !cg_offhandHolster.integer )
+		{
+			continue;
+		}
+		{ // a holsters.cfg line for this model (and saber) says where (precedence 1-2)
+			const cgHolsterCfg_t *hc = CG_HolsterConfig( cent, ci, s, &hsrc );
+			if ( hc && ( bolt = trap->G2API_AddBolt( cent->ghoul2, 0, hc->tag ) ) >= 0 )
+			{
+				memcpy( wowMatrix, hc->m, sizeof( wowMatrix ) );
+				place = CG_HOLSTER_CFG;
+			}
+			else
+			{
+				bolt = -1;
+				hsrc = 0;
+			}
+		}
+		if ( bolt < 0 && saber->wowSheathe > 0 )
+		{ // a WoW weapon: its WoW sheath (the model's own tag, or the stock skeleton's frame for it)
+			const int point = CG_WowSheathPoint( saber->wowSheathe, s );
+			bolt = trap->G2API_AddBolt( cent->ghoul2, 0, va( "*wsheath_%d", point ) );
+			if ( bolt < 0 && !ownSkel )
+			{
+				const cgWowSheath_t *sheath = CG_StockWowSheath( point );
+				if ( sheath && ( bolt = trap->G2API_AddBolt( cent->ghoul2, 0, sheath->bone ) ) >= 0 )
+				{
+					static const float identity[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 };
+					const float *u = saber->wowHasUnGrip ? saber->wowUnGrip : identity;
+					int r, c;
+					for ( r = 0; r < 3; r++ )
+					{
+						for ( c = 0; c < 4; c++ )
+						{
+							wowMatrix[r * 4 + c] = sheath->m[r * 4] * u[c] + sheath->m[r * 4 + 1] * u[4 + c] + sheath->m[r * 4 + 2] * u[8 + c]
+								+ ( c == 3 ? sheath->m[r * 4 + 3] : 0.0f );
+						}
+					}
+					place = CG_HOLSTER_WOW;
+				}
+			}
+		}
+		if ( bolt < 0 && !sword )
+		{ // a lightsaber: the model's own belt socket (own skeletons, the Durasteel Studio's SWTOR characters)
+			bolt = trap->G2API_AddBolt( cent->ghoul2, 0, s ? "*holster_l" : "*holster_r" );
+		}
+		if ( bolt < 0 )
+		{ // the hip or the back (a two-handed staff on the back)
+			place = ( saber->saberFlags & SFL_TWO_HANDED ) && saber->holsterPlace == SABER_HOLSTER_NONE
+				? SABER_HOLSTER_BACK : CG_SaberHolsterPlace( saber );
+			if ( !place )
+			{
+				place = SABER_HOLSTER_HIPS;
+			}
+			bolt = trap->G2API_AddBolt( cent->ghoul2, 0, place == SABER_HOLSTER_BACK ? "*back" : ( s ? "*hip_l" : "*hip_r" ) );
+			if ( bolt >= 0 && place != SABER_HOLSTER_BACK && !s )
+			{
+				place = CG_HOLSTER_RHIP;
+			}
+		}
+		if ( bolt < 0 )
+		{
+			continue;
+		}
+
+		trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt, &boltMat, cent->turAngles, cent->lerpOrigin, cg.time,
+			cgs.gameModels, cent->modelScale );
+		CG_HolsterOffsetMatrix( place, sword, wowMatrix, &offset );
+		holsterG2 = CG_HolsterGhoul2( num, s, saber );
+		if ( !holsterG2 )
+		{
+			continue;
+		}
+		if ( CG_HolsterOverrideRoot( holsterG2, &offset, place ) )
+		{ // the hilt at the tag and the turn as the hilt's own root-bone override - exactly as a hilt linked to the
+		  // tag gets it (CG_SetHolsterMatrix), so a model whose root bone is turned (a WoW weapon) hangs the same
+			world = boltMat;
+		}
+		else
+		{ // (an engine without the NicJK extension: the turn folded into the hilt's place)
+			for ( i = 0; i < 3; i++ )
+			{ // world = bolt * offset
+				for ( j = 0; j < 4; j++ )
+				{
+					world.matrix[i][j] = boltMat.matrix[i][0] * offset.matrix[0][j] + boltMat.matrix[i][1] * offset.matrix[1][j]
+						+ boltMat.matrix[i][2] * offset.matrix[2][j] + ( j == 3 ? boltMat.matrix[i][3] : 0.0f );
+				}
+			}
+		}
+
+		memset( &ent, 0, sizeof( ent ) );
+		for ( i = 0; i < 3; i++ )
+		{
+			vec3_t col;
+			VectorSet( col, world.matrix[0][i], world.matrix[1][i], world.matrix[2][i] );
+			VectorNormalize2( col, axis[i] );
+			ent.origin[i] = world.matrix[i][3];
+		}
+		CG_AxisToAnglesNJ( axis, ent.angles );
+		AnglesToAxis( ent.angles, ent.axis );
+
+		VectorCopy( ent.origin, ent.oldorigin );
+		VectorCopy( body->lightingOrigin, ent.lightingOrigin );
+		ent.renderfx = body->renderfx & ( RF_THIRD_PERSON | RF_LIGHTING_ORIGIN | RF_MINLIGHT | RF_SHADOW_PLANE );
+		ent.shadowPlane = body->shadowPlane;
+		ent.ghoul2 = holsterG2;
+		ent.radius = 32;
+		VectorCopy( cent->modelScale, ent.modelScale );
+		trap->R_AddRefEntityToScene( &ent );
+		if ( cg_poseDebug.integer == 8 )
+		{ // (tests: once per change - weapon, model, saber, where it hangs and from which setting)
+			static int lastSwitch[MAX_CLIENTS][MAX_SABERS];
+			const int sig = 1 + bolt + 1000 * place + 100000 * cent->currentState.weapon;
+			if ( lastSwitch[num][s] != sig )
+			{
+				lastSwitch[num][s] = sig;
+				Com_Printf( "holster(weapon switch): ent %d %s %s hand %s: another weapon out (weapon %d) - on the body (bolt %d, %s) t %d\n",
+					num, ci->modelName, s ? "off" : "main", saber->name, cent->currentState.weapon, bolt,
+					CG_HolsterSourceName( hsrc, place ), cg.time );
+			}
+		}
+	}
+}
+
 void CG_Player( centity_t *cent ) {
 	clientInfo_t	*ci;
 	refEntity_t		legs;
@@ -15728,6 +16788,11 @@ void CG_Player( centity_t *cent ) {
 	}
 
 	ScaleModelAxis(&legs);
+
+	// WoW emitters of the model, attached to its bolts (cg_m2fx.c)
+	if ( !cl_paused.integer ) {
+		CG_M2FX_Player( cent, ci );
+	}
 
 	memset( &torso, 0, sizeof(torso) );
 
@@ -17133,22 +18198,36 @@ stillDoSaber:
 		BG_SI_SetLengthGradual(&ci->saber[1], cg.time);
 	}
 
-	if ( cent->currentState.weapon == WP_SABER && !cent->currentState.saberInFlight
-		&& CG_OwnSkeletonPlayer( ci->modelName ) )
-	{ // NicJK: an own-skeleton player's saber hangs on its belt (SWTOR's sockets: bolts *holster_r / *holster_l) once
-	  // it is off and its blades are in - in the hand again the moment it is lit. The hilt follows the bolt it is
-	  // linked to (G2 model link), so the blade code below finds it wherever it is.
+	if ( cent->currentState.weapon == WP_SABER && !cent->currentState.saberInFlight )
+	{ // NicJK: where an unlit hilt hangs. An own-skeleton player's sabers hang on its belt (SWTOR's sockets: bolts
+	  // *holster_r / *holster_l) once they are off and their blades are in; any player's off-hand weapon hangs at
+	  // its holsterPlace (lightsabers: hip, WoW weapons: their WoW sheathe place) once it is off - Dual switched to
+	  // Fast. In the hand again the moment it is lit. The hilt follows the bolt it is linked to (G2 model link), so
+	  // the blade code below and the blade effects find it wherever it is.
+		const qboolean ownSkel = CG_OwnSkeletonPlayer( ci->modelName );
 		int s, b;
 		for ( s = 0; s < MAX_SABERS; s++ )
 		{
-			int holster, link;
+			int holster = -1, link, place = 0, hsrc = 0;
+			float wowMatrix[12];
 			qboolean off;
+			// a melee weapon that is not a lightsaber (a WoW weapon, a bladeless sword) is put away when it is
+			// switched off; a lightsaber switched off stays in the hand, as in base JKA - only the off hand's,
+			// when a dual wielder switches it off to fight with one saber, goes to the belt (saberHolstered 1)
+			const qboolean sword = ( ci->saber[s].wowSheathe > 0 || ( ci->saber[s].saberFlags2 & SFL2_NO_BLADE ) ) ? qtrue : qfalse;
 
 			if ( !ci->saber[s].model[0] || !trap->G2API_HasGhoul2ModelOnIndex( &(cent->ghoul2), s + 1 ) )
 			{
 				continue;
 			}
-			off = ( cent->currentState.saberHolstered == 2 || ( s == 1 && cent->currentState.saberHolstered == 1 ) );
+			if ( !ownSkel && ( s == 1 ? !cg_offhandHolster.integer : ( !cg_saberHolster.integer || !sword ) )
+				&& !( ci->saber[s].wowSheathe > 0 && trap->G2API_AddBolt( cent->ghoul2, 0, "*wsheath_26" ) >= 0 ) )
+			{ // stock models: the off-hand weapon (cg_offhandHolster), and a main-hand sword (cg_saberHolster; a main-hand
+			  // lightsaber always stays in the hand; a model wow.export made wears both WoW weapons at its sheaths)
+				CG_SetHolsterMatrix( cent, s, 0, qfalse, NULL );
+				continue;
+			}
+			off = ( ( sword && cent->currentState.saberHolstered == 2 ) || ( s == 1 && cent->currentState.saberHolstered == 1 ) );
 			for ( b = 0; off && b < ci->saber[s].numBlades; b++ )
 			{
 				if ( ci->saber[s].blade[b].length > 0 )
@@ -17156,22 +18235,103 @@ stillDoSaber:
 					off = qfalse;
 				}
 			}
-			holster = trap->G2API_AddBolt( cent->ghoul2, 0, s ? "*holster_l" : "*holster_r" );
+			hsrc = 0;
+			if ( off )
+			{ // a holsters.cfg line for this model (and saber) says where (precedence 1-2)
+				const cgHolsterCfg_t *hc = CG_HolsterConfig( cent, ci, s, &hsrc );
+				if ( hc && ( holster = trap->G2API_AddBolt( cent->ghoul2, 0, hc->tag ) ) >= 0 )
+				{
+					memcpy( wowMatrix, hc->m, sizeof( wowMatrix ) );
+					place = CG_HOLSTER_CFG;
+				}
+				else
+				{
+					if ( hc && cg_poseDebug.integer == 8 )
+						Com_Printf( S_COLOR_YELLOW "holster: model %s has no tag %s (holsters.cfg) - the weapon's default is used\n", ci->modelName, hc->tag );
+					holster = -1;
+					hsrc = 0;
+				}
+			}
+			if ( holster < 0 && off && ci->saber[s].wowSheathe > 0 )
+			{ // a WoW weapon: at the sheath attachment of its sheathe type and hand, as WoW wears it - an own-skeleton
+			  // model's own tag, a stock model's game bone with that frame (the root override, after the weapon's
+			  // own grip is undone)
+				const int point = CG_WowSheathPoint( ci->saber[s].wowSheathe, s );
+				holster = trap->G2API_AddBolt( cent->ghoul2, 0, va( "*wsheath_%d", point ) );
+				if ( holster < 0 && !ownSkel && ( s == 1 ? cg_offhandHolster.integer : cg_saberHolster.integer ) )
+				{
+					const cgWowSheath_t *sheath = CG_StockWowSheath( point );
+					if ( sheath && ( holster = trap->G2API_AddBolt( cent->ghoul2, 0, sheath->bone ) ) >= 0 )
+					{
+						static const float identity[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 };
+						const float *u = ci->saber[s].wowHasUnGrip ? ci->saber[s].wowUnGrip : identity;
+						int r, c;
+						for ( r = 0; r < 3; r++ )
+						{
+							for ( c = 0; c < 4; c++ )
+							{
+								wowMatrix[r * 4 + c] = sheath->m[r * 4] * u[c] + sheath->m[r * 4 + 1] * u[4 + c] + sheath->m[r * 4 + 2] * u[8 + c]
+									+ ( c == 3 ? sheath->m[r * 4 + 3] : 0.0f );
+							}
+						}
+						place = CG_HOLSTER_WOW;
+					}
+				}
+			}
+			if ( ownSkel && holster < 0 )
+			{
+				holster = trap->G2API_AddBolt( cent->ghoul2, 0, s ? "*holster_l" : "*holster_r" );
+			}
+			if ( off && holster < 0 && !ownSkel && ( s == 1 ? cg_offhandHolster.integer : cg_saberHolster.integer )
+				&& ( s == 1 || ci->saber[s].wowSheathe <= 0 ) )
+			{ // a lightsaber off on the game's skeleton - kept apart from the WoW sheaths above: a model with its own belt
+			  // tags (the Durasteel Studio's SWTOR characters on the game's skeleton: SWTOR's belt sockets, as on their
+			  // SWTOR-skeleton versions) hangs it there as it is; any other on its hips as single player does - the main
+			  // hand's on the right (*hip_r), the off hand's on the left (*hip_l)
+				if ( ci->saber[s].wowSheathe <= 0 && !( ci->saber[s].saberFlags2 & SFL2_NO_BLADE ) )
+				{
+					holster = trap->G2API_AddBolt( cent->ghoul2, 0, s ? "*holster_l" : "*holster_r" );
+				}
+				if ( holster < 0 )
+				{
+					place = CG_SaberHolsterPlace( &ci->saber[s] );
+					if ( place )
+					{
+						holster = trap->G2API_AddBolt( cent->ghoul2, 0, place == SABER_HOLSTER_BACK ? "*back" : ( s ? "*hip_l" : "*hip_r" ) );
+						if ( holster < 0 )
+						{
+							place = 0;
+						}
+						else if ( place != SABER_HOLSTER_BACK && !s )
+						{
+							place = CG_HOLSTER_RHIP;
+						}
+					}
+				}
+			}
 			link = ( off && holster >= 0 ) ? holster : ( ( ci->saber[s].saberFlags & SFL_BOLT_TO_WRIST ) ? 3 + s : s );
 			if ( cg_poseDebug.integer == 8 )
 			{	// (tests: each change of where a saber hangs)
 				static int lastLink[MAX_GENTITIES][MAX_SABERS];
 				if ( lastLink[cent->currentState.number][s] != link + 1 )
-				{
+				{ // (once per change: model, saber, why it hangs or stays, where, from which setting)
 					lastLink[cent->currentState.number][s] = link + 1;
-					Com_Printf( "holster: ent %d saber %d link %d (holster bolt %d, holstered %d, length %.1f) t %d\n",
-						cent->currentState.number, s, link, holster, cent->currentState.saberHolstered,
-						ci->saber[s].blade[0].length, cg.time );
+					Com_Printf( "holster: ent %d %s %s hand %s: %s%s (bolt %d, %s; holstered %d, blade %.1f) t %d\n",
+						cent->currentState.number, ci->modelName, s ? "off" : "main", ci->saber[s].name,
+						( off && holster >= 0 ) ? ( sword ? "a sword switched off - put away" : "the off hand in Fast stance - on the belt" )
+							: ( sword ? "in the hand (drawn)" : "in the hand (a lightsaber switched off stays in the hand)" ),
+						( off && holster < 0 ) ? " - NO TAG FOR IT, stays in the hand" : "",
+						holster, ( off && holster >= 0 ) ? CG_HolsterSourceName( hsrc, place ) : "-",
+						cent->currentState.saberHolstered, ci->saber[s].blade[0].length, cg.time );
 				}
 			}
 			trap->G2API_SetBoltInfo( cent->ghoul2, s + 1, link );
+			CG_SetHolsterMatrix( cent, s, ( off && holster >= 0 ) ? place : 0,
+				( ci->saber[s].wowSheathe > 0 || ( ci->saber[s].saberFlags2 & SFL2_NO_BLADE ) ), wowMatrix );
 		}
 	}
+
+	CG_DrawWeaponSwitchHolsters( cent, ci, &legs );
 
 	if (drawPlayerSaber)
 	{

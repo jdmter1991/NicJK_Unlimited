@@ -486,6 +486,171 @@ void UI_DoSaber( vec3_t origin, vec3_t dir, float length, float lengthMax, float
 	trap->R_AddRefEntityToScene( &sbak );
 }
 
+
+// NicJK: the saber screen's preview in the SFX blade style the game uses (cg_SFXSabers): a still blade as the game draws
+// it for each film style (cg_players.c CG_DoSFXSaber*): that style's glow and core shaders for the colour (ROTS Blu-ray
+// and OT Restored grades as set), its sizes with the cg_SFXSabersGlowSize* / CoreSize* settings, its glow strength per
+// colour; a still blade is drawn twice there (the blade and its trail at the same place), so it is here.
+static const char *UI_SFXColourName( saber_colors_t color )
+{
+	switch ( color ) {
+	case SABER_RED:		return "red";
+	case SABER_ORANGE:	return "orange";
+	case SABER_YELLOW:	return "yellow";
+	case SABER_GREEN:	return "green";
+	case SABER_PURPLE:	return "purple";
+	case SABER_BLUE:	return "blue";
+	default:			return NULL;	// RGB and the rest
+	}
+}
+
+static float UI_SFXSize( const char *cvar )
+{
+	const float v = trap->Cvar_VariableValue( cvar );
+	return v < 0.1f ? 0.1f : v;	// (as the game's CG_SFXSIZE)
+}
+
+static qboolean UI_DoSFXSaber( int style, vec3_t origin, vec3_t dir, float length, float lengthMax, float radius,
+	saber_colors_t color, int bnum )
+{
+	const char *c = UI_SFXColourName( color );
+	const qboolean rotsBluray = (qboolean)( trap->Cvar_VariableValue( "cg_SFXSabersROTSBluray" ) == 1.0f );
+	const qboolean otRestored = (qboolean)( trap->Cvar_VariableValue( "cg_SFXSabersOTrestored" ) == 1.0f );
+	char glowName[MAX_QPATH], coreName[MAX_QPATH];
+	const char *glowSize, *coreSize;
+	qhandle_t glow, core;
+	vec3_t mid, rgb = { 1, 1, 1 };
+	refEntity_t saber;
+	float len, v1, v2, radiusmult, effectradius, coreradius, effectalpha, rgbScale = 0.66f;
+	int i, pass;
+
+	if ( length < 0.5f )
+		return qtrue;
+
+	switch ( style ) {
+	case 1:		// TPM
+		Com_sprintf( glowName, sizeof( glowName ), c ? "gfx/effects/sabers/%s_glow_tpm4k" : "gfx/effects/sabers/RGBglow1_tpm4k", c );
+		Q_strncpyz( coreName, "SFX_Sabers/saber_blade_tpm_4k", sizeof( coreName ) );
+		glowSize = "cg_SFXSabersGlowSizeTPM"; coreSize = "cg_SFXSabersCoreSizeTPM";
+		break;
+	case 11:	// TPM theatrical
+		Com_sprintf( glowName, sizeof( glowName ), c ? "gfx/effects/sabers/%s_glow_tpm" : "gfx/effects/sabers/RGBglow1_tpm", c );
+		Q_strncpyz( coreName, "SFX_Sabers/saber_blade_tpm", sizeof( coreName ) );
+		glowSize = "cg_SFXSabersGlowSizeTPM"; coreSize = "cg_SFXSabersCoreSizeTPM";
+		break;
+	case 2:		// AOTC
+		Com_sprintf( glowName, sizeof( glowName ), c ? "gfx/effects/sabers/%s_glow_aotc" : "gfx/effects/sabers/RGBglow1ep2_theatrical", c );
+		Q_strncpyz( coreName, "SFX_Sabers/saber_blade_aotc", sizeof( coreName ) );
+		glowSize = "cg_SFXSabersGlowSizeAOTC"; coreSize = "cg_SFXSabersCoreSizeAOTC";
+		break;
+	case 3:		// ROTS (Blu-ray grade for red, green, purple, blue when set)
+		if ( !c )
+			Q_strncpyz( glowName, "gfx/effects/sabers/RGBglow1_rots", sizeof( glowName ) );
+		else
+			Com_sprintf( glowName, sizeof( glowName ), "gfx/effects/sabers/%s_glow_rots%s", c,
+				( rotsBluray && ( color == SABER_RED || color == SABER_GREEN || color == SABER_PURPLE || color == SABER_BLUE ) ) ? "_bluray" : "" );
+		Q_strncpyz( coreName, "SFX_Sabers/saber_blade", sizeof( coreName ) );
+		glowSize = "cg_SFXSabersGlowSizeROTS"; coreSize = "cg_SFXSabersCoreSizeROTS";
+		break;
+	case 4:		// OT (restored grade for red, green, blue when set)
+	{
+		const char *rest = ( otRestored && ( color == SABER_RED || color == SABER_GREEN || color == SABER_BLUE ) ) ? "_restored" : "";
+		Com_sprintf( glowName, sizeof( glowName ), "gfx/effects/sabers/ot_%s_glow%s", c ? c : "rgb", c ? rest : "" );
+		Com_sprintf( coreName, sizeof( coreName ), "SFX_Sabers/ot_%s_blade%s", c ? c : "rgb", c ? rest : "" );
+		glowSize = "cg_SFXSabersGlowSizeOT"; coreSize = "cg_SFXSabersCoreSizeOT";
+		break;
+	}
+	case 44:	// McQuarrie
+		Com_sprintf( glowName, sizeof( glowName ), "gfx/effects/sabers/mcquarrie_%s_glow", c ? c : "rgb" );
+		Com_sprintf( coreName, sizeof( coreName ), "SFX_Sabers/mcquarrie_%s_blade", c ? c : "rgb" );
+		glowSize = "cg_SFXSabersGlowSizeMcquarrie"; coreSize = "cg_SFXSabersCoreSizeMcquarrie";
+		break;
+	case 7:		// Ahsoka
+		Com_sprintf( glowName, sizeof( glowName ), "gfx/effects/sabers/ahsoka_%s_glow", c ? c : "rgb" );
+		Com_sprintf( coreName, sizeof( coreName ), "SFX_Sabers/ahsoka_%s_blade", c ? c : "rgb" );
+		glowSize = "cg_SFXSabersGlowSizeAhsoka"; coreSize = "cg_SFXSabersCoreSizeAhsoka";
+		rgbScale = 0.77f;
+		break;
+	default:
+		return qfalse;	// (vanilla, Vanilla + SFX Trail: the game's own blade)
+	}
+	if ( color == SABER_BLACK || color == SABER_REDBLACK ) {	// (the game's black blades in every style)
+		Q_strncpyz( glowName, color == SABER_REDBLACK ? "gfx/effects/sabers/redblackglow" : "gfx/effects/sabers/blackglow", sizeof( glowName ) );
+		Q_strncpyz( coreName, color == SABER_REDBLACK ? "gfx/effects/sabers/redblackcore" : "gfx/effects/sabers/blackcore", sizeof( coreName ) );
+	}
+	glow = trap->R_RegisterShaderNoMip( glowName );
+	core = trap->R_RegisterShaderNoMip( coreName );
+
+	VectorMA( origin, length * 0.5f, dir, mid );
+	len = VectorLength( mid );	// (the preview's camera sits at the origin)
+	if ( len > 4000 )
+		len = 4000;
+	else if ( len < 1 )
+		len = 1;
+	v1 = ( len + 400 ) / 400;
+	v2 = ( len + 4000 ) / 4000;
+	radiusmult = ( length < lengthMax ) ? 0.5f + ( ( length / lengthMax ) / 2 ) : 1.0f;
+
+	if ( style == 4 || style == 44 ) {
+		const float radiusRange = radius * 0.075f, radiusStart = radius / 3.0f;
+		coreradius = ( radiusStart + Q_flrand( -1.0f, 1.0f ) * radiusRange ) * radiusmult * UI_SFXSize( coreSize );
+		effectradius = ( radius + Q_flrand( -1.0f, 1.0f ) * radiusRange ) * radiusmult * UI_SFXSize( glowSize );
+	}
+	else {
+		coreradius = ( ( radius * 0.4f * v2 ) + Q_flrand( -0.9f, 0.9f ) * 0.1f ) * radiusmult * UI_SFXSize( coreSize );
+		effectradius = ( ( radius * 1.6f * v1 ) + 1.5f * 0.1f ) * radiusmult * UI_SFXSize( glowSize );
+	}
+
+	// a still blade's glow: half strength, times the colour's own (the game's numbers)
+	if ( color == SABER_BLUE )
+		effectalpha = 0.5f;
+	else if ( color == SABER_GREEN || color == SABER_YELLOW || color == SABER_ORANGE )
+		effectalpha = 0.5f * 0.75f;
+	else
+		effectalpha = 0.5f * 0.85f;
+
+	if ( color >= SABER_RGB ) {
+		UI_RGBForSaberColor( color, rgb, bnum );
+		VectorScale( rgb, rgbScale * 255.0f, rgb );
+	}
+
+	for ( pass = 0; pass < 2; pass++ ) {	// (the blade, and its trail at the same place)
+		memset( &saber, 0, sizeof( saber ) );
+		if ( length - ( effectradius / 2 ) > 0 ) {
+			saber.radius = effectradius;
+			saber.saberLength = length - ( saber.radius / 2 );
+			VectorCopy( origin, saber.origin );
+			VectorCopy( dir, saber.axis[0] );
+			saber.reType = RT_SABER_GLOW;
+			saber.customShader = glow;
+			if ( color < SABER_RGB )
+				saber.shaderRGBA[0] = saber.shaderRGBA[1] = saber.shaderRGBA[2] = saber.shaderRGBA[3] = (byte)( 255 * effectalpha );
+			else {
+				for ( i = 0; i < 3; i++ )
+					saber.shaderRGBA[i] = (byte)( rgb[i] * effectalpha );
+				saber.shaderRGBA[3] = (byte)( 255 * effectalpha );
+			}
+			trap->R_AddRefEntityToScene( &saber );
+		}
+		memset( &saber, 0, sizeof( saber ) );
+		VectorMA( origin, length, dir, saber.origin );
+		VectorMA( origin, -1, dir, saber.oldorigin );
+		saber.customShader = core;
+		saber.reType = RT_LINE;
+		saber.radius = coreradius;
+		saber.shaderTexCoord[0] = saber.shaderTexCoord[1] = 1.0f;
+		if ( color < SABER_RGB )
+			saber.shaderRGBA[0] = saber.shaderRGBA[1] = saber.shaderRGBA[2] = saber.shaderRGBA[3] = 0xff;
+		else {
+			for ( i = 0; i < 3; i++ )
+				saber.shaderRGBA[i] = (byte)rgb[i];
+			saber.shaderRGBA[3] = 0xff;
+		}
+		trap->R_AddRefEntityToScene( &saber );
+	}
+	return qtrue;
+}
+
 void UI_SaberDrawBlade( itemDef_t *item, char *saberName, int saberModel, saberType_t saberType, vec3_t origin, vec3_t angles, int bladeNum )
 {
 	char bladeColorString[MAX_QPATH];
@@ -722,7 +887,9 @@ void UI_SaberDrawBlade( itemDef_t *item, char *saberName, int saberModel, saberT
 		return;
 	}
 
-	UI_DoSaber( bladeOrigin, axis[0], bladeLength, bladeLength, bladeRadius, bladeColor, 0, qfalse, 0, snum );
+	if ( !UI_DoSFXSaber( (int)trap->Cvar_VariableValue( "cg_SFXSabers" ), bladeOrigin, axis[0], bladeLength, bladeLength,
+		bladeRadius, bladeColor, snum ) )
+		UI_DoSaber( bladeOrigin, axis[0], bladeLength, bladeLength, bladeRadius, bladeColor, 0, qfalse, 0, snum );
 }
 
 void UI_GetSaberForMenu( char *saber, int saberNum )

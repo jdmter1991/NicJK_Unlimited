@@ -370,6 +370,8 @@ public:
 	// GPU Data
 	mat3x4_t boneMatrices[72];
 	uint32_t uboOffset;
+	int		uboFrame;		// tr.frameCount when the bones were last uploaded at uboOffset (RB_TransformBones)
+	int		drawnFrame;		// tr.frameCount when the front end last added this model's surfaces (R_AddGhoulSurfaces)
 
 	CBoneCache(const model_t *amod,const mdxaHeader_t *aheader) :
 		header(aheader),
@@ -380,6 +382,8 @@ public:
 
 		Com_Memset(boneMatrices, 0, sizeof(boneMatrices));
 		uboOffset = ~0U;
+		uboFrame = -1;
+		drawnFrame = -1;
 
 		mSmoothingActive=false;
 		mUnsquash=false;
@@ -968,7 +972,9 @@ static int G2_LodHysteresis( const void *key, const float flod, int lod, const i
 			g2LodStatTime = now;
 		}
 	}
-	if ( slot ) {
+	// only the main view keeps its level: a mirror or portal view that sees the model at another size used to overwrite
+	// it, and the two views then flipped each other's level every frame
+	if ( slot && tr.viewParms.portalView == PV_NONE ) {
 		slot->key = key;
 		slot->lod = lod;
 		slot->frame = tr.frameCount;
@@ -2574,12 +2580,23 @@ void RenderSurfaces(CRenderSurface &RS) //also ended up just ripping right from 
 
 			// match the surface name to something in the skin file
 			shader = tr.defaultShader;
-			for ( j = 0 ; j < RS.skin->numSurfaces ; j++ )
+			// a small cache of where the name was found last time, for this skin and surface: a hit costs one
+			// comparison instead of a loop over the skin (it is checked by name, so a stale entry is only a miss)
+			static struct { const skin_t *skin; const void *surf; int j; } skinCache[4096];
+			const uintptr_t hk = ( (uintptr_t)RS.skin >> 4 ) ^ ( (uintptr_t)surfInfo >> 2 );
+			auto &ce = skinCache[( hk ^ ( hk >> 12 ) ) & ( ARRAY_LEN( skinCache ) - 1 )];
+			if ( ce.skin == RS.skin && ce.surf == surfInfo && ce.j < RS.skin->numSurfaces
+				&& !strcmp( RS.skin->surfaces[ce.j]->name, surfInfo->name ) )
+			{
+				shader = (shader_t*)RS.skin->surfaces[ce.j]->shader;
+			}
+			else for ( j = 0 ; j < RS.skin->numSurfaces ; j++ )
 			{
 				// the names have both been lowercased
 				if ( !strcmp( RS.skin->surfaces[j]->name, surfInfo->name ) )
 				{
 					shader = (shader_t*)RS.skin->surfaces[j]->shader;
+					ce.skin = RS.skin; ce.surf = surfInfo; ce.j = j;
 					break;
 				}
 			}
@@ -3497,6 +3514,8 @@ void R_AddGhoulSurfaces( trRefEntity_t *ent ) {
 			}
 			whichLod = G2_ComputeLOD( ent, ghoul2[i].currentModel, ghoul2[i].mLodBias, &ghoul2[i] );
 			G2_FindOverrideSurface(-1,ghoul2[i].mSlist); //reset the quick surface override lookup;
+			if ( ghoul2[i].mBoneCache )
+				ghoul2[i].mBoneCache->drawnFrame = tr.frameCount;	// its bones are needed this frame (RB_TransformBones)
 
 #ifdef _G2_GORE
 			CGoreSet *gore=0;
@@ -3626,8 +3645,49 @@ static inline float G2_GetVertBoneWeightNotSlow( const mdxmVertex_t *pVert, cons
 	return fBoneWeight;
 }
 
+// The bones the mesh's vertices are weighted to, over every surface of every LOD (the GPU skinning shader reads only
+// these slots of the bone block). Stored in the model data on its first draw; JK2 models' references are already
+// remapped by then (R_LoadMDXM).
+static void G2_FindUsedBones( mdxmData_t *glm, size_t skeletonBones )
+{
+	static byte used[256];
+	const mdxmHeader_t *mdxm = glm->header;
+	glm->usedBonesState = 2;
+	if ( !mdxm || skeletonBones > ARRAY_LEN( used ) )
+		return;
+	Com_Memset( used, 0, sizeof( used ) );
+	const mdxmLOD_t *lod = (const mdxmLOD_t *)( (const byte *)mdxm + mdxm->ofsLODs );
+	for ( int l = 0; l < mdxm->numLODs; l++ ) {
+		const mdxmSurface_t *surf = (const mdxmSurface_t *)( (const byte *)lod + sizeof( mdxmLOD_t ) + ( mdxm->numSurfaces * sizeof( mdxmLODSurfOffset_t ) ) );
+		for ( int i = 0; i < mdxm->numSurfaces; i++ ) {
+			const int *boneRef = (const int *)( (const byte *)surf + surf->ofsBoneReferences );
+			for ( int j = 0; j < surf->numBoneReferences; j++ ) {
+				if ( boneRef[j] < 0 || (size_t)boneRef[j] >= skeletonBones )
+					return;		// a reference outside the skeleton: keep evaluating every bone
+				used[boneRef[j]] = 1;
+			}
+			surf = (const mdxmSurface_t *)( (const byte *)surf + surf->ofsEnd );
+		}
+		lod = (const mdxmLOD_t *)( (const byte *)lod + lod->ofsEnd );
+	}
+	glm->numUsedBones = 0;
+	for ( size_t b = 0; b < skeletonBones; b++ ) {
+		if ( used[b] )
+			glm->usedBones[glm->numUsedBones++] = (unsigned short)b;
+	}
+	glm->usedBonesState = 1;
+}
+
 void RB_TransformBones( const trRefEntity_t *ent, const trRefdef_t *refdef )
 {
+	static cvar_t *r_ghoul2BoneCache = NULL, *r_ghoul2UsedBones = NULL;
+	if ( !r_ghoul2BoneCache ) {
+		r_ghoul2BoneCache = ri.Cvar_Get( "r_ghoul2BoneCache", "1", CVAR_ARCHIVE_ND, "GPU-skinned Ghoul2 models: 1 = upload bones once per frame and only for models drawn this frame, 0 = every view, every model (old)" );
+		r_ghoul2UsedBones = ri.Cvar_Get( "r_ghoul2UsedBones", "1", CVAR_ARCHIVE_ND, "GPU-skinned Ghoul2 models: 1 = evaluate only the bones the mesh is weighted to, 0 = every bone of the skeleton (old)" );
+	}
+	const bool boneCache = r_ghoul2BoneCache->integer != 0;
+	const bool usedBones = r_ghoul2UsedBones->integer != 0;
+
 	if (!ent->e.ghoul2 || !G2API_HaveWeGhoul2Models(*((CGhoul2Info_v *)ent->e.ghoul2)))
 		return;
 
@@ -3682,6 +3742,19 @@ void RB_TransformBones( const trRefEntity_t *ent, const trRefdef_t *refdef )
 			continue;
 		}
 
+		// r_ghoul2BoneCache 1: bones are evaluated in the back end after the whole frame's scenes are set up, so every
+		// view of a frame (mirrors, portals, the screen-map copy) gets the same matrices: upload them once per frame and
+		// reuse the offset. A model the front end did not add this frame (culled in every view) needs none at all.
+		if ( boneCache && g2Info.mBoneCache ) {
+			CBoneCache *bc0 = g2Info.mBoneCache;
+			if ( bc0->drawnFrame != tr.frameCount ) {
+				bc0->uboOffset = ~0U;
+				continue;
+			}
+			if ( bc0->uboFrame == tr.frameCount && bc0->uboOffset != ~0U )
+				continue;
+		}
+
 		if (j && g2Info.mModelBoltLink != -1)
 		{
 			int	boltMod = (g2Info.mModelBoltLink >> MODEL_SHIFT) & MODEL_AND;
@@ -3697,8 +3770,6 @@ void RB_TransformBones( const trRefEntity_t *ent, const trRefdef_t *refdef )
 		}
 
 		CBoneCache *bc = g2Info.mBoneCache;
-		//if (bc->uboGPUFrame == currentFrameNum)
-		//	return;
 
 		size_t boneSize = PAD(sizeof(mat3x4_t) * bc->mBones.size(), (VkDeviceSize)vk.uniform_alignment);
 		mat3x4_t *dst = (mat3x4_t *)vk_reserve_uniform( boneSize, &bc->uboOffset);
@@ -3707,6 +3778,8 @@ void RB_TransformBones( const trRefEntity_t *ent, const trRefdef_t *refdef )
 		// buffer even when this model has fewer bones
 		if ( dst && bc->uboOffset + sizeof( vkUniformBones_t ) > vk.geometry_buffer_size )
 		{
+			if ( vk.geometry_buffer_size_new < vk.geometry_buffer_size * 2 )
+				vk.geometry_buffer_size_new = vk.geometry_buffer_size * 2;		// grow before the next frame
 			bc->uboOffset = ~0U;
 			dst = NULL;
 		}
@@ -3714,12 +3787,26 @@ void RB_TransformBones( const trRefEntity_t *ent, const trRefdef_t *refdef )
 		if (!dst)
 			return;
 
-		for ( size_t bone = 0, count = bc->mBones.size(); bone < count; ++bone ) {
-			const mdxaBone_t &b = bc->EvalRender(bone);
-			Com_Memcpy( dst + bone, b.matrix, sizeof(mat3x4_t) );
+		const size_t count = bc->mBones.size();
+		mdxmData_t *glm = ( usedBones && g2Info.currentModel && g2Info.currentModel->type == MOD_MDXM ) ? g2Info.currentModel->data.glm : NULL;
+		if ( glm && glm->usedBonesState == 0 )
+			G2_FindUsedBones( glm, count );
+		if ( glm && glm->usedBonesState == 1 ) {
+			// only the bones a vertex is weighted to: the shader reads no other slot (their parents are still
+			// evaluated inside EvalRender, and bolts are evaluated on demand by the game code)
+			for ( int k = 0; k < glm->numUsedBones; ++k ) {
+				const int bone = glm->usedBones[k];
+				const mdxaBone_t &b = bc->EvalRender( bone );
+				Com_Memcpy( dst + bone, b.matrix, sizeof(mat3x4_t) );
+			}
+		} else {
+			for ( size_t bone = 0; bone < count; ++bone ) {
+				const mdxaBone_t &b = bc->EvalRender(bone);
+				Com_Memcpy( dst + bone, b.matrix, sizeof(mat3x4_t) );
+			}
 		}
 
-		//bc->uboGPUFrame = currentFrameNum;
+		bc->uboFrame = tr.frameCount;
 	}
 }
 

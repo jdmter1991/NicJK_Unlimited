@@ -1704,6 +1704,7 @@ typedef struct cgMedia_s {
 	qhandle_t	blueSaberGlowShaderAhsoka;
 	qhandle_t	purpleSaberGlowShaderAhsoka;
 	qhandle_t	rgbSaberGlowShaderAhsoka; // Niksata Edit
+	qhandle_t	ahsokaTrailShader[SABER_RGB + 1];	// NicJK: the Ahsoka motion trail, red..purple, rgb
 
 	//sfx OT // Niksata Edit
 	qhandle_t	ShaderSaberBladeOT;
@@ -2391,8 +2392,17 @@ typedef struct cgs_s {
 	int			jcinfo;
 	int			jcinfo2;
 	int         taystJKinfo;
-	int         mb2manualblock;	// server's g_mb2manualblock, for predicting the guard
+	int         manualBlock;	// server's g_manualBlock: the Manual Block Button is allowed (for predicting it)
 	int         jk2_102sabersystem;	// server's g_jk2_102sabersystem (JK2 1.02 saber system)
+	int			exLedgeGrab;		// NicJK server's g_ledgeGrab (the ledge grab)
+	int			exSPAttacks;	// NicJK server's g_spAttacks (the Single Player attacks)
+	int			exAcrobaticAttacks;		// NicJK server's g_acrobaticAttacks (acrobatic attacks: flips, jump attacks and kicks)
+	int			exBossMelee;	// NicJK server's g_bossMelee (Single Player boss melee)
+	int			exSPForces;	// NicJK server's g_spForces (the Single Player Force)
+	int			exForceCombo;		// NicJK server's g_forceCombo
+	float		exGripSpeedScale;	// NicJK server's g_gripSpeedScale
+	int			exSaberNoForceDrain;	// NicJK server's g_saberNoForceDrain
+	int         jkajk2sabersystem;	// server's g_jka_jk2_102sabersystem (fourth system "jka_jk2_1.02"; 0 while the JK2 1.02 one is on)
 	qboolean	pluginSet;
 	qboolean	legacyProtocol; //for compatibility with 1.00 servers
 	qboolean	baseGame; //runs Raven's SDK game code (retail or an SDK-built mod), not OpenJK's
@@ -2757,6 +2767,14 @@ CosmeticUnlocks_t cosmeticUnlocks[MAX_COSMETIC_UNLOCKS];
 //
 // cg_mapfx.c
 void CG_MapFX_Load( void );
+
+// cg_m2fx.c - World of Warcraft particle emitters of models exported by wow.export
+int CG_M2FX_ForModel( const char *modelPath );
+qboolean CG_M2FX_Active( int file );
+int CG_M2FX_PartForBolt( int file, const char *bolt );
+void CG_M2FX_Run( int file, int part, int key, const vec3_t boltOrigin, vec3_t modelAxis[3] );
+void CG_M2FX_Player( centity_t *cent, clientInfo_t *ci );
+void CG_M2FX_ModelAnim( int file, void *ghoul2, int modelIndex, int key );
 void CG_MapFX_Add( void );
 
 // cg_effects.c

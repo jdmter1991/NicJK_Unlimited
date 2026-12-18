@@ -140,12 +140,88 @@ void BG_CycleInven(playerState_t *ps, int direction);
 #define JK2SABER() ( cgs.jk2_102sabersystem != 0 )
 #endif
 
-// MB2 manual block is ignored while the JK2 1.02 saber system is on (1.02 blocks automatically).
+// JK2 1.02's ANIM_TOGGLEBIT (2048): 1.02 flipped it in torsoAnim / legsAnim each time an animation started, and some
+// of its tests compare those without masking it (saber locks, the blocked-pose hold, the flip and spin lists), so they
+// fail while the bit is set. Here the player's torsoFlip / legsFlip carry it (networked and predicted already; JKA
+// made them to replace the bit): in JK2 1.02 mode they flip on every start (BG_StartTorsoAnim / BG_StartLegsAnim),
+// and those tests read the animation with the bit added back. Every JKA animation number is below 2048.
+#define JK2_ANIM_TOGGLEBIT		2048
+#define JK2_TORSO_1_02(ps)		( (ps)->torsoAnim | ( (ps)->torsoFlip ? JK2_ANIM_TOGGLEBIT : 0 ) )
+#define JK2_LEGS_1_02(ps)		( (ps)->legsAnim | ( (ps)->legsFlip ? JK2_ANIM_TOGGLEBIT : 0 ) )
+
+// NicJK: the ledge grab (g_ledgeGrab) - the server's cvar; on clients its serverinfo (a NicJK server), or an
+// original server's cinfo bit (predicted as before)
 #ifdef _GAME
-#define MB2BLOCK() ( g_mb2manualblock.integer != 0 && !JK2SABER() )
+#define NJK_LEDGEGRAB() ( g_ledgeGrab.integer != 0 )
 #else
-#define MB2BLOCK() ( cgs.mb2manualblock != 0 && !JK2SABER() )
+#define NJK_LEDGEGRAB() ( cgs.exLedgeGrab != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_LEDGEGRAB ) )
 #endif
+
+// NicJK: the Single Player attacks (g_spAttacks): pull attacks, the SP kicks (two-sided, spin, hilt bash) and
+// the long leap - on NicJK's own server too (its cvar; clients its serverinfo), as before on other servers that have them.
+// NJK_ON_JAPLUS: connected to another mod's server that has them (clients only). NJK_NEWKICKS: the extra GLA kicks
+// NJK_NEWDFA: acrobatic attacks: flips, jump attacks and kicks (g_acrobaticAttacks). NJK_NEWDFA_GLA(optOut): the ones that need 's
+// own animations - on NicJK's server they play stock Single Player substitutes (BG_FixSaberMoveData), on an
+// original server only with the animations installed. NJK_PLUGIN_OPTOUT: a client's plugin opt-out.
+#ifdef _GAME
+#define NJK_SPATTACKS()			( g_spAttacks.integer != 0 )
+#define NJK_ON_JAPLUS()			( qfalse )
+#define NJK_NEWDFA()			( g_acrobaticAttacks.integer != 0 )
+#define NJK_NEWDFA_GLA(optOut)	( g_acrobaticAttacks.integer != 0 )
+#define NJK_PLUGIN_OPTOUT(bit)	( 0 )
+#else
+#define NJK_SPATTACKS()			( cgs.exSPAttacks != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_SPATTACKS ) )
+#define NJK_ON_JAPLUS()			( cgs.serverMod == SVMOD_JAPLUS )
+#define NJK_NEWDFA()			( cgs.exAcrobaticAttacks != 0 || JAPLUS_SERVER_HAS( JAPLUS_CINFO_NEWDFA ) )
+#define NJK_NEWDFA_GLA(optOut)	( cgs.exAcrobaticAttacks != 0 || ( JAPLUS_SERVER_HAS( JAPLUS_CINFO_NEWDFA ) && JAPLUS_GLA_MOVES( optOut ) ) )
+#define NJK_PLUGIN_OPTOUT(bit)	( cp_pluginDisable.integer & (bit) )
+#endif
+#define NJK_NEWKICKS()	NJK_NEWDFA_GLA( 0 )
+
+// NicJK: Single Player boss melee (g_bossMelee) - Tavion's ground slam, Alora's spin throw
+#ifdef _GAME
+#define NJK_SPBOSSMELEE()		( g_bossMelee.integer != 0 )
+#else
+#define NJK_SPBOSSMELEE()		( cgs.exBossMelee != 0 )
+#endif
+#define NJK_BOSSSLAM_POWER		50		// Force for Tavion's ground slam
+
+// NicJK: the Single Player Force (g_spForces) - 1 the SP Force animations, 2 also Sith Kiss and Jedi Tornado
+#ifdef _GAME
+#define NJK_SPFORCES()			( g_spForces.integer )
+#else
+#define NJK_SPFORCES()			( cgs.exSPForces )
+#endif
+// NicJK: the g_forceCombo and g_gripSpeedScale (speeds, so predicted)
+#ifdef _GAME
+#define NJK_FORCECOMBO()		( g_forceCombo.integer )
+#define NJK_GRIPSPEED()			( g_gripSpeedScale.value )
+#else
+#define NJK_FORCECOMBO()		( cgs.exForceCombo )
+#define NJK_GRIPSPEED()			( cgs.exGripSpeedScale )
+#endif
+// NicJK: the g_saberNoForceDrain - 1 special saber moves cost no force, 2 katas neither
+#ifdef _GAME
+#define NJK_SABERNODRAIN()		( g_saberNoForceDrain.integer )
+#else
+#define NJK_SABERNODRAIN()		( cgs.exSaberNoForceDrain )
+#endif
+
+// Manual Block Button (BUTTON_BLOCK, +block): allowed by the server's g_manualBlock (clients: its server info).
+// Each saber system declares who owns the block input: SHARED - the universal Manual Block Button, read through
+// BG_ManualBlockHeld, with the system's own block rules deciding what it blocks; NATIVE - the system's own block
+// button and rules (none yet; a faithful port of a game with its own block, such as Revenge of the Sith, would be).
+#ifdef _GAME
+#define NJK_MANUALBLOCK_ALLOWED() ( g_manualBlock.integer != 0 )
+#else
+#define NJK_MANUALBLOCK_ALLOWED() ( cgs.manualBlock != 0 )
+#endif
+typedef enum {
+	SABER_BLOCK_INPUT_SHARED,
+	SABER_BLOCK_INPUT_NATIVE
+} saberBlockInputPolicy_t;
+saberBlockInputPolicy_t BG_SaberBlockInputPolicy( void );
+qboolean BG_ManualBlockHeld( const playerState_t *ps, const usercmd_t *cmd );
 
 #ifdef _GAME
 #define JK2SWINGS(ps) (ps && (g_tweakSaber.integer & (1<<5)/*ST_NO_REDCHAIN*/) && !ps->stats[STAT_RACEMODE])

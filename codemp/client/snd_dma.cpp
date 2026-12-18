@@ -209,10 +209,25 @@ typedef struct
 	bool	bRelative;
 } loopSound_t;
 
-#define	MAX_LOOP_SOUNDS		32
+#define	MAX_LOOP_SOUNDS		128		// was 32: 31 saber hums plus jetpacks and ambient loops filled it in a 32-player fight
 
 int			numLoopSounds;
 loopSound_t	loopSounds[MAX_LOOP_SOUNDS];
+
+// The origin of the looping sound a channel plays. A looping channel's entnum is an entity number; it used to index
+// loopSounds directly, reading past the array for every entity above the table size.
+static const float *S_LoopOriginForChannel( const channel_t *ch ) {
+	static const vec3_t zero = { 0, 0, 0 };
+	for ( int k = 0; k < numLoopSounds; k++ ) {
+		if ( loopSounds[k].entnum == ch->entnum && loopSounds[k].sfx == ch->thesfx )
+			return loopSounds[k].origin;
+	}
+	for ( int k = 0; k < numLoopSounds; k++ ) {
+		if ( loopSounds[k].entnum == ch->entnum )
+			return loopSounds[k].origin;
+	}
+	return zero;
+}
 
 int			s_rawend;
 portable_samplepair_t	s_rawsamples[MAX_RAW_SAMPLES];
@@ -1326,9 +1341,10 @@ channel_t *S_OpenALPickChannel(int entnum, int entchannel)
 				if (ch->bLooping)
 				{
 					// Convert to Open AL co-ordinates
-					source_pos[0] = loopSounds[ch->entnum].origin[0];
-					source_pos[1] = loopSounds[ch->entnum].origin[2];
-					source_pos[2] = -loopSounds[ch->entnum].origin[1];
+					const float *lo = S_LoopOriginForChannel( ch );
+					source_pos[0] = lo[0];
+					source_pos[1] = lo[2];
+					source_pos[2] = -lo[1];
 				}
 				else
 				{
@@ -1366,9 +1382,10 @@ channel_t *S_OpenALPickChannel(int entnum, int entchannel)
 					if (ch->bLooping)
 					{
 						// Convert to Open AL co-ordinates
-						source_pos[0] = loopSounds[ch->entnum].origin[0];
-						source_pos[1] = loopSounds[ch->entnum].origin[2];
-						source_pos[2] = -loopSounds[ch->entnum].origin[1];
+						const float *lo = S_LoopOriginForChannel( ch );
+						source_pos[0] = lo[0];
+						source_pos[1] = lo[2];
+						source_pos[2] = -lo[1];
 					}
 					else
 					{
@@ -2032,8 +2049,22 @@ void S_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t velocit
   	if ( !s_soundStarted || s_soundMuted ) {
 		return;
 	}
+	// full: the new sound takes the slot of the farthest one if it is nearer (it used to be dropped, in entity order,
+	// so nearby sabers could be silent while far ones played)
+	int slot = numLoopSounds;
 	if ( numLoopSounds >= MAX_LOOP_SOUNDS ) {
-		return;
+		const float d = DistanceSquared( listener_origin, origin );
+		float farD = -1.0f;
+		for ( int k = 0; k < numLoopSounds; k++ ) {
+			const float dk = DistanceSquared( listener_origin, loopSounds[k].origin );
+			if ( dk > farD ) {
+				farD = dk;
+				slot = k;
+			}
+		}
+		if ( farD <= d ) {
+			return;
+		}
 	}
 
 	if ( sfxHandle < 0 || sfxHandle >= s_numSfx ) {
@@ -2050,32 +2081,33 @@ void S_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t velocit
 		Com_Error( ERR_DROP, "%s has length 0", sfx->sSoundName );
 	}
 	assert(!sfx->pMP3StreamHeader);
-	VectorCopy( origin, loopSounds[numLoopSounds].origin );
-	VectorCopy( velocity, loopSounds[numLoopSounds].velocity );
-	loopSounds[numLoopSounds].doppler = qfalse;
-	loopSounds[numLoopSounds].dopplerScale = 1.0;
-	loopSounds[numLoopSounds].sfx = sfx;
-	loopSounds[numLoopSounds].volume = SOUND_MAXVOL;
-	loopSounds[numLoopSounds].entnum = entityNum;
+	VectorCopy( origin, loopSounds[slot].origin );
+	VectorCopy( velocity, loopSounds[slot].velocity );
+	loopSounds[slot].doppler = qfalse;
+	loopSounds[slot].dopplerScale = 1.0;
+	loopSounds[slot].sfx = sfx;
+	loopSounds[slot].volume = SOUND_MAXVOL;
+	loopSounds[slot].entnum = entityNum;
 
 	if ( s_doppler->integer && VectorLengthSquared(velocity) > 0.0 ) {
 		vec3_t	out;
 		float	lena, lenb;
 
-		loopSounds[numLoopSounds].doppler = qtrue;
-		lena = DistanceSquared(listener_origin, loopSounds[numLoopSounds].origin);
-		VectorAdd(loopSounds[numLoopSounds].origin, loopSounds[numLoopSounds].velocity, out);
+		loopSounds[slot].doppler = qtrue;
+		lena = DistanceSquared(listener_origin, loopSounds[slot].origin);
+		VectorAdd(loopSounds[slot].origin, loopSounds[slot].velocity, out);
 		lenb = DistanceSquared(listener_origin, out);
 
-		loopSounds[numLoopSounds].dopplerScale = lenb/(lena*100);
-		if (loopSounds[numLoopSounds].dopplerScale > MAX_DOPPLER_SCALE) {
-			loopSounds[numLoopSounds].dopplerScale = MAX_DOPPLER_SCALE;
-		} else if (loopSounds[numLoopSounds].dopplerScale <= 1.0) {
-			loopSounds[numLoopSounds].doppler = qfalse;			// don't bother doing the math
+		loopSounds[slot].dopplerScale = lenb/(lena*100);
+		if (loopSounds[slot].dopplerScale > MAX_DOPPLER_SCALE) {
+			loopSounds[slot].dopplerScale = MAX_DOPPLER_SCALE;
+		} else if (loopSounds[slot].dopplerScale <= 1.0) {
+			loopSounds[slot].doppler = qfalse;			// don't bother doing the math
 		}
 	}
 
-	numLoopSounds++;
+	if ( slot == numLoopSounds )
+		numLoopSounds++;
 }
 
 

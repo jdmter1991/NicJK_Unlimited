@@ -660,6 +660,24 @@ static const cvarTable_t gameCvarTable[] = {
 };
 static const size_t gameCvarTableSize = ARRAY_LEN( gameCvarTable );
 
+static void G_SaberProfileEnforce( void );
+static const char *G_SaberProfileHeld( const vmCvar_t *vm );
+
+// NicJK: the expanded game settings and the Manual Block Button that the client's movement prediction needs, as one
+// server info key "njkx" (the separate keys would take ~200 of the server info's 1024 characters). Built from the
+// game's own values, so a saber system's profile is what the clients get. Order (never reorder, only append):
+// ledgeGrab spAttacks acrobaticAttacks bossMelee spForces forceCombo gripSpeedScale saberNoForceDrain manualBlock
+static void G_UpdateExpandedInfo( void ) {
+	static char last[MAX_CVAR_VALUE_STRING];
+	const char *s = va( "%d %d %d %d %d %d %g %d %d", g_ledgeGrab.integer, g_spAttacks.integer, g_acrobaticAttacks.integer,
+		g_bossMelee.integer, g_spForces.integer, g_forceCombo.integer, g_gripSpeedScale.value, g_saberNoForceDrain.integer,
+		g_manualBlock.integer );
+	if ( strcmp( s, last ) ) {
+		Q_strncpyz( last, s, sizeof( last ) );
+		trap->Cvar_Set( "njkx", s );
+	}
+}
+
 void G_RegisterCvars( void ) {
 	size_t i = 0;
 	const cvarTable_t *cv = NULL;
@@ -669,6 +687,9 @@ void G_RegisterCvars( void ) {
 		if ( cv->update )
 			cv->update();
 	}
+	G_SaberProfileEnforce();
+	trap->Cvar_Register( NULL, "njkx", "", CVAR_SERVERINFO | CVAR_ROM );
+	G_UpdateExpandedInfo();
 }
 
 void G_UpdateCvars( void ) {
@@ -683,9 +704,184 @@ void G_UpdateCvars( void ) {
 				if ( cv->update )
 					cv->update();
 
-				if ( cv->trackChange )
-					trap->SendServerCommand( -1, va("print \"Server: %s changed to %s\n\"", cv->cvarName, cv->vmCvar->string ) );
+				if ( cv->trackChange ) {
+					const char *held = G_SaberProfileHeld( cv->vmCvar );	// NicJK: the fourth system keeps its own value
+					if ( held && strcmp( held, cv->vmCvar->string ) )
+						trap->SendServerCommand( -1, va("print \"Server: %s changed to %s (the jka_jk2_1.02 saber system keeps %s while it is on)\n\"", cv->cvarName, cv->vmCvar->string, held ) );
+					else
+						trap->SendServerCommand( -1, va("print \"Server: %s changed to %s\n\"", cv->cvarName, cv->vmCvar->string ) );
+				}
 			}
 		}
+	}
+	G_SaberProfileEnforce();
+	G_UpdateExpandedInfo();
+}
+
+//
+// Fourth saber system "jka_jk2_1.02" (g_jka_jk2_102sabersystem)
+//
+// JKA's saber code with the tuning of serverjk2_1.02jka_EU_bots.cfg, as one profile. While the system is on,
+// every cvar listed here reads the profile's value: the value is written only into the game module's copy of
+// the cvar (vmCvar_t), never into the cvar itself, so nothing is archived and switching the system off gives
+// back each cvar's own value at once (and runs its update function, so jcinfo, the legacy-fix configstring and
+// the saber move table follow). It is applied every server frame after the cvars are read, so an admin
+// changing one of these cvars while the system is on has no effect until it is switched off.
+// g_tweakSaber 153426 = ST_JK2_DMGSYSTEM | ST_ALLOW_ROLLCANCEL | ST_FIXED_SABERSWITCH | ST_JK2RDFA |
+//   ST_FIXYELLOWDFA | ST_SPINREDDFA | ST_JK2LUNGE | ST_REDDFANOFORCE | ST_FASTCYCLE  (bits 1 4 6 8 9 10 12 14 17)
+// g_tweakForce 4740596 = FT_PUSHPULLKD | FT_FORCECOMBO | FT_PULLSTRENGTH | FT_JK2GRIP | FT_FASTGRIP |
+//   FT_PUSHPULLITEMS | FT_JK2KNOCKDOWN | FT_JK2PULLROLL | FT_GRIPDURINGROLL | FT_BUFFMINDTRICK | FT_FIXGRIPPEDREGEN
+//   (bits 2 4 5 6 7 8 10 12 14 19 22)
+//
+
+typedef struct saberProfileEntry_s {
+	vmCvar_t	*vmCvar;
+	const char	*value;
+} saberProfileEntry_t;
+
+static const saberProfileEntry_t saberProfile_jkajk2[] = {
+	// the other saber systems
+	// saber collision
+	{ &d_saberGhoul2Collision,			"1" },
+	{ &d_saberBoxTraceSize,				"0" },
+	{ &d_saberKickTweak,				"1" },
+	{ &d_saberSPStyleDamage,			"0" },
+	{ &d_projectileGhoul2Collision,		"1" },
+	{ &g_saberTraceSaberFirst,			"0" },
+	// blocking (Niksata's JA++ block system)
+	{ &g_saberAlwaysBlock,				"1" },
+	{ &japp_saberTweaks,				"1" },
+	{ &japp_saberBlockChanceMax,		"0.95" },
+	{ &japp_saberBlockChanceMin,		"0.95" },
+	{ &japp_saberBlockChanceScale,		"1.0" },
+	{ &japp_saberBlockStanceParity,		"999.0" },
+	{ &g_maxSaberDefense,				"3" },
+	// lightning blocking
+	{ &g_lightningBlockEnabled,			"1" },
+	{ &g_lightningBlockCost,			"5" },
+	{ &g_lightningBlockReduction,		"0.7" },
+	// fixes
+	{ &g_fixSaberDisarmBonus,			"1" },
+	{ &g_fixSaberInGrip,				"0" },
+	{ &g_fixSaberMoveData,				"1" },
+	// movement
+	{ &g_movementStyle,					"1" },
+	// damage
+	{ &g_saberDamageScale,				"1" },
+	{ &g_redDamageScale,				"1" },
+	{ &g_yellowDamageScale,				"1" },
+	{ &g_blueDamageScale,				"1" },
+	{ &g_backslashDamageScale,			"1" },
+	{ &g_redDFADamageScale,				"1" },
+	{ &g_flipKickDamageScale,			"1" },
+	{ &g_saberDmgDelay_Hit,				"0" },
+	{ &g_saberDmgDelay_Idle,			"350" },
+	{ &g_saberDmgDelay_Wound,			"0" },
+	{ &g_saberDmgVelocityScale,			"0" },
+	{ &g_saberTouchDmg,					"1" },
+	{ &g_saberDuelSPDamage,				"1" },
+	{ &g_forceDuelSPDamage,				"1" },
+	// saber locks
+	{ &g_saberLocking,					"1" },
+	{ &g_saberLockFactor,				"10" },
+	{ &g_saberLockRandomNess,			"1" },
+	// saber rules
+	{ &g_allowSaberSwitch,				"0" },
+	{ &g_friendlySaber,					"0" },
+	{ &g_tweakSaber,					"153426" },
+	// supporting Force settings
+	{ &g_tweakForce,					"4740596" },
+	{ &g_forceRegenTime,				"80" },
+	{ &g_forceDuelForceRegenTime,		"80" },
+	{ &g_saberDuelForceRegenTime,		"200" },
+	{ &g_fixLightning,					"0" },
+	{ &g_saberRestrictForce,			"0" },
+};
+
+static qboolean saberProfileWasActive = qfalse;
+
+qboolean G_SaberProfileActive( void ) {
+	return JKAJK2SABER() ? qtrue : qfalse;
+}
+
+static void G_SaberProfileRunUpdate( const vmCvar_t *vmCvar ) {
+	size_t i;
+	for ( i = 0; i < gameCvarTableSize; i++ ) {
+		if ( gameCvarTable[i].vmCvar == vmCvar ) {
+			if ( gameCvarTable[i].update )
+				gameCvarTable[i].update();
+			return;
+		}
+	}
+}
+
+// Writes the profile into the game's copies of the cvars while the system is on; gives back the cvars' own
+// values once when it goes off. Runs after every cvar read (G_RegisterCvars, G_UpdateCvars).
+// the value the fourth system holds for this cvar while it is on, else NULL
+static const char *G_SaberProfileHeld( const vmCvar_t *vm ) {
+	size_t i;
+	if ( !G_SaberProfileActive() )
+		return NULL;
+	for ( i = 0; i < ARRAY_LEN( saberProfile_jkajk2 ); i++ ) {
+		if ( saberProfile_jkajk2[i].vmCvar == vm )
+			return saberProfile_jkajk2[i].value;
+	}
+	return NULL;
+}
+
+static void G_SaberProfileEnforce( void ) {
+	const qboolean active = G_SaberProfileActive();
+	size_t i;
+
+	if ( !active && !saberProfileWasActive )
+		return;
+
+	for ( i = 0; i < ARRAY_LEN( saberProfile_jkajk2 ); i++ ) {
+		vmCvar_t *vm = saberProfile_jkajk2[i].vmCvar;
+		if ( active ) {
+			if ( !strcmp( vm->string, saberProfile_jkajk2[i].value ) )
+				continue;
+			Q_strncpyz( vm->string, saberProfile_jkajk2[i].value, sizeof( vm->string ) );
+			vm->value = atof( vm->string );
+			vm->integer = atoi( vm->string );
+		}
+		else {
+			vm->modificationCount = -1; // the engine copies the cvar's own value back
+			trap->Cvar_Update( vm );
+		}
+		G_SaberProfileRunUpdate( vm );
+	}
+
+	if ( active != saberProfileWasActive )
+		trap->Print( "Saber system jka_jk2_1.02 %s\n", active ? "on (profile applied)" : "off (cvars' own values back)" );
+	saberProfileWasActive = active;
+}
+
+// saberSystemInfo (server console / rcon): which saber system runs, and for jka_jk2_1.02 every profiled cvar's value as the
+// game reads it next to the cvar's own value (diagnostics; changes nothing)
+void Svcmd_SaberSystemInfo_f( void ) {
+	size_t i, j;
+	const char *name = JK2SABER() ? "jk2_1.02 (g_jk2_102sabersystem)"
+		: JKAJK2SABER() ? "jka_jk2_1.02 (g_jka_jk2_102sabersystem)" : "base JKA";
+
+	trap->Print( "Manual Block Button: %s\n", g_manualBlock.integer ? "allowed (players turn it on with cg_manualBlock 1 and bind +block)" : "not allowed (g_manualBlock 0)" );
+
+	trap->Print( "Saber system: %s\n", name );
+	if ( g_jka_jk2_102sabersystem.integer && JK2SABER() )
+		trap->Print( "  (g_jka_jk2_102sabersystem is 1 but g_jk2_102sabersystem overrides it)\n" );
+	trap->Print( "  %-30s %-12s %-12s %s\n", "cvar", "in use", "own value", "profile" );
+	for ( i = 0; i < ARRAY_LEN( saberProfile_jkajk2 ); i++ ) {
+		const vmCvar_t *vm = saberProfile_jkajk2[i].vmCvar;
+		const char *cvarName = "?";
+		char own[MAX_CVAR_VALUE_STRING];
+		for ( j = 0; j < gameCvarTableSize; j++ ) {
+			if ( gameCvarTable[j].vmCvar == vm ) {
+				cvarName = gameCvarTable[j].cvarName;
+				break;
+			}
+		}
+		trap->Cvar_VariableStringBuffer( cvarName, own, sizeof( own ) );
+		trap->Print( "  %-30s %-12s %-12s %s%s\n", cvarName, vm->string, own, saberProfile_jkajk2[i].value,
+			strcmp( vm->string, own ) ? "  (profile)" : "" );
 	}
 }

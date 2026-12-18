@@ -322,7 +322,7 @@ typedef struct animation_s {
 extern qboolean			BGPAFtextLoaded;
 extern animation_t		bgHumanoidAnimations[MAX_TOTALANIMATIONS];
 
-#define MAX_ANIM_FILES	64
+#define MAX_ANIM_FILES	160	// was 64: every independent humanoid in use takes one (bg_animremap.c AR_FindSkel)
 #define MAX_ANIM_EVENTS 512 // NicJK: was 300; MovieDuels-style per-model animevents.cfg files have up to 350 per block
 
 typedef enum
@@ -1718,7 +1718,7 @@ typedef enum {
 	LS_REFLECT_LR,
 	LS_REFLECT_LL,
 
-#ifdef _CGAME
+// (NicJK: in every module - its own server uses them with g_spAttacks)
 	// JA+ moves
 	LS_SPINATTACK_JAPLUS,
 	LS_MELEE_BACKKICK,
@@ -1726,7 +1726,9 @@ typedef enum {
 	LS_JUMP_BACKKICK_SPIN,
 	LS_JUMP_BACKFLIP_ATCK,
 	LS_FLIP_STAB,
-#endif
+	// NicJK: Single Player boss melee (g_bossMelee)
+	LS_ALORA_SPIN_THROW,
+
 
 	LS_MOVE_MAX//
 } saberMoveName_t;
@@ -1870,6 +1872,13 @@ typedef enum saber_styles_e {
 #define NEW_SABER_PARMS 1 //new .sab file features for jaPRO clientside
 
 #define SABER_NAME_LENGTH (64)
+// NicJK: saberInfo_t.holsterPlace
+#define SABER_HOLSTER_DEFAULT	0	// lightsabers: hip; WoW weapons: from wowSheathe
+#define SABER_HOLSTER_NONE		1	// stays in the hand (stock behaviour)
+#define SABER_HOLSTER_HIPS		2
+#define SABER_HOLSTER_BACK		3
+#define SABER_HOLSTER_LHIP		4
+
 typedef struct saberInfo_s {
 	char			name[SABER_NAME_LENGTH];				// entry in sabers.cfg, if any
 	char			fullName[SABER_NAME_LENGTH];			// the "Proper Name" of the saber, shown in UI
@@ -1941,6 +1950,14 @@ typedef struct saberInfo_s {
 	int				hitOtherEffect, hitOtherEffect2;		// none - if set, plays this effect when the saber/sword hits something else damagable (instead of "saber/saber_cut.efx")
 	int				bladeEffect, bladeEffect2;				// none - if set, plays this effect at the blade tag
 
+	// NicJK: where the hilt hangs while it is off (single player's holsterPlace keyword), and the WoW item data
+	// wow.export writes into its weapons (one- or two-handed, WoW's sheathe type)
+	int				holsterPlace;							// SABER_HOLSTER_* - DEFAULT: lightsabers on the hip, WoW weapons by wowSheathe
+	int				wowHands;								// 0 - 1 or 2: one- or two-handed in WoW
+	int				wowSheathe;								// 0 - WoW's sheathe type (1/2/4/7 back, 3/6 hip)
+	qboolean		wowHasUnGrip;							// qfalse - wowUnGrip was given
+	float			wowUnGrip[12];							// 3x4 rows: turns the hilt's root back to the WoW model's own axes and origin
+
 	//done in game (server-side code)
 	float			knockbackScale, knockbackScale2;		// 0 - if non-zero, uses damage done to calculate an appropriate amount of knockback
 	float			damageScale, damageScale2;				// 1 - scale up or down the damage done by the saber
@@ -1982,6 +1999,8 @@ qboolean BG_InReboundRelease( int anim );
 qboolean BG_InBackFlip( int anim );
 qboolean BG_DirectFlippingAnim( int anim );
 qboolean BG_SaberInAttack( int move );
+qboolean BG_InLedgeMove( int anim );		// NicJK: a ledge-grab animation (grab, hold, left, right, pull up)
+qboolean In_LedgeIdle( int anim );			// NicJK: grabbing or holding a ledge
 qboolean BG_SaberInSpecial( int move );
 qboolean BG_KickMove( int move );
 qboolean BG_SaberInIdle( int move );
@@ -2070,7 +2089,8 @@ extern int forcePowerDarkLight[NUM_FORCE_POWERS];
 #define	MAX_ARENAS_TEXT		8192
 
 #define MAX_BOTS			1024
-#define MAX_BOTS_TEXT		8192
+#define MAX_BOTS_TEXT		65536	// one bot file; was 8192
+#define MAX_BOTFILE_LIST	65536	// names of all scripts/*.bot files; was 1024, which dropped bot files past about 60
 
 #define	HYPERSPACE_TIME				4000 //For hyperspace triggers
 #define	HYPERSPACE_TELEPORT_FRAC	0.75f

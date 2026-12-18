@@ -208,6 +208,15 @@ const char *SaberColorToString( saber_colors_t color ) {
 	if ( color == SABER_GREEN )		return "green";
 	if ( color == SABER_BLUE )		return "blue";
 	if ( color == SABER_PURPLE )	return "purple";
+	// NicJK: the rest too, so the saber screen keeps them (it reads ui_saber_color back from color1 through this;
+	// with NULL it fell back to blue)
+	if ( color == SABER_RGB )		return "rgb";
+	if ( color == SABER_FLAME1 )	return "rgb2";
+	if ( color == SABER_ELEC1 )		return "rgb3";
+	if ( color == SABER_FLAME2 )	return "rgb4";
+	if ( color == SABER_ELEC2 )		return "rgb5";
+	if ( color == SABER_BLACK )		return "black";
+	if ( color == SABER_REDBLACK )	return "redblack";
 
 	return NULL;
 }
@@ -533,6 +542,10 @@ void WP_SaberSetDefaults( saberInfo_t *saber ) {
 	saber->hitPersonEffect2		= 0;			// none - if set, plays this effect when the saber/sword hits a person (instead of "saber/blood_sparks_mp.efx")
 	saber->hitOtherEffect2		= 0;			// none - if set, plays this effect when the saber/sword hits something else damagable (instead of "saber/saber_cut.efx")
 	saber->bladeEffect2			= 0;			// none - if set, plays this effect at the blade tag
+	saber->holsterPlace			= SABER_HOLSTER_DEFAULT;
+	saber->wowHands				= 0;
+	saber->wowSheathe			= 0;
+	saber->wowHasUnGrip			= qfalse;
 
 	//done in game (server-side code)
 	saber->knockbackScale2		= 0;			// 0 - if non-zero, uses damage done to calculate an appropriate amount of knockback
@@ -1891,6 +1904,50 @@ static void Saber_ParseNoClashFlare2( saberInfo_t *saber, const char **p ) {
 		saber->saberFlags2 |= SFL2_NO_CLASH_FLARE2;
 }
 
+// NicJK: holsterPlace (single player's keyword and values) and the WoW item data from wow.export
+static void Saber_ParseHolsterPlace( saberInfo_t *saber, const char **p ) {
+	const char *value;
+	if ( COM_ParseString( p, &value ) )
+		return;
+	if ( !Q_stricmp( value, "HOLSTER_NONE" ) || !Q_stricmp( value, "none" ) )
+		saber->holsterPlace = SABER_HOLSTER_NONE;
+	else if ( !Q_stricmp( value, "HOLSTER_HIPS" ) || !Q_stricmp( value, "hips" ) || !Q_stricmp( value, "hip" ) )
+		saber->holsterPlace = SABER_HOLSTER_HIPS;
+	else if ( !Q_stricmp( value, "HOLSTER_BACK" ) || !Q_stricmp( value, "back" ) )
+		saber->holsterPlace = SABER_HOLSTER_BACK;
+	else if ( !Q_stricmp( value, "HOLSTER_LHIP" ) || !Q_stricmp( value, "lhip" ) )
+		saber->holsterPlace = SABER_HOLSTER_LHIP;
+	else
+		Com_Printf( S_COLOR_YELLOW "WARNING: unknown holsterPlace \"%s\" in saber %s\n", value, saber->name );
+}
+static void Saber_ParseWowHands( saberInfo_t *saber, const char **p ) {
+	int n;
+	if ( COM_ParseInt( p, &n ) ) {
+		SkipRestOfLine( p );
+		return;
+	}
+	saber->wowHands = n;
+}
+static void Saber_ParseWowSheathe( saberInfo_t *saber, const char **p ) {
+	int n;
+	if ( COM_ParseInt( p, &n ) ) {
+		SkipRestOfLine( p );
+		return;
+	}
+	saber->wowSheathe = n;
+}
+static void Saber_ParseWowUnGrip( saberInfo_t *saber, const char **p ) {
+	const char *value;
+	float m[12];
+	if ( COM_ParseString( p, &value ) )
+		return;
+	if ( sscanf( value, "%f %f %f %f %f %f %f %f %f %f %f %f", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5],
+		&m[6], &m[7], &m[8], &m[9], &m[10], &m[11] ) == 12 ) {
+		memcpy( saber->wowUnGrip, m, sizeof( m ) );
+		saber->wowHasUnGrip = qtrue;
+	}
+}
+
 
 /*
 ===============
@@ -2094,6 +2151,10 @@ static keywordHash_t saberParseKeywords[] = {
 	{ "hitOtherEffect2",		Saber_ParseHitOtherEffect2,		NULL	},
 	{ "bladeEffect",			Saber_ParseBladeEffect,			NULL	},
 	{ "bladeEffect2",			Saber_ParseBladeEffect2,		NULL	},
+	{ "holsterPlace",			Saber_ParseHolsterPlace,		NULL	},
+	{ "wowHands",				Saber_ParseWowHands,			NULL	},
+	{ "wowSheathe",			Saber_ParseWowSheathe,			NULL	},
+	{ "wowUnGrip",			Saber_ParseWowUnGrip,			NULL	},
 	{ "noClashFlare",			Saber_ParseNoClashFlare,		NULL	},
 	{ "noClashFlare2",			Saber_ParseNoClashFlare2,		NULL	},
 	{ NULL,						NULL,							NULL	}
@@ -2146,6 +2207,7 @@ qboolean WP_SaberParseParms( const char *saberName, saberInfo_t *saber ) {
 				// fall back to default and restart, should always be there
 				p = saberParms;
 				COM_BeginParseSession( "saberinfo" );
+				Com_Printf( S_COLOR_YELLOW "WP_SaberParseParms: no saber named \"%s\" is loaded; using \"%s\"\n", useSaber, DEFAULT_SABER );
 				Q_strncpyz( useSaber, DEFAULT_SABER, sizeof( useSaber ) );
 				triedDefault = qtrue;
 			}
@@ -2335,6 +2397,19 @@ void WP_SetSaber( int entNum, saberInfo_t *sabers, int saberNum, const char *sab
 	{
 		WP_SaberParseParms( saberName, &sabers[saberNum] );//get saber info
 	}
+#if defined(_GAME) || defined(_CGAME)
+	if ( JK2SABER() && saberNum == 0 && entNum < MAX_CLIENTS
+		&& ( sabers[0].numBlades > 1 || ( sabers[0].saberFlags & SFL_TWO_HANDED ) ) )
+	{ // JK2 1.02 had one single-bladed saber: a staff or two-handed main-hand hilt is kept, with its first blade only,
+	  // held as a single saber (server and every client load it the same way, so the blade drawn is the blade that hits)
+		sabers[0].numBlades = 1;
+		sabers[0].type = SABER_SINGLE;
+		sabers[0].saberFlags &= ~SFL_TWO_HANDED;
+		sabers[0].stylesLearned = 0;
+		sabers[0].stylesForbidden = 0;
+		sabers[0].singleBladeStyle = SS_NONE;
+	}
+#endif
 	if ((sabers[1].saberFlags&SFL_TWO_HANDED))
 	{//not allowed to use a 2-handed saber as second saber
 		WP_RemoveSaber( sabers, 1 );
@@ -2413,7 +2488,11 @@ void WP_SaberLoadParms( void )
 {
 	int				len, totallen, saberExtFNLen, fileCnt, i;
 	char			*holdChar, *marker;
-	char			saberExtensionListBuf[2048];			//	The list of file names read in
+	// The list of .sab file names. FS_GetFileList stops listing without a word once the names no longer fit:
+	// at 2048 bytes (about 100 files) the later .sab files were never read and every saber in them fell back to
+	// Kyle's hilt (WP_SaberParseParms) - some models got their custom hilt, others Kyle's, depending on file order.
+	static char		saberExtensionListBuf[65536];
+	int				listUsed;
 	fileHandle_t	f;
 
 	len = 0;
@@ -2425,6 +2504,11 @@ void WP_SaberLoadParms( void )
 
 	//now load in the extra .sab extensions
 	fileCnt = trap->FS_GetFileList( "ext_data/sabers", ".sab", saberExtensionListBuf, sizeof( saberExtensionListBuf ) );
+
+	for ( i = 0, listUsed = 0; i < fileCnt; i++ )
+		listUsed += strlen( saberExtensionListBuf + listUsed ) + 1;
+	if ( listUsed + MAX_QPATH + 2 >= (int)sizeof( saberExtensionListBuf ) )
+		Com_Printf( S_COLOR_YELLOW "WP_SaberLoadParms: the list of .sab files is full (%d files); later ones are not read\n", fileCnt );
 
 	holdChar = saberExtensionListBuf;
 	for ( i=0; i<fileCnt; i++, holdChar += saberExtFNLen+1 ) {

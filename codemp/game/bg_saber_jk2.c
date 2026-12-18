@@ -1252,7 +1252,7 @@ void PM_WeaponLightsaber_JK2( void )
 	if ( pm->ps->weaponTime > 0 ) {
 		pm->ps->weaponTime -= pml.msec;
 
-		if (pm->ps->saberBlocked && pm->ps->torsoAnim != JK2_MoveAnim(pm->ps->saberMove))
+		if (pm->ps->saberBlocked && JK2_TORSO_1_02( pm->ps ) != JK2_MoveAnim(pm->ps->saberMove))	// (1.02: with its toggle bit, mv bg_saber.c:1499)
 		{ //rww - keep him in the blocking pose until he can attack again
 			PM_SetAnim(SETANIM_TORSO,JK2_MoveAnim(pm->ps->saberMove),saberMoveData[pm->ps->saberMove].animSetFlags|SETANIM_FLAG_HOLD);
 			return;
@@ -1693,7 +1693,7 @@ void PM_CheckJumpAttack_JK2( void )
 		if ( !BG_InRoll( pm->ps, pm->ps->legsAnim )
 			&& !PM_InKnockDown( pm->ps )
 			&& !BG_InDeathAnim(pm->ps->legsAnim)
-			&& !BG_FlippingAnim_JK2( pm->ps->legsAnim )
+			&& !BG_FlippingAnim_JK2( JK2_LEGS_1_02( pm->ps ) )	// (1.02: with its toggle bit)
 			&& !PM_SpinningAnim( pm->ps->legsAnim )
 			&& !BG_SaberInSpecialAttack_JK2( pm->ps->torsoAnim )
 			&& ( BG_SaberInAttack_JK2( pm->ps->saberMove ) ) )

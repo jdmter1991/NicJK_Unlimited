@@ -886,6 +886,8 @@ VkPipeline vk_create_pipeline( const Vk_Pipeline_Def *def, renderPass_t renderPa
         case TYPE_BLEND2_DST_COLOR_SRC_ALPHA:
             vs_module = &vk.shaders.vert.gen[vbo][1][1][0][0];
             fs_module = &vk.shaders.frag.gen[vbo][1][1][0];
+            if ( def->mul2x == 1 && def->shader_type == TYPE_BLEND2_MUL )
+                fs_module = &vk.shaders.mul2x_fs[vbo][0];	// "layerModulate 2x"
             break;
 
         case TYPE_BLEND2_ADD_ENV:
@@ -908,6 +910,8 @@ VkPipeline vk_create_pipeline( const Vk_Pipeline_Def *def, renderPass_t renderPa
         case TYPE_BLEND3_DST_COLOR_SRC_ALPHA:
             vs_module = &vk.shaders.vert.gen[vbo][2][1][0][0];
             fs_module = &vk.shaders.frag.gen[vbo][2][1][0];
+            if ( def->mul2x >= 2 && def->mul2x <= 3 && !vbo && def->shader_type == TYPE_BLEND3_MUL )
+                fs_module = &vk.shaders.mulrgb_fs[def->mul2x - 2][0];	// "layerModulate rgb2x / rgb4x"
             break;
 
         case TYPE_BLEND3_ADD_ENV:

@@ -1103,12 +1103,6 @@ struct gclient_s {
 
 	int			cloakToggleTime;
 	int			cloakDebRecharge;
-	float		mb2bp;				// MB2-style block points (g_mb2manualblock), 0..100
-	int			mb2bpNextRegen;
-	int			mb2mbUntil;			// MB2 manual block: open until this time
-	int			mb2mbReady;			// and can be started again from this time (1.5 s cooldown)
-	int			mb2mbQuad;			// the side it covers (BG_MB2ManualBlockQuad)
-	qboolean	mb2mbAttackWas;		// attack was held last frame (a manual block starts on the press)
 	qboolean	modelScaleBoxPending;	// modelscale.cfg box not yet applied (no room where the player stood when the model changed)
 	int			cloakDebReduce;
 
@@ -1143,6 +1137,13 @@ struct gclient_s {
 	int			throwingIndex;
 	int			beingThrown;
 	int			doingThrow;
+	int			bossSlamState;
+	int			jpTornadoBy;	// NicJK g_spForces 2: held in a Jedi Tornado by client jpTornadoBy-1 (0 none)
+	qboolean	jpTornadoThrown;
+	// NicJK: the Manual Block Button's block points (0 - 100; shown through ps.cloakFuel unless the cloak item has it)
+	float		mbPoints;
+	int			mbRegenTime;	// regeneration starts again at this time (after holding the block or blocking)
+	int			mbDrainBy, mbDrainMove, mbDrainTime;	// the swing last charged (one charge per swing)	// ... and already thrown	// NicJK g_bossMelee: 0 none, 1 Tavion's ground slam warming up, 2 slammed
 
 	float		hiddenDist;//How close ents have to be to pick you up as an enemy
 	vec3_t		hiddenDir;//Normalized direction in which NPCs can't see you (you are hidden)
@@ -2136,6 +2137,10 @@ void G_JK2ForceStats( char *buf, int size ); // w_force_jk2.c
 #define JK2SABER() ( g_jk2_102sabersystem.integer != 0 )
 #endif
 
+// Fourth saber system "jka_jk2_1.02" (g_jka_jk2_102sabersystem): on unless the JK2 1.02 mode is on (g_cvar.c).
+#define JKAJK2SABER() ( g_jka_jk2_102sabersystem.integer != 0 && !JK2SABER() )
+qboolean G_SaberProfileActive( void );
+
 // jaPRO/TaystJK gameplay options as the game reads them: while the JK2 1.02 mode is on each one is
 // treated as its neutral value (0, or 1.0 for scales, 0.5 for self damage), without changing the cvar.
 #define JK2O_TWEAKFORCE              ( JK2SABER() ? 0 : g_tweakForce.integer )
@@ -2173,3 +2178,6 @@ void G_JK2ForceStats( char *buf, int size ); // w_force_jk2.c
 void G_UpdateCvars( void );
 
 extern gameImport_t *trap;
+
+// NicJK: the Manual Block Button's block points (w_saber.c)
+qboolean G_ManualBlockOwnsFuel( gentity_t *ent );	// ps.cloakFuel shows the block points (no cloak item)

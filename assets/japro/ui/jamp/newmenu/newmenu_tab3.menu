@@ -1,0 +1,56 @@
+#include "ui/jamp/newmenu/newmenuext.h"
+#include "ui/jamp/newmenu/newmenuconfig.h"
+
+//----------------------------------------------------------------------------------------------
+//
+//	newmenu_tab3 (GRAPHICS): options of NicJK's Vulkan renderer (rd-vulkant) that the Setup menu
+//	does not have. Settings marked * are read when the renderer starts: press Restart Renderer.
+//	The TWorld page applies at once (cooked-world maps only).
+//
+//----------------------------------------------------------------------------------------------
+{
+    menuDef
+    {
+        name                    newmenu_tab3
+        NEWMENU_MENU_PROPS
+        NEWMENU_TAB_LIFECYCLE(3)
+        NEWMENU_TAB_CHROME(3)
+
+        // Page 1 - Vulkan renderer
+        ROW_SECTION(TAB3_PAGE1, 1, "Vulkan Renderer", "Only with the Vulkan renderer (rd-vulkant). Settings marked * apply after Restart Renderer.")
+        ROW_YESNO(TAB3_PAGE1, 2, "Offscreen Rendering *", "Render to an offscreen buffer first. Bloom - HDR and dithering need it.", "r_fbo", ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE1, 3, "HDR *", "High dynamic range color buffer. Needs Offscreen Rendering.", "r_hdr", cvarTest r_fbo enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE1, 4, "Bloom *", "Bright parts of the image glow. Needs Offscreen Rendering.", "r_bloom", cvarTest r_fbo enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB3_PAGE1, 5, "Bloom Intensity *", "How strongly bloom is blended in (default 0.05).", "r_bloom_intensity", 0.05, 0, 1, cvarTest r_bloom enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB3_PAGE1, 6, "Bloom Threshold *", "Brightness from which bloom starts (default 0.05).", "r_bloom_threshold", 0.05, 0, 1, cvarTest r_bloom enableCvar { 1 }, ACT_NONE)
+        ROW_MULTIFL_EX(TAB3_PAGE1, 7, "Dithering", "Ordered dithering against color banding. Needs Offscreen Rendering.", "r_dither", { "Off" 0 "Ordered" 1 }, cvarTest r_fbo enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL(TAB3_PAGE1, 8, "Greyscale", "Remove color from the image (0 = full color).", "r_greyscale", 0, 0, 1, ACT_NONE)
+        ROW_YESNO(TAB3_PAGE1, 10, "Cache World Geometry *", "Keep static map surfaces on the graphics card (faster).", "r_vbo", ACT_NONE)
+        ROW_YESNO(TAB3_PAGE1, 11, "Cache Model Geometry *", "Keep model surfaces on the graphics card (faster).", "r_vbo_models", ACT_NONE)
+        ROW_CMD(TAB3_PAGE1, 13, "Restart Renderer", "Apply the settings marked * (vid_restart).", "vid_restart")
+
+        // Page 2 - TWorld
+        ROW_SECTION(TAB3_PAGE2, 1, "TWorld", "Maps that come with a cooked world (maps/<name>.tworld) such as Naboo. Applies at once.")
+        ROW_YESNO(TAB3_PAGE2, 2, "Cooked World", "Draw the cooked world when the map has one.", "r_tworld", ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE2, 3, "Physically Based Shading", "Normal maps - roughness and metal. No: classic shading.", "r_tworldPBR", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE2, 4, "Source Scene Light", "Light it with the source scene's sky - bounce light - sun and tone curve.", "r_tworldSourceLight", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB3_PAGE2, 5, "Sun Shadows", "Baked sun shadows: 0 = off (default 1).", "r_tworldShadows", 1, 0, 1, cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE2, 6, "Detailed Shadows", "Use the finer shadow map of the central area where the map has one.", "r_tworldShadowDetail", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB3_PAGE2, 7, "Ambient Occlusion", "Strength of the baked ambient occlusion (default 0.6).", "r_tworldAO", 0.6, 0, 1, cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB3_PAGE2, 8, "Sun and Sky Light", "Brightness of the sun and ambient light (default 1).", "r_tworldLight", 1, 0.25, 2, cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB3_PAGE2, 9, "Indoor Light", "Share of ambient light inside enclosed spaces (default 0.55).", "r_tworldIndoor", 0.55, 0, 1, cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB3_PAGE2, 10, "Foliage Light", "Share of ambient light reaching foliage (default 0.6).", "r_tworldFoliageLight", 0.6, 0, 1, cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB3_PAGE2, 11, "Lamps", "Brightness of local lights: 0 = off (default 1).", "r_tworldLamps", 1, 0, 2, cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_NUMERIC_EX(TAB3_PAGE2, 12, "Lamp Distance", "Lamp light is drawn up to this distance in world units (default 4000).", "r_tworldLampDistance", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_NUMERIC_EX(TAB3_PAGE2, 13, "Haze Distance", "Distance at which haze covers half the view: 0 = no haze (default 110000).", "r_tworldHaze", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE2, 14, "Haze Only in Fog Box", "Haze only for the part of the view inside the source scene's fog box.", "r_tworldHazeBox", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE2, 15, "Sky Reflections", "Metal and polished surfaces mirror the source's sky.", "r_tworldSkyMirror", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE2, 16, "Keep Bloom", "With source light: keep the full-screen bloom (r_bloom).", "r_tworldBloom", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE2, 17, "Layered Stone", "Stone materials computed per pixel from the source's formula.", "r_tworldLayered", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE2, 18, "Interior Portals", "Inside an interior draw the outside only through its openings (faster).", "r_tworldPortal", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB3_PAGE2, 19, "Water Ripples", "Slope of the water ripples: 0 = mirror (default 0.015).", "r_tworldWaterBump", 0.015, 0, 0.05, cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB3_PAGE2, 20, "Instanced Drawing", "One draw per mesh and material (faster). No: one draw per placement.", "r_tworldInstancing", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_MULTIFL_EX(TAB3_PAGE2, 21, "Worker Threads", "Threads for culling besides the main thread.", "r_tworldThreads", { "Auto" -1 "None" 0 "1" 1 "2" 2 "4" 4 }, cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+        ROW_NUMERIC_EX(TAB3_PAGE2, 22, "Full Detail Distance", "Solid meshes keep full detail up to this distance (default 1200).", "r_tworldLodMinDist", cvarTest r_tworld enableCvar { 1 }, ACT_NONE)
+    }
+}

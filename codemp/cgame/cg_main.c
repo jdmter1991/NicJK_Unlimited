@@ -58,6 +58,8 @@ void CG_CalcEntityLerpPositions( centity_t *cent );
 void CG_ROFF_NotetrackCallback( centity_t *cent, const char *notetrack);
 
 void UI_CleanupGhoul2(void);
+void CG_FreeHolsterGhoul2( void );
+void CG_LoadHolsterConfig( void );
 
 static int	C_PointContents(void);
 static void C_GetLerpOrigin(void);
@@ -734,6 +736,12 @@ static void CG_RegisterSounds( void ) {
 	cgs.media.blueSaberGlowShaderAhsoka = trap->R_RegisterShader("gfx/effects/sabers/ahsoka_blue_glow"); // Niksata Edit
 	cgs.media.purpleSaberGlowShaderAhsoka = trap->R_RegisterShader("gfx/effects/sabers/ahsoka_purple_glow"); // Niksata Edit
 	cgs.media.rgbSaberGlowShaderAhsoka = trap->R_RegisterShader("gfx/effects/sabers/ahsoka_rgb_glow"); // Niksata Edit
+	{ // NicJK: the Ahsoka motion trail (shaders/SFX_SabersAhsokaTrail.shader)
+		static const char *ahsokaTrail[SABER_RGB + 1] = { "red", "orange", "yellow", "green", "blue", "purple", "rgb" };
+		int t;
+		for (t = 0; t <= SABER_RGB; t++)
+			cgs.media.ahsokaTrailShader[t] = trap->R_RegisterShader(va("gfx/effects/sabers/ahsokatrail_%s", ahsokaTrail[t]));
+	}
 
 	//sfx OT // Niksata Edit
 	cgs.media.ShaderSaberBladeOT = trap->R_RegisterShader("SFX_Sabers/ot_rgb_blade"); // Niksata Edit
@@ -3225,6 +3233,7 @@ Ghoul2 Insert End
 	CG_RegisterCvars();
 
 	CG_InitConsoleCommands();
+	CG_LoadHolsterConfig(); // NicJK: model-specific holster places (holsters.cfg, optional)
 	CG_PoseClear();	// NicJK
 
 	// chatlogs
@@ -3424,6 +3433,7 @@ void CG_Shutdown( void )
 	BG_ClearAnimsets(); //free all dynamic allocations made through the engine
 
     CG_DestroyAllGhoul2();
+	CG_FreeHolsterGhoul2(); // NicJK: the hilts drawn on players' bodies (cg_players.c)
 
 //	Com_Printf("... FX System Cleanup\n");
 	trap->FX_FreeSystem();

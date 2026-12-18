@@ -243,6 +243,8 @@ typedef struct refexport_s {
 
 	struct {
 		float				(*Font_StrLenPixels)					( const char *text, const int iFontIndex, const float scale );
+		// NicJK: G2API_SetBoneAnglesMatrix on one model of a ghoul2 instance (the cgame's ext.G2API_SetBoneAnglesMatrix)
+		qboolean			(*G2API_SetBoneAnglesMatrixV)			( CGhoul2Info_v &ghoul2, const int modelIndex, const char *boneName, const mdxaBone_t &matrix, const int flags, int blendTime, int currentTime );
 	} ext;
 
 } refexport_t;

@@ -82,6 +82,18 @@ XCVAR_DEF( g_charRestrictRGB,			"1",			NULL,				CVAR_ARCHIVE,									qfalse )
 XCVAR_DEF( g_duelWeaponDisable,			"1",			NULL,				CVAR_SERVERINFO|CVAR_ARCHIVE|CVAR_LATCH,		qtrue )
 XCVAR_DEF( g_debugAlloc,				"0",			NULL,				CVAR_NONE,										qfalse )
 XCVAR_DEF( g_debugDamage,				"0",			NULL,				CVAR_NONE,										qfalse )
+XCVAR_DEF( g_pushPullKnockDown,		"0",			NULL,				CVAR_ARCHIVE,									qfalse )	// NicJK: the push and pull on knocked down players (0 the game's own)
+XCVAR_DEF( g_gripOpenSaber,			"0",			NULL,				CVAR_ARCHIVE,									qfalse )	// NicJK: the saber while gripped - 1 stays lit (a thrown one falls), 2 knocked from the hand under 35% force
+XCVAR_DEF( g_absorbScale,				"0",			NULL,				CVAR_ARCHIVE,									qfalse )	// NicJK: the absorb scale for lightning, drain and grip (0 the game's own; 2.0 is a common value)
+XCVAR_DEF( g_saberNoForceDrain,		"0",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// NicJK: the free special saber moves - 1 no force for DFAs and other specials, 2 also katas
+XCVAR_DEF( g_forceCombo,				"0",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// NicJK: the force combos - protect, absorb and rage together; speed with rage x2.21 (0 off)
+XCVAR_DEF( g_gripSpeedScale,			"0",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// NicJK: the gripper speed, 0.4 to 1.01 (0: the game's own)
+XCVAR_DEF( g_spForces,			"0",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// NicJK: the Single Player Force - 1 the SP Force animations, 2 also Sith Kiss and Jedi Tornado (0 off)
+XCVAR_DEF( g_bossMelee,			"0",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// NicJK: Single Player boss melee - Tavion's ground slam, Alora's spin throw, Kyle's grab holds (0 off)
+XCVAR_DEF( g_expandedMelee,		"0",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// NicJK: expanded melee grabs - left throws, no direction the third hold (needs g_debugMelee; 0 off)
+XCVAR_DEF( g_acrobaticAttacks,				"0",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// NicJK: acrobatic attacks: flips, jump attacks and kicks (0 off)
+XCVAR_DEF( g_spAttacks,			"0",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// NicJK: the Single Player attacks (0 off)
+XCVAR_DEF( g_ledgeGrab,				"0",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// NicJK: the ledge grab (0 off)
 XCVAR_DEF( g_debugMelee,				"0",			NULL,				CVAR_SERVERINFO,								qtrue )
 XCVAR_DEF( g_debugMove,					"0",			NULL,				CVAR_NONE,										qfalse )
 XCVAR_DEF( g_debugSaberLocks,			"0",			NULL,				CVAR_CHEAT,										qfalse )
@@ -311,15 +323,20 @@ XCVAR_DEF( g_antiWallhack,				"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 
 
 //JAPRO Other
-// MB2-style manual saber blocking (off = base JKA blocking, unchanged). In the server info, so
-// clients can predict the guard: hold alt attack with a saber to guard; alt attack + use throws.
-XCVAR_DEF( g_mb2manualblock,				"0",			NULL,				CVAR_ARCHIVE|CVAR_SERVERINFO,					qtrue )
-XCVAR_DEF( g_mb2bpRegen,					"4",			NULL,				CVAR_ARCHIVE,									qtrue ) // block points regained per tick when not running or attacking
-XCVAR_DEF( g_mb2bpRegenTime,				"250",			NULL,				CVAR_ARCHIVE,									qtrue ) // ms per regen tick
-XCVAR_DEF( g_mb2pbZone,						"8",			NULL,				CVAR_ARCHIVE,									qtrue ) // degrees off the attacker's body that count as aiming at a side for a perfect block
+// Manual Block Button (docs/Manual_Block_Implementation): the server allows players' +block (each player turns it on
+// with cg_manualBlock 1). Not a saber system: it works with each system's own block rules. In the server info (njkx) so
+// clients predict it.
+XCVAR_DEF( g_manualBlock,					"1",			NULL,				CVAR_ARCHIVE                ,					qtrue )
 // JK2 1.02 saber system (off = JKA saber, unchanged). Ported from mvsdk's 1.02 code paths. In the
-// server info so clients predict it. While on: single saber only, g_mb2manualblock is ignored.
+// server info so clients predict it. While on: single saber only.
 XCVAR_DEF( g_jk2_102sabersystem,			"0",			NULL,				CVAR_ARCHIVE|CVAR_SERVERINFO,					qtrue )
+// Fourth saber system "jka_jk2_1.02" (off = unchanged): JKA's saber with the JK2 1.02-style tuning of
+// serverjk2_1.02jka_EU_bots.cfg, as one server-side profile (g_cvar.c, saberProfile_jkajk2). While on, the game
+// reads the profile's values for those cvars instead of their own (the cvars themselves are not changed, so
+// nothing carries over when it is switched off). Ignored while g_jk2_102sabersystem is on. In the server info so
+// clients predict it. Not archived: only the launcher that picks this
+// system turns it on (nicjkded.x86_64_jka_jk2_1.02_EU_bots.bat), so starting any other system's launcher never runs it.
+XCVAR_DEF( g_jka_jk2_102sabersystem,		"0",			NULL,				CVAR_SERVERINFO,								qtrue )
 XCVAR_DEF( jcinfo,						"0",			NULL,				CVAR_SERVERINFO|CVAR_ROM,						qfalse) //not a cvar, dont change it
 XCVAR_DEF( jcinfo2,						"0",			NULL,				CVAR_SERVERINFO|CVAR_ROM,						qfalse ) //not a cvar, dont change it
 XCVAR_DEF( g_emotesDisable,				"0",			CVU_Jawarun,		CVAR_ARCHIVE,									qtrue )
@@ -345,6 +362,7 @@ XCVAR_DEF( g_autoQuit,					"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 
 //JAPRO RACE / ACCOUNTS
 XCVAR_DEF( g_raceMode,					"0",			CVU_RaceMode,		CVAR_ARCHIVE,									qtrue )
+XCVAR_DEF( g_showcaseSpawn,				"",				NULL,				CVAR_CHEAT,										qfalse )	// NicJK: "x y z yaw" - every spawn there (showcases)
 XCVAR_DEF( g_allowRaceTele,				"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 XCVAR_DEF( g_allowRegistration,			"1",			CVU_Registration,	CVAR_ARCHIVE,									qtrue )
 XCVAR_DEF( sv_pluginKey,				"0",			NULL,				CVAR_ARCHIVE,									qfalse )

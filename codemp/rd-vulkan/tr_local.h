@@ -603,6 +603,12 @@ typedef struct shaderStage_s {
 	// Whether this object emits a glow or not.
 	bool			glow;
 
+	// "layerModulate": this stage is one more texture of the stage before it (their product, drawn with that
+	// stage's blend): 1 = product, 2 = "2x" twice the product, 3 = "rgb2x", 4 = "rgb4x" (colour only).
+	// mul2x is set on the stage that took the layers: 0 none, 1 = 2x, 2 = rgb2x, 3 = rgb4x.
+	byte			layerMod;
+	byte			mul2x;
+
 
 	uint32_t		vk_pipeline[2];
 	uint32_t		vk_2d_pipeline;
@@ -1352,6 +1358,12 @@ typedef struct mdxmData_s
 #ifdef USE_VBO_GHOUL2
 	mdxmVBOModel_t	*vboModels;
 #endif
+	// bones the mesh's vertices are weighted to (all surfaces, all LODs), found on first draw (RB_TransformBones):
+	// only these are evaluated and uploaded for GPU skinning. usedBonesState 0 = not yet, 1 = list valid,
+	// 2 = list not usable (evaluate every bone)
+	int				usedBonesState;
+	int				numUsedBones;
+	unsigned short	usedBones[256];
 } mdxmData_t;
 
 

@@ -582,10 +582,25 @@ void vk_initialize( void )
 	vk_create_shader_modules();
 
 	{
+		// The pipeline cache is kept on disk between runs (vkpipelinecache.bin in the home folder), so pipelines the
+		// driver has compiled before are not compiled again the first time a view needs them (hitches on new views).
+		// The driver checks the data's header itself and ignores a cache from another GPU or driver version.
 		VkPipelineCacheCreateInfo ci;
+		void *cacheData = NULL;
+		const long cacheLen = ri.FS_ReadFile( "vkpipelinecache.bin", &cacheData );
 		Com_Memset(&ci, 0, sizeof(ci));
 		ci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-		VK_CHECK(qvkCreatePipelineCache(vk.device, &ci, VK_NULL_HANDLE, &vk.pipelineCache));
+		if ( cacheData && cacheLen > 32 ) {
+			ci.initialDataSize = (size_t)cacheLen;
+			ci.pInitialData = cacheData;
+		}
+		if ( qvkCreatePipelineCache( vk.device, &ci, VK_NULL_HANDLE, &vk.pipelineCache ) != VK_SUCCESS ) {
+			ci.initialDataSize = 0;
+			ci.pInitialData = NULL;
+			VK_CHECK(qvkCreatePipelineCache(vk.device, &ci, VK_NULL_HANDLE, &vk.pipelineCache));
+		}
+		if ( cacheData )
+			ri.FS_FreeFile( cacheData );
 	}
 
 	vk.renderPassIndex = RENDER_PASS_MAIN; // default render pass
@@ -623,6 +638,14 @@ void vk_shutdown( void )
 	vk_destroy_swapchain();
 
 	if (vk.pipelineCache != VK_NULL_HANDLE) {
+		size_t cacheSize = 0;
+		if ( qvkGetPipelineCacheData && qvkGetPipelineCacheData( vk.device, vk.pipelineCache, &cacheSize, NULL ) == VK_SUCCESS
+			&& cacheSize > 0 && cacheSize < ( 64u << 20 ) ) {
+			void *buf = Z_Malloc( (int)cacheSize, TAG_TEMP_WORKSPACE, qfalse );
+			if ( qvkGetPipelineCacheData( vk.device, vk.pipelineCache, &cacheSize, buf ) == VK_SUCCESS )
+				ri.FS_WriteFile( "vkpipelinecache.bin", buf, (int)cacheSize );
+			Z_Free( buf );
+		}
 		qvkDestroyPipelineCache(vk.device, vk.pipelineCache, NULL);
 		vk.pipelineCache = VK_NULL_HANDLE;
 	}

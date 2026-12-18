@@ -1,0 +1,59 @@
+#include "ui/jamp/newmenu/newmenuext.h"
+#include "ui/jamp/newmenu/newmenuconfig.h"
+
+//----------------------------------------------------------------------------------------------
+//
+//	newmenu_tab2 (SABERS): NicJK's SFX Sabers and the other saber display options. Every row is
+//	a client cvar that applies at once; the values offered are the ones the code handles
+//	(cg_players.c: cg_SFXSabers 0/1/11/2/3/4/44/7 - any other value draws vanilla blades).
+//
+//----------------------------------------------------------------------------------------------
+{
+    menuDef
+    {
+        name                    newmenu_tab2
+        NEWMENU_MENU_PROPS
+        NEWMENU_TAB_LIFECYCLE(2)
+        NEWMENU_TAB_CHROME(2)
+
+        // Page 1 - SFX Sabers
+        ROW_SECTION(TAB2_PAGE1, 1, "SFX Sabers", "Film-style lightsaber blades and trails")
+        // (Blade Style - cg_SFXSabers - is on the saber screen: Profile > Saber)
+        ROW_YESNO(TAB2_PAGE1, 2, "ROTS Blu-ray Colors", "Yes: the Episode III Blu-ray colors. No: the ROTS 4K grade.", "cg_SFXSabersROTSBluray", ACT_NONE)
+        ROW_YESNO(TAB2_PAGE1, 3, "OT Restored Colors", "Yes: the restored original trilogy colors. No: the Special Edition 4K grade.", "cg_SFXSabersOTrestored", ACT_NONE)
+
+        ROW_SECTION(TAB2_PAGE1, 6, "Glow Size", "Size of the glow around the blade for each style")
+        ROW_SLIDERFL(TAB2_PAGE1, 7, "TPM", "Glow size of the TPM and Theatrical TPM blades (default 0.9).", "cg_SFXSabersGlowSizeTPM", 0.9, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 8, "AOTC", "Glow size of the AOTC blade (default 0.9).", "cg_SFXSabersGlowSizeAOTC", 0.9, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 9, "ROTS", "Glow size of the ROTS blade (default 0.9).", "cg_SFXSabersGlowSizeROTS", 0.9, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 10, "OT", "Glow size of the OT blade (default 1.6).", "cg_SFXSabersGlowSizeOT", 1.6, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 11, "McQuarrie", "Glow size of the McQuarrie blade (default 1).", "cg_SFXSabersGlowSizeMcquarrie", 1, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 12, "Ahsoka", "Glow size of the Ahsoka blade (default 1.1).", "cg_SFXSabersGlowSizeAhsoka", 1.1, 0.3, 3, ACT_NONE)
+
+        ROW_SECTION(TAB2_PAGE1, 14, "Core Size", "Size of the white core of the blade for each style")
+        ROW_SLIDERFL(TAB2_PAGE1, 15, "TPM", "Core size of the TPM and Theatrical TPM blades (default 0.9).", "cg_SFXSabersCoreSizeTPM", 0.9, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 16, "AOTC", "Core size of the AOTC blade (default 0.9).", "cg_SFXSabersCoreSizeAOTC", 0.9, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 17, "ROTS", "Core size of the ROTS blade (default 0.9).", "cg_SFXSabersCoreSizeROTS", 0.9, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 18, "OT", "Core size of the OT blade (default 1.035).", "cg_SFXSabersCoreSizeOT", 1.035, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 19, "McQuarrie", "Core size of the McQuarrie blade (default 2).", "cg_SFXSabersCoreSizeMcquarrie", 2, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 20, "Ahsoka", "Core size of the Ahsoka blade (default 1).", "cg_SFXSabersCoreSizeAhsoka", 1, 0.3, 3, ACT_NONE)
+
+        // Page 2 - other saber options
+        ROW_SECTION(TAB2_PAGE2, 1, "Trails and Effects", "How sabers look in motion")
+        ROW_MULTIFL(TAB2_PAGE2, 2, "Saber Trail", "The trail of a swinging blade. The film blade styles always draw their own trail.", "cg_saberTrail", { "Off" 0 "On" 1 "Mirror" 2 "Shader" 3 }, ACT_NONE)
+        ROW_YESNO(TAB2_PAGE2, 3, "Clash Flare", "Show the flare where two blades meet.", "cg_saberClash", ACT_NONE)
+        ROW_YESNO(TAB2_PAGE2, 4, "Team Colored Blades", "In team games show blades in the team's color.", "cg_saberTeamColors", ACT_NONE)
+        ROW_YESNO(TAB2_PAGE2, 5, "Hide RGB Colors", "Show custom RGB blade colors as the nearest standard color.", "cg_noRGBSabers", ACT_NONE)
+        ROW_YESNO(TAB2_PAGE2, 6, "Staff Blade Colors", "A saberstaff's second blade uses its own color.", "cg_saberStaffMultiColor", ACT_NONE)
+        ROW_YESNO(TAB2_PAGE2, 7, "Manual Block Button", "On: hold the Manual Block key (Controls) to block with your saber, on servers that allow it.", "cg_manualBlock", ACT_NONE)
+
+        ROW_SECTION(TAB2_PAGE2, 8, "Holsters", "Where a saber goes when it is put away. A lightsaber you only switch off stays in your hand.")
+        ROW_YESNO(TAB2_PAGE2, 9, "Main-Hand Holster", "While another weapon is out your saber hangs on your belt. A sword you switch off goes to its sheath.", "cg_saberHolster", ACT_NONE)
+        ROW_YESNO(TAB2_PAGE2, 10, "Off-Hand Holster", "With two sabers the off-hand one hangs on your belt in Fast stance and while another weapon is out.", "cg_offhandHolster", ACT_NONE)
+        ROW_SECTION(TAB2_PAGE2, 12, "Holster Fine Tuning", "Turn and offset at the belt tag: pitch yaw roll x y z. Not saved: resets when the game restarts.")
+        ROW_EDITFIELD(TAB2_PAGE2, 13, "Right Hip", "Main-hand lightsaber on the right hip (default 0 180 0 0 9 0).", "cg_holsterHipR", 26, ACT_NONE)
+        ROW_EDITFIELD(TAB2_PAGE2, 14, "Left Hip", "Off-hand lightsaber on the left hip (default 0 0 0 0 -9 0).", "cg_holsterHip", 26, ACT_NONE)
+        ROW_EDITFIELD(TAB2_PAGE2, 15, "Back", "A saber or weapon on the back (default 180 0 0 0 0 0).", "cg_holsterBack", 26, ACT_NONE)
+        ROW_EDITFIELD(TAB2_PAGE2, 16, "Sword on Hip", "A bladeless sword on the hip (default 180 0 0 0 0 0).", "cg_holsterSwordHip", 26, ACT_NONE)
+    }
+}

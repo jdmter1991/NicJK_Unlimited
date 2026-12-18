@@ -84,6 +84,9 @@ float	MSG_ReadAngle16 (msg_t *sb);
 void	MSG_ReadData (msg_t *sb, void *buffer, int size);
 
 
+// NicJK: bits of usercmd_t buttons on the wire - 16 (the game's own), 32 between two engines that agreed on it
+// (BUTTON_BLOCK). Set by the caller around writing / reading a client's commands.
+extern int msg_ucmdButtonBits;
 void MSG_WriteDeltaUsercmdKey( msg_t *msg, int key, usercmd_t *from, usercmd_t *to );
 void MSG_ReadDeltaUsercmdKey( msg_t *msg, int key, usercmd_t *from, usercmd_t *to );
 

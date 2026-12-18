@@ -764,7 +764,19 @@ void vk_present_frame( void )
 	switch ( res ) {
 		case VK_SUCCESS:
 			break;
-		case VK_SUBOPTIMAL_KHR:
+		case VK_SUBOPTIMAL_KHR: {
+			// still presentable: restart at most once every 120 presents. Some setups (compositors, HDR) keep
+			// reporting suboptimal after a restart, which restarted the swapchain (all attachments and pipelines)
+			// on every frame
+			static int presentsSinceSuboptimalRestart = 1000;
+			if ( presentsSinceSuboptimalRestart >= 120 ) {
+				presentsSinceSuboptimalRestart = 0;
+				vk_restart_swapchain( __func__ );
+			} else {
+				presentsSinceSuboptimalRestart++;
+			}
+			break;
+		}
 		case VK_ERROR_OUT_OF_DATE_KHR:
 			// swapchain re-creation needed
 			vk_restart_swapchain( __func__ );

@@ -907,6 +907,13 @@ install(FILES
 		DESTINATION "${JKAInstallDir}/nicjk"
 		COMPONENT ${JKAMPCoreComponent})
 
+# files meant to be edited by hand sit loose next to the game DLLs (the engine reads them before any pk3 copy)
+install(FILES
+		${CMAKE_SOURCE_DIR}/assets/nicjk/modelscale.cfg
+		${CMAKE_SOURCE_DIR}/assets/nicjk/per-model-anims-config.cfg
+		DESTINATION "${JKAInstallDir}/nicjk"
+		COMPONENT ${JKAMPCoreComponent})
+
 install(FILES
 		${CMAKE_SOURCE_DIR}/assets/settings/cosmetics/example.cosmetic
 		DESTINATION "${JKAInstallDir}/nicjk/settings/cosmetics/hats/"

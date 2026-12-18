@@ -1287,7 +1287,7 @@ G_LoadBotsFromFile
 static void G_LoadBotsFromFile( char *filename ) {
 	int				len;
 	fileHandle_t	f;
-	char			buf[MAX_BOTS_TEXT];
+	static char		buf[MAX_BOTS_TEXT];
 
 	len = trap->FS_Open( filename, &f, FS_READ );
 	if ( !f ) {
@@ -1316,7 +1316,7 @@ static void G_LoadBots( void ) {
 	vmCvar_t	botsFile;
 	int			numdirs;
 	char		filename[128];
-	char		dirlist[1024];
+	static char	dirlist[MAX_BOTFILE_LIST];
 	char*		dirptr;
 	int			i;
 	int			dirlen;
@@ -1337,12 +1337,11 @@ static void G_LoadBots( void ) {
 	}
 
 	// get all bots from .bot files
-	numdirs = trap->FS_GetFileList("scripts", ".bot", dirlist, 1024 );
+	numdirs = trap->FS_GetFileList("scripts", ".bot", dirlist, sizeof( dirlist ) );
 	dirptr  = dirlist;
 	for (i = 0; i < numdirs; i++, dirptr += dirlen+1) {
 		dirlen = strlen(dirptr);
-		strcpy(filename, "scripts/");
-		strcat(filename, dirptr);
+		Com_sprintf( filename, sizeof( filename ), "scripts/%s", dirptr );
 		G_LoadBotsFromFile(filename);
 	}
 //	trap->Print( "%i bots parsed\n", level.bots.num );

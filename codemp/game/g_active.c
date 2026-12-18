@@ -3466,7 +3466,6 @@ static void G_GunDuelEndWeapon(gentity_t *ent)
 }
 
 void Cmd_RaceTele_f(gentity_t *ent, qboolean useForce);
-extern void G_MB2BlockThink( gentity_t *ent );
 extern void G_ApplyPlayerModelScale( gentity_t *ent, const char *modelWithSkin, qboolean setBoxNow );
 void ClientThink_real_GProfBody( gentity_t *ent );
 void ClientThink_real( gentity_t *ent ) {
@@ -3485,7 +3484,6 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 	qboolean	killJetFlags = qtrue;
 	qboolean	isFollowing;
 
-	G_MB2BlockThink( ent );
 	if ( ent->client->modelScaleBoxPending ) {
 		// model changed in game where the bigger box did not fit: try again until there is room
 		char ui[MAX_INFO_STRING];
@@ -6355,6 +6353,7 @@ void ClientEndFrame( gentity_t *ent ) {
 	int frames; //japro smoothclients
 
 	G_SetWeaponDefBits( ent );		// NicJK: its weapon of its own, as it goes out
+	{ extern void G_ManualBlockThink( gentity_t *ent ); G_ManualBlockThink( ent ); }	// NicJK: block points
 
 	if (ent->s.eType == ET_NPC)
 	{

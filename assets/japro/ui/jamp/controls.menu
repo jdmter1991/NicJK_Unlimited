@@ -889,6 +889,53 @@
 			decoration
 		}
 		
+		// NicJK options button: the SABERS / GRAPHICS / FORCE tabs of the new menu, opened over this menu (its exit
+		// button comes back here)
+		itemDef 
+		{
+			name				nicjkoptionsbutton_glow
+			group				none
+			style				WINDOW_STYLE_SHADER
+			rect				80 377 180 24
+			background			"gfx/menus/menu_blendbox2"
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkoptionsbutton
+			group				none
+			text				"NICJK OPTIONS"
+			type				ITEM_TYPE_BUTTON
+			style				WINDOW_STYLE_EMPTY
+			rect				80 377 170 24
+			font				3
+			textscale			0.9
+			textalignx			160
+			textaligny			2
+			textalign			ITEM_ALIGN_RIGHT
+			textstyle			0
+			forecolor			1 .682 0 1
+			visible				1
+			descText			"SFX Sabers - holsters - Vulkan and TWorld graphics - Force options."
+
+			mouseEnter 
+			{ 
+				show			nicjkoptionsbutton_glow
+			}
+			mouseExit 
+			{ 
+				hide			nicjkoptionsbutton_glow
+			}	  	  
+			action 
+			{ 
+				play			"sound/interface/button1.wav" ;
+				open			newmenu_tab2 ;
+			}
+		}
+
 		itemDef 
 		{
 			name				japrocontrolbutton
@@ -1585,6 +1632,38 @@
 			mouseexit 
 			{ 
 				hide			highlight3
+				hide			keybindstatus
+			}
+		}
+		itemDef 
+		{
+			name				manualblockbind
+			group				attackcontrols
+			type				ITEM_TYPE_BIND
+			text				"Manual Block"
+			cvar				"+block"
+			rect				260 230 340 14
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			174
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			.615 .615 .956 1
+			visible				0
+			descText			"Hold to block (Manual Block Button on, in the saber options)"
+			action 
+			{ 
+				play			sound/interface/button1
+			}
+
+			mouseenter 
+			{ 
+				show			highlight4
+				show			keybindstatus
+			}
+			mouseexit 
+			{ 
+				hide			highlight4
 				hide			keybindstatus
 			}
 		}

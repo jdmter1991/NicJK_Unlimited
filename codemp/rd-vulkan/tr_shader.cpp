@@ -1823,6 +1823,14 @@ static qboolean ParseStage(shaderStage_t *stage, const char **text)
 			stage->depthFragment = qtrue;
 		}
 
+		// layerModulate [2x]: this stage is a second texture of the stage before it. The two are drawn as one,
+		// their product (twice the product with 2x) in that stage's blend, each with its own tcMod and colour.
+		else if (Q_stricmp(token, "layerModulate") == 0)
+		{
+			token = COM_ParseExt(text, qfalse);
+			stage->layerMod = !Q_stricmp(token, "2x") ? 2 : !Q_stricmp(token, "rgb2x") ? 3 : !Q_stricmp(token, "rgb4x") ? 4 : 1;
+			continue;
+		}
 		// If this stage has glow...	GLOWXXX
 		else if (Q_stricmp(token, "glow") == 0)
 		{
@@ -3536,6 +3544,37 @@ static int CollapseMultitexture( unsigned int st0bits, shaderStage_t *st0, shade
 		return 0;
 	}
 
+	// "layerModulate": the second stage becomes the second texture of the first, whatever that one's blend is
+	if (st1->layerMod) {
+		if (st0->bundle[0].isLightmap) {
+			return 0;
+		}
+		if (st0->mtEnv) {
+			// a third texture, on a stage that already took a layer
+			if (st0->mtEnv != GL_BLEND_MODULATE || st0->mtEnv3 || st0->numTexBundles != 2 || vk.maxBoundDescriptorSets < 8) {
+				return 0;
+			}
+			st0->bundle[2] = st1->bundle[0];
+			st0->mtEnv3 = GL_BLEND_MODULATE;
+		} else {
+			st0->bundle[1] = st1->bundle[0];
+			st0->mtEnv = GL_BLEND_MODULATE;
+		}
+		if (st1->layerMod > 1)
+			st0->mul2x = st1->layerMod - 1;
+		shader.multitextureEnv = qtrue;
+		st0->numTexBundles++;
+		if (st1->glow)
+			st0->glow = true;
+		if (num_stages > 2)
+			memmove(st1, st1 + 1, sizeof(stages[0]) * (num_stages - 2));
+		Com_Memset(st0 + num_stages - 1, 0, sizeof(stages[0]));
+		// the stage that moved up may be one more layer
+		if (num_stages > 2 && st1->active && st1->layerMod && !st0->mtEnv3)
+			return 1 + CollapseMultitexture(st0bits, st0, st1, num_stages - 1, firstStage);
+		return 1;
+	}
+
 	abits = st0bits; // st0->stateBits;
 	bbits = st1->stateBits;
 
@@ -4537,6 +4576,7 @@ shader_t *FinishShader( void )
 			int env_mask;
 			shaderStage_t *pStage = &stages[i];
 			def.state_bits = pStage->stateBits;
+			def.mul2x = 0;
 
 			if (pStage->mtEnv3) {
 				switch (pStage->mtEnv3) {
@@ -4556,6 +4596,7 @@ shader_t *FinishShader( void )
 				case GL_BLEND_MODULATE:
 					pStage->tessFlags = TESS_RGBA0 | TESS_RGBA1 | TESS_RGBA2 | TESS_ST0 | TESS_ST1 | TESS_ST2;
 					def.shader_type = TYPE_BLEND3_MUL;
+					def.mul2x = pStage->mul2x;
 					break;
 				case GL_BLEND_ADD:
 					pStage->tessFlags = TESS_RGBA0 | TESS_RGBA1 | TESS_RGBA2 | TESS_ST0 | TESS_ST1 | TESS_ST2;
@@ -4652,6 +4693,7 @@ shader_t *FinishShader( void )
 				case GL_BLEND_MODULATE:
 					pStage->tessFlags = TESS_RGBA0 | TESS_RGBA1 | TESS_ST0 | TESS_ST1;
 					def.shader_type = TYPE_BLEND2_MUL;
+					def.mul2x = pStage->mul2x;
 					break;
 				case GL_BLEND_ADD:
 					pStage->tessFlags = TESS_RGBA0 | TESS_RGBA1 | TESS_ST0 | TESS_ST1;

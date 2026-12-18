@@ -249,6 +249,8 @@ typedef struct clientConnection_s {
 	qboolean	spDemoRecording;
 	qboolean	demorecording;
 	qboolean	demoplaying;
+	qboolean	serverUcmd32;	// NicJK: the server reads 32-bit command buttons (its systeminfo "sv_ucmd32")
+	qboolean	userinfoUcmd32;	// NicJK: the connect packet's userinfo carried "ucmd32" (a full userinfo can drop it): the server reads 32 bits only then
 	qboolean	demowaiting;	// don't record until a non-delta message is received
 	qboolean	firstDemoFrameSkipped;
 	fileHandle_t	demofile;

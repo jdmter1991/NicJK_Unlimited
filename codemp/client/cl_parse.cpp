@@ -439,6 +439,7 @@ void CL_SystemInfoChanged( void ) {
 	// https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=475
 	// in some cases, outdated cp commands might get sent with this new serverId
 	cl.serverId = atoi( Info_ValueForKey( systemInfo, "sv_serverid" ) );
+	clc.serverUcmd32 = (qboolean)( atoi( Info_ValueForKey( systemInfo, "sv_ucmd32" ) ) != 0 );
 
 	// don't set any vars when playing a demo
 	if ( clc.demoplaying ) {
@@ -607,6 +608,13 @@ void CL_ParseGamestate( msg_t *msg ) {
 			Com_Error( ERR_DROP, "CL_ParseGamestate: bad command byte" );
 		}
 	}
+
+	// the gamestate (configstrings: player infos, models, sounds) has a fixed size; going over it drops the client on
+	// connect, so say when a server comes close
+	if ( cl.gameState.dataCount > MAX_GAMESTATE_CHARS * 3 / 4 )
+		Com_Printf( S_COLOR_YELLOW "Gamestate uses %i of %i characters\n", cl.gameState.dataCount, MAX_GAMESTATE_CHARS );
+	else
+		Com_DPrintf( "Gamestate uses %i of %i characters\n", cl.gameState.dataCount, MAX_GAMESTATE_CHARS );
 
 	clc.clientNum = MSG_ReadLong(msg);
 	// read the checksum feed

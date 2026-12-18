@@ -26,6 +26,7 @@
 	loadMenu { "ui/jamp/createfavorite.menu" }
 	loadMenu { "ui/jamp/multiplayer.menu" }
 	loadMenu { "ui/jamp/advancedcreateserver.menu" }
+	loadMenu { "ui/jamp/nicjk_expanded.menu" }	// NicJK: the expanded game settings (host menu > Advanced)
 	loadMenu { "ui/jamp/saber.menu" }
 	loadMenu { "ui/jamp/quickgame.menu" }
 	loadMenu { "ui/jamp/quickgame2.menu" }
@@ -36,4 +37,10 @@
 	loadMenu { "ui/jamp/videodriver.menu" }
 	loadMenu { "ui/jamp/password_request.menu" }
 
+	// NicJK options (the new menu framework: SABERS / GRAPHICS / FORCE tabs, CONTROLS for Tribes) - last, so they draw on top
+	loadMenu { "ui/jamp/newmenu/newmenu_tab1.menu" }
+	loadMenu { "ui/jamp/newmenu/newmenu_tab2.menu" }
+	loadMenu { "ui/jamp/newmenu/newmenu_tab3.menu" }
+	loadMenu { "ui/jamp/newmenu/newmenu_tab4.menu" }
+	loadMenu { "ui/jamp/newmenu/newmenu_popups.menu" }
 }

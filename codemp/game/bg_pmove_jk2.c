@@ -1097,7 +1097,7 @@ static int PM_TryRoll_JK2( void )
 	vec3_t fwd, right, traceto, mins, maxs, fwdAngles;
 
 	if ( BG_SaberInAttack_JK2( pm->ps->saberMove ) || BG_SaberInSpecialAttack_JK2( pm->ps->torsoAnim )
-		|| BG_SpinningSaberAnim_JK2( pm->ps->legsAnim ) )
+		|| BG_SpinningSaberAnim_JK2( JK2_LEGS_1_02( pm->ps ) ) )	// (1.02: with its toggle bit)
 	{//attacking or spinning
 		return 0;
 	}
@@ -1932,7 +1932,7 @@ void BG_AdjustClientSpeed_JK2( playerState_t *ps, usercmd_t *cmd, int svTime )
 			break;
 		}
 	}
-	else if ( BG_SpinningSaberAnim_JK2( ps->legsAnim ) )
+	else if ( BG_SpinningSaberAnim_JK2( JK2_LEGS_1_02( ps ) ) )	// (1.02: with its toggle bit)
 	{
 		ps->speed *= 0.5f;
 	}
@@ -2272,6 +2272,7 @@ static void PmoveSingle_JK2( pmove_t *pmove ) {
 	PM_Footsteps_JK2();
 
 	// entering / leaving water splashes
+	{ extern void PM_ManualBlockStance( void ); PM_ManualBlockStance(); }	// NicJK: the Manual Block Button's stance
 	PM_WaterEvents();
 
 	// snap some parts of playerstate to save network bandwidth (the engine rounds to nearest)
