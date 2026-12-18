@@ -678,7 +678,9 @@ void MSG_WriteDeltaKey( msg_t *msg, int key, int oldV, int newV, int bits )
 		return;
 	}
 	MSG_WriteBits( msg, 1, 1 );
-	MSG_WriteBits( msg, (newV ^ key) & ((1 << bits) - 1), bits );
+	// NicJK: the mask from the table - (1 << bits) - 1 is undefined for the 32-bit command buttons (the shift wraps on
+	// x86 and the mask became 0: every changed button field went out as 0 and was read back as the key - random buttons)
+	MSG_WriteBits( msg, (int)( (uint32_t)( newV ^ key ) & kbitmask[ bits - 1 ] ), bits );
 }
 
 int	MSG_ReadDeltaKey( msg_t *msg, int key, int oldV, int bits ) {
