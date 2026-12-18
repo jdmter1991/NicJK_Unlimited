@@ -244,7 +244,7 @@ static int WW_LoadVolume( const char *path ) {
 		else if ( K( "wanderSpeed" ) )				v->wanderSpeed = f * WW_UNITS;
 		else if ( K( "wanderAmount.x" ) )			v->wanderAmount[0] = f * WW_UNITS;
 		else if ( K( "wanderAmount.y" ) )			v->wanderAmount[1] = f * WW_UNITS;
-		else if ( K( "groupSize" ) )				v->group = f * WW_UNITS;
+		else if ( K( "groupSize" ) )				v->group = f * WW_UNITS * 0.5f;	// (the box's edge: half of it either side of the camera)
 		else if ( K( "particulateSize.x" ) )		v->size[0] = f * WW_UNITS;
 		else if ( K( "particulateSize.y" ) )		v->size[1] = f * WW_UNITS;
 		else if ( K( "particulateSizeVariance.x" ) )	v->sizeVar[0] = f * WW_UNITS;
