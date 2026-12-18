@@ -3682,8 +3682,8 @@ static void G_WoWWeatherFrame( void ) {
 	state = G_WoWWeatherState( kind, (int)grade, g_wowWeatherClimate.integer ? climate : NULL, &thunder );
 	// (the intensity WoW's servers send within each grade: the middle of 0.27-0.4, 0.4-0.7, 0.7-1)
 	Com_sprintf( cs, sizeof( cs ), "*wow %i %.2f %i", state, grade <= 1.0f ? 0.33f : grade <= 2.0f ? 0.55f : 0.85f, thunder ? 1 : 0 );
-	G_Printf( "WoW weather: %s, grade %.0f -> state %i%s (zone climate: %s%s)\n", kind, grade, state, thunder ? " with thunder" : "",
-		climate, g_wowWeatherClimate.integer ? "" : ", not applied" );
+	trap->Print( va( "WoW weather: %s, grade %.0f -> state %i%s (zone climate: %s%s)\n", kind, grade, state, thunder ? " with thunder" : "",
+		climate, g_wowWeatherClimate.integer ? "" : ", not applied" ) );
 	if ( csIndex < 0 )
 		csIndex = G_EffectIndex( cs );
 	else
