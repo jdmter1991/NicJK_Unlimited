@@ -5103,10 +5103,15 @@ static void Bot_JKAX(bot_state_t* bs, usercmd_t* ucmd) {
 		x->flipTime = level.time;
 		x->flipNext = level.time + Q_irand(3500, 6000);
 		botJAXEval[J2X_FLIP_TRY]++;
-		ucmd->upmove = 0;
 		ucmd->forwardmove = 127;
 		ucmd->rightmove = 0;
-		ucmd->buttons |= BUTTON_ATTACK;
+		if (style == SS_STRONG && (JK2O_TWEAKSABER & ST_JK2RDFA)) {	// 1.02 red DFA order: attack first, jump later
+			ucmd->upmove = 0;
+			ucmd->buttons |= BUTTON_ATTACK;
+		} else {	// JKA order: jump now, attack once airborne (an attack on the ground starts a swing that blocks the special)
+			ucmd->upmove = 127;
+			ucmd->buttons &= ~BUTTON_ATTACK;
+		}
 		return;
 	}
 	}

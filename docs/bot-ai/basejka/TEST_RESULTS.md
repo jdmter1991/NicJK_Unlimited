@@ -67,6 +67,10 @@ build), and no *_jk2.c file changed.
   - r13_jka (BaseJKA, 3 min, 12 bots): 1 yellow flip stab, 1 red DFA;
   - r13_jkajk2 (jka_jk2_1.02): 4 red DFAs.
   No engine change was needed; the flip conditions in bg_saber.c work as written.
+  The decision frame itself still pressed attack on the ground; it now presses only jump + forward in the JKA order
+  (the 1.02 red DFA order under ST_JK2RDFA keeps attack first). r14, 3 min, 12 bots each:
+  - BaseJKA: flips / DFAs tried 5, started 3 (r13: 4 tried, 2 started);
+  - jka_jk2_1.02: tried 38, started 18 (r13: 11 tried, 2 started).
 - **Ripostes after a blocked swing:** rare (2-3 a match). JKA plays a visible bounce first, and the follow-up branch is
   not counted separately.
 - **Saber locks:** none occurred in these runs (`g_saberLocking` is off under BaseJKA's defaults and rare under
