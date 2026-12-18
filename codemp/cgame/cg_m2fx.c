@@ -1738,6 +1738,19 @@ void CG_M2FX_MapFrame( void ) {
 				if ( d < best ) { best = d; near = i; }
 				running += ( d <= maxDist * maxDist ) ? 1 : 0;
 			}
+			{
+				int k, e2, live = 0, insts = 0, sword = 0;
+				for ( k = 0; k < M2FX_MAX_INSTANCES; k++ ) {
+					const m2fxInstance_t *c = &s_instances[k];
+					if ( !c->inUse || !( c->key & M2FX_MAPFX_KEY ) ) continue;
+					insts++;
+					for ( e2 = 0; e2 < s_files[c->file]->numEmitters; e2++ ) {
+						live += c->emitters[e2].count;
+						if ( strstr( s_files[c->file]->name, "sargeras" ) ) sword += c->emitters[e2].count;
+					}
+				}
+				Com_Printf( "CG_M2FX map: %d instances running, %d live particles (%d of the sword smoke)\n", insts, live, sword );
+			}
 			if ( near >= 0 )
 				Com_Printf( "CG_M2FX map: view %.0f %.0f %.0f, %d within %.0f, nearest #%d (%s) at %.0f %.0f %.0f, %.0f away\n", cg.refdef.vieworg[0], cg.refdef.vieworg[1], cg.refdef.vieworg[2], running, maxDist, near,
 					s_mapFx[near].file >= 0 ? s_files[s_mapFx[near].file]->name : "-", s_mapFx[near].origin[0], s_mapFx[near].origin[1], s_mapFx[near].origin[2], sqrtf( best ) );
