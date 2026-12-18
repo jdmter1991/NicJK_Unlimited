@@ -55,7 +55,7 @@ int jk2StatBlockTime[MAX_CLIENTS], jk2StatHitsDealt[MAX_CLIENTS], jk2StatHitsTak
 int jk2StatBlocks[MAX_CLIENTS], jk2StatGotBlocked[MAX_CLIENTS];
 // why the last WP_SaberCanBlock_JK2 call said no (1-19, in the order of its checks; 0 = unblockable move),
 // and per client the last frame its bot was guarding (set by ai_main.c); for the bot counters only
-int jk2BlockFail, jk2BotGuardFrame[MAX_CLIENTS], jk2GuardFail[20];
+int jk2BlockFail, jk2BotGuardFrame[MAX_CLIENTS], jk2GuardFail[20], jk2HitFail[20];
 
 /*
 =============================================================================
@@ -885,6 +885,8 @@ static qboolean CheckSaberDamage_JK2( gentity_t *self, vec3_t saberStart, vec3_t
 			{	// NicJK: a held Manual Block - the synced block (G_ManualBlockReact, w_saber.c)
 				extern void G_ManualBlockReact( gentity_t *attacker, gentity_t *defender, vec3_t hitloc, int dmg );
 				G_ManualBlockReact( self, &g_entities[tr.entityNum], tr.endpos, dmg );
+				if ( tr.entityNum < MAX_CLIENTS )
+					jk2StatBlockTime[tr.entityNum] = level.time;	// a block, for the bots' "my swing was blocked"
 				return didHit;
 			}
 
@@ -974,6 +976,8 @@ static qboolean CheckSaberDamage_JK2( gentity_t *self, vec3_t saberStart, vec3_t
 					{
 						jk2GuardFail[jk2BlockFail]++;
 					}
+					if (jk2BlockFail >= 0 && jk2BlockFail < 20)
+						jk2HitFail[jk2BlockFail]++;	// every full hit: the block check that said no (bot evaluation)
 				}
 			}
 			else
