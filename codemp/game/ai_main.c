@@ -349,7 +349,12 @@ static int botSchedWhy[6];	/* why a bot counted as in a fight: hurt, in the air,
 //          strafe jumps, pursuit, Force combinations, 1.02-aware Manual Block use, per-opponent adaptation.
 //          See Bot_JK2X.
 #define BOTF_JK2X		67108864
-static vmCvar_t bot_jk2Tactics;		// which parts of BOTF_JK2 run (testing), see Bot_JK2Tactics
+// 134217728: the shared saber layer of BaseJKA and jka_jk2_1.02 (Bot_JKAX): positioning, guard discipline, openings,
+// ripostes and counters, JKA specials with their own inputs, saber locks, Force at the right moments, opponent model.
+// Never with g_jk2_102sabersystem (JK2 1.02 has its own, Bot_JK2X).
+#define BOTF_JKAX		134217728
+static vmCvar_t bot_jk2Tactics;
+static vmCvar_t bot_jkaTactics;		// parts of Bot_JKAX switched off for testing (J2XP_* bits, 0 = all on)		// which parts of BOTF_JK2 run (testing), see Bot_JK2Tactics
 
 // the distance band a bot wants to fight in with this weapon; qfalse for the saber and melee
 static qboolean Bot_GunBand(int weapon, qboolean enemyHasSaber, float *min, float *max) {
@@ -670,10 +675,12 @@ enum {
 	J2X_ADAPT_BLOCKER, J2X_ADAPT_PUNISHER, J2X_OFF0, J2X_OFFHIT0 = J2X_OFF0 + 8,
 	J2X_CHAIN_HELD = J2X_OFFHIT0 + 8, J2X_SW_HIT, J2X_SW_BLOCKED, J2X_SW_WHIFF, J2X_SW_WHIFF_PUNISHED, J2X_WHIFF_D0,
 	J2X_SW_DUMMY = J2X_WHIFF_D0 + 4, J2X_LOW_RETREAT, J2X_LOW_RETREAT_FRAMES, J2X_LOW_HEAL, J2X_LOW_DRAIN, J2X_LOW_FIGHT, J2X_BUSY_HOP, J2X_BUSY_HOP_HIT, J2X_LOW_ITEM, J2X_LOW_ITEM_FRAMES, J2X_LOW_ITEM_GOT, J2X_KICK_TRY, J2X_KICK_LAND, J2X_PULL_KICK,
-	J2X_RDFA_FRAMES, J2X_STANCE_RIPOSTE,
+	J2X_RDFA_FRAMES, J2X_STANCE_RIPOSTE, J2X_LOCKS, J2X_LOCK_FRAMES, J2X_LOCK_WON, J2X_LOCK_LOST, J2X_CHAIN_DONE,
+	J2X_JUMPS_STRIPPED, J2X_LIGHTNING, J2X_GRIPS, J2X_THROWS, J2X_KATA_STRIPPED, J2X_LOW_VS_DUAL,
 	J2X_HIT_INATTACK, J2X_HIT_READY, J2X_HITSTATE0, J2X_DIR0 = J2X_HITSTATE0 + 12, J2X_COUNT = J2X_DIR0 + 7
 };
 static int botJ2XEval[J2X_COUNT];
+static int botJAXEval[J2X_COUNT];	// the shared BaseJKA / jka_jk2_1.02 layer's counters (Bot_JKAX; same meanings)
 static int botJ2DfaJumps[5], botJ2DfaLands[5];	// red DFA by distance at the jump: 70-100, 100-130, 130-160, 160-190, 190-220
 
 // per-client saber results from w_saber_jk2.c (only for these counters, never for decisions)
@@ -1123,6 +1130,24 @@ static void BotEval_Report(void) {
 			trap->Print("BOTEVAL jk2x busy saber: hops out of a coming swing %d, hit anyway within 0.7 s %d\n", botJ2XEval[J2X_BUSY_HOP], botJ2XEval[J2X_BUSY_HOP_HIT]);
 			trap->Print("BOTEVAL jk2x kicks %d (after a pull %d), he went down %d; DFA frames turned with him (rotating DFA) %d; stance-switch ripostes (yellow to red) %d\n",
 				botJ2XEval[J2X_KICK_TRY], botJ2XEval[J2X_PULL_KICK], botJ2XEval[J2X_KICK_LAND], botJ2XEval[J2X_RDFA_FRAMES], botJ2XEval[J2X_STANCE_RIPOSTE]);
+			{
+				const int *E = botJAXEval;
+				trap->Print("BOTEVAL jkax (shared BaseJKA / jka_jk2_1.02 layer): swings %d (W %d, W+D %d, W+A %d, D %d, A %d, S+D %d, S+A %d); endings: hit %d, blocked %d, missed %d; chains stopped at the stance's limit %d\n",
+					E[J2X_ATTACKS], E[J2X_DIR0], E[J2X_DIR0 + 1], E[J2X_DIR0 + 2], E[J2X_DIR0 + 3], E[J2X_DIR0 + 4], E[J2X_DIR0 + 5], E[J2X_DIR0 + 6],
+					E[J2X_SW_HIT], E[J2X_SW_BLOCKED], E[J2X_SW_WHIFF], E[J2X_CHAIN_DONE]);
+				trap->Print("BOTEVAL jkax defence: idle-block frames %d, holds against a coming swing %d, back-hops %d (hit anyway %d), evades %d (jumps back %d); parries %d, insta-counters %d (hits %d), ripostes %d (hits %d), counters at an opening %d; jumps taken out in saber reach %d\n",
+					E[J2X_IDLE_BLOCK], E[J2X_HOLDS], E[J2X_BUSY_HOP], E[J2X_BUSY_HOP_HIT], E[J2X_EVADES], E[J2X_EVADE_JUMPS], E[J2X_PARRIES], E[J2X_INSTA_COUNTER],
+					E[J2X_PARRY_COUNTER_HIT], E[J2X_RIPOSTES], E[J2X_RIPOSTE_HITS], E[J2X_COUNTERS], E[J2X_JUMPS_STRIPPED]);
+				trap->Print("BOTEVAL jkax guide rules: katas taken out in saber reach %d, low swings against a standing dual user %d\n", E[J2X_KATA_STRIPPED], E[J2X_LOW_VS_DUAL]);
+				trap->Print("BOTEVAL jkax specials: lunges tried %d started %d, flips / DFAs tried %d started %d, special hits %d, back attacks started %d (DBS %d), kicks %d (down %d), rotating-DFA frames %d; saber locks %d (frames %d, won %d, lost %d)\n",
+					E[J2X_LUNGE_TRY], E[J2X_LUNGE_START], E[J2X_FLIP_TRY], E[J2X_FLIP_START], E[J2X_SPECIAL_HITS], E[J2X_BS_START], E[J2X_DBS_START], E[J2X_KICK_TRY], E[J2X_KICK_LAND],
+					E[J2X_RDFA_FRAMES], E[J2X_LOCKS], E[J2X_LOCK_FRAMES], E[J2X_LOCK_WON], E[J2X_LOCK_LOST]);
+				trap->Print("BOTEVAL jkax force: other layers' Force kept out of saber reach %d frames; pushes at a jumper %d, pulls after his swing %d (pull-kicks %d), lightning %d, grips %d, saber throws %d, drains far %d, heals far %d, absorbs %d, protects %d; low health: retreats %d, drains %d, heals %d, runs for health %d (picked up %d)\n",
+					E[J2X_FORCE_STRIP], E[J2X_PUSH_AIR], E[J2X_PULL_AFTER_SWING], E[J2X_PULL_KICK], E[J2X_LIGHTNING], E[J2X_GRIPS], E[J2X_THROWS], E[J2X_DRAIN_FAR], E[J2X_HEAL_FAR],
+					E[J2X_ABSORBS], E[J2X_PROTECTS], E[J2X_LOW_RETREAT], E[J2X_LOW_DRAIN], E[J2X_LOW_HEAL], E[J2X_LOW_ITEM], E[J2X_LOW_ITEM_GOT]);
+				trap->Print("BOTEVAL jkax adapting: vs red kept at its reach %d frames, vs a blocker %d, vs a punisher %d, parry kept for a riposter %d, his ripostes seen %d; circle frames %d (turned at walls %d), approach strafe jumps %d\n",
+					E[J2X_ADAPT_RED_SPACING], E[J2X_ADAPT_BLOCKER], E[J2X_ADAPT_PUNISHER], E[J2X_PARRY_STAY], E[J2X_HIS_RIPOSTES], E[J2X_CIRCLE_FRAMES], E[J2X_CIRCLE_WALL], E[J2X_STRAFE_JUMPS]);
+			}
 			trap->Print("BOTEVAL jk2x riposte prepared (attack + direction held into his guard) %d frames\n", botJ2XEval[J2X_CHAIN_HELD]);
 			trap->Print("BOTEVAL jk2x swing endings: hit %d, blocked or bounced %d, missed %d (by distance at its start <60 %d, 60-90 %d, 90-120 %d, 120+ %d), hit within 1.2 s after a miss %d\n",
 				botJ2XEval[J2X_SW_HIT], botJ2XEval[J2X_SW_BLOCKED], botJ2XEval[J2X_SW_WHIFF], botJ2XEval[J2X_WHIFF_D0], botJ2XEval[J2X_WHIFF_D0 + 1],
@@ -1316,6 +1341,7 @@ static double BotProf_FrameBegin(void) {
 	trap->Cvar_Update(&bot_fixes);
 	trap->Cvar_Update(&bot_features);
 	trap->Cvar_Update(&bot_jk2Tactics);
+	trap->Cvar_Update(&bot_jkaTactics);
 	trap->Cvar_Update(&bot_abTest);
 	trap->Cvar_Update(&bot_tuneExplore);
 	trap->Cvar_Update(&bot_tuneEpisode);
@@ -2786,7 +2812,8 @@ typedef struct {
 	int ripTime, clashTime, interTime, counterUntil, counterTime, parryCount, parryWindow;
 	int hisBounceTime, hisBounceOpen, hisRip, hisRet, punished, adaptNext, adapt;
 	int swOpen, swHit, swBlocked, swDist, whiffTime;
-	int itemNum, itemNext, itemHealth, kickNext, kickTime, stanceRipNext;
+	int itemNum, itemNext, itemHealth, kickNext, kickTime, stanceRipNext, lockSince;
+	int enParryTime, myParryTime, prevEm, prevM, hpEnemy;
 	int startDur[3], prevMove, hopTime, swMinDist, swMove, swFrames, swFacingMin, swBladeMin, swBladeZ;
 } botJ2X_t;
 // what the bot has learnt about its opponent (adaptation)
@@ -2795,6 +2822,85 @@ typedef struct {
 #define J2XA_PUNISHER	4	// he hits us often while our saber is still busy after a swing
 #define J2XA_AGGRESSIVE	8	// he starts many swings
 static botJ2X_t j2x[MAX_CLIENTS];
+static botJ2X_t jax[MAX_CLIENTS];			// the shared BaseJKA / jka_jk2_1.02 layer's own state (Bot_JKAX)
+
+static int botJAXOwnsFrame[MAX_CLIENTS], botJAXNoForce[MAX_CLIENTS];
+
+// JKA: the reach of a full hit by stance (units between the two players' centres; the tests measure it, see
+// docs/bot-ai/basejka): the strong and the staff reach furthest, the fast and the dual least
+static int BotJAX_Reach(int style) {
+	switch (style) {
+	case SS_FAST: case SS_DUAL: return 62;
+	case SS_MEDIUM: case SS_TAVION: return 68;
+	case SS_STRONG: case SS_DESANN: case SS_STAFF: return 76;
+	default: return 68;
+	}
+}
+static int BotJAX_StanceLevel(int style) {
+	switch (style) {
+	case SS_MEDIUM: case SS_TAVION: return 2;
+	case SS_STRONG: case SS_DESANN: return 3;
+	default: return 1;		// fast, dual, staff
+	}
+}
+// can "def" block a swing of "att"'s stance at all? JKA's own rule, from the live cvars (so BaseJKA and jka_jk2_1.02 differ
+// only where their settings do): japp_saberTweaks - a block chance from the stances (jka_jk2_1.02: 0.95 for everything);
+// ST_REDUCE_SABERBLOCK - an equal or stronger stance gets through; otherwise every stance blocks every other
+static qboolean BotJAX_CanBlockStance(const playerState_t *def, const playerState_t *att) {
+	const int ours = BotJAX_StanceLevel(def->fd.saberAnimLevel), theirs = BotJAX_StanceLevel(att->fd.saberAnimLevel);
+	if (def->fd.forcePowerLevel[FP_SABER_DEFENSE] < 1) return qfalse;
+	if (japp_saberTweaks.integer == 1) {
+		const float parity = (japp_saberBlockStanceParity.value > 0.0f) ? japp_saberBlockStanceParity.value : 1.0f;
+		float chance = (1.0f - (float)(theirs - ours) / parity) * japp_saberBlockChanceScale.value;
+		if (chance < japp_saberBlockChanceMin.value) chance = japp_saberBlockChanceMin.value;
+		if (chance > japp_saberBlockChanceMax.value) chance = japp_saberBlockChanceMax.value;
+		return (chance >= 0.5f) ? qtrue : qfalse;
+	}
+	if (JK2O_TWEAKSABER & ST_REDUCE_SABERBLOCK) return (theirs < ours) ? qtrue : qfalse;
+	return qtrue;
+}
+// does this stance still chain? (PM_SaberKataDone: red stops after one or two along its momentum, yellow after 2-5,
+// blue after about 5 of the spinning swings; dual, staff, Desann and Tavion chain without end)
+static qboolean BotJAX_ChainLeft(const playerState_t *ps) {
+	switch (ps->fd.saberAnimLevel) {
+	case SS_STRONG: return (ps->saberAttackChainCount < 1) ? qtrue : qfalse;
+	case SS_MEDIUM: return (ps->saberAttackChainCount < 2) ? qtrue : qfalse;
+	case SS_FAST: return (ps->saberAttackChainCount < 4) ? qtrue : qfalse;
+	default: return qtrue;
+	}
+}
+// how much more (or less) to strike in reach, from the two stances (matchup table, guides + JKA's block rule):
+// dual counter-punches, the staff presses, a slow red waits for openings against fast blades, anyone against red
+// strikes into its long recovery rather than into its guard
+static int BotJAX_StyleBias(const playerState_t *ps, const playerState_t *ep) {
+	int b = 0;
+	switch (ps->fd.saberAnimLevel) {
+	case SS_DUAL: b -= 10; break;
+	case SS_STAFF: b += 10; break;
+	case SS_STRONG: case SS_DESANN: if (ep->fd.saberAnimLevel == SS_FAST || ep->fd.saberAnimLevel == SS_DUAL) b -= 10; break;
+	default: break;
+	}
+	if (ep->fd.saberAnimLevel == SS_STRONG || ep->fd.saberAnimLevel == SS_DESANN) b -= 8;
+	if (!BotJAX_CanBlockStance(ep, ps)) b += 12;		// he cannot block this stance: press
+	return b;
+}
+// a bot's fighting character, the same for a bot every match (from its name): 0 balanced, 1 aggressive, 2 defensive,
+// 3 counter-puncher, 4 mobile. kind 0: change to the strike chance in reach; 1: the personality itself
+static int BotJAX_Personality(bot_state_t* bs, int kind) {
+	const gclient_t *cl = g_entities[bs->client].client;
+	unsigned h = 5381;
+	const char *n = cl ? cl->pers.netname : "";
+	int p;
+	while (*n) h = h * 33 + (unsigned char)*n++;
+	p = (int)(h % 5);
+	if (kind == 1) return p;
+	switch (p) {
+	case 1: return 12;
+	case 2: return -12;
+	case 3: return -6;
+	default: return 0;
+	}
+}
 
 // the movement keys of each swing direction (1.02 PM_SaberAttackForMovement)
 static const signed char j2xKeys[7][2] = {
@@ -2967,6 +3073,23 @@ static void BotJ2X_Attack(botJ2X_t *x, usercmd_t* ucmd, int dir, qboolean keepMo
 		botJ2XEval[J2X_DIR0 + dir]++;
 	}
 	x->atkKeysUntil = level.time + 120;	// keep these keys until the swing has picked its direction
+}
+
+// the same as BotJ2X_Attack, counted for the shared BaseJKA / jka_jk2_1.02 layer
+static void BotJAX_Attack(botJ2X_t *x, usercmd_t* ucmd, int dir, qboolean keepMove) {
+	ucmd->buttons |= BUTTON_ATTACK;
+	ucmd->buttons &= ~(BUTTON_ALT_ATTACK | BUTTON_BLOCK);
+	if (!keepMove) {
+		ucmd->forwardmove = j2xKeys[dir][0];
+		ucmd->rightmove = j2xKeys[dir][1];
+	}
+	if (x->atkKeysUntil < level.time) {
+		x->atkDir = dir;
+		x->atkTime = level.time;
+		botJAXEval[J2X_ATTACKS]++;
+		botJAXEval[J2X_DIR0 + dir]++;
+	}
+	x->atkKeysUntil = level.time + 120;
 }
 
 static void BotJ2X_Face(const playerState_t *ps, usercmd_t* ucmd, const vec3_t at, float extraYaw) {
@@ -4041,6 +4164,1129 @@ static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 	}
 }
 
+/* ======== the shared BaseJKA / jka_jk2_1.02 saber layer: built from Bot_JK2X's structure, JKA's own rules ======== */
+static void Bot_JKAX(bot_state_t* bs, usercmd_t* ucmd) {
+	gentity_t *me = &g_entities[bs->client];
+	gclient_t *cl = me->client;
+	botJ2X_t *x = &jax[bs->client];
+	gentity_t *en = bs->currentEnemy;
+	const playerState_t *ps, *ep;
+	vec3_t to, a, fw, rt;
+	float d, hd, dz, dot;
+	int skill, m, em, reach, ourTime, threatT;
+	qboolean enemyOpen, enemyThreat, unblockableThreat, mbAllowed, ready, enemyDown, enemyActive;
+	const int off = (bot_jkaTactics.integer);		// parts switched off (testing)
+
+	if (cl && me->health > 0 && cl->ps.saberLockTime > level.time && cl->ps.saberLockEnemy >= 0 && cl->ps.saberLockEnemy < MAX_CLIENTS) {
+		// a saber lock (JKA, g_active.c): each new press of attack - at most one a server frame - pushes; holding does
+		// nothing. Tap: pressed every other frame, nothing else
+		if (!x->lockSince) { x->lockSince = level.time; botJAXEval[J2X_LOCKS]++; }
+		ucmd->forwardmove = ucmd->rightmove = ucmd->upmove = 0;
+		ucmd->buttons &= ~(BUTTON_ALT_ATTACK | BUTTON_BLOCK | BUTTON_FORCEPOWER | BUTTON_FORCEGRIP | BUTTON_FORCE_LIGHTNING | BUTTON_FORCE_DRAIN);
+		if (level.framenum & 1) ucmd->buttons |= BUTTON_ATTACK; else ucmd->buttons &= ~BUTTON_ATTACK;
+		ucmd->generic_cmd = 0;
+		botJAXEval[J2X_LOCK_FRAMES]++;
+		botJAXOwnsFrame[bs->client] = level.time;
+		x->state = 0;
+		return;
+	}
+	if (x->lockSince && cl) {
+		// the lock is over: who came out of it on the ground or staggered?
+		const gentity_t *le = (cl->ps.saberLockEnemy >= 0 && cl->ps.saberLockEnemy < MAX_CLIENTS) ? &g_entities[cl->ps.saberLockEnemy] : NULL;
+		if (le && le->client && (BG_InKnockDown(le->client->ps.legsAnim) || PM_SaberInBrokenParry(le->client->ps.saberMove))) botJAXEval[J2X_LOCK_WON]++;
+		else if (BG_InKnockDown(cl->ps.legsAnim) || PM_SaberInBrokenParry(cl->ps.saberMove)) botJAXEval[J2X_LOCK_LOST]++;
+		x->lockSince = 0;
+	}
+	if (!cl || me->health <= 0 || cl->ps.weapon != WP_SABER || BG_SabersOff(&cl->ps) || cl->ps.saberInFlight
+		|| !en || !en->client || en->health <= 0 || !bs->frame_Enemy_Vis || en->client->ps.weapon != WP_SABER
+		|| cl->ps.saberLockTime > level.time || bs->seqType) {
+		// why the layer is not in charge (counted with an enemy close by): 0 saber off / thrown, 1 no enemy, 2 not
+		// visible, 3 enemy no saber, 4 saber lock, 5 a sequence of the general logic, 6 dead
+		int why = 1;
+		if (!cl || me->health <= 0) why = 6;
+		else if (cl->ps.weapon != WP_SABER || BG_SabersOff(&cl->ps) || cl->ps.saberInFlight) why = 0;
+		else if (!en || !en->client || en->health <= 0) why = 1;
+		else if (!bs->frame_Enemy_Vis) why = 2;
+		else if (en->client->ps.weapon != WP_SABER) why = 3;
+		else if (cl->ps.saberLockTime > level.time) why = 4;
+		else why = 5;
+		if (cl && en && en->client && Distance(cl->ps.origin, en->client->ps.origin) < 200.0f) {
+			botJAXEval[J2X_OFF0 + why]++;
+			if (me->health < x->hitsTaken) botJAXEval[J2X_OFFHIT0 + why]++;
+		}
+		x->hitsTaken = me->health;
+		x->state = 0;
+		return;
+	}
+	ps = &cl->ps;
+	ep = &en->client->ps;
+	m = ps->saberMove;
+	em = ep->saberMove;
+	skill = BotJ2X_Skill(bs);
+	d = bs->frame_Enemy_Len;
+	VectorSubtract(ep->origin, ps->origin, to);
+	dz = to[2];
+	to[2] = 0;
+	hd = VectorNormalize(to);
+	VectorSet(a, 0, ps->viewangles[YAW], 0);
+	AngleVectors(a, fw, rt, NULL);
+	dot = DotProduct(fw, to);
+	reach = BotJAX_Reach(ps->fd.saberAnimLevel);
+	// our time from pressing attack to the blade doing damage: measured on our own wind-ups (the start animation's
+	// length + the first part of the swing), per style
+	{
+		const int st = (ps->fd.saberAnimLevel >= FORCE_LEVEL_3) ? 2 : ((ps->fd.saberAnimLevel == FORCE_LEVEL_2) ? 1 : 0);
+		if (!x->startDur[st]) x->startDur[st] = BotJ2X_OwnStrikeTime(ps) + 150;
+		if (BotJ2_MoveIsStart(m) && m != x->prevMove && ps->weaponTime > 0 && ps->weaponTime < 1500) {
+			x->startDur[st] = (x->startDur[st] * 3 + ps->weaponTime + 100) / 4;
+		}
+		x->prevMove = m;
+		ourTime = x->startDur[st];
+	}
+	ready = (m == LS_READY || m == LS_NONE || (m >= LS_PARRY_UP && m <= LS_REFLECT_LL)) ? qtrue : qfalse;
+	enemyDown = (BG_InKnockDown(ep->legsAnim) || ep->forceHandExtend == HANDEXTEND_KNOCKDOWN) ? qtrue : qfalse;
+	mbAllowed = (g_manualBlock.integer && cl->mbPoints >= 15.0f && !(off & J2XP_BLOCK)) ? qtrue : qfalse;
+
+	// JKA blocks, from the moves (both configurations; JK2 1.02's statistics are not kept here): he parried when his
+	// saber enters a parry move, we did when ours does; our swing bounced when ours enters a bounce
+	if (em >= LS_PARRY_UP && em <= LS_PARRY_LL && em != x->prevEm) x->enParryTime = level.time;
+	if (m >= LS_PARRY_UP && m <= LS_PARRY_LL && m != x->prevM) x->myParryTime = level.time;
+	if (PM_SaberInBounce(m) && !PM_SaberInBounce(x->prevM)) x->enParryTime = level.time;
+	x->prevEm = em;
+	x->prevM = m;
+
+	// ---- per opponent memory ----
+	if (x->state == 13 && me->health > x->itemHealth) { botJAXEval[J2X_LOW_ITEM_GOT]++; x->itemHealth = 9999; }
+	if (x->kickTime && level.time - x->kickTime < 900 && (BG_InKnockDown(en->client->ps.legsAnim) || en->client->ps.forceHandExtend == HANDEXTEND_KNOCKDOWN)) {
+		botJAXEval[J2X_KICK_LAND]++;
+		x->kickTime = 0;
+	}
+	if (x->enemyNum != en->s.number + 1) {
+		x->enemyNum = en->s.number + 1;
+		x->enemySince = level.time;
+		x->enemyAtkStarts = x->enemyBlocksOfUs = x->ourAttacksOnHim = 0;
+		x->hisRip = x->hisRet = x->punished = x->adapt = x->hisBounceOpen = 0;
+		memset(x->dirBlocked, 0, sizeof(x->dirBlocked));
+	}
+	if (BotJ2_MoveIsStart(em) && em != x->enemyLastMove) x->enemyAtkStarts++;
+	x->enemyLastMove = em;
+	if (level.time > x->dirDecay) {					// blocked directions are forgotten over a few seconds
+		int i;
+		for (i = 0; i < 7; i++) if (x->dirBlocked[i] > 0) x->dirBlocked[i]--;
+		x->dirDecay = level.time + 2500;
+	}
+
+	// ---- our swing: blocked? ----
+	if (x->swOpen) {
+		if ((int)hd < x->swMinDist) x->swMinDist = (int)hd;
+		x->swFrames++;
+		if ((int)(dot * 100) < x->swFacingMin) x->swFacingMin = (int)(dot * 100);
+		{	// where the blade line is (horizontal distance of its closest point to his axis) - development trace only
+			const bladeInfo_t *bl = &cl->saber[0].blade[0];
+			int k;
+			for (k = 0; k <= 8; k++) {
+				vec3_t p, dd;
+				VectorMA(bl->muzzlePoint, 40.0f * k / 8.0f, bl->muzzleDir, p);
+				VectorSubtract(p, ep->origin, dd);
+				if (dd[2] < en->r.mins[2] || dd[2] > en->r.maxs[2]) continue;
+				dd[2] = 0;
+				if ((int)VectorLength(dd) < x->swBladeMin) { x->swBladeMin = (int)VectorLength(dd); x->swBladeZ = (int)(p[2] - ep->origin[2]); }
+			}
+		}
+	}
+	if (x->swOpen && (en->health < x->hitsDealt && x->hpEnemy == en->s.number + 1)) x->swHit = 1;
+	if (x->swOpen && x->enParryTime >= level.time - 120) x->swBlocked = 1;
+	if (x->swOpen && (!BG_SaberInAttack(m) || m != x->atkMoveSeen)) {
+		// the swing is over: how did it end?
+		J2X_TRACE("JAXSW %d t%d %s: move %d start %d min %d frames %d dot%% %d his move %d chain %d blade %d z %d\n", bs->client, level.time,
+			x->swHit ? "HIT" : ((x->swBlocked || ps->saberBlocked == BLOCKED_ATK_BOUNCE) ? "BLOCKED" : "MISS"), x->swMove, x->swDist, x->swMinDist,
+			x->swFrames, x->swFacingMin, em, ps->saberAttackChainCount, x->swBladeMin, x->swBladeZ);
+		if (x->swHit) botJAXEval[J2X_SW_HIT]++;
+		else if (x->swBlocked || ps->saberBlocked == BLOCKED_ATK_BOUNCE) {
+			botJAXEval[J2X_SW_BLOCKED]++;
+			botJAXEval[J2X_BOUNCE_SEEN]++;
+			if (BotJ2_MoveIsTrans(m) || BG_SaberInAttack(m)) {	// held keys took it straight on: a riposte
+				botJAXEval[J2X_RIPOSTES]++;
+				if (ps->fd.saberAnimLevel >= FORCE_LEVEL_3) botJAXEval[J2X_RED_RIPOSTE]++;
+				x->ripTime = level.time;
+			} else {
+				botJAXEval[J2X_RELEASE_ON_BOUNCE]++;
+			}
+		} else {
+			botJAXEval[J2X_SW_WHIFF]++;
+			botJAXEval[J2X_WHIFF_D0 + ((x->swDist < 60) ? 0 : (x->swDist < 90) ? 1 : (x->swDist < 120) ? 2 : 3)]++;
+			x->whiffTime = level.time;
+		}
+		x->swOpen = 0;
+	}
+	if (BG_SaberInAttack(m) && !x->swOpen) {
+		x->swOpen = 1; x->swHit = x->swBlocked = 0; x->swDist = (int)hd;
+		x->swMinDist = 9999; x->swMove = m; x->swFrames = 0; x->swFacingMin = 100; x->swBladeMin = 9999; x->swBladeZ = 0;
+		if (hd > 120.0f) J2X_TRACE("JAXFAR %d t%d swing at %.0f: move %d prev state %d, his move %d, our vel %.0f, his vel %.0f, ground %d\n", bs->client, level.time, hd, m, x->state, em,
+			VectorLength(ps->velocity), VectorLength(ep->velocity), ps->groundEntityNum != ENTITYNUM_NONE);
+	}
+	if (x->swOpen && (x->enParryTime >= level.time - 60 || ps->saberBlocked == BLOCKED_ATK_BOUNCE)) x->swBlocked = 1;
+	if (BG_SaberInAttack(m) && m != x->atkMoveSeen) {
+		x->atkMoveSeen = m;
+		x->atkBlockedNoted = 0;
+		x->ourAttacksOnHim++;
+	}
+	if (!x->atkBlockedNoted && x->atkTime && level.time - x->atkTime < 1500
+		&& (PM_SaberInBounce(m) || PM_SaberInDeflect(m) || x->enParryTime >= x->atkTime)) {
+		x->atkBlockedNoted = 1;
+		if (x->atkDir >= 0 && x->atkDir < 7) x->dirBlocked[x->atkDir] += 2;
+		x->enemyBlocksOfUs++;
+		botJAXEval[J2X_ATTACK_BLOCKED]++;
+	}
+	if (x->ripTime && x->enParryTime > x->ripTime + 30 && level.time - x->ripTime < 900) {
+		botJAXEval[J2X_RIPOSTE_BLOCKED]++;
+		x->ripTime = 0;
+	}
+	// hits both ways
+	if (me->health < x->hitsTaken) {
+		x->hitTakenTime = level.time;
+		if (x->hopTime && level.time - x->hopTime < 700) { botJAXEval[J2X_BUSY_HOP_HIT]++; x->hopTime = 0; }
+		if (x->whiffTime && level.time - x->whiffTime < 1200) { botJAXEval[J2X_SW_WHIFF_PUNISHED]++; x->whiffTime = 0; }
+		if (x->clashTime && level.time - x->clashTime < 900) { botJAXEval[J2X_CLASH_LOST]++; x->clashTime = 0; }
+		if (x->interTime && level.time - x->interTime < 700) { botJAXEval[J2X_INTERSECT_HIT_TAKEN]++; x->interTime = 0; }
+		if (PM_SaberInReturn(m) || BotJ2_MoveIsTrans(m) || BG_SaberInAttack(m)) x->punished++;	// hit with our saber busy
+		J2X_TRACE("JAXHIT %d t%d taken: our move %d, his move %d (state %d)\n", bs->client, level.time, m, em, x->state);
+		botJAXEval[J2X_HITSTATE0 + ((x->state >= 0 && x->state < 12) ? x->state : 11)]++;	// what we were doing when hit
+		if (BG_SaberInAttack(m) || BG_SaberInSpecial(m) || BotJ2_MoveIsStart(m) || BotJ2_MoveIsTrans(m)) botJAXEval[J2X_HIT_INATTACK]++;
+		else if (BotJ2_CanBlockNow(&cl->ps)) botJAXEval[J2X_HIT_READY]++;
+	}
+	x->hitsTaken = me->health;
+	if ((en->health < x->hitsDealt && x->hpEnemy == en->s.number + 1)) {
+		x->hitDealtTime = level.time;
+		if (x->swOpen) x->swHit = 1;
+		if (x->ripTime && level.time - x->ripTime < 900) { botJAXEval[J2X_RIPOSTE_HITS]++; x->ripTime = 0; }
+		if (x->clashTime && level.time - x->clashTime < 900) { botJAXEval[J2X_CLASH_WON]++; x->clashTime = 0; }
+		if (x->counterTime && level.time - x->counterTime < 900) { botJAXEval[J2X_PARRY_COUNTER_HIT]++; x->counterTime = 0; }
+		if (x->dragTotal > 0 && x->dragMove == m) botJAXEval[J2X_DRAG_HITS]++;
+		if (BG_SaberInSpecial(m) && (m == LS_A_LUNGE || m == LS_A_FLIP_STAB || m == LS_A_FLIP_SLASH)) botJAXEval[J2X_SPECIAL_HITS]++;
+	}
+	x->hitsDealt = en->health; x->hpEnemy = en->s.number + 1;
+	if ((m == LS_A_BACK || m == LS_A_BACK_CR || m == LS_A_BACKSTAB) && m != x->backMoveSeen) {
+		botJAXEval[(m == LS_A_BACK_CR) ? J2X_DBS_START : J2X_BS_START]++;
+	}
+	x->backMoveSeen = m;
+	if (level.time - x->hitDealtTime < 60 && (jk2StatHitMove[bs->client] == LS_A_BACK || jk2StatHitMove[bs->client] == LS_A_BACK_CR
+		|| jk2StatHitMove[bs->client] == LS_A_BACKSTAB) && jk2StatHitTime[bs->client] == x->hitDealtTime) {
+		botJAXEval[J2X_BACK_HIT]++;
+	}
+	if ((m == LS_A_LUNGE) && x->lungePhase == 1) { x->lungePhase = 2; botJAXEval[J2X_LUNGE_START]++; }
+	if ((m == LS_A_FLIP_STAB || m == LS_A_FLIP_SLASH || m == LS_A_JUMP_T__B_) && x->flipPhase >= 1 && x->flipPhase < 3) { x->flipPhase = 3; botJAXEval[J2X_FLIP_START]++; }
+
+	// ---- floored: protect (light) or rage (dark) to survive it (force-fight guide) ----
+	if (!(off & J2XP_FORCE) && (BG_InKnockDown(ps->legsAnim) || ps->forceHandExtend == HANDEXTEND_KNOCKDOWN) && hd < 300.0f
+		&& level.time >= x->forceNext) {
+		const int known = ps->fd.forcePowersKnown;
+		int pw = -1, gc = 0;
+		if ((known & (1 << FP_PROTECT)) && ps->fd.forcePowerLevel[FP_PROTECT] > 0 && !(ps->fd.forcePowersActive & (1 << FP_PROTECT))) { pw = FP_PROTECT; gc = GENCMD_FORCE_PROTECT; }
+		else if ((known & (1 << FP_RAGE)) && ps->fd.forcePowerLevel[FP_RAGE] > 0 && !(ps->fd.forcePowersActive & (1 << FP_RAGE))) { pw = FP_RAGE; gc = GENCMD_FORCE_RAGE; }
+		if (pw >= 0 && !(g_forcePowerDisable.integer & (1 << pw)) && ps->fd.forcePower >= forcePowerNeeded[ps->fd.forcePowerLevel[pw]][pw]
+			&& BotJ2_GenCmdNow(bs, ucmd, gc, 300)) {
+			botJAXEval[J2X_DOWN_SAVE]++;
+			x->forceNext = level.time + 3000;
+		}
+	}
+
+	// ---- what he does ----
+	threatT = BotJ2_Incoming(me, en, d);	// ms until his blade reaches us, -1 none
+	enemyThreat = (threatT >= 0) ? qtrue : qfalse;
+	if (!enemyThreat && (BotJ2_MoveIsStart(em) || BotJ2_MoveIsTrans(em)) && hd < reach + 25 && ep->torsoTimer < ourTime
+		&& BotJ2_Facing(ep, ps->origin) > 0.5f) {
+		enemyThreat = qtrue;					// his swing starts before ours could land
+		threatT = ep->torsoTimer + 150;
+	}
+	if (!enemyThreat && (BG_SaberInAttack(em) || BG_SaberInSpecial(em)) && hd < 160.0f && BotJ2_Facing(ep, ps->origin) > 0.5f) {
+		// look further ahead along a swing already under way (0.45 s, not 0.15): what is coming is known as soon as he
+		// swings, and our own next move must leave us ready by then
+		const int t = BotPred_BladeHits(en, me, 450);
+		if (t >= 0) { enemyThreat = qtrue; threatT = t; }
+	}
+	unblockableThreat = (enemyThreat && (BotJ2_Unblockable(em) || BG_SaberInSpecial(em) || !BotJAX_CanBlockStance(ps, ep))) ? qtrue : qfalse;
+	if (em == LS_A_JUMP_T__B_ && hd < 220.0f && BotJ2_Facing(ep, ps->origin) > 0.6f) {
+		unblockableThreat = qtrue;				// a DFA coming down on us
+		if (threatT < 0) threatT = 250;
+	}
+	enemyOpen = (enemyDown || BotJ2_Facing(ep, ps->origin) < 0.3f || PM_SaberInReturn(em) || PM_SaberInBounce(em)
+		|| PM_SaberInBrokenParry(em) || PM_SaberInDeflect(em) || PM_SaberInKnockaway(em)
+		|| ((BotJ2_MoveIsStart(em) || BotJ2_MoveIsTrans(em)) && ep->torsoTimer > ourTime)
+		|| ((BG_SaberInAttack(em) || BG_SaberInSpecial(em)) && !enemyThreat && BotPred_BladeHits(en, me, 300) < 0
+			&& BotJ2_Facing(ep, ps->origin) < 0.6f)) ? qtrue : qfalse;		// swinging, but elsewhere
+
+	// his saber is at work against us (a swing, its start, a chain between swings) and he is not open: no swing or
+	// special of ours goes into that - the start of ours is where 1.02 can neither block nor hit (stay ready: the guard)
+	enemyActive = (!enemyOpen && hd < 170.0f && BotJ2_Facing(ep, ps->origin) > 0.5f
+		&& (BG_SaberInAttack(em) || BG_SaberInSpecial(em) || BotJ2_MoveIsStart(em) || BotJ2_MoveIsTrans(em))) ? qtrue : qfalse;
+
+	// one read per enemy swing (reaction): 35 % + 12 % per skill level
+	if (enemyThreat && em != x->readMove) {
+		x->readMove = em;
+		x->readGo = (Q_irand(1, 100) <= 35 + skill * 12) ? 1 : 0;
+	}
+
+	if (hd < 140.0f) J2X_TRACE("JAXF %d t%d m %d wt %d blk %d | em %d ewt %d | hd %.0f thr %d open %d read %d prev %d hp %d/%d\n", bs->client, level.time, m, ps->weaponTime,
+		ps->saberBlocked, em, ep->weaponTime, hd, threatT, enemyOpen, x->readGo, x->state, me->health, en->health);
+	if (hd < reach + 120.0f && ucmd->upmove > 0 && ps->groundEntityNum != ENTITYNUM_NONE && !(off & J2XP_EVADE)) {
+		ucmd->upmove = 0;
+		botJAXEval[J2X_JUMPS_STRIPPED]++;
+	}
+
+	// no katas in a duel (the Multiplayer Saber Combat FAQ: a kata costs about half the Force and leaves you open):
+	// attack + alt attack from the general logic is taken out in saber reach unless he is open
+	if (hd < reach + 60.0f && (ucmd->buttons & BUTTON_ATTACK) && (ucmd->buttons & BUTTON_ALT_ATTACK) && !enemyOpen && !enemyDown) {
+		ucmd->buttons &= ~BUTTON_ALT_ATTACK;
+		botJAXEval[J2X_KATA_STRIPPED]++;
+	}
+
+	// ---- the opponent as a player reads him (adaptation) ----
+	if (x->hisBounceOpen && level.time - x->hisBounceTime > 50) {
+		// his swing was blocked or clashed: does he riposte (straight on into a transition or attack) or go back?
+		if (BotJ2_MoveIsTrans(em) || BG_SaberInAttack(em)) { x->hisRip++; x->hisBounceOpen = 0; botJAXEval[J2X_HIS_RIPOSTES]++; }
+		else if (PM_SaberInReturn(em) || em == LS_READY || level.time - x->hisBounceTime > 450) { x->hisRet++; x->hisBounceOpen = 0; }
+	}
+	if (level.time >= x->adaptNext) {
+		const float since = (level.time - x->enemySince) * 0.001f;
+		x->adaptNext = level.time + 1000;
+		x->adapt = 0;
+		if (skill >= 3) {
+			if (x->hisRip + x->hisRet >= 4 && x->hisRip * 10 >= (x->hisRip + x->hisRet) * 6) x->adapt |= J2XA_RIPOSTER;
+			if (x->ourAttacksOnHim >= 4 && x->enemyBlocksOfUs * 10 >= x->ourAttacksOnHim * 4) x->adapt |= J2XA_BLOCKER;
+			if (x->ourAttacksOnHim >= 4 && x->punished * 4 >= x->ourAttacksOnHim) x->adapt |= J2XA_PUNISHER;
+			if (since > 3.0f && x->enemyAtkStarts / since > 0.8f) x->adapt |= J2XA_AGGRESSIVE;
+		}
+		J2X_TRACE("JAX %d t%d model vs %d: ripostes %d/%d, blocks %d of %d, punished %d, swings/s %.2f -> adapt %d\n", bs->client, level.time,
+			en->s.number, x->hisRip, x->hisRip + x->hisRet, x->enemyBlocksOfUs, x->ourAttacksOnHim, x->punished,
+			(since > 0.5f) ? x->enemyAtkStarts / since : 0.0f, x->adapt);
+	}
+
+	// ---- Force in saber reach: none from the other layers. A hand held out for a power cannot block (1.02
+	// WP_SaberCanBlock); the force-fight guide uses Force up close only at chosen moments (part 8 below) ----
+	if (!(off & J2XP_FORCE) && hd < reach + 60.0f && !BG_SabersOff(ep)) {
+		const int handBtn = BUTTON_FORCEPOWER | BUTTON_FORCEGRIP | BUTTON_FORCE_LIGHTNING | BUTTON_FORCE_DRAIN;
+		int stripped = 0;
+		botJAXNoForce[bs->client] = level.time;
+		if (ucmd->buttons & handBtn) { ucmd->buttons &= ~handBtn; stripped = 1; }
+		if (bs->inputHoldButtons & (BUTTON_FORCEGRIP | BUTTON_FORCE_LIGHTNING | BUTTON_FORCE_DRAIN)) {
+			bs->inputHoldButtons &= ~(BUTTON_FORCEGRIP | BUTTON_FORCE_LIGHTNING | BUTTON_FORCE_DRAIN);
+			stripped = 1;
+		}
+		if (ucmd->generic_cmd == GENCMD_FORCE_THROW || ucmd->generic_cmd == GENCMD_FORCE_PULL || ucmd->generic_cmd == GENCMD_FORCE_DISTRACT
+			|| ucmd->generic_cmd == GENCMD_FORCE_HEAL) {
+			ucmd->generic_cmd = 0;
+			stripped = 1;
+		}
+		if (stripped) botJAXEval[J2X_FORCE_STRIP]++;
+	}
+
+	// ---- 1. evade what cannot be blocked ----
+	if (!(off & J2XP_EVADE) && unblockableThreat && x->readGo && threatT < 450 && hd < 200.0f && level.time >= x->evadeNext && ps->groundEntityNum != ENTITYNUM_NONE) {
+		vec3_t left;
+		qboolean leftFree, rightFree;
+		VectorScale(rt, -1.0f, left);
+		leftFree = BotNav_PathClear(bs, left, 90.0f, 0) ? qtrue : qfalse;
+		rightFree = BotNav_PathClear(bs, rt, 90.0f, 0) ? qtrue : qfalse;
+		ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+		if (em == LS_A_JUMP_T__B_ && hd < 150.0f && skill >= 3) {
+			ucmd->forwardmove = -127;			// a DFA: jump back out from under it
+			ucmd->rightmove = 0;
+			ucmd->upmove = 127;
+			botJAXEval[J2X_EVADE_JUMPS]++;
+		} else {
+			ucmd->forwardmove = (hd < 80.0f) ? -127 : 0;
+			ucmd->rightmove = (leftFree && (!rightFree || Q_irand(0, 1))) ? -127 : 127;
+			ucmd->upmove = 0;
+		}
+		x->evadeNext = level.time + 700;
+		x->state = 8;
+		botJAXEval[J2X_EVADES]++;
+		BotJ2X_Face(ps, ucmd, ep->origin, 0);
+		return;
+	}
+	(void)dz;
+
+	// ---- our swing bounced (his block, or blade met blade): riposte. 1.02 reads the keys of this very frame
+	// (bg_saber_jk2.c BLOCKED_ATK_BOUNCE): attack held + a direction = straight into the next swing; attack released =
+	// back to the ready pose, the pose that blocks. Ripostes chain without limit (V1 "you can riposte an indefinite
+	// amount of times"); red ones go low, outside his saber (Basic red and comboing) ----
+	if (ps->saberBlocked == BLOCKED_ATK_BOUNCE && !(off & J2XP_FOLLOW)) {
+		const int curQuad = (m > LS_NONE && m < LS_MOVE_MAX) ? saberMoveData[m].startQuad : -1;
+		const qboolean clash = (BG_SaberInAttack(em) || BotJ2_MoveIsStart(em) || BotJ2_MoveIsTrans(em)) ? qtrue : qfalse;
+		const qboolean redOnUs = (ep->fd.saberAnimLevel >= FORCE_LEVEL_3 && ps->fd.saberAnimLevel < FORCE_LEVEL_3
+			&& BG_SaberInAttack(em) && enemyThreat && threatT < 200) ? qtrue : qfalse;
+		botJAXOwnsFrame[bs->client] = level.time;
+		botJAXEval[J2X_BOUNCE_SEEN]++;
+		if (clash) {
+			botJAXEval[J2X_CLASHES]++;
+			x->clashTime = level.time;
+			if (x->interTime && level.time - x->interTime < 700) botJAXEval[J2X_INTERSECT_CLASH]++;
+			x->hisBounceTime = level.time;		// his swing met ours: watch whether he ripostes too
+			x->hisBounceOpen = 1;
+		}
+		if (hd < reach + 25 && skill >= 2 && !redOnUs && Q_irand(1, 100) <= 40 + skill * 12) {
+			const int dir = BotJ2X_RiposteDir(en->client, rt, curQuad);
+			BotJAX_Attack(x, ucmd, dir, qfalse);
+			x->atkKeysUntil = level.time + 150;
+			if (ps->fd.saberAnimLevel >= FORCE_LEVEL_3) {
+				vec3_t eye, feet, tf, ang;
+				VectorCopy(ps->origin, eye);
+				eye[2] += ps->viewheight;
+				VectorCopy(ep->origin, feet);
+				feet[2] += en->r.mins[2] + 4.0f;
+				VectorSubtract(feet, eye, tf);
+				vectoangles(tf, ang);
+				ucmd->angles[YAW] = (short)(ANGLE2SHORT(ang[YAW]) - ps->delta_angles[YAW]);
+				ucmd->angles[PITCH] = (short)(ANGLE2SHORT(ang[PITCH]) - ps->delta_angles[PITCH]);
+				botJAXEval[J2X_RED_RIPOSTE]++;
+			} else {
+				BotJ2X_Face(ps, ucmd, ep->origin, 0);
+			}
+			x->ripTime = level.time;
+			botJAXEval[J2X_RIPOSTES]++;
+			J2X_TRACE("JAX %d t%d riposte: move %d -> dir %d (clash %d, his move %d)\n", bs->client, level.time, m, dir, clash, em);
+		} else {
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+			BotJ2X_Face(ps, ucmd, ep->origin, 0);
+			botJAXEval[J2X_RELEASE_ON_BOUNCE]++;
+		}
+		x->state = 6;
+		return;
+	}
+
+	// ---- 2. the Manual Block Button (allowed): hold it against a read swing ----
+	if (mbAllowed && enemyThreat && x->readGo && !unblockableThreat && !BG_SaberInAttack(m) && threatT < 450) {
+		if (x->blockUntil < level.time) botJAXEval[J2X_BLOCK_HOLDS]++;
+		x->blockUntil = level.time + 200;		// held a moment past the swing, no on-off flicker
+	}
+	if (mbAllowed && x->blockUntil >= level.time && !BG_SaberInAttack(m)) {
+		ucmd->buttons |= BUTTON_BLOCK;
+		ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+		BotJ2X_Face(ps, ucmd, ep->origin, 0);
+		botJAXEval[J2X_BLOCK_FRAMES]++;
+		if (!enemyThreat && enemyOpen && hd < reach + 10) {
+			x->blockUntil = 0;					// the swing is over and he is open: let go and strike
+		} else {
+			x->state = 2;
+			return;
+		}
+	}
+	if (!g_manualBlock.integer || cl->mbPoints < 15.0f) x->blockUntil = 0;
+
+	// ---- the DBS set-up: turned our back on him - now crouch + back + attack (crouched backslash) ----
+	if (x->dbsPhase && (level.time - x->dbsTime > 700 || BG_SaberInAttack(m))) x->dbsPhase = 0;
+	if (x->dbsPhase) {
+		J2X_TRACE("JAX %d t%d dbs: dot %.2f hd %.0f move %d weaponTime %d ducked %d\n", bs->client, level.time, dot, hd, m, ps->weaponTime, (ps->pm_flags & PMF_DUCKED) ? 1 : 0);
+		botJAXOwnsFrame[bs->client] = level.time;
+		ucmd->buttons &= ~(BUTTON_ALT_ATTACK | BUTTON_BLOCK);
+		BotJ2X_Face(ps, ucmd, ep->origin, 180.0f);		// back to him for the whole move
+		// crouched - but only once still: 1.02 rolls a player who crouches with his legs still running
+		ucmd->upmove = (VectorLength(ps->velocity) < 90.0f || (ps->pm_flags & PMF_DUCKED)) ? -127 : 0;
+		if (dot < -0.85f && (ps->pm_flags & PMF_DUCKED) && ps->weaponTime <= 0) {
+			ucmd->forwardmove = -127;					// crouched + back + attack: the DBS
+			ucmd->rightmove = 0;
+			ucmd->buttons |= BUTTON_ATTACK;
+		} else {
+			ucmd->buttons &= ~BUTTON_ATTACK;
+			ucmd->forwardmove = ucmd->rightmove = 0;
+		}
+		x->state = 11;
+		return;
+	}
+
+	// ---- he is right behind us: the backslash, crouched (DBS) for yellow / red, also in the air (ADBS) ----
+	if (!(off & J2XP_SPECIALS) && skill >= 2 && en->health > 0 && fabs(dz) < 24.0f && (ready || PM_SaberInReturn(m))
+		&& !BG_InKnockDown(ep->legsAnim)
+		&& -DotProduct(fw, to) * hd > 20.0f && -DotProduct(fw, to) * hd < 120.0f			// 20-120 units behind us
+		&& fabs(DotProduct(rt, to)) * hd < 14.0f) {										// on our back line: the 1.02 trace finds him
+		botJAXOwnsFrame[bs->client] = level.time;
+		ucmd->rightmove = 0;
+		ucmd->buttons &= ~(BUTTON_ALT_ATTACK | BUTTON_BLOCK);
+		if (ps->fd.saberAnimLevel >= FORCE_LEVEL_2 && ps->fd.saberAnimLevel != SS_STAFF && ps->fd.saberAnimLevel != SS_DUAL) {
+			// the DBS: crouch first (still - crouching while moving rolls), then back + attack
+			ucmd->upmove = (VectorLength(ps->velocity) < 90.0f || (ps->pm_flags & PMF_DUCKED)) ? -127 : 0;
+			if ((ps->pm_flags & PMF_DUCKED) && ps->weaponTime <= 0) {
+				ucmd->forwardmove = -127;
+				ucmd->buttons |= BUTTON_ATTACK;
+			} else {
+				ucmd->forwardmove = 0;
+				ucmd->buttons &= ~BUTTON_ATTACK;
+			}
+		} else {
+			ucmd->forwardmove = -127;					// blue: back + attack, the backstab
+			ucmd->buttons |= BUTTON_ATTACK;
+		}
+		botJAXEval[J2X_DBS_TRY]++;
+		x->state = 11;
+		return;
+	}
+
+	// ---- insta-counter: we just blocked - press attack as we block (Basic defence / V2) ----
+	// From a parry 1.02 goes straight into the attack the parry ends in, once the parry is over (bg_saber_jk2.c), so
+	// attack is held until that swing has begun. Against an opponent who ripostes his bounced swings, the first parry
+	// stays a block (his riposte is coming) and the counter follows the next one
+	if (x->myParryTime > x->blockSeen) {
+		x->blockSeen = x->myParryTime;
+		botJAXEval[J2X_PARRIES]++;
+		if (level.time - x->parryWindow > 900) x->parryCount = 0;
+		x->parryWindow = level.time;
+		x->parryCount++;
+		x->hisBounceTime = level.time;			// his swing was blocked: does he riposte? (adaptation)
+		x->hisBounceOpen = 1;
+		if (!(off & J2XP_COUNTER) && hd < reach + 15 && skill >= 2 && !unblockableThreat && Q_irand(1, 100) <= 35 + skill * 13) {
+			if ((x->adapt & J2XA_RIPOSTER) && x->parryCount == 1) {
+				botJAXEval[J2X_PARRY_STAY]++;
+			} else {
+				x->counterUntil = level.time + 450;
+				x->counterTime = level.time;
+				botJAXEval[J2X_INSTA_COUNTER]++;
+			}
+		}
+	}
+	if (x->counterUntil > level.time) {
+		if (BG_SaberInAttack(m) || unblockableThreat || hd > reach + 40) {
+			x->counterUntil = 0;
+		} else {
+			const int curQuad = (m > LS_NONE && m < LS_MOVE_MAX) ? saberMoveData[m].startQuad : -1;
+			botJAXOwnsFrame[bs->client] = level.time;
+			BotJAX_Attack(x, ucmd, BotJ2X_RiposteDir(en->client, rt, curQuad), qfalse);
+			BotJ2X_Face(ps, ucmd, ep->origin, 0);
+			x->state = 3;
+			return;
+		}
+	}
+
+	// ---- 4. special moves in progress (lunge, flip): finish them ----
+	if ((x->lungePhase == 1 && level.time - x->lungeTime < 600) || x->flipPhase == 1 || x->flipPhase == 2) {
+		botJAXOwnsFrame[bs->client] = level.time;
+	}
+	if (x->lungePhase == 1 && level.time - x->lungeTime < 600) {
+		J2X_TRACE("JAX %d t%d lunge: hd %.0f move %d weaponTime %d ducked %d ground %d\n", bs->client, level.time, hd, m, ps->weaponTime, (ps->pm_flags & PMF_DUCKED) ? 1 : 0, ps->groundEntityNum != ENTITYNUM_NONE);
+		// the lunge (the guide's blue uppercut): crouched, then forward + attack. Crouching while moving would roll,
+		// so stop first, crouch, and only then forward
+		ucmd->rightmove = 0;
+		if (ps->pm_flags & PMF_DUCKED) {
+			ucmd->upmove = -127;
+			ucmd->forwardmove = 127;
+			ucmd->buttons |= BUTTON_ATTACK;
+		} else {
+			ucmd->forwardmove = 0;
+			ucmd->upmove = (VectorLength(ps->velocity) < 90.0f) ? -127 : 0;
+			ucmd->buttons &= ~BUTTON_ATTACK;
+		}
+		BotJ2X_Face(ps, ucmd, ep->origin, 0);
+		return;
+	}
+	if (x->lungePhase == 1) x->lungePhase = 0;
+	if (x->flipPhase == 1 || x->flipPhase == 2) {
+		J2X_TRACE("JAX %d t%d flip%d: hd %.0f dot %.2f move %d vz %.0f ground %d style %d weaponTime %d\n", bs->client, level.time, x->flipPhase, hd, dot, m,
+			ps->velocity[2], ps->groundEntityNum != ENTITYNUM_NONE, ps->fd.saberAnimLevel, ps->weaponTime);
+		// the 1.02 flip (as the red DFA): jump pressed while a yellow attack that began under 0.5 s ago is running,
+		// near the ground, with him within 200 ahead (bg_saber_jk2.c) - so: W + attack first, then the jump
+		if (level.time - x->flipTime > 1200 || (x->flipPhase == 2 && ps->groundEntityNum == ENTITYNUM_NONE && !BG_SaberInAttack(m))) {
+			x->flipPhase = 0;
+		} else if (!(ps->fd.saberAnimLevel == SS_STRONG && (JK2O_TWEAKSABER & ST_JK2RDFA))) {
+			// JKA order (yellow flip, red DFA): the jump first, then forward + attack while rising and still low
+			BotJ2X_Face(ps, ucmd, ep->origin, 0);
+			ucmd->forwardmove = 127;
+			ucmd->rightmove = 0;
+			if (x->flipPhase == 1 && ps->groundEntityNum != ENTITYNUM_NONE) {
+				ucmd->upmove = 127;
+				ucmd->buttons &= ~BUTTON_ATTACK;
+			} else {
+				x->flipPhase = 2;
+				ucmd->upmove = 127;
+				if (ps->velocity[2] > 100.0f) ucmd->buttons |= BUTTON_ATTACK;
+			}
+			return;
+		} else if (x->flipPhase == 1) {
+			ucmd->upmove = 0;					// jump released: the press must be a fresh one
+			ucmd->forwardmove = 127;			// W + attack: the overhead swing's wind-up closes the distance
+			ucmd->rightmove = 0;
+			ucmd->buttons |= BUTTON_ATTACK;
+			if (BG_SaberInAttack(m)) x->flipPhase = 2;
+			BotJ2X_Face(ps, ucmd, ep->origin, 0);
+			return;
+		} else {
+			ucmd->upmove = 127;					// the attack part is under way: jump now
+			ucmd->forwardmove = 127;
+			ucmd->rightmove = 0;
+			ucmd->buttons |= BUTTON_ATTACK;
+			BotJ2X_Face(ps, ucmd, ep->origin, 0);
+			return;
+		}
+	}
+
+	// ---- our swing is starting (the wind-up, 0.2-0.6 s): close the distance so the blade arrives where he is ----
+	if (BotJ2_MoveIsStart(m) && !(off & J2XP_SWING) && !x->flipPhase && !x->lungePhase) {
+		BotJ2X_Face(ps, ucmd, ep->origin, 0);
+		ucmd->buttons |= BUTTON_ATTACK;
+		ucmd->forwardmove = (hd > 65.0f) ? 127 : 0;
+		ucmd->rightmove = 0;
+		x->state = 5;
+		return;
+	}
+
+	// ---- 3. our own swing under way ----
+	if (m == LS_A_JUMP_T__B_ && ps->groundEntityNum == ENTITYNUM_NONE && skill >= 3 && !(off & J2XP_SPECIALS)) {
+		// the rotating DFA: turn with him through the leap - the blade comes down where he is going, not where he was
+		vec3_t lead;
+		VectorMA(ep->origin, 0.3f, ep->velocity, lead);
+		BotJ2X_Face(ps, ucmd, lead, 0);
+		botJAXEval[J2X_RDFA_FRAMES]++;
+	}
+	if ((BG_SaberInAttack(m) || BG_SaberInSpecial(m)) && (off & (J2XP_SWING | J2XP_DOUBLE)) != (J2XP_SWING | J2XP_DOUBLE)) {
+		// double hit: the blade is in his body - turn against the swing so it cuts back through (1.02 hits again every 100 ms)
+		// the double hit (JK2 School of Self Defence): the blade is in his body - turn against the swing so it cuts back
+		// through him (1.02 hits again every 100 ms). Turning from the start of every swing was tried: it moves the
+		// whole arc off him and lowered contact from 21 % of swings to 13-16 %
+		if (!(off & J2XP_DOUBLE) && skill >= 3 && hd < 90.0f && level.time - x->hitDealtTime < 160 && m >= LS_A_TL2BR && m <= LS_A_T2B) {
+			const int sq = saberMoveData[m].startQuad, eq = saberMoveData[m].endQuad;
+			const int fromLeft = (sq == Q_L || sq == Q_TL || sq == Q_BL), toLeft = (eq == Q_L || eq == Q_TL || eq == Q_BL);
+			if (fromLeft != toLeft) {
+				// the bot's own aim resets the view every frame: apply the whole turn so far, 9 degrees more a frame
+				if (x->dragMove != m) x->dragTotal = 0;
+				if (x->dragTotal < 45) x->dragTotal += 9;
+				x->dragMove = m;
+				// a swing going to our right: turn left (yaw up)
+				BotJ2X_Face(ps, ucmd, ep->origin, fromLeft ? (float)x->dragTotal : -(float)x->dragTotal);
+				botJAXEval[J2X_DRAG_FRAMES]++;
+			}
+		} else if (x->dragMove != m) {
+			x->dragTotal = 0;
+		}
+		// keep the keys that chose this swing a moment longer
+		if (x->atkKeysUntil >= level.time && x->atkDir >= 0) {
+			ucmd->forwardmove = j2xKeys[x->atkDir][0];
+			ucmd->rightmove = j2xKeys[x->atkDir][1];
+		} else if (off & J2XP_SWING) {
+			// swing control off: the general logic's buttons as they are
+		} else if (enemyThreat && skill >= 3 && x->readGo && !unblockableThreat && hd < reach + 30
+			&& (ep->fd.saberAnimLevel < FORCE_LEVEL_3 || ps->fd.saberAnimLevel >= FORCE_LEVEL_3)
+			&& BotJ2X_CrossDir(BotJ2X_DirOfMove(em)) >= 0) {
+			// his swing comes while ours runs: letting go would leave us in the return, where 1.02 cannot block - chain
+			// into the swing that crosses his instead, blade meets blade, and the bounce is a riposte (above).
+			// Not against red with a lighter style: red wins every clash
+			const int cd = BotJ2X_CrossDir(BotJ2X_DirOfMove(em));
+			ucmd->forwardmove = j2xKeys[cd][0];
+			ucmd->rightmove = j2xKeys[cd][1];
+			ucmd->buttons |= BUTTON_ATTACK;
+			if (!x->interTime || level.time - x->interTime > 500) botJAXEval[J2X_INTERSECT_TRY]++;
+			x->interTime = level.time;
+			if (cd != x->atkDir) { x->atkDir = cd; x->atkKeysUntil = level.time + 120; }
+		} else if (!enemyThreat && hd <= reach + 10 && skill >= 2 && BotJ2_CanBlockNow(ep) && BotJ2_Facing(ep, ps->origin) > 0.3f
+			&& (ps->fd.saberAnimLevel < FORCE_LEVEL_3 || skill >= 3)) {
+			// he stands in his guard: this swing will bounce off it - 1.02 decides the riposte on the bounce itself, from
+			// the keys held at that moment, so the riposte is prepared now: attack held, the direction away from his
+			// blade (red: low, at the strong of his blade and his feet - Basic red and comboing)
+			const int curQuad = saberMoveData[m].startQuad;
+			const int rd = BotJ2X_RiposteDir(en->client, rt, curQuad);
+			ucmd->forwardmove = j2xKeys[rd][0];
+			ucmd->rightmove = j2xKeys[rd][1];
+			ucmd->buttons |= BUTTON_ATTACK;
+			if (ps->fd.saberAnimLevel >= FORCE_LEVEL_3) {
+				vec3_t eye, feet, tf, ang;
+				VectorCopy(ps->origin, eye);
+				eye[2] += ps->viewheight;
+				VectorCopy(ep->origin, feet);
+				feet[2] += en->r.mins[2] + 4.0f;
+				VectorSubtract(feet, eye, tf);
+				vectoangles(tf, ang);
+				ucmd->angles[PITCH] = (short)(ANGLE2SHORT(ang[PITCH]) - ps->delta_angles[PITCH]);
+			}
+			botJAXEval[J2X_CHAIN_HELD]++;
+			if (ps->fd.saberAnimLevel == FORCE_LEVEL_2 && ps->fd.forcePowerLevel[FP_SABER_OFFENSE] >= FORCE_LEVEL_3 && skill >= 4
+				&& !cl->saberCycleQueue && level.time >= x->stanceRipNext && Q_irand(1, 100) <= 30
+				&& BotJ2_GenCmdNow(bs, ucmd, GENCMD_SABERATTACKCYCLE, 300)) {
+				// the transition riposte (wiki): switch yellow to red before he blocks - 1.02 applies the queued style
+				// on the bounce, so the riposte comes out red
+				x->stanceRipNext = level.time + Q_irand(4000, 8000);
+				botJAXEval[J2X_STANCE_RIPOSTE]++;
+			}
+		} else if (enemyThreat || hd > reach + 10 || (!enemyOpen && level.time - x->hitDealtTime > 400)) {
+			// no endless chains: let go, so this swing is the last and we are back in the ready pose - the only
+			// pose 1.02 blocks from - when his swing arrives; chain on only into an open enemy or after a hit
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+		} else if (x->atkDir >= 0 && skill >= 2) {
+			// chaining on: blue / yellow into the opposite direction, the fastest chain; at lower skill any other
+			const int nd = (skill >= 3) ? BotJ2X_Opposite(x->atkDir) : BotJ2X_PickDir(bs, x, ps, ep, skill);
+			if (!BotJAX_ChainLeft(ps)) {
+				ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);	// this stance's chain is used up: back to ready
+				botJAXEval[J2X_CHAIN_DONE]++;
+				x->state = 5;
+				return;
+			}
+			ucmd->forwardmove = j2xKeys[nd][0];
+			ucmd->rightmove = j2xKeys[nd][1];
+			ucmd->buttons |= BUTTON_ATTACK;
+			if (nd != x->atkDir) {
+				if (skill >= 3 && ps->fd.saberAnimLevel <= FORCE_LEVEL_2) botJAXEval[J2X_OPP_CHAIN]++;
+				x->atkDir = nd;
+				x->atkKeysUntil = level.time + 120;
+			}
+		}
+		x->state = 5;
+		return;
+	}
+	x->dragTotal = 0;
+	if (!(off & J2XP_FOLLOW) && (PM_SaberInBounce(m) || PM_SaberInDeflect(m))) {
+		// blocked: blue and yellow chain on into another direction, red stops chaining - step out
+		if (ps->fd.saberAnimLevel <= FORCE_LEVEL_2 && hd < reach + 10 && !enemyThreat && skill >= 2) {
+			BotJAX_Attack(x, ucmd, (skill >= 3) ? BotJ2X_Opposite(x->atkDir) : BotJ2X_PickDir(bs, x, ps, ep, skill), qfalse);
+			botJAXEval[J2X_FOLLOWUPS]++;
+		} else if (ps->fd.saberAnimLevel >= FORCE_LEVEL_3 && hd < reach + 10 && skill >= 3) {
+			// red riposte (Basic red and comboing): keep attack held, a direction that is not a neighbour of the
+			// blocked one, aimed at his feet - outside his saber's cover, the imperfect block red gets through
+			vec3_t eye, feet, tf, ang;
+			BotJAX_Attack(x, ucmd, BotJ2X_NonNeighbour(x->atkDir), qfalse);
+			VectorCopy(ps->origin, eye);
+			eye[2] += ps->viewheight;
+			VectorCopy(ep->origin, feet);
+			feet[2] += en->r.mins[2] + 4.0f;
+			VectorSubtract(feet, eye, tf);
+			vectoangles(tf, ang);
+			ucmd->angles[YAW] = (short)(ANGLE2SHORT(ang[YAW]) - ps->delta_angles[YAW]);
+			ucmd->angles[PITCH] = (short)(ANGLE2SHORT(ang[PITCH]) - ps->delta_angles[PITCH]);
+			botJAXEval[J2X_RED_RIPOSTE]++;
+		} else {
+			ucmd->buttons &= ~BUTTON_ATTACK;
+			ucmd->forwardmove = -64;
+			if (x->circleUntil < level.time) { x->circleSide = Q_irand(0, 1) ? 127 : -127; x->circleUntil = level.time + 800; }
+			ucmd->rightmove = x->circleSide;
+			botJAXEval[J2X_REPOSITIONS]++;
+		}
+		x->state = 6;
+		return;
+	}
+
+	// ---- late chain (Basics #1): in the return of a blue / yellow swing, attack + a new direction before idle ----
+	if (!(off & J2XP_SWING) && PM_SaberInReturn(m) && ps->fd.saberAnimLevel <= FORCE_LEVEL_2 && hd < reach - 5 && skill >= 3
+		&& !enemyThreat && dot > 0.6f && (enemyOpen || level.time - x->hitDealtTime < 400) && Q_irand(1, 100) <= 35 + skill * 5) {
+		BotJAX_Attack(x, ucmd, BotJ2X_Opposite(x->atkDir), qfalse);
+		botJAXEval[J2X_LATE_CHAIN]++;
+		x->state = 5;
+		return;
+	}
+
+	// ---- he is down: a red / yellow forward slash into him (fallen players do not block) ----
+	if (enemyDown && hd < reach + 20 && ready && ps->fd.saberAnimLevel >= FORCE_LEVEL_2) {
+		BotJAX_Attack(x, ucmd, 0, qfalse);
+		ucmd->forwardmove = 127;
+		botJAXEval[J2X_FALLEN_SLASH]++;
+		x->state = 3;
+		return;
+	}
+
+	// ---- 5. hit and knocked back: recover ----
+	if (!(off & J2XP_RECOVER) && level.time - x->hitTakenTime < 250 && !enemyOpen) {
+		ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+		if (hd > reach) ucmd->forwardmove = 127;
+		BotJ2X_Face(ps, ucmd, ep->origin, 0);
+		if (x->state != 9) botJAXEval[J2X_RECOVERS]++;
+		x->state = 9;
+		return;
+	}
+
+	// ---- 6. he is open: strike ----
+	if (!(off & J2XP_COUNTER) && enemyOpen && hd < reach && ready && dot > 0.6f && Q_irand(1, 100) <= 50 + skill * 10) {
+		BotJAX_Attack(x, ucmd, BotJ2X_PickDir(bs, x, ps, ep, skill), qfalse);
+		if (hd > 70.0f) ucmd->forwardmove = 127;
+		if (x->state != 3) botJAXEval[J2X_COUNTERS]++;
+		x->state = 3;
+		return;
+	}
+
+	// ---- low on health: get away and win health back (force-fight guide: "we both go for some HP", heal or drain
+	// at a distance, never next to him). Not when he is lower than us or open - then finishing him is the way out ----
+	if (!(off & J2XP_FORCE) && skill >= 2 && me->health < ps->stats[STAT_MAX_HEALTH] * 0.4f && me->health + 15 < en->health
+		&& !enemyOpen && !enemyDown && !BG_SaberInAttack(m)) {
+		const int known = ps->fd.forcePowersKnown, fp = ps->fd.forcePower;
+		const qboolean canHeal = ((known & (1 << FP_HEAL)) && ps->fd.forcePowerLevel[FP_HEAL] > 0 && !(g_forcePowerDisable.integer & (1 << FP_HEAL))
+			&& fp >= forcePowerNeeded[ps->fd.forcePowerLevel[FP_HEAL]][FP_HEAL]) ? qtrue : qfalse;
+		const qboolean canDrain = ((known & (1 << FP_DRAIN)) && ps->fd.forcePowerLevel[FP_DRAIN] > 0 && !(g_forcePowerDisable.integer & (1 << FP_DRAIN))
+			&& fp >= 25 && ep->fd.forcePower > 10 && !(ep->fd.forcePowersActive & (1 << FP_ABSORB))) ? qtrue : qfalse;
+		if (level.time >= x->itemNext) {
+			x->itemNext = level.time + 500;
+			x->itemNum = BotJ2X_HealthItem(bs, me, en);
+		}
+		if (x->itemNum >= 0 && (!g_entities[x->itemNum].inuse || (g_entities[x->itemNum].s.eFlags & EF_NODRAW))) x->itemNum = -1;
+		if (x->itemNum >= 0 && !(hd < 70.0f && enemyThreat)) {
+			// a health pickup in reach of a run: get it (out of his reach on the way, guard down only while running)
+			const gentity_t *it = &g_entities[x->itemNum];
+			vec3_t ti, ang;
+			if (x->state != 13) { botJAXEval[J2X_LOW_ITEM]++; x->itemHealth = me->health; }
+			botJAXEval[J2X_LOW_ITEM_FRAMES]++;
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+			VectorSubtract(it->r.currentOrigin, ps->origin, ti);
+			vectoangles(ti, ang);
+			ucmd->angles[YAW] = (short)(ANGLE2SHORT(ang[YAW]) - ps->delta_angles[YAW]);
+			ucmd->forwardmove = 127;
+			ucmd->rightmove = 0;
+			if (canHeal && hd >= 200.0f && level.time >= x->forceNext && !(ps->fd.forcePowersActive & (1 << FP_HEAL))
+				&& BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_HEAL, 300)) {
+				botJAXEval[J2X_LOW_HEAL]++;
+				x->forceNext = level.time + 1000;
+			}
+			x->state = 13;
+			return;
+		}
+		if (x->state == 13 && me->health > x->itemHealth) botJAXEval[J2X_LOW_ITEM_GOT]++;
+		if (canHeal || canDrain) {
+			vec3_t back;
+			if (x->state != 12) botJAXEval[J2X_LOW_RETREAT]++;
+			botJAXEval[J2X_LOW_RETREAT_FRAMES]++;
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+			BotJ2X_Face(ps, ucmd, ep->origin, 0);		// back away facing him: the guard stays up
+			if (hd < 230.0f) {
+				// out of his reach, backwards and to a side; a wall behind: sideways only
+				VectorScale(fw, -1.0f, back);
+				ucmd->forwardmove = BotNav_PathClear(bs, back, 80.0f, 0) ? -127 : 0;
+				if (x->circleUntil < level.time) { x->circleSide = Q_irand(0, 1) ? 127 : -127; x->circleUntil = level.time + Q_irand(700, 1300); }
+				ucmd->rightmove = x->circleSide;
+			} else {
+				ucmd->forwardmove = 0;
+				ucmd->rightmove = 0;
+			}
+			if (level.time >= x->forceNext && ps->forceHandExtend == HANDEXTEND_NONE && !enemyThreat) {
+				if (canDrain && hd > reach + 65.0f && hd < 300.0f && dot > 0.9f && (!canHeal || hd < 200.0f)) {
+					// drain him from just outside his reach: his Force becomes our health
+					Bot_HoldButtons(bs, BUTTON_FORCE_DRAIN, 800);
+					ucmd->buttons |= BUTTON_FORCE_DRAIN;
+					botJAXEval[J2X_LOW_DRAIN]++;
+					x->forceNext = level.time + 1200;
+				} else if (canHeal && hd >= 200.0f && !(ps->fd.forcePowersActive & (1 << FP_HEAL))) {
+					if (BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_HEAL, 300)) { botJAXEval[J2X_LOW_HEAL]++; x->forceNext = level.time + 1000; }
+				}
+			}
+			x->state = 12;
+			return;
+		}
+		botJAXEval[J2X_LOW_FIGHT]++;	// no Force for it: fight on (counters, blocks)
+	}
+
+	// ---- 7. we hit him and he flew back: pursue ----
+	if (!(off & J2XP_PURSUE) && level.time - x->hitDealtTime < 700 && hd > reach && hd < 320.0f && DotProduct(ep->velocity, to) > 50.0f) {
+		if (!BG_SaberInAttack(m)) ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);	// no swing into the air
+		ucmd->forwardmove = 127;
+		ucmd->rightmove = 0;
+		if (hd > 180.0f && ps->groundEntityNum != ENTITYNUM_NONE && level.time >= x->jumpNext && skill >= 3) {
+			ucmd->upmove = 127;
+			x->jumpNext = level.time + 1500;
+		}
+		BotJ2X_Face(ps, ucmd, ep->origin, 0);
+		if (x->state != 4) botJAXEval[J2X_PURSUITS]++;
+		x->state = 4;
+		return;
+	}
+
+	// ---- 8. Force combinations (1.02 costs) ----
+	if (!(off & J2XP_FORCE) && level.time >= x->forceNext && ps->forceHandExtend == HANDEXTEND_NONE && ps->weaponTime <= 0) {
+		const int known = ps->fd.forcePowersKnown;
+		const int fp = ps->fd.forcePower;
+#define J2X_HAS(p) ((known & (1 << (p))) && ps->fd.forcePowerLevel[(p)] > 0 && !(g_forcePowerDisable.integer & (1 << (p))) \
+		&& fp >= forcePowerNeeded[ps->fd.forcePowerLevel[(p)]][(p)])
+		const qboolean hisForceOnUs = ((ep->fd.forcePowersActive & ((1 << FP_GRIP) | (1 << FP_LIGHTNING) | (1 << FP_DRAIN)))
+			&& hd < 500.0f && BotJ2_Facing(ep, ps->origin) > 0.7f) ? qtrue : qfalse;
+		if (skill >= 3 && hd < 200.0f && dot > 0.8f && !enemyDown && ep->groundEntityNum == ENTITYNUM_NONE && dz > -10.0f
+			&& (em == LS_A_JUMP_T__B_ || em == LS_A_FLIP_STAB || em == LS_A_FLIP_SLASH || BG_SaberInAttack(em) || ep->velocity[2] > 100.0f)
+			&& J2X_HAS(FP_PUSH)) {
+			// he comes at us through the air (DFA, flip, a jumping swing): push him out of it
+			if (BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_THROW, 300)) { botJAXEval[J2X_PUSH_AIR]++; x->forceNext = level.time + 2500; }
+		} else if (skill >= 3 && hd > reach + 15 && hd < 260.0f && PM_SaberInReturn(em) && ep->groundEntityNum != ENTITYNUM_NONE && dot > 0.85f
+			&& !enemyThreat && !(ep->fd.forcePowersActive & (1 << FP_ABSORB)) && J2X_HAS(FP_PULL) && Q_irand(1, 100) <= 35) {
+			// his swing has just ended short of us: pull him in now (force-fight guide: pull after the swing, never
+			// during it or a jump) and strike as he arrives
+			if (BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_PULL, 300)) {
+				botJAXEval[J2X_PULL_AFTER_SWING]++;
+				x->forceNext = level.time + 4000;
+				x->pullThen = level.time + 900;
+			}
+		} else if (skill >= 3 && hd > 160.0f && hd < 420.0f && dot > 0.9f && !enemyThreat && J2X_HAS(FP_LIGHTNING) && level.time >= x->forceNext
+			&& !(ep->fd.forcePowersActive & (1 << FP_ABSORB))
+			&& (!g_lightningBlockEnabled.integer || BotJ2_Facing(ep, ps->origin) < 0.3f || BG_SaberInAttack(em) || BG_SabersOff(ep) || ep->saberInFlight)) {
+			// lightning when his saber cannot take it (g_lightningBlockEnabled: a facing, ready saber blocks it)
+			Bot_HoldButtons(bs, BUTTON_FORCE_LIGHTNING, 600);
+			botJAXEval[J2X_LIGHTNING]++;
+			x->forceNext = level.time + 2500;
+		} else if (skill >= 3 && hd > 120.0f && hd < 300.0f && dot > 0.9f && !enemyThreat && J2X_HAS(FP_GRIP) && ep->groundEntityNum != ENTITYNUM_NONE
+			&& !(ep->fd.forcePowersActive & (1 << FP_ABSORB)) && (PM_SaberInReturn(em) || PM_SaberInBrokenParry(em) || ep->saberInFlight)) {
+			// grip him while his saber is busy (its return, a stagger, thrown): he is held for the strike
+			Bot_HoldButtons(bs, BUTTON_FORCEGRIP, 700);
+			botJAXEval[J2X_GRIPS]++;
+			x->forceNext = level.time + 3500;
+			x->pullThen = level.time + 1100;
+		} else if (skill >= 3 && hd > 250.0f && hd < 650.0f && dot > 0.95f && !enemyThreat && ps->fd.forcePowerLevel[FP_SABERTHROW] > 0
+			&& !(g_forcePowerDisable.integer & (1 << FP_SABERTHROW)) && ps->fd.saberAnimLevel != SS_STAFF && ps->fd.saberAnimLevel != SS_DUAL
+			&& (enemyDown || BotJ2_Facing(ep, ps->origin) < 0.2f) && fp >= 20) {
+			// the saber throw at someone floored or turned away: he cannot block it
+			Bot_HoldButtons(bs, BUTTON_ALT_ATTACK, 400);
+			botJAXEval[J2X_THROWS]++;
+			x->forceNext = level.time + 4000;
+		} else if (hisForceOnUs && J2X_HAS(FP_ABSORB) && !(ps->fd.forcePowersActive & (1 << FP_ABSORB))) {
+			if (BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_ABSORB, 300)) { botJAXEval[J2X_ABSORBS]++; x->forceNext = level.time + 1500; }
+		} else if (me->health < 45 && hd < 200.0f && J2X_HAS(FP_PROTECT) && !(ps->fd.forcePowersActive & (1 << FP_PROTECT)) && skill >= 2) {
+			if (BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_PROTECT, 300)) { botJAXEval[J2X_PROTECTS]++; x->forceNext = level.time + 2000; }
+		} else if (hd > 220.0f && hd < 520.0f && fabs(dz) < 64.0f && dot > 0.9f && !enemyThreat && !BG_SaberInAttack(em)
+			&& ep->groundEntityNum != ENTITYNUM_NONE
+			&& J2X_HAS(FP_PULL) && skill >= 2 && Q_irand(1, 100) <= 25) {
+			if (BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_PULL, 300)) {	// pull him in, then strike as he arrives
+				botJAXEval[J2X_PULLS]++;
+				x->forceNext = level.time + 5000;
+				x->pullThen = level.time + 900;
+			}
+		} else if (hd > 350.0f && me->health < ps->stats[STAT_MAX_HEALTH] * 0.7f && J2X_HAS(FP_HEAL) && !enemyThreat) {
+			// heal at a distance (force-fight guide)
+			if (BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_HEAL, 300)) { botJAXEval[J2X_HEAL_FAR]++; x->forceNext = level.time + 2500; }
+		} else if (hd > 200.0f && hd < 360.0f && me->health < 70 && dot > 0.85f && J2X_HAS(FP_DRAIN) && !enemyThreat && skill >= 3) {
+			// drain at a distance to win health back (force-fight guide)
+			Bot_HoldButtons(bs, BUTTON_FORCE_DRAIN, 700);
+			botJAXEval[J2X_DRAIN_FAR]++;
+			x->forceNext = level.time + 4000;
+		} else if (hd > 380.0f && DotProduct(ep->velocity, to) > 120.0f && J2X_HAS(FP_SPEED) && !(ps->fd.forcePowersActive & (1 << FP_SPEED))) {
+			if (BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_SPEED, 300)) { botJAXEval[J2X_SPEEDS]++; x->forceNext = level.time + 4000; }
+		}
+#undef J2X_HAS
+	}
+	if (x->pullThen > level.time && hd < 45.0f && ps->groundEntityNum != ENTITYNUM_NONE && ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1
+		&& !(ps->pm_flags & PMF_JUMP_HELD) && dot > 0.8f) {
+		// the pull-kick (force-fight guide): he stumbles in - jump + forward flips off him and kicks him (1.02's
+		// back flip off a body in front)
+		ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+		ucmd->upmove = 127;
+		ucmd->forwardmove = 127;
+		ucmd->rightmove = 0;
+		BotJ2X_Face(ps, ucmd, ep->origin, 0);
+		x->pullThen = 0;
+		x->kickTime = level.time;
+		x->kickNext = level.time + Q_irand(3000, 5000);
+		botJAXEval[J2X_PULL_KICK]++;
+		botJAXEval[J2X_KICK_TRY]++;
+		x->state = 3;
+		return;
+	}
+	if (x->pullThen > level.time && hd < reach + 30 && ready) {
+		BotJAX_Attack(x, ucmd, 0, qfalse);		// pulled in front of us: straight down on him
+		x->pullThen = 0;
+		x->state = 3;
+		return;
+	}
+
+	// ---- the blue lunge and the yellow flip, each in its own distance window ----
+	if (!(off & J2XP_SPECIALS) && hd > 70.0f && hd < 240.0f) {
+		const int style = ps->fd.saberAnimLevel;
+	if (!(off & J2XP_SPECIALS) && (style == SS_FAST || style == SS_DUAL || style == SS_STAFF) && skill >= 2 && hd < 140.0f && hd > 70.0f && dot > 0.9f && fabs(dz) < 32.0f && !enemyThreat && !enemyActive
+		&& level.time >= x->lungeNext && ps->groundEntityNum != ENTITYNUM_NONE && ready) {
+		x->lungePhase = 1;					// blue lunge: stop, crouch, then forward + attack
+		x->lungeTime = level.time;
+		x->lungeNext = level.time + Q_irand(3000, 5000);
+		botJAXEval[J2X_LUNGE_TRY]++;
+		ucmd->upmove = 0;
+		ucmd->forwardmove = 0;
+		ucmd->rightmove = 0;
+		ucmd->buttons &= ~BUTTON_ATTACK;
+		return;
+	}
+	if (!(off & J2XP_SPECIALS) && ((style == SS_MEDIUM && hd < 200.0f && hd > 110.0f) || (style == SS_STRONG && hd < 190.0f && hd > 95.0f && (x->adapt & J2XA_BLOCKER || !BotJAX_CanBlockStance(ep, ps))))
+			&& skill >= 3 && dot > 0.92f && fabs(dz) < 32.0f && !enemyThreat && !enemyActive
+		&& level.time >= x->flipNext && ps->groundEntityNum != ENTITYNUM_NONE && ready && ps->weaponTime <= 0) {	// (it goes over him: no path check)
+		x->flipPhase = 1;					// yellow flip: attack (standing), then jump + W as the attack part runs
+		x->flipTime = level.time;
+		x->flipNext = level.time + Q_irand(3500, 6000);
+		botJAXEval[J2X_FLIP_TRY]++;
+		ucmd->upmove = 0;
+		ucmd->forwardmove = 127;
+		ucmd->rightmove = 0;
+		ucmd->buttons |= BUTTON_ATTACK;
+		return;
+	}
+	}
+
+	// ---- 9. too far: approach ----
+	if (hd > reach + 60 && (off & (J2XP_SPECIALS | J2XP_APPROACH)) != (J2XP_SPECIALS | J2XP_APPROACH)) {
+		const int style = ps->fd.saberAnimLevel;
+		// diagonal approach, strafe jumps when far
+		if (off & J2XP_APPROACH) {
+			x->state = 1;
+			return;
+		}
+		if (x->approachUntil < level.time) {
+			x->approachSide = Q_irand(-1, 1) * 64;
+			x->approachUntil = level.time + Q_irand(700, 1400);
+		}
+		ucmd->forwardmove = 127;
+		ucmd->rightmove = x->approachSide;
+		if (!BG_SaberInAttack(m)) ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);	// a swing out of reach only opens us
+		if (hd > 330.0f && skill >= 2 && ps->groundEntityNum != ENTITYNUM_NONE && level.time >= x->jumpNext && dot > 0.8f) {
+			ucmd->upmove = 127;
+			ucmd->rightmove = x->approachSide ? x->approachSide * 2 : 127;
+			x->jumpNext = level.time + Q_irand(900, 1600);
+			botJAXEval[J2X_STRAFE_JUMPS]++;
+		}
+		BotJ2X_Face(ps, ucmd, ep->origin, 0);
+		x->state = 1;
+		return;
+	}
+
+	// ---- 10. in reach ----
+	if (!(off & J2XP_ENGAGE)) {
+		// per opponent: an aggressive one is fought more patiently, one who blocks us often with more variety
+		const float since = (level.time - x->enemySince) * 0.001f;
+		const float aggr = (since > 3.0f) ? x->enemyAtkStarts / since : 0.0f;			// his swing starts per second
+		const float blockRate = (x->ourAttacksOnHim >= 4) ? (float)x->enemyBlocksOfUs / x->ourAttacksOnHim : 0.0f;
+		int attackChance = 30 + skill * 8 + BotJAX_StyleBias(ps, ep) + BotJAX_Personality(bs, 0);
+		(void)aggr;
+		(void)blockRate;
+		if (x->adapt & J2XA_AGGRESSIVE) attackChance -= 15;		// he attacks a lot: block and counter instead
+		if ((x->adapt & J2XA_PUNISHER) && !enemyOpen) attackChance -= 15;	// he punishes our returns: fewer probes
+
+		if (enemyThreat && !BG_SaberInAttack(m)) {
+			// his swing lands first: do not start one into it - hold (the guard / block take it) or slip back;
+			// with our saber still busy (returning, in a transition) 1.02 cannot block at all: meet his swing with
+			// the crossing one (intersection), or step out of reach
+			if (0 /* off: in tests the aimed intersection from a return met his blade once in 70 tries (1.02 tests blade against an 8-unit box once a server frame) and only cost time - step out instead */ && !BotJ2_CanBlockNow(ps) && skill >= 3 && x->readGo && !unblockableThreat && !(off & J2XP_SWING)
+				&& (ep->fd.saberAnimLevel < FORCE_LEVEL_3 || ps->fd.saberAnimLevel >= FORCE_LEVEL_3)
+				&& BotJ2X_CrossDir(BotJ2X_DirOfMove(em)) >= 0) {
+				const int cd = BotJ2X_CrossDir(BotJ2X_DirOfMove(em));
+				BotJAX_Attack(x, ucmd, cd, qfalse);
+				if (!x->interTime || level.time - x->interTime > 500) botJAXEval[J2X_INTERSECT_TRY]++;
+				x->interTime = level.time;
+				BotJ2X_Face(ps, ucmd, ep->origin, 0);
+				x->state = 5;
+				return;
+			}
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+			if (BotJ2_CanBlockNow(ps)) {
+				BotJ2X_IdleBlockAim(ps, en->client, ucmd);
+				botJAXEval[J2X_IDLE_BLOCK]++;
+			}
+			if (0 /* JKA: in the tests the bot was hit anyway after 22 of 45 and 28 of 38 hops (1.02: 15 %) - step back instead */ && !BotJ2_CanBlockNow(ps) && skill >= 3 && hd < reach + 15 && ps->groundEntityNum != ENTITYNUM_NONE
+				&& level.time >= x->jumpNext && !(off & J2XP_EVADE)) {
+				// our saber is still busy (its return) and his swing is coming: 1.02 cannot block from here and his
+				// swing carries him forward - hop back and to a side, out of the blade's way
+				ucmd->forwardmove = -127;
+				if (x->circleUntil < level.time) { x->circleSide = Q_irand(0, 1) ? 127 : -127; x->circleUntil = level.time + 700; }
+				ucmd->rightmove = x->circleSide;
+				ucmd->upmove = 127;
+				x->jumpNext = level.time + 900;
+				x->hopTime = level.time;
+				botJAXEval[J2X_BUSY_HOP]++;
+			} else if (!BotJ2_CanBlockNow(ps)) {
+				ucmd->forwardmove = -127;
+				if (x->circleUntil < level.time) { x->circleSide = Q_irand(0, 1) ? 127 : -127; x->circleUntil = level.time + 700; }
+				ucmd->rightmove = x->circleSide;
+			} else if (hd < 70.0f) {
+				ucmd->forwardmove = -64;
+			}
+			BotJ2X_Face(ps, ucmd, ep->origin, 0);
+			botJAXEval[J2X_HOLDS]++;
+			x->state = 7;
+			return;
+		}
+		if (ep->fd.saberAnimLevel >= FORCE_LEVEL_3 && ps->fd.saberAnimLevel < FORCE_LEVEL_3 && skill >= 3 && ready && !enemyOpen
+			&& hd < reach - 5 && !(off & J2XP_ENGAGE)) {
+			// against red with a lighter style: red swings are slow and long and get through blocks - keep at the edge
+			// of its reach in the idle block, and strike in its long return (the counter above)
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+			ucmd->forwardmove = -64;
+			if (x->circleUntil < level.time) { x->circleSide = Q_irand(0, 1) ? 100 : -100; x->circleUntil = level.time + Q_irand(800, 1600); }
+			ucmd->rightmove = x->circleSide;
+			BotJ2X_IdleBlockAim(ps, en->client, ucmd);
+			botJAXEval[J2X_ADAPT_RED_SPACING]++;
+			x->state = 10;
+			return;
+		}
+		if (x->dbsNext > level.time + 20000) x->dbsNext = 0;
+		if (!(off & J2XP_SPECIALS) && hd < 75.0f && skill >= 4 && ready && ps->weaponTime <= 0 && !enemyThreat && !enemyActive && ps->fd.saberAnimLevel >= FORCE_LEVEL_2
+			&& ps->fd.saberAnimLevel != SS_STAFF && ps->fd.saberAnimLevel != SS_DUAL
+			&& level.time >= x->dbsNext && ps->groundEntityNum != ENTITYNUM_NONE && Q_irand(1, 100) <= ((x->adapt & J2XA_BLOCKER) ? 15 : 6)) {
+			// turn the back on him at close range, then the crouched backslash (DBS)
+			x->dbsPhase = 1;
+			x->dbsTime = level.time;
+			x->dbsNext = level.time + Q_irand(5000, 9000);
+			botJAXEval[J2X_DBS_TURN]++;
+			BotJ2X_Face(ps, ucmd, ep->origin, 180.0f);
+			ucmd->buttons &= ~BUTTON_ATTACK;
+			return;
+		}
+		if (x->probeNext > level.time + 10000) x->probeNext = 0;
+		if ((x->adapt & J2XA_PUNISHER) && !enemyOpen && hd <= reach && ready && level.time >= x->probeNext && attackChance < 30 + skill * 8) {
+			botJAXEval[J2X_ADAPT_PUNISHER]++;
+		}
+		if (enemyActive && ready) {
+			// he is at work: keep the guard (idle block on his blade), the block and the counter after it decide
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+			BotJ2X_IdleBlockAim(ps, en->client, ucmd);
+			BotJ2X_Face(ps, ucmd, ep->origin, 0);
+			if (hd < 60.0f) ucmd->forwardmove = -64;
+			botJAXEval[J2X_IDLE_BLOCK]++;
+			botJAXEval[J2X_HOLDS]++;
+			x->state = 7;
+			return;
+		}
+		if (!(off & J2XP_SPECIALS) && skill >= 3 && hd < 42.0f && dot > 0.85f && ready && !enemyThreat && !enemyDown
+			&& ps->groundEntityNum != ENTITYNUM_NONE && ep->groundEntityNum != ENTITYNUM_NONE && fabs(dz) < 24.0f
+			&& ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1 && !(ps->pm_flags & PMF_JUMP_HELD)
+			&& level.time >= x->kickNext && Q_irand(1, 100) <= ((x->adapt & J2XA_BLOCKER) ? 45 : 25)) {
+			// body to body: the kick (1.02: jump + forward with him right in front flips off him and kicks him) - it
+			// goes past his saber, the answer to someone who only blocks
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+			ucmd->upmove = 127;
+			ucmd->forwardmove = 127;
+			ucmd->rightmove = 0;
+			BotJ2X_Face(ps, ucmd, ep->origin, 0);
+			x->kickTime = level.time;
+			x->kickNext = level.time + Q_irand(3000, 6000);
+			botJAXEval[J2X_KICK_TRY]++;
+			x->state = 3;
+			return;
+		}
+		// a probing swing must reach him: a red one that misses stands in its long return (1.5 s)
+		if (hd <= ((ps->fd.saberAnimLevel >= FORCE_LEVEL_3) ? reach - 20 : reach - 10) && ready && dot > 0.7f && level.time >= x->probeNext && Q_irand(1, 100) <= attackChance) {
+			// a probing swing now and then; otherwise stay ready (the only pose 1.02 blocks from) and wait for an opening
+			x->probeNext = level.time + Q_irand(700, 1500) - skill * 60;
+			int dir = BotJ2X_PickDir(bs, x, ps, ep, skill);
+			if (ep->fd.saberAnimLevel == SS_DUAL && !(ep->pm_flags & PMF_DUCKED) && Q_irand(0, 1)) {
+				dir = Q_irand(5, 6);		// a standing dual user is open below the waist (the FAQ): the rising swings
+				botJAXEval[J2X_LOW_VS_DUAL]++;
+			}
+			BotJAX_Attack(x, ucmd, dir, qfalse);
+			if ((x->adapt & J2XA_BLOCKER) && Q_irand(0, 1)) {
+				// he blocks our swings: a direction he has not been blocking, coming from the side we step to
+				int i, best = dir;
+				for (i = 0; i < 7; i++) if (x->dirBlocked[i] < x->dirBlocked[best] && i != x->atkDir) best = i;
+				ucmd->forwardmove = j2xKeys[best][0];
+				ucmd->rightmove = j2xKeys[best][1];
+				x->atkDir = best;
+				botJAXEval[J2X_ADAPT_BLOCKER]++;
+			}
+			x->state = 5;
+			return;
+		}
+		if (hd > reach - 10) {
+			// the edge of reach: circle him, turning back at walls; close in slowly
+			vec3_t side;
+			if (x->circleUntil < level.time) {
+				x->circleSide = Q_irand(0, 1) ? 64 : -64;		// walking: the distance stays under control
+				x->circleUntil = level.time + Q_irand(1200, 2500);
+			}
+			VectorScale(rt, x->circleSide > 0 ? 1.0f : -1.0f, side);
+			if (!BotNav_PathClear(bs, side, 70.0f, 0)) {
+				x->circleSide = -x->circleSide;
+				x->circleUntil = level.time + Q_irand(1000, 2000);
+				botJAXEval[J2X_CIRCLE_WALL]++;
+			}
+			ucmd->rightmove = x->circleSide;
+			ucmd->forwardmove = (hd > reach + 25) ? 64 : 40;	// edge in slowly to striking distance
+			ucmd->buttons &= ~BUTTON_ATTACK;
+			BotJ2X_IdleBlockAim(ps, en->client, ucmd);	// circling in the idle block
+			botJAXEval[J2X_IDLE_BLOCK]++;
+			botJAXEval[J2X_CIRCLE_FRAMES]++;
+			x->state = 10;
+		}
+	}
+}
+
 static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercmd_t* ucmd, int delta_angles[3], int time, int useTime);
 static void BotInputToUserCommand_Cliff(bot_state_t* bs, bot_input_t* bi, usercmd_t* ucmd);
 static void BotInputToUserCommand_Head(bot_state_t* bs, bot_input_t* bi, usercmd_t* ucmd, int delta_angles[3], int time, int useTime) {
@@ -4107,6 +5353,10 @@ static void BotInputToUserCommand_Head(bot_state_t* bs, bot_input_t* bi, usercmd
 	if ((bs->features & BOTF_JK2X) && g_jk2_102sabersystem.integer) {
 		Bot_JK2X(bs, ucmd);
 	}
+	// BaseJKA and jka_jk2_1.02: the shared saber layer (bot_features 134217728) - never under JK2 1.02
+	if ((bs->features & BOTF_JKAX) && !g_jk2_102sabersystem.integer) {
+		Bot_JKAX(bs, ucmd);
+	}
 	if ((bs->features & BOTF_JK2) && g_jk2_102sabersystem.integer) {
 		Bot_JK2Tactics(bs, ucmd);
 	}
@@ -4152,6 +5402,7 @@ static void BotInputToUserCommand_Head(bot_state_t* bs, bot_input_t* bi, usercmd
 	//  - our block points under 15: step back at walking pace until they come back; strike only at openings
 	if (g_manualBlock.integer && cl && cl->ps.weapon == WP_SABER && cl->ps.stats[STAT_HEALTH] > 0
 		&& !((bs->features & BOTF_JK2X) && g_jk2_102sabersystem.integer)	// the 1.02 tactical layer decides its blocks itself
+		&& !((bs->features & BOTF_JKAX) && !g_jk2_102sabersystem.integer)	// so does the shared BaseJKA / jka_jk2_1.02 layer
 		&& !BG_SabersOff(&cl->ps) && !cl->ps.saberInFlight && bs->currentEnemy && bs->currentEnemy->client && bs->frame_Enemy_Vis) {
 		extern qboolean PM_SaberInStart(int move);
 		extern qboolean PM_SaberInReturn(int move);
@@ -22848,14 +24099,16 @@ int BotAISetup(int restart) {
 	trap->Cvar_Register(&bot_profileEval, "bot_profileEval", "1", 0);
 	trap->Cvar_Register(&bot_fixes, "bot_fixes", "1", CVAR_ARCHIVE);
 	trap->Cvar_Register(&bot_abBase, "bot_abBase", "0", 0);	// features of the baseline group in an A/B test
-	trap->Cvar_Register(&bot_features, "bot_features", "113240575", CVAR_ARCHIVE);	// everything measured to help or do no harm (33554432 and 67108864 act only in JK2 1.02 mode); off: 512 (guide tactics), 1024 (counters), 4096 (swing table), 4194304 (combat walking), which lost or showed no gain
+	trap->Cvar_Register(&bot_features, "bot_features", "247458303", CVAR_ARCHIVE);	// everything measured to help or do no harm (33554432 and 67108864 act only in JK2 1.02 mode); off: 512 (guide tactics), 1024 (counters), 4096 (swing table), 4194304 (combat walking), which lost or showed no gain
 	trap->Cvar_Register(&bot_abTest, "bot_abTest", "0", 0);
-	if (bot_features.integer == 46131711) {
-		// the previous default, saved in a config: the new default adds the JK2 1.02 tactical layer (67108864)
-		trap->Cvar_Set("bot_features", "113240575");
+	if (bot_features.integer == 46131711 || bot_features.integer == 113240575) {
+		// an earlier default, saved in a config: the new default adds the JK2 1.02 tactical layer (67108864) and the
+		// shared BaseJKA / jka_jk2_1.02 saber layer (134217728)
+		trap->Cvar_Set("bot_features", "247458303");
 		trap->Cvar_Update(&bot_features);
 	}
-	trap->Cvar_Register(&bot_jk2Tactics, "bot_jk2Tactics", "15", 0);	// parts of bot_features 33554432: guard, red DFA, lock, heal won their A/B; 16, 32, 64, 128, 256 did not
+	trap->Cvar_Register(&bot_jk2Tactics, "bot_jk2Tactics", "15", 0);
+	trap->Cvar_Register(&bot_jkaTactics, "bot_jkaTactics", "0", 0);	// parts of bot_features 33554432: guard, red DFA, lock, heal won their A/B; 16, 32, 64, 128, 256 did not
 	trap->Cvar_Register(&bot_attachments, "bot_attachments", "1", 0);
 	trap->Cvar_Register(&bot_camp, "bot_camp", "1", 0);
 
