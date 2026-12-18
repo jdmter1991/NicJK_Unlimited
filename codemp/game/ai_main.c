@@ -2813,7 +2813,7 @@ typedef struct {
 	int hisBounceTime, hisBounceOpen, hisRip, hisRet, punished, adaptNext, adapt;
 	int swOpen, swHit, swBlocked, swDist, whiffTime;
 	int itemNum, itemNext, itemHealth, kickNext, kickTime, stanceRipNext, lockSince;
-	int enParryTime, myParryTime, prevEm, prevM, hpEnemy;
+	int enParryTime, myParryTime, prevEm, prevM, hpEnemy, backMoveSeen2;
 	int startDur[3], prevMove, hopTime, swMinDist, swMove, swFrames, swFacingMin, swBladeMin, swBladeZ;
 } botJ2X_t;
 // what the bot has learnt about its opponent (adaptation)
@@ -4375,7 +4375,8 @@ static void Bot_JKAX(bot_state_t* bs, usercmd_t* ucmd) {
 		botJAXEval[J2X_BACK_HIT]++;
 	}
 	if ((m == LS_A_LUNGE) && x->lungePhase == 1) { x->lungePhase = 2; botJAXEval[J2X_LUNGE_START]++; }
-	if ((m == LS_A_FLIP_STAB || m == LS_A_FLIP_SLASH || m == LS_A_JUMP_T__B_) && x->flipPhase >= 1 && x->flipPhase < 3) { x->flipPhase = 3; botJAXEval[J2X_FLIP_START]++; }
+	if ((m == LS_A_FLIP_STAB || m == LS_A_FLIP_SLASH || m == LS_A_JUMP_T__B_) && m != x->backMoveSeen2) { if (x->flipPhase) x->flipPhase = 3; botJAXEval[J2X_FLIP_START]++; }
+	x->backMoveSeen2 = m;
 
 	// ---- floored: protect (light) or rage (dark) to survive it (force-fight guide) ----
 	if (!(off & J2XP_FORCE) && (BG_InKnockDown(ps->legsAnim) || ps->forceHandExtend == HANDEXTEND_KNOCKDOWN) && hd < 300.0f
@@ -4697,11 +4698,11 @@ static void Bot_JKAX(bot_state_t* bs, usercmd_t* ucmd) {
 			ucmd->forwardmove = 127;
 			ucmd->rightmove = 0;
 			if (x->flipPhase == 1 && ps->groundEntityNum != ENTITYNUM_NONE) {
-				// jump + forward + attack in one command: the jump is made first in the same frame, so the attack is
-				// chosen while rising and still under 32 units (a frame later the bot was already 50 up - traced)
+				// jump + forward, attack NOT yet: attack on the ground starts an ordinary swing whose wind-up keeps the
+				// saber busy through the jump (traced 2026-12-19); the attack comes on the first airborne frame
 				ucmd->forwardmove = 127;
 				ucmd->upmove = 127;
-				ucmd->buttons |= BUTTON_ATTACK;
+				ucmd->buttons &= ~BUTTON_ATTACK;
 			} else {
 				x->flipPhase = 2;
 				ucmd->upmove = 0;	// jump let go: jump held + forward in the air is JKA's forward flip (BOTH_FLIP_F), not the attack

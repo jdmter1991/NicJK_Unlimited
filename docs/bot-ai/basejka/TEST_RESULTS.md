@@ -60,7 +60,13 @@ build), and no *_jk2.c file changed.
     200 ms weapon delay is set);
   - so PM_SaberAttackForMovement returns LS_NONE in this case, and the caller falls back to ready.
 
-  Next step: step through PM_SaberAttackForMovement for a yellow attack pressed while rising.
+  Fixed 2026-12-19 (r12_air / r13): the bot pressed attack on the ground together with jump. That started an
+  ordinary overhead swing on the ground, and its wind-up kept the saber busy through the whole jump, so no attack
+  could be chosen while rising. The bot now presses only jump + forward on the ground and attacks from the first
+  airborne frame. Whenever the attack falls while still rising fast (vz 280-400), the game picks the special:
+  - r13_jka (BaseJKA, 3 min, 12 bots): 1 yellow flip stab, 1 red DFA;
+  - r13_jkajk2 (jka_jk2_1.02): 4 red DFAs.
+  No engine change was needed; the flip conditions in bg_saber.c work as written.
 - **Ripostes after a blocked swing:** rare (2-3 a match). JKA plays a visible bounce first, and the follow-up branch is
   not counted separately.
 - **Saber locks:** none occurred in these runs (`g_saberLocking` is off under BaseJKA's defaults and rare under
