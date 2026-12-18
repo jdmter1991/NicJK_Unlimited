@@ -1621,6 +1621,8 @@ typedef struct m2fxMapFx_s {
 	vec3_t	origin;
 	vec3_t	axis[3];		// the model's x, y, z in the world, times its scale
 	int		nextEfx;		// cg.time the stock effect is played again
+	float	radius;			// how far its emitters reach from its origin (world units): Sargeras' sword smoke rings the
+							// sword hundreds of yards out, so the distance test takes the reach off
 } m2fxMapFx_t;
 
 static m2fxMapFx_t	*s_mapFx;
@@ -1675,6 +1677,22 @@ static void M2FX_LoadMap( const char *mapname ) {
 		m->file = CG_M2FX_ForModel( m2fx );
 		m->efx = Q_stricmp( efx, "-" ) ? trap->FX_RegisterEffect( efx ) : 0;
 		m->nextEfx = 0;
+		m->radius = 0.0f;
+		if ( m->file >= 0 ) {
+			const m2fxFile_t *f = s_files[m->file];
+			int e;
+			for ( e = 0; e < f->numEmitters; e++ ) {
+				const m2fxEmitter_t *em = &f->emitters[e];
+				const m2fxPart_t *pt = &f->parts[em->part];
+				vec3_t at;
+				if ( em->hasFrame )
+					VectorCopy( em->mpos, at );
+				else
+					M2FX_ToModel( pt, em->pos[0], em->pos[1], em->pos[2], at );
+				VectorAdd( at, pt->origin, at );
+				m->radius = Q_max( m->radius, VectorLength( at ) * v[12] );
+			}
+		}
 		if ( m->file >= 0 || m->efx ) {
 			s_numMapFx++;
 		}
@@ -1709,9 +1727,39 @@ void CG_M2FX_MapFrame( void ) {
 		return;
 	}
 	maxDist = cg_m2fxMapDistance.value > 256.0f ? cg_m2fxMapDistance.value : 256.0f;
+	trap->Cvar_Update( &cg_m2fxDebug );
+	if ( cg_m2fxDebug.integer ) {
+		static int lastPrint;
+		if ( cg.time - lastPrint > 2000 || cg.time < lastPrint ) {
+			int near = -1, running = 0;
+			float best = 1e30f;
+			for ( i = 0; i < s_numMapFx; i++ ) {
+				const float d = DistanceSquared( s_mapFx[i].origin, cg.refdef.vieworg );
+				if ( d < best ) { best = d; near = i; }
+				running += ( d <= maxDist * maxDist ) ? 1 : 0;
+			}
+			{
+				int k, e2, live = 0, insts = 0, sword = 0;
+				for ( k = 0; k < M2FX_MAX_INSTANCES; k++ ) {
+					const m2fxInstance_t *c = &s_instances[k];
+					if ( !c->inUse || !( c->key & M2FX_MAPFX_KEY ) ) continue;
+					insts++;
+					for ( e2 = 0; e2 < s_files[c->file]->numEmitters; e2++ ) {
+						live += c->emitters[e2].count;
+						if ( strstr( s_files[c->file]->name, "sargeras" ) ) sword += c->emitters[e2].count;
+					}
+				}
+				Com_Printf( "CG_M2FX map: %d instances running, %d live particles (%d of the sword smoke)\n", insts, live, sword );
+			}
+			if ( near >= 0 )
+				Com_Printf( "CG_M2FX map: view %.0f %.0f %.0f, %d within %.0f, nearest #%d (%s) at %.0f %.0f %.0f, %.0f away\n", cg.refdef.vieworg[0], cg.refdef.vieworg[1], cg.refdef.vieworg[2], running, maxDist, near,
+					s_mapFx[near].file >= 0 ? s_files[s_mapFx[near].file]->name : "-", s_mapFx[near].origin[0], s_mapFx[near].origin[1], s_mapFx[near].origin[2], sqrtf( best ) );
+			lastPrint = cg.time;
+		}
+	}
 	for ( i = 0; i < s_numMapFx; i++ ) {
 		m2fxMapFx_t	*m = &s_mapFx[i];
-		if ( DistanceSquared( m->origin, cg.refdef.vieworg ) > maxDist * maxDist ) {
+		if ( DistanceSquared( m->origin, cg.refdef.vieworg ) > ( maxDist + m->radius ) * ( maxDist + m->radius ) ) {
 			continue;
 		}
 		if ( m->file >= 0 && CG_M2FX_Active( m->file ) ) {
