@@ -43,11 +43,31 @@ build), and no *_jk2.c file changed.
 
 ## Not working yet / not verified
 
-- **Yellow flip and red DFA:** under BaseJKA they never started (2 of 28 started under jka_jk2_1.02). The JKA input
-  sequence (jump, then forward + attack while rising) needs a frame trace.
+- **Yellow flip and red DFA:** traced and partly fixed. Four input problems were found and fixed in the layer:
+  - forward + jump on the ground is JKA's forward-flip jump;
+  - jump held + forward in the air is the forward flip (BOTH_FLIP_F);
+  - a grip held by another layer kept the saber from swinging (Force inputs are now cleared during the bot's own
+    specials);
+  - the attack came a frame too late, 50 units up. Jump, forward and attack now go in one command, so the attack is
+    chosen while rising and under 32 units.
+
+  The movement code now gets the attack with every listed condition met (rising, under 32 above the ground, Force
+  enough, no special jump), but the flip move is still never set (no PM_SetSaberMove call for it). What rejects it
+  after the choice was not found; it needs a debugger session in bg_saber.c. Lunges work (12-40 a match).
 - **Ripostes after a blocked swing:** rare (2-3 a match). JKA plays a visible bounce first, and the follow-up branch is
   not counted separately.
 - **Saber locks:** none occurred in these runs (`g_saberLocking` is off under BaseJKA's defaults and rare under
   jka_jk2_1.02). The tapping is untested in a real lock.
 - **Dual and staff:** the roster characters are single-saber, so the dual / staff tactics (style bias, low swings
   against dual) ran only against the occasional dual enemy.
+
+## Saber trails in big fights (the user's report: cg_SFXSabers 3, about 20 bots on screen, naboo_streets)
+
+Measured with `fx_debug`, 20 bots on naboo_streets, `cg_SFXSabers 3`, a wide third-person view:
+- up to **1,678 active effects at once**;
+- the old effect list held 1,800.
+
+A heavier moment of melee goes past that. The old code then deleted the effect added just before each new one, and saber
+trail segments vanished as soon as they were made. The list now holds 4,096, takes back the effect nearest its end, and
+never takes a saber trail segment while anything else can go. In the test nothing was evicted. This is in the build
+since 859ce71d7.

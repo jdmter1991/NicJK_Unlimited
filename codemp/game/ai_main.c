@@ -4660,6 +4660,11 @@ static void Bot_JKAX(bot_state_t* bs, usercmd_t* ucmd) {
 	// ---- 4. special moves in progress (lunge, flip): finish them ----
 	if ((x->lungePhase == 1 && level.time - x->lungeTime < 600) || x->flipPhase == 1 || x->flipPhase == 2) {
 		botJAXOwnsFrame[bs->client] = level.time;
+		// a special of ours under way: no Force with a hand held out (a held grip from the other layers kept the saber
+		// from swinging - traced 2026-12-18)
+		ucmd->buttons &= ~(BUTTON_FORCEPOWER | BUTTON_FORCEGRIP | BUTTON_FORCE_LIGHTNING | BUTTON_FORCE_DRAIN | BUTTON_ALT_ATTACK);
+		bs->inputHoldButtons &= ~(BUTTON_FORCEGRIP | BUTTON_FORCE_LIGHTNING | BUTTON_FORCE_DRAIN);
+		if (ucmd->generic_cmd >= GENCMD_FORCE_HEAL && ucmd->generic_cmd <= GENCMD_FORCE_SEEING) ucmd->generic_cmd = 0;
 	}
 	if (x->lungePhase == 1 && level.time - x->lungeTime < 600) {
 		J2X_TRACE("JAX %d t%d lunge: hd %.0f move %d weaponTime %d ducked %d ground %d\n", bs->client, level.time, hd, m, ps->weaponTime, (ps->pm_flags & PMF_DUCKED) ? 1 : 0, ps->groundEntityNum != ENTITYNUM_NONE);
@@ -4684,7 +4689,7 @@ static void Bot_JKAX(bot_state_t* bs, usercmd_t* ucmd) {
 			ps->velocity[2], ps->groundEntityNum != ENTITYNUM_NONE, ps->fd.saberAnimLevel, ps->weaponTime);
 		// the 1.02 flip (as the red DFA): jump pressed while a yellow attack that began under 0.5 s ago is running,
 		// near the ground, with him within 200 ahead (bg_saber_jk2.c) - so: W + attack first, then the jump
-		if (level.time - x->flipTime > 1200 || (x->flipPhase == 2 && ps->groundEntityNum == ENTITYNUM_NONE && !BG_SaberInAttack(m))) {
+		if (level.time - x->flipTime > 1200 || (x->flipPhase == 2 && ps->groundEntityNum != ENTITYNUM_NONE && level.time - x->flipTime > 300)) {	// JKA: until he lands (the attack may start a frame later)
 			x->flipPhase = 0;
 		} else if (!(ps->fd.saberAnimLevel == SS_STRONG && (JK2O_TWEAKSABER & ST_JK2RDFA))) {
 			// JKA order (yellow flip, red DFA): the jump first, then forward + attack while rising and still low
@@ -4692,12 +4697,15 @@ static void Bot_JKAX(bot_state_t* bs, usercmd_t* ucmd) {
 			ucmd->forwardmove = 127;
 			ucmd->rightmove = 0;
 			if (x->flipPhase == 1 && ps->groundEntityNum != ENTITYNUM_NONE) {
+				// jump + forward + attack in one command: the jump is made first in the same frame, so the attack is
+				// chosen while rising and still under 32 units (a frame later the bot was already 50 up - traced)
+				ucmd->forwardmove = 127;
 				ucmd->upmove = 127;
-				ucmd->buttons &= ~BUTTON_ATTACK;
+				ucmd->buttons |= BUTTON_ATTACK;
 			} else {
 				x->flipPhase = 2;
-				ucmd->upmove = 127;
-				if (ps->velocity[2] > 100.0f) ucmd->buttons |= BUTTON_ATTACK;
+				ucmd->upmove = 0;	// jump let go: jump held + forward in the air is JKA's forward flip (BOTH_FLIP_F), not the attack
+				if (ps->velocity[2] > 100.0f || BG_SaberInSpecial(m)) ucmd->buttons |= BUTTON_ATTACK;
 			}
 			return;
 		} else if (x->flipPhase == 1) {
