@@ -39,7 +39,7 @@ defender blocks.
 
 | Setting | Default | |
 |---|---|---|
-| `g_manualBlock` | 1 | Players may use the Manual Block Button (each still turns it on for himself). 0: the button does nothing. Also in the host menu: Advanced > NicJK Expanded Options. |
+| `g_manualBlock` | 0 | Experimental and optional, off by default and not saved: the host turns it on for a session. 1: players may use the Manual Block Button (each still turns it on for himself). 0: the button does nothing. Also in the host menu: Advanced > NicJK Expanded Options. |
 
 `saberSystemInfo` (server console) shows the saber system and whether the button is allowed.
 
@@ -77,7 +77,12 @@ and [integration.md](integration.md).
   guard break), called from the body-hit and blade-on-blade paths. The client never reports a block.
 - **Look.** While blocking with the saber at rest, the torso holds the block pose chosen by the movement keys
   (`PM_ManualBlockStance`); a block that happens plays the parry on the side held.
-- **Bots** (bot_features 16777216) read incoming swings (20 % per skill level), start no swing, style change or Force
-  power of their own in the 0.6 - 1 s (by skill) before a read hit lands, hold the block from 0.4 s, and aim it at the side the enemy's blade is on (the
-  game's own parry-side rule). The bot report (bot_profileEval) prints blocks, hits landed, held-block refusals by
-  check, aim and blocked specials.
+- **Bots** use the button whenever the server allows it (`g_manualBlock 1`), with no feature bit:
+  - they read incoming swings (20 % per skill level);
+  - they start no swing, style change or Force power of their own in the 0.6 - 1 s (by skill) before a read hit lands;
+  - they hold the block from 0.4 s and aim it at the side the enemy's blade is on (the game's own parry-side rule);
+  - out of block points they keep out of reach until the points come back.
+
+  Under JK2 1.02 the JK2 tactical layer holds the button itself against read swings and lets go to strike
+  (docs/bot-ai/jk2-1.02/MANUAL_BLOCK_AI.md). The bot report (bot_profileEval) prints blocks, hits landed, held-block
+  refusals by check, aim and blocked specials.

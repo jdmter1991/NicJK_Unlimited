@@ -669,7 +669,8 @@ enum {
 	J2X_PARRY_STAY, J2X_HIS_RIPOSTES, J2X_FORCE_STRIP, J2X_PUSH_AIR, J2X_PULL_AFTER_SWING, J2X_ADAPT_RED_SPACING,
 	J2X_ADAPT_BLOCKER, J2X_ADAPT_PUNISHER, J2X_OFF0, J2X_OFFHIT0 = J2X_OFF0 + 8,
 	J2X_CHAIN_HELD = J2X_OFFHIT0 + 8, J2X_SW_HIT, J2X_SW_BLOCKED, J2X_SW_WHIFF, J2X_SW_WHIFF_PUNISHED, J2X_WHIFF_D0,
-	J2X_SW_DUMMY = J2X_WHIFF_D0 + 4, J2X_LOW_RETREAT, J2X_LOW_RETREAT_FRAMES, J2X_LOW_HEAL, J2X_LOW_DRAIN, J2X_LOW_FIGHT, J2X_BUSY_HOP, J2X_BUSY_HOP_HIT,
+	J2X_SW_DUMMY = J2X_WHIFF_D0 + 4, J2X_LOW_RETREAT, J2X_LOW_RETREAT_FRAMES, J2X_LOW_HEAL, J2X_LOW_DRAIN, J2X_LOW_FIGHT, J2X_BUSY_HOP, J2X_BUSY_HOP_HIT, J2X_LOW_ITEM, J2X_LOW_ITEM_FRAMES, J2X_LOW_ITEM_GOT, J2X_KICK_TRY, J2X_KICK_LAND, J2X_PULL_KICK,
+	J2X_RDFA_FRAMES, J2X_STANCE_RIPOSTE,
 	J2X_HIT_INATTACK, J2X_HIT_READY, J2X_HITSTATE0, J2X_DIR0 = J2X_HITSTATE0 + 12, J2X_COUNT = J2X_DIR0 + 7
 };
 static int botJ2XEval[J2X_COUNT];
@@ -1116,9 +1117,12 @@ static void BotEval_Report(void) {
 				botJ2XEval[J2X_OFF0], botJ2XEval[J2X_OFFHIT0], botJ2XEval[J2X_OFF0 + 1], botJ2XEval[J2X_OFFHIT0 + 1], botJ2XEval[J2X_OFF0 + 2], botJ2XEval[J2X_OFFHIT0 + 2],
 				botJ2XEval[J2X_OFF0 + 3], botJ2XEval[J2X_OFFHIT0 + 3], botJ2XEval[J2X_OFF0 + 4], botJ2XEval[J2X_OFFHIT0 + 4], botJ2XEval[J2X_OFF0 + 5], botJ2XEval[J2X_OFFHIT0 + 5],
 				botJ2XEval[J2X_OFF0 + 6], botJ2XEval[J2X_OFFHIT0 + 6]);
-			trap->Print("BOTEVAL jk2x low health: retreats %d (%d frames), heals %d, drains %d, fought on without the Force for it %d frames\n",
-				botJ2XEval[J2X_LOW_RETREAT], botJ2XEval[J2X_LOW_RETREAT_FRAMES], botJ2XEval[J2X_LOW_HEAL], botJ2XEval[J2X_LOW_DRAIN], botJ2XEval[J2X_LOW_FIGHT]);
+			trap->Print("BOTEVAL jk2x low health: retreats %d (%d frames), heals %d, drains %d, runs for a health pickup %d (%d frames, picked up %d), fought on without the Force for it %d frames\n",
+				botJ2XEval[J2X_LOW_RETREAT], botJ2XEval[J2X_LOW_RETREAT_FRAMES], botJ2XEval[J2X_LOW_HEAL], botJ2XEval[J2X_LOW_DRAIN],
+				botJ2XEval[J2X_LOW_ITEM], botJ2XEval[J2X_LOW_ITEM_FRAMES], botJ2XEval[J2X_LOW_ITEM_GOT], botJ2XEval[J2X_LOW_FIGHT]);
 			trap->Print("BOTEVAL jk2x busy saber: hops out of a coming swing %d, hit anyway within 0.7 s %d\n", botJ2XEval[J2X_BUSY_HOP], botJ2XEval[J2X_BUSY_HOP_HIT]);
+			trap->Print("BOTEVAL jk2x kicks %d (after a pull %d), he went down %d; DFA frames turned with him (rotating DFA) %d; stance-switch ripostes (yellow to red) %d\n",
+				botJ2XEval[J2X_KICK_TRY], botJ2XEval[J2X_PULL_KICK], botJ2XEval[J2X_KICK_LAND], botJ2XEval[J2X_RDFA_FRAMES], botJ2XEval[J2X_STANCE_RIPOSTE]);
 			trap->Print("BOTEVAL jk2x riposte prepared (attack + direction held into his guard) %d frames\n", botJ2XEval[J2X_CHAIN_HELD]);
 			trap->Print("BOTEVAL jk2x swing endings: hit %d, blocked or bounced %d, missed %d (by distance at its start <60 %d, 60-90 %d, 90-120 %d, 120+ %d), hit within 1.2 s after a miss %d\n",
 				botJ2XEval[J2X_SW_HIT], botJ2XEval[J2X_SW_BLOCKED], botJ2XEval[J2X_SW_WHIFF], botJ2XEval[J2X_WHIFF_D0], botJ2XEval[J2X_WHIFF_D0 + 1],
@@ -2782,6 +2786,7 @@ typedef struct {
 	int ripTime, clashTime, interTime, counterUntil, counterTime, parryCount, parryWindow;
 	int hisBounceTime, hisBounceOpen, hisRip, hisRet, punished, adaptNext, adapt;
 	int swOpen, swHit, swBlocked, swDist, whiffTime;
+	int itemNum, itemNext, itemHealth, kickNext, kickTime, stanceRipNext;
 	int startDur[3], prevMove, hopTime, swMinDist, swMove, swFrames, swFacingMin, swBladeMin, swBladeZ;
 } botJ2X_t;
 // what the bot has learnt about its opponent (adaptation)
@@ -2979,6 +2984,27 @@ static int BotJ2X_TraceOn(void) {
 }
 #define J2X_TRACE(...) do { if (BotJ2X_TraceOn()) trap->Print(__VA_ARGS__); } while (0)
 
+// a health pickup worth running to: visible, within 900 units, and nearer to us than to him (-1 none)
+static int BotJ2X_HealthItem(bot_state_t* bs, const gentity_t *me, const gentity_t *en) {
+	int i, best = -1;
+	float bestD = 900.0f;
+	for (i = MAX_CLIENTS; i < level.num_entities; i++) {
+		const gentity_t *it = &g_entities[i];
+		float dMe, dHim;
+		trace_t tr;
+		if (!it->inuse || it->s.eType != ET_ITEM || !it->item || it->item->giType != IT_HEALTH || (it->s.eFlags & EF_NODRAW) || !it->r.contents) continue;
+		dMe = Distance(me->client->ps.origin, it->r.currentOrigin);
+		if (dMe >= bestD) continue;
+		dHim = Distance(en->client->ps.origin, it->r.currentOrigin);
+		if (dHim < dMe * 0.9f) continue;			// he is nearer: running there runs into him
+		trap->Trace(&tr, bs->eye, NULL, NULL, it->r.currentOrigin, bs->client, MASK_SOLID, qfalse, 0, 0);
+		if (tr.fraction < 1.0f && tr.entityNum != i) continue;
+		best = i;
+		bestD = dMe;
+	}
+	return best;
+}
+
 static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 	gentity_t *me = &g_entities[bs->client];
 	gclient_t *cl = me->client;
@@ -3042,6 +3068,11 @@ static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 	mbAllowed = (g_manualBlock.integer && cl->mbPoints >= 15.0f && !(off & J2XP_BLOCK)) ? qtrue : qfalse;
 
 	// ---- per opponent memory ----
+	if (x->state == 13 && me->health > x->itemHealth) { botJ2XEval[J2X_LOW_ITEM_GOT]++; x->itemHealth = 9999; }
+	if (x->kickTime && level.time - x->kickTime < 900 && (BG_InKnockDown(en->client->ps.legsAnim) || en->client->ps.forceHandExtend == HANDEXTEND_KNOCKDOWN)) {
+		botJ2XEval[J2X_KICK_LAND]++;
+		x->kickTime = 0;
+	}
 	if (x->enemyNum != en->s.number + 1) {
 		x->enemyNum = en->s.number + 1;
 		x->enemySince = level.time;
@@ -3485,6 +3516,13 @@ static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 	}
 
 	// ---- 3. our own swing under way ----
+	if (m == LS_A_JUMP_T__B_ && ps->groundEntityNum == ENTITYNUM_NONE && skill >= 3 && !(off & J2XP_SPECIALS)) {
+		// the rotating DFA: turn with him through the leap - the blade comes down where he is going, not where he was
+		vec3_t lead;
+		VectorMA(ep->origin, 0.3f, ep->velocity, lead);
+		BotJ2X_Face(ps, ucmd, lead, 0);
+		botJ2XEval[J2X_RDFA_FRAMES]++;
+	}
 	if ((BG_SaberInAttack(m) || BG_SaberInSpecial(m)) && (off & (J2XP_SWING | J2XP_DOUBLE)) != (J2XP_SWING | J2XP_DOUBLE)) {
 		// double hit: the blade is in his body - turn against the swing so it cuts back through (1.02 hits again every 100 ms)
 		// the double hit (JK2 School of Self Defence): the blade is in his body - turn against the swing so it cuts back
@@ -3545,6 +3583,14 @@ static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 				ucmd->angles[PITCH] = (short)(ANGLE2SHORT(ang[PITCH]) - ps->delta_angles[PITCH]);
 			}
 			botJ2XEval[J2X_CHAIN_HELD]++;
+			if (ps->fd.saberAnimLevel == FORCE_LEVEL_2 && ps->fd.forcePowerLevel[FP_SABER_OFFENSE] >= FORCE_LEVEL_3 && skill >= 4
+				&& !cl->saberCycleQueue && level.time >= x->stanceRipNext && Q_irand(1, 100) <= 30
+				&& BotJ2_GenCmdNow(bs, ucmd, GENCMD_SABERATTACKCYCLE, 300)) {
+				// the transition riposte (wiki): switch yellow to red before he blocks - 1.02 applies the queued style
+				// on the bounce, so the riposte comes out red
+				x->stanceRipNext = level.time + Q_irand(4000, 8000);
+				botJ2XEval[J2X_STANCE_RIPOSTE]++;
+			}
 		} else if (enemyThreat || hd > reach + 10 || (!enemyOpen && level.time - x->hitDealtTime > 400)) {
 			// no endless chains: let go, so this swing is the last and we are back in the ready pose - the only
 			// pose 1.02 blocks from - when his swing arrives; chain on only into an open enemy or after a hit
@@ -3641,6 +3687,32 @@ static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 			&& fp >= forcePowerNeeded[ps->fd.forcePowerLevel[FP_HEAL]][FP_HEAL]) ? qtrue : qfalse;
 		const qboolean canDrain = ((known & (1 << FP_DRAIN)) && ps->fd.forcePowerLevel[FP_DRAIN] > 0 && !(g_forcePowerDisable.integer & (1 << FP_DRAIN))
 			&& fp >= 25 && ep->fd.forcePower > 10 && !(ep->fd.forcePowersActive & (1 << FP_ABSORB))) ? qtrue : qfalse;
+		if (level.time >= x->itemNext) {
+			x->itemNext = level.time + 500;
+			x->itemNum = BotJ2X_HealthItem(bs, me, en);
+		}
+		if (x->itemNum >= 0 && (!g_entities[x->itemNum].inuse || (g_entities[x->itemNum].s.eFlags & EF_NODRAW))) x->itemNum = -1;
+		if (x->itemNum >= 0 && !(hd < 70.0f && enemyThreat)) {
+			// a health pickup in reach of a run: get it (out of his reach on the way, guard down only while running)
+			const gentity_t *it = &g_entities[x->itemNum];
+			vec3_t ti, ang;
+			if (x->state != 13) { botJ2XEval[J2X_LOW_ITEM]++; x->itemHealth = me->health; }
+			botJ2XEval[J2X_LOW_ITEM_FRAMES]++;
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+			VectorSubtract(it->r.currentOrigin, ps->origin, ti);
+			vectoangles(ti, ang);
+			ucmd->angles[YAW] = (short)(ANGLE2SHORT(ang[YAW]) - ps->delta_angles[YAW]);
+			ucmd->forwardmove = 127;
+			ucmd->rightmove = 0;
+			if (canHeal && hd >= 200.0f && level.time >= x->forceNext && !(ps->fd.forcePowersActive & (1 << FP_HEAL))
+				&& BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_HEAL, 300)) {
+				botJ2XEval[J2X_LOW_HEAL]++;
+				x->forceNext = level.time + 1000;
+			}
+			x->state = 13;
+			return;
+		}
+		if (x->state == 13 && me->health > x->itemHealth) botJ2XEval[J2X_LOW_ITEM_GOT]++;
 		if (canHeal || canDrain) {
 			vec3_t back;
 			if (x->state != 12) botJ2XEval[J2X_LOW_RETREAT]++;
@@ -3735,6 +3807,23 @@ static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 			if (BotJ2_GenCmdNow(bs, ucmd, GENCMD_FORCE_SPEED, 300)) { botJ2XEval[J2X_SPEEDS]++; x->forceNext = level.time + 4000; }
 		}
 #undef J2X_HAS
+	}
+	if (x->pullThen > level.time && hd < 45.0f && ps->groundEntityNum != ENTITYNUM_NONE && ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1
+		&& !(ps->pm_flags & PMF_JUMP_HELD) && dot > 0.8f) {
+		// the pull-kick (force-fight guide): he stumbles in - jump + forward flips off him and kicks him (1.02's
+		// back flip off a body in front)
+		ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+		ucmd->upmove = 127;
+		ucmd->forwardmove = 127;
+		ucmd->rightmove = 0;
+		BotJ2X_Face(ps, ucmd, ep->origin, 0);
+		x->pullThen = 0;
+		x->kickTime = level.time;
+		x->kickNext = level.time + Q_irand(3000, 5000);
+		botJ2XEval[J2X_PULL_KICK]++;
+		botJ2XEval[J2X_KICK_TRY]++;
+		x->state = 3;
+		return;
 	}
 	if (x->pullThen > level.time && hd < reach + 30 && ready) {
 		BotJ2X_Attack(x, ucmd, 0, qfalse);		// pulled in front of us: straight down on him
@@ -3891,6 +3980,23 @@ static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 			botJ2XEval[J2X_IDLE_BLOCK]++;
 			botJ2XEval[J2X_HOLDS]++;
 			x->state = 7;
+			return;
+		}
+		if (!(off & J2XP_SPECIALS) && skill >= 3 && hd < 42.0f && dot > 0.85f && ready && !enemyThreat && !enemyDown
+			&& ps->groundEntityNum != ENTITYNUM_NONE && ep->groundEntityNum != ENTITYNUM_NONE && fabs(dz) < 24.0f
+			&& ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1 && !(ps->pm_flags & PMF_JUMP_HELD)
+			&& level.time >= x->kickNext && Q_irand(1, 100) <= ((x->adapt & J2XA_BLOCKER) ? 45 : 25)) {
+			// body to body: the kick (1.02: jump + forward with him right in front flips off him and kicks him) - it
+			// goes past his saber, the answer to someone who only blocks
+			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+			ucmd->upmove = 127;
+			ucmd->forwardmove = 127;
+			ucmd->rightmove = 0;
+			BotJ2X_Face(ps, ucmd, ep->origin, 0);
+			x->kickTime = level.time;
+			x->kickNext = level.time + Q_irand(3000, 6000);
+			botJ2XEval[J2X_KICK_TRY]++;
+			x->state = 3;
 			return;
 		}
 		// a probing swing must reach him: a red one that misses stands in its long return (1.5 s)
@@ -22744,6 +22850,11 @@ int BotAISetup(int restart) {
 	trap->Cvar_Register(&bot_abBase, "bot_abBase", "0", 0);	// features of the baseline group in an A/B test
 	trap->Cvar_Register(&bot_features, "bot_features", "113240575", CVAR_ARCHIVE);	// everything measured to help or do no harm (33554432 and 67108864 act only in JK2 1.02 mode); off: 512 (guide tactics), 1024 (counters), 4096 (swing table), 4194304 (combat walking), which lost or showed no gain
 	trap->Cvar_Register(&bot_abTest, "bot_abTest", "0", 0);
+	if (bot_features.integer == 46131711) {
+		// the previous default, saved in a config: the new default adds the JK2 1.02 tactical layer (67108864)
+		trap->Cvar_Set("bot_features", "113240575");
+		trap->Cvar_Update(&bot_features);
+	}
 	trap->Cvar_Register(&bot_jk2Tactics, "bot_jk2Tactics", "15", 0);	// parts of bot_features 33554432: guard, red DFA, lock, heal won their A/B; 16, 32, 64, 128, 256 did not
 	trap->Cvar_Register(&bot_attachments, "bot_attachments", "1", 0);
 	trap->Cvar_Register(&bot_camp, "bot_camp", "1", 0);

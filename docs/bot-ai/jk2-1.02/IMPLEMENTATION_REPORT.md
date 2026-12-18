@@ -32,7 +32,7 @@ without the layer (map start).
 
 - `bot_features` is a saved setting: a config that already stores 46131711 keeps it and does not get the layer;
   set `bot_features 113240575` (or add 67108864).
-- `g_manualBlock` defaults to 1 (allowed), so bots use the button by default; set 0 for servers without it.
+- `g_manualBlock` defaults to 0: the Manual Block Button is an optional, experimental option the host turns on (it is not saved). Bots use the button only when it is on.
 
 ## Remaining limitations
 
