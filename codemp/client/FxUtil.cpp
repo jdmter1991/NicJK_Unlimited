@@ -30,6 +30,7 @@ struct SEffectList
 	CEffect *mEffect;
 	int		mKillTime;
 	bool	mPortal;
+	bool	mKeep;		// NicJK: a saber trail segment - not taken back when the list is full
 };
 
 #define PI		3.14159f
@@ -39,6 +40,7 @@ SEffectList		*nextValidEffect;
 SFxHelper		theFxHelper;
 
 int				activeFx = 0;
+static int		fxEvicted = 0, fxEvictedTrails = 0;	// NicJK: effects taken back because the list was full (fx_debug)
 int				drawnFx;
 qboolean		fxInitialized = qfalse;
 
@@ -176,11 +178,36 @@ static SEffectList *FX_GetValidEffect()
 	theFxHelper.Print( "FX system out of effects\n" );
 #endif
 
-	// Hmmm.. just trashing the first effect in the list is a poor approach
-	FX_FreeMember( &effectList[0] );
+	// NicJK: the list is full. It used to free slot 0 every time - with the list full, each new effect then took back
+	// the one added just before it, so in a heavy fight only the frame's last effect survived and saber trail
+	// segments vanished as soon as they were made. Take back the effect nearest its end instead, never a saber trail
+	// segment while anything else can go.
+	{
+		SEffectList *victim = 0;
+		int pass;
+		for ( pass = 0; pass < 2 && !victim; pass++ )
+		{
+			for ( i = 0, ef = effectList; i < MAX_EFFECTS; i++, ef++ )
+			{
+				if ( ef->mEffect && ( pass == 1 || !ef->mKeep ) && ( !victim || ef->mKillTime < victim->mKillTime ) )
+				{
+					victim = ef;
+				}
+			}
+		}
+		if ( !victim )
+		{
+			victim = &effectList[0];
+		}
+		fxEvicted++;
+		if ( victim->mKeep )
+		{
+			fxEvictedTrails++;
+		}
+		FX_FreeMember( victim );
+	}
 
-	// Recursive call
-	return nextValidEffect;
+	return nextValidEffect;		// (FX_FreeMember points it at the freed slot)
 }
 
 //-------------------------
@@ -230,6 +257,7 @@ void FX_Add( bool portal )
 	{
 		theFxHelper.Print( "Active    FX: %i\n", activeFx );
 		theFxHelper.Print( "Drawn     FX: %i\n", drawnFx );
+		theFxHelper.Print( "Evicted   FX: %i (saber trail segments among them %i)\n", fxEvicted, fxEvictedTrails );
 		theFxHelper.Print( "Scheduled FX: %i High: %i\n", theFxScheduler.NumScheduledFx(), theFxScheduler.GetHighWatermark() );
 	}
 }
@@ -243,19 +271,31 @@ void FX_Add( bool portal )
 // all effects are being stopped.
 //-------------------------
 extern bool gEffectsInPortal;	//from FXScheduler.cpp so i don't have to pass it in on EVERY FX_ADD*
-void FX_AddPrimitive( CEffect *pEffect, int killTime )
+void FX_AddPrimitiveKeep( CEffect *pEffect, int killTime, bool keep )
 {
 	SEffectList *item = FX_GetValidEffect();
 
 	item->mEffect = pEffect;
 	item->mKillTime = theFxHelper.mTime + killTime;
 	item->mPortal = gEffectsInPortal;	//global set in AddScheduledEffects
+	item->mKeep = keep;
 
 	activeFx++;
+
+	// NicJK: the next free slot is usually the one after this - the list is not searched from the start every time
+	if ( item + 1 < effectList + MAX_EFFECTS && item[1].mEffect == 0 )
+	{
+		nextValidEffect = item + 1;
+	}
 
 	// Stash these in the primitive so it has easy access to the vals
 	pEffect->SetTimeStart( theFxHelper.mTime );
 	pEffect->SetTimeEnd( theFxHelper.mTime + killTime );
+}
+
+void FX_AddPrimitive( CEffect *pEffect, int killTime )
+{
+	FX_AddPrimitiveKeep( pEffect, killTime, false );
 }
 
 //-------------------------

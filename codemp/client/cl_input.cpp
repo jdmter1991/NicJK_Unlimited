@@ -1271,6 +1271,24 @@ void CL_CmdButtons( usercmd_t *cmd ) {
 			cmd->buttons &= ~BUTTON_BLOCK;
 		}
 	}
+	// NicJK: alt attack (right mouse) is the block while the Manual Block Button is on - the player's cg_manualBlock 1
+	// and a server that allows it (g_manualBlock, the 9th number of its "njkx" server info) - with a lit saber in hand.
+	// With any other weapon it stays alt fire, with the button off the saber throw, as always (the user's design).
+	if ( ( cmd->buttons & BUTTON_ALT_ATTACK ) && clc.serverUcmd32 && clc.userinfoUcmd32 && !Key_GetCatcher()
+		&& Cvar_VariableIntegerValue( "cg_manualBlock" ) && cl.snap.valid && cl.snap.ps.weapon == 3 /* WP_SABER */
+		&& !cl.snap.ps.saberHolstered && !cl.snap.ps.saberInFlight && cl.snap.ps.pm_type != PM_SPECTATOR
+		&& !( cl.snap.ps.pm_flags & PMF_FOLLOW ) && cl.gameState.stringOffsets[CS_SERVERINFO] ) {
+		const char *njkx = Info_ValueForKey( cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO], "njkx" );
+		int n;
+		for ( n = 0; n < 8 && *njkx; n++ ) {			// skip to the 9th number
+			while ( *njkx && *njkx != ' ' ) njkx++;
+			while ( *njkx == ' ' ) njkx++;
+		}
+		if ( n == 8 && atoi( njkx ) ) {
+			cmd->buttons &= ~BUTTON_ALT_ATTACK;
+			cmd->buttons |= BUTTON_BLOCK;
+		}
+	}
 
 	if (cmd->buttons & BUTTON_FORCEPOWER)
 	{ //check for transferring a use force to a use inventory...

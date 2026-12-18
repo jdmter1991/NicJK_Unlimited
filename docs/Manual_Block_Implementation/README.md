@@ -11,8 +11,14 @@ It replaces NicJK's former MB2-style manual blocking (`g_mb2manualblock`), which
 ## For players
 
 1. Saber options (NicJK options, SABERS tab, page 2): **Manual Block Button: On** (`cg_manualBlock 1`).
-2. Controls: bind **Manual Block** (`+block`), for example `bind mouse4 +block`.
-3. Hold the key to block; let go to stop.
+2. Hold the **right mouse button** (alt attack) to block. It is the block only while the Manual Block Button is on
+   (the server's `g_manualBlock 1` and the player's `cg_manualBlock 1`) and a lit saber is in hand. With a gun it is
+   alt fire. With the button off it is the saber throw, as always.
+3. A separate key works too: Controls > Attack > **Manual Block** (`+block`).
+
+While right mouse is the block, alt attack itself is not sent with the saber. The saber throw, and alt-attack saber
+moves such as staff kicks and attack + alt attack combinations, need the button off (`cg_manualBlock 0`) or a holstered
+saber.
 
 While held (with a lit saber in hand): you hold a block pose, you cannot swing, kick, throw or do a kata, and you
 move at walking pace. The pose follows the movement keys - no key (or S alone) the idle guard (one saber: the

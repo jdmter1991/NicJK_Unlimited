@@ -20,6 +20,9 @@
     `_humanoid_nicjk`;
   - top, top left / right, left / right, bottom left / right.
 - **No text indicator:** the pose is the sign.
+- **Right mouse is the block** while the button is on, with a lit saber in hand (the user's design, 2026-12-18). The
+  client engine sends alt attack as the block then. With a gun it stays alt fire; with the button off, saber throw.
+  `+block` stays bindable in Controls.
 - **Network: 32-bit command buttons, negotiated per connection** (`sv_ucmd32` / `ucmd32`). Older clients and servers
   keep the 16-bit field and are unaffected.
 - **Server info:** `g_manualBlock` and the expanded settings travel as one key, `njkx`.
