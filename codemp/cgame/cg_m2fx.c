@@ -1772,10 +1772,15 @@ void CG_M2FX_MapFrame( void ) {
 				CG_M2FX_Run( m->file, p, M2FX_MAPFX_KEY | i, bolt, m->axis );
 			}
 		} else if ( m->efx && cg.time >= m->nextEfx ) {
-			// the stock effect, played again every 50 ms as wow.export makes it for a looping runner
-			vec3_t fwd;
-			VectorNormalize2( m->axis[2], fwd );
-			trap->FX_PlayEffectID( m->efx, m->origin, fwd, -1, -1, qfalse );
+			// the stock effect, played again every 50 ms as wow.export makes it for a looping runner. Its origins are
+			// in the model's x, y, z, so it gets the placement's whole axis (one forward vector made up the other two,
+			// putting the puffs beside the model or in the sky)
+			matrix3_t ax;
+			int k;
+			for ( k = 0; k < 3; k++ ) {
+				VectorNormalize2( m->axis[k], ax[k] );
+			}
+			trap->FX_PlayEntityEffectID( m->efx, m->origin, ax, -1, -1, -1, -1 );
 			m->nextEfx = cg.time + 50;
 		}
 	}
