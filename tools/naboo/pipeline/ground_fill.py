@@ -165,8 +165,30 @@ def _cell_mesh(cor, prm, out_f, out_w):
                 out_w.append((P0l, P1l, P1h)); out_w.append((P0l, P1h, P0h))
 
 
+def walk_top(g, oidx, inb, res=0.5, above=0.35, below=0.3):
+    """the walkway's own top surface on a fine raster over the repair bounds: where paving, a deck or a kerb lies
+    close over the terrain (within `above` m; a bench seat or a planter's rim stands higher), its top; else nothing.
+    Returns (x0, y0, res, top (ny, nx) with -inf where only the terrain is)"""
+    from ground_repair import bilinear
+    X = g[:, :, 0][inb]; Y = g[:, :, 1][inb]
+    if not len(X):
+        return None
+    x0, y0, x1, y1 = X.min(), Y.min(), X.max(), Y.max()
+    xs = np.arange(x0, x1, res); ys = np.arange(y0, y1, res)
+    top = np.full((len(ys), len(xs)), -np.inf)
+    GX, GY = np.meshgrid(xs, ys)
+    P = np.stack([GX.ravel(), GY.ravel()], 1)
+    T = bilinear(g, P[:, 0], P[:, 1])
+    out = np.full(len(P), -np.inf)
+    for c0 in range(0, len(P), 400000):
+        sl = slice(c0, c0 + 400000)
+        out[sl] = oidx.surface_top(P[sl], T[sl] - below, T[sl] + above)
+    top[:] = out.reshape(top.shape)
+    return (x0, y0, res, top)
+
+
 def barrier_bands(g, feet, oidx, inb, skip, step_m=0.35, reach_dry=3.0, reach_wet=12.0, reach_float=6.0,
-                  wet_z=433.0, allow_lower=False, chunk=150000):
+                  wet_z=433.0, allow_lower=False, chunk=150000, wt=None):
     """per barrier foot point: (ok, side sign, level L, mode +1 raise / -1 lower, band length d*). From the terrain
     `g` (the grid the fill sits on)."""
     from ground_repair import bilinear
@@ -183,6 +205,12 @@ def barrier_bands(g, feet, oidx, inb, skip, step_m=0.35, reach_dry=3.0, reach_we
         for sgn in (1.0, -1.0):
             Q = Pc[:, None, :] + sgn * ds[None, :, None] * nc[:, None, :]
             h = bilinear(g, np.clip(Q[..., 0], x0, xc1).ravel(), np.clip(Q[..., 1], y0, yc1).ravel()).reshape(m, len(ds))
+            if wt is not None:
+                # the walkway is the paving's top where paving lies on the terrain (a terrace's slabs over a ramp)
+                wx0, wy0, wr, wtop = wt
+                wi = np.clip(np.rint((Q[..., 0] - wx0) / wr).astype(np.int64), 0, wtop.shape[1] - 1)
+                wj = np.clip(np.rint((Q[..., 1] - wy0) / wr).astype(np.int64), 0, wtop.shape[0] - 1)
+                h = np.maximum(h, wtop[wj, wi])
             # flat at sample k: the next half metre and metre stay within a few cm
             h2 = np.concatenate([h[:, 2:], np.repeat(h[:, -1:], 2, 1)], 1)
             h4 = np.concatenate([h[:, 4:], np.repeat(h[:, -1:], 4, 1)], 1)
@@ -201,9 +229,21 @@ def barrier_bands(g, feet, oidx, inb, skip, step_m=0.35, reach_dry=3.0, reach_we
             hiw = np.where(okk, h, -np.inf)
             khi = hiw.argmax(1)
             k = np.where(okk.any(1), np.where(wet | floating, khi, okk.argmax(1)), -1)
+            # a retaining wall or a quay wall whose top is flush with a walkway behind it (the terrain stays low for
+            # a few metres behind the face): the first flat ground at about the wall's top
+            retain = ~floating & (ztc - h0 > 1.0)
+            ktop_ok = flat & (np.abs(h - ztc[:, None]) < 0.4) & (ds[None, :] <= reach[:, None])
+            ktop = np.where(ktop_ok.any(1), ktop_ok.argmax(1), -1)
+            # only a ditch behind the wall: its flat bottom at the foot is at most 1.5 m long (a ramp up to the walkway
+            # follows), never a lower area of its own that happens to end at a higher walkway
+            bot_len = np.cumprod(h < (h0[:, None] + 0.15), axis=1).sum(1) * 0.25
+            use_top = retain & (ktop > 0) & (bot_len <= 1.5)
+            k = np.where(use_top, ktop, k)
             has = k > 0
             kk = np.clip(k, 0, len(ds) - 1)
             L = h[np.arange(m), kk]
+            # behind a retaining wall the ground meets the wall's top (a balustrade stands on it, never buried)
+            L = np.where(use_top, np.minimum(L, ztc + 0.02), L)
             # the band ends where the ground first comes up to that level
             first = (h >= (L[:, None] - 0.08)) & (np.arange(len(ds))[None, :] <= kk[:, None])
             kk = np.where(first.any(1), first.argmax(1), kk)
@@ -216,7 +256,7 @@ def barrier_bands(g, feet, oidx, inb, skip, step_m=0.35, reach_dry=3.0, reach_we
             mode = np.where(raise_, 1, np.where(lower_ & allow_lower, -1, 0))
             ok = has & (dev > 0.05) & (mode != 0)
             ok &= ztc >= L - 0.3                                          # the barrier reaches the level
-            ok &= np.where(mode > 0, (L - np.where(before, h, np.inf).min(1)) <= np.where(wet, 6.0, 4.5), True)
+            ok &= np.where(mode > 0, (L - np.where(before, h, np.inf).min(1)) <= np.where(wet, 6.0, 6.0), True)
             ok &= np.where(mode < 0, (np.where(before, h, -np.inf).max(1) - L) <= 1.5, True)
             take = ok & (dstar < best_d)
             best_d = np.where(take, dstar, best_d)
@@ -231,16 +271,50 @@ def fill_surface(g, feet, oidx, inb, skip, step_m=0.35, **kw):
     bridges, around stairs). Returns (cells (H-1, W-1) bool, dict(cell=(m,) flat cell index, tri=(m,3,3) metres,
     kind=(m,) 0 floor 1 face), info)."""
     P, zb, zt, nh = feet
-    OK, SG, LV, MD, DS = barrier_bands(g, feet, oidx, inb, skip, step_m, **kw)
+    # walls, quays and balustrades only: faces at least 0.6 m high (a bench's leg, a planter's rim or a kerb makes no
+    # band; their short bands left slots and steps on plazas)
+    tall = (zt - zb) >= 0.6
+    P, zb, zt, nh = P[tall], zb[tall], zt[tall], nh[tall]
+    feet = (P, zb, zt, nh)
+    wt = walk_top(g, oidx, inb) if oidx is not None else None
+    OK, SG, LV, MD, DS = barrier_bands(g, feet, oidx, inb, skip, step_m, wt=wt, **kw)
     H, W = g.shape[:2]
     x0, y0 = g[0, 0, 0], g[0, 0, 1]
+    # along the whole length of a wall: a foot point without a band of its own (a pier, a wall piece of another
+    # height, a gap between balusters) takes the band of the nearest point within 2 m that faces the same way
+    if OK.any() and (~OK).any():
+        cell = 2.0
+        key = np.floor(P / cell).astype(np.int64)
+        buck = {}
+        for k_, kk_ in zip(np.flatnonzero(OK).tolist(), map(tuple, key[OK])):
+            buck.setdefault(kk_, []).append(k_)
+        for _ in range(2):
+            nok = np.flatnonzero(~OK)
+            add = []
+            for k_ in nok.tolist():
+                cx, cy = key[k_]
+                best, bd = -1, 4.0
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        for o in buck.get((cx + dx, cy + dy), ()):
+                            if abs(nh[o, 0] * nh[k_, 0] + nh[o, 1] * nh[k_, 1]) < 0.85:
+                                continue
+                            d2 = (P[o, 0] - P[k_, 0]) ** 2 + (P[o, 1] - P[k_, 1]) ** 2
+                            if d2 < bd:
+                                best, bd = o, d2
+                if best >= 0:
+                    add.append((k_, best))
+            for k_, o in add:
+                sgn_flip = 1.0 if (nh[o, 0] * nh[k_, 0] + nh[o, 1] * nh[k_, 1]) > 0 else -1.0
+                OK[k_] = True; SG[k_] = SG[o] * sgn_flip; LV[k_] = LV[o]; MD[k_] = MD[o]; DS[k_] = DS[o]
+                buck.setdefault(tuple(key[k_]), []).append(k_)
     sel = np.flatnonzero(OK)
     # under an object's surface at about the level (paving, a plinth, a deck): the band 10 cm under it
     if oidx is not None and len(sel):
         Pm = P[sel] + (SG[sel] * DS[sel] * 0.5)[:, None] * nh[sel]
         lo = oidx.surface_top(Pm, LV[sel] - 0.12, LV[sel] + 0.3, lowest=True)
         cap = np.isfinite(lo) & (MD[sel] > 0)
-        LV[sel[cap]] = np.minimum(LV[sel[cap]], lo[cap] - 0.1)
+        LV[sel[cap]] = np.minimum(LV[sel[cap]], lo[cap] - 0.02)     # flush under it (the level is often its top)
     # rasterize each band into cells: the barrier point nearest a cell gives it its band
     best = np.full((H - 1, W - 1), np.inf); owner = np.full((H - 1, W - 1), -1, np.int64)
     for s in np.array_split(sel, max(1, len(sel) // 100000 + 1)):
@@ -269,6 +343,27 @@ def fill_surface(g, feet, oidx, inb, skip, step_m=0.35, **kw):
                 upd = score < best[cj, ci]
                 best[cj[upd], ci[upd]] = score[upd]
                 owner[cj[upd], ci[upd]] = sv[upd]
+    # corners: where two walls meet, a cell between the ends of their bands (it touches banded cells on two sides or
+    # more) takes the band of the highest of them, so the corner fills too; a band's open end (one side) stays
+    zc = g[:, :, 2]
+    cz = (zc[:-1, :-1] + zc[:-1, 1:] + zc[1:, :-1] + zc[1:, 1:]) / 4.0
+    for _ in range(3):
+        cov = owner >= 0
+        lv_c = np.where(cov, LV[np.maximum(owner, 0)], -np.inf)
+        n_side = np.zeros(cov.shape, np.int64); best_l = np.full(cov.shape, -np.inf); best_o = np.full(cov.shape, -1, np.int64)
+        for dj, di in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            sh_c = np.zeros_like(cov); sh_l = np.full(cov.shape, -np.inf); sh_o = np.full(cov.shape, -1, np.int64)
+            sj0, sj1 = max(dj, 0), cov.shape[0] + min(dj, 0); si0, si1 = max(di, 0), cov.shape[1] + min(di, 0)
+            sh_c[sj0:sj1, si0:si1] = cov[sj0 - dj:sj1 - dj, si0 - di:si1 - di]
+            sh_l[sj0:sj1, si0:si1] = lv_c[sj0 - dj:sj1 - dj, si0 - di:si1 - di]
+            sh_o[sj0:sj1, si0:si1] = owner[sj0 - dj:sj1 - dj, si0 - di:si1 - di]
+            n_side += sh_c
+            take = sh_c & (sh_l > best_l)
+            best_l = np.where(take, sh_l, best_l); best_o = np.where(take, sh_o, best_o)
+        add = ~cov & (n_side >= 2) & (cz < best_l - 0.05)
+        if not add.any():
+            break
+        owner = np.where(add, best_o, owner)
     cells = owner >= 0
     # 3 cm under the walkway's level: a walkway that dips a few cm keeps its own ground (no flat patches with jagged
     # outlines), the fill still meets it within a hair
