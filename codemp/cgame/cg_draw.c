@@ -10370,10 +10370,10 @@ void CG_DrawEWebHealth(void)
 #define CLFUELBAR_X			(SCREEN_WIDTH-CLFUELBAR_W-8.0f)
 #define CLFUELBAR_Y			260.0f
 // NicJK: the Manual Block Button's block points (the server sends them in ps.cloakFuel when the player has no cloak
-// item): a bar on the right side of the screen, always shown while the server allows the button - gold when full,
-// turning red as the points run out
+// item): a bar on the right side of the screen, shown only while the Manual Block Button is on - the server allows it
+// (g_manualBlock) and the player has turned it on (cg_manualBlock 1) - gold when full, turning red as the points run out
 static qboolean CG_ManualBlockBarShown( void ) {
-	return ( cgs.manualBlock && cg.snap && cg.snap->ps.persistant[PERS_TEAM] != TEAM_SPECTATOR
+	return ( cgs.manualBlock && cg_manualBlock.integer && cg.snap && cg.snap->ps.persistant[PERS_TEAM] != TEAM_SPECTATOR
 		&& cg.snap->ps.stats[STAT_HEALTH] > 0 && !( cg.snap->ps.stats[STAT_HOLDABLE_ITEMS] & ( 1 << HI_CLOAK ) )
 		&& !cg.snap->ps.powerups[PW_CLOAKED] ) ? qtrue : qfalse;
 }
@@ -11644,8 +11644,9 @@ static void CG_Draw2D( void ) {
 	{ // NicJK: cloakFuel carries the block points: their bar instead of the cloak's
 		CG_DrawBlockPoints();
 	}
-	else if (cg.snap->ps.cloakFuel < 100)
-	{ //draw it as long as it isn't full
+	else if (cg.snap->ps.cloakFuel < 100
+		&& ( !cgs.manualBlock || ( cg.snap->ps.stats[STAT_HOLDABLE_ITEMS] & ( 1 << HI_CLOAK ) ) || cg.snap->ps.powerups[PW_CLOAKED] ))
+	{ //draw it as long as it isn't full (NicJK: with the Manual Block allowed, cloakFuel is the block points unless a cloak is carried)
 		CG_DrawCloakFuel();
 	}
 	if (cg.predictedPlayerState.emplacedIndex > 0)
