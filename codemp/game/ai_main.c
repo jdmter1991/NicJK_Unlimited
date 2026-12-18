@@ -4685,7 +4685,7 @@ static void Bot_JKAX(bot_state_t* bs, usercmd_t* ucmd) {
 	}
 	if (x->lungePhase == 1) x->lungePhase = 0;
 	if (x->flipPhase == 1 || x->flipPhase == 2) {
-		J2X_TRACE("JAX %d t%d flip%d: hd %.0f dot %.2f move %d vz %.0f ground %d style %d weaponTime %d\n", bs->client, level.time, x->flipPhase, hd, dot, m,
+		J2X_TRACE("JAX %d t%d flip%d: chain %d hd %.0f dot %.2f move %d vz %.0f ground %d style %d weaponTime %d\n", bs->client, level.time, x->flipPhase, ps->saberAttackChainCount, hd, dot, m,
 			ps->velocity[2], ps->groundEntityNum != ENTITYNUM_NONE, ps->fd.saberAnimLevel, ps->weaponTime);
 		// the 1.02 flip (as the red DFA): jump pressed while a yellow attack that began under 0.5 s ago is running,
 		// near the ground, with him within 200 ahead (bg_saber_jk2.c) - so: W + attack first, then the jump
