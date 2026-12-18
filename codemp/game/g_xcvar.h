@@ -327,6 +327,13 @@ XCVAR_DEF( g_mb2pbZone,						"8",			NULL,				CVAR_ARCHIVE,									qtrue ) // de
 // JK2 1.02 saber system (off = JKA saber, unchanged). Ported from mvsdk's 1.02 code paths. In the
 // server info so clients predict it. While on: single saber only, g_mb2manualblock is ignored.
 XCVAR_DEF( g_jk2_102sabersystem,			"0",			NULL,				CVAR_ARCHIVE|CVAR_SERVERINFO,					qtrue )
+// Fourth saber system "jka_jk2_1.02" (off = unchanged): JKA's saber with the JK2 1.02-style tuning of
+// serverjk2_1.02jka_EU_bots.cfg, as one server-side profile (g_cvar.c, saberProfile_jkajk2). While on, the game
+// reads the profile's values for those cvars instead of their own (the cvars themselves are not changed, so
+// nothing carries over when it is switched off). Ignored while g_jk2_102sabersystem is on; g_mb2manualblock is
+// ignored while it is on. In the server info so clients predict it. Not archived: only the launcher that picks this
+// system turns it on (nicjkded.x86_64_jka_jk2_1.02_EU_bots.bat), so starting any other system's launcher never runs it.
+XCVAR_DEF( g_jka_jk2_102sabersystem,		"0",			NULL,				CVAR_SERVERINFO,								qtrue )
 XCVAR_DEF( jcinfo,						"0",			NULL,				CVAR_SERVERINFO|CVAR_ROM,						qfalse) //not a cvar, dont change it
 XCVAR_DEF( jcinfo2,						"0",			NULL,				CVAR_SERVERINFO|CVAR_ROM,						qfalse ) //not a cvar, dont change it
 XCVAR_DEF( g_emotesDisable,				"0",			CVU_Jawarun,		CVAR_ARCHIVE,									qtrue )

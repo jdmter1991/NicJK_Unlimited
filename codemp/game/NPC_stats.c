@@ -3609,7 +3609,10 @@ void NPC_LoadParms( void )
 	int			len, totallen, npcExtFNLen, fileCnt, i;
 //	const char	*filename = "ext_data/NPC2.cfg";
 	char		/**buffer,*/ *holdChar, *marker;
-	char		npcExtensionListBuf[2048];			//	The list of file names read in
+	// The list of .npc file names: FS_GetFileList stops listing without a word once they no longer fit (2048 bytes
+	// held 1974 bytes of names with the current install - one more NPC pack and NPC files, with their sabers, went missing).
+	static char	npcExtensionListBuf[65536];
+	int			listUsed;
 	fileHandle_t f;
 	len = 0;
 
@@ -3620,6 +3623,10 @@ void NPC_LoadParms( void )
 
 	//now load in the extra .npc extensions
 	fileCnt = trap->FS_GetFileList("ext_data/NPCs", ".npc", npcExtensionListBuf, sizeof(npcExtensionListBuf) );
+	for ( i = 0, listUsed = 0; i < fileCnt; i++ )
+		listUsed += strlen( npcExtensionListBuf + listUsed ) + 1;
+	if ( listUsed + MAX_QPATH + 2 >= (int)sizeof( npcExtensionListBuf ) )
+		Com_Printf( S_COLOR_YELLOW "NPC_LoadParms: the list of .npc files is full (%d files); later ones are not read\n", fileCnt );
 
 	holdChar = npcExtensionListBuf;
 	for ( i = 0; i < fileCnt; i++, holdChar += npcExtFNLen + 1 )

@@ -208,6 +208,15 @@ const char *SaberColorToString( saber_colors_t color ) {
 	if ( color == SABER_GREEN )		return "green";
 	if ( color == SABER_BLUE )		return "blue";
 	if ( color == SABER_PURPLE )	return "purple";
+	// NicJK: the rest too, so the saber screen keeps them (it reads ui_saber_color back from color1 through this;
+	// with NULL it fell back to blue)
+	if ( color == SABER_RGB )		return "rgb";
+	if ( color == SABER_FLAME1 )	return "rgb2";
+	if ( color == SABER_ELEC1 )		return "rgb3";
+	if ( color == SABER_FLAME2 )	return "rgb4";
+	if ( color == SABER_ELEC2 )		return "rgb5";
+	if ( color == SABER_BLACK )		return "black";
+	if ( color == SABER_REDBLACK )	return "redblack";
 
 	return NULL;
 }
@@ -2198,6 +2207,7 @@ qboolean WP_SaberParseParms( const char *saberName, saberInfo_t *saber ) {
 				// fall back to default and restart, should always be there
 				p = saberParms;
 				COM_BeginParseSession( "saberinfo" );
+				Com_Printf( S_COLOR_YELLOW "WP_SaberParseParms: no saber named \"%s\" is loaded; using \"%s\"\n", useSaber, DEFAULT_SABER );
 				Q_strncpyz( useSaber, DEFAULT_SABER, sizeof( useSaber ) );
 				triedDefault = qtrue;
 			}
@@ -2387,6 +2397,19 @@ void WP_SetSaber( int entNum, saberInfo_t *sabers, int saberNum, const char *sab
 	{
 		WP_SaberParseParms( saberName, &sabers[saberNum] );//get saber info
 	}
+#if defined(_GAME) || defined(_CGAME)
+	if ( JK2SABER() && saberNum == 0 && entNum < MAX_CLIENTS
+		&& ( sabers[0].numBlades > 1 || ( sabers[0].saberFlags & SFL_TWO_HANDED ) ) )
+	{ // JK2 1.02 had one single-bladed saber: a staff or two-handed main-hand hilt is kept, with its first blade only,
+	  // held as a single saber (server and every client load it the same way, so the blade drawn is the blade that hits)
+		sabers[0].numBlades = 1;
+		sabers[0].type = SABER_SINGLE;
+		sabers[0].saberFlags &= ~SFL_TWO_HANDED;
+		sabers[0].stylesLearned = 0;
+		sabers[0].stylesForbidden = 0;
+		sabers[0].singleBladeStyle = SS_NONE;
+	}
+#endif
 	if ((sabers[1].saberFlags&SFL_TWO_HANDED))
 	{//not allowed to use a 2-handed saber as second saber
 		WP_RemoveSaber( sabers, 1 );
@@ -2465,7 +2488,11 @@ void WP_SaberLoadParms( void )
 {
 	int				len, totallen, saberExtFNLen, fileCnt, i;
 	char			*holdChar, *marker;
-	char			saberExtensionListBuf[2048];			//	The list of file names read in
+	// The list of .sab file names. FS_GetFileList stops listing without a word once the names no longer fit:
+	// at 2048 bytes (about 100 files) the later .sab files were never read and every saber in them fell back to
+	// Kyle's hilt (WP_SaberParseParms) - some models got their custom hilt, others Kyle's, depending on file order.
+	static char		saberExtensionListBuf[65536];
+	int				listUsed;
 	fileHandle_t	f;
 
 	len = 0;
@@ -2477,6 +2504,11 @@ void WP_SaberLoadParms( void )
 
 	//now load in the extra .sab extensions
 	fileCnt = trap->FS_GetFileList( "ext_data/sabers", ".sab", saberExtensionListBuf, sizeof( saberExtensionListBuf ) );
+
+	for ( i = 0, listUsed = 0; i < fileCnt; i++ )
+		listUsed += strlen( saberExtensionListBuf + listUsed ) + 1;
+	if ( listUsed + MAX_QPATH + 2 >= (int)sizeof( saberExtensionListBuf ) )
+		Com_Printf( S_COLOR_YELLOW "WP_SaberLoadParms: the list of .sab files is full (%d files); later ones are not read\n", fileCnt );
 
 	holdChar = saberExtensionListBuf;
 	for ( i=0; i<fileCnt; i++, holdChar += saberExtFNLen+1 ) {

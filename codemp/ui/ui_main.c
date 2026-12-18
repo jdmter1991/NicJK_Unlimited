@@ -11203,6 +11203,55 @@ static qboolean bIsSkinFile(const char* dirptr, const char* skinname)
 }
 
 
+// NicJK: the player model folders - the folders listed under models/players, and the folder of every skin file there.
+// A pk3 lists its subfolders only from explicit folder entries ("models/players/x/"), which pk3s written by other tools
+// (Durasteel Studio exports, many custom packs) do not have, so their models never reached the character lists; their
+// skin files are found anyway (two levels down), so their folders are taken from those. Returns the number of folders;
+// out gets them as NUL-separated names, as FS_GetFileList gives them.
+static int UI_PlayerModelDirList( char *out, int outSize )
+{
+	static char skins[262144];
+	int n, numSkins, i, used = 0;
+	char *p;
+
+	n = trap->FS_GetFileList( "models/players", "/", out, outSize );
+	for ( i = 0, p = out; i < n; i++ ) {
+		const int len = strlen( p );
+		used += len + 1;
+		p += len + 1;
+	}
+	numSkins = trap->FS_GetFileList( "models/players", "skin", skins, sizeof( skins ) );
+	for ( i = 0, p = skins; i < numSkins; i++ ) {
+		const int len = strlen( p );
+		const char *slash = strchr( p, '/' );
+		if ( slash && slash > p ) {
+			char dir[MAX_QPATH];
+			const int dlen = (int)( slash - p );
+			if ( dlen < (int)sizeof( dir ) ) {
+				int j;
+				qboolean have = qfalse;
+				char *q = out;
+				Q_strncpyz( dir, p, dlen + 1 );
+				for ( j = 0; j < n; j++ ) {	// (already listed, with or without its trailing '/')
+					const int ql = strlen( q );
+					if ( !Q_stricmpn( q, dir, dlen ) && ( q[dlen] == '\0' || ( q[dlen] == '/' && q[dlen + 1] == '\0' ) ) ) {
+						have = qtrue;
+						break;
+					}
+					q += ql + 1;
+				}
+				if ( !have && used + dlen + 1 < outSize ) {
+					memcpy( out + used, dir, dlen + 1 );
+					used += dlen + 1;
+					n++;
+				}
+			}
+		}
+		p += len + 1;
+	}
+	return n;
+}
+
 /*
 =================
 PlayerModel_BuildList
@@ -11227,7 +11276,7 @@ void UI_BuildQ3Model_List( void )
 	uiInfo.q3HeadCount = 0;
 
 	// iterate directory of all player models
-	numdirs = trap->FS_GetFileList("models/players", "/", dirlist, sizeof( dirlist ) );
+	numdirs = UI_PlayerModelDirList( dirlist, sizeof( dirlist ) );	// NicJK: with the folders of pk3s that have no folder entries
 	dirptr  = dirlist;
 	for (i=0; i<numdirs && uiInfo.q3HeadCount < MAX_Q3PLAYERMODELS; i++,dirptr+=dirlen+1)
 	{
@@ -11481,7 +11530,7 @@ void UI_BuildPlayerModel_List( qboolean inGameLoad )
 	uiInfo.playerSpecies = (playerSpeciesInfo_t *)malloc(uiInfo.playerSpeciesMax * sizeof(playerSpeciesInfo_t));
 
 	// iterate directory of all player models
-	numdirs = trap->FS_GetFileList("models/players", "/", dirlist, dirListSize );
+	numdirs = UI_PlayerModelDirList( dirlist, dirListSize );	// NicJK: with the folders of pk3s that have no folder entries
 	dirptr  = dirlist;
 	for (i=0; i<numdirs; i++,dirptr+=dirlen+1)
 	{

@@ -3144,7 +3144,11 @@ static void BG_StartLegsAnim( playerState_t *ps, int anim )
 		return;		// a high priority animation is running
 	}
 
-	if (ps->legsAnim == anim)
+	if ( JK2SABER() && ps->clientNum < MAX_CLIENTS )
+	{ // JK2 1.02: the toggle bit flips on every start (JK2_LEGS_1_02)
+		BG_FlipPart(ps, SETANIM_LEGS);
+	}
+	else if (ps->legsAnim == anim)
 	{
 		BG_FlipPart(ps, SETANIM_LEGS);
 	}
@@ -3209,7 +3213,11 @@ void BG_StartTorsoAnim( playerState_t *ps, int anim )
 		return;
 	}
 
-	if (ps->torsoAnim == anim)
+	if ( JK2SABER() && ps->clientNum < MAX_CLIENTS )
+	{ // JK2 1.02: the toggle bit flips on every start (JK2_TORSO_1_02)
+		BG_FlipPart(ps, SETANIM_TORSO);
+	}
+	else if (ps->torsoAnim == anim)
 	{
 		BG_FlipPart(ps, SETANIM_TORSO);
 	}

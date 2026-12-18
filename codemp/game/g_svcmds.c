@@ -1660,6 +1660,8 @@ static void Svcmd_AnimRemapReload_f( void ) {
 }
 
 /* This array MUST be sorted correctly by alphabetical name field */
+void Svcmd_SaberSystemInfo_f( void ); // g_cvar.c
+
 svcmd_t svcmds[] = {
 	{ "accountInfo",				Svcmd_AccountInfo_f,				qfalse },
 
@@ -1726,6 +1728,7 @@ svcmd_t svcmds[] = {
 	{ "resetScores",				Svcmd_ResetScores_f,				qfalse },
 
 	{ "saberDisable",				Svcmd_ToggleSaberDisable_f,			qfalse },
+	{ "saberSystemInfo",			Svcmd_SaberSystemInfo_f,			qfalse },
 
 	{ "say",						Svcmd_Say_f,						qtrue },
 

@@ -1704,6 +1704,7 @@ typedef struct cgMedia_s {
 	qhandle_t	blueSaberGlowShaderAhsoka;
 	qhandle_t	purpleSaberGlowShaderAhsoka;
 	qhandle_t	rgbSaberGlowShaderAhsoka; // Niksata Edit
+	qhandle_t	ahsokaTrailShader[SABER_RGB + 1];	// NicJK: the Ahsoka motion trail, red..purple, rgb
 
 	//sfx OT // Niksata Edit
 	qhandle_t	ShaderSaberBladeOT;
@@ -2393,6 +2394,7 @@ typedef struct cgs_s {
 	int         taystJKinfo;
 	int         mb2manualblock;	// server's g_mb2manualblock, for predicting the guard
 	int         jk2_102sabersystem;	// server's g_jk2_102sabersystem (JK2 1.02 saber system)
+	int         jkajk2sabersystem;	// server's g_jka_jk2_102sabersystem (fourth system "jka_jk2_1.02"; 0 while the JK2 1.02 one is on)
 	qboolean	pluginSet;
 	qboolean	legacyProtocol; //for compatibility with 1.00 servers
 	qboolean	baseGame; //runs Raven's SDK game code (retail or an SDK-built mod), not OpenJK's

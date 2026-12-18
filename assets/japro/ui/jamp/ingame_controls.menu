@@ -634,6 +634,108 @@
 			}
 		}
 		
+		// NicJK options button: opens the SABERS / GRAPHICS / FORCE tabs of the new menu (newmenu_tab2)
+		itemDef 
+		{
+			name				nicjkoptionsbutton_glow
+			group				mods
+			style				WINDOW_STYLE_SHADER
+			rect				20 283 185 30
+			background			"gfx/menus/menu_blendbox2"
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkoptionsbutton
+			group				none
+			text				"NICJK OPTIONS"
+			type				ITEM_TYPE_BUTTON
+			style				WINDOW_STYLE_EMPTY
+			rect				20 283 170 30
+			font				3
+			textscale			0.8
+			textalignx			170
+			textaligny			5
+			textalign			ITEM_ALIGN_RIGHT
+			textstyle			3
+			forecolor			1 .682 0 1
+			visible				1
+			// below the Tribes button where it is shown (Tribes servers), in its place elsewhere
+			cvarTest			ui_tribesMode
+			hideCvar			{ 1 }
+			descText			"SFX Sabers - holsters - Vulkan and TWorld graphics - Force options."
+
+			mouseEnter 
+			{ 
+				show			nicjkoptionsbutton_glow
+			}
+			mouseExit 
+			{ 
+				hide			nicjkoptionsbutton_glow
+			}	  	  
+			action 
+			{ 
+				play			"sound/interface/button1.wav" ;
+				close			ingame ;
+				close			ingame_controls ;
+				open			newmenu_tab2 ;
+			}
+		}
+
+		// NicJK options button: opens the SABERS / GRAPHICS / FORCE tabs of the new menu (newmenu_tab2)
+		itemDef 
+		{
+			name				nicjkoptionsbutton_t_glow
+			group				mods
+			style				WINDOW_STYLE_SHADER
+			rect				20 313 185 30
+			background			"gfx/menus/menu_blendbox2"
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkoptionsbutton_t
+			group				none
+			text				"NICJK OPTIONS"
+			type				ITEM_TYPE_BUTTON
+			style				WINDOW_STYLE_EMPTY
+			rect				20 313 170 30
+			font				3
+			textscale			0.8
+			textalignx			170
+			textaligny			5
+			textalign			ITEM_ALIGN_RIGHT
+			textstyle			3
+			forecolor			1 .682 0 1
+			visible				1
+			// below the Tribes button where it is shown (Tribes servers), in its place elsewhere
+			cvarTest			ui_tribesMode
+			showCvar			{ 1 }
+			descText			"SFX Sabers - holsters - Vulkan and TWorld graphics - Force options."
+
+			mouseEnter 
+			{ 
+				show			nicjkoptionsbutton_t_glow
+			}
+			mouseExit 
+			{ 
+				hide			nicjkoptionsbutton_t_glow
+			}	  	  
+			action 
+			{ 
+				play			"sound/interface/button1.wav" ;
+				close			ingame ;
+				close			ingame_controls ;
+				open			newmenu_tab2 ;
+			}
+		}
+
 		itemDef 
 		{
 			name				setup_background

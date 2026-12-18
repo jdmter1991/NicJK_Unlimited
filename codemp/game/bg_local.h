@@ -140,6 +140,15 @@ void BG_CycleInven(playerState_t *ps, int direction);
 #define JK2SABER() ( cgs.jk2_102sabersystem != 0 )
 #endif
 
+// JK2 1.02's ANIM_TOGGLEBIT (2048): 1.02 flipped it in torsoAnim / legsAnim each time an animation started, and some
+// of its tests compare those without masking it (saber locks, the blocked-pose hold, the flip and spin lists), so they
+// fail while the bit is set. Here the player's torsoFlip / legsFlip carry it (networked and predicted already; JKA
+// made them to replace the bit): in JK2 1.02 mode they flip on every start (BG_StartTorsoAnim / BG_StartLegsAnim),
+// and those tests read the animation with the bit added back. Every JKA animation number is below 2048.
+#define JK2_ANIM_TOGGLEBIT		2048
+#define JK2_TORSO_1_02(ps)		( (ps)->torsoAnim | ( (ps)->torsoFlip ? JK2_ANIM_TOGGLEBIT : 0 ) )
+#define JK2_LEGS_1_02(ps)		( (ps)->legsAnim | ( (ps)->legsFlip ? JK2_ANIM_TOGGLEBIT : 0 ) )
+
 // MB2 manual block is ignored while the JK2 1.02 saber system is on (1.02 blocks automatically).
 #ifdef _GAME
 #define MB2BLOCK() ( g_mb2manualblock.integer != 0 && !JK2SABER() )
