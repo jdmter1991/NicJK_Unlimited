@@ -11,8 +11,14 @@ It replaces NicJK's former MB2-style manual blocking (`g_mb2manualblock`), which
 ## For players
 
 1. Saber options (NicJK options, SABERS tab, page 2): **Manual Block Button: On** (`cg_manualBlock 1`).
-2. Controls: bind **Manual Block** (`+block`), for example `bind mouse4 +block`.
-3. Hold the key to block; let go to stop.
+2. Hold the **right mouse button** (alt attack) to block. It is the block only while the Manual Block Button is on
+   (the server's `g_manualBlock 1` and the player's `cg_manualBlock 1`) and a lit saber is in hand. With a gun it is
+   alt fire. With the button off it is the saber throw, as always.
+3. A separate key works too: Controls > Attack > **Manual Block** (`+block`).
+
+While right mouse is the block, alt attack itself is not sent with the saber. The saber throw, and alt-attack saber
+moves such as staff kicks and attack + alt attack combinations, need the button off (`cg_manualBlock 0`) or a holstered
+saber.
 
 While held (with a lit saber in hand): you hold a block pose, you cannot swing, kick, throw or do a kata, and you
 move at walking pace. The pose follows the movement keys - no key (or S alone) the idle guard (one saber: the
@@ -39,7 +45,7 @@ defender blocks.
 
 | Setting | Default | |
 |---|---|---|
-| `g_manualBlock` | 1 | Players may use the Manual Block Button (each still turns it on for himself). 0: the button does nothing. Also in the host menu: Advanced > NicJK Expanded Options. |
+| `g_manualBlock` | 0 | Experimental and optional, off by default and not saved: the host turns it on for a session. 1: players may use the Manual Block Button (each still turns it on for himself). 0: the button does nothing. Also in the host menu: Advanced > NicJK Expanded Options. |
 
 `saberSystemInfo` (server console) shows the saber system and whether the button is allowed.
 
@@ -77,7 +83,12 @@ and [integration.md](integration.md).
   guard break), called from the body-hit and blade-on-blade paths. The client never reports a block.
 - **Look.** While blocking with the saber at rest, the torso holds the block pose chosen by the movement keys
   (`PM_ManualBlockStance`); a block that happens plays the parry on the side held.
-- **Bots** (bot_features 16777216) read incoming swings (20 % per skill level), start no swing, style change or Force
-  power of their own in the 0.6 - 1 s (by skill) before a read hit lands, hold the block from 0.4 s, and aim it at the side the enemy's blade is on (the
-  game's own parry-side rule). The bot report (bot_profileEval) prints blocks, hits landed, held-block refusals by
-  check, aim and blocked specials.
+- **Bots** use the button whenever the server allows it (`g_manualBlock 1`), with no feature bit:
+  - they read incoming swings (20 % per skill level);
+  - they start no swing, style change or Force power of their own in the 0.6 - 1 s (by skill) before a read hit lands;
+  - they hold the block from 0.4 s and aim it at the side the enemy's blade is on (the game's own parry-side rule);
+  - out of block points they keep out of reach until the points come back.
+
+  Under JK2 1.02 the JK2 tactical layer holds the button itself against read swings and lets go to strike
+  (docs/bot-ai/jk2-1.02/MANUAL_BLOCK_AI.md). The bot report (bot_profileEval) prints blocks, hits landed, held-block
+  refusals by check, aim and blocked specials.

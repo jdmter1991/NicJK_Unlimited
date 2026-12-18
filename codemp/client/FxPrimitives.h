@@ -24,7 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "FxSystem.h"
 
-#define MAX_EFFECTS			1800
+#define MAX_EFFECTS			4096	// NicJK: was 1800 - heavy saber fights with SFX sabers filled it and saber trails were lost
 
 // Generic group flags, used by parser, then get converted to the appropriate specific flags
 #define FX_PARM_MASK		0xC	// use this to mask off any transition types that use a parm

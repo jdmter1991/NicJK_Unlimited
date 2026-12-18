@@ -4951,6 +4951,7 @@ static const char *g_bindCommands[] = {
 	"+altattack",
 	"+attack",
 	"+back",
+	"+block",		// NicJK: the Manual Block Button (Controls > Attack)
 	"+button2",
 	"+force_drain",
 	"+force_grip",

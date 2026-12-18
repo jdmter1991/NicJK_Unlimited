@@ -333,7 +333,7 @@ XCVAR_DEF( g_antiWallhack,				"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 // Manual Block Button (docs/Manual_Block_Implementation): the server allows players' +block (each player turns it on
 // with cg_manualBlock 1). Not a saber system: it works with each system's own block rules. In the server info (njkx) so
 // clients predict it.
-XCVAR_DEF( g_manualBlock,					"1",			NULL,				CVAR_ARCHIVE                ,					qtrue )
+XCVAR_DEF( g_manualBlock,					"0",			NULL,				0                           ,					qtrue )	// experimental: off unless the host turns it on (never saved)
 // JK2 1.02 saber system (off = JKA saber, unchanged). Ported from mvsdk's 1.02 code paths. In the
 // server info so clients predict it. While on: single saber only.
 XCVAR_DEF( g_jk2_102sabersystem,			"0",			NULL,				CVAR_ARCHIVE|CVAR_SERVERINFO,					qtrue )

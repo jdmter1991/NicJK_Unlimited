@@ -2302,7 +2302,7 @@ void CFlash::Draw( void )
 	drawnFx++;
 }
 
-void FX_AddPrimitive( CEffect *pEffect, int killTime );
+void FX_AddPrimitiveKeep( CEffect *pEffect, int killTime, bool keep );
 void FX_FeedTrail(effectTrailArgStruct_t *a)
 {
 	CTrail *fx = new CTrail;
@@ -2330,6 +2330,6 @@ void FX_FeedTrail(effectTrailArgStruct_t *a)
 
 	fx->mShader = a->mShader;
 
-	FX_AddPrimitive(fx, a->mKillTime);
+	FX_AddPrimitiveKeep(fx, a->mKillTime, true);	// NicJK: saber trail segments are kept when the list is full
 }
 // end
