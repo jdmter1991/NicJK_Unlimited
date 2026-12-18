@@ -103,6 +103,7 @@ typedef struct {
 	float		rot, rotSpeed;
 	float		height;				// the height fade's start for this particle (units above the camera)
 	short		frame;
+	qboolean	landed;				// has reached the ground once (placed at random heights before)
 } wwParticle_t;
 
 typedef struct {
@@ -154,12 +155,13 @@ static struct {
 	// lightning
 	float			thunderWeight;
 	float			nextStrike, strikeAt, strikeRise, strikeHold, strikeFade, strikePower;
+	float			lastDebug;			// r_tworldWoWWeather 2: when the counts were last printed
 	float			lastTime;
 	vec3_t			flash;
 	vec3_t			lastCam;
 } s_ww;
 
-static cvar_t *r_tworldWoWWeather, *r_tworldWoWWeatherDensity, *r_tworldWoWWeatherFade;
+static cvar_t *r_tworldWoWWeather, *r_tworldWoWWeatherDensity, *r_tworldWoWWeatherFade, *r_tworldWoWWeatherMinPixels;
 
 static void WW_Register( void ) {
 	if ( r_tworldWoWWeather )
@@ -167,6 +169,7 @@ static void WW_Register( void ) {
 	r_tworldWoWWeather = ri.Cvar_Get( "r_tworldWoWWeather", "1", CVAR_ARCHIVE_ND, "Cooked WoW maps: 1 = WoW's weather as the WoW client draws it (its particulate volumes, storm light, fog and sky, lightning), 0 = none" );
 	r_tworldWoWWeatherDensity = ri.Cvar_Get( "r_tworldWoWWeatherDensity", "1", CVAR_ARCHIVE_ND, "Cooked WoW maps: WoW's weather particle count, times this (1 = WoW's own; WoW's weatherDensity setting)" );
 	r_tworldWoWWeatherFade = ri.Cvar_Get( "r_tworldWoWWeatherFade", "10", CVAR_ARCHIVE_ND, "Cooked WoW maps: seconds a new weather takes to fade in (and the old one to fade out)" );
+	r_tworldWoWWeatherMinPixels = ri.Cvar_Get( "r_tworldWoWWeatherMinPixels", "1.5", CVAR_ARCHIVE_ND, "Cooked WoW maps: the smallest size in pixels a weather particle is drawn at (smaller ones are drawn this big and fainter, so that far snow shows as fine dots rather than vanishing; 0 = off)" );
 }
 
 static float WW_Rand( void ) {
@@ -513,10 +516,18 @@ static void WW_RoofTrace( const vec3_t cam ) {
 			continue;
 		a[0] = b[0] = ( cx + 0.5f ) * WW_ROOF_CELL;
 		a[1] = b[1] = ( cy + 0.5f ) * WW_ROOF_CELL;
-		a[2] = cam[2] + 16384.0f;
+		// (from above the weather's boxes, lower while that start is inside something solid, a mountain over the
+		// camera: a trace from inside would take its start for the roof)
 		b[2] = cam[2] - 16384.0f;
-		ri.CM_BoxTrace( &tr, a, b, vec3_origin, vec3_origin, 0, 0x1 | 0x4 | 0x1000, qfalse );	// solid, water, terrain
-		r->top = ( tr.allsolid || tr.fraction >= 1.0f ) ? WW_ROOF_NONE : tr.endpos[2];
+		r->top = WW_ROOF_NONE;
+		for ( a[2] = cam[2] + 4096.0f; a[2] > cam[2] - 4096.0f; a[2] -= 512.0f ) {
+			ri.CM_BoxTrace( &tr, a, b, vec3_origin, vec3_origin, 0, 0x1 | 0x4 | 0x1000, qfalse );	// solid, water, terrain
+			if ( tr.startsolid || tr.allsolid )
+				continue;
+			if ( tr.fraction < 1.0f )
+				r->top = tr.endpos[2];
+			break;
+		}
 		r->known = qtrue;
 		r->queued = qfalse;
 	}
@@ -542,6 +553,7 @@ static void WW_Place( wwRun_t *run, wwParticle_t *pt, const vec3_t cam, qboolean
 		pt->rotSpeed = -pt->rotSpeed;
 	pt->height = v->heightStart + WW_Range( -v->heightVar, v->heightVar );
 	pt->frame = (short)( WW_Rand() * v->animCount ) % v->animCount;
+	pt->landed = top;
 }
 
 static void WW_AddSplash( const wwVol_t *v, const vec3_t at, float alpha ) {
@@ -690,7 +702,14 @@ void RB_WoWWeatherRender( void ) {
 		VectorSet( ambient, 0.6f, 0.6f, 0.6f ); VectorSet( direct, 0.6f, 0.6f, 0.6f ); VectorSet( sun, 0, 0, 1 );
 	}
 	for ( i = 0; i < 3; i++ )
-		light[i] = Com_Clamp( 0.0f, 1.25f, ambient[i] + direct[i] * Q_max( 0.0f, sun[2] ) + s_ww.flash[i] );
+		light[i] = Com_Clamp( 0.0f, 1.25f, ambient[i] + direct[i] + s_ww.flash[i] );	// (a particle faces no way: all of the direct light)
+
+	// ambient-lit particles: the light's colour at full brightness (white snow stays white under a grey storm light)
+	vec3_t lightHue;
+	{
+		const float m = Q_max( 0.05f, Q_max( light[0], Q_max( light[1], light[2] ) ) );
+		VectorScale( light, 1.0f / m, lightHue );
+	}
 
 	// the layers fade in and out; a faded-out layer goes
 	fadeRate = dt / Q_max( 0.1f, r_tworldWoWWeatherFade->value );
@@ -716,6 +735,9 @@ void RB_WoWWeatherRender( void ) {
 	tess.numIndexes = 0;
 	s_drawImage = NULL;
 	s_drawBlend = 0;
+	qboolean debugPrinted = qfalse;
+	const float focal = backEnd.viewParms.viewportWidth * 0.5f / tanf( DEG2RAD( backEnd.viewParms.fovX * 0.5f ) );
+	const float minPx = r_tworldWoWWeatherMinPixels ? Q_max( 0.0f, r_tworldWoWWeatherMinPixels->value ) : 0.0f;
 	for ( i = 0; i < s_ww.numLayers; i++ ) {
 		wwLayer_t *l = &s_ww.layers[i];
 		const wwState_t *st = ( l->state >= 0 ) ? &s_ww.states[l->state] : NULL;
@@ -743,10 +765,11 @@ void RB_WoWWeatherRender( void ) {
 			// colour: the volume's, the state's, lit by WoW's light where the volume says, its opacity by the fade
 			vec3_t rgb;
 			for ( n = 0; n < 3; n++ )
-				rgb[n] = v->color[n] * st->color[n] * ( v->ambient ? light[n] * ( v->ambientScale > 0.0f ? v->ambientScale : 1.0f ) : 1.0f );
+				rgb[n] = v->color[n] * st->color[n] * ( v->ambient ? lightHue[n] * ( v->ambientScale > 0.0f ? v->ambientScale : 1.0f ) : 1.0f );
 			const float baseAlpha = v->color[3] * ( st->opacity > 0.0f ? st->opacity : 1.0f ) * l->weight;
 			const float falling = v->vel[2] < -0.5f * VectorLength( v->vel ) ? 1.0f : 0.0f;
 			const float farEnd = Q_max( v->farFade + 1.0f, v->group );
+			int cRoof = 0, cBehind = 0, cFade = 0, cDrawn = 0;
 			WW_Begin( v->image, v->blend );
 			for ( n = 0; n < run->count; n++ ) {
 				wwParticle_t *pt = &run->parts[n];
@@ -771,8 +794,12 @@ void RB_WoWWeatherRender( void ) {
 							VectorSet( at, pt->pos[0], pt->pos[1], top );
 							WW_AddSplash( v, at, baseAlpha );
 						}
-						pt->pos[2] = cam[2] + v->group * WW_Range( 0.9f, 1.0f );
+						// (the first time: anywhere between the ground and the box's top, so that the particles placed under the
+						// ground at the start fill the air at once instead of all falling from the top; then from the top)
+						pt->pos[2] = pt->landed ? cam[2] + v->group * WW_Range( 0.9f, 1.0f ) : WW_Range( Q_max( top, cam[2] - v->group ), cam[2] + v->group );
+						pt->landed = qtrue;
 					}
+					cRoof++;
 					continue;
 				}
 				// the position drawn: with its wandering
@@ -785,7 +812,7 @@ void RB_WoWWeatherRender( void ) {
 				VectorSubtract( c, cam, d );
 				dist = VectorLength( d );
 				if ( DotProduct( d, fwd ) < -pt->size[1] )
-					continue;		// behind the camera
+					{ cBehind++; continue; }		// behind the camera
 				// fades: near the camera (in from nearFade), far (out from farFade to the box's edge), the box's edge,
 				// the height above the camera
 				a = baseAlpha;
@@ -797,8 +824,17 @@ void RB_WoWWeatherRender( void ) {
 				}
 				if ( v->heightFade && v->heightTrans > 0.0f )
 					a *= Com_Clamp( 0.0f, 1.0f, 1.0f - ( d[2] - pt->height ) / v->heightTrans );
+				// sprites smaller than r_tworldWoWWeatherMinPixels are drawn that big, fainter by as much
+				float grow = 1.0f;
+				if ( minPx > 0.0f ) {
+					const float px = Q_min( pt->size[0], pt->size[1] ) * focal / Q_max( 1.0f, DotProduct( d, fwd ) );
+					if ( px < minPx ) {
+						grow = minPx / Q_max( 0.01f, px );
+						a /= sqrtf( grow );	// (fainter by the square root: by the whole factor the far ones vanish again)
+					}
+				}
 				if ( a < 0.004f )
-					continue;
+					{ cFade++; continue; }
 				const byte rgba[4] = { (byte)( Com_Clamp( 0.0f, 1.0f, rgb[0] ) * 255 ), (byte)( Com_Clamp( 0.0f, 1.0f, rgb[1] ) * 255 ),
 					(byte)( Com_Clamp( 0.0f, 1.0f, rgb[2] ) * 255 ), (byte)( Com_Clamp( 0.0f, 1.0f, a ) * 255 ) };
 				float stc[4];
@@ -814,20 +850,27 @@ void RB_WoWWeatherRender( void ) {
 					CrossProduct( along, d, right );
 					if ( VectorNormalize( right ) < 0.001f )
 						VectorCopy( left, right );
-					VectorScale( right, pt->size[0] * 0.5f, right );
-					VectorScale( along, pt->size[1] * 0.5f, along );
+					VectorScale( right, pt->size[0] * 0.5f * grow, right );
+					VectorScale( along, pt->size[1] * 0.5f * grow, along );
 				} else {
 					// facing the camera, turned by its rotation
 					const float cs = cosf( pt->rot ), sn = sinf( pt->rot );
 					for ( k = 0; k < 3; k++ ) {
-						right[k] = ( left[k] * cs + up[k] * sn ) * pt->size[0] * 0.5f;
-						along[k] = ( up[k] * cs - left[k] * sn ) * pt->size[1] * 0.5f;
+						right[k] = ( left[k] * cs + up[k] * sn ) * pt->size[0] * 0.5f * grow;
+						along[k] = ( up[k] * cs - left[k] * sn ) * pt->size[1] * 0.5f * grow;
 					}
 				}
 				WW_Quad( c, right, along, stc, rgba );
+					cDrawn++;
+			}
+			if ( r_tworldWoWWeather->integer == 2 && now - s_ww.lastDebug > 3.0f ) {
+				ri.Printf( PRINT_ALL, "WoW weather %s: %i particles, %i under roofs, %i behind, %i faded, %i drawn (alpha %.2f, light %.2f %.2f %.2f, size %.1f, group %.0f)\n", v->name, run->count, cRoof, cBehind, cFade, cDrawn, baseAlpha, rgb[0], rgb[1], rgb[2], v->size[0], v->group );
+				debugPrinted = qtrue;
 			}
 		}
 	}
+	if ( debugPrinted )
+		s_ww.lastDebug = now;
 	// the splashes: the ground particulate's sheet animation, fading over its decay time
 	for ( i = 0; i < s_ww.numSplash; i++ ) {
 		wwSplash_t *s = &s_ww.splash[i];
