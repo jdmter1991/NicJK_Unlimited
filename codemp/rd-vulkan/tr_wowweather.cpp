@@ -798,6 +798,9 @@ void RB_WoWWeatherRender( void ) {
 						// ground at the start fill the air at once instead of all falling from the top; then from the top)
 						pt->pos[2] = pt->landed ? cam[2] + v->group * WW_Range( 0.9f, 1.0f ) : WW_Range( Q_max( top, cam[2] - v->group ), cam[2] + v->group );
 						pt->landed = qtrue;
+					} else if ( falling <= 0.0f && top < cam[2] + v->group ) {
+						// (blown, not falling: lifted back into the air over the ground, or it would stay under it)
+						pt->pos[2] = WW_Range( top + 8.0f, cam[2] + v->group );
 					}
 					cRoof++;
 					continue;
