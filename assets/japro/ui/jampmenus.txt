@@ -26,6 +26,7 @@
 	loadMenu { "ui/jamp/createfavorite.menu" }
 	loadMenu { "ui/jamp/multiplayer.menu" }
 	loadMenu { "ui/jamp/advancedcreateserver.menu" }
+	loadMenu { "ui/jamp/nicjk_expanded.menu" }	// NicJK: the expanded game settings (host menu > Advanced)
 	loadMenu { "ui/jamp/saber.menu" }
 	loadMenu { "ui/jamp/quickgame.menu" }
 	loadMenu { "ui/jamp/quickgame2.menu" }

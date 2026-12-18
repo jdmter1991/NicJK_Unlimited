@@ -1755,7 +1755,8 @@ typedef enum //# animNumber_e
 	//New anim as per Jarrod's request
 	LEGS_TURN180,
 
-#ifdef _CGAME
+	// (NicJK: the extra animation numbers in every module - game, cgame, ui - so a NicJK server sends its own
+	//  clients the ledge grab, kicks and grabs under the numbers they play)
 	//JA+ animations
 	BOTH_KISSEE,
 	BOTH_KISSER,
@@ -1799,7 +1800,7 @@ typedef enum //# animNumber_e
 
 	//JA++ new animations
 	BOTH_WORM,
-#endif
+
 
 	//======================================================
 	//cinematic anims
@@ -1855,6 +1856,8 @@ typedef enum //# animNumber_e
 	BOTH_CIN_48,		//# Level specific cinematic
 	BOTH_CIN_49,		//# Level specific cinematic
 	BOTH_CIN_50,		//# Level specific cinematic
+
+	BOTH_MANUALBLOCK_GUARD,	//# NicJK: the Manual Block Button's guard - saber in both hands, upright in front (1 frame)
 
 	//# #eol
 	MAX_ANIMATIONS,

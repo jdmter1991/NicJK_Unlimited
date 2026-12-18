@@ -251,10 +251,21 @@ void CG_ParseServerinfo( void ) {
 	cgs.restricts = 0;
 	cgs.taystJKinfo =  atoi(Info_ValueForKey(info, "taystJKinfo")); // taystjk feature flags
 	cgs.jk2_102sabersystem = atoi(Info_ValueForKey(info, "g_jk2_102sabersystem"));
-	cgs.mb2manualblock = atoi(Info_ValueForKey(info, "g_mb2manualblock"));
+	{	// NicJK: the expanded game settings and the Manual Block Button, one key (G_UpdateExpandedInfo); missing values read 0
+		int v[9] = { 0 };
+		float grip = 0.0f;
+		sscanf( Info_ValueForKey( info, "njkx" ), "%d %d %d %d %d %d %f %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &grip, &v[7], &v[8] );
+		cgs.exLedgeGrab = v[0];
+		cgs.exSPAttacks = v[1];
+		cgs.exAcrobaticAttacks = v[2];
+		cgs.exBossMelee = v[3];
+		cgs.exSPForces = v[4];
+		cgs.exForceCombo = v[5];
+		cgs.exGripSpeedScale = grip;
+		cgs.exSaberNoForceDrain = v[7];
+		cgs.manualBlock = v[8];
+	}
 	cgs.jkajk2sabersystem = cgs.jk2_102sabersystem ? 0 : atoi(Info_ValueForKey(info, "g_jka_jk2_102sabersystem"));
-	if (cgs.jk2_102sabersystem || cgs.jkajk2sabersystem)
-		cgs.mb2manualblock = 0; // the JK2 1.02 and jka_jk2_1.02 saber systems override MB2 blocking
 	BG_JK2SetTables( cgs.jk2_102sabersystem ? qtrue : qfalse ); // JK2 1.02 force costs and weapon rows
 
 	gamename = Info_ValueForKey(info, "gamename");

@@ -1813,6 +1813,7 @@ void CL_CheckForResend( void ) {
 
 		Com_sprintf(data, sizeof(data), "connect \"%s\"", info );
 		NET_OutOfBandData( NS_CLIENT, &clc.serverAddress, (byte *)data, strlen(data) );
+		clc.userinfoUcmd32 = (qboolean)( atoi( Info_ValueForKey( info, "ucmd32" ) ) != 0 );	// NicJK: what the server reads, for the whole connection
 
 		// the most current userinfo has been sent, so watch for any
 		// newer changes to userinfo variables
@@ -3442,6 +3443,7 @@ void CL_Init( void ) {
 
 	// userinfo
 	cl_name = Cvar_Get ("name", "Padawan", CVAR_USERINFO | CVAR_ARCHIVE_ND, "Player name" );
+	Cvar_Get( "ucmd32", "1", CVAR_USERINFO | CVAR_ROM, "This engine sends 32-bit command buttons where the server reads them (NicJK)" );
 	Cvar_Get ("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE, "Data rate" );
 	Cvar_Get ("snaps", "40", CVAR_USERINFO | CVAR_ARCHIVE, "Client snapshots per second" );
 	Cvar_Get ("model", DEFAULT_MODEL"/default", CVAR_USERINFO | CVAR_ARCHIVE, "Player model" );

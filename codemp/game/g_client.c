@@ -4413,6 +4413,19 @@ void ClientSpawn(gentity_t *ent) {
 	}
 	client->pers.teamState.state = TEAM_ACTIVE;
 
+	// NicJK: g_showcaseSpawn "x y z yaw" (cheats): everyone spawns there - showcases and recorded fights in one
+	// place. Each client a little to its side (by its number), facing the middle, so they do not telefrag
+	if ( g_showcaseSpawn.string[0] && sv_cheats.integer && client->sess.sessionTeam != TEAM_SPECTATOR ) {
+		float sx, sy, sz, syaw = 0;
+		if ( sscanf( g_showcaseSpawn.string, "%f %f %f %f", &sx, &sy, &sz, &syaw ) >= 3 ) {
+			const float side = ( index & 1 ) ? 1.0f : -1.0f;
+			const float off = 90.0f * ( 1 + index / 2 );
+			const float a = DEG2RAD( syaw + 90.0f );
+			VectorSet( spawn_origin, sx + side * off * cos( a ), sy + side * off * sin( a ), sz );
+			VectorSet( spawn_angles, 0, syaw - side * 90.0f, 0 );
+		}
+	}
+
 	// toggle the teleport bit so the client knows to not lerp
 	// and never clear the voted flag
 	flags = ent->client->ps.eFlags & (EF_TELEPORT_BIT);
@@ -4495,7 +4508,9 @@ void ClientSpawn(gentity_t *ent) {
 	//spawn with 100
 	client->ps.jetpackFuel = 100;
 	client->ps.cloakFuel = 100;
-	client->mb2bp = 100.0f;
+	client->mbPoints = 100.0f;	// NicJK: the Manual Block Button's block points
+	client->mbRegenTime = 0;
+	client->mbDrainTime = 0;
 
 	client->pers = saved;
 	client->sess = savedSess;

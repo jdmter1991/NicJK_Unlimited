@@ -45,6 +45,7 @@
         ROW_YESNO(TAB2_PAGE2, 4, "Team Colored Blades", "In team games show blades in the team's color.", "cg_saberTeamColors", ACT_NONE)
         ROW_YESNO(TAB2_PAGE2, 5, "Hide RGB Colors", "Show custom RGB blade colors as the nearest standard color.", "cg_noRGBSabers", ACT_NONE)
         ROW_YESNO(TAB2_PAGE2, 6, "Staff Blade Colors", "A saberstaff's second blade uses its own color.", "cg_saberStaffMultiColor", ACT_NONE)
+        ROW_YESNO(TAB2_PAGE2, 7, "Manual Block Button", "On: hold the Manual Block key (Controls) to block with your saber, on servers that allow it.", "cg_manualBlock", ACT_NONE)
 
         ROW_SECTION(TAB2_PAGE2, 8, "Holsters", "Where a saber goes when it is put away. A lightsaber you only switch off stays in your hand.")
         ROW_YESNO(TAB2_PAGE2, 9, "Main-Hand Holster", "While another weapon is out your saber hangs on your belt. A sword you switch off goes to its sheath.", "cg_saberHolster", ACT_NONE)

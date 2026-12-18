@@ -55,7 +55,7 @@ int jk2StatBlockTime[MAX_CLIENTS], jk2StatHitsDealt[MAX_CLIENTS], jk2StatHitsTak
 int jk2StatBlocks[MAX_CLIENTS], jk2StatGotBlocked[MAX_CLIENTS];
 // why the last WP_SaberCanBlock_JK2 call said no (1-19, in the order of its checks; 0 = unblockable move),
 // and per client the last frame its bot was guarding (set by ai_main.c); for the bot counters only
-int jk2BlockFail, jk2BotGuardFrame[MAX_CLIENTS], jk2GuardFail[20];
+int jk2BlockFail, jk2BotGuardFrame[MAX_CLIENTS], jk2GuardFail[20], jk2HitFail[20];
 
 /*
 =============================================================================
@@ -550,6 +550,25 @@ int WP_SaberCanBlock_JK2( gentity_t *self, vec3_t point, int dflags, int mod, qb
 {
 	qboolean thrownSaber = qfalse;
 	float blockFactor = 0;
+	// NicJK, the Manual Block Button held (userInt3, this frame's pmove): a deliberate block - 1.02's random misses
+	// do not happen; everything else of 1.02's block (state, defence level against red, facing) decides as before.
+	// Saber hits only: projectiles as before.
+	const qboolean manual = ( self && self->client && !projectile && self->client->ps.userInt3 ) ? qtrue : qfalse;
+	// with the block held, a saber only returning from a swing or moving between positions may block (not an attack)
+	extern qboolean PM_SaberInReturn( int move );
+	extern qboolean PM_SaberInTransition( int move );
+	const qboolean manualFromMove = ( manual && ( PM_SaberInReturn( self->client->ps.saberMove )
+		|| PM_SaberInTransition( self->client->ps.saberMove ) ) ) ? qtrue : qfalse;
+
+	if ( manual )
+	{	// NicJK: the Manual Block Button held - always blocks while block points remain (as WP_SaberCanBlock)
+		extern qboolean PM_SaberInBrokenParry( int move );
+		if ( self->client->mbPoints <= 0.0f || !self->client->ps.saberEntityNum || BG_SabersOff( &self->client->ps )
+			|| self->client->ps.weapon != WP_SABER || self->client->ps.saberInFlight
+			|| PM_SaberInBrokenParry( self->client->ps.saberMove ) || BG_SaberInAttack_JK2( self->client->ps.saberMove ) )
+			return 0;
+		return 1;
+	}
 
 	if (!self || !self->client || !point)
 	{
@@ -598,7 +617,7 @@ int WP_SaberCanBlock_JK2( gentity_t *self, vec3_t point, int dflags, int mod, qb
 		{ jk2BlockFail = 7; return 0; }
 	}
 
-	if ((self->client->pers.cmd.buttons & BUTTON_ATTACK))
+	if ((self->client->pers.cmd.buttons & BUTTON_ATTACK) && !manual)
 	{ //don't block when the player is trying to slash, if it's a projectile or he's doing a very strong attack
 		{ jk2BlockFail = 8; return 0; }
 	}
@@ -608,7 +627,7 @@ int WP_SaberCanBlock_JK2( gentity_t *self, vec3_t point, int dflags, int mod, qb
 	{
 		if (self->client->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] >= FORCE_LEVEL_3)
 		{
-			if (Q_irand(1, 10) < 3)
+			if (!manual && Q_irand(1, 10) < 3)
 			{
 				{ jk2BlockFail = 9; return 0; }
 			}
@@ -619,7 +638,7 @@ int WP_SaberCanBlock_JK2( gentity_t *self, vec3_t point, int dflags, int mod, qb
 		}
 	}
 
-	if (attackStr == FORCE_LEVEL_2 && Q_irand(1, 10) < 3)
+	if (attackStr == FORCE_LEVEL_2 && !manual && Q_irand(1, 10) < 3)
 	{
 		if (self->client->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] >= FORCE_LEVEL_3)
 		{
@@ -638,7 +657,7 @@ int WP_SaberCanBlock_JK2( gentity_t *self, vec3_t point, int dflags, int mod, qb
 		}
 	}
 
-	if (attackStr == FORCE_LEVEL_1 && !self->client->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] &&
+	if (attackStr == FORCE_LEVEL_1 && !self->client->ps.fd.forcePowerLevel[FP_SABER_DEFENSE] && !manual &&
 		Q_irand(1, 40) < 3)
 	{ //if I have no defense level at all then I might be unable to block a level 1 attack (but very rarely)
 		{ jk2BlockFail = 13; return 0; }
@@ -650,7 +669,7 @@ int WP_SaberCanBlock_JK2( gentity_t *self, vec3_t point, int dflags, int mod, qb
 	}
 
 	if (self->client->ps.saberMove != LS_READY &&
-		!self->client->ps.saberBlocking)
+		!self->client->ps.saberBlocking && !manualFromMove)
 	{
 		{ jk2BlockFail = 15; return 0; }
 	}
@@ -859,8 +878,18 @@ static qboolean CheckSaberDamage_JK2( gentity_t *self, vec3_t saberStart, vec3_t
 		}
 
 		jk2BlockFail = 0;
-		if (g_entities[tr.entityNum].client && !unblockable && WP_SaberCanBlock_JK2(&g_entities[tr.entityNum], tr.endpos, 0, MOD_SABER, qfalse, attackStr))
+		if (g_entities[tr.entityNum].client && (!unblockable || g_entities[tr.entityNum].client->ps.userInt3)	// NicJK: a held Manual Block may meet a special
+			&& WP_SaberCanBlock_JK2(&g_entities[tr.entityNum], tr.endpos, 0, MOD_SABER, qfalse, attackStr))
 		{
+			if ( g_entities[tr.entityNum].client->ps.userInt3 )
+			{	// NicJK: a held Manual Block - the synced block (G_ManualBlockReact, w_saber.c)
+				extern void G_ManualBlockReact( gentity_t *attacker, gentity_t *defender, vec3_t hitloc, int dmg );
+				G_ManualBlockReact( self, &g_entities[tr.entityNum], tr.endpos, dmg );
+				if ( tr.entityNum < MAX_CLIENTS )
+					jk2StatBlockTime[tr.entityNum] = level.time;	// a block, for the bots' "my swing was blocked"
+				return didHit;
+			}
+
 			te = G_TempEntity( tr.endpos, EV_SABER_BLOCK );
 			VectorCopy(tr.endpos, te->s.origin);
 			VectorCopy(tr.plane.normal, te->s.angles);
@@ -947,6 +976,8 @@ static qboolean CheckSaberDamage_JK2( gentity_t *self, vec3_t saberStart, vec3_t
 					{
 						jk2GuardFail[jk2BlockFail]++;
 					}
+					if (jk2BlockFail >= 0 && jk2BlockFail < 20)
+						jk2HitFail[jk2BlockFail]++;	// every full hit: the block check that said no (bot evaluation)
 				}
 			}
 			else

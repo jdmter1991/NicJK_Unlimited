@@ -647,7 +647,7 @@ int ForcePowerUsableOn(gentity_t *attacker, gentity_t *other, forcePowers_t forc
 	}
 
 //[JAPRO - Serverside - Force - Allow push/pull on knocked down players - Start]
-	if (!(JK2O_TWEAKFORCE & FT_PUSHPULLKD) && other && other->client && (forcePower == FP_PUSH ||	forcePower == FP_PULL))
+	if (!(JK2O_TWEAKFORCE & FT_PUSHPULLKD) && !g_pushPullKnockDown.integer && other && other->client && (forcePower == FP_PUSH ||	forcePower == FP_PULL))
 	{
 		if (BG_InKnockDown(other->client->ps.legsAnim))
 			return 0;
@@ -956,6 +956,10 @@ int WP_AbsorbConversion(gentity_t *attacked, int atdAbsLevel, gentity_t *attacke
 
 	//let the attacker absorb an amount of force used in this attack based on his level of absorb
 	addTot = (atForceSpent/3)*attacked->client->ps.fd.forcePowerLevel[FP_ABSORB];
+	if (g_absorbScale.value > 0.0f && (atPower == FP_LIGHTNING || atPower == FP_DRAIN || atPower == FP_GRIP))
+	{//NicJK: the g_absorbScale - the force spent, by the absorb level's third, times the scale, rounded
+		addTot = (int)floor( atForceSpent * (attacked->client->ps.fd.forcePowerLevel[FP_ABSORB] / 3.0f) * g_absorbScale.value + 0.5f );
+	}
 
 	if (addTot < 1 && atForceSpent >= 1)
 		addTot = 1;
@@ -1225,6 +1229,322 @@ void WP_ForcePowerStart( gentity_t *self, forcePowers_t forcePower, int override
 	}
 }
 
+// NicJK: the Single Player Force animations (g_spForces). A power plays its Single Player animation through
+// the taunt hand (full body while standing, torso only while moving) when you stand on the ground, not knocked down,
+// not in a grab, and give no movement keys; moving or attacking ends it (PmoveSingle).
+static qboolean G_SPForceAnimOK( gentity_t *self, qboolean checkWeapon, qboolean checkInput )
+{
+	const playerState_t *ps = &self->client->ps;
+
+	if ( !g_spForces.integer || self->health <= 0 )
+		return qfalse;
+	if ( checkWeapon && ps->weaponTime > 0 )
+		return qfalse;
+	if ( BG_InKnockDown( ps->legsAnim ) || ps->groundEntityNum == ENTITYNUM_NONE
+		|| BG_InGrappleMove( ps->legsAnim ) || BG_InGrappleMove( ps->torsoAnim ) )
+		return qfalse;
+	if ( checkInput && ( self->client->pers.cmd.forwardmove || self->client->pers.cmd.rightmove || self->client->pers.cmd.upmove ) )
+		return qfalse;
+	return qtrue;
+}
+
+static void G_SPForceAnim( gentity_t *self, int anim, int ms )
+{
+	playerState_t *ps = &self->client->ps;
+
+	ps->forceHandExtend = HANDEXTEND_TAUNT;
+	ps->forceDodgeAnim = anim;
+	ps->forceHandExtendTime = level.time + ( ms > 0 ? ms : BG_AnimLength( self->localAnimIndex, (animNumber_t)anim ) );
+}
+
+// NicJK, g_spForces 2: the Force grabs - Sith Kiss (drain with the fists) and Jedi Tornado (push with the fists).
+// The victim's absorb, at least as strong as the power, keeps him free.
+static qboolean G_SPGrabAbsorbed( gentity_t *victim, int powerLevel )
+{
+	return ( (victim->client->ps.fd.forcePowersActive & (1 << FP_ABSORB))
+		&& victim->client->ps.fd.forcePowerLevel[FP_ABSORB] >= powerLevel ) ? qtrue : qfalse;
+}
+
+static qboolean G_SPGrabbable( gentity_t *self, gentity_t *t, forcePowers_t power )
+{
+	if ( !t || t == self || !t->inuse || !t->client || t->s.number >= MAX_CLIENTS || !t->takedamage || t->health <= 0
+		|| t->client->sess.sessionTeam == TEAM_SPECTATOR )
+		return qfalse;
+	if ( OnSameTeam( self, t ) && !g_friendlyFire.integer )
+		return qfalse;
+	if ( !ForcePowerUsableOn( self, t, power ) )
+		return qfalse;
+	if ( BG_SaberInSpecial( t->client->ps.saberMove ) || BG_SaberInKata( t->client->ps.saberMove )
+		|| BG_InGrappleMove( t->client->ps.torsoAnim ) || BG_InGrappleMove( t->client->ps.legsAnim ) )
+		return qfalse;
+	return G_SPGrabAbsorbed( t, self->client->ps.fd.forcePowerLevel[power] ) ? qfalse : qtrue;
+}
+
+static qboolean G_SPGrabberReady( gentity_t *self, forcePowers_t power )
+{
+	const playerState_t *ps = &self->client->ps;
+
+	return ( g_spForces.integer >= 2 && ps->weapon == WP_MELEE && ps->fd.forcePowerLevel[power] >= FORCE_LEVEL_2
+		&& ps->groundEntityNum != ENTITYNUM_NONE && ps->groundEntityNum >= MAX_CLIENTS
+		&& !BG_InGrappleMove( ps->torsoAnim ) && !BG_InGrappleMove( ps->legsAnim ) ) ? qtrue : qfalse;
+}
+
+static void G_SPFaceEachOther( gentity_t *a, gentity_t *b )
+{
+	vec3_t d, ang;
+
+	VectorSubtract( b->client->ps.origin, a->client->ps.origin, d );
+	VectorCopy( a->client->ps.viewangles, ang );
+	ang[YAW] = vectoyaw( d );
+	ang[PITCH] = 0;
+	SetClientViewAngle( a, ang );
+	VectorSubtract( a->client->ps.origin, b->client->ps.origin, d );
+	VectorCopy( b->client->ps.viewangles, ang );
+	ang[YAW] = vectoyaw( d );
+	ang[PITCH] = 0;
+	SetClientViewAngle( b, ang );
+}
+
+static void G_SPSaberOff( gentity_t *e )
+{
+	if ( e->client->ps.weapon == WP_SABER && !e->client->ps.saberHolstered )
+	{
+		e->client->ps.saberHolstered = 2;
+		if ( e->client->saber[0].soundOff )
+			G_Sound( e, CHAN_AUTO, e->client->saber[0].soundOff );
+		if ( e->client->saber[1].soundOff && e->client->saber[1].model[0] )
+			G_Sound( e, CHAN_AUTO, e->client->saber[1].soundOff );
+	}
+}
+
+static void G_SPGrabAnims( gentity_t *self, int selfAnim, gentity_t *victim, int victimAnim, int victimMs )
+{
+	G_SetAnim( self, &self->client->pers.cmd, SETANIM_BOTH, selfAnim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, 0 );
+	G_SetAnim( victim, &victim->client->pers.cmd, SETANIM_BOTH, victimAnim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, 0 );
+	victim->client->ps.saberMove = LS_READY;
+	victim->client->ps.saberBlocking = 0;
+	victim->client->ps.saberBlocked = 0;
+	G_SPForceAnim( self, selfAnim, 0 );
+	G_SPForceAnim( victim, victimAnim, victimMs );
+}
+
+// Sith Kiss: drain with the fists on an enemy right in front (40) grabs him by the throat. He is held (both rooted,
+// facing each other) while the drain is held and he stays within 45; the drain takes his Force (less of it each tick
+// than a plain drain, and costs the drainer less). Breaks: his absorb, a push of his (dark side, push 3: 12%), or
+// letting go.
+static qboolean G_SithKissStart( gentity_t *self )
+{
+	vec3_t fwd, start, end, flat;
+	trace_t tr;
+	gentity_t *t;
+
+	if ( !G_SPGrabberReady( self, FP_DRAIN ) )
+		return qfalse;
+	VectorSet( flat, 0, self->client->ps.viewangles[YAW], 0 );
+	AngleVectors( flat, fwd, NULL, NULL );
+	VectorCopy( self->client->ps.origin, start );
+	start[2] += self->client->ps.viewheight;
+	VectorMA( start, 40.0f, fwd, end );
+	JP_Trace( &tr, start, NULL, NULL, end, self->s.number, MASK_SHOT, qfalse, 0, 0 );
+	if ( tr.entityNum >= MAX_CLIENTS )
+		return qfalse;
+	t = &g_entities[tr.entityNum];
+	if ( !G_SPGrabbable( self, t, FP_DRAIN ) )
+		return qfalse;
+	G_SPSaberOff( self );
+	G_SPSaberOff( t );
+	self->client->ps.fd.forceDrainEntNum = t->s.number;
+	G_SPFaceEachOther( self, t );
+	G_SPGrabAnims( self, BOTH_FORCE_DRAIN_GRAB_START, t, BOTH_FORCE_DRAIN_GRABBED, 1000 );
+	return qtrue;
+}
+
+static void G_SithKissRelease( gentity_t *self )
+{
+	const int v = self->client->ps.fd.forceDrainEntNum;
+
+	if ( v >= 0 && v < MAX_CLIENTS && g_entities[v].inuse && g_entities[v].client
+		&& g_entities[v].client->ps.forceHandExtend == HANDEXTEND_TAUNT
+		&& g_entities[v].client->ps.forceDodgeAnim == BOTH_FORCE_DRAIN_GRABBED )
+	{
+		g_entities[v].client->ps.forceHandExtendTime = 0;
+	}
+	self->client->ps.fd.forceDrainEntNum = ENTITYNUM_NONE;
+}
+
+// Jedi Tornado: a light-sider's push with the fists on an enemy right in front (45, within 120 degrees) spins him
+// round (Alora's spin throw) while the enemy cowers in his grip, then throws him off: knocked down, 15 damage,
+// flung 500 away and 200 up. Held while within 60; his absorb or a push of his (dark side, push 3: 14%) breaks it.
+static qboolean G_JediTornadoStart( gentity_t *self )
+{
+	vec3_t fwd, flat, d;
+	float best = 0.0f;
+	gentity_t *t = NULL;
+	int i;
+
+	if ( !G_SPGrabberReady( self, FP_PUSH ) || self->client->ps.fd.forceSide != FORCE_LIGHTSIDE )
+		return qfalse;
+	VectorSet( flat, 0, self->client->ps.viewangles[YAW], 0 );
+	AngleVectors( flat, fwd, NULL, NULL );
+	for ( i = 0; i < MAX_CLIENTS; i++ )
+	{
+		gentity_t *o = &g_entities[i];
+		float dot;
+		if ( o == self || !o->inuse || !o->client || o->client->jpTornadoBy )
+			continue;
+		VectorSubtract( o->client->ps.origin, self->client->ps.origin, d );
+		if ( fabs( d[0] ) > 45.0f || fabs( d[1] ) > 45.0f || fabs( d[2] ) > 45.0f )
+			continue;
+		d[2] = 0;
+		VectorNormalize( d );
+		dot = DotProduct( d, fwd );
+		if ( dot <= 0.5f || dot <= best )			// (within 120 degrees, the one most in front)
+			continue;
+		if ( !G_SPGrabbable( self, o, FP_PUSH ) )
+			continue;
+		best = dot;
+		t = o;
+	}
+	if ( !t )
+		return qfalse;
+	G_SPSaberOff( self );
+	G_SPSaberOff( t );
+	G_SPFaceEachOther( self, t );
+	G_SPGrabAnims( self, BOTH_ALORA_SPIN_THROW, t, BOTH_COWER1_START, 2500 );
+	t->client->jpTornadoBy = self->s.number + 1;
+	t->client->jpTornadoThrown = qfalse;
+	return qtrue;
+}
+
+static void G_JediTornadoRelease( gentity_t *victim, gentity_t *thrower )
+{
+	victim->client->jpTornadoBy = 0;
+	if ( victim->client->ps.forceHandExtend == HANDEXTEND_TAUNT )
+		victim->client->ps.forceHandExtendTime = 0;
+	if ( thrower && thrower->inuse && thrower->client && thrower->client->ps.forceHandExtend == HANDEXTEND_TAUNT
+		&& thrower->client->ps.forceDodgeAnim == BOTH_ALORA_SPIN_THROW )
+	{
+		thrower->client->ps.forceHandExtendTime = 0;
+		thrower->client->ps.torsoTimer = 0;
+		thrower->client->ps.legsTimer = 0;
+	}
+}
+
+// the victim's side, every frame (WP_ForcePowersUpdate)
+static void G_JediTornadoThink( gentity_t *self )
+{
+	gentity_t *a;
+	float dist;
+
+	if ( !self->client->jpTornadoBy )
+		return;
+	a = &g_entities[self->client->jpTornadoBy - 1];
+	if ( !a->inuse || !a->client || a->health <= 0 || self->health <= 0 || a->client->ps.torsoAnim != BOTH_ALORA_SPIN_THROW
+		|| a->client->ps.forceHandExtend != HANDEXTEND_TAUNT || a->client->ps.forceHandExtendTime < level.time )
+	{
+		self->client->jpTornadoBy = 0;
+		return;
+	}
+	if ( a->client->ps.forceHandExtendTime - level.time <= 1000
+		&& ( a->client->pers.cmd.forwardmove || a->client->pers.cmd.rightmove || a->client->pers.cmd.upmove
+			|| (a->client->pers.cmd.buttons & (BUTTON_ATTACK|BUTTON_ALT_ATTACK)) ) )
+	{//the thrower moves on at the end
+		self->client->jpTornadoBy = 0;
+		return;
+	}
+	if ( self->client->jpTornadoThrown )
+		return;
+	if ( !ForcePowerUsableOn( a, self, FP_PUSH ) || G_SPGrabAbsorbed( self, a->client->ps.fd.forcePowerLevel[FP_PUSH] ) )
+	{
+		G_JediTornadoRelease( self, a );
+		return;
+	}
+	G_SPFaceEachOther( a, self );
+	dist = Distance( a->client->ps.origin, self->client->ps.origin );
+	if ( self->client->ps.torsoAnim == BOTH_COWER1_START && self->client->ps.forceHandExtend == HANDEXTEND_TAUNT )
+	{
+		if ( dist > 60.0f )
+			G_JediTornadoRelease( self, a );
+		else if ( a->client->ps.forceHandExtendTime > level.time + 1500 )
+			G_SPForceAnim( self, BOTH_COWER1_START, 1000 );
+		return;
+	}
+	{// thrown off, once
+		vec3_t away;
+
+		self->client->jpTornadoThrown = qtrue;
+		VectorSubtract( self->client->ps.origin, a->client->ps.origin, away );
+		away[2] = 0;
+		VectorNormalize( away );
+		G_Damage( self, a, a, NULL, a->client->ps.origin, 15, 0, MOD_MELEE );
+		G_Sound( a, CHAN_BODY, G_SoundIndex( "sound/weapons/force/push.wav" ) );
+		a->client->ps.powerups[PW_DISINT_4] = level.time + 1100;
+		a->client->ps.powerups[PW_PULL] = 0;
+		if ( self->health > 0 )
+		{
+			self->client->ps.forceHandExtend = HANDEXTEND_KNOCKDOWN;
+			self->client->ps.forceHandExtendTime = level.time + 1300;
+			self->client->ps.forceDodgeAnim = 0;
+			VectorMA( self->client->ps.velocity, 500.0f, away, self->client->ps.velocity );
+			self->client->ps.velocity[2] += 200.0f;
+			self->client->ps.otherKiller = a->s.number;
+			self->client->ps.otherKillerTime = level.time + 5000;
+			self->client->ps.otherKillerDebounceTime = level.time + 100;
+		}
+	}
+}
+
+static gentity_t *G_SithKissHolder( gentity_t *victim );
+extern qboolean saberKnockOutOfHand( gentity_t *saberent, gentity_t *saberOwner, vec3_t velocity );
+
+// a grabbed player's push (g_spForces 2, dark side, push 3): a chance to break free - 12% from a Sith Kiss,
+// 14% from a Jedi Tornado. -> qtrue: he is free and the push goes on; qfalse: still held, no push
+static qboolean G_SPGrabPushEscape( gentity_t *self )
+{
+	gentity_t *h;
+	int chance;
+
+	if ( self->client->ps.fd.forceSide != FORCE_DARKSIDE || self->client->ps.fd.forcePowerLevel[FP_PUSH] < FORCE_LEVEL_3 )
+		return qfalse;
+	if ( self->client->jpTornadoBy )
+	{
+		h = &g_entities[self->client->jpTornadoBy - 1];
+		chance = 14;
+	}
+	else
+	{
+		h = G_SithKissHolder( self );
+		chance = 12;
+	}
+	if ( !h || Q_irand( 1, 100 ) > chance )
+		return qfalse;
+	if ( self->client->jpTornadoBy )
+		G_JediTornadoRelease( self, h );
+	else
+	{
+		G_SithKissRelease( h );
+		h->client->ps.forceHandExtendTime = 0;
+		WP_ForcePowerStop( h, FP_DRAIN );
+	}
+	self->client->ps.forceHandExtend = HANDEXTEND_NONE;
+	self->client->ps.forceHandExtendTime = 0;
+	return qtrue;
+}
+
+// the one holding victim in a Sith Kiss, or NULL
+static gentity_t *G_SithKissHolder( gentity_t *victim )
+{
+	int i;
+	for ( i = 0; i < MAX_CLIENTS; i++ )
+	{
+		gentity_t *o = &g_entities[i];
+		if ( o != victim && o->inuse && o->client && o->client->ps.fd.forceDrainEntNum == victim->s.number
+			&& (o->client->ps.fd.forcePowersActive & (1 << FP_DRAIN)) )
+			return o;
+	}
+	return NULL;
+}
+
 void ForceHeal( gentity_t *self )
 {
 	if ( JK2SABER() && !self->NPC ) { ForceHeal_JK2(self); return; } // JK2 1.02 (w_force_jk2.c)
@@ -1281,6 +1601,10 @@ void ForceHeal( gentity_t *self )
 	*/
 	//NOTE: Decided to make all levels instant.
 
+	if ( G_SPForceAnimOK( self, qtrue, qtrue ) )
+	{
+		G_SPForceAnim( self, self->client->ps.fd.forcePowerLevel[FP_HEAL] >= FORCE_LEVEL_3 ? BOTH_FORCEHEAL_START : BOTH_FORCEHEAL_QUICK, 0 );
+	}
 	G_Sound( self, CHAN_ITEM, G_SoundIndex("sound/weapons/force/heal.wav") );
 }
 
@@ -1694,7 +2018,7 @@ void ForceProtect( gentity_t *self )
 
 //JAPRO - Serverside - Allow force combos - Start
 	// Make sure to turn off Force Rage and Force Absorb.
-	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO))
+	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO) && !g_forceCombo.integer)
 	{
 		if (self->client->ps.fd.forcePowersActive & (1 << FP_RAGE) )
 		{
@@ -1716,6 +2040,10 @@ void ForceProtect( gentity_t *self )
 	}
 	else
 		WP_ForcePowerStart( self, FP_PROTECT, 0 );
+	if ( G_SPForceAnimOK( self, qtrue, qtrue ) )
+	{
+		G_SPForceAnim( self, self->client->ps.fd.forcePowerLevel[FP_PROTECT] >= FORCE_LEVEL_3 ? BOTH_FORCE_PROTECT : BOTH_FORCE_PROTECT_FAST, 0 );
+	}
 	G_PreDefSound(self->client->ps.origin, PDSOUND_PROTECT);
 	G_Sound( self, TRACK_CHANNEL_3, protectLoopSound );
 }
@@ -1743,7 +2071,7 @@ void ForceAbsorb( gentity_t *self )
 	}
 
 //JAPRO - Serverside - Allow force combos - Start
-	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO))
+	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO) && !g_forceCombo.integer)
 	{// Make sure to turn off Force Rage and Force Protection.
 		if (self->client->ps.fd.forcePowersActive & (1 << FP_RAGE) )
 		{
@@ -1769,6 +2097,10 @@ void ForceAbsorb( gentity_t *self )
 		WP_ForcePowerStart(self, FP_ABSORB, 0);
 		G_PreDefSound(self->client->ps.origin, PDSOUND_ABSORB);
 		G_Sound(self, TRACK_CHANNEL_3, absorbLoopSound);
+	}
+	if ( self->client->ps.fd.forcePowerLevel[FP_ABSORB] >= FORCE_LEVEL_2 && G_SPForceAnimOK( self, qtrue, qtrue ) )
+	{
+		G_SPForceAnim( self, BOTH_FORCE_ABSORB_START, 0 );
 	}
 }
 
@@ -1808,7 +2140,7 @@ void ForceRage( gentity_t *self )
 
 //JAPRO - Serverside - Allow force combos - Start
 	//Make sure to turn off Force Protection and Force Absorb.
-	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO))
+	if (!(JK2O_TWEAKFORCE & FT_FORCECOMBO) && !g_forceCombo.integer)
 	{
 		if (self->client->ps.fd.forcePowersActive & (1 << FP_PROTECT) )
 		{
@@ -1824,6 +2156,10 @@ void ForceRage( gentity_t *self )
 	self->client->ps.forceAllowDeactivateTime = level.time + 1500;
 
 	WP_ForcePowerStart( self, FP_RAGE, 0 );
+	if ( self->client->ps.fd.forcePowerLevel[FP_RAGE] >= FORCE_LEVEL_2 && G_SPForceAnimOK( self, qtrue, qtrue ) )
+	{
+		G_SPForceAnim( self, BOTH_FORCE_RAGE, 0 );
+	}
 
 	G_Sound( self, TRACK_CHANNEL_4, G_SoundIndex("sound/weapons/force/rage.wav") );
 	G_Sound( self, TRACK_CHANNEL_3, rageLoopSound );
@@ -2130,8 +2466,21 @@ void ForceDrain( gentity_t *self )
 
 //	self->client->ps.forceHandExtend = HANDEXTEND_FORCEPUSH;
 //	self->client->ps.forceHandExtendTime = level.time + 1000;
-	self->client->ps.forceHandExtend = HANDEXTEND_FORCE_HOLD;
-	self->client->ps.forceHandExtendTime = level.time + 20000;
+	if ( G_SithKissStart( self ) )
+	{//Sith Kiss (g_spForces 2): the drain is a grab
+		G_Sound( self, CHAN_BODY, G_SoundIndex("sound/weapons/force/drain.wav") );
+		WP_ForcePowerStart( self, FP_DRAIN, 500 );
+		return;
+	}
+	if ( self->client->ps.fd.forcePowerLevel[FP_DRAIN] >= FORCE_LEVEL_2 && G_SPForceAnimOK( self, qfalse, qtrue ) )
+	{//the Single Player drain (g_spForces): its start, then its hold while drain is held (WP_ForcePowerRun)
+		G_SPForceAnim( self, BOTH_FORCE_DRAIN, 0 );
+	}
+	else
+	{
+		self->client->ps.forceHandExtend = HANDEXTEND_FORCE_HOLD;
+		self->client->ps.forceHandExtendTime = level.time + 20000;
+	}
 
 	G_Sound( self, CHAN_BODY, G_SoundIndex("sound/weapons/force/drain.wav") );
 
@@ -2213,6 +2562,11 @@ void ForceDrainDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, vec3_t 
 					}
 				}
 				//G_Damage( traceEnt, self, self, dir, impactPoint, dmg, 0, MOD_FORCE_DARK );
+				if (dmg > 0 && g_spForces.integer >= 2 && self->client->ps.fd.forceDrainEntNum == traceEnt->s.number)
+				{//Sith Kiss: a half (a third at level 3) of the drain each tick, rounded
+					const int div = (self->client->ps.fd.forcePowerLevel[FP_DRAIN] >= FORCE_LEVEL_3) ? 3 : 2;
+					dmg = (dmg * 2 / div + 1) / 2;
+				}
 
 				if (dmg)
 				{
@@ -2552,7 +2906,8 @@ int ForceShootDrain( gentity_t *self )
 	else
 		self->client->ps.activeForcePass = self->client->ps.fd.forcePowerLevel[FP_DRAIN] + FORCE_LEVEL_3;
 
-	BG_ForcePowerDrain( &self->client->ps, FP_DRAIN, 5 ); //used to be 1, but this did, too, anger the God of Balance.
+	BG_ForcePowerDrain( &self->client->ps, FP_DRAIN, (g_spForces.integer >= 2 && self->client->ps.fd.forceDrainEntNum < MAX_CLIENTS)
+		? ((self->client->ps.fd.forcePowerLevel[FP_DRAIN] >= FORCE_LEVEL_3) ? 1 : 2) : 5 ); //used to be 1, but this did, too, anger the God of Balance. (NicJK: less while holding a Sith Kiss)
 
 #if _draintest
 	self->client->ps.fd.forcePowerRegenDebounceTime = level.time + g_forceDrainSelfRegenDelay.integer;//500; //oh, interesting	
@@ -3066,8 +3421,15 @@ void ForceTelepathy(gentity_t *self)
 
 			G_Sound( self, CHAN_AUTO, G_SoundIndex("sound/weapons/force/distract.wav") );
 
-			self->client->ps.forceHandExtend = HANDEXTEND_FORCEPUSH;
-			self->client->ps.forceHandExtendTime = level.time + 1000;
+			if ( G_SPForceAnimOK( self, qfalse, qtrue ) )
+			{//the Single Player mind trick (g_spForces)
+				G_SPForceAnim( self, self->client->ps.fd.forcePowerLevel[FP_TELEPATHY] >= FORCE_LEVEL_3 ? BOTH_MINDTRICK2 : BOTH_MINDTRICK1, 1000 );
+			}
+			else
+			{
+				self->client->ps.forceHandExtend = HANDEXTEND_FORCEPUSH;
+				self->client->ps.forceHandExtendTime = level.time + 1000;
+			}
 
 			return;
 		}
@@ -3142,8 +3504,15 @@ void ForceTelepathy(gentity_t *self)
 
 			G_Sound( self, CHAN_AUTO, G_SoundIndex("sound/weapons/force/distract.wav") );
 
-			self->client->ps.forceHandExtend = HANDEXTEND_FORCEPUSH;
-			self->client->ps.forceHandExtendTime = level.time + 1000;
+			if ( G_SPForceAnimOK( self, qfalse, qtrue ) )
+			{//the Single Player mind trick (g_spForces)
+				G_SPForceAnim( self, self->client->ps.fd.forcePowerLevel[FP_TELEPATHY] >= FORCE_LEVEL_3 ? BOTH_MINDTRICK2 : BOTH_MINDTRICK1, 1000 );
+			}
+			else
+			{
+				self->client->ps.forceHandExtend = HANDEXTEND_FORCEPUSH;
+				self->client->ps.forceHandExtendTime = level.time + 1000;
+			}
 		}
 	}
 
@@ -3342,6 +3711,12 @@ void ForceThrow( gentity_t *self, qboolean pull )
 
 	visionArc = 0;
 
+	if (!pull && g_spForces.integer >= 2 && self->client->ps.forceHandExtend == HANDEXTEND_TAUNT
+		&& (self->client->ps.torsoAnim == BOTH_FORCE_DRAIN_GRABBED || self->client->ps.torsoAnim == BOTH_COWER1_START)
+		&& !G_SPGrabPushEscape( self ))
+	{//held in a Sith Kiss or Jedi Tornado: only a lucky push gets out
+		return;
+	}
 	if (self->client->ps.forceHandExtend != HANDEXTEND_NONE && ((self->client->ps.forceHandExtend != HANDEXTEND_KNOCKDOWN || !G_InGetUpAnim(&self->client->ps)) || (JK2O_TWEAKFORCE & FT_JK2GETUPS)))
 	{
 		return;
@@ -3410,6 +3785,12 @@ void ForceThrow( gentity_t *self, qboolean pull )
 		WP_ForcePowerStart(self, powerUse, 95);
 	else
 		WP_ForcePowerStart( self, powerUse, 0 );
+
+	if ( !pull && G_JediTornadoStart( self ) )
+	{//Jedi Tornado (g_spForces 2): the push is a grab
+		G_Sound( self, CHAN_BODY, G_SoundIndex( "sound/weapons/force/push.wav" ) );
+		return;
+	}
 
 	//make sure this plays and that you cannot press fire for about 1 second after this
 	if ( pull )
@@ -4362,9 +4743,26 @@ void WP_ForcePowerStop( gentity_t *self, forcePowers_t forcePower )
 #endif
 		}
 
-		if (self->client->ps.forceHandExtend == HANDEXTEND_FORCE_HOLD)
+		if (self->client->ps.fd.forceDrainEntNum < MAX_CLIENTS)
+		{//Sith Kiss: let him go, with the grab's end
+			G_SithKissRelease( self );
+			G_SPForceAnim( self, BOTH_FORCE_DRAIN_GRAB_END, 0 );
+		}
+		else if (self->client->ps.forceHandExtend == HANDEXTEND_FORCE_HOLD)
 		{
 			self->client->ps.forceHandExtendTime = 0; //reset hand position
+		}
+		else if (self->client->ps.forceHandExtend == HANDEXTEND_TAUNT
+			&& (self->client->ps.forceDodgeAnim == BOTH_FORCE_DRAIN || self->client->ps.forceDodgeAnim == BOTH_FORCE_DRAIN_HOLD))
+		{//the Single Player drain: let go with its release, if you still stand for it
+			if (self->client->ps.fd.forcePowerLevel[FP_DRAIN] >= FORCE_LEVEL_2 && G_SPForceAnimOK( self, qtrue, qtrue ))
+			{
+				G_SPForceAnim( self, BOTH_FORCE_DRAIN_RELEASE, 0 );
+			}
+			else
+			{
+				self->client->ps.forceHandExtendTime = 0;
+			}
 		}
 
 		self->client->ps.activeForcePass = 0;
@@ -4884,7 +5282,37 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 		self->client->ps.stats[STAT_HEALTH] = self->health;
 		break;
 	case FP_DRAIN:
-		if (self->client->ps.forceHandExtend != HANDEXTEND_FORCE_HOLD)
+		if (g_spForces.integer >= 2 && self->client->ps.fd.forceDrainEntNum < MAX_CLIENTS)
+		{//Sith Kiss: held while he stays grabbable and within reach
+			gentity_t *v = &g_entities[self->client->ps.fd.forceDrainEntNum];
+			if (!G_SPGrabbable( self, v, FP_DRAIN ) && !(v->inuse && v->client && BG_InGrappleMove( v->client->ps.torsoAnim )
+				&& v->health > 0 && !G_SPGrabAbsorbed( v, self->client->ps.fd.forcePowerLevel[FP_DRAIN] )))
+			{
+				G_SithKissRelease( self );
+				WP_ForcePowerStop( self, forcePower );
+				break;
+			}
+			if (Distance( self->client->ps.origin, v->client->ps.origin ) > 45.0f)
+			{
+				G_SithKissRelease( self );
+				self->client->ps.forceHandExtendTime = 0;
+				WP_ForcePowerStop( self, forcePower );
+				break;
+			}
+			G_SPFaceEachOther( self, v );
+			G_SPForceAnim( self, BOTH_FORCE_DRAIN_GRAB_START, 1000 );
+			G_SPForceAnim( v, BOTH_FORCE_DRAIN_GRABBED, 1000 );
+		}
+		else if (self->client->ps.forceHandExtend == HANDEXTEND_TAUNT
+			&& (self->client->ps.forceDodgeAnim == BOTH_FORCE_DRAIN || self->client->ps.forceDodgeAnim == BOTH_FORCE_DRAIN_HOLD)
+			&& self->client->ps.fd.forcePowerLevel[FP_DRAIN] >= FORCE_LEVEL_2 && G_SPForceAnimOK( self, qfalse, qfalse ))
+		{//the Single Player drain: once its start has played, its hold for as long as it lasts
+			if (self->client->ps.forceDodgeAnim != BOTH_FORCE_DRAIN || self->client->ps.forceHandExtendTime <= level.time + 50)
+			{
+				G_SPForceAnim( self, BOTH_FORCE_DRAIN_HOLD, 1000 );
+			}
+		}
+		else if (self->client->ps.forceHandExtend != HANDEXTEND_FORCE_HOLD)
 		{
 			WP_ForcePowerStop(self, forcePower);
 			break;
@@ -5668,6 +6096,11 @@ qboolean G_SpecialRollGetup(gentity_t *self)
 
 void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd );
 void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd ) {
+	if ( g_spForces.integer >= 2 && self->client )
+	{//Jedi Tornado, the held one's side
+		G_JediTornadoThink( self );
+	}
+
 	GPZ_PUSH( GPZ_FORCE );
 	WP_ForcePowersUpdate_GProfBody(self, ucmd);
 	GPZ_POP();
@@ -5979,7 +6412,27 @@ void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 
 		//keep the saber off during this period
 //[JAPRO - Serverside - Force - Fix Saber in grip - Start]
-		if (!g_fixSaberInGrip.integer && self->client->ps.weapon == WP_SABER && !self->client->ps.saberHolstered) 
+		if (g_gripOpenSaber.integer == 1)
+		{//NicJK: the g_gripOpenSaber 1 - the saber stays lit; a thrown one is let go of
+			if (self->client->ps.saberInFlight && !self->client->ps.saberHolstered)
+				Cmd_ToggleSaber_f(self);
+		}
+		else if (g_gripOpenSaber.integer == 2)
+		{//NicJK: the g_gripOpenSaber 2 - with little force left (35%) the saber is knocked from the hand
+			if (self->client->ps.weapon == WP_SABER && self->client->ps.saberEntityNum)
+			{
+				if (self->client->ps.saberInFlight || self->client->ps.fd.forcePower > 0.35f * self->client->ps.fd.forcePowerMax)
+				{
+					if (!self->client->ps.saberHolstered)
+						Cmd_ToggleSaber_f(self);
+				}
+				else
+				{
+					saberKnockOutOfHand(&g_entities[self->client->ps.saberEntityNum], self, vec3_origin);
+				}
+			}
+		}
+		else if (!g_fixSaberInGrip.integer && self->client->ps.weapon == WP_SABER && !self->client->ps.saberHolstered) 
 		{
 			Cmd_ToggleSaber_f(self);
 		}

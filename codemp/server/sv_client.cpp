@@ -315,6 +315,9 @@ gotnewcl:
 
 	// save the userinfo
 	Q_strncpyz( newcl->userinfo, userinfo, sizeof(newcl->userinfo) );
+	// NicJK: a client whose engine sends 32-bit command buttons (BUTTON_BLOCK) says so in its connect userinfo; fixed
+	// for the whole connection, as the client fixes it from the same string (later userinfo changes do not alter it)
+	newcl->ucmd32 = (qboolean)( atoi( Info_ValueForKey( userinfo, "ucmd32" ) ) != 0 );
 
 	// get the game a chance to reject this connection or modify the userinfo
 	denied = GVM_ClientConnect( clientNum, qtrue, qfalse ); // firstTime = qtrue
@@ -1720,6 +1723,7 @@ static void SV_UserMove( client_t *cl, msg_t *msg, qboolean delta ) {
 
 	Com_Memset( &nullcmd, 0, sizeof(nullcmd) );
 	oldcmd = &nullcmd;
+	msg_ucmdButtonBits = cl->ucmd32 ? 32 : 16;	// NicJK: as this client writes them
 	for ( i = 0 ; i < cmdCount ; i++ ) {
 		cmd = &cmds[i];
 		MSG_ReadDeltaUsercmdKey( msg, key, oldcmd, cmd );
@@ -1737,6 +1741,7 @@ static void SV_UserMove( client_t *cl, msg_t *msg, qboolean delta ) {
 		}
 		oldcmd = cmd;
 	}
+	msg_ucmdButtonBits = 16;
 
 	// save time for ping calculation
 	// With sv_pingFix enabled we store the time of the first acknowledge, instead of the last. And we use a time value that is not limited by sv_fps.

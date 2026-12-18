@@ -663,6 +663,21 @@ static const size_t gameCvarTableSize = ARRAY_LEN( gameCvarTable );
 static void G_SaberProfileEnforce( void );
 static const char *G_SaberProfileHeld( const vmCvar_t *vm );
 
+// NicJK: the expanded game settings and the Manual Block Button that the client's movement prediction needs, as one
+// server info key "njkx" (the separate keys would take ~200 of the server info's 1024 characters). Built from the
+// game's own values, so a saber system's profile is what the clients get. Order (never reorder, only append):
+// ledgeGrab spAttacks acrobaticAttacks bossMelee spForces forceCombo gripSpeedScale saberNoForceDrain manualBlock
+static void G_UpdateExpandedInfo( void ) {
+	static char last[MAX_CVAR_VALUE_STRING];
+	const char *s = va( "%d %d %d %d %d %d %g %d %d", g_ledgeGrab.integer, g_spAttacks.integer, g_acrobaticAttacks.integer,
+		g_bossMelee.integer, g_spForces.integer, g_forceCombo.integer, g_gripSpeedScale.value, g_saberNoForceDrain.integer,
+		g_manualBlock.integer );
+	if ( strcmp( s, last ) ) {
+		Q_strncpyz( last, s, sizeof( last ) );
+		trap->Cvar_Set( "njkx", s );
+	}
+}
+
 void G_RegisterCvars( void ) {
 	size_t i = 0;
 	const cvarTable_t *cv = NULL;
@@ -673,6 +688,8 @@ void G_RegisterCvars( void ) {
 			cv->update();
 	}
 	G_SaberProfileEnforce();
+	trap->Cvar_Register( NULL, "njkx", "", CVAR_SERVERINFO | CVAR_ROM );
+	G_UpdateExpandedInfo();
 }
 
 void G_UpdateCvars( void ) {
@@ -698,6 +715,7 @@ void G_UpdateCvars( void ) {
 		}
 	}
 	G_SaberProfileEnforce();
+	G_UpdateExpandedInfo();
 }
 
 //
@@ -723,7 +741,6 @@ typedef struct saberProfileEntry_s {
 
 static const saberProfileEntry_t saberProfile_jkajk2[] = {
 	// the other saber systems
-	{ &g_mb2manualblock,				"0" },
 	// saber collision
 	{ &d_saberGhoul2Collision,			"1" },
 	{ &d_saberBoxTraceSize,				"0" },
@@ -845,8 +862,9 @@ static void G_SaberProfileEnforce( void ) {
 void Svcmd_SaberSystemInfo_f( void ) {
 	size_t i, j;
 	const char *name = JK2SABER() ? "jk2_1.02 (g_jk2_102sabersystem)"
-		: JKAJK2SABER() ? "jka_jk2_1.02 (g_jka_jk2_102sabersystem)"
-		: g_mb2manualblock.integer ? "mb2 manual block (g_mb2manualblock)" : "base JKA";
+		: JKAJK2SABER() ? "jka_jk2_1.02 (g_jka_jk2_102sabersystem)" : "base JKA";
+
+	trap->Print( "Manual Block Button: %s\n", g_manualBlock.integer ? "allowed (players turn it on with cg_manualBlock 1 and bind +block)" : "not allowed (g_manualBlock 0)" );
 
 	trap->Print( "Saber system: %s\n", name );
 	if ( g_jka_jk2_102sabersystem.integer && JK2SABER() )

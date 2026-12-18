@@ -8,7 +8,7 @@ The bots play by the rules: they press the same keys a player has, their moves s
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `bot_features` | `46131711` | Sum of the switches below. |
+| `bot_features` | `113240575` | Sum of the switches below. |
 | `bot_fixes` | `1` | Corrections to old bot code (memory safety, Force power selection). |
 | `bot_profile <seconds>` | `0` | Prints the cost of the bot AI and the `BOTEVAL` counters every so many seconds: `BOTPROF` lines (time per frame with percentiles, per bot, per think, thread cycles, think scheduling), `BOTZONE` lines (where the time goes: enemy scan, navigation, visibility, saber, movement checks, usercmd building, ...; self time, calls and traces per frame). See [the performance report](reports/BOT_PERFORMANCE.md). |
 | `bot_profileEval` | `1` | `0` leaves the `BOTEVAL` counters out of the `bot_profile` output. |
@@ -58,6 +58,7 @@ The bots play by the rules: they press the same keys a player has, their moves s
 | 4194304 | no | Walking in a saber fight, running only to close in, chase or get away. Lost its test. |
 | 8388608 | yes | Duel timing, from JK2 1.02 duelling: hold at the edge of reach while a swing that will not reach passes, strike at once into a swing that ends, bounces or is parried, strike straight back after blocking, circle at the edge of reach. |
 | 33554432 | yes | Tactics for the JK2 1.02 saber rules (only with `g_jk2_102sabersystem 1`; it does nothing otherwise). Parts chosen by `bot_jk2Tactics`, default: let go of attack and face a swing that is about to land (1.02 blocks only a defender in the ready pose with attack released), the red DFA from a jump at the start of a swing, tapping attack in saber locks, heal when hurt. Won 7 of 8 matches (see below). |
+| 67108864 | yes | The JK2 1.02 tactical layer (only with `g_jk2_102sabersystem 1`): the techniques of the JK2 School of Self Defence guides - directional swing choice, opposite and late chains, double hits, red ripostes aimed low, insta-counters, the idle block, backslash / DBS (with the turn-away set-up), the blue lunge and yellow flip, evasion of unblockable swings, pursuit, distance keeping and circling, Force in duels and force fights, the Manual Block Button where allowed. See `docs/bot-ai/jk2-1.02/`. |
 | 16777216 | no | MB2 manual block (only with `g_mb2manualblock 1`): a swing read in time is met with a manual block on the side it comes from, aimed for the perfect block when read well. Lost its test (K/D 0.78 against 1.07 over two 7-minute matches): the direction keys walk the bot into the swing, and only about 3 in 10 matched the swing that landed. |
 
 ## Saber systems

@@ -9128,6 +9128,27 @@ void Cmd_Haste_f(gentity_t* ent);
 /* This array MUST be sorted correctly by alphabetical name field */
 // NicJK: /showanim <BOTH_X> [ms] (cheats): plays that animation on the whole body, for a model's showcase - once,
 // the model's own length (a SWTOR set's own timing), or held ms long (a loop). Saber kept as it is.
+// NicJK: /setsaberstyle <1-7> (cheats): that saber style now (1 fast, 2 medium, 3 strong, 4 Desann, 5 Tavion, 6 dual,
+// 7 staff) - for showcases that play each style's own moves
+static void Cmd_SetSaberStyle_f( gentity_t *ent )
+{
+	char arg[16];
+	int style;
+
+	if ( trap->Argc() < 2 ) {
+		trap->SendServerCommand( ent - g_entities, va( "print \"Saber style: %d. Usage: /setsaberstyle <1-7>\n\"", ent->client->ps.fd.saberAnimLevel ) );
+		return;
+	}
+	trap->Argv( 1, arg, sizeof( arg ) );
+	style = atoi( arg );
+	if ( style < SS_FAST || style >= SS_NUM_SABER_STYLES )
+		return;
+	ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = ent->client->ps.fd.saberAnimLevelBase = style;
+	ent->client->sess.saberLevel = style;
+	ent->client->saberCycleQueue = 0;
+	trap->SendServerCommand( ent - g_entities, va( "print \"setsaberstyle: %d\n\"", style ) );
+}
+
 extern stringID_table_t animTable[MAX_ANIMATIONS+1];
 static void Cmd_ShowAnim_f( gentity_t *ent )
 {
@@ -9337,6 +9358,7 @@ command_t commands[] = {
 	{ "setviewpos",			Cmd_SetViewpos_f,			CMD_NOINTERMISSION|CMD_CHEAT }, //wow really??
 
 	{ "showanim",			Cmd_ShowAnim_f,				CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },
+	{ "setsaberstyle",		Cmd_SetSaberStyle_f,		CMD_CHEAT|CMD_ALIVE|CMD_NOINTERMISSION },
 	{ "showNet",			Cmd_ShowNet_f,				0 },
 
 	{ "siegeclass",			Cmd_SiegeClass_f,			CMD_NOINTERMISSION },

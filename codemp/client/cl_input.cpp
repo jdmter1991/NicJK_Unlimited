@@ -69,7 +69,7 @@ kbutton_t	in_lookup, in_lookdown, in_moveleft, in_moveright;
 kbutton_t	in_strafe, in_speed;
 kbutton_t	in_up, in_down;
 
-#define MAX_KBUTTONS 16
+#define MAX_KBUTTONS 17	// NicJK: 16 is the Manual Block Button (+block, BUTTON_BLOCK)
 
 kbutton_t	in_buttons[MAX_KBUTTONS];
 
@@ -794,6 +794,8 @@ void IN_Button14Down(void) {IN_KeyDown(&in_buttons[14]);}
 void IN_Button14Up(void) {IN_KeyUp(&in_buttons[14]);}
 void IN_Button15Down(void) {IN_KeyDown(&in_buttons[15]);}
 void IN_Button15Up(void) {IN_KeyUp(&in_buttons[15]);}
+void IN_BlockDown(void) {IN_KeyDown(&in_buttons[16]);}	// NicJK: the Manual Block Button
+void IN_BlockUp(void) {IN_KeyUp(&in_buttons[16]);}
 
 void IN_CenterView (void) {
 	cl.viewangles[PITCH] = -SHORT2ANGLE(cl.snap.ps.delta_angles[PITCH]);
@@ -1239,6 +1241,17 @@ CL_CmdButtons
 */
 void CL_CmdButtons( usercmd_t *cmd ) {
 	int		i;
+	static qboolean blockWasUnfocused = qfalse;
+	const qboolean unfocused = ( com_unfocused->integer || com_minimized->integer ) ? qtrue : qfalse;
+
+	// NicJK: the Manual Block Button is let go when the game loses focus - its key may be released in another window,
+	// where the game never hears it (opening a menu, the console or chat already releases every held key)
+	if ( unfocused && !blockWasUnfocused ) {
+		in_buttons[16].down[0] = in_buttons[16].down[1] = 0;
+		in_buttons[16].active = qfalse;
+		in_buttons[16].wasPressed = qfalse;
+	}
+	blockWasUnfocused = unfocused;
 
 	//
 	// figure button bits
@@ -1250,6 +1263,13 @@ void CL_CmdButtons( usercmd_t *cmd ) {
 			cmd->buttons |= 1 << i;
 		}
 		in_buttons[i].wasPressed = qfalse;
+	}
+	// NicJK: the Manual Block Button only with the player's cg_manualBlock 1, to a server that reads it, and not while
+	// a menu, the console or chat has the keys
+	if ( cmd->buttons & BUTTON_BLOCK ) {
+		if ( !clc.serverUcmd32 || !clc.userinfoUcmd32 || !Cvar_VariableIntegerValue( "cg_manualBlock" ) || Key_GetCatcher() ) {
+			cmd->buttons &= ~BUTTON_BLOCK;
+		}
 	}
 
 	if (cmd->buttons & BUTTON_FORCEPOWER)
@@ -1635,12 +1655,14 @@ void CL_WritePacket( void ) {
 		key ^= Com_HashKey(clc.serverCommands[ clc.serverCommandSequence & (MAX_RELIABLE_COMMANDS-1) ], 32);
 
 		// write all the commands, including the predicted command
+		msg_ucmdButtonBits = ( clc.serverUcmd32 && clc.userinfoUcmd32 ) ? 32 : 16;	// NicJK: the buttons field as the server reads it
 		for ( i = 0 ; i < count ; i++ ) {
 			j = (cl.cmdNumber - count + i + 1) & REAL_CMD_MASK;//Loda - FPS UNLOCK ENGINE
 			cmd = &cl.cmds[j];
 			MSG_WriteDeltaUsercmdKey (&buf, key, oldcmd, cmd);
 			oldcmd = cmd;
 		}
+		msg_ucmdButtonBits = 16;
 
 		if (cl.gcmdSentValue)
 		{ //hmm, just clear here, I guess.. hoping it will resolve issues with gencmd values sometimes not going through.
@@ -1778,6 +1800,8 @@ static const cmdList_t inputCmds[] =
 	{ "-button14", NULL, IN_Button14Up, NULL },
 	{ "+button15", "Button 15", IN_Button15Down, NULL },
 	{ "-button15", NULL, IN_Button15Up, NULL },
+	{ "+block", "Manual Block (held; with cg_manualBlock 1 and a server that allows it)", IN_BlockDown, NULL },
+	{ "-block", NULL, IN_BlockUp, NULL },
 	{ "+mlook", "Hold to use mouse look", IN_MLookDown, NULL },
 	{ "-mlook", NULL, IN_MLookUp, NULL },
 	{ "sv_saberswitch", "Holster/activate lightsaber", IN_GenCMD1, NULL },

@@ -1635,6 +1635,38 @@
 				hide			keybindstatus
 			}
 		}
+		itemDef 
+		{
+			name				manualblockbind
+			group				attackcontrols
+			type				ITEM_TYPE_BIND
+			text				"Manual Block"
+			cvar				"+block"
+			rect				260 230 340 14
+			textalign			ITEM_ALIGN_RIGHT
+			textalignx			174
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			.615 .615 .956 1
+			visible				0
+			descText			"Hold to block (Manual Block Button on, in the saber options)"
+			action 
+			{ 
+				play			sound/interface/button1
+			}
+
+			mouseenter 
+			{ 
+				show			highlight4
+				show			keybindstatus
+			}
+			mouseexit 
+			{ 
+				hide			highlight4
+				hide			keybindstatus
+			}
+		}
 
 		itemDef 
 		{

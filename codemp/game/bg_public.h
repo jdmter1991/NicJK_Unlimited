@@ -1718,7 +1718,7 @@ typedef enum {
 	LS_REFLECT_LR,
 	LS_REFLECT_LL,
 
-#ifdef _CGAME
+// (NicJK: in every module - its own server uses them with g_spAttacks)
 	// JA+ moves
 	LS_SPINATTACK_JAPLUS,
 	LS_MELEE_BACKKICK,
@@ -1726,7 +1726,9 @@ typedef enum {
 	LS_JUMP_BACKKICK_SPIN,
 	LS_JUMP_BACKFLIP_ATCK,
 	LS_FLIP_STAB,
-#endif
+	// NicJK: Single Player boss melee (g_bossMelee)
+	LS_ALORA_SPIN_THROW,
+
 
 	LS_MOVE_MAX//
 } saberMoveName_t;
@@ -1997,6 +1999,8 @@ qboolean BG_InReboundRelease( int anim );
 qboolean BG_InBackFlip( int anim );
 qboolean BG_DirectFlippingAnim( int anim );
 qboolean BG_SaberInAttack( int move );
+qboolean BG_InLedgeMove( int anim );		// NicJK: a ledge-grab animation (grab, hold, left, right, pull up)
+qboolean In_LedgeIdle( int anim );			// NicJK: grabbing or holding a ledge
 qboolean BG_SaberInSpecial( int move );
 qboolean BG_KickMove( int move );
 qboolean BG_SaberInIdle( int move );

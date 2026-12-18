@@ -266,6 +266,27 @@ qboolean BG_SaberInAttackPure( int move )
 	}
 	return qfalse;
 }
+// NicJK: the ledge grab's animations (the ledge grab, from the Open Jedi Project's GPL code - see bg_pmove.c)
+qboolean BG_InLedgeMove( int anim )
+{
+	switch ( anim )
+	{
+	case BOTH_LEDGE_GRAB:
+	case BOTH_LEDGE_HOLD:
+	case BOTH_LEDGE_LEFT:
+	case BOTH_LEDGE_RIGHT:
+	case BOTH_LEDGE_MERCPULL:
+		return qtrue;
+	default:
+		return qfalse;
+	}
+}
+
+qboolean In_LedgeIdle( int anim )
+{
+	return ( anim == BOTH_LEDGE_GRAB || anim == BOTH_LEDGE_HOLD ) ? qtrue : qfalse;
+}
+
 qboolean BG_SaberInAttack( int move )
 {
 	if ( move >= LS_A_TL2BR && move <= LS_A_T2B )
@@ -323,17 +344,16 @@ qboolean BG_SaberInAttack( int move )
 	case LS_PULL_ATTACK_STAB:
 	case LS_PULL_ATTACK_SWING:
 	case LS_SPINATTACK_ALORA:
+	case LS_ALORA_SPIN_THROW:
 	case LS_DUAL_FB:
 	case LS_DUAL_LR:
 	case LS_HILT_BASH:
-#ifdef _CGAME
 	case LS_SPINATTACK_JAPLUS:
 	case LS_MELEE_BACKKICK:
 	case LS_MELEE_SPINKICK:
 	case LS_JUMP_BACKKICK_SPIN:
 	case LS_JUMP_BACKFLIP_ATCK:
 	case LS_FLIP_STAB:
-#endif
 		return qtrue;
 		break;
 	}
@@ -423,17 +443,16 @@ qboolean BG_SaberInSpecial( int move )
 	case LS_PULL_ATTACK_STAB:
 	case LS_PULL_ATTACK_SWING:
 	case LS_SPINATTACK_ALORA:
+	case LS_ALORA_SPIN_THROW:
 	case LS_DUAL_FB:
 	case LS_DUAL_LR:
 	case LS_HILT_BASH:
-#ifdef _CGAME
 	case LS_SPINATTACK_JAPLUS:
 	case LS_MELEE_BACKKICK:
 	case LS_MELEE_SPINKICK:
 	case LS_JUMP_BACKKICK_SPIN:
 	case LS_JUMP_BACKFLIP_ATCK:
 	case LS_FLIP_STAB:
-#endif
 		return qtrue;
 	}
 	return qfalse;
@@ -455,14 +474,13 @@ qboolean BG_KickMove( int move )
 	case LS_KICK_R_AIR:
 	case LS_KICK_L_AIR:
 	case LS_HILT_BASH:
-#ifdef _CGAME
 	case LS_MELEE_BACKKICK:
 	case LS_MELEE_SPINKICK:
 	case LS_JUMP_BACKKICK_SPIN:
-	case LS_JUMP_BACKFLIP_ATCK:
-	case LS_FLIP_STAB:
-#endif
 		return qtrue;
+	case LS_JUMP_BACKFLIP_ATCK:
+	case LS_FLIP_STAB:	// kicks with the animations; NicJK's stand-ins are saber flips
+		return (qboolean)NJK_ON_JAPLUS();
 #ifdef _CGAME
 	case LS_A_BACKFLIP_ATK: //JA+ kicks with it when new DFAs are on
 		return (qboolean)JAPLUS_SERVER_HAS(JAPLUS_CINFO_NEWDFA);
@@ -810,6 +828,18 @@ int BG_InGrappleMove(int anim)
 		}
 	}
 #endif
+	if ( NJK_SPFORCES() >= 2 )
+	{//NicJK: the Sith Kiss and Jedi Tornado (g_spForces 2) on its own server
+		switch ( anim )
+		{
+		case BOTH_FORCE_DRAIN_GRAB_START:
+		case BOTH_FORCE_DRAIN_GRAB_HOLD:
+			return 2;
+		case BOTH_FORCE_DRAIN_GRABBED:
+		case BOTH_COWER1_START:
+			return 3;
+		}
+	}
 
 	switch (anim)
 	{

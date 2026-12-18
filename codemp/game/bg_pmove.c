@@ -2043,6 +2043,10 @@ static float BG_ForceWallJumpStrength( void )
 
 qboolean PM_AdjustAngleForWallJump( playerState_t *ps, usercmd_t *ucmd, qboolean doMove )
 {
+	if ( BG_InLedgeMove( ps->legsAnim ) && ( ps->pm_flags & PMF_STUCK_TO_WALL ) )
+	{//NicJK: holding a ledge - the ledge grab handles it
+		return qfalse;
+	}
 	if ( ( ( BG_InReboundJump( ps->legsAnim ) || BG_InReboundHold( ps->legsAnim ) )
 			&& ( BG_InReboundJump( ps->torsoAnim ) || BG_InReboundHold( ps->torsoAnim ) ) )
 		|| (pm->ps->pm_flags&PMF_STUCK_TO_WALL) )
@@ -2253,6 +2257,284 @@ void PM_GrabWallForJump( int anim )
 	PM_SetAnim( SETANIM_BOTH, anim, SETANIM_FLAG_RESTART|SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
 	PM_AddEvent( EV_JUMP );//make sound for grab
 	pm->ps->pm_flags |= PMF_STUCK_TO_WALL;
+}
+
+/*
+=============================================================================
+NicJK: ledge grab (g_ledgeGrab, off by default) - the ledge grab. The movement is the Open Jedi Project's
+(OJP Enhanced, GPL-2.0, github.com/OpenJediProject/OJP: LedgeTrace, PM_CheckGrab, PM_AdjustAngleForWallGrap); the
+rules added are reimplemented here: every distance scaled by the player's model scale, no grab close to the
+ground or during a saber attack, real clients only. The five BOTH_LEDGE_* animations are OJP's (NicJK's
+_humanoid.gla; see OJP_readme.txt). A model whose animations lack them does not grab.
+Jump at a wall's top edge and hold on; left / right shimmy, back lets go, forward pulls up.
+=============================================================================
+*/
+#define LEDGE_GRAB_MAXHEIGHT	70.0f	// (OJP's distances, for a model at its normal size)
+#define LEDGE_GRAB_HEIGHT		52.4f
+#define LEDGE_GRAB_MINHEIGHT	40.0f
+#define LEDGE_GRAB_DISTANCE		40.0f
+#define LEDGE_HOR_OFFSET		22.3f
+#define LEDGE_MIN_GROUND		20.0f	// (at least 20 + 20 x scale above the ground)
+
+static float PM_LedgeScale( void )
+{
+	return ( pm->ps->iModelScale > 0 ) ? pm->ps->iModelScale / 100.0f : 1.0f;
+}
+
+// the ledge animations exist for this player's model (its own animation set, not a stand-in)
+static qboolean PM_HasLedgeAnims( void )
+{
+	const animation_t *a = pm->animations;
+	if ( !a || a[BOTH_LEDGE_GRAB].numFrames <= 0 || a[BOTH_LEDGE_MERCPULL].numFrames <= 0 )
+		return qfalse;
+	return ( a[BOTH_LEDGE_GRAB].firstFrame != a[BOTH_STAND1].firstFrame ) ? qtrue : qfalse;
+}
+
+// how far into its legs animation the player is (0..1)
+static float PM_LegsAnimPoint( playerState_t *ps )
+{
+	const animation_t *a = &pm->animations[ps->legsAnim];
+	const int len = a->numFrames * abs( a->frameLerp );
+	if ( len <= 0 )
+		return 1.0f;
+	return 1.0f - (float)ps->legsTimer / (float)len;
+}
+
+void BG_LetGoofLedge( playerState_t *ps )
+{
+	ps->pm_flags &= ~PMF_STUCK_TO_WALL;
+	ps->torsoTimer = 0;
+	ps->legsTimer = 0;
+}
+
+static void PM_SetVelocityforLedgeMove( playerState_t *ps, int anim )
+{
+	vec3_t fwdAngles, moveDir;
+	const float point = PM_LegsAnimPoint( ps );
+	const float scale = PM_LedgeScale();
+
+	VectorClear( ps->velocity );
+	VectorSet( fwdAngles, 0, ps->viewangles[YAW], 0 );
+	switch ( anim )
+	{
+	case BOTH_LEDGE_LEFT:
+	case BOTH_LEDGE_RIGHT:
+		if ( point > 0.333f && point < 0.666f )
+		{//the shimmy's middle third moves along the wall
+			AngleVectors( fwdAngles, NULL, moveDir, NULL );
+			VectorScale( moveDir, ( anim == BOTH_LEDGE_LEFT ? -30.0f : 30.0f ) * scale, ps->velocity );
+		}
+		break;
+	case BOTH_LEDGE_MERCPULL:
+		if ( point > 0.8f && point < 0.925f )
+			ps->velocity[2] = 154.0f * scale;
+		else if ( point > 0.7f && point < 0.75f )
+			ps->velocity[2] = 26.0f * scale;
+		else if ( point > 0.375f && point < 0.7f )
+			ps->velocity[2] = 140.0f * scale;
+		else if ( point < 0.375f )
+		{
+			AngleVectors( fwdAngles, moveDir, NULL, NULL );
+			VectorScale( moveDir, 140.0f * scale, ps->velocity );
+		}
+		break;
+	default:	// grab, hold: still
+		break;
+	}
+}
+
+static qboolean PM_LedgeGrabableEntity( int entityNum )
+{//world and movers can be held; not people, items, missiles
+	bgEntity_t *ent = PM_BGEntForNum( entityNum );
+
+	if ( !ent )
+		return qtrue;
+	switch ( ent->s.eType )
+	{
+	case ET_PLAYER:
+	case ET_ITEM:
+	case ET_MISSILE:
+	case ET_SPECIAL:
+	case ET_HOLOCRON:
+	case ET_NPC:
+		return qfalse;
+	default:
+		return qtrue;
+	}
+}
+
+// holding a ledge: view stuck to the wall, shimmy / let go / pull up, no other movement
+static void PM_AdjustAngleForWallGrap( playerState_t *ps, usercmd_t *ucmd )
+{
+	if ( !( ps->pm_flags & PMF_STUCK_TO_WALL ) || !BG_InLedgeMove( ps->legsAnim ) )
+		return;
+
+	if ( ps->legsAnim != BOTH_LEDGE_MERCPULL )
+	{
+		vec3_t traceTo, traceFrom, fwd, fwdAngles;
+		trace_t trace;
+		const float scale = PM_LedgeScale();
+
+		VectorSet( fwdAngles, 0, ps->viewangles[YAW], 0 );
+		AngleVectors( fwdAngles, fwd, NULL, NULL );
+		VectorCopy( ps->origin, traceFrom );
+		traceFrom[2] += ( LEDGE_GRAB_HEIGHT - 1.0f ) * scale;
+		VectorMA( traceFrom, LEDGE_GRAB_DISTANCE * scale, fwd, traceTo );
+		pm->trace( &trace, traceFrom, NULL, NULL, traceTo, ps->clientNum, pm->tracemask );
+		if ( trace.fraction == 1.0f || !PM_LedgeGrabableEntity( trace.entityNum ) )
+		{//the ledge is gone (a mover went away): let go
+			BG_LetGoofLedge( ps );
+			return;
+		}
+		ps->viewangles[YAW] = vectoyaw( trace.plane.normal ) + 180;
+	}
+	PM_SetPMViewAngle( ps, ps->viewangles, ucmd );
+	ucmd->angles[YAW] = ANGLE2SHORT( ps->viewangles[YAW] ) - ps->delta_angles[YAW];
+
+	if ( ps->legsTimer <= 50 )
+	{
+		if ( ps->legsAnim == BOTH_LEDGE_MERCPULL )
+		{//pulled up: done
+			ps->pm_flags &= ~PMF_STUCK_TO_WALL;
+		}
+		else
+		{
+			PM_SetAnim( SETANIM_BOTH, BOTH_LEDGE_HOLD, SETANIM_FLAG_OVERRIDE );
+			ps->torsoTimer = ps->legsTimer = 500;
+			ps->weaponTime = ps->legsTimer;	// no attacks while holding on
+		}
+	}
+	else if ( ps->legsAnim == BOTH_LEDGE_HOLD )
+	{
+		if ( ucmd->rightmove )
+		{
+			PM_SetAnim( SETANIM_BOTH, ucmd->rightmove < 0 ? BOTH_LEDGE_LEFT : BOTH_LEDGE_RIGHT,
+				SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_HOLDLESS );
+			ps->weaponTime = ps->legsTimer;
+		}
+		else if ( ucmd->forwardmove < 0 )
+		{
+			BG_LetGoofLedge( ps );
+		}
+		else if ( ucmd->forwardmove > 0 )
+		{
+			PM_SetAnim( SETANIM_BOTH, BOTH_LEDGE_MERCPULL, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_HOLDLESS );
+			ps->weaponTime = ps->legsTimer;
+		}
+		else
+		{
+			ps->torsoTimer = ps->legsTimer = 500;
+			ps->weaponTime = ps->legsTimer;
+		}
+	}
+
+	PM_SetVelocityforLedgeMove( ps, ps->legsAnim );
+	ucmd->rightmove = ucmd->upmove = ucmd->forwardmove = 0;
+}
+
+// a ledge in that direction: where to hang (lerpup, lerpfwd) and which way to face (lerpyaw)
+static qboolean PM_LedgeTrace( trace_t *trace, vec3_t dir, float *lerpup, float *lerpfwd, float *lerpyaw )
+{
+	vec3_t traceTo, traceFrom, wallangles;
+	const float scale = PM_LedgeScale();
+	const float base = pm->ps->origin[2] - LEDGE_MIN_GROUND + LEDGE_MIN_GROUND * scale;
+
+	if ( pm->ps->clientNum >= MAX_CLIENTS )
+		return qfalse;
+	if ( PM_GroundDistance() - LEDGE_MIN_GROUND + LEDGE_MIN_GROUND * scale < 2.0f * LEDGE_MIN_GROUND * scale )
+		return qfalse;		// (not from just above the ground)
+	if ( BG_SaberInAttack( pm->ps->saberMove ) || BG_SaberInTransitionAny( pm->ps->saberMove ) )
+		return qfalse;		// (not in the middle of a swing)
+
+	VectorCopy( pm->ps->origin, traceFrom );
+	traceFrom[2] = base + LEDGE_GRAB_MINHEIGHT * scale;
+	VectorMA( traceFrom, LEDGE_GRAB_DISTANCE * scale, dir, traceTo );
+	pm->trace( trace, traceFrom, NULL, NULL, traceTo, pm->ps->clientNum, pm->tracemask );
+
+	if ( trace->fraction < 1.0f && PM_LedgeGrabableEntity( trace->entityNum ) )
+	{//a wall: into it a little, then down from above to find its top
+		VectorMA( trace->endpos, 0.5f, dir, traceTo );
+		VectorCopy( traceTo, traceFrom );
+		traceFrom[2] += ( LEDGE_GRAB_MAXHEIGHT - LEDGE_GRAB_MINHEIGHT ) * scale;
+		pm->trace( trace, traceFrom, NULL, NULL, traceTo, pm->ps->clientNum, pm->tracemask );
+		if ( trace->fraction == 1.0f || trace->startsolid || !PM_LedgeGrabableEntity( trace->entityNum ) )
+			return qfalse;
+	}
+
+	vectoangles( trace->plane.normal, wallangles );
+	if ( wallangles[PITCH] > -45 )
+		return qfalse;		// no top, or too steep to stand a hand on
+
+	VectorCopy( trace->endpos, traceTo );
+	*lerpup = trace->endpos[2] - pm->ps->origin[2] - LEDGE_GRAB_HEIGHT * scale;
+	VectorCopy( pm->ps->origin, traceFrom );
+	traceTo[2] -= 1.0f;
+	traceFrom[2] = traceTo[2];
+	pm->trace( trace, traceFrom, NULL, NULL, traceTo, pm->ps->clientNum, pm->tracemask );
+	vectoangles( trace->plane.normal, wallangles );
+	if ( trace->fraction == 1.0f || wallangles[PITCH] > 20 || wallangles[PITCH] < -20 || !PM_LedgeGrabableEntity( trace->entityNum ) )
+		return qfalse;		// the wall below the edge is not upright
+	*lerpfwd = Distance( trace->endpos, traceFrom ) - LEDGE_HOR_OFFSET * scale;
+	*lerpyaw = vectoyaw( trace->plane.normal ) + 180;
+	return qtrue;
+}
+
+// in the air near a wall's top edge: take hold of it
+static void PM_CheckGrab( void )
+{
+	vec3_t checkDir, traceTo, fwdAngles;
+	trace_t trace;
+	float lerpup = 0, lerpfwd = 0, lerpyaw = 0;
+	qboolean found = qfalse;
+
+	if ( pm->ps->clientNum >= MAX_CLIENTS || pm->ps->pm_type == PM_SPECTATOR || pm->ps->pm_type == PM_JETPACK )
+		return;
+	if ( BG_InLedgeMove( pm->ps->legsAnim ) || BG_InSpecialJump( pm->ps->legsAnim ) )
+		return;
+	if ( pm->ps->groundEntityNum != ENTITYNUM_NONE || !PM_HasLedgeAnims() )
+		return;
+
+	VectorSet( fwdAngles, 0, pm->ps->viewangles[YAW], 0 );
+	AngleVectors( fwdAngles, checkDir, NULL, NULL );
+	if ( !VectorCompare( pm->ps->velocity, vec3_origin ) && PM_LedgeTrace( &trace, checkDir, &lerpup, &lerpfwd, &lerpyaw ) )
+		found = qtrue;
+	if ( !found )
+	{//none ahead: the way the player is trying to go
+		if ( pm->cmd.rightmove )
+		{
+			AngleVectors( fwdAngles, NULL, checkDir, NULL );
+			if ( pm->cmd.rightmove < 0 )
+				VectorScale( checkDir, -1, checkDir );
+		}
+		else if ( pm->cmd.forwardmove < 0 )
+		{
+			VectorScale( checkDir, -1, checkDir );
+		}
+		else
+		{
+			return;
+		}
+		VectorNormalize( checkDir );
+		if ( !PM_LedgeTrace( &trace, checkDir, &lerpup, &lerpfwd, &lerpyaw ) )
+			return;
+	}
+
+	VectorMA( pm->ps->origin, lerpfwd, checkDir, traceTo );
+	traceTo[2] += lerpup;
+	pm->trace( &trace, pm->ps->origin, pm->mins, pm->maxs, traceTo, pm->ps->clientNum, MASK_PLAYERSOLID );
+	if ( trace.fraction != 1.0f || trace.startsolid )
+		return;		// no room to hang there
+
+	pm->ps->viewangles[YAW] = lerpyaw;
+	PM_SetPMViewAngle( pm->ps, pm->ps->viewangles, &pm->cmd );
+	pm->cmd.angles[YAW] = ANGLE2SHORT( pm->ps->viewangles[YAW] ) - pm->ps->delta_angles[YAW];
+	pm->cmd.upmove = 0;
+	pm->ps->saberMove = 0;
+	pm->ps->saberHolstered = 2;		// both hands on the ledge
+	VectorCopy( trace.endpos, pm->ps->origin );
+	VectorClear( pm->ps->velocity );
+	PM_GrabWallForJump( BOTH_LEDGE_GRAB );
+	pm->ps->weaponTime = pm->ps->legsTimer;
 }
 
 #if _CGAME
@@ -3643,12 +3925,10 @@ static qboolean PM_CheckJump( void )
 									if ( dotF > 150 )
 									{
 										anim = BOTH_FORCEJUMP1;
-#ifdef _CGAME
-										if ( JAPLUS_SERVER_HAS(JAPLUS_CINFO_SPATTACKS) && (pm->ps->fd.forcePowersActive & (1 << FP_SPEED)) )
-										{//JA+ does SP's long leap with jp_allowSPattacks while speeding (its PW_SPEED is only 100ms ahead, too short to predict with)
+										if ( NJK_SPATTACKS() && (pm->ps->fd.forcePowersActive & (1 << FP_SPEED)) )
+										{//does SP's long leap with g_spAttacks while speeding (its PW_SPEED is only 100ms ahead, too short to predict with)
 											anim = (pm->cmd.buttons & BUTTON_ATTACK) ? BOTH_FORCELONGLEAP_ATTACK : BOTH_FORCELONGLEAP_START;
 										}
-#endif
 									}
 									else if ( dotF < -150 )
 									{
@@ -3679,15 +3959,13 @@ static qboolean PM_CheckJump( void )
 								case BOTH_FORCEJUMP1:
 									newAnim = BOTH_FORCELAND1;//BOTH_FORCEINAIR1;
 									break;
-#ifdef _CGAME
 								case BOTH_FORCELONGLEAP_START:
 								case BOTH_FORCELONGLEAP_ATTACK:
-									if ( cgs.serverMod == SVMOD_JAPLUS )
+									if ( NJK_ON_JAPLUS() || NJK_SPATTACKS() )
 									{
 										newAnim = BOTH_FORCELONGLEAP_LAND;
 									}
 									break;
-#endif
 								case BOTH_FORCEJUMPBACK1:
 									newAnim = BOTH_FORCELANDBACK1;//BOTH_FORCEINAIRBACK1;
 									break;
@@ -4983,6 +5261,10 @@ static void PM_AirMove( void ) {
 			PM_CheckJump();
 		}
 #endif
+		if ( NJK_LEDGEGRAB() )
+		{//NicJK: the ledge grab
+			PM_CheckGrab();
+		}
 	}
 	PM_Friction();
 
@@ -10473,6 +10755,7 @@ static void PM_Weapon( void )
 #ifdef _CGAME
 		&& !PM_JAPlusSpecialJumpCanAttack()
 #endif
+		&& !(NJK_SPATTACKS() && pm->ps->legsAnim == BOTH_FORCELONGLEAP_START)	// SP attacks: attack early in the long leap is the leap attack (NicJK's own server too)
 		) ||
 		BG_InRoll(pm->ps, pm->ps->legsAnim) ||
 		PM_InRollComplete(pm->ps, pm->ps->legsAnim))
@@ -12288,10 +12571,14 @@ void BG_AdjustClientSpeed(playerState_t *ps, usercmd_t *cmd, int svTime)
 		{
 			//keep grip at normal runspeed if in racemode like jk2
 		}
+		else if (NJK_GRIPSPEED() > 0.0f)
+		{//NicJK: the g_gripSpeedScale
+			ps->speed *= (NJK_GRIPSPEED() < 0.4f) ? 0.4f : (NJK_GRIPSPEED() > 1.01f) ? 1.01f : NJK_GRIPSPEED();
+		}
 #ifdef _GAME
 		else if (JK2O_TWEAKFORCE & FT_FASTGRIP)
 #else
-		if (cgs.serverMod == SVMOD_JAPLUS || (cgs.serverMod == SVMOD_JAPRO && cgs.jcinfo & JAPRO_CINFO_FASTGRIP))
+		else if (cgs.serverMod == SVMOD_JAPLUS || (cgs.serverMod == SVMOD_JAPRO && cgs.jcinfo & JAPRO_CINFO_FASTGRIP))
 #endif
 			ps->speed *= 0.8f;
 		else
@@ -12299,6 +12586,22 @@ void BG_AdjustClientSpeed(playerState_t *ps, usercmd_t *cmd, int svTime)
 	}
 //[JAPRO - Serverside + Clientside - Force - Add fast grip option - End]
 
+	if (NJK_FORCECOMBO())
+	{//NicJK: the g_forceCombo - speed x1.7, rage x1.3 on top of it, the slowdown after rage only while it is off
+		if (ps->fd.forcePowersActive & (1 << FP_SPEED))
+		{
+			ps->speed *= 1.7f;
+		}
+		if (ps->fd.forcePowersActive & (1 << FP_RAGE))
+		{
+			ps->speed *= 1.3f;
+		}
+		else if (ps->fd.forceRageRecoveryTime > svTime)
+		{
+			ps->speed *= 0.75f;
+		}
+	}
+	else
 //JAPRO - Serverside - Force Combo - Start
 #ifdef _GAME
  	if ((JK2O_TWEAKFORCE & FT_FORCECOMBO) && ps->fd.forcePowersActive & (1 << FP_SPEED) && ps->fd.forcePowersActive & (1 << FP_RAGE))
@@ -14326,17 +14629,85 @@ static void PM_JAPlusNewMoveControl( qboolean *stiffenedUp )
 #undef PM_ANY_MOVE_INPUT
 #endif
 
-// MB2-style manual block: the movement keys of a guard with attack held give the side blocked, in the
-// guarding player's own view (W top, A left, D right, W+A top left ... S+A bottom left); -1 none
-int BG_MB2ManualBlockQuad( int forwardmove, int rightmove ) {
-	if ( forwardmove > 0 ) return ( rightmove < 0 ) ? Q_TL : ( ( rightmove > 0 ) ? Q_TR : Q_T );
-	if ( forwardmove < 0 ) return ( rightmove < 0 ) ? Q_BL : ( ( rightmove > 0 ) ? Q_BR : -1 );
-	return ( rightmove < 0 ) ? Q_L : ( ( rightmove > 0 ) ? Q_R : -1 );
+// NicJK: the Manual Block Button (BUTTON_BLOCK, +block). Which code owns the block input: every saber system NicJK
+// has - JKA, JK2 1.02 and jka_jk2_1.02 - uses the shared button; a system with a block of its own (a faithful port
+// such as Revenge of the Sith would be) returns SABER_BLOCK_INPUT_NATIVE here, and then the shared button does nothing.
+saberBlockInputPolicy_t BG_SaberBlockInputPolicy( void ) {
+	return SABER_BLOCK_INPUT_SHARED;
+}
+
+// held this frame: allowed by the server, the system uses the shared button, and a lit saber in hand, alive
+qboolean BG_ManualBlockHeld( const playerState_t *ps, const usercmd_t *cmd ) {
+	return ( NJK_MANUALBLOCK_ALLOWED() && BG_SaberBlockInputPolicy() == SABER_BLOCK_INPUT_SHARED
+		&& (cmd->buttons & BUTTON_BLOCK) && ps->clientNum < MAX_CLIENTS
+		&& ps->weapon == WP_SABER && !ps->saberInFlight && !BG_SabersOff( ps )
+		&& ps->stats[STAT_HEALTH] > 0 && ps->pm_type == PM_NORMAL ) ? qtrue : qfalse;
+}
+
+// every pmove, before anything reads the command: while the block is held the player defends - no swing, kick,
+// kata or throw starts (attack and alt attack let go) and he moves at walking pace. playerState userInt3 is the
+// block state (1 while held), recomputed each frame from the command, so nothing stays stuck after death, respawn,
+// a weapon or saber change or a disconnect. What it blocks is the system's own decision (WP_SaberCanBlock and
+// WP_SaberCanBlock_JK2 on the server, from its own copy of this state).
+void BG_ManualBlockCmd( playerState_t *ps, usercmd_t *cmd ) {
+	if ( !BG_ManualBlockHeld( ps, cmd ) ) {
+		ps->userInt3 = 0;
+		return;
+	}
+	ps->userInt3 = 1;
+	cmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+	if ( cmd->forwardmove > 64 ) cmd->forwardmove = 64;
+	if ( cmd->forwardmove < -64 ) cmd->forwardmove = -64;
+	if ( cmd->rightmove > 64 ) cmd->rightmove = 64;
+	if ( cmd->rightmove < -64 ) cmd->rightmove = -64;
+}
+
+// NicJK: the Manual Block Button's stance - while the block is held with the saber at rest, the torso holds a block
+// pose that follows the movement keys, in the player's own view: none the idle guard (BOTH_MANUALBLOCK_GUARD, the
+// user's pose - saber in both hands; a skeleton whose animation.cfg lacks it uses the top parry), W top, W+A / W+D top
+// left / right, A / D left / right (the upper side parries: the game has no level side parry), S+A / S+D bottom left /
+// right, S alone the idle guard. Each style its own parry set (single, dual, staff). Only at rest (LS_READY): a block
+// that happens plays the system's own parry, and the block pose comes back after it. The timer is kept topped up so
+// walking / standing do not take the torso back. What is blocked stays the saber system's decision.
+void PM_ManualBlockStance( void ) {
+	// pose sets: top, top right, top left, bottom right, bottom left
+	static const int poseSingle[5] = { BOTH_P1_S1_T_, BOTH_P1_S1_TR, BOTH_P1_S1_TL, BOTH_P1_S1_BR, BOTH_P1_S1_BL };
+	static const int poseDual[5] = { BOTH_P6_S6_T_, BOTH_P6_S6_TR, BOTH_P6_S6_TL, BOTH_P6_S6_BR, BOTH_P6_S6_BL };
+	static const int poseStaff[5] = { BOTH_P7_S7_T_, BOTH_P7_S7_TR, BOTH_P7_S7_TL, BOTH_P7_S7_BR, BOTH_P7_S7_BL };
+	const int *poses = poseSingle;
+	const int fm = pm->cmd.forwardmove, rm = pm->cmd.rightmove;
+	int dir = -1, guardAnim;
+
+	if ( !pm->ps->userInt3 || pm->ps->weapon != WP_SABER || pm->ps->clientNum >= MAX_CLIENTS
+		|| pm->ps->weaponTime > 0 || pm->ps->forceHandExtend != HANDEXTEND_NONE
+		|| pm->ps->saberMove != LS_READY
+		|| BG_SabersOff( pm->ps ) || pm->ps->saberInFlight || pm->ps->stats[STAT_HEALTH] <= 0 )
+	{
+		return;
+	}
+	if ( pm->ps->fd.saberAnimLevel == SS_DUAL )
+		poses = poseDual;
+	else if ( pm->ps->fd.saberAnimLevel == SS_STAFF )
+		poses = poseStaff;
+
+	if ( fm > 0 )		dir = ( rm > 0 ) ? 1 : ( ( rm < 0 ) ? 2 : 0 );	// W: top right / top left / top
+	else if ( fm < 0 )	dir = ( rm > 0 ) ? 3 : ( ( rm < 0 ) ? 4 : -1 );	// S: bottom right / bottom left / the guard
+	else if ( rm > 0 )	dir = 1;										// D: right
+	else if ( rm < 0 )	dir = 2;										// A: left
+
+	if ( dir >= 0 )
+		guardAnim = poses[dir];
+	else if ( poses == poseSingle )
+		guardAnim = ( pm->animations[BOTH_MANUALBLOCK_GUARD].numFrames > 0 ) ? BOTH_MANUALBLOCK_GUARD : BOTH_P1_S1_T_;
+	else
+		guardAnim = poses[0];
+	PM_SetAnim( SETANIM_TORSO, guardAnim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD );
+	if ( pm->ps->torsoAnim == guardAnim && pm->ps->torsoTimer < 100 )
+		pm->ps->torsoTimer = 100;
 }
 
 void PmoveSingle (pmove_t *pmove) {
-	if ( JK2SABER() && pmove->ps->clientNum < MAX_CLIENTS ) { PmoveSingle_JK2( pmove ); return; } // JK2 1.02 (bg_pmove_jk2.c)
-	int mb2ManualQuad = -1;
+	if ( JK2SABER() && pmove->ps->clientNum < MAX_CLIENTS ) { BG_ManualBlockCmd( pmove->ps, &pmove->cmd ); PmoveSingle_JK2( pmove ); return; } // JK2 1.02 (bg_pmove_jk2.c)
 	qboolean stiffenedUp = qfalse;
 	float gDist = 0;
 	qboolean noAnimate = qfalse;
@@ -14345,38 +14716,7 @@ void PmoveSingle (pmove_t *pmove) {
 	pm = pmove;
 	PM_WeaponDefCmd();	// NicJK: a weapon of its own picked: its base, and which
 
-	// MB2-style manual block (g_mb2manualblock): alt attack held with a lit saber is the guard.
-	// While guarding there is no saber throw, kick or kata from alt attack, and no running.
-	// Alt attack together with use is the saber throw. userInt3 carries the guard to everyone.
-	if ( MB2BLOCK() && pm->ps->weapon == WP_SABER && pm->ps->clientNum < MAX_CLIENTS )
-	{
-		const qboolean guard = ( (pm->cmd.buttons & BUTTON_ALT_ATTACK) && !(pm->cmd.buttons & BUTTON_USE)
-			&& !pm->ps->saberInFlight && !BG_SabersOff( pm->ps ) && pm->ps->stats[STAT_HEALTH] > 0 ) ? qtrue : qfalse;
-
-		pm->ps->userInt3 = guard ? 1 : 0;
-		if ( guard )
-		{
-			// guard with attack held is a manual block, not a swing (the server times it and decides it)
-			if ( pm->cmd.buttons & BUTTON_ATTACK )
-			{
-				mb2ManualQuad = BG_MB2ManualBlockQuad( pm->cmd.forwardmove, pm->cmd.rightmove );
-				pm->cmd.buttons &= ~BUTTON_ATTACK;
-			}
-			pm->cmd.buttons &= ~BUTTON_ALT_ATTACK;
-			if ( pm->cmd.forwardmove > 64 ) pm->cmd.forwardmove = 64;
-			if ( pm->cmd.forwardmove < -64 ) pm->cmd.forwardmove = -64;
-			if ( pm->cmd.rightmove > 64 ) pm->cmd.rightmove = 64;
-			if ( pm->cmd.rightmove < -64 ) pm->cmd.rightmove = -64;
-		}
-		else if ( (pm->cmd.buttons & BUTTON_ALT_ATTACK) && (pm->cmd.buttons & BUTTON_USE) )
-		{
-			pm->cmd.buttons &= ~BUTTON_USE;	// the throw, not a use
-		}
-	}
-	else if ( MB2BLOCK() )
-	{
-		pm->ps->userInt3 = 0;
-	}
+	BG_ManualBlockCmd( pm->ps, &pm->cmd );	// NicJK: the Manual Block Button
 
 #ifdef _CGAME
 	if (cgs.serverMod != SVMOD_JAPLUS || pm->ps->weapon != WP_MELEE) {
@@ -14470,6 +14810,7 @@ void PmoveSingle (pmove_t *pmove) {
 		pm->ps->saberMove == LS_A_BACKSTAB || pm->ps->saberMove == LS_A_FLIP_STAB ||
 		pm->ps->saberMove == LS_A_FLIP_SLASH || pm->ps->saberMove == LS_A_JUMP_T__B_ ||
 		pm->ps->saberMove == LS_DUAL_LR || pm->ps->saberMove == LS_DUAL_FB
+		|| pm->ps->saberMove == LS_ALORA_SPIN_THROW	// (rooted, as Alora)
 #ifdef _CGAME
 		|| (cgs.serverMod == SVMOD_JAPLUS && (pm->ps->saberMove == LS_SPINATTACK_ALORA || pm->ps->saberMove == LS_SPINATTACK_JAPLUS))
 #endif
@@ -14535,6 +14876,14 @@ void PmoveSingle (pmove_t *pmove) {
 			PM_JAPlusNewMoveControl(&stiffenedUp);
 		}
 #endif
+	}
+	else if (pm->ps->torsoAnim == BOTH_ALORA_SPIN_THROW && pm->ps->forceHandExtend == HANDEXTEND_TAUNT && NJK_SPFORCES() >= 2)
+	{//Jedi Tornado (g_spForces 2): the thrower spins where he stands
+		stiffenedUp = qtrue;
+	}
+	else if (pm->ps->legsAnim == BOTH_TAVION_SCEPTERGROUND && pm->ps->legsTimer > 0)
+	{//Tavion's ground slam (g_bossMelee): rooted, as in Single Player
+		stiffenedUp = qtrue;
 	}
 	else if (BG_InGrappleMove(pm->ps->torsoAnim))
 	{
@@ -14756,6 +15105,28 @@ void PmoveSingle (pmove_t *pmove) {
 		}
 	}
 
+	if (NJK_SPFORCES() && (pm->cmd.forwardmove || pm->cmd.rightmove || pm->cmd.upmove || (pm->cmd.buttons & (BUTTON_ATTACK|BUTTON_ALT_ATTACK))))
+	{//the Single Player Force animations (g_spForces) give way as soon as you move or attack
+		switch (pm->ps->torsoAnim)
+		{
+		case BOTH_MINDTRICK1: case BOTH_MINDTRICK2:
+		case BOTH_FORCEHEAL_START: case BOTH_FORCEHEAL_STOP: case BOTH_FORCEHEAL_QUICK:
+		case BOTH_FORCE_RAGE:
+		case BOTH_FORCE_DRAIN: case BOTH_FORCE_DRAIN_START: case BOTH_FORCE_DRAIN_HOLD: case BOTH_FORCE_DRAIN_RELEASE:
+		case BOTH_FORCE_ABSORB: case BOTH_FORCE_ABSORB_START: case BOTH_FORCE_ABSORB_END:
+		case BOTH_FORCE_PROTECT: case BOTH_FORCE_PROTECT_FAST:
+			if (pm->ps->forceHandExtend == HANDEXTEND_TAUNT)
+			{
+				pm->ps->forceHandExtendTime = 0;
+				pm->ps->torsoTimer = 0;
+				pm->ps->legsTimer = 0;
+			}
+			break;
+		default:
+			break;
+		}
+	}
+
 	if (stiffenedUp)
 	{
 		pm->cmd.forwardmove = 0;
@@ -14919,6 +15290,7 @@ void PmoveSingle (pmove_t *pmove) {
 //	PM_AdjustAngleForWallRun(pm->ps, &pm->cmd, qtrue);
 //	PM_AdjustAnglesForStabDown( pm->ps, &pm->cmd );
 	PM_AdjustAngleForWallJump( pm->ps, &pm->cmd, qtrue );
+	PM_AdjustAngleForWallGrap( pm->ps, &pm->cmd );	// NicJK: holding a ledge (g_ledgeGrab)
 	PM_AdjustAngleForWallRunUp( pm->ps, &pm->cmd, qtrue );
 	PM_AdjustAngleForWallRun( pm->ps, &pm->cmd, qtrue );
 
@@ -15940,38 +16312,7 @@ void PmoveSingle (pmove_t *pmove) {
 		PM_Footsteps();
 	}
 
-	// MB2-style manual block: a plain guard keeps the style's own stance (as in MB2); a manual block (guard
-	// with attack held and a direction key) shows the parry pose for that side. The timer is kept topped up
-	// so the walking/standing animations do not take the torso back while it is held.
-	if ( mb2ManualQuad >= 0 && pm->ps->userInt3 && pm->ps->weapon == WP_SABER && pm->ps->clientNum < MAX_CLIENTS
-		&& pm->ps->weaponTime <= 0 && pm->ps->forceHandExtend == HANDEXTEND_NONE
-		&& ( pm->ps->saberMove == LS_READY || ( pm->ps->saberMove >= LS_PARRY_UP && pm->ps->saberMove <= LS_PARRY_LL ) )
-		&& !BG_SabersOff( pm->ps ) && !pm->ps->saberInFlight && pm->ps->stats[STAT_HEALTH] > 0 )
-	{
-		static const int poseSingle[] = { BOTH_P1_S1_T_, BOTH_P1_S1_TR, BOTH_P1_S1_TR, BOTH_P1_S1_BR, BOTH_P1_S1_BR, BOTH_P1_S1_BL, BOTH_P1_S1_TL, BOTH_P1_S1_TL };
-		static const int poseDual[] = { BOTH_P6_S6_T_, BOTH_P6_S6_TR, BOTH_P6_S6_TR, BOTH_P6_S6_BR, BOTH_P6_S6_BR, BOTH_P6_S6_BL, BOTH_P6_S6_TL, BOTH_P6_S6_TL };
-		static const int poseStaff[] = { BOTH_P7_S7_T_, BOTH_P7_S7_TR, BOTH_P7_S7_TR, BOTH_P7_S7_BR, BOTH_P7_S7_BR, BOTH_P7_S7_BL, BOTH_P7_S7_TL, BOTH_P7_S7_TL };
-		// pose index: top, top right, right, bottom right, (unused), bottom left, left, top left
-		int idx, guardAnim;
-		switch ( mb2ManualQuad ) {
-		case Q_T:  idx = 0; break;
-		case Q_TR: idx = 1; break;
-		case Q_R:  idx = 2; break;
-		case Q_BR: idx = 3; break;
-		case Q_BL: idx = 5; break;
-		case Q_L:  idx = 6; break;
-		case Q_TL: idx = 7; break;
-		default:   idx = 0; break;
-		}
-		guardAnim = poseSingle[idx];
-		if ( pm->ps->fd.saberAnimLevel == SS_DUAL )
-			guardAnim = poseDual[idx];
-		else if ( pm->ps->fd.saberAnimLevel == SS_STAFF )
-			guardAnim = poseStaff[idx];
-		PM_SetAnim( SETANIM_TORSO, guardAnim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD );
-		if ( pm->ps->torsoAnim == guardAnim && pm->ps->torsoTimer < 100 )
-			pm->ps->torsoTimer = 100;
-	}
+	PM_ManualBlockStance();	// NicJK: the Manual Block Button's stance
 
 	// entering / leaving water splashes
 	PM_WaterEvents();
