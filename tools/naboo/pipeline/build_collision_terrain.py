@@ -120,7 +120,9 @@ if CLIFF is not None and CLIFF.any():
     _full = np.zeros((g.shape[0] - 1, g.shape[1] - 1), bool)
     _full[j0:j0 + CLIFF.shape[0], i0:i0 + CLIFF.shape[1]] = CLIFF
     _rz = np.load(_rp)
-    _F, _W = _gr.cliff_mesh(g, _full, _rz["field"].astype(np.float64) if "field" in _rz.files else None)
+    _fd = _rz["field"].astype(np.float64) if "field" in _rz.files and _rz["field"].ndim >= 2 else None
+    _fl = {"cell": _rz["fill_cell"], "tri": _rz["fill_tri"].astype(np.float64), "kind": _rz["fill_kind"]} if "fill_cell" in _rz.files else None
+    _F, _W = _gr.cliff_mesh(g, _full, _fd, _fl)
     if len(_F):
         parts.append(_F)
     if len(_W):

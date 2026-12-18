@@ -1216,16 +1216,51 @@ IDENT = np.array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], np.float32)
 terrain_tiles = 0
 
 
+_NRM_G = {}
+
+
+def _floor_normals(g, F):
+    """normals for the repaired ground's floor triangles (n, 3, 3) that shade like the terrain around them: where a
+    corner lies on the terrain, the terrain's own smooth normal there (as build_terrain makes them); elsewhere (the
+    fill's surface) the mean of the faces meeting at that point, so the fill reads as part of the original ground"""
+    import ground_repair as _gr
+    key = id(g)
+    if key not in _NRM_G:
+        dzdx = np.gradient(g[:, :, 2], axis=1) / np.gradient(g[:, :, 0], axis=1)
+        dzdy = np.gradient(g[:, :, 2], axis=0) / np.gradient(g[:, :, 1], axis=0)
+        n_ = np.stack([-dzdx, -dzdy, np.ones_like(dzdx)], -1); n_ /= np.linalg.norm(n_, axis=-1, keepdims=True)
+        _NRM_G.clear(); _NRM_G[key] = n_
+    ng = _NRM_G[key]
+    p = F.reshape(-1, 3)
+    x0, y0 = g[0, 0, 0], g[0, 0, 1]
+    fx = np.clip(p[:, 0] - x0, 0, g.shape[1] - 1.001); fy = np.clip(p[:, 1] - y0, 0, g.shape[0] - 1.001)
+    i = np.floor(fx).astype(np.int64); j = np.floor(fy).astype(np.int64); tx_ = (fx - i)[:, None]; ty_ = (fy - j)[:, None]
+    nt = ng[j, i] * (1 - tx_) * (1 - ty_) + ng[j, i + 1] * tx_ * (1 - ty_) + ng[j + 1, i] * (1 - tx_) * ty_ + ng[j + 1, i + 1] * tx_ * ty_
+    tz = _gr.bilinear(g, p[:, 0], p[:, 1])
+    # smooth face normals, welded by position (1 cm)
+    fn = np.cross(F[:, 1] - F[:, 0], F[:, 2] - F[:, 0])
+    fn = np.where(fn[:, 2:3] < 0, -fn, fn)
+    k = np.round(p[:, :2] * 100).astype(np.int64)
+    _, inv = np.unique(k, axis=0, return_inverse=True)
+    inv = inv.ravel()
+    acc = np.zeros((inv.max() + 1, 3))
+    np.add.at(acc, inv, np.repeat(fn, 3, 0))
+    nf = acc[inv]; nf /= np.maximum(np.linalg.norm(nf, axis=1, keepdims=True), 1e-12)
+    on = np.abs(p[:, 2] - tz) < 0.03
+    n = np.where(on[:, None], nt, nf)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
 def cliff_part(g, cells, tmat, wall_mat, uv_for_tile, tx, ty, side, uv_g0, uv_g1):
     """vertices and triangles (engine units) of the repaired step cells of one tile: flat parts in the tile's material,
     vertical faces in the quay stone (tools/ground_repair.py)"""
     import ground_repair as _gr
-    F, W = _gr.cliff_mesh(g, cells, NEAR_FIELD)
+    F, W = _gr.cliff_mesh(g, cells, NEAR_FIELD, NEAR_FILL)
     Ps, Ns, Ts, Ms = [], [], [], []
     if len(F):
         p = F.reshape(-1, 3)
         uv = np.stack([(p[:, 0] - uv_g0[0]) / (uv_g1[0] - uv_g0[0]), (p[:, 1] - uv_g0[1]) / (uv_g1[1] - uv_g0[1])], -1)
-        Ps.append(p); Ns.append(np.tile([0.0, 0.0, 1.0], (len(p), 1))); Ts.append(uv_for_tile(uv, tx, ty, side)); Ms.append(np.full(len(F), tmat, np.int64))
+        Ps.append(p); Ns.append(_floor_normals(g, F)); Ts.append(uv_for_tile(uv, tx, ty, side)); Ms.append(np.full(len(F), tmat, np.int64))
     if len(W):
         n = np.cross(W[:, 1] - W[:, 0], W[:, 2] - W[:, 0]); n[:, 2] = 0.0
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
@@ -1320,7 +1355,7 @@ terr = scene.get("terrain_grid")
 _nd = os.path.join(dump, "meshes", "terrain_near_diag.npy")
 NEAR_DIAG = np.load(_nd) if os.path.exists(_nd) else None
 near_bounds = None
-NEAR_CLIFF = None; NEAR_FIELD = None
+NEAR_CLIFF = None; NEAR_FIELD = None; NEAR_FILL = None
 if terr:
     g = np.load(os.path.join(dump, "meshes", terr["file"]))["grid"].astype(np.float64)
     near_bounds = (g[0, 0, 0], g[0, 0, 1], g[-1, -1, 0], g[-1, -1, 1])
@@ -1336,8 +1371,13 @@ if terr:
         _gr_bases = _gr.prop_bases(dump, bounds=_gr_bounds)
         _gr_decks = _gr.deck_ends(dump, g, bounds=_gr_bounds)
         g, _gr_info, NEAR_CLIFF, NEAR_FIELD = _gr.repair_all(g, _grc, _gr_bounds, _gr_objs, _gr_bases, _gr_decks)
+        # method "fill" (tools/ground_fill.py): exact triangles for the band cells along every barrier
+        NEAR_FILL = _gr_info.pop("fill_mesh", None)
         carve_stats["ground_repair"] = _gr_info
-        np.savez(os.path.join(dump, "extras", "terrain_near_repair.npz"), cliff=NEAR_CLIFF, field=NEAR_FIELD.astype(np.float32))
+        _sv = {"cliff": NEAR_CLIFF, "field": (NEAR_FIELD if NEAR_FIELD is not None else np.zeros(1)).astype(np.float32)}
+        if NEAR_FILL is not None:
+            _sv.update(fill_cell=NEAR_FILL["cell"], fill_tri=NEAR_FILL["tri"].astype(np.float64), fill_kind=NEAR_FILL["kind"])
+        np.savez(os.path.join(dump, "extras", "terrain_near_repair.npz"), **_sv)
         print("ground repair:", _gr_info, flush=True)
     else:
         _rp = os.path.join(dump, "extras", "terrain_near_repair.npz")

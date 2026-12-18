@@ -128,6 +128,32 @@ import avoid_zones
 _av = avoid_zones.avoided(nodes[:, 2], nodes[:, 3], nodes[:, 4])
 nodes = nodes[~_av]
 print("candidate points %d (%d in avoided zones left out)  %.0fs" % (len(nodes), int(_av.sum()), time.time() - t0))
+# the streets: points with the city's street furniture around them (kerbs, lamp posts, benches, plaza stairs,
+# buildings, walls, fences: O_NAB_* and the like) and not too far from the centre; the woods and the outskirts
+# (trees and bushes, O_NAT_*, backdrop pieces) carry no routes, so bots keep to the city's streets
+_op = os.path.join(ed, "objects.json")
+if rc.get("streets_only", True) and os.path.exists(_op):
+    import re as _re
+    _O = json.load(open(_op))
+    _urb = np.array([o[1:3] for o in _O if (o[0].startswith("O_NAB_") or _re.match("(Lightpost|ChairOutdoor|StairPlaza|Container|Flowerpot|LightWall)", o[0]))
+                     and "Backdrop" not in o[0]], np.float64)
+    _det = np.array([o[1:3] for o in _O if not _re.search("backdrop|terrain|far|sky|water|invalidate|light|fx_", o[0].lower()) and o[4] < 3000], np.float64)
+    _cen = np.median(_det, 0)
+    _R = float(rc.get("street_radius_units", 1000.0)); _N = int(rc.get("street_min_objects", 8))
+    _cnt = np.zeros(len(nodes), np.int64)
+    _ui = np.floor(_urb / _R).astype(np.int64); _ud = {}
+    for k_, key in enumerate(map(tuple, _ui)):
+        _ud.setdefault(key, []).append(k_)
+    for k_ in range(len(nodes)):
+        cx, cy = int(np.floor(nodes[k_, 2] / _R)), int(np.floor(nodes[k_, 3] / _R))
+        ids = [i for dx in (-1, 0, 1) for dy in (-1, 0, 1) for i in _ud.get((cx + dx, cy + dy), ())]
+        if ids:
+            q = _urb[ids]
+            _cnt[k_] = int((np.hypot(q[:, 0] - nodes[k_, 2], q[:, 1] - nodes[k_, 3]) < _R).sum())
+    _far = np.hypot(nodes[:, 2] - _cen[0], nodes[:, 3] - _cen[1]) > float(rc.get("max_radius_units", 14000.0))
+    _keep = (_cnt >= _N) & ~_far
+    print("streets: %d of %d points kept (%d with too little street furniture, %d too far out)" % (int(_keep.sum()), len(nodes), int((_cnt < _N).sum()), int(_far.sum())))
+    nodes = nodes[_keep]
 
 # ---- 2. links
 SAMP = 16.0

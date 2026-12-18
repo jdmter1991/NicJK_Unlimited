@@ -26,6 +26,19 @@ def _windows(a, r):
     return np.stack([p[r + dy:r + dy + h, r + dx:r + dx + w] for dy in range(-r, r + 1) for dx in range(-r, r + 1)])
 
 
+def _maxfilter(a, r):
+    """max over the (2r+1)^2 window (edges repeat), in two 1-d passes"""
+    out = a
+    for ax in (0, 1):
+        p = np.pad(out, [(r, r) if k == ax else (0, 0) for k in (0, 1)], mode="edge")
+        n = out.shape[ax]
+        m = np.take(p, range(0, n), axis=ax)
+        for k in range(1, 2 * r + 1):
+            m = np.maximum(m, np.take(p, range(k, k + n), axis=ax))
+        out = m
+    return out
+
+
 def step_mask(z, step_m):
     m = np.zeros(z.shape, bool)
     dx = np.abs(np.diff(z, axis=1)) > step_m
@@ -190,6 +203,20 @@ class FloorIndex:
                         out[i] = min(out[i], float(zz.min()))
         return out
 
+    def highest_floor(self, x, y, zlo, zhi):
+        """highest floor height in [zlo, zhi] over each point's 0.5 m cell and its neighbours, -inf where none"""
+        out = np.full(len(x), -np.inf)
+        for dx in (-0.25, 0.25):
+            for dy in (-0.25, 0.25):
+                k = self._key(x + dx, y + dy)
+                a = np.searchsorted(self.key, k, "left"); b = np.searchsorted(self.key, k, "right")
+                for i in np.flatnonzero(b > a):
+                    zz = self.z[a[i]:b[i]]
+                    zz = zz[(zz >= zlo[i]) & (zz <= zhi[i])]
+                    if len(zz):
+                        out[i] = max(out[i], float(zz.max()))
+        return out
+
     def has_floor(self, x, y, zlo, zhi):
         out = np.zeros(len(x), bool)
         for dx in (-0.5, 0.0, 0.5):
@@ -227,17 +254,50 @@ def support_props(g2, bases, max_gap=2.0, reach=0.8, floors=None):
         ci = np.rint(B[:, 0] - x0).astype(np.int64); cj = np.rint(B[:, 1] - y0).astype(np.int64)
         # flat under the object out to `reach`, then easing down at `fall` (m per m) into the ground around: a gentle
         # rise the object stands on, no pedestal edge
-        fall = 0.35; R2 = R + int(np.ceil((max_gap) / fall))
+        fall = 0.2; R2 = R + int(np.ceil((max_gap) / fall))
         for dj in range(-R2, R2 + 1):
             for di in range(-R2, R2 + 1):
                 jj = np.clip(cj + dj, 0, z.shape[0] - 1); ii = np.clip(ci + di, 0, z.shape[1] - 1)
                 d = np.hypot(g2[jj, ii, 0] - B[:, 0], g2[jj, ii, 1] - B[:, 1])
                 want = base - np.maximum(d - reach, 0.0) * fall
-                sel = z[jj, ii] < want
+                # only ground close under the feet: never a mound built up from a canal bed or a ditch far below
+                sel = (z[jj, ii] < want) & (z[jj, ii] > base - max_gap)
                 n_v += int(sel.sum())
                 np.maximum.at(z, (jj[sel], ii[sel]), want[sel])
     out = g2.copy(); out[:, :, 2] = z
     return out, {"objects_supported": n_obj, "vertex_raises": n_v}
+
+
+def far_tris(dump, g0):
+    """triangles (metres) of the backdrop meshes (dump/extras/far.json) that lie over the terrain grid: the river's quay
+    walls along the city's edge are backdrop meshes without collision, and the ground must still reach them"""
+    import os, json
+    fj = os.path.join(dump, "extras", "far.json")
+    if not os.path.exists(fj):
+        return np.zeros((0, 3, 3))
+    x0, y0, x1, y1 = g0[0, 0, 0], g0[0, 0, 1], g0[-1, -1, 0], g0[-1, -1, 1]
+    out = []
+    for o in json.load(open(fj, encoding="utf-8")).get("objects", []):
+        try:
+            a = np.load(os.path.join(dump, "extras", o["file"]))
+        except Exception:
+            continue
+        M = np.array(o["matrix"], np.float64)
+        P = a["pos"].astype(np.float64) @ M[:3, :3].T + M[:3, 3]
+        if "tri_loops" in a.files and "loop_vert" in a.files:
+            t = a["loop_vert"][a["tri_loops"]].astype(np.int64)
+        elif "tri_verts" in a.files:
+            t = a["tri_verts"].astype(np.int64)
+        else:
+            continue
+        T = P[t]
+        # only their walls: a backdrop's own boardwalk under the city's walkway is no floor the ground stays under
+        n_ = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); ln_ = np.linalg.norm(n_, axis=1)
+        T = T[(ln_ > 1e-9) & (np.abs(n_[:, 2]) < 0.5 * np.maximum(ln_, 1e-12))]
+        inb = (T[:, :, 0].max(1) > x0) & (T[:, :, 0].min(1) < x1) & (T[:, :, 1].max(1) > y0) & (T[:, :, 1].min(1) < y1)
+        if inb.any():
+            out.append(T[inb])
+    return np.concatenate(out) if out else np.zeros((0, 3, 3))
 
 
 def object_tris(export_dir, g0, ORG, UPM):
@@ -253,6 +313,7 @@ def object_tris(export_dir, g0, ORG, UPM):
     if not os.path.exists(src):
         return np.zeros((0, 3, 3))
     T = np.load(src).astype(np.float64).reshape(-1, 3, 3) / UPM + ORG
+    T = np.concatenate([T, far_tris(os.path.join(export_dir, "dump"), g0)])
     P = T.reshape(-1, 3)
     xs = g0[0, :, 0]; ys = g0[:, 0, 1]; dx = xs[1] - xs[0]; dy = ys[1] - ys[0]
     ix = np.rint((P[:, 0] - xs[0]) / dx).astype(np.int64); iy = np.rint((P[:, 1] - ys[0]) / dy).astype(np.int64)
@@ -337,11 +398,484 @@ def deck_ends(dump, g, bounds=None, max_rise=1.5):
     return out
 
 
+class ObjectIndex:
+    """every object surface near the ground (any facing: a bridge deck whose triangles face down still counts),
+    triangles bucketed in 1 m cells for exact point tests, plus points sampled every ~0.25 m for 'lowest object
+    over this spot' queries"""
+
+    def __init__(self, g, tris_m, spacing=0.25, below=1.5, above=6.0):
+        T = np.asarray(tris_m, np.float64).reshape(-1, 3, 3)
+        x0, y0, x1, y1 = g[0, 0, 0], g[0, 0, 1], g[-1, -1, 0], g[-1, -1, 1]
+        inb = (T[:, :, 0].max(1) > x0) & (T[:, :, 0].min(1) < x1) & (T[:, :, 1].max(1) > y0) & (T[:, :, 1].min(1) < y1)
+        T = T[inb]
+        gz = bilinear(g, np.clip(T[:, :, 0].mean(1), x0, x1 - 1e-3), np.clip(T[:, :, 1].mean(1), y0, y1 - 1e-3))
+        T = T[(T[:, :, 2].min(1) < gz + above) & (T[:, :, 2].max(1) > gz - below)]
+        self.T = T
+        n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); ln = np.linalg.norm(n, axis=1)
+        self.steep = (ln > 1e-9) & (np.abs(n[:, 2]) < 0.5 * np.maximum(ln, 1e-12))
+        # points
+        area = ln * 0.5
+        k = np.clip(np.ceil(area / (spacing * spacing)).astype(np.int64), 1, 600)
+        rng = np.random.default_rng(9); keys = []; zs = []
+        for s in range(0, len(T), 200000):
+            Ts = T[s:s + 200000]; ks = k[s:s + 200000]
+            idx = np.repeat(np.arange(len(Ts)), ks)
+            u = rng.random(len(idx)); v = rng.random(len(idx)); f = u + v > 1; u[f] = 1 - u[f]; v[f] = 1 - v[f]
+            P = Ts[idx, 0] + (Ts[idx, 1] - Ts[idx, 0]) * u[:, None] + (Ts[idx, 2] - Ts[idx, 0]) * v[:, None]
+            keys.append(FloorIndex._key(P[:, 0], P[:, 1])); zs.append(P[:, 2])
+            # the corners too, so a thin plinth's lowest edge is found exactly
+            C = Ts.reshape(-1, 3); keys.append(FloorIndex._key(C[:, 0], C[:, 1])); zs.append(C[:, 2])
+        key = np.concatenate(keys); z = np.concatenate(zs)
+        o = np.lexsort((z, key)); self.key = key[o]; self.z = z[o]
+        # triangle buckets (1 m)
+        mn = np.floor(T[:, :, :2].min(1)).astype(np.int64); mx = np.floor(T[:, :, :2].max(1)).astype(np.int64)
+        span = (mx[:, 0] - mn[:, 0] + 1) * (mx[:, 1] - mn[:, 1] + 1)
+        bk = {}
+        # floors and slopes: every cell of their box (huge ones up to 4000 cells); steep faces (walls, often one long
+        # triangle along a whole quay): the cells along their foot line and its neighbours only
+        for t in np.flatnonzero(~self.steep & (span <= 4000)):
+            for bx in range(mn[t, 0], mx[t, 0] + 1):
+                for by in range(mn[t, 1], mx[t, 1] + 1):
+                    bk.setdefault((bx, by), []).append(t)
+        for t in np.flatnonzero(self.steep):
+            Tt = T[t]
+            e = [(0, 1), (1, 2), (2, 0)]
+            a_, b_ = max(e, key=lambda q: np.hypot(*(Tt[q[1], :2] - Tt[q[0], :2])))
+            A, Bp = Tt[a_, :2], Tt[b_, :2]
+            n_ = int(np.ceil(np.hypot(*(Bp - A)) / 0.5)) + 1
+            cells_ = set()
+            for f in np.linspace(0.0, 1.0, n_):
+                q = A + (Bp - A) * f
+                cx, cy = int(np.floor(q[0])), int(np.floor(q[1]))
+                for ox in (-1, 0, 1):
+                    for oy in (-1, 0, 1):
+                        cells_.add((cx + ox, cy + oy))
+            for c_ in cells_:
+                bk.setdefault(c_, []).append(t)
+        self.bk = {kk: np.array(v, np.int64) for kk, v in bk.items()}
+
+    def lowest_above(self, x, y, zlo, zhi):
+        """lowest object point in (zlo, zhi] over the 0.5 m cell of each point and its 8 neighbours' halves: inf if none"""
+        out = np.full(len(x), np.inf)
+        for dx in (-0.25, 0.25):
+            for dy in (-0.25, 0.25):
+                k = FloorIndex._key(x + dx, y + dy)
+                a = np.searchsorted(self.key, k, "left"); b = np.searchsorted(self.key, k, "right")
+                for i in np.flatnonzero(b > a):
+                    zz = self.z[a[i]:b[i]]
+                    zz = zz[(zz > zlo[i]) & (zz <= zhi[i])]
+                    if len(zz):
+                        out[i] = min(out[i], float(zz[0]))
+        return out
+
+    def highest_in(self, x, y, zlo, zhi):
+        """highest object point in (zlo, zhi] over the same cells as lowest_above: -inf if none"""
+        out = np.full(len(x), -np.inf)
+        for dx in (-0.25, 0.25):
+            for dy in (-0.25, 0.25):
+                k = FloorIndex._key(x + dx, y + dy)
+                a = np.searchsorted(self.key, k, "left"); b = np.searchsorted(self.key, k, "right")
+                for i in np.flatnonzero(b > a):
+                    zz = self.z[a[i]:b[i]]
+                    zz = zz[(zz > zlo[i]) & (zz <= zhi[i])]
+                    if len(zz):
+                        out[i] = max(out[i], float(zz[-1]))
+        return out
+
+    def surface_top(self, P, zlo, zhi, lowest=False):
+        """highest non-steep object surface (any facing: paving or a deck whose triangles face down counts) exactly over
+        each point P (n, 2) between zlo and zhi: -inf where there is none"""
+        out = np.full(len(P), -np.inf)
+        kx = np.floor(P[:, 0]).astype(np.int64); ky = np.floor(P[:, 1]).astype(np.int64)
+        order = np.lexsort((ky, kx)); ks = np.stack([kx[order], ky[order]], 1)
+        cut = np.flatnonzero(np.r_[True, (np.diff(ks, axis=0) != 0).any(1)])
+        for s, e in zip(cut, np.r_[cut[1:], len(order)]):
+            ti = self.bk.get((int(ks[s, 0]), int(ks[s, 1])))
+            if ti is None:
+                continue
+            ti = ti[~self.steep[ti]]
+            if not len(ti):
+                continue
+            pi = order[s:e]; Q = self.T[ti]; p = P[pi]
+            a = Q[:, 0]; e1 = Q[:, 1] - a; e2 = Q[:, 2] - a
+            det = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+            dx = p[:, None, 0] - a[None, :, 0]; dy = p[:, None, 1] - a[None, :, 1]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                u = (dx * e2[None, :, 1] - dy * e2[None, :, 0]) / det[None, :]; v = (dy * e1[None, :, 0] - dx * e1[None, :, 1]) / det[None, :]
+                h = a[None, :, 2] + u * e1[None, :, 2] + v * e2[None, :, 2]
+            ins = (np.abs(det)[None, :] > 1e-9) & (u >= -1e-4) & (v >= -1e-4) & (u + v <= 1 + 1e-4) & (h >= zlo[pi, None]) & (h <= zhi[pi, None])
+            if lowest:
+                out[pi] = np.where(ins.any(1), np.where(ins, h, np.inf).min(1), -np.inf)
+            else:
+                out[pi] = np.where(ins, h, -np.inf).max(1)
+        return out
+
+    def blocked(self, P, lev, wall_reach=0.12):
+        """P (n, 2), lev (n,): is each point under an object surface at about that level (a paving's, a plinth's or a
+        deck's surface between lev - 0.3 and lev + 0.8), or within `wall_reach` of a steep face that stands at that
+        level (from at most 0.3 m above it up to at least 0.1 m below it: a wall, a balustrade, a quay face; not a
+        bench or a planter on lower ground)?"""
+        zlo = lev - 0.3; zhi = lev + 0.8
+        out = np.zeros(len(P), bool)
+        kx = np.floor(P[:, 0]).astype(np.int64); ky = np.floor(P[:, 1]).astype(np.int64)
+        order = np.lexsort((ky, kx)); ks = np.stack([kx[order], ky[order]], 1)
+        cut = np.flatnonzero(np.r_[True, (np.diff(ks, axis=0) != 0).any(1)])
+        for s, e in zip(cut, np.r_[cut[1:], len(order)]):
+            ti = self.bk.get((int(ks[s, 0]), int(ks[s, 1])))
+            if ti is None:
+                continue
+            pi = order[s:e]; Q = self.T[ti]; st = self.steep[ti]
+            p = P[pi]
+            a = Q[:, 0]; e1 = Q[:, 1] - a; e2 = Q[:, 2] - a
+            det = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+            dx = p[:, None, 0] - a[None, :, 0]; dy = p[:, None, 1] - a[None, :, 1]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                u = (dx * e2[None, :, 1] - dy * e2[None, :, 0]) / det[None, :]; v = (dy * e1[None, :, 0] - dx * e1[None, :, 1]) / det[None, :]
+                h = a[None, :, 2] + u * e1[None, :, 2] + v * e2[None, :, 2]
+            ins = (np.abs(det)[None, :] > 1e-9) & (u >= 0) & (v >= 0) & (u + v <= 1) & (h >= zlo[pi, None]) & (h <= zhi[pi, None])
+            hit = ins.any(1)
+            if st.any():
+                # steep faces: distance to the face's footprint segment (its longest horizontal edge)
+                Qs = Q[st]
+                E = np.stack([Qs[:, 1, :2] - Qs[:, 0, :2], Qs[:, 2, :2] - Qs[:, 1, :2], Qs[:, 0, :2] - Qs[:, 2, :2]], 1)
+                L = np.linalg.norm(E, axis=2); m = L.argmax(1)
+                A = Qs[np.arange(len(Qs)), m, :2]; D = E[np.arange(len(Qs)), m]; L2 = np.maximum((D * D).sum(1), 1e-9)
+                t = np.clip(((p[:, None, :] - A[None]) * D[None]).sum(2) / L2[None], 0, 1)
+                d = np.linalg.norm(p[:, None, :] - (A[None] + t[..., None] * D[None]), axis=2)
+                zmn = Qs[:, :, 2].min(1); zmx = Qs[:, :, 2].max(1)
+                band = (zmn[None, :] <= lev[pi, None] + 0.3) & (zmx[None, :] >= lev[pi, None] - 0.1)
+                hit |= ((d < wall_reach) & band).any(1)
+            out[pi] = hit
+        return out
+
+
+def quay_fill(g2, oidx, wall, step_m, inb, keep_low, r=3, passes=5, max_move=4.0, relax=0, r_wet=8, wet_z=433.0):
+    """Ditches at quay edges, canal walls and bridge ends. The source ground slopes down from a walkway into a canal
+    and the city's objects stand over the slope: a balustrade's plinth or a bridge's deck end at walkway height over
+    open air, or a canal wall rising from the ditch's bottom. The ground carries the walkway's level out to them: under
+    a floating object up to 10 cm below its underside, and to the foot of a wall that stands low in the ditch.
+    Only ditches closed by such a barrier (never the open canal beyond it), never under bridges over the water
+    (keep_low). Returns g2, the raised mask, info."""
+    z = g2[:, :, 2].copy()
+    # a canal's or the river's ditch (its bottom under the waterline) reaches further: the source's ramp from the
+    # walkway down to the river bed is up to 7 m wide before the quay wall
+    wet = _maxfilter((z < wet_z).astype(np.uint8), 4) > 0         # the bed and the ramp down to it
+    top = np.where(wet, _maxfilter(z, r_wet), _maxfilter(z, r))
+    jj, ii = np.nonzero(inb & ~keep_low & (z < top - step_m))
+    low_obj = np.full(z.shape, np.inf)
+    low_obj[jj, ii] = oidx.lowest_above(g2[jj, ii, 0], g2[jj, ii, 1], z[jj, ii] + step_m, top[jj, ii] + 0.6)
+    # an object at the walkway's own level (a plinth's or a deck end's underside just under it), not a bench seat or a
+    # planter's rim standing on a lower plaza
+    floating = np.isfinite(low_obj) & (low_obj > top - 0.6)
+    wall_low = wall & inb & ~keep_low & (z < top - step_m)
+    # a wall that closes a ditch rises to the high side's level (a balustrade, a quay or river wall, a retaining wall,
+    # a stair's side wall); a planter or a bench standing on a plaza below a terrace does not, and the plaza stays
+    wj, wi = np.nonzero(wall_low)
+    if len(wj):
+        hz = oidx.highest_in(g2[wj, wi, 0], g2[wj, wi, 1], z[wj, wi], top[wj, wi] + 3.0)
+        wall_low[wj, wi] = hz >= top[wj, wi] - 0.3
+    barrier = floating | wall_low
+    hi = (z >= top - step_m) & ~barrier
+    # a ditch: low ground on a line between the high ground and a barrier within r cells (high ground behind it, the
+    # barrier ahead), so a canal beyond the barrier or open water next to a walkway never counts
+    # the whole low strip from the high ground to the barrier is at most r + 1 cells wide: a ditch, not a lower plaza
+    # between a terrace and a building
+    # (the high ground behind is at the level the ditch would rise to: never a flat plaza's own far side)
+    between = np.zeros(z.shape, bool)
+    hz_ = np.where(hi, z, -np.inf); need = top - step_m
+    for dj, di in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        bk = [np.roll(np.roll(hz_, k * dj, 0), k * di, 1) >= need for k in range(1, r + 1)]
+        fw = [np.roll(np.roll(barrier, -k * dj, 0), -k * di, 1) for k in range(1, r + 1)]
+        for k1 in range(1, r + 1):
+            for k2 in range(1, r + 2 - k1):
+                between |= bk[k1 - 1] & fw[k2 - 1]
+        if r_wet > r:
+            bk = [np.roll(np.roll(hz_, k * dj, 0), k * di, 1) >= need for k in range(1, r_wet + 1)]
+            fw = [np.roll(np.roll(barrier, -k * dj, 0), -k * di, 1) for k in range(1, r_wet + 1)]
+            bw = np.zeros(z.shape, bool)
+            for k1 in range(1, r_wet + 1):
+                for k2 in range(1, r_wet + 2 - k1):
+                    bw |= bk[k1 - 1] & fw[k2 - 1]
+            between |= bw & wet
+    cand = (between | barrier) & (z < top - step_m) & inb & ~keep_low
+    # a flat plaza well below a terrace is a lower level of the city, not a ditch: a ditch is the source's ramp down
+    # to a wall or the water (or ground under a walkway-level object)
+    # (decided per filled area below: a vertex-by-vertex rule left half-filled banks with pits)
+    zw = _windows(z, 1)
+    flat = (zw.max(0) - zw.min(0)) < 0.12
+    plaza = flat & ~wet & ~floating & (top - z > 1.0)
+    cap = np.where(floating, low_obj - 0.1, np.inf)
+    L = np.where(hi, z, -np.inf)
+    nb = ((0, 1), (0, -1), (1, 0), (-1, 0))
+    for _ in range(max(passes, r_wet if r_wet > r else 0)):
+        # a cell hands its level on unless it is a wall's foot or an object's underside stopped it below the level;
+        # ground under an object hands it on only under that object (never out past its far side into a canal)
+        ok = cand & ~wall_low & (L > -np.inf) & (cap >= L)
+        give = np.where(hi | (ok & ~floating), L, -np.inf)
+        give_f = np.where(ok & floating, L, -np.inf)
+        n = np.full(z.shape, -np.inf); nf = np.full(z.shape, -np.inf)
+        for dj, di in nb:
+            n = np.maximum(n, np.roll(np.roll(give, dj, 0), di, 1))
+            nf = np.maximum(nf, np.roll(np.roll(give_f, dj, 0), di, 1))
+        n = np.where(floating, np.maximum(n, nf), n)
+        L = np.where(cand, np.minimum(np.maximum(L, n), cap), L)
+    mm = np.where(wet, max(max_move, 6.0), max_move)            # a river bed lies up to 5 m under its walkway
+    up = cand & np.isfinite(L) & (L > z + 0.05) & (L - z <= mm)
+    # one smooth surface: a vertex the fill missed with filled ground on both sides along a line joins it (no slots
+    # in the strip); then the strip's heights relax from the walkway's edge (the walkway's own slope runs on out to
+    # the wall, no flat slabs with steps between them), never over an object's underside
+    for _ in range(2):
+        gapv = cand & ~up & (z < top - step_m)
+        both = np.zeros(z.shape, bool); lv = np.full(z.shape, -np.inf)
+        for dj, di in ((0, 1), (1, 0), (1, 1), (1, -1)):
+            a_ = np.roll(np.roll(up, dj, 0), di, 1); b_ = np.roll(np.roll(up, -dj, 0), -di, 1)
+            la = np.roll(np.roll(L, dj, 0), di, 1); lb = np.roll(np.roll(L, -dj, 0), -di, 1)
+            m_ = gapv & a_ & b_
+            both |= m_; lv = np.where(m_, np.maximum(lv, (la + lb) / 2.0), lv)
+        add = both & (lv - z <= mm) & (lv <= cap)
+        L = np.where(add, lv, L); up |= add
+    zf = np.where(up, L, z)
+    fixed = hi & ~up
+    for _ in range(int(relax)):
+        acc = np.zeros(z.shape); cnt = np.zeros(z.shape)
+        for dj, di in nb:
+            sh_ok = np.roll(np.roll(up | fixed, dj, 0), di, 1)
+            acc += np.where(sh_ok, np.roll(np.roll(zf, dj, 0), di, 1), 0.0); cnt += sh_ok
+        nz_ = np.where(cnt > 0, acc / np.maximum(cnt, 1), zf)
+        zf = np.where(up, np.minimum(np.maximum(nz_, z), cap), zf)
+    L = np.where(up, zf, L)
+    up &= L > z + 0.05
+    # each connected filled area: mostly flat ground well below the walkway (a lower plaza or bank) stays as it is
+    from collections import deque
+    lab = np.zeros(z.shape, np.int64); n_lab = 0; H_, W_ = z.shape
+    for j0, i0 in zip(*np.nonzero(up)):
+        if lab[j0, i0]:
+            continue
+        n_lab += 1; q = deque([(j0, i0)]); lab[j0, i0] = n_lab; comp = [(j0, i0)]
+        while q:
+            a_, b_ = q.popleft()
+            for dj, di in nb:
+                c_, d_ = a_ + dj, b_ + di
+                if 0 <= c_ < H_ and 0 <= d_ < W_ and up[c_, d_] and not lab[c_, d_]:
+                    lab[c_, d_] = n_lab; q.append((c_, d_)); comp.append((c_, d_))
+        cj = np.array([c[0] for c in comp]); ci = np.array([c[1] for c in comp])
+        if plaza[cj, ci].mean() > 0.5:
+            up[cj, ci] = False
+    up &= ~plaza                                                      # never a flat plaza's own ground
+    z2 = np.where(up, L, z)
+    out = g2.copy(); out[:, :, 2] = z2
+    return out, up, {"ditch_vertices_raised": int(up.sum()), "under_objects": int((up & floating).sum()),
+                     "at_wall_feet": int((up & wall_low).sum()), "mean_raise_m": round(float((z2 - z)[up].mean()), 2) if up.any() else 0.0}
+
+
+def edge_cuts(g2, cells, raised, oidx, samples=24, low_wall=None):
+    """Where exactly the ground's new edge runs in step cells next to quay-filled ground: along each cell edge from a
+    raised (high) vertex to a low one, the first point where the raised ground stops being under its object (a plinth's
+    or a deck's outer edge) or meets a wall. Returns (tx, ty): the cut's fraction along edges (j,i)->(j,i+1) and
+    (j,i)->(j+1,i) from their first vertex, NaN where the default cut stands."""
+    H, W = g2.shape[:2]
+    tx = np.full((H, W), np.nan); ty = np.full((H, W), np.nan)
+    z = g2[:, :, 2]
+    cj, ci = np.nonzero(cells)
+    edges = set()
+    for dj, di, ej, ei in ((0, 0, 0, 1), (0, 1, 1, 1), (1, 0, 1, 1), (0, 0, 1, 0)):
+        for a_j, a_i, b_j, b_i in zip(cj + dj, ci + di, cj + ej, ci + ei):
+            edges.add((int(a_j), int(a_i), int(b_j), int(b_i)))
+    E = np.array(sorted(edges), np.int64).reshape(-1, 4)
+    if not len(E):
+        return tx, ty
+    za = z[E[:, 0], E[:, 1]]; zb = z[E[:, 2], E[:, 3]]
+    if raised is not None:
+        ra = raised[E[:, 0], E[:, 1]]; rb = raised[E[:, 2], E[:, 3]]
+    hiA = za > zb
+    use = np.ones(len(E), bool) if raised is None else np.where(hiA, ra, rb)
+    if low_wall is not None and raised is not None:
+        # a step whose low side is a wall's foot (a terrace over a retaining wall, a quay over the water): the high
+        # ground runs out to the wall's line
+        use |= np.where(hiA, low_wall[E[:, 2], E[:, 3]], low_wall[E[:, 0], E[:, 1]])
+    use &= (np.abs(za - zb) > 0.05)
+    E = E[use]; hiA = hiA[use]
+    if not len(E):
+        return tx, ty
+    # walk from the high (raised) end
+    Hj = np.where(hiA, E[:, 0], E[:, 2]); Hi = np.where(hiA, E[:, 1], E[:, 3])
+    Lj = np.where(hiA, E[:, 2], E[:, 0]); Li = np.where(hiA, E[:, 3], E[:, 1])
+    Ph = g2[Hj, Hi]; Pl = g2[Lj, Li]
+    ts = (np.arange(samples) + 0.5) / samples
+    P = (Ph[:, None, :2] + (Pl[:, None, :2] - Ph[:, None, :2]) * ts[None, :, None]).reshape(-1, 2)
+    lev = np.repeat(Ph[:, 2], samples)
+    B = oidx.blocked(P, lev).reshape(-1, samples)
+    th = np.full(len(E), np.nan)
+    for n_ in range(len(E)):
+        # the high ground runs out to the last object or wall at its level along the edge (paving that ends, then a
+        # coping or a balustrade a little further out: out to that one): cut where the last one ends, which for a
+        # wall is just inside it (a wall blocks 0.12 m to each side of its face)
+        on = np.flatnonzero(B[n_])
+        if len(on):
+            th[n_] = min(ts[on[-1]] + 0.5 / samples, 0.98)
+    th = np.clip(th, 0.02, 0.98)
+    ok = np.isfinite(th)
+    # store from the edge's first vertex (the lower index)
+    for n_ in np.flatnonzero(ok):
+        a_j, a_i, b_j, b_i = E[n_]
+        t_a = th[n_] if hiA[n_] else 1.0 - th[n_]
+        if a_j == b_j:
+            tx[a_j, a_i] = t_a
+        else:
+            ty[a_j, a_i] = t_a
+    return tx, ty
+
+
+def wall_feet(objects_m, g2, bounds, spacing=0.3):
+    """points along the foot of every steep face near the ground: (P (n,2), base z, top z, horizontal normal (n,2))"""
+    T = np.asarray(objects_m, np.float64).reshape(-1, 3, 3)
+    n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); ln = np.linalg.norm(n, axis=1)
+    steep = (ln > 1e-9) & (np.abs(n[:, 2]) < 0.3 * np.maximum(ln, 1e-12))
+    c = T.mean(1)
+    inb = (c[:, 0] > bounds[0]) & (c[:, 0] < bounds[2]) & (c[:, 1] > bounds[1]) & (c[:, 1] < bounds[3])
+    T = T[steep & inb]; n = n[steep & inb]
+    gz = bilinear(g2, T[:, :, 0].mean(1), T[:, :, 1].mean(1))
+    near = (T[:, :, 2].min(1) < gz + 3.0) & (T[:, :, 2].max(1) > gz - 1.0)
+    T = T[near]; n = n[near]
+    nh = n[:, :2] / np.maximum(np.linalg.norm(n[:, :2], axis=1, keepdims=True), 1e-9)
+    o = np.argsort(T[:, :, 2], axis=1)
+    A = T[np.arange(len(T)), o[:, 0]]; B = T[np.arange(len(T)), o[:, 1]]
+    L = np.linalg.norm(B[:, :2] - A[:, :2], axis=1)
+    k = np.clip(np.ceil(L / spacing).astype(np.int64), 1, 400)
+    idx = np.repeat(np.arange(len(T)), k)
+    t = (np.concatenate([np.arange(m) for m in k]) + 0.5) / np.repeat(k, k)
+    P = A[idx] + (B[idx] - A[idx]) * t[:, None]
+    return P[:, :2], P[:, 2], T[idx, :, 2].max(1), nh[idx]
+
+
+def wall_gap_fill(g2, feet, oidx, inb, keep_low, max_move=4.5):
+    """The ground in front of every wall, balustrade and quay face reaches it: along each face's foot (wall_feet), on
+    the side where a flat walkway lies 1.2-2 m out, the grid vertices between the walkway and the face's line that lie
+    lower than the walkway come up to its level (never past the face, never where paving or a deck is the walkway,
+    never under a bridge). The step to the other side is then cut at the face (edge_cuts)."""
+    P, zb, zt, nh = feet
+    z = g2[:, :, 2]
+    x0, y0 = g2[0, 0, 0], g2[0, 0, 1]
+    H, W = z.shape
+    xc0, yc0, xc1, yc1 = x0, y0, g2[-1, -1, 0] - 1e-3, g2[-1, -1, 1] - 1e-3
+    bil = lambda Q: bilinear(g2, np.clip(Q[:, 0], xc0, xc1), np.clip(Q[:, 1], yc0, yc1))
+    hp = bil(P + 1.2 * nh); hm = bil(P - 1.2 * nh)
+    side = np.where(hp >= hm, 1.0, -1.0)
+    sn = side[:, None] * nh
+    far = np.maximum(hp, hm); far2 = bil(P + 2.0 * sn)
+    ok = (np.abs(far - far2) < 0.15) & (zt >= far - 0.1) & (zb <= far + 0.3)
+    P, far, sn = P[ok], far[ok], sn[ok]
+    want = np.full(z.shape, -np.inf)
+    for d in (0.2, 0.55, 0.9, 1.25):
+        Q = P + d * sn
+        i = np.rint(Q[:, 0] - x0).astype(np.int64); j = np.rint(Q[:, 1] - y0).astype(np.int64)
+        inr = (i >= 0) & (i < W) & (j >= 0) & (j < H)
+        i, j, f_, Pq, s_ = i[inr], j[inr], far[inr], P[inr], sn[inr]
+        # the vertex itself must lie on the walkway's side of the face's line
+        vs = ((g2[j, i, 0] - Pq[:, 0]) * s_[:, 0] + (g2[j, i, 1] - Pq[:, 1]) * s_[:, 1]) >= 0.05
+        # under a bridge's deck the canal stays open; within 0.9 m of a wall it is a slot (under an arcade's roof too)
+        kl = keep_low[j, i] if d > 0.9 else np.zeros(len(j), bool)
+        low = (f_ - z[j, i] > 0.03) & (f_ - z[j, i] <= max_move) & vs & inb[j, i] & ~kl
+        np.maximum.at(want, (j[low], i[low]), f_[low])
+    jj, ii = np.nonzero(np.isfinite(want) & (want > z))
+    if oidx is not None and len(jj):
+        # paving, a plinth or a deck at the walkway's level over the vertex: the ground comes up to 10 cm under it
+        lo = oidx.surface_top(g2[jj, ii, :2], want[jj, ii] - 0.12, want[jj, ii] + 0.3, lowest=True)
+        cap = np.isfinite(lo)
+        want[jj[cap], ii[cap]] = np.minimum(want[jj[cap], ii[cap]], lo[cap] - 0.1)
+        keep = want[jj, ii] > z[jj, ii] + 0.03
+        jj, ii = jj[keep], ii[keep]
+    up = np.zeros(z.shape, bool); up[jj, ii] = True
+    out = g2.copy(); out[jj, ii, 2] = want[jj, ii]
+    return out, up, {"faces_checked": int(ok.sum()), "vertices_raised": int(up.sum()),
+                     "mean_raise_m": round(float((want[jj, ii] - z[jj, ii]).mean()), 3) if len(jj) else 0.0}
+
+
+def stair_mask(g, g2, objects_m, bounds, oidx, inb):
+    """vertices on and a metre around real staircases: short risers at three or more heights within a metre and
+    treads (up-facing) at three or more heights 8-45 cm apart close by"""
+    P_, zb_, zt_, _n = wall_feet(objects_m, g2, bounds)
+    short = (zt_ - zb_ > 0.05) & (zt_ - zb_ < 0.32)
+    P_, zb_ = P_[short], zb_[short]
+    si = np.rint(P_[:, 0] - g2[0, 0, 0]).astype(np.int64); sj = np.rint(P_[:, 1] - g2[0, 0, 1]).astype(np.int64)
+    okk = (si >= 0) & (si < g2.shape[1]) & (sj >= 0) & (sj < g2.shape[0])
+    lev = np.rint(zb_[okk] / 0.1).astype(np.int64); si, sj = si[okk], sj[okk]
+    levels = {}
+    for dj in (-1, 0, 1):
+        for di in (-1, 0, 1):
+            for a_, b_, l_ in zip((sj + dj).tolist(), (si + di).tolist(), lev.tolist()):
+                levels.setdefault((a_, b_), set()).add(l_)
+    stair = np.zeros(g.shape[:2], bool)
+    for (a_, b_), ls in levels.items():
+        if len(ls) >= 3 and 0 <= a_ < stair.shape[0] and 0 <= b_ < stair.shape[1]:
+            stair[a_, b_] = True
+    stair &= inb
+    jj, ii = np.nonzero(stair)
+    if not len(jj):
+        return stair
+    zs_ = g[jj, ii, 2]
+    hs = []
+    for ox, oy in ((0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5), (0.8, 0.0), (-0.8, 0.0), (0.0, 0.8), (0.0, -0.8)):
+        Pq = np.stack([g2[jj, ii, 0] + ox, g2[jj, ii, 1] + oy], 1)
+        lo = zs_ - 1.5
+        for _ in range(4):
+            h_ = oidx.surface_top(Pq, lo, zs_ + 2.0, lowest=True)
+            hs.append(h_); lo = np.where(np.isfinite(h_), h_ + 0.06, np.inf)
+    Hs = np.sort(np.round(np.stack(hs, 1) / 0.04) * 0.04, 1)
+    real = np.zeros(len(jj), bool)
+    for n_ in range(len(jj)):
+        u = np.unique(Hs[n_][np.isfinite(Hs[n_])])
+        if len(u) >= 3:
+            d = np.diff(u); ok_ = (d >= 0.08) & (d <= 0.45)
+            run = 0
+            for o in ok_:
+                run = run + 1 if o else 0
+                if run >= 2:
+                    real[n_] = True; break
+    st = np.zeros(g.shape[:2], bool); st[jj[real], ii[real]] = True
+    return st & inb
+
+
+def _repair_fill(g, g2, info, cfg_r, bounds, objects_m, bases, decks, inb, oidx, keep_low, step_m):
+    """method "fill" (ground_fill.py): the source grid with gentle rises under standing objects and bridge ends,
+    and the exact fill surface along every barrier"""
+    import ground_fill as gf
+    floors = FloorIndex(g2, objects_m) if objects_m is not None and len(objects_m) else None
+    if bases:
+        z0 = g2[:, :, 2].copy()
+        g2, si = support_props(g2, bases, float(cfg_r.get("prop_max_gap_m", 1.2)), float(cfg_r.get("prop_reach_m", 0.8)), floors)
+        g2[:, :, 2] = np.where(inb, g2[:, :, 2], z0)
+        info["props"] = si
+    if decks:
+        z0 = g2[:, :, 2].copy()
+        g2, di = support_props(g2, decks, float(cfg_r.get("deck_max_rise_m", 1.5)), 0.4, None)
+        g2[:, :, 2] = np.where(inb, g2[:, :, 2], z0)
+        info["bridge_ends"] = di
+    cells = np.zeros((g.shape[0] - 1, g.shape[1] - 1), bool)
+    fill = None
+    if oidx is not None:
+        stairs = stair_mask(g, g2, objects_m, bounds, oidx, inb)
+        info["stair_vertices"] = int(stairs.sum())
+        feet = wall_feet(objects_m, g2, bounds)
+        cells, fill, fi = gf.fill_surface(g2, feet, oidx, inb, keep_low | stairs, step_m,
+                                          reach_dry=float(cfg_r.get("fill_reach_m", 3.0)),
+                                          reach_wet=float(cfg_r.get("fill_reach_water_m", 12.0)),
+                                          reach_float=float(cfg_r.get("fill_reach_balustrade_m", 6.0)),
+                                          wet_z=float(cfg_r.get("water_level_m", 433.0)))
+        info["fill"] = fi
+    info["fill_mesh"] = fill
+    return g2, info, cells, None
+
+
 def repair_all(g, cfg_r, bounds, objects_m=None, bases=None, decks=None):
     """the whole repair in order: steps to flat levels, slots filled, ground under standing objects, then the step
     cells (with vertical faces) of the result. Returns g2, info, cliff cells."""
     step_m = float(cfg_r.get("step_m", 0.35))
-    g2, info, work = repair(g, cfg_r, bounds=bounds)
+    FILL = cfg_r.get("method", "grid") == "fill"
+    if FILL:
+        g2, info, work = g.copy(), {"method": "fill"}, np.zeros(g.shape[:2], bool)
+    else:
+        g2, info, work = repair(g, cfg_r, bounds=bounds)
     inb = np.ones(g.shape[:2], bool)
     if bounds is not None:
         inb = (g[:, :, 0] >= bounds[0]) & (g[:, :, 0] <= bounds[2]) & (g[:, :, 1] >= bounds[1]) & (g[:, :, 1] <= bounds[3])
@@ -353,19 +887,40 @@ def repair_all(g, cfg_r, bounds, objects_m=None, bases=None, decks=None):
     # ground with a deck or structure over it (a bridge over a canal, an arch, a balcony) is never raised: the bridge
     # spans the canal, the ground does not fill the space under it
     covered = np.zeros(g.shape[:2], bool)
-    if floors is not None:
+    oidx = ObjectIndex(g2, objects_m) if objects_m is not None and len(objects_m) else None
+    if oidx is not None:
         jj, ii = np.nonzero(inb)
         zz = g2[jj, ii, 2]
         X = g2[jj, ii, 0]; Y = g2[jj, ii, 1]
-        cov = floors.has_floor(X, Y, zz + 0.6, zz + 12.0)
-        # a deck, not a rail or a ledge: covered 1.2 m to each side as well
-        for ox, oy in ((1.2, 0.0), (-1.2, 0.0), (0.0, 1.2), (0.0, -1.2)):
-            idx = np.flatnonzero(cov)
-            cov[idx] = floors.has_floor(X[idx] + ox, Y[idx] + oy, zz[idx] + 0.6, zz[idx] + 12.0)
+        lc = oidx.lowest_above(X, Y, zz + 1.5, zz + 8.0)
+        cov = np.isfinite(lc)
+        # a deck spanning low ground (a bridge over a canal), not a rail, a plinth or a kerb on a walkway: head room
+        # (1.5 m or more) under one structure at the point and around it (below), each measured from its own ground
+        x0_, y0_, x1_, y1_ = g2[0, 0, 0], g2[0, 0, 1], g2[-1, -1, 0] - 1e-3, g2[-1, -1, 1] - 1e-3
+        def _cov(ox, oy, sel):
+            qx = np.clip(X[sel] + ox, x0_, x1_); qy = np.clip(Y[sel] + oy, y0_, y1_)
+            zo = bilinear(g2, qx, qy)
+            lo_ = oidx.lowest_above(qx, qy, zo + 1.5, zo + 8.0)
+            # one continuous structure (a deck): its underside about as high there as over the point itself
+            return np.isfinite(lo_) & (np.abs(lo_ - lc[sel]) < 1.0)
+        # a deck spans one way (a footbridge 3 m wide, 10 m long): 2.5 m both ways along one axis and 1 m both
+        # ways across it. A plinth or a planter on a balustrade is narrower than 2 m and never counts
+        base = np.flatnonzero(cov); span = np.zeros(len(cov), bool)
+        for along, across in ((((2.5, 0.0), (-2.5, 0.0)), ((0.0, 1.0), (0.0, -1.0))),
+                              (((0.0, 2.5), (0.0, -2.5)), ((1.0, 0.0), (-1.0, 0.0)))):
+            ok = base.copy()
+            for ox, oy in along + across:
+                if not len(ok):
+                    break
+                ok = ok[_cov(ox, oy, ok)]
+            span[ok] = True
+        cov = span
         covered[jj, ii] = cov
-        covered = _windows(covered, 2).any(0)
+        covered = _windows(covered, 1).any(0)
         info["covered_vertices"] = int(covered.sum())
     keep_low = covered
+    if FILL:
+        return _repair_fill(g, g2, info, cfg_r, bounds, objects_m, bases, decks, inb, oidx, keep_low, step_m)
     for _ in range(int(cfg_r.get("trench_passes", 2))):
         zb = g2[:, :, 2].copy()
         g2, fi, filled = fill_trenches(g2, wall, step_m, int(cfg_r.get("trench_radius", 2)), work=None)
@@ -404,6 +959,31 @@ def repair_all(g, cfg_r, bounds, objects_m=None, bases=None, decks=None):
     z = np.where(under, hi_n, z); g2[:, :, 2] = z
     work |= under
     info["raised_under_walls"] = int(under.sum())
+    # ditches at quay edges and bridge ends: the walkway's level out to the walls and under the objects over them
+    qraised = np.zeros(g.shape[:2], bool)
+    swept = np.zeros(g.shape[:2], bool)
+    if oidx is not None and bool(cfg_r.get("quay_fill", True)):
+        g2, qraised, qi = quay_fill(g2, oidx, wall, step_m, inb, keep_low, int(cfg_r.get("quay_radius", 3)),
+                                    int(cfg_r.get("quay_passes", 5)), float(cfg_r.get("max_move_m", 4.0)), 0,
+                                    int(cfg_r.get("quay_radius_water", 8)), float(cfg_r.get("water_level_m", 433.0)))
+        work |= qraised
+        info["quay_fill"] = qi
+    if oidx is not None and bool(cfg_r.get("wall_gap_fill", True)):
+        # every wall's foot: the walkway in front of it reaches it (small drops and slots the ditch fill leaves)
+        feet = wall_feet(objects_m, g2, bounds)
+        info["wall_gaps"] = []
+        for _ in range(2):
+            g2, wr, wi = wall_gap_fill(g2, feet, oidx, inb, keep_low)
+            qraised |= wr; work |= wr
+            info["wall_gaps"].append(wi)
+    if oidx is not None and bool(cfg_r.get("sweep_fill", True)):
+        # every barrier's band out to the walkway in one piece (closes the channels the ditch fill leaves)
+        g2, sr, swi = sweep_fill(g2, wall_feet(objects_m, g2, bounds), oidx, inb, keep_low, step_m,
+                                 float(cfg_r.get("sweep_reach_m", 8.0)), float(cfg_r.get("max_move_m", 4.0)) + 0.5,
+                                 float(cfg_r.get("water_level_m", 433.0)))
+        qraised |= sr; work |= sr
+        swept = sr
+        info["sweep_fill"] = swi
     if bases:
         z0 = g2[:, :, 2].copy()
         g2, si = support_props(g2, bases, float(cfg_r.get("prop_max_gap_m", 1.2)), float(cfg_r.get("prop_reach_m", 0.8)), floors)
@@ -425,7 +1005,17 @@ def repair_all(g, cfg_r, bounds, objects_m=None, bases=None, decks=None):
         up = (g2[:, :, 2] > g[:, :, 2] + 0.02) & inb
         jj, ii = np.nonzero(up)
         if len(jj):
-            lf = floors.lowest_floor(g2[jj, ii, 0], g2[jj, ii, 1], g[jj, ii, 2] + 0.02, g2[jj, ii, 2] + 0.05, reach=0.5)
+            if oidx is not None:
+                # an object surface right over the vertex (at it and 0.15 m around: a stair tread is 0.3 m deep), not
+                # the paving of a lower plaza that ends at a wall half a metre away
+                lf = np.full(len(jj), np.inf)
+                zlo_ = g[jj, ii, 2] + 0.02; zhi_ = g2[jj, ii, 2] + 0.05
+                for ox, oy in ((0.0, 0.0), (0.15, 0.0), (-0.15, 0.0), (0.0, 0.15), (0.0, -0.15)):
+                    Pq = np.stack([g2[jj, ii, 0] + ox, g2[jj, ii, 1] + oy], 1)
+                    lo_ = oidx.surface_top(Pq, zlo_, zhi_, lowest=True)
+                    lf = np.minimum(lf, np.where(np.isfinite(lo_), lo_, np.inf))
+            else:
+                lf = floors.lowest_floor(g2[jj, ii, 0], g2[jj, ii, 1], g[jj, ii, 2] + 0.02, g2[jj, ii, 2] + 0.05, reach=0.5)
             cap = np.isfinite(lf)
             g2[jj[cap], ii[cap], 2] = np.maximum(lf[cap] - 0.05, g[jj[cap], ii[cap], 2])
             info["kept_under_object_floors"] = int(cap.sum())
@@ -438,10 +1028,134 @@ def repair_all(g, cfg_r, bounds, objects_m=None, bases=None, decks=None):
             carried = floors.has_floor(g2[jj, ii, 0], g2[jj, ii, 1], g[jj, ii, 2] - 0.35, g[jj, ii, 2] + 0.35)
             g2[jj[carried], ii[carried], 2] = g[jj[carried], ii[carried], 2]
             info["kept_under_decks_and_steps"] = int(carried.sum())
+    if oidx is not None:
+        # no raised ground through a stair's treads, a plinth's or a kerb's top beside it: an object surface within
+        # 0.4 m that lies between the source ground and the raised height takes the vertex down to 5 cm under it
+        up = (g2[:, :, 2] > g[:, :, 2] + 0.02) & inb
+        jj, ii = np.nonzero(up)
+        if len(jj):
+            lf = np.full(len(jj), np.inf)
+            zlo_ = g[jj, ii, 2] + 0.05; zhi_ = g2[jj, ii, 2] - 0.1
+            for ox, oy in ((0.0, 0.0), (0.4, 0.0), (-0.4, 0.0), (0.0, 0.4), (0.0, -0.4),
+                           (0.28, 0.28), (-0.28, 0.28), (0.28, -0.28), (-0.28, -0.28)):
+                Pq = np.stack([g2[jj, ii, 0] + ox, g2[jj, ii, 1] + oy], 1)
+                lo_ = oidx.surface_top(Pq, zlo_, zhi_, lowest=True)
+                lf = np.minimum(lf, np.where(np.isfinite(lo_), lo_, np.inf))
+            cap = np.isfinite(lf) & ~wall[jj, ii]
+            g2[jj[cap], ii[cap], 2] = np.maximum(lf[cap] - 0.05, g[jj[cap], ii[cap], 2])
+            info["kept_under_nearby_surfaces"] = int(cap.sum())
+        # no lone spikes: a raised vertex standing a step over all four neighbours (and no wall's) goes back down to
+        # the highest of them
+        for _ in range(2):
+            z = g2[:, :, 2]
+            nmax = np.full(z.shape, -np.inf)
+            for dj, di in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                nmax = np.maximum(nmax, np.roll(np.roll(z, dj, 0), di, 1))
+            spike = (z > g[:, :, 2] + 0.02) & (z > nmax + step_m) & ~wall & inb
+            g2[:, :, 2] = np.where(spike, np.maximum(nmax, g[:, :, 2]), z)
+        info["spikes_removed"] = int(spike.sum())
+        g2, info["islands_removed"] = remove_islands(g, g2, wall, inb, step_m)
+        # no new step without a wall at it: where a raised vertex makes a step to a lower neighbour in open ground (no
+        # wall vertex in the cell, the source had a slope there, not under water), it goes back to the source ground
+        nrev = 0
+        for _ in range(3):
+            z = g2[:, :, 2]; zs = g[:, :, 2]
+            c = np.stack([z[:-1, :-1], z[:-1, 1:], z[1:, :-1], z[1:, 1:]])
+            cs = np.stack([zs[:-1, :-1], zs[:-1, 1:], zs[1:, :-1], zs[1:, 1:]])
+            wc = wall[:-1, :-1] | wall[:-1, 1:] | wall[1:, :-1] | wall[1:, 1:]
+            newstep = ((c.max(0) - c.min(0)) > step_m) & ((cs.max(0) - cs.min(0)) <= step_m) & ~wc & (cs.min(0) > 433.0)
+            rv = np.zeros(z.shape, bool)
+            for k_, (dj, di) in enumerate(((0, 0), (0, 1), (1, 0), (1, 1))):
+                hi_ = newstep & (c[k_] > c.min(0) + step_m) & (c[k_] > cs[k_] + 0.05)
+                rv[dj:dj + hi_.shape[0], di:di + hi_.shape[1]] |= hi_
+            rv &= inb & ~wall & ~swept                                 # (a barrier's band ends where it ends)
+            if not rv.any():
+                break
+            g2[:, :, 2] = np.where(rv, zs, z); nrev += int(rv.sum())
+        info["wall_less_steps_undone"] = nrev
+        g2, info["pits_closed"] = close_pits(g, g2, oidx, inb, step_m, wall=wall)
+        # stairs: where short risers stand at three or more heights within a metre, the repair keeps out (the source
+        # ground) and the ground stays 5 cm under the lowest tread over it, so the treads show and nothing pokes
+        # through or opens beside them
+        P_, zb_, zt_, _n = wall_feet(objects_m, g2, bounds)
+        short = (zt_ - zb_ > 0.05) & (zt_ - zb_ < 0.32)
+        P_, zb_ = P_[short], zb_[short]
+        si = np.rint(P_[:, 0] - g2[0, 0, 0]).astype(np.int64); sj = np.rint(P_[:, 1] - g2[0, 0, 1]).astype(np.int64)
+        okk = (si >= 0) & (si < g2.shape[1]) & (sj >= 0) & (sj < g2.shape[0])
+        lev = np.rint(zb_[okk] / 0.1).astype(np.int64); si, sj = si[okk], sj[okk]
+        levels = {}
+        for dj in (-1, 0, 1):
+            for di in (-1, 0, 1):
+                for a_, b_, l_ in zip((sj + dj).tolist(), (si + di).tolist(), lev.tolist()):
+                    levels.setdefault((a_, b_), set()).add(l_)
+        stair = np.zeros(g.shape[:2], bool)
+        for (a_, b_), ls in levels.items():
+            if len(ls) >= 3 and 0 <= a_ < stair.shape[0] and 0 <= b_ < stair.shape[1]:
+                stair[a_, b_] = True
+        stair &= inb
+        jj, ii = np.nonzero(stair)
+        if len(jj):
+            # real stairs only: treads (up-facing) at three or more heights 8-45 cm apart close by, not a wall's
+            # mouldings or a kerb
+            zs_ = g[jj, ii, 2]
+            hs = []
+            for ox, oy in ((0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5),
+                           (0.8, 0.0), (-0.8, 0.0), (0.0, 0.8), (0.0, -0.8)):
+                Pq = np.stack([g2[jj, ii, 0] + ox, g2[jj, ii, 1] + oy], 1)
+                lo = zs_ - 1.5
+                for _ in range(4):
+                    h_ = oidx.surface_top(Pq, lo, zs_ + 2.0, lowest=True)
+                    hs.append(h_); lo = np.where(np.isfinite(h_), h_ + 0.06, np.inf)
+            Hs = np.sort(np.round(np.stack(hs, 1) / 0.04) * 0.04, 1)
+            real = np.zeros(len(jj), bool)
+            for n_ in range(len(jj)):
+                u = np.unique(Hs[n_][np.isfinite(Hs[n_])])
+                if len(u) >= 3:
+                    d = np.diff(u); ok_ = (d >= 0.08) & (d <= 0.45)
+                    run = 0
+                    for o in ok_:
+                        run = run + 1 if o else 0
+                        if run >= 2:
+                            real[n_] = True; break
+            jj, ii = jj[real], ii[real]
+            # and the ground a metre around a staircase (its foot, its sides): no fill closes it off
+            st = np.zeros(g.shape[:2], bool); st[jj, ii] = True
+            st = _maxfilter(st.astype(np.uint8), 1) > 0
+            st &= inb & (g2[:, :, 2] > g[:, :, 2] + 0.02)
+            st[jj, ii] = True
+            jj, ii = np.nonzero(st)
+        if len(jj):
+            zs_ = g[jj, ii, 2]
+            lf = np.full(len(jj), np.inf)
+            for ox, oy in ((0.0, 0.0), (0.4, 0.0), (-0.4, 0.0), (0.0, 0.4), (0.0, -0.4)):
+                Pq = np.stack([g2[jj, ii, 0] + ox, g2[jj, ii, 1] + oy], 1)
+                lo_ = oidx.surface_top(Pq, zs_ - 2.0, zs_ + 0.3, lowest=True)
+                lf = np.minimum(lf, np.where(np.isfinite(lo_), lo_, np.inf))
+            g2[jj, ii, 2] = np.where(np.isfinite(lf), np.minimum(zs_, lf - 0.05), zs_)
+        info["stair_vertices"] = int(len(jj))
     work = _windows(work, 1).any(0) & inb
     cells = cliff_cells(g2, step_m, work)
     info["cliff_cells"] = int(cells.sum())
+    if oidx is not None and bool(cfg_r.get("wall_gap_fill", True)):
+        wc, wlines = wall_step_cells(g2, wall_feet(objects_m, g2, bounds), inb, float(cfg_r.get("wall_step_min_m", 0.05)))
+        new = wc & ~cells
+        info["wall_step_cells"] = int(new.sum())
+        if wlines is not None:
+            keep = new[wlines[0], wlines[1]]
+            wlines = tuple(a[keep] for a in wlines)
+        cells = cells | wc
+    else:
+        wlines = None
     field = edge_field(g, g2, cells, int(cfg_r.get("edge_smooth", 2)))
+    if oidx is not None:
+        # field[..., 1:]: exact cuts along cell edges next to quay-filled ground (the plinth's, the deck's, the wall's line)
+        # every step: the high ground runs out to where the object at its level ends (its paving's, plinth's or deck's
+        # edge) or to the wall that rises from it, so no recess is left under an overhanging edge
+        tx, ty = edge_cuts(g2, cells, None, oidx)
+        if wlines is not None:
+            info["face_cuts"] = face_cuts(g2, wlines, tx, ty)
+        info["exact_cuts"] = int(np.isfinite(tx).sum() + np.isfinite(ty).sum())
+        field = np.stack([field, tx, ty], -1)
     return g2, info, cells, field
 
 
@@ -454,6 +1168,227 @@ def cliff_cells(g2, step_m, work):
 
 # corners in cell order a (j, i), b (j, i+1), d (j+1, i+1), c (j+1, i) - counter-clockwise seen from above (x right, y up)
 _CORNERS = ((0, 0), (0, 1), (1, 1), (1, 0))
+
+
+def sweep_fill(g2, feet, oidx, inb, keep_low, step_m=0.35, reach=8.0, max_move=4.5, wet_z=433.0, chunk=150000):
+    """The walkway runs out to every barrier as one band: from each point along a wall's, a balustrade's or a quay's
+    foot (wall_feet, every 0.3 m) the ground is followed out at right angles for up to `reach` m to the walkway (the
+    first ground at the highest level found that the barrier still stands over); every vertex on the way, and half a
+    metre to each side, takes the walkway's level. Only ditches: the barrier stands above the low ground (a
+    balustrade's or a plinth's foot over a slope), or the low ground slopes (the source's ramp down to a wall), or it
+    reaches down to the water; a flat plaza at a building's foot below a terrace stays. Never under bridges
+    (keep_low), at most max_move up (6 m down to a river bed), under an object's surface at that level by 10 cm."""
+    P, zb, zt, nh = feet
+    z = g2[:, :, 2]
+    x0, y0 = g2[0, 0, 0], g2[0, 0, 1]
+    H, W = z.shape
+    xc0, yc0, xc1, yc1 = x0, y0, g2[-1, -1, 0] - 1e-3, g2[-1, -1, 1] - 1e-3
+    ds = np.arange(0.2, reach + 0.01, 0.25)
+    want = np.full(z.shape, -np.inf)
+    n_pts = 0
+    for c0 in range(0, len(P), chunk):
+        Pc, zbc, ztc, nc = P[c0:c0 + chunk], zb[c0:c0 + chunk], zt[c0:c0 + chunk], nh[c0:c0 + chunk]
+        best = None
+        for sgn in (1.0, -1.0):
+            Q = Pc[:, None, :] + sgn * ds[None, :, None] * nc[:, None, :]
+            h = bilinear(g2, np.clip(Q[..., 0], xc0, xc1).ravel(), np.clip(Q[..., 1], yc0, yc1).ravel()).reshape(len(Pc), len(ds))
+            hc = np.where(h <= ztc[:, None] + 0.1, h, -np.inf)           # ground above the barrier's top: not its walkway
+            L = hc.max(1)
+            reachd = hc >= (L[:, None] - 0.1)
+            k = reachd.argmax(1)                                          # first sample at the walkway
+            ok = np.isfinite(L) & (k > 0)
+            # the walkway goes on (flat for a metre past where it starts)
+            k4 = np.minimum(k + 4, len(ds) - 1)
+            ok &= h[np.arange(len(Pc)), k4] >= L - 0.15
+            idx = np.arange(len(ds))[None, :] < k[:, None]
+            lowv = np.where(idx, h, np.nan)
+            hmin = np.nanmin(np.where(idx, h, np.inf), 1); hmax = np.nanmax(np.where(idx, h, -np.inf), 1)
+            ok &= (L - hmin) > step_m
+            floating = (zbc > h[:, 0] + step_m) & (zbc > L - 0.6)            # a balustrade's or plinth's foot at the walkway
+            # a ramp that starts at the barrier: the low ground right at its foot is flat for at most 1.5 m
+            flatlow = (np.where(idx, h, np.inf) < hmin[:, None] + 0.1).sum(1) * 0.25
+            sloped = ((hmax - hmin) > 0.25) & (flatlow <= 1.5)
+            wet = hmin < wet_z + 1.0
+            ok &= floating | sloped | wet
+            ok &= (L - hmin) <= np.where(wet, max(max_move, 6.0), max_move)
+            cand = (ok, k, L, sgn)
+            if best is None:
+                best = cand
+            else:
+                o1, k1, L1, s1 = best
+                take = ok & (~o1 | (k < k1))
+                best = (o1 | ok, np.where(take, k, k1), np.where(take, L, L1), np.where(take, sgn, s1))
+        ok, k, L, sg = best
+        sg = np.broadcast_to(np.asarray(sg, np.float64), ok.shape)
+        sel = np.flatnonzero(ok)
+        n_pts += len(sel)
+        if not len(sel):
+            continue
+        tn = np.stack([-nc[sel, 1], nc[sel, 0]], 1)
+        for kk in range(len(ds)):
+            m_ = kk < k[sel]
+            if not m_.any():
+                continue
+            s_ = sel[m_]
+            for off in (-0.5, -0.25, 0.0, 0.25, 0.5):
+                Qx = Pc[s_, 0] + sg[s_] * ds[kk] * nc[s_, 0] + off * tn[m_, 0]
+                Qy = Pc[s_, 1] + sg[s_] * ds[kk] * nc[s_, 1] + off * tn[m_, 1]
+                ii = np.rint(Qx - x0).astype(np.int64); jj = np.rint(Qy - y0).astype(np.int64)
+                inr = (ii >= 0) & (ii < W) & (jj >= 0) & (jj < H)
+                # the vertex itself lies on the walkway's side of the barrier
+                vs = ((g2[jj.clip(0, H - 1), ii.clip(0, W - 1), 0] - Pc[s_, 0]) * sg[s_] * nc[s_, 0]
+                      + (g2[jj.clip(0, H - 1), ii.clip(0, W - 1), 1] - Pc[s_, 1]) * sg[s_] * nc[s_, 1]) >= 0.05
+                inr &= vs
+                np.maximum.at(want, (jj[inr], ii[inr]), L[s_][inr])
+    upm = np.isfinite(want) & (want > z + 0.05) & inb & ~keep_low
+    jj, ii = np.nonzero(upm)
+    if oidx is not None and len(jj):
+        lo = oidx.surface_top(g2[jj, ii, :2], want[jj, ii] - 0.12, want[jj, ii] + 0.3, lowest=True)
+        cap = np.isfinite(lo)
+        want[jj[cap], ii[cap]] = np.minimum(want[jj[cap], ii[cap]], lo[cap] - 0.1)
+        keep = want[jj, ii] > z[jj, ii] + 0.05
+        jj, ii = jj[keep], ii[keep]
+    out = g2.copy(); out[jj, ii, 2] = want[jj, ii]
+    up = np.zeros(z.shape, bool); up[jj, ii] = True
+    return out, up, {"barrier_points": int(n_pts), "vertices_raised": int(len(jj))}
+
+
+def remove_islands(g, g2, wall, inb, step_m, max_low=0.5):
+    """Raised areas standing in open ground: a connected area the repair raised by more than a step whose edge is
+    mostly a drop to ground that is neither a wall's foot nor at its level (a block on a plaza, a wedge off a
+    terrace) goes back to the source ground. A fill that joins a walkway to a wall has its edge on the walkway and
+    the wall."""
+    from collections import deque
+    z = g2[:, :, 2]; zs = g[:, :, 2]; H, W = z.shape
+    up = (z > zs + step_m) & inb
+    lab = np.zeros(z.shape, bool); out = g2.copy(); n = 0
+    for j0, i0 in zip(*np.nonzero(up)):
+        if lab[j0, i0]:
+            continue
+        q = deque([(j0, i0)]); lab[j0, i0] = True; comp = [(j0, i0)]; rim = set()
+        while q:
+            a_, b_ = q.popleft()
+            for dj, di in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                c_, d_ = a_ + dj, b_ + di
+                if not (0 <= c_ < H and 0 <= d_ < W):
+                    continue
+                if up[c_, d_]:
+                    if not lab[c_, d_]:
+                        lab[c_, d_] = True; q.append((c_, d_)); comp.append((c_, d_))
+                else:
+                    rim.add((c_, d_))
+        cj = np.array([c[0] for c in comp]); ci = np.array([c[1] for c in comp])
+        rj = np.array([r[0] for r in rim]); ri = np.array([r[1] for r in rim])
+        if not len(rj):
+            continue
+        lvl = float(np.median(z[cj, ci]))
+        low = (z[rj, ri] < lvl - step_m) & ~wall[rj, ri]
+        if low.mean() > max_low:
+            out[cj, ci, 2] = zs[cj, ci]; n += len(cj)
+    return out, n
+
+
+def close_pits(g, g2, oidx, inb, step_m, max_size=12, wet_z=433.0, wall=None):
+    """Small pits the fills left: a group of up to max_size vertices (4-connected) whose whole rim stands at least a
+    step higher and which the repair raised around (some rim vertex moved) comes up to the rim's lowest level, under
+    any object surface over it (10 cm), never under water."""
+    from collections import deque
+    z = g2[:, :, 2]; H, W = z.shape
+    mx = _maxfilter(z, 1)
+    cand = (mx - z > step_m) & inb & (z > wet_z)
+    if wall is not None:
+        cand &= ~wall
+    moved = np.abs(z - g[:, :, 2]) > 0.02
+    seen = np.zeros(z.shape, bool); fill = []
+    jj, ii = np.nonzero(cand)
+    for j, i in zip(jj.tolist(), ii.tolist()):
+        if seen[j, i]:
+            continue
+        zl = z[j, i]; comp = [(j, i)]; q = deque(comp); seen[j, i] = True; rim = []; big = False
+        while q:
+            a_, b_ = q.popleft()
+            for dj, di in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                c_, d_ = a_ + dj, b_ + di
+                if not (0 <= c_ < H and 0 <= d_ < W):
+                    big = True; continue
+                if z[c_, d_] < zl + step_m and not (wall is not None and wall[c_, d_]):
+                    if not seen[c_, d_]:
+                        seen[c_, d_] = True; comp.append((c_, d_)); q.append((c_, d_))
+                        if len(comp) > max_size:
+                            big = True; q.clear(); break
+                elif not (wall is not None and wall[c_, d_] and z[c_, d_] < zl + step_m):
+                    rim.append((c_, d_))                              # (a low wall vertex: the pit's side, no level)
+        if big or not rim:
+            continue
+        rj = np.array([r[0] for r in rim]); ri = np.array([r[1] for r in rim])
+        if not moved[rj, ri].any():
+            continue                                                  # the source's own pit (a drain, a basin)
+        lvl = float(z[rj, ri].min())
+        cj = np.array([c[0] for c in comp]); ci = np.array([c[1] for c in comp])
+        if lvl - float(z[cj, ci].max()) < step_m:
+            continue
+        fill.append((cj, ci, lvl))
+    out = g2.copy(); n = 0
+    for cj, ci, lvl in fill:
+        want = np.full(len(cj), lvl)
+        if oidx is not None:
+            lo = oidx.surface_top(g2[cj, ci, :2], g2[cj, ci, 2] + 0.02, want + 0.05, lowest=True)
+            want = np.where(np.isfinite(lo), np.minimum(want, lo - 0.1), want)
+        up = want > out[cj, ci, 2]
+        out[cj[up], ci[up], 2] = want[up]; n += int(up.sum())
+    return out, n
+
+
+def wall_step_cells(g2, feet, inb, min_drop=0.05):
+    """Cells a wall's foot crosses where the walkway in front of the face is flat and the ground behind the face's line
+    is lower: even a drop of a few centimetres there is cut at the face (a flat floor to the wall, a vertical side
+    hidden in it) instead of a slope that runs down into the wall over the last metre - the 1 m grid's own slope, which
+    is too small for a step cell but still leaves a groove at the wall's foot."""
+    P, zb, zt, nh = feet
+    z = g2[:, :, 2]
+    x0, y0 = g2[0, 0, 0], g2[0, 0, 1]
+    H, W = z.shape
+    xc0, yc0, xc1, yc1 = x0, y0, g2[-1, -1, 0] - 1e-3, g2[-1, -1, 1] - 1e-3
+    bil = lambda Q: bilinear(g2, np.clip(Q[:, 0], xc0, xc1), np.clip(Q[:, 1], yc0, yc1))
+    hp = bil(P + 1.2 * nh); hm = bil(P - 1.2 * nh)
+    side = np.where(hp >= hm, 1.0, -1.0)
+    sn = side[:, None] * nh
+    far = np.maximum(hp, hm); far2 = bil(P + 2.0 * sn)
+    ok = (np.abs(far - far2) < 0.15) & (zt >= far - 0.1) & (zb <= far + 0.3)
+    P, far, sn = P[ok], far[ok], sn[ok]
+    i = np.floor(P[:, 0] - x0).astype(np.int64); j = np.floor(P[:, 1] - y0).astype(np.int64)
+    inr = (i >= 0) & (i < W - 1) & (j >= 0) & (j < H - 1)
+    P, far, sn, i, j = P[inr], far[inr], sn[inr], i[inr], j[inr]
+    cells = np.zeros((H - 1, W - 1), bool)
+    if not len(P):
+        return cells, None
+    C = np.stack([z[j, i], z[j, i + 1], z[j + 1, i + 1], z[j + 1, i]], 1)
+    cx = np.stack([g2[j, i, 0], g2[j, i + 1, 0], g2[j + 1, i + 1, 0], g2[j + 1, i, 0]], 1)
+    cy = np.stack([g2[j, i, 1], g2[j, i + 1, 1], g2[j + 1, i + 1, 1], g2[j + 1, i, 1]], 1)
+    front = ((cx - P[:, :1]) * sn[:, :1] + (cy - P[:, 1:]) * sn[:, 1:]) >= 0.0
+    mx = C.max(1); mn = C.min(1); mid = (mx + mn) / 2.0
+    hi = C > mid[:, None]
+    # the high corners are all on the walkway's side and at its level; the low ones behind the face
+    sel = ((mx - mn) > min_drop) & np.all(~hi | front, 1) & np.any(hi & front, 1) & (mx >= far - 0.1) \
+        & inb[j, i] & inb[j + 1, i + 1]
+    cells[j[sel], i[sel]] = True
+    return cells, (j[sel], i[sel], P[sel], sn[sel])
+
+
+def face_cuts(g2, wlines, tx, ty, behind=0.05):
+    """In the wall-step cells the cut runs along the face itself (5 cm behind it, inside the wall): every cell edge
+    from a corner in front of the face to one behind it is cut where it crosses the face's line. Overrides edge_cuts
+    there. Returns how many edges were set."""
+    j, i, P, sn = wlines
+    n = 0
+    for (aj, ai, bj, bi, T) in ((0, 0, 0, 1, tx), (0, 0, 1, 0, ty), (0, 1, 1, 1, ty), (1, 0, 1, 1, tx)):
+        A = g2[j + aj, i + ai, :2]; B = g2[j + bj, i + bi, :2]
+        da = ((A - P) * sn).sum(1) + behind; db = ((B - P) * sn).sum(1) + behind
+        cross = (np.sign(da) != np.sign(db)) & (np.abs(da - db) > 1e-6)
+        t = np.clip(da / np.where(cross, da - db, 1.0), 0.02, 0.98)
+        T[(j + aj)[cross], (i + ai)[cross]] = t[cross]
+        n += int(cross.sum())
+    return n
 
 
 def edge_field(g_src, g2, cells, smooth=2):
@@ -479,17 +1414,40 @@ def edge_field(g_src, g2, cells, smooth=2):
     return f
 
 
-def cliff_mesh(g2, cells, field=None):
+def cliff_mesh(g2, cells, field=None, fill=None):
+    """see _cliff_mesh; with `fill` (ground_fill.fill_surface) its exact triangles stand for the cells it covers"""
+    if fill is None or not len(fill["cell"]):
+        return _cliff_mesh(g2, cells, field)
+    sel = cells.ravel()[fill["cell"]]
+    T = fill["tri"][sel]; K = fill["kind"][sel]
+    rest = cells.copy(); rest.ravel()[np.unique(fill["cell"])] = False
+    F0, W0 = _cliff_mesh(g2, rest, field) if rest.any() else (np.zeros((0, 3, 3)), np.zeros((0, 3, 3)))
+    F0 = np.asarray(F0, np.float64).reshape(-1, 3, 3); W0 = np.asarray(W0, np.float64).reshape(-1, 3, 3)
+    F1 = T[K == 0].copy(); W1 = T[K == 1]
+    if len(F1):
+        nz = np.cross(F1[:, 1] - F1[:, 0], F1[:, 2] - F1[:, 0])[:, 2]
+        F1[nz < 0] = F1[nz < 0][:, ::-1]
+        F1 = F1[np.linalg.norm(np.cross(F1[:, 1] - F1[:, 0], F1[:, 2] - F1[:, 0]), axis=1) > 1e-9]
+    if len(W1):
+        W1 = W1[np.linalg.norm(np.cross(W1[:, 1] - W1[:, 0], W1[:, 2] - W1[:, 0]), axis=1) > 1e-9]
+    return np.concatenate([F0, F1]), np.concatenate([W0, W1])
+
+
+def _cliff_mesh(g2, cells, field=None):
     """floor and wall triangles (metres) for the step cells; with `field` (edge_field) the cut runs where the field
     crosses zero along each cell edge, otherwise through the edge midpoints"""
     floors, walls = [], []
+    XY = field is not None and np.ndim(field) == 3
     jj, ii = np.nonzero(cells)
     for j, i in zip(jj.tolist(), ii.tolist()):
         P = [g2[j + dj, i + di] for dj, di in _CORNERS]
         zs = np.array([p[2] for p in P])
         mid = (zs.max() + zs.min()) / 2.0
         hi = zs > mid
-        F = [field[j + dj, i + di] for dj, di in _CORNERS] if field is not None else None
+        F = [field[j + dj, i + di, 0] if XY else field[j + dj, i + di] for dj, di in _CORNERS] if field is not None else None
+        if XY:
+            # exact cuts per edge (k -> k+1 in _CORNERS order), measured from corner k
+            ex = (field[j, i, 1], field[j, i + 1, 2], 1.0 - field[j + 1, i, 1], 1.0 - field[j, i, 2])
         # walk the boundary: corners and, on edges whose ends differ, the edge midpoint (one copy per side)
         ring = []                                       # (point_xy, z_hi_side, z_lo_side, kind)
         for k in range(4):
@@ -503,7 +1461,11 @@ def cliff_mesh(g2, cells, field=None):
                 return np.array([p[0], p[1], p[2]])
             a, b = item[1], item[2]
             t = 0.5
-            if F is not None and np.sign(F[a]) != np.sign(F[b]):
+            if XY and (b == (a + 1) % 4) and np.isfinite(ex[a]):
+                t = float(ex[a])
+            elif XY and (a == (b + 1) % 4) and np.isfinite(ex[b]):
+                t = 1.0 - float(ex[b])
+            elif F is not None and np.sign(F[a]) != np.sign(F[b]):
                 t = float(np.clip(F[a] / (F[a] - F[b]), 0.12, 0.88))
             xy = P[a][:2] + (P[b][:2] - P[a][:2]) * t
             za = P[a][2]; zb = P[b][2]

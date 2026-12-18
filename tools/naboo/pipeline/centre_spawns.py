@@ -60,6 +60,8 @@ for m in blocks:
 keep_txt.append(src[pos:]); res = "".join(keep_txt)
 kept = np.array(kept)
 need = len(dropped) + sum(1 for m in blocks if '"naboo_centre"' in m.group(0))
+# fill up to the target count (spawns gathered in the centre, not spread over the whole map)
+need = max(need, int(cfg.get("target_spawns", 0)) - len(kept))
 
 # candidates: bot route points, open to the sky (no collision over them)
 W = np.unique(np.array([[float(v) for v in re.search(r"\(([^)]+)\)", l).group(1).split()] for l in open(wnt)]), axis=0)
