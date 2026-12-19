@@ -2942,7 +2942,7 @@ static void CG_Missile( centity_t *cent ) {
 		return;
 	}
 
-	if ( s1->weapon > WP_NUM_WEAPONS && s1->weapon != G2_MODEL_PART ) {
+	if ( s1->weapon >= WP_NUM_WEAPONS && s1->weapon != G2_MODEL_PART ) {	// NicJK campaign: (was >, one past cg_weapons)
 		s1->weapon = 0;
 	}
 
@@ -2952,6 +2952,10 @@ static void CG_Missile( centity_t *cent ) {
 	}
 	else
 	{
+		if ( BG_NPCOnlyWeapon( s1->weapon ) )
+		{//NicJK campaign: an NPC's shot from one of SP's NPC-only weapons (its NPC may never have been drawn)
+			CG_RegisterWeapon( s1->weapon );
+		}
 		weapon = &cg_weapons[s1->weapon];
 	}
 

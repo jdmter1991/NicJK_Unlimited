@@ -1440,7 +1440,7 @@ void CG_DrawWeaponSelect( void ) {
 		count++;
 	}
 
-	for ( i = 1 ; i < WP_NUM_WEAPONS ; i++ )
+	for ( i = 1 ; i < WP_NUM_PLAYER_WEAPONS ; i++ )	// NicJK campaign: a player's weapons only
 	{
 		if ( bits & ( 1 << i ) )
 		{
@@ -1799,7 +1799,7 @@ void CG_NextWeapon_f( void ) {
 	}
 	original = cg.weaponSelect;
 
-	for ( i = 0 ; i < WP_NUM_WEAPONS ; i++ ) {
+	for ( i = 0 ; i < WP_NUM_PLAYER_WEAPONS ; i++ ) {	// NicJK campaign: a player's weapons only
 		//*SIGH*... Hack to put concussion rifle before rocketlauncher
 		if ( cg.weaponSelect == WP_FLECHETTE )
 		{
@@ -1817,7 +1817,7 @@ void CG_NextWeapon_f( void ) {
 		{
 			cg.weaponSelect++;
 		}
-		if ( cg.weaponSelect == WP_NUM_WEAPONS ) {
+		if ( cg.weaponSelect == WP_NUM_PLAYER_WEAPONS ) {	// NicJK campaign: a player's weapons only
 			cg.weaponSelect = 0;
 		}
 		//	if ( cg.weaponSelect == WP_STUN_BATON ) {
@@ -1827,7 +1827,7 @@ void CG_NextWeapon_f( void ) {
 			break;
 		}
 	}
-	if ( i == WP_NUM_WEAPONS ) {
+	if ( i == WP_NUM_PLAYER_WEAPONS ) {	// NicJK campaign: a player's weapons only
 		cg.weaponSelect = original;
 	}
 	else
@@ -1884,7 +1884,7 @@ void CG_PrevWeapon_f( void ) {
 	}
 	original = cg.weaponSelect;
 
-	for ( i = 0 ; i < WP_NUM_WEAPONS ; i++ ) {
+	for ( i = 0 ; i < WP_NUM_PLAYER_WEAPONS ; i++ ) {	// NicJK campaign: a player's weapons only
 		//*SIGH*... Hack to put concussion rifle before rocketlauncher
 		if ( cg.weaponSelect == WP_ROCKET_LAUNCHER )
 		{
@@ -1903,7 +1903,7 @@ void CG_PrevWeapon_f( void ) {
 			cg.weaponSelect--;
 		}
 		if ( cg.weaponSelect == -1 ) {
-			cg.weaponSelect = WP_NUM_WEAPONS-1;
+			cg.weaponSelect = WP_NUM_PLAYER_WEAPONS-1;	// NicJK campaign: a player's weapons only
 		}
 	//	if ( cg.weaponSelect == WP_STUN_BATON ) {
 	//		continue;		// never cycle to gauntlet
@@ -1912,7 +1912,7 @@ void CG_PrevWeapon_f( void ) {
 			break;
 		}
 	}
-	if ( i == WP_NUM_WEAPONS ) {
+	if ( i == WP_NUM_PLAYER_WEAPONS ) {	// NicJK campaign: a player's weapons only
 		cg.weaponSelect = original;
 	}
 	else
@@ -3203,6 +3203,10 @@ void CG_MissileHitWall(int weapon, int clientNum, vec3_t origin, vec3_t dir, imp
 		FX_BlasterWeaponHitWall( origin, dir );
 		//FIXME: Give it its own hit wall effect
 		break;
+
+	default:	// NicJK campaign: SP's NPC-only weapons
+		CG_NPCOnlyWeaponHitWall( weapon, origin, dir, altFire );
+		break;
 	}
 }
 
@@ -3335,7 +3339,8 @@ void CG_MissileHitPlayer(int weapon, vec3_t origin, vec3_t dir, int entityNum, q
 				FX_BryarHitPlayer( origin, dir, humanoid );
 			break;
 
-	default:
+	default:	// NicJK campaign: SP's NPC-only weapons
+		CG_NPCOnlyWeaponHitPlayer( weapon, origin, dir, altFire, humanoid );
 		break;
 	}
 }
@@ -3462,7 +3467,7 @@ Ghoul2 Insert Start
 */
 
 // create one instance of all the weapons we are going to use so we can just copy this info into each clients gun ghoul2 object in fast way
-static void *g2WeaponInstances[MAX_WEAPONS];
+static void *g2WeaponInstances[WP_NUM_WEAPONS];	// NicJK campaign: SP's NPC-only weapons too
 
 void CG_InitG2Weapons(void)
 {
@@ -3501,13 +3506,30 @@ void CG_InitG2Weapons(void)
 
 		}
 	}
+
+	// NicJK campaign: SP's NPC-only weapons (no item) - the third-person model SP gives them, on the right hand
+	for ( i = WP_NUM_PLAYER_WEAPONS; i < WP_NUM_WEAPONS; i++ )
+	{
+		const char *model = CG_NPCOnlyWeaponWorldModel( i );
+
+		if ( !model )
+		{
+			continue;
+		}
+		trap->G2API_InitGhoul2Model( &g2WeaponInstances[i], model, 0, 0, 0, 0, 0 );
+		if ( g2WeaponInstances[i] )
+		{
+			trap->G2API_SetBoltInfo( g2WeaponInstances[i], 0, 0 );
+			trap->G2API_AddBolt( g2WeaponInstances[i], 0, "*flash" );
+		}
+	}
 }
 
 // clean out any g2 models we instanciated for copying purposes
 void CG_ShutDownG2Weapons(void)
 {
 	int i;
-	for (i=0; i<MAX_WEAPONS; i++)
+	for (i=0; i<WP_NUM_WEAPONS; i++)	// NicJK campaign: (SP's NPC-only weapons too)
 	{
 		trap->G2API_CleanGhoul2Models(&g2WeaponInstances[i]);
 	}
@@ -3562,7 +3584,7 @@ void *CG_G2WeaponInstance(centity_t *cent, int weapon)
 void CG_CopyG2WeaponInstance(centity_t *cent, int weaponNum, void *toGhoul2)
 {
 	//rww - the -1 is because there is no "weapon" for WP_NONE
-	assert(weaponNum < MAX_WEAPONS);
+	assert(weaponNum < WP_NUM_WEAPONS);
 	if (CG_G2WeaponInstance(cent, weaponNum/*-1*/))
 	{
 		if (weaponNum == WP_SABER)
@@ -3642,6 +3664,10 @@ void CG_CopyG2WeaponInstance(centity_t *cent, int weaponNum, void *toGhoul2)
 				}
 			}
 		}
+	}
+	else if ( BG_NPCOnlyWeapon( weaponNum ) && trap->G2API_HasGhoul2ModelOnIndex( &(toGhoul2), 1 ) )
+	{//NicJK campaign: one of SP's NPC-only weapons with no model in SP (an AT-ST's, a probe's...) - the old gun goes
+		trap->G2API_RemoveGhoul2Model( &(toGhoul2), 1 );
 	}
 }
 

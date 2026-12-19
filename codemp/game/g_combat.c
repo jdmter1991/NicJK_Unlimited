@@ -541,7 +541,8 @@ void TossClientWeapon(gentity_t *self, vec3_t direction, float speed)
 	}
 
 	if (weapon == WP_EMPLACED_GUN ||
-		weapon == WP_TURRET)
+		weapon == WP_TURRET ||
+		BG_NPCOnlyWeapon( weapon ))	// NicJK campaign: SP's NPC-only weapons have no item
 	{
 		return;
 	}
@@ -694,6 +695,7 @@ void TossClientItems( gentity_t *self ) {
 	if ( weapon > WP_BRYAR_PISTOL &&
 		weapon != WP_EMPLACED_GUN &&
 		weapon != WP_TURRET &&
+		!BG_NPCOnlyWeapon( weapon ) &&	// NicJK campaign: SP's NPC-only weapons have no item to drop
 		self->client->ps.ammo[ weaponData[weapon].ammoIndex ] ) {
 		gentity_t *te;
 

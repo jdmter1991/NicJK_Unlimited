@@ -694,9 +694,10 @@ int NPC_WeaponsForTeam( team_t team, int spawnflags, const char *NPC_type )
 			return (1<<WP_REPEATER);
 		}
 		if ( Q_stricmp( "atst", NPC_type ) == 0 )
-		{
-			//return (( 1 << WP_ATST_MAIN)|( 1 << WP_ATST_SIDE));
-			return 0;
+		{//NicJK campaign: SP's AT-ST guns (SP's NPC-only weapons) - only in the campaign: other mods' clients know 19 weapons
+			if ( level.gametype != GT_SINGLE_PLAYER )
+				return 0;
+			return (( 1 << WP_ATST_MAIN)|( 1 << WP_ATST_SIDE));
 		}
 		if ( Q_stricmp( "mark1", NPC_type ) == 0 )
 		{

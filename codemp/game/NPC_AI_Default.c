@@ -537,6 +537,7 @@ void NPC_BSPointShoot (qboolean shoot)
 	{
 	case WP_NONE:
 	case WP_STUN_BATON:
+	case WP_TUSKEN_STAFF:	// NicJK campaign: SP's
 	case WP_SABER:
 		//don't do any pitch change if not holding a firing weapon
 		break;

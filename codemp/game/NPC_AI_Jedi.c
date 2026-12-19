@@ -6408,9 +6408,15 @@ static qboolean Jedi_RoshAndTwins( void ) {
 							// get down and wait for Vil or Dasariah to help us
 							self->client->ps.legsTimer = self->client->ps.torsoTimer = 0;
 							NPC_SetAnim( self, SETANIM_BOTH, BOTH_FORCEHEAL_START, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD );
-							self->client->ps.torsoTimer = self->client->ps.legsTimer = -1;
+							// SP holds it with -1; MP only holds an animation while its timer is above 0 (the movement code
+							// puts him back on his feet at once, and the twins never see him kneel)
+							self->client->ps.torsoTimer = self->client->ps.legsTimer = 10000;
 							WP_DeactivateSaber( self, qfalse );
 							NPCS.NPCInfo->ignorePain = qtrue;
+						}
+						else if ( self->client->ps.legsAnim == BOTH_FORCEHEAL_START )
+						{	// keep kneeling until the twins have healed him (Rosh_BeingHealed stands him up)
+							self->client->ps.torsoTimer = self->client->ps.legsTimer = 10000;
 						}
 					}
 					self->client->ps.saberBlocked = BLOCKED_NONE;

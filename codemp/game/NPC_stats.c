@@ -568,7 +568,7 @@ void NPC_PrecacheWeapons( team_t playerTeam, int spawnflags, char *NPCtype )
 
 	for ( curWeap = WP_SABER; curWeap < WP_NUM_WEAPONS; curWeap++ )
 	{
-		if (weapons & (1 << curWeap))
+		if ( (weapons & (1 << curWeap)) && !BG_NPCOnlyWeapon( curWeap ) )	// NicJK campaign: (SP's NPC-only weapons have no item)
 		{
 			RegisterItem(BG_FindItemForWeapon((weapon_t)curWeap));
 		}
@@ -848,7 +848,7 @@ void NPC_Precache ( gentity_t *spawner )
 
 			curWeap = GetIDForString( WPTable, value );
 
-			if (curWeap > WP_NONE && curWeap < WP_NUM_WEAPONS)
+			if (curWeap > WP_NONE && curWeap < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: (SP's NPC-only weapons have no item)
 			{
 				RegisterItem(BG_FindItemForWeapon((weapon_t)curWeap));
 			}
@@ -2579,6 +2579,10 @@ qboolean NPC_ParseParms( const char *NPCName, gentity_t *NPC )
 				}
 				//FIXME: need to precache the weapon, too?  (in above func)
 				weap = GetIDForString( WPTable, value );
+				if ( BG_NPCOnlyWeapon( weap ) && level.gametype != GT_SINGLE_PLAYER )
+				{//NicJK: SP's NPC-only weapons only in the campaign (other mods' clients know 19 weapons)
+					weap = WP_NONE;
+				}
 				if ( weap >= WP_NONE && weap < WP_NUM_WEAPONS )///*WP_BLASTER_PISTOL*/WP_SABER ) //?!
 				{
 					NPC->client->ps.weapon = weap;

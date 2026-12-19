@@ -38,6 +38,7 @@ extern qboolean gTouchedForce;
 extern qboolean uiForcePowersDisabled[NUM_FORCE_POWERS];
 extern int uiForcePowersRank[NUM_FORCE_POWERS];
 extern int uiForcePowerDarkLight[NUM_FORCE_POWERS];
+qboolean UI_ForceBothSides( void );	// NicJK: g_forceBothSides / the campaign
 extern int uiSaberColorShaders[NUM_SABER_COLORS];
 // Dots above or equal to a given rank carry a certain color.
 

@@ -6365,7 +6365,7 @@ void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 				self->client->ps.fd.forcePowerBaseLevel[i] = self->client->ps.fd.forcePowerLevel[i];
 
 				if (!forcePowerDarkLight[i] ||
-					self->client->ps.fd.forceSide == forcePowerDarkLight[i])
+					self->client->ps.fd.forceSide == forcePowerDarkLight[i] || G_ForceBothSides())	// NicJK: both sides
 				{
 					self->client->ps.fd.forcePowerLevel[i] = FORCE_LEVEL_3;
 					self->client->ps.fd.forcePowersKnown |= (1 << i);

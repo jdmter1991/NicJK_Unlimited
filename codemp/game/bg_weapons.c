@@ -46,6 +46,19 @@ vec3_t WP_MuzzlePoint[WP_NUM_WEAPONS] =
 	{12,	0,		-4	},	// WP_DET_PACK,
 	{12,	6,		-6	},	// WP_CONCUSSION
 	{12,	6,		-6	},	// WP_BRYAR_OLD,
+	{0,		0,		0	},	// WP_EMPLACED_GUN,
+	{0,		0,		0	},	// WP_TURRET,
+	// NicJK campaign: SP's NPC-only weapons (an AT-ST fires from its gun bolts instead)
+	{12,	6,		-6	},	// WP_BOT_LASER,
+	{0,		0,		0	},	// WP_ATST_MAIN,
+	{0,		0,		0	},	// WP_ATST_SIDE,
+	{0,		0,		0	},	// WP_TIE_FIGHTER,
+	{12,	6,		-6	},	// WP_RAPID_FIRE_CONC,
+	{12,	6,		-6	},	// WP_JAWA,
+	{12,	6,		-6	},	// WP_TUSKEN_RIFLE,
+	{0	,	8,		0	},	// WP_TUSKEN_STAFF,
+	{12,	6,		-6	},	// WP_SCEPTER,
+	{12,	6,		-6	},	// WP_NOGHRI_STICK,
 };
 
 weaponData_t weaponData[WP_NUM_WEAPONS] =
@@ -372,6 +385,116 @@ weaponData_t weaponData[WP_NUM_WEAPONS] =
 		0,						//int		altChargeSub;		// above for secondary
 		0,						//	int		maxCharge;			// stop subtracting once charged for this many ms
 		0						//	int		altMaxCharge;		// above for secondary
+	},
+	{	// WP_BOT_LASER (NicJK campaign: SP's NPC-only weapon, its ext_data/weapons.dat times - no ammo, NPCs only)
+		AMMO_NONE,				//	int		ammoIndex;			// Index to proper ammo slot
+		0,						//	int		ammoLow;			// Count when ammo is low
+		0,						//	int		energyPerShot;		// Amount of energy used per shot
+		1600,					//	int		fireTime;			// Amount of time between firings
+		8192,					//	int		range;				// Range of weapon
+		0,						//	int		altEnergyPerShot;	// Amount of energy used for alt-fire
+		1600,					//	int		altFireTime;		// Amount of time between alt-firings
+		8192,					//	int		altRange;			// Range of alt-fire
+		0, 0, 0, 0, 0, 0		//	charge sub times, charge subs, max charges
+	},
+	{	// WP_ATST_MAIN (NicJK campaign: SP's NPC-only weapon, its ext_data/weapons.dat times - no ammo, NPCs only)
+		AMMO_NONE,				//	int		ammoIndex;			// Index to proper ammo slot
+		0,						//	int		ammoLow;			// Count when ammo is low
+		0,						//	int		energyPerShot;		// Amount of energy used per shot
+		200,					//	int		fireTime;			// Amount of time between firings
+		8192,					//	int		range;				// Range of weapon
+		0,						//	int		altEnergyPerShot;	// Amount of energy used for alt-fire
+		150,					//	int		altFireTime;		// Amount of time between alt-firings
+		8192,					//	int		altRange;			// Range of alt-fire
+		0, 0, 0, 0, 0, 0		//	charge sub times, charge subs, max charges
+	},
+	{	// WP_ATST_SIDE (NicJK campaign: SP's NPC-only weapon, its ext_data/weapons.dat times - no ammo, NPCs only)
+		AMMO_NONE,				//	int		ammoIndex;			// Index to proper ammo slot
+		0,						//	int		ammoLow;			// Count when ammo is low
+		0,						//	int		energyPerShot;		// Amount of energy used per shot
+		400,					//	int		fireTime;			// Amount of time between firings
+		8192,					//	int		range;				// Range of weapon
+		0,						//	int		altEnergyPerShot;	// Amount of energy used for alt-fire
+		1000,					//	int		altFireTime;		// Amount of time between alt-firings
+		8192,					//	int		altRange;			// Range of alt-fire
+		0, 0, 0, 0, 0, 0		//	charge sub times, charge subs, max charges
+	},
+	{	// WP_TIE_FIGHTER (NicJK campaign: SP's NPC-only weapon, its ext_data/weapons.dat times - no ammo, NPCs only)
+		AMMO_NONE,				//	int		ammoIndex;			// Index to proper ammo slot
+		0,						//	int		ammoLow;			// Count when ammo is low
+		0,						//	int		energyPerShot;		// Amount of energy used per shot
+		400,					//	int		fireTime;			// Amount of time between firings
+		8192,					//	int		range;				// Range of weapon
+		0,						//	int		altEnergyPerShot;	// Amount of energy used for alt-fire
+		400,					//	int		altFireTime;		// Amount of time between alt-firings
+		8192,					//	int		altRange;			// Range of alt-fire
+		0, 0, 0, 0, 0, 0		//	charge sub times, charge subs, max charges
+	},
+	{	// WP_RAPID_FIRE_CONC (NicJK campaign: SP's NPC-only weapon, its ext_data/weapons.dat times - no ammo, NPCs only)
+		AMMO_NONE,				//	int		ammoIndex;			// Index to proper ammo slot
+		0,						//	int		ammoLow;			// Count when ammo is low
+		0,						//	int		energyPerShot;		// Amount of energy used per shot
+		400,					//	int		fireTime;			// Amount of time between firings
+		8192,					//	int		range;				// Range of weapon
+		0,						//	int		altEnergyPerShot;	// Amount of energy used for alt-fire
+		1000,					//	int		altFireTime;		// Amount of time between alt-firings
+		8192,					//	int		altRange;			// Range of alt-fire
+		0, 0, 0, 0, 0, 0		//	charge sub times, charge subs, max charges
+	},
+	{	// WP_JAWA (NicJK campaign: SP's NPC-only weapon, its ext_data/weapons.dat times - no ammo, NPCs only)
+		AMMO_NONE,				//	int		ammoIndex;			// Index to proper ammo slot
+		0,						//	int		ammoLow;			// Count when ammo is low
+		0,						//	int		energyPerShot;		// Amount of energy used per shot
+		400,					//	int		fireTime;			// Amount of time between firings
+		8192,					//	int		range;				// Range of weapon
+		0,						//	int		altEnergyPerShot;	// Amount of energy used for alt-fire
+		400,					//	int		altFireTime;		// Amount of time between alt-firings
+		8192,					//	int		altRange;			// Range of alt-fire
+		0, 0, 0, 0, 0, 0		//	charge sub times, charge subs, max charges
+	},
+	{	// WP_TUSKEN_RIFLE (NicJK campaign: SP's NPC-only weapon, its ext_data/weapons.dat times - no ammo, NPCs only)
+		AMMO_NONE,				//	int		ammoIndex;			// Index to proper ammo slot
+		0,						//	int		ammoLow;			// Count when ammo is low
+		0,						//	int		energyPerShot;		// Amount of energy used per shot
+		600,					//	int		fireTime;			// Amount of time between firings
+		8192,					//	int		range;				// Range of weapon
+		0,						//	int		altEnergyPerShot;	// Amount of energy used for alt-fire
+		1000,					//	int		altFireTime;		// Amount of time between alt-firings
+		8192,					//	int		altRange;			// Range of alt-fire
+		0, 0, 0, 0, 0, 0		//	charge sub times, charge subs, max charges
+	},
+	{	// WP_TUSKEN_STAFF (NicJK campaign: SP's NPC-only weapon, its ext_data/weapons.dat times - no ammo, NPCs only)
+		AMMO_NONE,				//	int		ammoIndex;			// Index to proper ammo slot
+		0,						//	int		ammoLow;			// Count when ammo is low
+		0,						//	int		energyPerShot;		// Amount of energy used per shot
+		1000,					//	int		fireTime;			// Amount of time between firings
+		1024,					//	int		range;				// Range of weapon
+		0,						//	int		altEnergyPerShot;	// Amount of energy used for alt-fire
+		1000,					//	int		altFireTime;		// Amount of time between alt-firings
+		1024,					//	int		altRange;			// Range of alt-fire
+		0, 0, 0, 0, 0, 0		//	charge sub times, charge subs, max charges
+	},
+	{	// WP_SCEPTER (NicJK campaign: SP's NPC-only weapon, its ext_data/weapons.dat times - no ammo, NPCs only)
+		AMMO_NONE,				//	int		ammoIndex;			// Index to proper ammo slot
+		0,						//	int		ammoLow;			// Count when ammo is low
+		0,						//	int		energyPerShot;		// Amount of energy used per shot
+		1000,					//	int		fireTime;			// Amount of time between firings
+		1024,					//	int		range;				// Range of weapon
+		0,						//	int		altEnergyPerShot;	// Amount of energy used for alt-fire
+		1000,					//	int		altFireTime;		// Amount of time between alt-firings
+		1024,					//	int		altRange;			// Range of alt-fire
+		0, 0, 0, 0, 0, 0		//	charge sub times, charge subs, max charges
+	},
+	{	// WP_NOGHRI_STICK (NicJK campaign: SP's NPC-only weapon, its ext_data/weapons.dat times - no ammo, NPCs only)
+		AMMO_NONE,				//	int		ammoIndex;			// Index to proper ammo slot
+		0,						//	int		ammoLow;			// Count when ammo is low
+		0,						//	int		energyPerShot;		// Amount of energy used per shot
+		600,					//	int		fireTime;			// Amount of time between firings
+		8192,					//	int		range;				// Range of weapon
+		0,						//	int		altEnergyPerShot;	// Amount of energy used for alt-fire
+		600,					//	int		altFireTime;		// Amount of time between alt-firings
+		8192,					//	int		altRange;			// Range of alt-fire
+		0, 0, 0, 0, 0, 0		//	charge sub times, charge subs, max charges
 	}
 };
 

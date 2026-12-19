@@ -406,7 +406,19 @@ int WeaponReadyAnim[WP_NUM_WEAPONS] =
 
 	//NOT VALID (e.g. should never really be used):
 	BOTH_STAND1,//WP_EMPLACED_GUN,
-	TORSO_WEAPONREADY1//WP_TURRET,
+	TORSO_WEAPONREADY1,//WP_TURRET,
+
+	// NicJK campaign: SP's NPC-only weapons (SP's ready anims, bg_panimate PM_TorsoAnimation)
+	TORSO_WEAPONIDLE2,//WP_BOT_LASER,
+	TORSO_WEAPONREADY3,//WP_ATST_MAIN,
+	TORSO_WEAPONREADY3,//WP_ATST_SIDE,
+	TORSO_WEAPONREADY3,//WP_TIE_FIGHTER,
+	TORSO_WEAPONREADY3,//WP_RAPID_FIRE_CONC,
+	TORSO_WEAPONREADY2,//WP_JAWA,
+	TORSO_WEAPONREADY3,//WP_TUSKEN_RIFLE,
+	BOTH_STAND3,//WP_TUSKEN_STAFF,
+	TORSO_WEAPONREADY3,//WP_SCEPTER,
+	TORSO_WEAPONREADY3//WP_NOGHRI_STICK,
 };
 
 int WeaponReadyLegsAnim[WP_NUM_WEAPONS] =
@@ -432,7 +444,19 @@ int WeaponReadyLegsAnim[WP_NUM_WEAPONS] =
 
 	//NOT VALID (e.g. should never really be used):
 	BOTH_STAND1,//WP_EMPLACED_GUN,
-	BOTH_STAND1//WP_TURRET,
+	BOTH_STAND1,//WP_TURRET,
+
+	// NicJK campaign: SP's NPC-only weapons
+	BOTH_STAND1,//WP_BOT_LASER,
+	BOTH_STAND1,//WP_ATST_MAIN,
+	BOTH_STAND1,//WP_ATST_SIDE,
+	BOTH_STAND1,//WP_TIE_FIGHTER,
+	BOTH_STAND1,//WP_RAPID_FIRE_CONC,
+	BOTH_STAND1,//WP_JAWA,
+	BOTH_STAND1,//WP_TUSKEN_RIFLE,
+	BOTH_STAND1,//WP_TUSKEN_STAFF,
+	BOTH_STAND1,//WP_SCEPTER,
+	BOTH_STAND1//WP_NOGHRI_STICK,
 };
 
 int WeaponAttackAnim[WP_NUM_WEAPONS] =
@@ -458,7 +482,19 @@ int WeaponAttackAnim[WP_NUM_WEAPONS] =
 
 	//NOT VALID (e.g. should never really be used):
 	BOTH_STAND1,//WP_EMPLACED_GUN,
-	BOTH_ATTACK1//WP_TURRET,
+	BOTH_ATTACK1,//WP_TURRET,
+
+	// NicJK campaign: SP's NPC-only weapons (SP's PM_Weapon: the Tuskens' and Noghri's own melee anims are picked there)
+	BOTH_ATTACK1,//WP_BOT_LASER,
+	BOTH_ATTACK3,//WP_ATST_MAIN,
+	BOTH_ATTACK3,//WP_ATST_SIDE,
+	BOTH_ATTACK3,//WP_TIE_FIGHTER,
+	BOTH_ATTACK3,//WP_RAPID_FIRE_CONC,
+	BOTH_ATTACK3,//WP_JAWA,
+	BOTH_ATTACK4,//WP_TUSKEN_RIFLE,
+	BOTH_TUSKENATTACK1,//WP_TUSKEN_STAFF,
+	BOTH_ATTACK3,//WP_SCEPTER,
+	BOTH_ATTACK3//WP_NOGHRI_STICK,
 };
 
 void BG_FixWeaponAttackAnim(void) {
@@ -644,7 +680,11 @@ qboolean BG_LegalizedForcePowers(char *powerOut, size_t powerOutSize, int maxRan
 	{ //if this power doesn't match the side we're on, then 0 it now.
 		if (final_Powers[i] &&
 			forcePowerDarkLight[i] &&
-			forcePowerDarkLight[i] != final_Side)
+			forcePowerDarkLight[i] != final_Side
+#ifdef _GAME
+			&& !G_ForceBothSides()	// NicJK: light and dark together (g_forceBothSides / the campaign)
+#endif
+			)
 		{
 			final_Powers[i] = 0;
 			//This is only likely to happen with g_forceBasedTeams. Let it slide.
@@ -2047,6 +2087,11 @@ BG_FindItemForWeapon
 */
 gitem_t	*BG_FindItemForWeapon( weapon_t weapon ) {
 	gitem_t	*it;
+
+	if ( BG_NPCOnlyWeapon( weapon ) )
+	{// NicJK campaign: SP's NPC-only weapons have no item (none to pick up, give or drop) - callers check
+		return NULL;
+	}
 
 	for ( it = bg_itemlist + 1 ; it->classname ; it++) {
 		if ( it->giType == IT_WEAPON && it->giTag == weapon ) {

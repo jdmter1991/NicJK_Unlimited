@@ -34,6 +34,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define RIGHT_ARM_HEALTH 40
 
 extern void G_SoundOnEnt( gentity_t *ent, soundChannel_t channel, const char *soundPath );
+extern void ChangeWeapon( gentity_t *ent, int newWeapon );	// NicJK campaign
 /*
 -------------------------
 NPC_ATST_Precache
@@ -234,12 +235,20 @@ void ATST_Attack( void )
 	{
 	case DIST_MELEE:
 //		NPC_ChangeWeapon( WP_ATST_MAIN );
+		if ( NPCS.NPC->client->ps.weapon != WP_ATST_MAIN && (NPCS.NPC->client->ps.stats[STAT_WEAPONS] & (1<<WP_ATST_MAIN)) )
+		{//NicJK campaign: SP's - the front guns up close (MP's NPC_ChangeWeapon does nothing)
+			ChangeWeapon( NPCS.NPC, WP_ATST_MAIN );
+		}
 		break;
 
 	case DIST_LONG:
 
 //		NPC_ChangeWeapon( WP_ATST_SIDE );
 		//rwwFIXMEFIXME: make atst weaps work.
+		if ( NPCS.NPC->client->ps.weapon != WP_ATST_SIDE && (NPCS.NPC->client->ps.stats[STAT_WEAPONS] & (1<<WP_ATST_SIDE)) )
+		{//NicJK campaign: SP's - the side guns further off
+			ChangeWeapon( NPCS.NPC, WP_ATST_SIDE );
+		}
 
 		// See if the side weapons are there
 		blasterTest = trap->G2API_GetSurfaceRenderStatus( NPCS.NPC->ghoul2, 0, "head_light_blaster_cann" );
@@ -276,6 +285,10 @@ void ATST_Attack( void )
 		else
 		{
 			NPC_ChangeWeapon( WP_NONE );
+			if ( NPCS.NPC->client->ps.weapon == WP_ATST_SIDE )
+			{//NicJK campaign: SP's - both side guns shot off: none at range
+				ChangeWeapon( NPCS.NPC, WP_NONE );
+			}
 		}
 		break;
 	}

@@ -56,6 +56,12 @@ void CG_RegisterWeapon( int weaponNum) {
 	memset( weaponInfo, 0, sizeof( *weaponInfo ) );
 	weaponInfo->registered = qtrue;
 
+	if ( BG_NPCOnlyWeapon( weaponNum ) )
+	{// NicJK campaign: SP's NPC-only weapons have no item - their looks as SP's (cg_spweapons.c)
+		CG_RegisterNPCOnlyWeapon( weaponNum, weaponInfo );
+		return;
+	}
+
 	for ( item = bg_itemlist + 1 ; item->classname ; item++ ) {
 		if ( item->giType == IT_WEAPON && item->giTag == weaponNum ) {
 			weaponInfo->item = item;

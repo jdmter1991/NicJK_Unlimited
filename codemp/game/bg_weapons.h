@@ -49,6 +49,19 @@ typedef enum {
 	WP_EMPLACED_GUN,
 	WP_TURRET,
 
+	// NicJK campaign: SP's NPC-only weapons (players never have, select, pick up or are given them - STAT_WEAPONS is
+	// networked as MAX_WEAPONS bits and other mods' clients share it; NPCs show them only through s.weapon)
+	WP_BOT_LASER,		// Probe droid - laser blast
+	WP_ATST_MAIN,
+	WP_ATST_SIDE,
+	WP_TIE_FIGHTER,
+	WP_RAPID_FIRE_CONC,
+	WP_JAWA,
+	WP_TUSKEN_RIFLE,
+	WP_TUSKEN_STAFF,
+	WP_SCEPTER,
+	WP_NOGHRI_STICK,
+
 //	WP_GAUNTLET,
 //	WP_MACHINEGUN,			// Bryar
 //	WP_SHOTGUN,				// Blaster
@@ -62,6 +75,11 @@ typedef enum {
 
 //anything > this will be considered not player useable
 #define LAST_USEABLE_WEAPON			WP_BRYAR_OLD
+
+// NicJK campaign: the weapons a player may ever have (the 19 of the game's protocol); those from here on are SP's
+// NPC-only ones
+#define WP_NUM_PLAYER_WEAPONS		(WP_TURRET+1)
+#define BG_NPCOnlyWeapon(w)			((w) >= WP_NUM_PLAYER_WEAPONS && (w) < WP_NUM_WEAPONS)
 
 typedef enum //# ammo_e
 {
@@ -119,7 +137,7 @@ extern ammoData_t ammoData[AMMO_MAX];
 // Specific weapon information
 
 #define FIRST_WEAPON		WP_BRYAR_PISTOL		// this is the first weapon for next and prev weapon switching
-#define MAX_PLAYER_WEAPONS	WP_NUM_WEAPONS-1	// this is the max you can switch to and get with the give all.
+#define MAX_PLAYER_WEAPONS	(WP_NUM_PLAYER_WEAPONS-1)	// this is the max you can switch to and get with the give all.
 
 
 #define DEFAULT_SHOTGUN_SPREAD	700

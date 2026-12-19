@@ -2321,14 +2321,14 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			{
 				int weap = 0;
 
-				if (es->eventParm && es->eventParm < WP_NUM_WEAPONS)
+				if (es->eventParm && es->eventParm < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: (the 19 of the protocol)
 				{
 					cg.snap->ps.stats[STAT_WEAPONS] &= ~(1 << es->eventParm);
 					weap = cg.snap->ps.weapon;
 				}
 				else if (es->eventParm)
 				{
-					weap = (es->eventParm-WP_NUM_WEAPONS);
+					weap = (es->eventParm-WP_NUM_PLAYER_WEAPONS);
 				}
 				CG_OutOfAmmoChange(weap);
 			}
@@ -2349,7 +2349,10 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			int weapon = es->eventParm;
 			weaponInfo_t *weaponInfo;
 
-			assert(weapon >= 0 && weapon < MAX_WEAPONS);
+			if ( weapon < 0 || weapon >= WP_NUM_WEAPONS )
+			{//NicJK campaign: (cg_weapons holds SP's NPC-only weapons too - nothing past them)
+				break;
+			}
 
 			weaponInfo = &cg_weapons[weapon];
 

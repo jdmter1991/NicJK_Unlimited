@@ -110,6 +110,7 @@ XCVAR_DEF( g_fixSaberMoveData,			"1",			CVU_FixSaberMoveData,	CVAR_ARCHIVE,					
 XCVAR_DEF( g_filterBan,					"1",			NULL,				CVAR_ARCHIVE,									qfalse )
 XCVAR_DEF( g_fixRunWalkAnims,			"1",			CVU_FixRunWalkAnims,		CVAR_ARCHIVE,									qfalse )
 XCVAR_DEF( g_fixWeaponAttackAnim,		"1",			CVU_FixWeaponAttackAnim,	CVAR_ARCHIVE,									qfalse )
+XCVAR_DEF( g_forceBothSides,			"0",			NULL,				CVAR_SERVERINFO|CVAR_ARCHIVE,					qtrue )	// NicJK: rank light and dark powers together, as in SP (always on in the campaign)
 XCVAR_DEF( g_forceBasedTeams,			"0",			NULL,				CVAR_SERVERINFO|CVAR_ARCHIVE|CVAR_LATCH,		qfalse )
 XCVAR_DEF( g_forceClientUpdateRate,		"250",			NULL,				CVAR_NONE,										qfalse )
 XCVAR_DEF( g_forceDodge,				"1",			NULL,				CVAR_NONE,										qtrue )

@@ -109,6 +109,17 @@ stringID_table_t WPTable[] =
 	ENUM2STRING(WP_BRYAR_OLD),
 	ENUM2STRING(WP_EMPLACED_GUN),
 	ENUM2STRING(WP_TURRET),
+	// NicJK campaign: SP's NPC-only weapons (.npc files, ICARUS SET_WEAPON, misc_weapon_shooter) - never a player's
+	ENUM2STRING(WP_BOT_LASER),
+	ENUM2STRING(WP_ATST_MAIN),
+	ENUM2STRING(WP_ATST_SIDE),
+	ENUM2STRING(WP_TIE_FIGHTER),
+	ENUM2STRING(WP_RAPID_FIRE_CONC),
+	ENUM2STRING(WP_JAWA),
+	ENUM2STRING(WP_TUSKEN_RIFLE),
+	ENUM2STRING(WP_TUSKEN_STAFF),
+	ENUM2STRING(WP_SCEPTER),
+	ENUM2STRING(WP_NOGHRI_STICK),
 	{"", 0}
 };
 
@@ -895,6 +906,8 @@ void BG_SiegeParseClassFile(const char *filename, siegeClassDesc_t *descBuffer)
 	if (BG_SiegeGetPairedValue(classInfo, "weapons", parseBuf))
 	{
 		bgSiegeClasses[bgNumSiegeClasses].weapons = BG_SiegeTranslateGenericTable(parseBuf, WPTable, qtrue);
+		// NicJK campaign: a siege class is a player's - never SP's NPC-only weapons (WPTable knows them)
+		bgSiegeClasses[bgNumSiegeClasses].weapons &= ( 1 << WP_NUM_PLAYER_WEAPONS ) - 1;
 	}
 	else
 	{

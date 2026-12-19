@@ -44,6 +44,20 @@
 			decoration
 		}
 
+		// Wide backdrop
+		itemDef 
+		{
+			name				background_pic_both
+			group				forcebothbg
+			style				WINDOW_STYLE_SHADER
+			rect				0 0 630 390
+			background			"gfx/menus/menu_box_ingame"
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+
 		//----------------------------------------
 		// Force Configuration
 		//----------------------------------------
@@ -1261,6 +1275,335 @@
 			mouseexit 
 			{ 
 				setitemcolor	setfp_powerother forecolor 1 0.2 0.2 1
+			}
+		}
+
+		//----------------------------------------
+		// NicJK: LIGHT AND DARK TOGETHER (g_forceBothSides / the campaign) - the dark powers in a column of their own,
+		// beside the light ones; ui_main.c widens the menu and shows these instead of the side's own set
+		//----------------------------------------
+
+		// Dark column title
+		itemDef 
+		{
+			name				darkcolumn_title
+			group				darkpowers_both
+			style				0
+			text				"Dark Side"
+			rect				420 170 175 15
+			textalign			ITEM_ALIGN_CENTER
+			textalignx			88
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 0.2 0.2 1
+			visible				0
+			decoration
+		}
+
+		//----------------------------------------
+		// DARKSIDE POWERS
+		//----------------------------------------
+
+		// Force Grip title
+		itemDef 
+		{
+			name					setfp_grip_both
+			group					darkpowers_both
+			style					0	
+			text					@MENUS_FORCE_GRIP
+			//descText				@MENUS_DESCRIPTION_OF_A_FORCE
+			rect					420 188 110 15
+			textalign				ITEM_ALIGN_RIGHT												
+			textalignx				105
+			textaligny				0
+			font					4
+			textscale				1
+			forecolor				1 0.2 0.2 1
+			outlinecolor			1 .5 .5 .5
+			backcolor				0 0 0 0
+			border					0
+			bordercolor				0 0 0 0
+			visible					0 
+			decoration
+		}
+	
+		// Force Grip assign
+		itemDef 
+		{
+			name					setfp_grip_both
+			group					darkpowers_both
+			style					0	
+			ownerdraw				UI_FORCE_RANK_GRIP
+			rect					420 188 175 15
+			textalign				ITEM_ALIGN_LEFT		
+			textalignx				115
+			textaligny				-6
+			textscale				.25		
+			outlinecolor			1 .5 .5 .5
+			backcolor				0 0 0 0
+			forecolor				1 0.2 0.2 1
+			border					0
+			bordercolor				0 0 0 0
+			descText			@MENUS_IMMOBILIZE_OPPONENTS
+			visible					0 
+			action 
+			{ 
+				play			"sound/interface/button1.wav" ;
+			}
+
+			mouseenter 
+			{ 
+				setitemcolor	setfp_grip_both forecolor 1 0.7 0.7 1
+			}
+			mouseexit 
+			{ 
+				setitemcolor	setfp_grip_both forecolor 1 0.2 0.2 1
+			}
+		}
+
+		// Force Drain title
+		itemDef 
+		{
+			name					setfp_drain_both
+			group					darkpowers_both
+			style					0	
+			text					@MENUS_FORCE_DRAIN
+			//descText				@MENUS_DESCRIPTION_OF_A_FORCE
+			rect					420 205 110 15
+			textalign				ITEM_ALIGN_RIGHT												
+			textalignx				105
+			textaligny				0
+			font					4
+			textscale				1
+			forecolor				1 0.2 0.2 1
+			outlinecolor			1 .5 .5 .5
+			backcolor				0 0 0 0
+			border					0
+			bordercolor				0 0 0 0
+			visible					0 
+			decoration
+		}
+
+		// Force Drain assign
+		itemDef 
+		{
+			name					setfp_drain_both
+			group					darkpowers_both
+			style					0	
+			ownerdraw				UI_FORCE_RANK_DRAIN
+			rect					420 205 175 15
+			textalign				ITEM_ALIGN_LEFT		
+			textalignx				115
+			textaligny				-6
+			outlinecolor			1 .5 .5 .5
+			backcolor				0 0 0 0
+			forecolor				1 0.2 0.2 1
+			border					0
+			bordercolor				0 0 0 0
+			descText			@MENUS_DRAIN_THE_FORCE_POWER
+			visible					0 
+			action 
+			{ 
+				play			"sound/interface/button1.wav" ;
+			}
+
+			mouseenter 
+			{ 
+				setitemcolor	setfp_drain_both forecolor 1 0.7 0.7 1
+			}
+			mouseexit 
+			{ 
+				setitemcolor	setfp_drain_both forecolor 1 0.2 0.2 1
+			}
+		}
+
+		// Force Lightning title
+		itemDef 
+		{
+			name					setfp_lightning_both
+			group					darkpowers_both
+			style					0	
+			text					@MENUS_FORCE_LIGHTNING
+			//descText				@MENUS_DESCRIPTION_OF_A_FORCE
+			rect					420 222 110 15
+			textalign				ITEM_ALIGN_RIGHT												
+			textalignx				105
+			textaligny				0
+			font					4
+			textscale				1
+			forecolor				1 0.2 0.2 1
+			outlinecolor			1 .5 .5 .5
+			backcolor				0 0 0 0
+			border					0
+			bordercolor				0 0 0 0
+			visible					0 
+			decoration
+		}
+
+		// Force Lightning assign
+		itemDef 
+		{
+			name					setfp_lightning_both
+			group					darkpowers_both
+			style					0	
+			ownerdraw				UI_FORCE_RANK_LIGHTNING
+			rect					420 222 175 15
+			textalign				ITEM_ALIGN_LEFT										
+			textalignx				115
+			textaligny				-6
+			textscale				.25		
+			outlinecolor			1 .5 .5 .5
+			backcolor				0 0 0 0
+			forecolor				1 0.2 0.2 1
+			border					0
+			bordercolor				0 0 0 0
+			descText			@MENUS_UNLEASH_DEADLY_ELECTRICAL
+			visible					0 
+			action 
+			{ 
+				play			"sound/interface/button1.wav" ;
+			}
+
+			mouseenter 
+			{ 
+				setitemcolor	setfp_lightning_both forecolor 1 0.7 0.7 1
+			}
+			mouseexit 
+			{ 
+				setitemcolor	setfp_lightning_both forecolor 1 0.2 0.2 1
+			}
+		}
+
+		// Force Rage title
+		itemDef 
+		{
+			name					setfp_rage_both
+			group					darkpowers_both
+			style					0	
+			text					@MENUS_DARK_RAGE
+			//descText				@MENUS_DESCRIPTION_OF_A_FORCE
+			rect					420 239 110 15
+			textalign				ITEM_ALIGN_RIGHT
+			textalignx				105
+			textaligny				0
+			font					4
+			textscale				1
+			forecolor				1 0.2 0.2 1
+			outlinecolor			1 .5 .5 .5
+			backcolor				0 0 0 0
+			border					0
+			bordercolor				0 0 0 0
+			visible					0 
+			decoration
+		}
+
+		// Force Rage assign
+		itemDef 
+		{
+			name					setfp_rage_both
+			group					darkpowers_both
+			style					0	
+			ownerdraw				UI_FORCE_RANK_RAGE
+			rect					420 239 175 15
+			textalign				ITEM_ALIGN_LEFT										
+			textalignx				115
+			textaligny				-6
+			textscale				.25		
+			outlinecolor			1 .5 .5 .5
+			backcolor				0 0 0 0
+			forecolor				1 0.2 0.2 1
+			border					0
+			bordercolor				0 0 0 0
+			descText				@MENUS_BECOME_A_NEARLY_UNSTOPPABLE
+			visible					0 
+			action 
+			{ 
+				play			"sound/interface/button1.wav" ;
+			}
+
+			mouseenter 
+			{ 
+				setitemcolor	setfp_rage_both forecolor 1 0.7 0.7 1
+			}
+			mouseexit 
+			{ 
+				setitemcolor	setfp_rage_both forecolor 1 0.2 0.2 1
+			}
+		}
+
+		// Force Team Energize title
+		itemDef 
+		{
+			name					setfp_powerother_both
+			group					darkpowers_both_both_team
+			style					0	
+			text					@MENUS_FORCE_TEAM_REPLENISH
+			//descText				@MENUS_DESCRIPTION_OF_A_FORCE
+			rect					420 256 110 15
+			textalign				ITEM_ALIGN_RIGHT										
+			textalignx				105
+			textaligny				0
+			font					4
+			textscale				1
+			forecolor				1 0.2 0.2 1
+			outlinecolor			1 .5 .5 .5
+			backcolor				0 0 0 0
+			border					0
+			bordercolor				0 0 0 0
+			visible					0 
+			decoration
+			cvarTest				"ui_about_gametype"
+			hideCvar 
+			{ 
+				"0" ; 
+				"1" ; 
+				"2" ; 
+				"3" ;
+				"4"
+			}
+		}
+
+		// Force Team Energize assign
+		itemDef 
+		{
+			name					setfp_powerother_both
+			group					darkpowers_both_both_team
+			style					0	
+			ownerdraw				UI_FORCE_RANK_TEAM_FORCE
+			rect					420 256 175 15
+			textalign				ITEM_ALIGN_LEFT										
+			textalignx				115
+			textaligny				-6
+			textscale				.25		
+			outlinecolor			1 .5 .5 .5
+			backcolor				0 0 0 0
+			forecolor				1 0.2 0.2 1
+			border					0
+			bordercolor				0 0 0 0
+			descText				@MENUS_THE_FORCE_TO_BOOST_THE
+			visible					0 
+			cvarTest				"ui_about_gametype"
+			hideCvar 
+			{ 
+				"0" ; 
+				"1" ; 
+				"2" ; 
+				"3" ;
+				"4"
+			}
+			action 
+			{ 
+				play			"sound/interface/button1.wav" ;
+			}
+
+			mouseenter 
+			{ 
+				setitemcolor	setfp_powerother_both forecolor 1 0.7 0.7 1
+			}
+			mouseexit 
+			{ 
+				setitemcolor	setfp_powerother_both forecolor 1 0.2 0.2 1
 			}
 		}
 

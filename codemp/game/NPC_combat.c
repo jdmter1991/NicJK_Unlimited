@@ -290,6 +290,12 @@ void G_AttackDelay( gentity_t *self, gentity_t *enemy )
 //		case WP_BOT_LASER:		// Probe droid	- Laser blast
 //			return; //rwwFIXMEFIXME: Have this weapon for NPCs?
 			break;
+		case WP_BOT_LASER:		// NicJK campaign: SP's - Probe droid laser blast
+			return;
+			break;
+		case WP_NOGHRI_STICK:	// NicJK campaign: SP's
+			attDelay += Q_irand( 0, 500 );
+			break;
 		/*
 		case WP_DEMP2:
 			break;
@@ -602,6 +608,10 @@ void ChangeWeapon( gentity_t *ent, int newWeapon )
 	{
 		return;
 	}
+	if ( BG_NPCOnlyWeapon( newWeapon ) && level.gametype != GT_SINGLE_PLAYER )
+	{//NicJK: SP's NPC-only weapons only in the campaign - other mods' clients know 19 weapons
+		return;
+	}
 
 	ent->client->ps.weapon = newWeapon;
 	ent->client->pers.cmd.weapon = newWeapon;
@@ -786,6 +796,66 @@ void ChangeWeapon( gentity_t *ent, int newWeapon )
 		ent->NPC->burstSpacing = 1000;//attackdebounce
 		break;
 
+	// NicJK campaign: SP's NPC-only weapons (SP's ChangeWeapon)
+	case WP_BOT_LASER://probe attack
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( g_npcspskill.integer == 0 )
+			ent->NPC->burstSpacing = 600;//attack debounce
+		else if ( g_npcspskill.integer == 1 )
+			ent->NPC->burstSpacing = 400;//attack debounce
+		else
+			ent->NPC->burstSpacing = 200;//attack debounce
+		break;
+
+	case WP_TUSKEN_RIFLE:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( ent->NPC->scriptFlags & SCF_ALT_FIRE )
+		{
+			switch( g_npcspskill.integer )
+			{
+			case 0:
+				ent->NPC->burstSpacing = 2500;//attackdebounce
+				break;
+			case 1:
+				ent->NPC->burstSpacing = 2000;//attackdebounce
+				break;
+			default:
+				ent->NPC->burstSpacing = 1500;//attackdebounce
+				break;
+			}
+		}
+		else
+		{
+			ent->NPC->burstSpacing = 1000;//attackdebounce
+		}
+		break;
+
+	case WP_TUSKEN_STAFF:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		ent->NPC->burstSpacing = 1000;//attackdebounce
+		break;
+
+	case WP_ATST_MAIN:
+	case WP_ATST_SIDE:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( g_npcspskill.integer == 0 )
+			ent->NPC->burstSpacing = 1000;//attack debounce
+		else if ( g_npcspskill.integer == 1 )
+			ent->NPC->burstSpacing = 750;//attack debounce
+		else
+			ent->NPC->burstSpacing = 500;//attack debounce
+		break;
+
+	case WP_NOGHRI_STICK:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( g_npcspskill.integer == 0 )
+			ent->NPC->burstSpacing = 2250;//attack debounce
+		else if ( g_npcspskill.integer == 1 )
+			ent->NPC->burstSpacing = 1500;//attack debounce
+		else
+			ent->NPC->burstSpacing = 750;//attack debounce
+		break;
+
 		/*
 	case WP_ATST_MAIN:
 	case WP_ATST_SIDE:
@@ -927,6 +997,23 @@ void NPC_ApplyWeaponFireDelay(void)
 	case WP_STUN_BATON:
 		//if ( !PM_DroidMelee( client->NPC_class ) )
 		if (1) //rwwFIXMEFIXME: ...
+		{//FIXME: should be unique per melee anim
+			NPCS.client->ps.weaponTime = 300;
+		}
+		break;
+
+	// NicJK campaign: SP's NPC-only weapons (SP's NPC_ApplyWeaponFireDelay)
+	case WP_BOT_LASER:
+		NPCS.NPCInfo->burstCount = 0;
+		NPCS.client->ps.weaponTime = 500;
+		break;
+
+	case WP_TUSKEN_STAFF:
+		NPCS.client->ps.weaponTime = 300;
+		break;
+
+	case WP_TUSKEN_RIFLE:
+		if ( !(NPCS.NPCInfo->scriptFlags&SCF_ALT_FIRE) )
 		{//FIXME: should be unique per melee anim
 			NPCS.client->ps.weaponTime = 300;
 		}
@@ -1281,6 +1368,14 @@ int NPC_AttackDebounceForWeapon (void)
 		return 0;
 		break;
 
+	case WP_BOT_LASER:	// NicJK campaign: SP's
+		if ( g_npcspskill.integer == 0 )
+			return 2000;
+		if ( g_npcspskill.integer == 1 )
+			return 1500;
+		return 1000;
+		break;
+
 		/*
 	case WP_BOT_LASER:
 
@@ -1325,6 +1420,7 @@ float NPC_MaxDistSquaredForWeapon (void)
 		*/
 
 	case WP_DISRUPTOR://disruptor
+	case WP_TUSKEN_RIFLE:	// NicJK campaign: SP's
 		if ( NPCS.NPCInfo->scriptFlags & SCF_ALT_FIRE )
 		{
 			return ( 4096 * 4096 );

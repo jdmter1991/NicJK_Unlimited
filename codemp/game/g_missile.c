@@ -1160,6 +1160,11 @@ killProj:
 		ent->freeAfterEvent = qfalse; //it will free itself
 	}
 
+	if ( ent->s.weapon == WP_NOGHRI_STICK && !isKnockedSaber )
+	{//NicJK campaign: SP's - a Noghri's dart leaves its poison gas where it hits
+		G_SpawnNoghriGasCloud( ent );
+	}
+
 	trap->LinkEntity( (sharedEntity_t *)ent );
 }
 

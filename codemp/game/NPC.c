@@ -1127,6 +1127,30 @@ void NPC_BehaviorSet_Grenadier( int bState )
 }
 /*
 -------------------------
+NPC_BehaviorSet_Tusken
+NicJK campaign: SP's
+-------------------------
+*/
+extern void NPC_BSTusken_Default( void );
+void NPC_BehaviorSet_Tusken( int bState )
+{
+	switch( bState )
+	{
+	case BS_STAND_GUARD:
+	case BS_PATROL:
+	case BS_STAND_AND_SHOOT:
+	case BS_HUNT_AND_KILL:
+	case BS_DEFAULT:
+		NPC_BSTusken_Default();
+		break;
+
+	default:
+		NPC_BehaviorSet_Default( bState );
+		break;
+	}
+}
+/*
+-------------------------
 NPC_BehaviorSet_Sniper
 -------------------------
 */
@@ -1429,6 +1453,23 @@ void NPC_RunBehavior( int team, int bState )
 	else if ( NPCS.NPCInfo->scriptFlags & SCF_FORCED_MARCH )
 	{//being forced to march
 		NPC_BSDefault();
+	}
+	else if ( NPCS.NPC->client->ps.weapon == WP_TUSKEN_RIFLE && (NPCS.NPCInfo->scriptFlags & SCF_ALT_FIRE) )
+	{//NicJK campaign: SP's - a Tusken sniper
+		NPC_BehaviorSet_Sniper( bState );
+		NPC_CheckCharmed();
+		return;
+	}
+	else if ( NPCS.NPC->client->ps.weapon == WP_TUSKEN_RIFLE || NPCS.NPC->client->ps.weapon == WP_TUSKEN_STAFF )
+	{//NicJK campaign: SP's Tusken AI (NPC_AI_Tusken.c)
+		NPC_BehaviorSet_Tusken( bState );
+		NPC_CheckCharmed();
+		return;
+	}
+	else if ( NPCS.NPC->client->ps.weapon == WP_NOGHRI_STICK )
+	{//NicJK campaign: SP's - a Noghri fights as a stormtrooper
+		NPC_BehaviorSet_Stormtrooper( bState );
+		NPC_CheckCharmed();
 	}
 	else
 	{

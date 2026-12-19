@@ -5132,3 +5132,8 @@ static void G_SpawnHoleFixes( void ) {
 		//Com_Printf( "Failed to open file %s\n", filename );
 	}
 }
+
+// NicJK: light and dark powers together - g_forceBothSides, and always in the campaign (SP has no sides)
+qboolean G_ForceBothSides( void ) {
+	return ( g_forceBothSides.integer || level.gametype == GT_SINGLE_PLAYER ) ? qtrue : qfalse;
+}

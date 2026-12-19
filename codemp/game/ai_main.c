@@ -13333,7 +13333,7 @@ int BotTryAnotherWeapon(bot_state_t* bs)
 
 	i = 1;
 
-	while (i < WP_NUM_WEAPONS)
+	while (i < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: a player's weapons only
 	{
 		if (bs->cur_ps.ammo[weaponData[i].ammoIndex] >= weaponData[i].energyPerShot &&
 			(bs->cur_ps.stats[STAT_WEAPONS] & (1 << i)))
@@ -13407,7 +13407,7 @@ int BotSelectIdealWeapon(bot_state_t* bs)
 		return 0;
 	}
 
-	while (i < WP_NUM_WEAPONS)
+	while (i < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: a player's weapons only
 	{
 		if (bs->cur_ps.ammo[weaponData[i].ammoIndex] >= weaponData[i].energyPerShot &&
 			bs->botWeaponWeights[i] > bestweight &&
@@ -13536,7 +13536,7 @@ int BotSelectChoiceWeapon(bot_state_t* bs, int weapon, int doselection)
 
 	i = 0;
 
-	while (i < WP_NUM_WEAPONS)
+	while (i < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: a player's weapons only
 	{
 		if (bs->cur_ps.ammo[weaponData[i].ammoIndex] > weaponData[i].energyPerShot &&
 			i == weapon &&

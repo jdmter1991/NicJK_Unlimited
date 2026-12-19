@@ -45,7 +45,7 @@ void CG_CheckAmmo( void ) {
 	// see about how many seconds of ammo we have remaining
 	weapons = cg.snap->ps.stats[ STAT_WEAPONS ];
 	total = 0;
-	for ( i = WP_BRYAR_PISTOL; i < WP_NUM_WEAPONS ; i++ ) {
+	for ( i = WP_BRYAR_PISTOL; i < WP_NUM_PLAYER_WEAPONS ; i++ ) {	// NicJK campaign: a player's weapons only
 		if ( ! ( weapons & ( 1 << i ) ) ) {
 			continue;
 		}

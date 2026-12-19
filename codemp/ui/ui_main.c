@@ -469,6 +469,7 @@ int UI_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 
 //menuDef_t *Menus_FindByName(const char *p);
 void Menu_ShowItemByName(menuDef_t *menu, const char *p, qboolean bShow);
+void Menu_UpdatePosition(menuDef_t *menu);	// NicJK: ui_shared.c
 
 
 void UpdateForceUsed();
@@ -1849,6 +1850,43 @@ static void UI_DrawSkinColor(rectDef_t *rect, float scale, vec4_t color, int tex
 	Text_Paint(rect->x, rect->y, scale, color, s, 0, 0, textStyle, iMenuFont);
 }
 
+// NicJK: with light and dark powers allowed together (g_forceBothSides / the campaign) the in-game force screen grows a
+// column for the dark powers beside the light ones (ingame_playerforce.menu: *_both); otherwise it is the side's own set
+static void UI_ForceMenuLayout( void )
+{
+	static int	lastBoth = -1;
+	const int	both = UI_ForceBothSides() ? 1 : 0;
+	menuDef_t	*menu = Menus_FindByName( "ingame_playerforce" );
+
+	if ( !menu )
+		return;
+	if ( both )
+	{
+		Menu_ShowItemByName( menu, "lightpowers", qtrue );
+		Menu_ShowItemByName( menu, "lightpowers_team", qtrue );
+		Menu_ShowItemByName( menu, "darkpowers", qfalse );
+		Menu_ShowItemByName( menu, "darkpowers_team", qfalse );
+		Menu_ShowItemByName( menu, "darkpowers_both", qtrue );
+		Menu_ShowItemByName( menu, "darkpowers_both_team", qtrue );
+		Menu_ShowItemByName( menu, "forcebothbg", qtrue );
+		Menu_ShowItemByName( menu, "background_pic", qfalse );
+	}
+	else if ( lastBoth == 1 )
+	{	// back to the side's own set (UI_DrawForceSide shows it)
+		Menu_ShowItemByName( menu, "darkpowers_both", qfalse );
+		Menu_ShowItemByName( menu, "darkpowers_both_team", qfalse );
+		Menu_ShowItemByName( menu, "forcebothbg", qfalse );
+		Menu_ShowItemByName( menu, "background_pic", qtrue );
+	}
+	if ( both != lastBoth )
+	{	// wider and further left with the extra column, centred on the 640 screen
+		menu->window.rect.x = both ? 5 : 105;
+		menu->window.rect.w = both ? 630 : 430;
+		Menu_UpdatePosition( menu );
+		lastBoth = both;
+	}
+}
+
 static void UI_DrawForceSide(rectDef_t *rect, float scale, vec4_t color, int textStyle, int val, int min, int max, int iMenuFont)
 {
 	char s[256];
@@ -1903,6 +1941,18 @@ static void UI_DrawForceSide(rectDef_t *rect, float scale, vec4_t color, int tex
 			Menu_ShowItemByName(menu, "lightpowers_team", qtrue);//(ui_gameType.integer >= GT_TEAM));
 		}
 	}
+	else if (UI_ForceBothSides())
+	{	// NicJK: a dark side player with both sides allowed sees the same two columns
+		trap->SE_GetStringTextString("MENUS_FORCEDESC_DARK",s, sizeof(s));
+		menu = Menus_FindByName("forcealloc");
+		if (menu)
+		{
+			Menu_ShowItemByName(menu, "lightpowers", qtrue);
+			Menu_ShowItemByName(menu, "lightpowers_team", qtrue);
+			Menu_ShowItemByName(menu, "darkpowers", qfalse);
+			Menu_ShowItemByName(menu, "darkpowers_team", qfalse);
+		}
+	}
 	else
 	{
 		trap->SE_GetStringTextString("MENUS_FORCEDESC_DARK",s, sizeof(s));
@@ -1926,6 +1976,8 @@ static void UI_DrawForceSide(rectDef_t *rect, float scale, vec4_t color, int tex
 		}
 	}
 
+	UI_ForceMenuLayout();	// NicJK: light and dark powers together - both columns
+
 	Text_Paint(rect->x, rect->y, scale, color, s,0, 0, textStyle, iMenuFont);
 }
 
@@ -1948,7 +2000,7 @@ qboolean UI_HasSetSaberOnly( const char *info, const int gametype )
 		wDisable = atoi(Info_ValueForKey(info, "g_weaponDisable"));
 	}
 
-	while (i < WP_NUM_WEAPONS)
+	while (i < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: a player's weapons only
 	{
 		if (!(wDisable & (1 << i)) &&
 			i != WP_SABER && i != WP_NONE)
@@ -3169,7 +3221,7 @@ static void UI_OwnerDraw(float x, float y, float w, float h, float text_x, float
 
 		findex = (ownerDraw - UI_FORCE_RANK)-1;
 		//this will give us the index as long as UI_FORCE_RANK is always one below the first force rank index
-		if (uiForcePowerDarkLight[findex] && uiForceSide != uiForcePowerDarkLight[findex])
+		if (uiForcePowerDarkLight[findex] && uiForceSide != uiForcePowerDarkLight[findex] && !UI_ForceBothSides())
 		{
 			color[0] *= 0.5;
 			color[1] *= 0.5;
@@ -7245,7 +7297,7 @@ void UI_SiegeSetCvarsForClass( siegeClass_t *scl ) {
 	char shader[MAX_QPATH];
 
 	//let's clear the things out first
-	while (i < WP_NUM_WEAPONS)
+	while (i < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: a player's weapons only
 	{
 		trap->Cvar_Set(va("ui_class_weapon%i", i), "gfx/2d/select");
 		i++;
@@ -7279,7 +7331,7 @@ void UI_SiegeSetCvarsForClass( siegeClass_t *scl ) {
 	//set cvars for which weaps we have
 	i = 0;
 	trap->Cvar_Set(va("ui_class_weapondesc%i", count), " ");	// Blank it out to start with
-	while (i < WP_NUM_WEAPONS)
+	while (i < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: a player's weapons only
 	{
 
 		if (scl->weapons & (1<<i))
@@ -8228,7 +8280,7 @@ static void UI_RunMenuScript(char **args)
 			// It was set to something, so might as well make sure it got all flags set.
 			if (weaponDisable)
 			{
-				for (i=0;i<WP_NUM_WEAPONS;i++)
+				for (i=0;i<WP_NUM_PLAYER_WEAPONS;i++)	// NicJK campaign: a player's weapons only
 				{
 					if (i!=WP_SABER)
 					{
@@ -9720,7 +9772,7 @@ static int UI_FeederCount(float feederID)
 		// Get the count of weapons
 		case FEEDER_SIEGE_CLASS_WEAPONS:
 			//count them up
-			for (i=0;i< WP_NUM_WEAPONS;i++)
+			for (i=0;i< WP_NUM_PLAYER_WEAPONS;i++)	// NicJK campaign: a player's weapons only
 			{
 				trap->Cvar_VariableStringBuffer( va("ui_class_weapon%i", i), info, sizeof(info) );
 				if (Q_stricmp(info,"gfx/2d/select")!=0)
@@ -10053,7 +10105,7 @@ static const char *UI_FeederItemText(float feederID, int index, int column,
 							//check weaps
 							wDisable = atoi(Info_ValueForKey(info, "wdisable"));
 
-							while ( i < WP_NUM_WEAPONS )
+							while ( i < WP_NUM_PLAYER_WEAPONS )	// NicJK campaign: a player's weapons only
 							{
 								if ( !(wDisable & (1 << i)) && i != WP_SABER && i != WP_NONE )
 								{
@@ -10415,7 +10467,7 @@ static qhandle_t UI_FeederItemImage(float feederID, int index) {
 	{
 		validCnt = 0;
 		//count them up
-		for (i=0;i< WP_NUM_WEAPONS;i++)
+		for (i=0;i< WP_NUM_PLAYER_WEAPONS;i++)	// NicJK campaign: a player's weapons only
 		{
 			trap->Cvar_VariableStringBuffer( va("ui_class_weapon%i", i), info, sizeof(info) );
 			if (Q_stricmp(info,"gfx/2d/select")!=0)

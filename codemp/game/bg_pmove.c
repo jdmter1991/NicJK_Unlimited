@@ -9465,6 +9465,9 @@ void PM_BeginWeaponChange( int weapon ) {
 	if ( weapon <= WP_NONE || weapon >= WP_NUM_WEAPONS ) {
 		return;
 	}
+	if ( pm->ps->clientNum < MAX_CLIENTS && weapon >= WP_NUM_PLAYER_WEAPONS ) {
+		return;	// NicJK campaign: SP's NPC-only weapons - never a player's
+	}
 
 	if ( !PM_HasWeaponOrDef( weapon ) ) {	// NicJK: (or one of its own on that base)
 		return;
@@ -9514,6 +9517,9 @@ void PM_FinishWeaponChange( void ) {
 	weapon = pm->cmd.weapon;
 	if ( weapon < WP_NONE || weapon >= WP_NUM_WEAPONS ) {
 		weapon = WP_NONE;
+	}
+	if ( pm->ps->clientNum < MAX_CLIENTS && weapon >= WP_NUM_PLAYER_WEAPONS ) {
+		weapon = WP_NONE;	// NicJK campaign: SP's NPC-only weapons - never a player's
 	}
 
 	if ( !PM_HasWeaponOrDef( weapon ) ) {	// NicJK: (or one of its own on that base)
@@ -11073,7 +11079,7 @@ if (pm->ps->duelInProgress)
 				)
 			{ //the weapon is out of ammo essentially because it cannot fire primary or secondary, so do the switch
 			  //regardless of if the player is attacking or not
-				PM_AddEventWithParm( EV_NOAMMO, WP_NUM_WEAPONS+pm->ps->weapon );
+				PM_AddEventWithParm( EV_NOAMMO, WP_NUM_PLAYER_WEAPONS+pm->ps->weapon );	// NicJK campaign: (the 19 of the protocol)
 
 				if (pm->ps->weaponTime < 500)
 				{
@@ -11084,7 +11090,7 @@ if (pm->ps->duelInProgress)
 
 			if (pm->ps->weapon == WP_DET_PACK && !pm->ps->hasDetPackPlanted && pm->ps->ammo[weaponData[pm->ps->weapon].ammoIndex] < 1)
 			{
-				PM_AddEventWithParm( EV_NOAMMO, WP_NUM_WEAPONS+pm->ps->weapon );
+				PM_AddEventWithParm( EV_NOAMMO, WP_NUM_PLAYER_WEAPONS+pm->ps->weapon );	// NicJK campaign: (the 19 of the protocol)
 
 				if (pm->ps->weaponTime < 500)
 				{
@@ -11508,6 +11514,42 @@ if (pm->ps->duelInProgress)
 			}
 		}
 	}
+	else if ( pm->ps->weapon == WP_TUSKEN_RIFLE || pm->ps->weapon == WP_TUSKEN_STAFF || pm->ps->weapon == WP_NOGHRI_STICK )
+	{//NicJK campaign: SP's PM_Weapon - the Tuskens' and Noghri's own attack anims (NPC-only weapons)
+		int	anim;
+		int	flags = SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART;
+
+		if ( pm->ps->weapon == WP_TUSKEN_RIFLE && (pm->cmd.buttons & BUTTON_ALT_ATTACK) )
+		{//shoot
+			anim = BOTH_ATTACK4;
+			flags = SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD;
+		}
+		else if ( pm->ps->weapon == WP_NOGHRI_STICK && (pm->cmd.buttons & BUTTON_ATTACK) )
+		{//shoot
+			anim = BOTH_ATTACK3;
+		}
+		else if ( pm->ps->weapon == WP_TUSKEN_STAFF && (pm->cmd.buttons & BUTTON_ALT_ATTACK) )
+		{//an NPC's lunge
+			anim = BOTH_TUSKENLUNGE1;
+			if ( pm->ps->torsoTimer > 0 )
+			{
+				flags &= ~SETANIM_FLAG_RESTART;
+			}
+		}
+		else
+		{//melee
+			anim = PM_irand_timesync( BOTH_TUSKENATTACK1, BOTH_TUSKENATTACK3 );
+		}
+		if ( anim != BOTH_ATTACK3 && anim != BOTH_ATTACK4
+			&& VectorCompare( pm->ps->velocity, vec3_origin ) && pm->cmd.upmove >= 0 )
+		{
+			PM_SetAnim( SETANIM_BOTH, anim, flags );
+		}
+		else
+		{
+			PM_SetAnim( SETANIM_TORSO, anim, flags );
+		}
+	}
 	else
 	{
 		PM_StartTorsoAnim( WeaponAttackAnim[pm->ps->weapon] );
@@ -11580,7 +11622,7 @@ if (pm->ps->duelInProgress)
 			if (pm->ps->weapon != WP_DET_PACK || !pm->ps->hasDetPackPlanted)
 #endif
 			{
-				PM_AddEventWithParm( EV_NOAMMO, WP_NUM_WEAPONS+pm->ps->weapon );
+				PM_AddEventWithParm( EV_NOAMMO, WP_NUM_PLAYER_WEAPONS+pm->ps->weapon );	// NicJK campaign: (the 19 of the protocol)
 				if (pm->ps->weaponTime < 500)
 				{
 					pm->ps->weaponTime += 500;
@@ -11590,7 +11632,13 @@ if (pm->ps->duelInProgress)
 		}
 	}
 
-	if (pm->cmd.buttons & BUTTON_ALT_ATTACK) {
+	if ( pm->ps->weapon == WP_TUSKEN_STAFF
+		|| ( pm->ps->weapon == WP_TUSKEN_RIFLE && !(pm->cmd.buttons & BUTTON_ALT_ATTACK) ) )
+	{//NicJK campaign: SP's - a Tusken's melee swing: one hit for the swing's length
+		PM_AddEvent( EV_FIRE_WEAPON );
+		addTime = pm->ps->torsoTimer > 0 ? pm->ps->torsoTimer : weaponData[pm->ps->weapon].fireTime;
+	}
+	else if (pm->cmd.buttons & BUTTON_ALT_ATTACK) {
 		if (pm->ps->weapon == WP_DISRUPTOR && pm->ps->zoomMode != 1) {
 			PM_AddEvent(EV_FIRE_WEAPON);
 			addTime = weaponData[pm->ps->weapon].fireTime;

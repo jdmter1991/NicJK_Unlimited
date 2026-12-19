@@ -111,7 +111,22 @@ char *weaponNameFromIndex[WP_NUM_WEAPONS] =
 	"Tripmine",
 	"Detpack",
 	"Emplaced gun",
-	"Turret"
+	"Turret",
+	// NicJK campaign: (the list above lacks three, so these never line up with their numbers - kept as it was; the
+	// rest of WP_NUM_WEAPONS, SP's NPC-only weapons among them, named so the logs never print a NULL)
+	"Concussion",
+	"Bryar Old",
+	"Melee",
+	"Bot Laser",
+	"AT-ST Main",
+	"AT-ST Side",
+	"TIE Fighter",
+	"Rapid-Fire Concussion",
+	"Jawa Gun",
+	"Tusken Rifle",
+	"Tusken Staff",
+	"Scepter",
+	"Noghri Stick"
 };
 
 extern char	*modNames[];

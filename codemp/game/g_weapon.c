@@ -6734,7 +6734,11 @@ void G_WeaponDefCmd( gentity_t *ent, usercmd_t *cmd )
 		int held = WEAPONDEF_OF( cl->ps.holocronBits );
 		cmd->weapon = held ? WP_NUM_WEAPONS + held - 1 : cl->ps.weapon;
 	}
-	else if ( cl && ent->NPC && cmd->weapon > WP_NONE && cmd->weapon < WP_NUM_WEAPONS )
+	else if ( cl && !ent->NPC && cmd->weapon >= WP_NUM_PLAYER_WEAPONS && cmd->weapon < WP_NUM_WEAPONS )
+	{	// NicJK campaign: SP's NPC-only weapons are never a player's - it stays with what it holds
+		cmd->weapon = cl->ps.weapon;
+	}
+	else if ( cl && ent->NPC && cmd->weapon > WP_NONE && cmd->weapon < WP_NUM_PLAYER_WEAPONS )
 	{	// (an NPC: its AI picks the game's guns - the one of its own on that gun is the one it holds)
 		int net = G_NPCWeaponDefOn( cl, cmd->weapon );
 
@@ -6942,6 +6946,602 @@ void G_InitWeaponDefs( void )
 	if ( bgNumWeaponDefs )
 	{
 		trap->Print( "%d weapons of their own (ext_data/weapons)\n", bgNumWeaponDefs );
+	}
+}
+
+/*
+======================================================================
+
+NicJK campaign: SP's NPC-only weapons (SP's wp_atst.cpp, wp_bot_laser.cpp, wp_emplaced_gun.cpp, wp_tusken.cpp,
+wp_noghri_stick.cpp, wp_melee.cpp and g_weapon.cpp's WP_FireScepter), in MP's C with MP's missiles and damage.
+Only NPCs ever hold them (see WP_NUM_PLAYER_WEAPONS). SP's skill is g_npcspskill here.
+
+======================================================================
+*/
+
+#define SPW_EMPLACED_VEL			6000	// SP's EMPLACED_VEL
+#define SPW_EMPLACED_DAMAGE			150		// SP's EMPLACED_DAMAGE
+#define SPW_EMPLACED_SIZE			5		// SP's EMPLACED_SIZE
+#define SPW_BOT_LASER_VEL			1800	// SP's BRYAR_PISTOL_VEL
+#define SPW_BOT_LASER_DAMAGE		14		// SP's BRYAR_PISTOL_DAMAGE
+#define SPW_TUSKEN_RIFLE_VEL		3000	// SP's TUSKEN_RIFLE_VEL
+#define SPW_TUSKEN_RIFLE_DAMAGE_EASY	20
+#define SPW_TUSKEN_RIFLE_DAMAGE_MEDIUM	30
+#define SPW_TUSKEN_RIFLE_DAMAGE_HARD	50
+#define SPW_NPC_SPREAD				0.5f	// SP's BLASTER_NPC_SPREAD
+#define SPW_MELEE_RANGE				64		// SP's WP_Melee range for an NPC
+#define SPW_GAS_RADIUS				100		// SP's noghri gas splashRadius
+
+extern void CalcEntitySpot ( const gentity_t *ent, const spot_t spot, vec3_t point );
+extern void G_Knockdown( gentity_t *victim );
+
+/* an AT-ST's gun: SP fires from its *flash bolts (front guns *flash1/*flash2, side gun *flash3, launcher *flash4),
+   aimed at its enemy's head - qfalse: no such bolt (the muzzle stays) */
+static qboolean SPW_ATSTMuzzle( gentity_t *ent, const char *boltName )
+{
+	mdxaBone_t	boltMatrix;
+	vec3_t		yawOnly, enemyOrg, delta, angs;
+	int			bolt;
+
+	if ( !ent->ghoul2 || !ent->client )
+	{
+		return qfalse;
+	}
+	bolt = trap->G2API_AddBolt( ent->ghoul2, 0, boltName );
+	if ( bolt < 0 )
+	{
+		return qfalse;
+	}
+	VectorSet( yawOnly, 0, ent->r.currentAngles[YAW], 0 );
+	trap->G2API_GetBoltMatrix( ent->ghoul2, 0, bolt, &boltMatrix, yawOnly, ent->r.currentOrigin, level.time,
+		NULL, ent->modelScale );
+	BG_GiveMeVectorFromMatrix( &boltMatrix, ORIGIN, muzzle );
+	if ( ent->enemy && ent->enemy->inuse )
+	{	// an NPC auto-aims at its enemy
+		CalcEntitySpot( ent->enemy, SPOT_HEAD, enemyOrg );
+		VectorSubtract( enemyOrg, muzzle, delta );
+		vectoangles( delta, angs );
+		AngleVectors( angs, forward, vright, up );
+	}
+	return qtrue;
+}
+
+static int SPW_SkillDamage( gentity_t *ent, int easy, int normal, int hard, int player )
+{
+	if ( ent->s.number < MAX_CLIENTS )
+	{
+		return player;
+	}
+	if ( g_npcspskill.integer <= 0 )
+	{
+		return easy;
+	}
+	if ( g_npcspskill.integer == 1 )
+	{
+		return normal;
+	}
+	return hard;
+}
+
+// SP's WP_ATSTMainFire
+static void WP_SPATSTMainFire( gentity_t *ent )
+{
+	gentity_t	*missile;
+
+	SPW_ATSTMuzzle( ent, ( ( level.time / weaponData[WP_ATST_MAIN].fireTime ) & 1 ) ? "*flash2" : "*flash1" );
+
+	missile = CreateMissileNew( muzzle, forward, 4000, 10000, ent, qfalse, qfalse, qfalse );
+
+	missile->classname = "atst_main_proj";
+	missile->s.weapon = WP_ATST_MAIN;
+
+	missile->damage = 25;	// SP's ATST_MAIN_DAMAGE
+	missile->dflags = DAMAGE_DEATH_KNOCKBACK|DAMAGE_HEAVY_WEAP_CLASS;
+	missile->methodOfDeath = MOD_TURBLAST;	// (SP's MOD_ENERGY)
+	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+
+	VectorSet( missile->r.maxs, 3, 3, 3 );	// SP's ATST_MAIN_SIZE
+	VectorScale( missile->r.maxs, -1, missile->r.mins );
+	missile->bounceCount = 0;
+}
+
+// SP's WP_ATSTSideAltFire: the launcher
+static void WP_SPATSTSideAltFire( gentity_t *ent )
+{
+	gentity_t	*missile;
+
+	SPW_ATSTMuzzle( ent, "*flash4" );
+
+	missile = CreateMissileNew( muzzle, forward, ATST_SIDE_ALT_NPC_VELOCITY, 10000, ent, qtrue, qfalse, qfalse );
+
+	missile->classname = "atst_rocket";
+	missile->s.weapon = WP_ATST_SIDE;
+	missile->mass = 10;
+
+	missile->damage = SPW_SkillDamage( ent, ATST_SIDE_ROCKET_NPC_DAMAGE_EASY, ATST_SIDE_ROCKET_NPC_DAMAGE_NORMAL,
+		ATST_SIDE_ROCKET_NPC_DAMAGE_HARD, 130 );
+	missile->dflags = DAMAGE_DEATH_KNOCKBACK | DAMAGE_HEAVY_WEAP_CLASS;
+	missile->methodOfDeath = MOD_ROCKET;				// (SP's MOD_EXPLOSIVE)
+	missile->splashMethodOfDeath = MOD_ROCKET_SPLASH;	// (SP's MOD_EXPLOSIVE_SPLASH)
+	missile->clipmask = MASK_SHOT;
+
+	VectorCopy( forward, missile->movedir );
+	VectorSet( missile->r.maxs, ATST_SIDE_ALT_ROCKET_SIZE, ATST_SIDE_ALT_ROCKET_SIZE, ATST_SIDE_ALT_ROCKET_SIZE );
+	VectorScale( missile->r.maxs, -1, missile->r.mins );
+
+	// SP scales an NPC's splash down
+	missile->splashDamage = 130 * ( ent->s.number < MAX_CLIENTS ? 1.0f : ATST_SIDE_ALT_ROCKET_SPLASH_SCALE );
+	missile->splashRadius = ATST_SIDE_ALT_SPLASH_RADIUS;
+	missile->bounceCount = 0;
+}
+
+// SP's WP_ATSTSideFire: the side gun
+static void WP_SPATSTSideFire( gentity_t *ent )
+{
+	gentity_t	*missile;
+
+	SPW_ATSTMuzzle( ent, "*flash3" );
+
+	missile = CreateMissileNew( muzzle, forward, 1300, 10000, ent, qfalse, qfalse, qfalse );	// SP's ATST_SIDE_MAIN_VELOCITY
+
+	missile->classname = "atst_side_proj";
+	missile->s.weapon = WP_ATST_SIDE;
+
+	missile->damage = SPW_SkillDamage( ent, ATST_SIDE_MAIN_NPC_DAMAGE_EASY, ATST_SIDE_MAIN_NPC_DAMAGE_NORMAL,
+		ATST_SIDE_MAIN_NPC_DAMAGE_HARD, 75 );
+	missile->dflags = DAMAGE_DEATH_KNOCKBACK|DAMAGE_HEAVY_WEAP_CLASS;
+	missile->methodOfDeath = MOD_TURBLAST;	// (SP's MOD_ENERGY)
+	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+
+	VectorSet( missile->r.maxs, ATST_SIDE_MAIN_SIZE, ATST_SIDE_MAIN_SIZE, ATST_SIDE_MAIN_SIZE );
+	VectorScale( missile->r.maxs, -1, missile->r.mins );
+	missile->bounceCount = 0;	// (SP's splash: the repeater's main splash, none)
+}
+
+// SP's WP_BotLaser: a bryar bolt at its enemy's head
+static void WP_SPBotLaser( gentity_t *ent )
+{
+	gentity_t	*missile;
+
+	if ( ent->enemy && ent->enemy->inuse )
+	{
+		vec3_t enemyOrg, delta, angs;
+
+		CalcEntitySpot( ent->enemy, SPOT_HEAD, enemyOrg );
+		VectorSubtract( enemyOrg, muzzle, delta );
+		vectoangles( delta, angs );
+		AngleVectors( angs, forward, vright, up );
+	}
+
+	missile = CreateMissileNew( muzzle, forward, SPW_BOT_LASER_VEL, 10000, ent, qfalse, qfalse, qfalse );
+
+	missile->classname = "bryar_proj";
+	missile->s.weapon = WP_BRYAR_PISTOL;
+
+	missile->damage = SPW_BOT_LASER_DAMAGE;
+	missile->dflags = DAMAGE_DEATH_KNOCKBACK;
+	missile->methodOfDeath = MOD_BRYAR_PISTOL;	// (SP's MOD_ENERGY)
+	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+}
+
+// SP's WP_EmplacedFire, as a TIE fighter's or rapid-fire concussion's main fire uses it (an NPC: a tenth of its damage,
+// four tenths of its speed)
+static void WP_SPEmplacedFire( gentity_t *ent )
+{
+	gentity_t	*missile;
+	int			damage = SPW_EMPLACED_DAMAGE;
+	float		vel = SPW_EMPLACED_VEL;
+
+	if ( ent->NPC )
+	{
+		damage = (int)( damage * 0.1f );
+		vel *= 0.4f;
+	}
+
+	missile = CreateMissileNew( muzzle, forward, vel, 10000, ent, qfalse, qfalse, qfalse );
+
+	missile->classname = "emplaced_proj";
+	missile->s.weapon = ent->s.weapon;	// (its own look - SP's emplaced shot)
+
+	missile->damage = damage;
+	missile->dflags = DAMAGE_DEATH_KNOCKBACK | DAMAGE_HEAVY_WEAP_CLASS;
+	missile->methodOfDeath = MOD_VEHICLE;	// (SP's MOD_EMPLACED; MP's emplaced gun's)
+	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+
+	VectorSet( missile->r.maxs, SPW_EMPLACED_SIZE, SPW_EMPLACED_SIZE, SPW_EMPLACED_SIZE );
+	VectorScale( missile->r.maxs, -1, missile->r.mins );
+	missile->bounceCount = 8;
+}
+
+// SP's rapid-fire concussion alt: the repeater's alt fire (its blob)
+static void WP_SPRapidConcAltFire( gentity_t *ent )
+{
+	gentity_t	*missile = CreateMissileNew( muzzle, forward, REPEATER_ALT_VELOCITY, 10000, ent, qtrue, qfalse, qfalse );
+
+	missile->classname = "repeater_alt_proj";
+	missile->s.weapon = WP_REPEATER;
+	missile->mass = 10;
+
+	VectorSet( missile->r.maxs, REPEATER_ALT_SIZE, REPEATER_ALT_SIZE, REPEATER_ALT_SIZE );
+	VectorScale( missile->r.maxs, -1, missile->r.mins );
+	missile->s.pos.trType = TR_GRAVITY;
+	missile->s.pos.trDelta[2] += 40.0f;	// give a slight boost in the upward direction
+
+	missile->damage = REPEATER_ALT_DAMAGE;
+	missile->dflags = DAMAGE_DEATH_KNOCKBACK;
+	missile->methodOfDeath = MOD_REPEATER_ALT;
+	missile->splashMethodOfDeath = MOD_REPEATER_ALT_SPLASH;
+	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+	missile->splashDamage = REPEATER_ALT_SPLASH_DAMAGE;
+	missile->splashRadius = REPEATER_ALT_SPLASH_RADIUS;
+	missile->bounceCount = 0;
+}
+
+// SP's WP_FireBryarPistol for a Jawa (never an alt-fire)
+static void WP_SPFireJawa( gentity_t *ent )
+{
+	gentity_t	*missile;
+	vec3_t		angs, dir;
+
+	vectoangles( forward, angs );
+	if ( ent->NPC )
+	{	// SP: an NPC's slop
+		angs[PITCH] += Q_flrand( -1.0f, 1.0f ) * ( SPW_NPC_SPREAD + ( 6 - ent->NPC->currentAim ) * 0.25f );
+		angs[YAW] += Q_flrand( -1.0f, 1.0f ) * ( SPW_NPC_SPREAD + ( 6 - ent->NPC->currentAim ) * 0.25f );
+	}
+	AngleVectors( angs, dir, NULL, NULL );
+
+	missile = CreateMissileNew( muzzle, dir, SPW_BOT_LASER_VEL, 10000, ent, qfalse, qfalse, qfalse );
+
+	missile->classname = "bryar_proj";
+	missile->s.weapon = WP_BRYAR_PISTOL;
+
+	missile->damage = SPW_SkillDamage( ent, 7, 10, 14, 14 );	// SP's BRYAR_PISTOL_DAMAGE, an NPC's scaled by skill
+	missile->dflags = DAMAGE_DEATH_KNOCKBACK;
+	missile->methodOfDeath = MOD_BRYAR_PISTOL;
+	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+	missile->bounceCount = 8;
+}
+
+// SP's WP_FireTuskenRifle (its alt fire)
+static void WP_SPFireTuskenRifle( gentity_t *ent )
+{
+	gentity_t	*missile;
+	vec3_t		start;
+
+	VectorCopy( muzzle, start );
+	WP_TraceSetStart( ent, start, vec3_origin, vec3_origin );	// make sure our start point isn't on the other side of a wall
+
+	if ( ent->NPC && ent->NPC->currentAim < 5
+		&& ( !( ent->client->ps.fd.forcePowersActive & ( 1 << FP_SEE ) ) || ent->client->ps.fd.forcePowerLevel[FP_SEE] < FORCE_LEVEL_2 ) )
+	{	// force sight 2+ gives perfect aim
+		vec3_t angs;
+
+		vectoangles( forward, angs );
+		if ( ent->client->NPC_class == CLASS_IMPWORKER )
+		{
+			angs[PITCH] += Q_flrand( -1.0f, 1.0f ) * ( SPW_NPC_SPREAD + ( 6 - ent->NPC->currentAim ) * 0.25f );
+			angs[YAW] += Q_flrand( -1.0f, 1.0f ) * ( SPW_NPC_SPREAD + ( 6 - ent->NPC->currentAim ) * 0.25f );
+		}
+		else
+		{
+			angs[PITCH] += Q_flrand( -1.0f, 1.0f ) * ( ( 5 - ent->NPC->currentAim ) * 0.25f );
+			angs[YAW] += Q_flrand( -1.0f, 1.0f ) * ( ( 5 - ent->NPC->currentAim ) * 0.25f );
+		}
+		AngleVectors( angs, forward, NULL, NULL );
+	}
+
+	missile = CreateMissileNew( start, forward, SPW_TUSKEN_RIFLE_VEL, 10000, ent, qfalse, qfalse, qfalse );
+
+	missile->classname = "trifle_proj";
+	missile->s.weapon = WP_TUSKEN_RIFLE;
+
+	if ( ent->s.number < MAX_CLIENTS || g_npcspskill.integer >= 2 )
+	{
+		missile->damage = SPW_TUSKEN_RIFLE_DAMAGE_HARD;
+	}
+	else if ( g_npcspskill.integer > 0 )
+	{
+		missile->damage = SPW_TUSKEN_RIFLE_DAMAGE_MEDIUM;
+	}
+	else
+	{
+		missile->damage = SPW_TUSKEN_RIFLE_DAMAGE_EASY;
+	}
+	missile->dflags = DAMAGE_DEATH_KNOCKBACK;
+	missile->methodOfDeath = MOD_BRYAR_PISTOL;	// (SP's MOD_BRYAR)
+	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+	missile->bounceCount = 8;	// we don't want it to bounce forever
+}
+
+// SP's Tusken_StaffTrace / WP_Melee: a Tusken's (or Noghri's) melee swing - SP traces the staff along its swing
+// while the anim is in its hit window; here one trace ahead when the swing starts
+static void WP_SPTuskenMelee( gentity_t *ent )
+{
+	trace_t		tr;
+	vec3_t		mins, maxs, end;
+	gentity_t	*traceEnt;
+	int			dmg;
+
+	VectorMA( muzzle, SPW_MELEE_RANGE, forward, end );
+	VectorSet( maxs, 6, 6, 6 );
+	VectorScale( maxs, -1, mins );
+
+	trap->Trace( &tr, muzzle, mins, maxs, end, ent->s.number, MASK_SHOT, qfalse, 0, 0 );
+
+	if ( tr.entityNum >= ENTITYNUM_WORLD )
+	{
+		if ( tr.entityNum == ENTITYNUM_WORLD && tr.fraction < 1.0f )
+		{
+			G_PlayEffectID( G_EffectIndex( "melee/punch_impact" ), tr.endpos, forward );
+		}
+		return;
+	}
+
+	traceEnt = &g_entities[tr.entityNum];
+	if ( !traceEnt->takedamage
+		|| ( traceEnt->client && traceEnt != ent->enemy && ent->client && traceEnt->client->NPC_class == ent->client->NPC_class ) )
+	{	// SP: no smacking its own kind (unless it is its enemy)
+		return;
+	}
+
+	dmg = Q_irand( 5, 10 ) * ( g_npcspskill.integer + 1 );
+	G_Sound( traceEnt, CHAN_AUTO, G_SoundIndex( va( "sound/weapons/tusken_staff/stickhit%d.wav", Q_irand( 1, 4 ) ) ) );
+	G_PlayEffectID( G_EffectIndex( "melee/punch_impact" ), tr.endpos, forward );
+	G_Damage( traceEnt, ent, ent, vec3_origin, tr.endpos, dmg, DAMAGE_NO_KNOCKBACK, MOD_MELEE );
+	if ( traceEnt->health > 0 && traceEnt->client
+		&& ( ( traceEnt->client->NPC_class == CLASS_JAWA && !Q_irand( 0, 1 ) ) || dmg > 19 ) )
+	{	// knock it down
+		G_Knockdown( traceEnt );
+	}
+}
+
+// SP's WP_FireScepter: just a straight beam
+static void WP_SPFireScepter( gentity_t *ent )
+{
+	vec3_t		start, end;
+	trace_t		tr;
+	gentity_t	*traceEnt, *tent;
+
+	VectorCopy( muzzle, start );
+	WP_TraceSetStart( ent, start, vec3_origin, vec3_origin );
+	VectorMA( start, 8192, forward, end );
+
+	trap->Trace( &tr, start, NULL, NULL, end, ent->s.number, MASK_SHOT, qfalse, 0, 0 );
+	traceEnt = &g_entities[tr.entityNum];
+
+	// always render a shot beam (SP draws it as the disruptor's)
+	tent = G_TempEntity( tr.endpos, EV_DISRUPTOR_MAIN_SHOT );
+	VectorCopy( muzzle, tent->s.origin2 );
+	tent->s.eventParm = ent->s.number;
+
+	if ( tr.surfaceFlags & SURF_NOIMPACT )
+	{
+		return;
+	}
+	if ( tr.entityNum < ENTITYNUM_WORLD && traceEnt->takedamage )
+	{
+		G_PlayEffectID( G_EffectIndex( "disruptor/flesh_impact" ), tr.endpos, tr.plane.normal );
+		G_Damage( traceEnt, ent, ent, forward, tr.endpos, 1, DAMAGE_EXTRA_KNOCKBACK, MOD_DISRUPTOR );
+	}
+	else
+	{
+		G_PlayEffectID( G_EffectIndex( "disruptor/wall_impact" ), tr.endpos, tr.plane.normal );
+	}
+}
+
+// SP's WP_FireNoghriStick: its poison gas dart (its gas cloud: G_SpawnNoghriGasCloud on impact)
+static void WP_SPFireNoghriStick( gentity_t *ent )
+{
+	vec3_t		dir, angs;
+	gentity_t	*missile;
+
+	vectoangles( forward, angs );
+	if ( ent->NPC
+		&& ( !( ent->client->ps.fd.forcePowersActive & ( 1 << FP_SEE ) ) || ent->client->ps.fd.forcePowerLevel[FP_SEE] < FORCE_LEVEL_2 ) )
+	{	// force sight 2+ gives perfect aim; else some slop
+		angs[PITCH] += Q_flrand( -1.0f, 1.0f ) * ( SPW_NPC_SPREAD + ( 6 - ent->NPC->currentAim ) * 0.25f );
+		angs[YAW] += Q_flrand( -1.0f, 1.0f ) * ( SPW_NPC_SPREAD + ( 6 - ent->NPC->currentAim ) * 0.25f );
+	}
+	AngleVectors( angs, dir, NULL, NULL );
+
+	WP_TraceSetStart( ent, muzzle, vec3_origin, vec3_origin );	// make sure our start point isn't on the other side of a wall
+
+	missile = CreateMissileNew( muzzle, dir, 1200, 10000, ent, qfalse, qfalse, qfalse );
+
+	missile->classname = "noghri_proj";
+	missile->s.weapon = WP_NOGHRI_STICK;
+
+	missile->damage = SPW_SkillDamage( ent, 1, 5, 10, 10 );
+	missile->dflags = DAMAGE_NO_KNOCKBACK;
+	missile->methodOfDeath = MOD_BLASTER;
+	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+	missile->splashDamage = 0;
+	missile->splashRadius = SPW_GAS_RADIUS;
+	missile->splashMethodOfDeath = MOD_UNKNOWN;	// (SP's MOD_GAS)
+}
+
+// SP's G_ImmuneToGas
+static qboolean SPW_ImmuneToGas( gentity_t *ent )
+{
+	if ( !ent || !ent->client )
+	{	// only affects living clients
+		return qtrue;
+	}
+	if ( ent->s.weapon == WP_NOGHRI_STICK	// assumes user is immune
+		|| ent->client->NPC_class == CLASS_HAZARD_TROOPER
+		|| ent->client->NPC_class == CLASS_ATST
+		|| ent->client->NPC_class == CLASS_GONK
+		|| ent->client->NPC_class == CLASS_SAND_CREATURE
+		|| ent->client->NPC_class == CLASS_INTERROGATOR
+		|| ent->client->NPC_class == CLASS_MARK1
+		|| ent->client->NPC_class == CLASS_MARK2
+		|| ent->client->NPC_class == CLASS_GALAKMECH
+		|| ent->client->NPC_class == CLASS_MOUSE
+		|| ent->client->NPC_class == CLASS_PROBE
+		|| ent->client->NPC_class == CLASS_PROTOCOL
+		|| ent->client->NPC_class == CLASS_R2D2
+		|| ent->client->NPC_class == CLASS_R5D2
+		|| ent->client->NPC_class == CLASS_REMOTE
+		|| ent->client->NPC_class == CLASS_SEEKER
+		|| ent->client->NPC_class == CLASS_SENTRY
+		|| ent->client->NPC_class == CLASS_SWAMPTROOPER
+		|| ent->client->NPC_class == CLASS_TUSKEN
+		|| ent->client->NPC_class == CLASS_BOBAFETT
+		|| ent->client->NPC_class == CLASS_ROCKETTROOPER
+		|| ent->client->NPC_class == CLASS_SABER_DROID
+		|| ent->client->NPC_class == CLASS_ASSASSIN_DROID
+		|| ent->client->NPC_class == CLASS_VEHICLE )
+	{
+		return qtrue;
+	}
+	return qfalse;
+}
+
+// SP's NoghriGasCloudThink: 2.5 seconds of gas, gone after 3
+static void SPW_NoghriGasCloudThink( gentity_t *self )
+{
+	vec3_t	up = { 0, 0, 1 };
+
+	self->nextthink = level.time + FRAMETIME;
+
+	if ( self->genericValue1 < level.time )
+	{
+		G_PlayEffectID( G_EffectIndex( "noghri_stick/gas_cloud" ), self->r.currentOrigin, up );
+		self->genericValue1 = level.time + 250;
+	}
+
+	if ( level.time - self->genericValue2 <= 2500 && !Q_irand( 0, 3 - Com_Clampi( 0, 3, g_npcspskill.integer ) ) )
+	{	// SP's G_RadiusDamage of 1-4 - but not on those immune to gas
+		int			touch[MAX_GENTITIES], num, i;
+		vec3_t		mins, maxs;
+		int			dmg = Q_irand( 1, 4 );
+		gentity_t	*attacker = self->parent && self->parent->inuse ? self->parent : self;
+
+		for ( i = 0; i < 3; i++ )
+		{
+			mins[i] = self->r.currentOrigin[i] - self->splashRadius;
+			maxs[i] = self->r.currentOrigin[i] + self->splashRadius;
+		}
+		num = trap->EntitiesInBox( mins, maxs, touch, MAX_GENTITIES );
+		for ( i = 0; i < num; i++ )
+		{
+			gentity_t *victim = &g_entities[touch[i]];
+
+			if ( !victim->inuse || !victim->takedamage || victim->health <= 0 || SPW_ImmuneToGas( victim )
+				|| Distance( victim->r.currentOrigin, self->r.currentOrigin ) > self->splashRadius )
+			{
+				continue;
+			}
+			G_Damage( victim, self, attacker, NULL, self->r.currentOrigin, dmg, DAMAGE_NO_KNOCKBACK|DAMAGE_NO_ARMOR, MOD_UNKNOWN );
+		}
+	}
+
+	if ( level.time - self->genericValue2 > 3000 )
+	{
+		G_FreeEntity( self );
+	}
+}
+
+/* SP's G_SpawnNoghriGasCloud: where a Noghri's dart hits (g_missile.c) - its own unseen entity, the dart goes as any */
+void G_SpawnNoghriGasCloud( gentity_t *missile )
+{
+	gentity_t	*cloud = G_Spawn( qfalse );
+	vec3_t		up = { 0, 0, 1 };
+
+	if ( !cloud )
+	{
+		return;
+	}
+	cloud->classname = "noghri_gas";
+	cloud->r.svFlags |= SVF_NOCLIENT;
+	G_SetOrigin( cloud, missile->r.currentOrigin );
+	cloud->parent = missile->parent;
+	cloud->splashRadius = missile->splashRadius ? missile->splashRadius : SPW_GAS_RADIUS;
+	cloud->think = SPW_NoghriGasCloudThink;
+	cloud->nextthink = level.time + FRAMETIME;
+	cloud->genericValue1 = level.time + 250;	// next puff
+	cloud->genericValue2 = level.time;			// its start
+	trap->LinkEntity( (sharedEntity_t *)cloud );
+
+	G_PlayEffectID( G_EffectIndex( "noghri_stick/gas_cloud" ), cloud->r.currentOrigin, up );
+}
+
+/* FireWeapon for SP's NPC-only weapons - SP's dispatch (g_weapon.cpp FireWeapon) */
+static void WP_FireNPCOnlyWeapon( gentity_t *ent, qboolean altFire )
+{
+	switch ( ent->s.weapon )
+	{
+	case WP_BOT_LASER:
+		WP_SPBotLaser( ent );
+		break;
+
+	case WP_ATST_MAIN:
+		WP_SPATSTMainFire( ent );
+		break;
+
+	case WP_ATST_SIDE:
+		if ( altFire )
+		{
+			WP_SPATSTSideAltFire( ent );
+		}
+		else
+		{
+			WP_SPATSTSideFire( ent );
+		}
+		break;
+
+	case WP_TIE_FIGHTER:
+		WP_SPEmplacedFire( ent );
+		break;
+
+	case WP_RAPID_FIRE_CONC:
+		if ( altFire )
+		{
+			WP_SPRapidConcAltFire( ent );
+		}
+		else
+		{
+			WP_SPEmplacedFire( ent );
+		}
+		break;
+
+	case WP_JAWA:
+		WP_SPFireJawa( ent );
+		break;
+
+	case WP_TUSKEN_RIFLE:
+		if ( altFire )
+		{
+			WP_SPFireTuskenRifle( ent );
+		}
+		else
+		{
+			WP_SPTuskenMelee( ent );
+		}
+		break;
+
+	case WP_TUSKEN_STAFF:
+		WP_SPTuskenMelee( ent );
+		break;
+
+	case WP_SCEPTER:
+		WP_SPFireScepter( ent );
+		break;
+
+	case WP_NOGHRI_STICK:
+		if ( !altFire )
+		{
+			WP_SPFireNoghriStick( ent );
+		}
+		else
+		{	// SP: its melee swing
+			WP_SPTuskenMelee( ent );
+		}
+		break;
+
+	default:
+		break;
 	}
 }
 
@@ -7169,6 +7769,10 @@ void FireWeapon( gentity_t *ent, qboolean altFire ) {
 			WP_FireEmplaced( ent, altFire );
 			break;
 		default:
+			if ( BG_NPCOnlyWeapon( ent->s.weapon ) )
+			{//NicJK campaign: SP's NPC-only weapons
+				WP_FireNPCOnlyWeapon( ent, altFire );
+			}
 //			assert(!"unknown weapon fire");
 			break;
 		}

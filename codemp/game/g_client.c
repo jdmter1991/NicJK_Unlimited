@@ -4863,7 +4863,7 @@ void ClientSpawn(gentity_t *ent) {
 		}
 		inSiegeWithClass = qtrue;
 
-		while (m < WP_NUM_WEAPONS)
+		while (m < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: a player's weapons only
 		{
 			if (client->ps.stats[STAT_WEAPONS] & (1 << m))
 			{

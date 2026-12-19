@@ -2472,7 +2472,7 @@ extern	centity_t		cg_entities[MAX_GENTITIES];
 extern	centity_t		*cg_permanents[MAX_GENTITIES];
 extern	int				cg_numpermanents;
 
-extern	weaponInfo_t	cg_weapons[MAX_WEAPONS];
+extern	weaponInfo_t	cg_weapons[WP_NUM_WEAPONS];	// NicJK campaign: SP's NPC-only weapons too (MAX_WEAPONS is the 19 of the protocol)
 extern	itemInfo_t		cg_items[MAX_ITEMS];
 extern	markPoly_t		cg_markPolys[MAX_MARK_POLYS];
 
@@ -2718,6 +2718,11 @@ void CG_SingleFireUp_f( void );
 
 void CG_RegisterWeapon( int weaponNum);
 void CG_RegisterItemVisuals( int itemNum );
+// NicJK campaign: SP's NPC-only weapons (cg_spweapons.c)
+void CG_RegisterNPCOnlyWeapon( int weaponNum, weaponInfo_t *weaponInfo );
+const char *CG_NPCOnlyWeaponWorldModel( int weaponNum );
+qboolean CG_NPCOnlyWeaponHitWall( int weapon, vec3_t origin, vec3_t dir, qboolean altFire );
+qboolean CG_NPCOnlyWeaponHitPlayer( int weapon, vec3_t origin, vec3_t dir, qboolean altFire, qboolean humanoid );
 
 void CG_FireWeapon( centity_t *cent, qboolean alt_fire );
 void CG_MissileHitWall(int weapon, int clientNum, vec3_t origin, vec3_t dir, impactSound_t soundType, qboolean alt_fire, int charge);

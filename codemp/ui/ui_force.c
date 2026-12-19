@@ -112,6 +112,23 @@ int uiForcePowerDarkLight[NUM_FORCE_POWERS] = //0 == neutral
 		//NUM_FORCE_POWERS
 };
 
+// NicJK: the server lets players rank light and dark powers together (g_forceBothSides, or the campaign, as in SP);
+// not connected: this machine's own setting
+qboolean UI_ForceBothSides( void )
+{
+	char info[MAX_INFO_STRING];
+
+	info[0] = 0;
+	trap->GetConfigString( CS_SERVERINFO, info, sizeof( info ) );
+	if ( !info[0] )
+		return ( trap->Cvar_VariableValue( "g_forceBothSides" ) || (int)trap->Cvar_VariableValue( "g_gametype" ) == GT_SINGLE_PLAYER ) ? qtrue : qfalse;
+	if ( atoi( Info_ValueForKey( info, "g_forceBothSides" ) ) || atoi( Info_ValueForKey( info, "g_gametype" ) ) == GT_SINGLE_PLAYER )
+		return qtrue;
+	return qfalse;
+}
+
+
+
 int uiForceStarShaders[NUM_FORCE_STAR_IMAGES][2];
 int uiSaberColorShaders[NUM_SABER_COLORS];
 void UI_InitForceShaders(void)
@@ -610,7 +627,7 @@ void UI_ReadLegalForce(void)
 			continue;  // skip this power
 		}
 
-		if (uiForcePowerDarkLight[c] && uiForcePowerDarkLight[c] != uiForceSide)
+		if (uiForcePowerDarkLight[c] && uiForcePowerDarkLight[c] != uiForceSide && !UI_ForceBothSides())
 		{ //Apparently the user has crafted a force config that has powers that don't fit with the config's side.
 			continue;  // skip this power
 		}
@@ -876,7 +893,7 @@ qboolean UI_ForceSide_HandleKey(int flags, float *special, int key, int num, int
 		// Resetting power ranks based on if light or dark side is chosen
 		while (x < NUM_FORCE_POWERS)
 		{
-			if (uiForcePowerDarkLight[x] && uiForceSide != uiForcePowerDarkLight[x])
+			if (uiForcePowerDarkLight[x] && uiForceSide != uiForcePowerDarkLight[x] && !UI_ForceBothSides())
 			{
 				uiForcePowersRank[x] = 0;
 			}
@@ -1030,7 +1047,7 @@ qboolean UI_ForcePowerRank_HandleKey(int flags, float *special, int key, int num
 		}
 
 		// If we are not on the same side as a power, or if we are not of any rank at all.
-		if (uiForcePowerDarkLight[forcepower] && uiForceSide != uiForcePowerDarkLight[forcepower])
+		if (uiForcePowerDarkLight[forcepower] && uiForceSide != uiForcePowerDarkLight[forcepower] && !UI_ForceBothSides())
 		{
 			return qtrue;
 		}
@@ -1332,7 +1349,7 @@ void UI_ForceConfigHandle( int oldindex, int newindex )
 			continue;  // skip this power
 		}
 
-		if (uiForcePowerDarkLight[c] && uiForcePowerDarkLight[c] != uiForceSide)
+		if (uiForcePowerDarkLight[c] && uiForcePowerDarkLight[c] != uiForceSide && !UI_ForceBothSides())
 		{ //Apparently the user has crafted a force config that has powers that don't fit with the config's side.
 			continue;  // skip this power
 		}

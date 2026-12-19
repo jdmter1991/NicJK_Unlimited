@@ -3579,7 +3579,10 @@ void SP_misc_weapon_shooter( gentity_t *self )
 		self->s.weapon = self->client->ps.weapon = GetIDForString( WPTable, s );
 	}
 
-	RegisterItem(BG_FindItemForWeapon(self->s.weapon));
+	if ( !BG_NPCOnlyWeapon( self->s.weapon ) )
+	{//NicJK campaign: SP's NPC-only weapons (WP_BOT_LASER, WP_ATST_MAIN, ...) have no item
+		RegisterItem(BG_FindItemForWeapon(self->s.weapon));
+	}
 
 	//set where our muzzle is
 	VectorCopy( self->s.origin, self->client->renderInfo.muzzlePoint );

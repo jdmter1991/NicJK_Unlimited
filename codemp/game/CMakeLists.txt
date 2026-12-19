@@ -97,6 +97,7 @@ set(MPGameGameFiles
 	"${MPDir}/game/NPC_AI_Droid.c"
 	"${MPDir}/game/NPC_AI_GalakMech.c"
 	"${MPDir}/game/NPC_AI_Grenadier.c"
+	"${MPDir}/game/NPC_AI_Tusken.c"
 	"${MPDir}/game/NPC_AI_Creature.c"
 	"${MPDir}/game/NPC_AI_Howler.c"
 	"${MPDir}/game/NPC_AI_ImperialProbe.c"

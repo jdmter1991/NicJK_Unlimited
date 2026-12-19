@@ -83,7 +83,7 @@ void G_SiegeRegisterWeaponsAndHoldables(int team)
 			if (scl)
 			{
 				int j = 0;
-				while (j < WP_NUM_WEAPONS)
+				while (j < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: a player's weapons only
 				{
 					if (scl->weapons & (1 << j))
 					{ //we use this weapon so register it.
@@ -305,7 +305,7 @@ void InitSiegeMode(void)
 		cl = &bgSiegeClasses[i];
 		j = 0;
 
-		while (j < WP_NUM_WEAPONS)
+		while (j < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: a player's weapons only
 		{
 			if (cl->weapons & (1 << j))
 			{ //we use this weapon so register it.

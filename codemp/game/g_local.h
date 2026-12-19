@@ -1244,7 +1244,7 @@ struct gclient_s {
 	int			lastInStartTrigger;
 	int			kothDebounce;
 	short		forcedFireMode;
-	int			specificWeaponTime[MAX_WEAPONS];
+	int			specificWeaponTime[WP_NUM_WEAPONS];	// NicJK campaign: (indexed by ps.weapon - an NPC's may be SP's NPC-only ones)
 	int			activeCapRouteSequence;
 	//int			numStakes;
 
@@ -2046,6 +2046,7 @@ void G_Kill(gentity_t *ent);
 // g_log.c
 void QDECL G_LogWeaponPickup(int client, int weaponid);
 void QDECL G_LogWeaponFire(int client, int weaponid);
+void G_SpawnNoghriGasCloud( gentity_t *missile );	// NicJK campaign: SP's Noghri gas (g_weapon.c)
 void QDECL G_LogWeaponDamage(int client, int mod, int amount);
 void QDECL G_LogWeaponKill(int client, int mod);
 void QDECL G_LogWeaponDeath(int client, int weaponid);
@@ -2218,6 +2219,7 @@ void		G_ICARUS_ClearPlayerLocks( void );	// clears SET_PLAYER_LOCKED / SET_LOCK_
 // g_camera.c - the SP script camera
 extern qboolean	g_inCamera;
 void		G_CampaignCameraInit( void );
+qboolean	G_ForceBothSides( void );	// g_forceBothSides, or the campaign: light and dark powers together (SP)
 void		G_CampaignCameraFrame( void );
 void		G_CampaignCameraCommand( const char *data );
 void		G_CampaignCameraGroupZOfs( float ofs );

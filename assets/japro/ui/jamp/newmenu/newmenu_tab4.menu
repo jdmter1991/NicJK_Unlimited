@@ -22,7 +22,8 @@
         ROW_TEXT(TAB4_PAGE1, 5, "Force rank and disabled powers", "g_maxForceRank and g_forcePowerDisable of the server.")
         ROW_TEXT(TAB4_PAGE1, 6, "Force regeneration", "g_forceRegenTime of the server.")
         ROW_TEXT(TAB4_PAGE1, 7, "Force tweaks", "g_tweakForce of the server (grip - push - pull and drain rules).")
-        ROW_TEXT(TAB4_PAGE1, 8, "Saber system", "Base JKA - MB2 block - JK2 1.02 or jka_jk2_1.02: picked by the server's launcher.")
+        ROW_TEXT(TAB4_PAGE1, 8, "Saber system", "Base JKA - JK2 1.02 or jka_jk2_1.02: picked by the server's launcher.")
+        ROW_TEXT(TAB4_PAGE1, 9, "Light and dark together", "g_forceBothSides of the server: rank light and dark powers at once, as in single player (always in the campaign).")
         ROW_TEXT(TAB4_PAGE1, 10, "Force power points", "Spend them in Profile - Force.")
     }
 }

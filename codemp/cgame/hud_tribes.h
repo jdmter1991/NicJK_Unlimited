@@ -375,7 +375,7 @@ typedef struct {
 #define PACK_OVERDRIVE 	5
 
 #define CYCLE_FIRST_WEAPON 1
-#define CYCLE_LAST_USEABLE_WEAPON WP_NUM_WEAPONS
+#define CYCLE_LAST_USEABLE_WEAPON WP_NUM_PLAYER_WEAPONS	// NicJK campaign: a player's weapons only
 #define CYCLE_SMALL_ICON_SIZE 30
 #define CYCLE_BIG_ICON_SIZE 40
 #define CYCLE_PAD (-6)

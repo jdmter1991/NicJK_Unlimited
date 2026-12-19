@@ -2880,9 +2880,8 @@ Q3_SetAnimHoldTime
 ============
 */
 static void Q3_SetAnimHoldTime( int entID, int int_data, qboolean lower )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetAnimHoldTime is not currently supported in MP\n");
-	/*
+{//NicJK campaign: SP's - how long the current animation holds; 0 lets it go (a cinematic pose held with -1 otherwise
+ //never ends and the NPC can't act)
 	gentity_t	*ent  = &g_entities[entID];
 
 	if ( !ent )
@@ -2897,15 +2896,18 @@ static void Q3_SetAnimHoldTime( int entID, int int_data, qboolean lower )
 		return;
 	}
 
-	if(lower)
+	if ( int_data < 0 )
 	{
-		PM_SetLegsAnimTimer( ent, &ent->client->ps.legsAnimTimer, int_data );
+		int_data = 0;
+	}
+	if ( lower )
+	{
+		ent->client->ps.legsTimer = int_data;
 	}
 	else
 	{
-		PM_SetTorsoAnimTimer( ent, &ent->client->ps.torsoAnimTimer, int_data );
+		ent->client->ps.torsoTimer = int_data;
 	}
-	*/
 }
 
 /*
@@ -3781,8 +3783,13 @@ static void Q3_SetWeapon (int entID, const char *wp_name)
 	int		wp = GetIDForString( WPTable, wp_name );
 
 	if ( wp < 0 || wp >= WP_NUM_WEAPONS || !ent->client )
-	{//NicJK: an SP-only weapon (WP_SCEPTER, WP_TUSKEN_STAFF, ...) or no client: keep what it has (was a crash)
+	{//NicJK: an unknown weapon or no client: keep what it has (was a crash)
 		G_DebugPrint( WL_WARNING, "Q3_SetWeapon: weapon %s not available in MP\n", wp_name );
+		return;
+	}
+	if ( ( entID < MAX_CLIENTS || level.gametype != GT_SINGLE_PLAYER ) && wp >= WP_NUM_PLAYER_WEAPONS )
+	{//NicJK campaign: SP's NPC-only weapons (WP_SCEPTER, WP_TUSKEN_STAFF, ...) are never a player's
+		G_DebugPrint( WL_WARNING, "Q3_SetWeapon: %s is an NPC-only weapon, not for a player\n", wp_name );
 		return;
 	}
 	ent->client->ps.stats[STAT_WEAPONS] = (1<<wp);
@@ -7722,7 +7729,14 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 			G_DebugPrint( WL_WARNING, "Q3_Set: failed sscanf on SET_ORIGIN (%s)\n", type_name );
 			VectorClear( vector_data );
 		}
-		G_SetOrigin( ent, vector_data );
+		if ( ent->client )
+		{//NicJK campaign: a player / NPC moves its own position (SP's G_SetOrigin does) - else it snaps back
+			Q3_SetOrigin( entID, vector_data );
+		}
+		else
+		{
+			G_SetOrigin( ent, vector_data );
+		}
 		if ( Q_strncmp( "NPC_", ent->classname, 4 ) == 0 )
 		{//hack for moving spawners
 			VectorCopy( vector_data, ent->s.origin);

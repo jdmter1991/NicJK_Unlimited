@@ -102,4 +102,14 @@ Camera and client (step 5, part 2):
   the UI ones (objectives, mission failed / status, credits, scroll text, HUD, load game, datapad) are the next step
 - vjun3: the boss intro plays with its cameras, bars and captions
 
+SP weapons and the vjun3 boss fight:
+- SP's NPC-only weapons after WP_TURRET (WP_BOT_LASER .. WP_NOGHRI_STICK, WP_NUM_PLAYER_WEAPONS = the old 19): fire code,
+  NPC use, cgame visuals; players never get, select or pick them up; only given out in the campaign (other mods'
+  clients know 19 weapons)
+- SET_ORIGIN moves a player / NPC itself (MP moved only the entity: the player snapped back), SET_ANIM_HOLDTIME_* (MP
+  stub: cinematic poses never released), Rosh's kneel held the MP way (SP's -1 hold is no hold in MP)
+- vjun3: intro cameras, skip (time back to normal, player in the boss room), Rosh fights, kneels at 1 hp, the Kothos twins
+  beam him back to full health while he is invulnerable - the OJP bug is gone
+- known: Rosh's legs switch between the kneel and the jump pose while he kneels (he is 1 unit off the ground)
+
 Still missing on t1_sour: misc_trip_mine, misc_camera (step 4), a "ghoul2 instance has no model" warning (x3).

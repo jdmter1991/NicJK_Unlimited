@@ -10632,7 +10632,7 @@ qboolean HasSetSaberOnly(void)
 		wDisable = g_weaponDisable.integer;
 	}
 
-	while (i < WP_NUM_WEAPONS)
+	while (i < WP_NUM_PLAYER_WEAPONS)	// NicJK campaign: a player's weapons only
 	{
 		if (!(wDisable & (1 << i)) &&
 			i != WP_SABER && i != WP_NONE)
