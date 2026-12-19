@@ -3152,6 +3152,20 @@ void RB_SurfaceTWorld( void *surface )
 	RB_TWorldStats( tw, 0 );
 }
 
+// NicJK: the opaque pass in the middle of the view's sorted draws, after its opaque layers (up to SS_BANNER) and
+// before the blended ones, so saber blades and other blended effects in front of the city are not drawn over
+void RB_TWorldDeferredOpaque( void )
+{
+	tworld_t *tw = s_tworld;
+	if ( !s_twGL.opaquePending )
+		return;
+	s_twGL.opaquePending = qfalse;
+	if ( !tw || !s_twGL.program )
+		return;
+	RB_TWorldInstanced( tw, 0 );
+	RB_TWorldStats( tw, 0 );
+}
+
 void RB_TWorldDeferred( void )
 {
 	tworld_t *tw = s_tworld;

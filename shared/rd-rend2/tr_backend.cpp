@@ -1447,7 +1447,19 @@ static void RB_SubmitRenderPass(
 		return sortKeys[a] < sortKeys[b];
 	});
 
-	RB_DrawItems(renderPass.numDrawItems, renderPass.drawItems, drawOrder);
+	// NicJK: the cooked world's deferred opaque pass between the opaque layers (sort up to SS_BANNER, the top four
+	// bits of the key) and the blended ones (saber blades, effects), which do not write depth and would be drawn over
+	uint32_t numOpaque = numDrawItems;
+	if ( !backEnd.depthFill ) {
+		numOpaque = 0;
+		while ( numOpaque < numDrawItems && ( sortKeys[drawOrder[numOpaque]] >> 28 ) <= SS_BANNER )
+			numOpaque++;
+	}
+	RB_DrawItems(numOpaque, renderPass.drawItems, drawOrder);
+	if ( !backEnd.depthFill ) {
+		RB_TWorldDeferredOpaque();
+		RB_DrawItems(numDrawItems - numOpaque, renderPass.drawItems, drawOrder + numOpaque);
+	}
 }
 
 /*
