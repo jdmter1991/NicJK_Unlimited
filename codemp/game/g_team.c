@@ -218,20 +218,9 @@ qboolean OnSameTeam( gentity_t *ent1, gentity_t *ent2 ) {
 	}
 
 	if (level.gametype == GT_SINGLE_PLAYER)
-	{
-		qboolean ent1IsBot = qfalse;
-		qboolean ent2IsBot = qfalse;
-
-		if (ent1->r.svFlags & SVF_BOT)
-		{
-			ent1IsBot = qtrue;
-		}
-		if (ent2->r.svFlags & SVF_BOT)
-		{
-			ent2IsBot = qtrue;
-		}
-
-		if ((ent1IsBot && ent2IsBot) || (!ent1IsBot && !ent2IsBot))
+	{//NicJK campaign: every player - human or bot - is a co-op ally (Raven's old rule put humans against bots); NPCs
+	 //have their own teams (playerTeam / enemyTeam)
+		if ( ent1->s.number < MAX_CLIENTS && ent2->s.number < MAX_CLIENTS )
 		{
 			return qtrue;
 		}

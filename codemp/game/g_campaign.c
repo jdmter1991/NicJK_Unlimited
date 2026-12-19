@@ -94,8 +94,13 @@ static qboolean Campaign_FreeSpot( const vec3_t center, vec3_t out ) {
 			trace_t tr;
 			VectorSet( p, center[0] + cosf( a ) * rings[r], center[1] + sinf( a ) * rings[r], center[2] );
 			if ( r ) {
-				// reachable from the start, and room for a player
-				trap->Trace( &tr, center, playerMins, playerMaxs, p, ENTITYNUM_NONE, MASK_PLAYERSOLID, qfalse, 0, 0 );
+				// reachable from the start, and room for a player (from a little above it: a start that touches the
+				// floor would make every trace start solid, and everyone would spawn on the centre)
+				vec3_t from;
+				VectorCopy( center, from );
+				from[2] += 4.0f;
+				p[2] += 4.0f;
+				trap->Trace( &tr, from, playerMins, playerMaxs, p, ENTITYNUM_NONE, MASK_PLAYERSOLID, qfalse, 0, 0 );
 				if ( tr.fraction < 1.0f || tr.startsolid ) {
 					continue;
 				}

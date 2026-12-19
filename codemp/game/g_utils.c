@@ -1354,6 +1354,11 @@ void G_KillBox (gentity_t *ent) {
 			continue;
 		}
 
+		if ( level.gametype == GT_SINGLE_PLAYER && hit->s.number < MAX_CLIENTS && ent->s.number < MAX_CLIENTS )
+		{ //NicJK campaign: co-op players never telefrag each other (SP has one player)
+			continue;
+		}
+
 		// nail it
 		G_Damage ( hit, ent, ent, NULL, NULL,
 			100000, DAMAGE_NO_PROTECTION, MOD_TELEFRAG);

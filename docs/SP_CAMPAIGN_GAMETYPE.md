@@ -160,6 +160,11 @@ Map sweep (step 9), 2026-12-20: all 34 JA SP maps load in the campaign on the de
 taspir2's crash (G_RunObject called a missing touch function - SP checks), camera aim points (MP freed info_null at
 once, SP keeps it a moment so ref_tags link). No map hits MAX_SOUNDS / MAX_FX / MAX_MODELS.
 
+Co-op fixes from the two-player vjun3 test (2026-12-20): every campaign player - human or bot - is an ally (Raven's old
+GT_SINGLE_PLAYER rule put humans against bots, the bot killed the player), co-op players never telefrag each other and
+the free spots beside a start are found when the start touches the floor; with a bot along, Rosh fights, kneels at 1 hp
+and the twins heal him back up. Open: MP bots ignore NPCs, so a bot doesn't fight the campaign's enemies yet.
+
 Co-op: a script move of the campaign player brings the others along (vjun3's skip locks a door behind it); SP's
 "use <targetname>" / "use list" cheat; campaign map changes run next (EXEC_INSERT); the "player" NPC takes the
 previous level's player model when the next map spawns before anyone reconnects. Tested with two players (a bot):
