@@ -94,6 +94,18 @@ typedef enum
 	CLASS_RANCOR,
 	CLASS_WAMPA,
 	CLASS_CREATURE,			// NicJK: a creature whose attacks its .npc file describes (NPC_AI_Creature.c)
+	// NicJK campaign: the SP classes base JKA MP lacked (SP teams.h). Appended so no existing value moves (NPC_class
+	// is networked); .npc files name classes, so the order differs from SP harmlessly.
+	CLASS_SAND_CREATURE,
+	CLASS_SABOTEUR,
+	CLASS_NOGHRI,
+	CLASS_ALORA,
+	CLASS_TUSKEN,
+	CLASS_ROCKETTROOPER,
+	CLASS_SABER_DROID,
+	CLASS_ASSASSIN_DROID,
+	CLASS_HAZARD_TROOPER,
+	CLASS_PLAYER,
 
 	CLASS_NUM_CLASSES
 } class_t;

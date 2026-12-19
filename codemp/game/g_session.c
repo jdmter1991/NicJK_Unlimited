@@ -227,9 +227,16 @@ void G_InitSessionData( gclient_t *client, char *userinfo, qboolean isBot ) {
 			case GT_FFA:
 			case GT_HOLOCRON:
 			case GT_JEDIMASTER:
-			case GT_SINGLE_PLAYER:
 				if (!isBot && (!g_maxGameClients.integer || (g_maxGameClients.integer > 0 && //loda fixme - this should fix clients showing ingame when they really arnt , when first connect?
 					level.numNonSpectatorClients >= g_maxGameClients.integer))) {
+					sess->sessionTeam = TEAM_SPECTATOR;
+				} else {
+					sess->sessionTeam = TEAM_FREE;
+				}
+				break;
+			case GT_SINGLE_PLAYER:
+				// NicJK campaign: everyone goes straight into the level (co-op), unless g_maxGameClients is full
+				if ( g_maxGameClients.integer > 0 && level.numNonSpectatorClients >= g_maxGameClients.integer ) {
 					sess->sessionTeam = TEAM_SPECTATOR;
 				} else {
 					sess->sessionTeam = TEAM_FREE;

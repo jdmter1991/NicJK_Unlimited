@@ -4391,6 +4391,10 @@ void ClientSpawn(gentity_t *ent) {
 		{	// duel
 			spawnPoint = SelectDuelSpawnPoint(DUELTEAM_SINGLE, client->ps.origin, spawn_origin, spawn_angles, !!(ent->r.svFlags & SVF_BOT));
 		}
+		else if (level.gametype == GT_SINGLE_PLAYER)
+		{	// NicJK campaign: the SP start / spawn target
+			spawnPoint = G_CampaignSelectSpawnPoint( ent, spawn_origin, spawn_angles );
+		}
 		else
 		{
 			// the first spawn should be at a good looking spot
@@ -5138,8 +5142,9 @@ void ClientSpawn(gentity_t *ent) {
 				ent->client->invulnerableTimer = level.time + g_spawnInvulnerability.integer;
 			}
 
-			// fire the targets of the spawn point
-			G_UseTargets(spawnPoint, ent);
+			// fire the targets of the spawn point (NicJK campaign: once per map, as in SP)
+			if ( level.gametype != GT_SINGLE_PLAYER || G_CampaignShouldFireSpawnTargets( spawnPoint ) )
+				G_UseTargets(spawnPoint, ent);
 
 			// positively link the client, even if the command times are weird
 			VectorCopy(ent->client->ps.origin, ent->r.currentOrigin);

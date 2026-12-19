@@ -1006,6 +1006,7 @@ struct gclient_s {
 	int			pushEffectTime;
 
 	int			invulnerableTimer;
+	int			invincibleTime;		// NicJK campaign: SP's PW_INVINCIBLE - no damage at all until this time (Rosh while the Kothos twins heal him)
 
 	int			saberCycleQueue;
 
@@ -2184,3 +2185,14 @@ qboolean G_WoWRealWeather( char *kind, int kindLen, float *intensity );
 void G_WoWClockFrame( void );
 // NicJK: the Manual Block Button's block points (w_saber.c)
 qboolean G_ManualBlockOwnsFuel( gentity_t *ent );	// ps.cloakFuel shows the block points (no cloak item)
+
+// g_campaign.c - the Campaign game mode (gametype 5), docs/SP_CAMPAIGN_GAMETYPE.md
+void		G_CampaignInit( void );
+gentity_t	*G_CampaignSelectSpawnPoint( gentity_t *ent, vec3_t origin, vec3_t angles );
+qboolean	G_CampaignShouldFireSpawnTargets( gentity_t *spot );
+void		G_CampaignChangeMap( const char *mapname, const char *spawntarget, qboolean hub );
+
+// NPC_AI_Jedi.c - SP's Rosh and the Kothos twins (vjun3)
+qboolean	Rosh_BeingHealed( gentity_t *self );
+qboolean	Rosh_TwinPresent( gentity_t *self );
+qboolean	Rosh_TwinNearBy( gentity_t *self );

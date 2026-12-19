@@ -38,13 +38,44 @@ saber systems), `audit_jacoop.md` (JACoop quality-of-life features).
 | 3 | Transitions with persistence: per-player SP `playersave` (weapons, ammo, Force, health), `spawntarget`, hubs, `+menu` briefing | t1_sour -> next map keeps the loadout |
 | 4 | ICARUS camera bridge in the engine (`I_Camera*` -> game), `CS_CAMERA`, full `cg_camera` (roll, track, distance, paths), server PVS mirror | stock `.IBI` cutscenes play |
 | 5 | ICARUS completion: the ~85 `NOT SUPPORTED IN MP` commands | every Q3_ command of the SP game exists |
-| 6 | Missing SP entities and NPC classes / AI (Animal, AssassinDroid, BobaFett, Civilian, HazardTrooper, RocketTrooper, SaberDroid, SandCreature, Tusken), `g_entities[0]` audit | every entity of every JA map spawns |
+| 6 | ALL SP NPC classes and the logic they need (user, 2026-12-19): every SP AI file and function, the class-specific code in combat / saber / pmove / animation / Force, NPC stats keys, behaviour states and group AI; missing SP entities; including the class-specific boss logic (Rosh and the Kothos twins: `Rosh_BeingHealed`, `Rosh_TwinPresent`, `Rosh_TwinNearBy`, `Kothos_HealRosh`, `Kothos_PowerRosh` in AI_Jedi.cpp and their hooks in g_combat.cpp / wp_saber.cpp - only partly ported in OJP, where the vjun3 heal never triggered); also (Animal, AssassinDroid, BobaFett, Civilian, HazardTrooper, RocketTrooper, SaberDroid, SandCreature, Tusken), `g_entities[0]` audit | every entity of every JA map spawns |
 | 7 | Objectives and datapad (server table, cgame / UI), mission status and failure | objectives show as in SP |
 | 8 | Cinematics: in-game RoQ, skip, fades, dissolve, credits | the intro and ending play |
 | 9 | Limits for SP maps (`MAX_FX` 64 -> 128+, `MAX_SOUNDS` 256 -> 380+) and a play-through of every JA map | the JA campaign plays start to end |
 | 10 | Campaign save / continue (map, checkpoint, players' state, cvars) | save and continue |
 | 11 | JO campaign (`g_campaign jo`: JO entities, animations, ICARUS data, JK2 saber/movement code already in NicJK) | the JO campaign plays start to end |
 
-## Step 1 as built
+## Required tests
 
-(filled in as it lands)
+- **vjun3, the final fight** (user, 2026-12-19): when rosh_dark is at low health he becomes invulnerable and the Kothos
+  twins heal him with their beams. It never triggered in OJP; it must work here.
+- t1_sour from the start (the first test map), then every JA map in order (step 9).
+
+## As built (2026-12-19)
+
+Step 1 (gametype plumbing) - done, tested on t1_sour (the player spawns at the map start, the map's scripts run):
+- gametype 5 shows as Campaign, aliases sp / coop / campaign; no frag, score or time limits and no warmup
+- players join straight into the level (no spectating first, no force setup menu - g_session.c, w_force.c)
+- `codemp/game/g_campaign.c`: SP spawn selection (the level change's spawn target, else an unnamed start; spawnflag 2
+  drops to the floor; co-op players get a free spot beside the start), spawn-point targets fire once per map, the
+  campaign level change (`target_level_change`: next map in the same mode, `g_campaignSpawnTarget`; `disconnect` ends
+  the campaign; `+menu` logged until step 3)
+
+Step 2 (checkpoints) - built: `target_autosave` = checkpoint (respawn there; spawnflag 1 brings the other players),
+`target_secret` (sound and message; statistics in step 7).
+
+Step 6 (NPCs) - started:
+- the 10 SP classes base JKA MP lacked (appended to class_t, no existing value moves), the 13 SP NPCAI flags
+  (NPCAI_WALKING moved to 0x00080000: SP's value is MP's NPCAI_CUSTOM_GRAVITY), FORCE_POWERS_ROSH_FROM_TWINS
+- the 16 missing SP NPC spawn functions (NPC_spawn.c) and SP's per-type defaults (Kothos twins, Rosh, hazard
+  troopers, Rax, heavy melee, boss / sub-boss characters)
+- Rosh and the Kothos twins (NPC_AI_Jedi.c): Rosh_BeingHealed / TwinPresent / TwinNearBy, Kothos_HealRosh (beam,
+  heal, invincibility), the twins' retreat and Force attacks, Rosh kneeling while undying; hooks: the undying death
+  script rule in G_Damage (all SP bosses; Rosh waits while a twin lives), no knockdown while healed, a twin's death
+  takes Rosh's twin powers and undying away, Rosh's twin powers only near a twin (WP_ForcePowerUsable);
+  `client->invincibleTime` stands in for SP's PW_INVINCIBLE
+- the full SP breakable model (`g_breakable.c`: pain, death with chunks / damage model / explosion, use, throw,
+  gravity, all spawnflags, the TIE models) replacing MP's stub - breakables now break in every game mode -
+  plus misc_exploding_crate and misc_gas_tank
+
+Still missing on t1_sour: misc_trip_mine, misc_camera (step 4), a "ghoul2 instance has no model" warning (x3).

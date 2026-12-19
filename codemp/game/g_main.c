@@ -419,6 +419,7 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	navCalculatePaths	= ( trap->Nav_Load( mapname.string, ckSum.integer ) == qfalse );
 
 	// parse the key/value pairs and spawn gentities
+	G_CampaignInit();	// NicJK campaign: the spawn target of this map load
 	G_SpawnEntitiesFromString(qfalse);
 
 	//setup the warp functionality, and database stuff - japro

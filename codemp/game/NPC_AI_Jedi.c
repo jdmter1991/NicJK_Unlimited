@@ -6137,6 +6137,295 @@ static void Jedi_Attack( void )
 }
 
 extern void WP_Explode( gentity_t *self );
+
+/*
+==============================================================================
+NicJK campaign: Rosh and the Kothos twins (vjun3), from the SP game code (OpenJK code/game/AI_Jedi.cpp, GPLv2).
+Rosh (NPCAI_ROSH) is undying while a twin lives: at 1 hp he kneels, invincible, and the twins (NPCAI_HEAL_ROSH)
+heal him with their beam; when both are dead his death script runs (G_Damage).
+==============================================================================
+*/
+static qboolean Kothos_TwinAlive( gentity_t *twin ) {
+	return ( twin && twin->inuse && twin->health > 0 ) ? qtrue : qfalse;
+}
+
+static gentity_t *Rosh_FindTwin( void ) {
+	gentity_t *twin = G_Find( NULL, FOFS( NPC_type ), "DKothos" );
+	if ( !Kothos_TwinAlive( twin ) ) {
+		twin = G_Find( NULL, FOFS( NPC_type ), "VKothos" );
+	}
+	return Kothos_TwinAlive( twin ) ? twin : NULL;
+}
+
+qboolean Rosh_BeingHealed( gentity_t *self ) {
+	if ( self && self->NPC && self->client
+		&& ( self->NPC->aiFlags & NPCAI_ROSH )
+		&& ( self->flags & FL_UNDYING )
+		&& ( self->health == 1						// needs healing
+			|| self->client->invincibleTime > level.time ) ) {	// being healed
+		return qtrue;
+	}
+	return qfalse;
+}
+
+qboolean Rosh_TwinPresent( gentity_t *self ) {
+	(void)self;
+	return Rosh_FindTwin() ? qtrue : qfalse;
+}
+
+qboolean Rosh_TwinNearBy( gentity_t *self ) {
+	gentity_t *twin = Rosh_FindTwin();
+	if ( !twin ) {
+		return qfalse;
+	}
+	if ( self->client && twin->client ) {
+		if ( Distance( self->r.currentOrigin, twin->r.currentOrigin ) <= 512.0f
+			&& G_ClearLineOfSight( self->client->renderInfo.eyePoint, twin->client->renderInfo.eyePoint, twin->s.number, MASK_OPAQUE ) ) {
+			// make them charge me for a bit while I do this
+			TIMER_Set( self, "chargeMeUp", Q_irand( 2000, 4000 ) );
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+// the beam from one of the twin's hands to Rosh
+static void Kothos_Beam( gentity_t *twin, gentity_t *target ) {
+	vec3_t fxOrg, fxDir;
+	const int bolt = Q_irand( 0, 1 ) ? twin->client->renderInfo.handLBolt : twin->client->renderInfo.handRBolt;
+	VectorCopy( twin->client->renderInfo.eyePoint, fxOrg );
+	if ( twin->ghoul2 && bolt >= 0 ) {
+		mdxaBone_t boltMatrix;
+		vec3_t angles;
+		VectorSet( angles, 0, twin->r.currentAngles[YAW], 0 );
+		trap->G2API_GetBoltMatrix( twin->ghoul2, 0, bolt, &boltMatrix, angles, twin->r.currentOrigin, level.time, NULL, twin->modelScale );
+		BG_GiveMeVectorFromMatrix( &boltMatrix, ORIGIN, fxOrg );
+	}
+	VectorSubtract( target->r.currentOrigin, fxOrg, fxDir );
+	VectorNormalize( fxDir );
+	G_PlayEffectID( G_EffectIndex( "force/kothos_beam.efx" ), fxOrg, fxDir );
+}
+
+static qboolean Kothos_HealRosh( void ) {
+	gentity_t *self = NPCS.NPC;
+	gentity_t *rosh = self->client ? self->client->leader : NULL;
+	const int skill = g_npcspskill.integer;
+
+	if ( !rosh || !rosh->client ) {
+		return qfalse;
+	}
+	if ( DistanceSquared( rosh->r.currentOrigin, self->r.currentOrigin ) > ( 256 * 256 )
+		|| !G_ClearLineOfSight( rosh->client->renderInfo.eyePoint, self->client->renderInfo.eyePoint, self->s.number, MASK_OPAQUE ) ) {
+		return qfalse;
+	}
+
+	NPC_SetAnim( self, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD );
+	self->client->ps.torsoTimer = 1000;
+	Kothos_Beam( self, rosh );
+
+	rosh->health += Q_irand( 1 + skill * 2, 4 + skill * 3 );	// from 1-5 to 4-10
+	if ( rosh->client->ps.legsAnim == BOTH_FORCEHEAL_START && rosh->health >= rosh->client->ps.stats[STAT_MAX_HEALTH] ) {
+		// let him get up now
+		NPC_SetAnim( rosh, SETANIM_BOTH, BOTH_FORCEHEAL_STOP, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD );
+		G_PlayEffectID( G_EffectIndex( "force/kothos_recharge.efx" ), rosh->r.currentOrigin, rosh->r.currentAngles );
+		// invincible while we recharge him
+		rosh->client->invincibleTime = level.time + rosh->client->ps.torsoTimer;
+		if ( rosh->NPC ) {
+			rosh->NPC->ignorePain = qfalse;
+		}
+		rosh->health = rosh->client->ps.stats[STAT_MAX_HEALTH];
+	} else {
+		G_PlayEffectID( G_EffectIndex( "force/kothos_recharge.efx" ), rosh->r.currentOrigin, rosh->r.currentAngles );
+		rosh->client->invincibleTime = level.time + 500;
+	}
+	rosh->client->ps.stats[STAT_HEALTH] = rosh->health;
+
+	// decrement
+	self->count--;
+	if ( !self->count ) {
+		TIMER_Set( self, "healRoshDebounce", Q_irand( 5000, 10000 ) );
+		self->count = 100;
+	}
+
+	// now protect me, too (not on easy)
+	if ( skill ) {
+		G_PlayEffectID( G_EffectIndex( "force/kothos_recharge.efx" ), self->r.currentOrigin, self->r.currentAngles );
+		self->client->invincibleTime = level.time + 500;
+	}
+	return qtrue;
+}
+
+// SP's STEER::Evade: move away from the enemy (MP has no steering layer)
+static qboolean Kothos_Retreat( void ) {
+	gentity_t *self = NPCS.NPC;
+	vec3_t away, angles;
+	if ( !self->enemy ) {
+		return qfalse;
+	}
+	VectorSubtract( self->r.currentOrigin, self->enemy->r.currentOrigin, away );
+	away[2] = 0;
+	VectorNormalize( away );
+	vectoangles( away, angles );
+	NPCS.NPCInfo->desiredYaw = angles[YAW];
+	NPCS.ucmd.forwardmove = 0;
+	NPCS.ucmd.rightmove = 0;
+	{
+		vec3_t fwd, rt;
+		vec3_t view;
+		VectorSet( view, 0, self->client->ps.viewangles[YAW], 0 );
+		AngleVectors( view, fwd, rt, NULL );
+		NPCS.ucmd.forwardmove = (signed char)( DotProduct( away, fwd ) * 127 );
+		NPCS.ucmd.rightmove = (signed char)( DotProduct( away, rt ) * 127 );
+	}
+	if ( NPCS.NPCInfo->aiFlags & NPCAI_BLOCKED ) {
+		if ( level.time - NPCS.NPCInfo->blockedDebounceTime > 1000 ) {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+#define TWINS_DANGER_DIST_EASY		(128.0f*128.0f)
+#define TWINS_DANGER_DIST_MEDIUM	(192.0f*192.0f)
+#define TWINS_DANGER_DIST_HARD		(256.0f*256.0f)
+static float Twins_DangerDist( void ) {
+	switch ( g_npcspskill.integer ) {
+	case 0: return TWINS_DANGER_DIST_EASY;
+	case 1: return TWINS_DANGER_DIST_MEDIUM;
+	default: return TWINS_DANGER_DIST_HARD;
+	}
+}
+
+// the twins (NPCAI_HEAL_ROSH) and Rosh (NPCAI_ROSH) inside SP's Jedi_InSpecialMove
+static qboolean Jedi_RoshAndTwins( void ) {
+	gentity_t *self = NPCS.NPC;
+	const int skill = g_npcspskill.integer;
+
+	if ( self->client->NPC_class != CLASS_REBORN ) {
+		return qfalse;
+	}
+
+	if ( NPCS.NPCInfo->aiFlags & NPCAI_HEAL_ROSH ) {
+		if ( !self->client->leader ) {
+			// find Rosh
+			self->client->leader = G_Find( NULL, FOFS( NPC_type ), "rosh_dark" );
+		}
+		if ( self->client->leader && self->client->leader->client ) {
+			gentity_t *rosh = self->client->leader;
+			qboolean helpingRosh = qfalse;
+
+			rosh->flags |= FL_UNDYING;
+			rosh->client->ps.fd.forcePowersKnown |= FORCE_POWERS_ROSH_FROM_TWINS;
+
+			if ( rosh->client->ps.legsAnim == BOTH_FORCEHEAL_START && TIMER_Done( self, "healRoshDebounce" ) ) {
+				if ( Kothos_HealRosh() ) {
+					helpingRosh = qtrue;
+				} else {
+					// can't get to him
+					NPC_BSJedi_FollowLeader();
+					NPC_UpdateAngles( qtrue, qtrue );
+					return qtrue;
+				}
+			}
+
+			if ( helpingRosh ) {
+				WP_ForcePowerStop( self, FP_LIGHTNING );
+				WP_ForcePowerStop( self, FP_DRAIN );
+				WP_ForcePowerStop( self, FP_GRIP );
+				NPC_FaceEntity( rosh, qtrue );
+				return qtrue;
+			} else if ( self->enemy && DistanceSquared( self->enemy->r.currentOrigin, self->r.currentOrigin ) < Twins_DangerDist() ) {
+				if ( Kothos_Retreat() ) {
+					NPC_FaceEnemy( qtrue );
+					if ( TIMER_Done( self, "attackDelay" ) ) {
+						if ( self->painDebounceTime > level.time
+							|| ( self->health < 100 && Q_irand( -20, ( skill + 1 ) * 10 ) > 0 )
+							|| !Q_irand( 0, 80 - ( skill * 20 ) ) ) {
+							switch ( Q_irand( 0, 7 + skill ) ) {	// on easy: no lightning
+							case 0: case 1: case 2: case 3:
+								ForceThrow( self, qfalse );
+								self->client->ps.weaponTime = Q_irand( 1000, 3000 ) + ( 2 - skill ) * 1000;
+								if ( self->painDebounceTime <= level.time && self->health >= 100 ) {
+									TIMER_Set( self, "attackDelay", self->client->ps.weaponTime );
+								}
+								break;
+							case 4: case 5:
+								ForceDrain( self );
+								self->client->ps.weaponTime = Q_irand( 3000, 6000 ) + ( 2 - skill ) * 2000;
+								TIMER_Set( self, "draining", self->client->ps.weaponTime );
+								if ( self->painDebounceTime <= level.time && self->health >= 100 ) {
+									TIMER_Set( self, "attackDelay", self->client->ps.weaponTime );
+								}
+								break;
+							case 6: case 7:
+								if ( InFOV3( self->enemy->r.currentOrigin, self->r.currentOrigin, self->client->ps.viewangles, 20, 30 ) ) {
+									self->client->ps.weaponTime = Q_irand( 3000, 6000 ) + ( 2 - skill ) * 2000;
+									TIMER_Set( self, "gripping", 3000 );
+									if ( self->painDebounceTime <= level.time && self->health >= 100 ) {
+										TIMER_Set( self, "attackDelay", self->client->ps.weaponTime );
+									}
+								}
+								break;
+							default:
+								ForceLightning( self );
+								if ( self->client->ps.fd.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_1 ) {
+									self->client->ps.weaponTime = Q_irand( 3000, 6000 ) + ( 2 - skill ) * 2000;
+									TIMER_Set( self, "holdLightning", self->client->ps.weaponTime );
+								}
+								if ( self->painDebounceTime <= level.time && self->health >= 100 ) {
+									TIMER_Set( self, "attackDelay", self->client->ps.weaponTime );
+								}
+								break;
+							}
+						}
+					}
+					Jedi_TimersApply();
+					return qtrue;
+				}
+			} else if ( !G_ClearLOS4( self, rosh ) || DistanceSquared( self->r.currentOrigin, rosh->r.currentOrigin ) > ( 512 * 512 ) ) {
+				// can't see Rosh or too far away: catch up with him
+				NPC_BSJedi_FollowLeader();
+				NPC_UpdateAngles( qtrue, qtrue );
+				return qtrue;
+			} else {
+				// stand by him
+				NPCS.ucmd.forwardmove = NPCS.ucmd.rightmove = NPCS.ucmd.upmove = 0;
+				NPC_FaceEnemy( qtrue );
+				return qtrue;
+			}
+		}
+		NPC_UpdateAngles( qtrue, qtrue );
+	} else if ( NPCS.NPCInfo->aiFlags & NPCAI_ROSH ) {
+		if ( self->flags & FL_UNDYING ) {
+			// Vil and/or Dasariah still around to heal me
+			if ( self->health == 1 || self->client->invincibleTime > level.time ) {
+				if ( Rosh_TwinPresent( self ) ) {
+					if ( !self->client->ps.weaponTime ) {
+						// not attacking
+						if ( self->client->ps.legsAnim != BOTH_FORCEHEAL_START && self->client->ps.legsAnim != BOTH_FORCEHEAL_STOP ) {
+							// get down and wait for Vil or Dasariah to help us
+							self->client->ps.legsTimer = self->client->ps.torsoTimer = 0;
+							NPC_SetAnim( self, SETANIM_BOTH, BOTH_FORCEHEAL_START, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD );
+							self->client->ps.torsoTimer = self->client->ps.legsTimer = -1;
+							WP_DeactivateSaber( self, qfalse );
+							NPCS.NPCInfo->ignorePain = qtrue;
+						}
+					}
+					self->client->ps.saberBlocked = BLOCKED_NONE;
+					self->client->ps.saberMove = LS_NONE;
+					self->painDebounceTime = level.time + 500;
+					self->client->ps.pm_time = 500;
+					self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+					VectorClear( self->client->ps.velocity );
+					VectorClear( self->client->ps.moveDir );
+					return qtrue;
+				}
+			}
+		}
+	}
+	return qfalse;
+}
+
 qboolean Jedi_InSpecialMove( void )
 {
 	if ( NPCS.NPC->client->ps.torsoAnim == BOTH_KYLE_PA_1
@@ -6258,6 +6547,11 @@ qboolean Jedi_InSpecialMove( void )
 			}
 			return qtrue;
 		}
+	}
+	// NicJK campaign: Rosh and the Kothos twins
+	if ( Jedi_RoshAndTwins() )
+	{
+		return qtrue;
 	}
 	return qfalse;
 }

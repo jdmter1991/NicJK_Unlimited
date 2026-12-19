@@ -2422,7 +2422,7 @@ BREAKABLE BRUSH
 ===============================================================================
 */
 //---------------------------------------------------
-static void CacheChunkEffects( material_t material )
+void CacheChunkEffects( material_t material )	// NicJK: also used by g_breakable.c
 {
 	switch( material )
 	{

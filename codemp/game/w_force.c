@@ -388,7 +388,8 @@ void WP_InitForcePowers( gentity_t *ent ) {
 	else {
 		if ( warnClient || !ent->client->sess.setForce ) {
 			// the client's rank is too high for the server and has been autocapped, so tell them
-			if ( level.gametype != GT_HOLOCRON && level.gametype != GT_JEDIMASTER ) {
+			// NicJK campaign: no force setup menu or spectating first - SP's own Force progression applies (step 3)
+			if ( level.gametype != GT_HOLOCRON && level.gametype != GT_JEDIMASTER && level.gametype != GT_SINGLE_PLAYER ) {
 				didEvent = qtrue;
 
 				if ( !(ent->r.svFlags & SVF_BOT) && ent->s.eType != ET_NPC ) {
@@ -757,6 +758,13 @@ qboolean WP_ForcePowerUsable( gentity_t *self, forcePowers_t forcePower )
 	if (self->client->sess.sessionTeam == TEAM_SPECTATOR)
 	{
 		return qfalse;
+	}
+	if ( self->NPC && (self->NPC->aiFlags&NPCAI_ROSH) && ((1<<forcePower)&FORCE_POWERS_ROSH_FROM_TWINS) )
+	{//NicJK campaign (SP): Rosh can use these only while a Kothos twin is near him
+		if ( !Rosh_TwinNearBy( self ) )
+		{
+			return qfalse;
+		}
 	}
 	if (self->client->tempSpectate >= level.time)
 	{

@@ -996,6 +996,12 @@ void target_level_change_use(gentity_t *self, gentity_t *other, gentity_t *activ
 {
 	G_ActivateBehavior(self,BSET_USE);
 
+	if ( level.gametype == GT_SINGLE_PLAYER )
+	{	// NicJK campaign: SP's level change (spawn target, menus, hubs)
+		G_CampaignChangeMap( self->message, self->target, ( self->spawnflags & 1 ) ? qtrue : qfalse );
+		return;
+	}
+
 	if (sv_cheats.integer)
 		trap->SendConsoleCommand(EXEC_APPEND, va("devmap %s\n", self->message));
 	else

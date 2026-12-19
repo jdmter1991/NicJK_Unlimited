@@ -280,9 +280,49 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
 		ent->pain = NPC_Rancor_Pain;
 		ent->health *= 4;
 	}
+	// NicJK campaign: SP's per-type defaults (OpenJK code/game/NPC_spawn.cpp NPC_SetMiscDefaultData)
+	if ( Q_stricmp( "DKothos", ent->NPC_type ) == 0
+		|| Q_stricmp( "VKothos", ent->NPC_type ) == 0 )
+	{//the twins of vjun3: they heal and power Rosh
+		ent->NPC->scriptFlags |= SCF_DONT_FIRE;
+		ent->NPC->aiFlags |= NPCAI_HEAL_ROSH;
+		ent->count = 100;
+	}
+	else if ( Q_stricmp( "rosh_dark", ent->NPC_type ) == 0 )
+	{
+		ent->NPC->aiFlags |= NPCAI_ROSH;
+	}
+	if ( Q_stricmpn( ent->NPC_type, "hazardtrooper", 13 ) == 0 )
+	{//hazard trooper
+		ent->NPC->scriptFlags |= SCF_NO_GROUPS;//don't use combat points or group AI
+		ent->flags |= (FL_SHIELDED|FL_NO_KNOCKBACK);//low-level shots bounce off, no knockback
+	}
+	if ( !Q_stricmp( "Rax", ent->NPC_type ) )
+	{
+		ent->NPC->scriptFlags |= SCF_DONT_FLEE;
+	}
+	if ( Q_stricmp( "chewie", ent->NPC_type ) )
+	{//(SP's own test, kept as it is: every NPC but Chewie gets heavy melee)
+		ent->NPC->aiFlags |= NPCAI_HEAVY_MELEE;
+	}
+	if ( ent->client->NPC_class == CLASS_DESANN
+		|| ent->client->NPC_class == CLASS_TAVION
+		|| ent->client->NPC_class == CLASS_LUKE
+		|| ent->client->NPC_class == CLASS_KYLE
+		|| Q_stricmp( "tavion_scepter", ent->NPC_type ) == 0
+		|| Q_stricmp( "alora_dual", ent->NPC_type ) == 0 )
+	{
+		ent->NPC->aiFlags |= NPCAI_BOSS_CHARACTER;
+	}
+	else if ( Q_stricmp( "alora", ent->NPC_type ) == 0
+		|| Q_stricmp( "rosh_dark", ent->NPC_type ) == 0 )
+	{
+		ent->NPC->aiFlags |= NPCAI_SUBBOSS_CHARACTER;
+	}
 	if ( !Q_stricmp( "Yoda", ent->NPC_type ) )
 	{//FIXME: extern this into NPC.cfg?
 		ent->NPC->scriptFlags |= SCF_NO_FORCE;//force powers don't work on him
+		ent->NPC->aiFlags |= NPCAI_BOSS_CHARACTER;	// NicJK: as in SP
 	}
 	if ( !Q_stricmp( "emperor", ent->NPC_type )
 		|| !Q_stricmp( "cultist_grip", ent->NPC_type )
@@ -4374,3 +4414,338 @@ void Cmd_NPC_f( gentity_t *ent )
 		}
 	}
 }
+
+//
+// NicJK campaign (docs/SP_CAMPAIGN_GAMETYPE.md): the NPC types of the SP maps that base JKA MP lacked,
+// taken from the SP game code (OpenJK code/game/NPC_spawn.cpp, GPLv2), unchanged.
+//
+/*QUAKED NPC_BobaFett(1 0 0) (-16 -16 -24) (16 16 40) x x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_BobaFett( gentity_t *self )
+{
+	self->NPC_type = "Boba_Fett";
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Chewbacca(1 0 0) (-16 -16 -24) (16 16 40) x x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Chewbacca( gentity_t *self )
+{
+	self->NPC_type = "Chewie";
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Droid_Assassin (1 0 0) (-12 -12 -24) (12 12 40) x x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Droid_Assassin( gentity_t *self)
+{
+	if ( !self->NPC_type )
+	{
+		self->NPC_type = "assassin_droid";
+	}
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Droid_Saber (1 0 0) (-12 -12 -24) (12 12 40) TRAINING x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Droid_Saber( gentity_t *self)
+{
+	if ( !self->NPC_type )
+	{
+		if ( (self->spawnflags&1) )
+		{
+			self->NPC_type = "saber_droid_training";
+		}
+		else
+		{
+			self->NPC_type = "saber_droid";
+		}
+	}
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_HazardTrooper(1 0 0) (-16 -16 -24) (16 16 40) OFFICER CONCUSSION x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+250 health, repeater
+
+OFFICER - 400 health, flechette
+CONCUSSION - 400 health, concussion rifle
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_HazardTrooper( gentity_t *self)
+{
+	if ( !self->NPC_type )
+	{
+
+
+		if ( (self->spawnflags&1) )
+		{
+			self->NPC_type = "hazardtrooperofficer";
+		}
+		else if ( (self->spawnflags&2) )
+		{
+			self->NPC_type = "hazardtrooperconcussion";
+		}
+		else
+		{
+			self->NPC_type = "hazardtrooper";
+		}
+	}
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Kothos(1 0 0) (-16 -16 -24) (16 16 40) VIL x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+VIL - spawns Vil Kothos instead of Dasariah (can anyone tell them apart anyway...?)
+
+Force only... will (eventually) be set up to re-inforce their leader (use SET_LEADER) by healing them, recharging them, keeping the player away, etc.
+
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Kothos( gentity_t *self )
+{
+	if ( (self->spawnflags&1) )
+	{
+		self->NPC_type = "VKothos";
+	}
+	else
+	{
+		self->NPC_type = "DKothos";
+	}
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Lannik_Racto(1 0 0) (-16 -16 -24) (16 16 40) x x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Lannik_Racto( gentity_t *self )
+{
+	self->NPC_type = "lannik_racto";
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Merchant(1 0 0) (-16 -16 -24) (16 16 40) x x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Merchant( gentity_t *self)
+{
+	self->NPC_type = "merchant";
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Monster_Mutant_Rancor (1 0 0) (-60 -60 -24) (60 60 360) x FASTKILL x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+Bigger, meaner, nastier, Frencher.  Breath attack, pound attack.
+
+FASTKILL - Kills NPCs faster
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Monster_Mutant_Rancor( gentity_t *self)
+{
+	self->NPC_type = "mutant_rancor";
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Monster_Sand_Creature (1 0 0) (-24 -24 -24) (24 24 0) FAST x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+
+turfrange - if set, they will not go beyond this dist from their spawn position
+*/
+void SP_NPC_Monster_Sand_Creature( gentity_t *self)
+{
+	if ( (self->spawnflags&1) )
+	{
+		self->NPC_type = "sand_creature_fast";
+	}
+	else
+	{
+		self->NPC_type = "sand_creature";
+	}
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Player (1 0 0) (-16 -16 -24) (16 16 32) x RIFLEMAN PHASER TRICORDER DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Player( gentity_t *self)
+{
+	self->NPC_type = "Player";
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Ragnos(1 0 0) (-16 -16 -24) (16 16 40) x x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Ragnos( gentity_t *self )
+{
+	self->NPC_type = "Ragnos";
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Rax(1 0 0) (-16 -16 -24) (16 16 40) FUN x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+FUN - Makes him magically the funnest thing ever in any game ever made. (actually does nothing, it'll just be fun by the power of suggestion).
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Rax( gentity_t *self )
+{
+	self->NPC_type = "Rax";
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_RocketTrooper(1 0 0) (-16 -16 -24) (16 16 40) OFFICER SPOTLIGHT x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+200 health, flies, rockets
+
+OFFICER - starts flying, uses concussion rifle instead of rockets
+SPOTLIGHT - uses a shoulder-mounted spotlight
+
+DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_RocketTrooper( gentity_t *self)
+{
+	if ( !self->NPC_type )
+	{
+		if ( (self->spawnflags&1) )
+		{
+			self->NPC_type = "rockettrooper2Officer";
+		}
+		else
+		{
+			self->NPC_type = "rockettrooper2";
+		}
+	}
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Rosh_Penin (1 0 0) (-16 -16 -24) (16 16 32) DARKSIDE NOFORCE x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+Good Rosh
+DARKSIDE - Evil Rosh
+NOFORCE - Can't jump, starts with no saber
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Rosh_Penin( gentity_t *self)
+{
+	if ( (self->spawnflags&1) )
+	{
+		self->NPC_type = "rosh_dark";
+	}
+	else if ( (self->spawnflags&2) )
+	{
+		self->NPC_type = "rosh_penin_noforce";
+	}
+	else
+	{
+		self->NPC_type = "rosh_penin";
+	}
+
+	SP_NPC_spawner( self );
+}
+
+/*QUAKED NPC_Saboteur(1 0 0) (-16 -16 -24) (16 16 40) SNIPER PISTOL x x CLOAKED CINEMATIC NOTSOLID STARTINSOLID SHY
+Has a blaster rifle, can cloak and roll
+
+SNIPER - Has a sniper rifle, no acrobatics, but can dodge
+PISTOL - Just has a pistol, can roll
+COMMANDO - Has 2 pistols and can roll & dodge
+
+CLOAKED - Starts cloaked
+CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
+NOTSOLID - Starts not solid
+STARTINSOLID - Don't try to fix if spawn in solid
+SHY - Spawner is shy
+*/
+void SP_NPC_Saboteur( gentity_t *self)
+{
+	if ( !self->NPC_type )
+	{
+		if ( (self->spawnflags&1) )
+		{
+			self->NPC_type = "saboteursniper";
+		}
+		else if ( (self->spawnflags&2) )
+		{
+			self->NPC_type = "saboteurpistol";
+		}
+		else if ( (self->spawnflags&4) )
+		{
+			self->NPC_type = "saboteurcommando";
+		}
+		else
+		{
+			self->NPC_type = "saboteur";
+		}
+	}
+	SP_NPC_spawner( self );
+}
+

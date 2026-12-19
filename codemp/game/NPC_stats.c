@@ -103,6 +103,16 @@ stringID_table_t ClassTable[] =
 	ENUM2STRING(CLASS_RANCOR),
 	ENUM2STRING(CLASS_WAMPA),
 	ENUM2STRING(CLASS_CREATURE),
+	ENUM2STRING(CLASS_SAND_CREATURE),	// NicJK campaign
+	ENUM2STRING(CLASS_SABOTEUR),	// NicJK campaign
+	ENUM2STRING(CLASS_NOGHRI),	// NicJK campaign
+	ENUM2STRING(CLASS_ALORA),	// NicJK campaign
+	ENUM2STRING(CLASS_TUSKEN),	// NicJK campaign
+	ENUM2STRING(CLASS_ROCKETTROOPER),	// NicJK campaign
+	ENUM2STRING(CLASS_SABER_DROID),	// NicJK campaign
+	ENUM2STRING(CLASS_ASSASSIN_DROID),	// NicJK campaign
+	ENUM2STRING(CLASS_HAZARD_TROOPER),	// NicJK campaign
+	ENUM2STRING(CLASS_PLAYER),	// NicJK campaign
 	{"",	-1}
 };
 
@@ -216,6 +226,17 @@ char	*ClassNames[CLASS_NUM_CLASSES] =
 	"vehicle",
 	"rancor",
 	"wampa",
+	"creature",
+	"sand_creature",	// NicJK campaign
+	"saboteur",	// NicJK campaign
+	"noghri",	// NicJK campaign
+	"alora",	// NicJK campaign
+	"tusken",	// NicJK campaign
+	"rockettrooper",	// NicJK campaign
+	"saber_droid",	// NicJK campaign
+	"assassin_droid",	// NicJK campaign
+	"hazard_trooper",	// NicJK campaign
+	"player",	// NicJK campaign
 };
 
 

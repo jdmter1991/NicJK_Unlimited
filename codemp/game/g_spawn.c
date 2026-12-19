@@ -295,6 +295,8 @@ void SP_target_interest (gentity_t *self);
 void SP_target_activate (gentity_t *self);
 void SP_target_deactivate (gentity_t *self);
 void SP_target_level_change( gentity_t *self );
+void SP_target_autosave( gentity_t *self );	// g_campaign.c
+void SP_target_secret( gentity_t *self );
 void SP_target_play_music( gentity_t *self );
 void SP_target_push (gentity_t *ent);
 
@@ -310,6 +312,8 @@ void SP_misc_teleporter_dest (gentity_t *self);
 void SP_misc_model(gentity_t *ent);
 void SP_misc_model_static(gentity_t *ent);
 void SP_misc_model_breakable( gentity_t *ent ) ;
+void SP_misc_exploding_crate( gentity_t *ent );	// g_breakable.c (NicJK campaign)
+void SP_misc_gas_tank( gentity_t *ent );
 void SP_misc_G2model(gentity_t *ent);
 void SP_misc_portal_camera(gentity_t *ent);
 void SP_misc_portal_surface(gentity_t *ent);
@@ -348,6 +352,23 @@ void SP_NPC_spawner( gentity_t *self );
 void SP_NPC_Vehicle( gentity_t *self);
 
 void SP_NPC_Kyle( gentity_t *self );
+// NicJK campaign: NPC types of the SP maps (NPC_spawn.c)
+void SP_NPC_BobaFett( gentity_t *self );
+void SP_NPC_Chewbacca( gentity_t *self );
+void SP_NPC_Droid_Assassin( gentity_t *self );
+void SP_NPC_Droid_Saber( gentity_t *self );
+void SP_NPC_HazardTrooper( gentity_t *self );
+void SP_NPC_Kothos( gentity_t *self );
+void SP_NPC_Lannik_Racto( gentity_t *self );
+void SP_NPC_Merchant( gentity_t *self );
+void SP_NPC_Monster_Mutant_Rancor( gentity_t *self );
+void SP_NPC_Monster_Sand_Creature( gentity_t *self );
+void SP_NPC_Player( gentity_t *self );
+void SP_NPC_Ragnos( gentity_t *self );
+void SP_NPC_Rax( gentity_t *self );
+void SP_NPC_RocketTrooper( gentity_t *self );
+void SP_NPC_Rosh_Penin( gentity_t *self );
+void SP_NPC_Saboteur( gentity_t *self );
 void SP_NPC_Lando( gentity_t *self );
 void SP_NPC_Jan( gentity_t *self );
 void SP_NPC_Luke( gentity_t *self );
@@ -564,8 +585,10 @@ spawn_t	spawns[] = {
 	{ "misc_ammo_floor_unit",			qfalse,		SP_misc_ammo_floor_unit },
 	{ "misc_bsp",						qfalse,	SP_misc_bsp },
 	{ "misc_cubemap",					qfalse,	SP_misc_cubemap },
+	{ "misc_exploding_crate",	qtrue,	SP_misc_exploding_crate },	// NicJK campaign
 	{ "misc_faller",					qfalse,	SP_misc_faller },
 	{ "misc_G2model",					qfalse,	SP_misc_G2model },
+	{ "misc_gas_tank",	qtrue,	SP_misc_gas_tank },	// NicJK campaign
 	{ "misc_holocron",					qfalse,	SP_misc_holocron },
 	{ "misc_maglock",					qfalse,	SP_misc_maglock },
 	{ "misc_model",						qfalse,	SP_misc_model },
@@ -588,6 +611,8 @@ spawn_t	spawns[] = {
 	{ "npc_alora",						qtrue,	SP_NPC_Alora },
 	{ "npc_bartender",					qtrue,	SP_NPC_Bartender },
 	{ "npc_bespincop",					qtrue,	SP_NPC_BespinCop },
+	{ "npc_bobafett",	qtrue,	SP_NPC_BobaFett },	// NicJK campaign
+	{ "npc_chewbacca",	qtrue,	SP_NPC_Chewbacca },	// NicJK campaign
 	{ "npc_colombian_emplacedgunner",	qtrue,	SP_NPC_ShadowTrooper },
 	{ "npc_colombian_rebel",			qtrue,	SP_NPC_Reborn },
 	{ "npc_colombian_soldier",			qtrue,	SP_NPC_Reborn },
@@ -597,6 +622,7 @@ spawn_t	spawns[] = {
 	{ "npc_cultist_saber",				qtrue,	SP_NPC_Cultist_Saber },
 	{ "npc_cultist_saber_powers",		qtrue,	SP_NPC_Cultist_Saber_Powers },
 	{ "npc_desann",						qtrue,	SP_NPC_Desann },
+	{ "npc_droid_assassin",	qtrue,	SP_NPC_Droid_Assassin },	// NicJK campaign
 	{ "npc_droid_atst",					qtrue,	SP_NPC_Droid_ATST },
 	{ "npc_droid_gonk",					qtrue,	SP_NPC_Droid_Gonk },
 	{ "npc_droid_interrogator",			qtrue,	SP_NPC_Droid_Interrogator },
@@ -608,20 +634,25 @@ spawn_t	spawns[] = {
 	{ "npc_droid_r2d2",					qtrue,	SP_NPC_Droid_R2D2 },
 	{ "npc_droid_r5d2",					qtrue,	SP_NPC_Droid_R5D2 },
 	{ "npc_droid_remote",				qtrue,	SP_NPC_Droid_Remote },
+	{ "npc_droid_saber",	qtrue,	SP_NPC_Droid_Saber },	// NicJK campaign
 	{ "npc_droid_seeker",				qtrue,	SP_NPC_Droid_Seeker },
 	{ "npc_droid_sentry",				qtrue,	SP_NPC_Droid_Sentry },
 	{ "npc_galak",						qtrue,	SP_NPC_Galak },
 	{ "npc_gran",						qtrue,	SP_NPC_Gran },
+	{ "npc_hazardtrooper",	qtrue,	SP_NPC_HazardTrooper },	// NicJK campaign
 	{ "npc_human_merc",					qtrue,	SP_NPC_Human_Merc },
 	{ "npc_imperial",					qtrue,	SP_NPC_Imperial },
 	{ "npc_impworker",					qtrue,	SP_NPC_ImpWorker },
 	{ "npc_jan",						qtrue,	SP_NPC_Jan },
 	{ "npc_jawa",						qtrue,	SP_NPC_Jawa },
 	{ "npc_jedi",						qtrue,	SP_NPC_Jedi },
+	{ "npc_kothos",	qtrue,	SP_NPC_Kothos },	// NicJK campaign
 	{ "npc_kyle",						qtrue,	SP_NPC_Kyle },
 	{ "npc_lando",						qtrue,	SP_NPC_Lando },
+	{ "npc_lannik_racto",	qtrue,	SP_NPC_Lannik_Racto },	// NicJK campaign
 	{ "npc_luke",						qtrue,	SP_NPC_Luke },
 	{ "npc_manuel_vergara_rmg",			qtrue,	SP_NPC_Desann },
+	{ "npc_merchant",	qtrue,	SP_NPC_Merchant },	// NicJK campaign
 	{ "npc_minemonster",				qtrue,	SP_NPC_MineMonster },
 	{ "npc_monmothma",					qtrue,	SP_NPC_MonMothma },
 	{ "npc_monster_claw",				qtrue,	SP_NPC_Monster_Claw },
@@ -631,17 +662,25 @@ spawn_t	spawns[] = {
 	{ "npc_monster_howler",				qtrue,	SP_NPC_Monster_Howler },
 	{ "npc_monster_lizard",				qtrue,	SP_NPC_Monster_Lizard },
 	{ "npc_monster_murjj",				qtrue,	SP_NPC_Monster_Murjj },
+	{ "npc_monster_mutant_rancor",	qtrue,	SP_NPC_Monster_Mutant_Rancor },	// NicJK campaign
 	{ "npc_monster_rancor",				qtrue,	SP_NPC_Monster_Rancor },
+	{ "npc_monster_sand_creature",	qtrue,	SP_NPC_Monster_Sand_Creature },	// NicJK campaign
 	{ "npc_monster_swamp",				qtrue,	SP_NPC_Monster_Swamp },
 	{ "npc_monster_wampa",				qtrue,	SP_NPC_Monster_Wampa },
 	{ "npc_morgankatarn",				qtrue,	SP_NPC_MorganKatarn },
 	{ "npc_noghri",						qtrue,	SP_NPC_Noghri },
+	{ "npc_player",	qtrue,	SP_NPC_Player },	// NicJK campaign
 	{ "npc_prisoner",					qtrue,	SP_NPC_Prisoner },
+	{ "npc_ragnos",	qtrue,	SP_NPC_Ragnos },	// NicJK campaign
+	{ "npc_rax",	qtrue,	SP_NPC_Rax },	// NicJK campaign
 	{ "npc_rebel",						qtrue,	SP_NPC_Rebel },
 	{ "npc_reborn",						qtrue,	SP_NPC_Reborn },
 	{ "npc_reborn_new",					qtrue,	SP_NPC_Reborn_New },
 	{ "npc_reelo",						qtrue,	SP_NPC_Reelo },
+	{ "npc_rockettrooper",	qtrue,	SP_NPC_RocketTrooper },	// NicJK campaign
 	{ "npc_rodian",						qtrue,	SP_NPC_Rodian },
+	{ "npc_rosh_penin",	qtrue,	SP_NPC_Rosh_Penin },	// NicJK campaign
+	{ "npc_saboteur",	qtrue,	SP_NPC_Saboteur },	// NicJK campaign
 	{ "npc_shadowtrooper",				qtrue,	SP_NPC_ShadowTrooper },
 	{ "npc_snowtrooper",				qtrue,	SP_NPC_Snowtrooper },
 	{ "npc_spawner",					qtrue,	SP_NPC_spawner },
@@ -662,6 +701,7 @@ spawn_t	spawns[] = {
 	{ "ref_tag_huge",					qtrue,	SP_reference_tag },
 	{ "shooter_blaster",				qfalse,	SP_shooter_blaster },
 	{ "target_activate",				qtrue,	SP_target_activate },
+	{ "target_autosave",				qtrue,	SP_target_autosave },	// NicJK campaign: a checkpoint
 	{ "target_counter",					qtrue,	SP_target_counter },
 	{ "target_deactivate",				qtrue,	SP_target_deactivate },
 	{ "target_delay",					qtrue,	SP_target_delay },
@@ -685,6 +725,7 @@ spawn_t	spawns[] = {
 	{ "target_score",					qtrue,	SP_target_score },
 	{ "target_screenshake",				qtrue,	SP_target_screenshake },
 	{ "target_scriptrunner",			qfalse,	SP_target_scriptrunner },
+	{ "target_secret",					qtrue,	SP_target_secret },	// NicJK campaign
 	{ "target_siege_end",				qfalse,	SP_target_siege_end },
 	{ "target_speaker",					qfalse,	SP_target_speaker },
 	{ "target_teleporter",				qtrue,	SP_target_teleporter },

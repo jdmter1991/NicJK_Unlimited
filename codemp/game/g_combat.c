@@ -2246,6 +2246,14 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 		return;
 	}
 
+	// NicJK campaign (SP g_combat.cpp): a Kothos twin dies - Rosh is no longer undying and loses the powers they gave him
+	if ( self->NPC && ( self->NPC->aiFlags & NPCAI_HEAL_ROSH ) && self->client->leader ) {
+		self->client->leader->flags &= ~FL_UNDYING;
+		if ( self->client->leader->client ) {
+			self->client->leader->client->ps.fd.forcePowersKnown &= ~FORCE_POWERS_ROSH_FROM_TWINS;
+		}
+	}
+
 	// map testing: where players die and how (water, falling, suicide point at holes and bad edges in a map)
 	if ( g_logDeathPos.integer ) {
 		G_LogPrintf( "DeathPos: %i %i %.0f %.0f %.0f %s\n", meansOfDeath, self->s.number,
@@ -4690,6 +4698,10 @@ qboolean G_ThereIsAMaster(void)
 
 void G_Knockdown( gentity_t *victim )
 {
+	if ( Rosh_BeingHealed( victim ) )
+	{//NicJK campaign (SP): not while the twins heal him
+		return;
+	}
 	if ( victim && victim->client && BG_KnockDownable(&victim->client->ps) )
 	{
 		victim->client->ps.forceHandExtend = HANDEXTEND_KNOCKDOWN;
@@ -5433,6 +5445,11 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 			return;
 		}
 
+		// NicJK campaign: SP's PW_INVINCIBLE
+		if ( targ->client && targ->client->invincibleTime > level.time && !(dflags & DAMAGE_NO_PROTECTION) ) {
+			return;
+		}
+
 		if (targ && targ->client && (targ->client->ps.eFlags & EF_INVULNERABLE) &&
 			attacker && attacker->client && targ != attacker)
 		{
@@ -6133,6 +6150,12 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 		{//take damage down to 1, but never die
 			if ( targ->health < 1 )
 			{
+				// NicJK (SP g_combat.cpp): an undying NPC's death script runs when it reaches 1 hp - except Rosh, who waits
+				// while one of the Kothos twins is there to heal him
+				if ( targ->NPC == NULL || !(targ->NPC->aiFlags&NPCAI_ROSH) || !Rosh_TwinPresent( targ ) )
+				{
+					G_ActivateBehavior( targ, BSET_DEATH );
+				}
 				targ->health = 1;
 			}
 		}
