@@ -22,10 +22,14 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "cg_local.h"
 
+// NicJK: patterns up to 255 steps (JA's 63 was too short for Quake's styles, whose letters are doubled because
+// Quake steps them at 10 per second and JA at 20)
+#define LIGHTSTYLE_MAXLEN	256
+
 typedef struct clightstyle_s {
 	int				length;
 	color4ub_t		value;
-	color4ub_t		map[MAX_QPATH];
+	color4ub_t		map[LIGHTSTYLE_MAXLEN];
 } clightstyle_t;
 
 static	clightstyle_t	cl_lightstyle[MAX_LIGHT_STYLES];
@@ -93,7 +97,7 @@ void CG_SetLightstyle (int i)
 
 	s = CG_ConfigString( i+CS_LIGHT_STYLES );
 	j = strlen (s);
-	if (j >= MAX_QPATH)
+	if (j >= LIGHTSTYLE_MAXLEN)
 	{
 		Com_Error (ERR_DROP, "svc_lightstyle length=%i", j);
 	}
