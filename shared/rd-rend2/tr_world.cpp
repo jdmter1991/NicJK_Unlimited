@@ -518,6 +518,27 @@ R_RecursiveWorldNode
 */
 void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits, int pshadowBits )
 {
+	// NicJK: a world with almost nothing to draw in a huge tree (a cooked map: the BSP holds the collision and the
+	// sky faces) is not walked for any view. The frame views (R_GatherFrameViews: main view, portals, sky portal)
+	// walked Naboo's millions of nodes every frame only to find the view bounds: 40-65 % of the main thread with 31
+	// bots. Every surface is marked visible and the bounds are the tree's own, as R_AddWorldSurfaces already did.
+	if ( node == tr.world->nodes && tr.world->numWorldSurfaces <= 64 && tr.world->numMergedSurfaces <= 64
+		&& tr.world->numnodes > 65536 ) {
+		for ( int i = 0; i < tr.world->numWorldSurfaces; i++ ) {
+			tr.world->surfacesViewCount[i] = tr.viewCount;
+			tr.world->surfacesDlightBits[i] = dlightBits;
+			tr.world->surfacesPshadowBits[i] = pshadowBits;
+		}
+		for ( int i = 0; i < tr.world->numMergedSurfaces; i++ ) {
+			tr.world->mergedSurfacesViewCount[i] = tr.viewCount;
+			tr.world->mergedSurfacesDlightBits[i] = dlightBits;
+			tr.world->mergedSurfacesPshadowBits[i] = pshadowBits;
+		}
+		AddPointToBounds( node->mins, tr.viewParms.visBounds[0], tr.viewParms.visBounds[1] );
+		AddPointToBounds( node->maxs, tr.viewParms.visBounds[0], tr.viewParms.visBounds[1] );
+		return;
+	}
+
 	do {
 		int			newDlights[2];
 		unsigned int newPShadows[2];

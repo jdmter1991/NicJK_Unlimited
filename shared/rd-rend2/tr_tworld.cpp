@@ -1920,6 +1920,18 @@ Front end: one draw surface for the whole cooked world, and its bounds added
 to the visible bounds so the far plane covers it.
 =================
 */
+// NicJK: the cooked world's bounds, for the far plane (R_SetFarClip): NicJK's rend2 sets the main view's far plane
+// while it gathers the frame's views, before the cooked world adds its bounds, so the distant landscape outside the
+// BSP's collision box (Naboo's hills and mountains) was clipped away
+qboolean R_TWorldBounds( vec3_t mins, vec3_t maxs )
+{
+	if ( !s_tworld || !r_tworld || !r_tworld->integer )
+		return qfalse;
+	VectorCopy( s_tworld->mins, mins );
+	VectorCopy( s_tworld->maxs, maxs );
+	return qtrue;
+}
+
 void R_AddTWorldSurface( void )
 {
 	if ( !s_tworld || !r_tworld || !r_tworld->integer )

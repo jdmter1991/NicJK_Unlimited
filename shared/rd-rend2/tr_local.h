@@ -3013,6 +3013,7 @@ uint32_t R_CreateSortKey(int entityNum, int sortedShaderIndex, int cubemapIndex,
 void		R_LoadTWorld( const char *bspName );
 void		R_AddTWorldSurface( void );
 void		RB_SurfaceTWorld( void *surface );
+qboolean	R_TWorldBounds( vec3_t mins, vec3_t maxs );	// the cooked world's extent, for the far plane
 void		RB_TWorldDeferredOpaque( void );	// the opaque pass between the opaque and the blended layers
 void		RB_TWorldDeferred( void );			// the blended pass, after the view's sorted draws
 qboolean	R_TWorldEntityLight( trRefEntity_t *ent );

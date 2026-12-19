@@ -831,6 +831,15 @@ static void R_SetFarClip( viewParms_t *viewParms, const trRefdef_t *refdef )
 		}
 	}
 
+	// NicJK: the cooked world reaches further than the BSP (its collision box); count all of it
+	{
+		vec3_t twMins, twMaxs;
+		if ( R_TWorldBounds( twMins, twMaxs ) ) {
+			AddPointToBounds( twMins, viewParms->visBounds[0], viewParms->visBounds[1] );
+			AddPointToBounds( twMaxs, viewParms->visBounds[0], viewParms->visBounds[1] );
+		}
+	}
+
 	//
 	// set far clipping planes dynamically
 	//
