@@ -1051,7 +1051,7 @@ void SV_InitGameProgs (void) {
 #ifdef JK2_MODE
 	const char *gamename = "jospgame";
 #else
-	const char *gamename = "jagame";
+	const char *gamename = "jaspgame";	// NicJK: the JA SP game module built by NicJK (BuildJASPGame)
 #endif
 
 	GetGameAPIProc *GetGameAPI;

@@ -19,7 +19,7 @@ Rules:
 extern "C" {
 #endif
 
-#define NICJK_SERVICES_VERSION	1
+#define NICJK_SERVICES_VERSION	3
 #define NICJK_SPHOST_API_VERSION	1
 
 typedef enum {
@@ -44,14 +44,14 @@ typedef struct nicjk_services_s {
 
 	// cvars by name (the SP host keeps its own SP-layout cvar_t mirrors, see sp_cvar)
 	void	(*CvarRegister)( const char *name, const char *defaultValue, unsigned int nicjkFlags );
-	void	(*CvarSet)( const char *name, const char *value );
+	void	(*CvarSet)( const char *name, const char *value );	// forced: the SP host owns the rules (ROM, INIT, LATCH, cheats)
 	void	(*CvarGetString)( const char *name, char *buffer, int bufferSize );
 	int		(*CvarGetInteger)( const char *name );
 	float	(*CvarGetFloat)( const char *name );
 	int		(*CvarModificationCount)( const char *name );
 
 	// commands
-	void	(*CmdAdd)( const char *name, void (*function)( void ) );
+	void	(*CmdAdd)( const char *name, void (*function)( void ) );	// replaces a NicJK command of the same name (map, load, save, ...)
 	void	(*CmdRemove)( const char *name );
 	int		(*CmdArgc)( void );
 	void	(*CmdArgv)( int index, char *buffer, int bufferSize );
@@ -74,6 +74,14 @@ typedef struct nicjk_services_s {
 	// memory (the SP host maps its memory tags onto these)
 	void *	(*Malloc)( int size, int clear );
 	void	(*Free)( void *pointer );
+
+	// modules (v2): a library next to nicjk.exe; returns a handle (NULL on failure) and the address of one symbol
+	void *	(*LoadModule)( const char *fileName, const char *symbol, void **symbolAddress );
+	void	(*UnloadModule)( void *handle );
+
+	// filesystem (v3)
+	int		(*FSOpenAppend)( const char *path );			// returns a handle, 0 on failure
+	void	(*FSRename)( const char *from, const char *to );	// files under the save root only
 
 	// later stages append: collision, sound, input / key catchers, window and video mode, renderer SP interface
 } nicjk_services_t;

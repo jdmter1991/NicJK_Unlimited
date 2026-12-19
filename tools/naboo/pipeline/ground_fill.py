@@ -263,6 +263,8 @@ def barrier_bands(g, feet, oidx, inb, skip, step_m=0.35, reach_dry=3.0, reach_we
             mode = np.where(raise_, 1, np.where(lower_ & allow_lower, -1, 0))
             ok = has & (dev > 0.05) & (mode != 0)
             ok &= ztc >= L - 0.3                                          # the barrier reaches the level
+            # never a band out into the river: its flat water surface is no walkway (the quay's land side is)
+            ok &= L > wet_z
             ok &= np.where(mode > 0, (L - np.where(before, h, np.inf).min(1)) <= np.where(wet, 6.0, 6.0), True)
             ok &= np.where(mode < 0, (np.where(before, h, -np.inf).max(1) - L) <= 1.5, True)
             take = ok & (dstar < best_d)

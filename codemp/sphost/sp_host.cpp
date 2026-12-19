@@ -1,57 +1,49 @@
 /*
 ===========================================================================
-NicJK unified engine - the SP host layer (stage 2: entry point and mode check).
+NicJK unified engine - the SP host layer: entry point, commands and the frame.
 Copyright (C) 2026, NicJK contributors. GPLv2 (see LICENSE.txt).
 
 Compiled twice (codemp/CMakeLists.txt):
  - sphost_ja: SP layout from code/                       -> SPHost_JA_GetAPI, namespace sphost_ja
  - sphost_jo: SP layout from code/ with JK2_MODE (JO)    -> SPHost_JO_GetAPI, namespace sphost_jo
-It includes SP headers only and reaches the engine only through nicjk_services_t (sp_services.h).
-Later stages add: the game import table (v10), SP cvar mirrors, memory tags, the SP server,
-snapshots for the SP cgame, savegames and cinematics (docs/NICJK_UNIFIED_GAME_ARCHITECTURE.md).
+Everything SP lives inside the namespace (sp_ns_begin.h): the original SP server, collision and savegame code
+(sp_server_ns.cpp) and the SP engine functions they need, implemented on nicjk_services_t (sp_qcommon_ns.cpp).
 ===========================================================================
 */
 
-#include "qcommon/q_shared.h"		// the SP q_shared.h (code/qcommon), never the MP one
+#include "sphost/sp_ns_begin.h"
 #include "sphost/sp_services.h"
 
+namespace SPHOST_NAMESPACE {
+#include "server/server.h"
+#include "sphost/sp_host_local.h"
+} // namespace SPHOST_NAMESPACE
+
 #ifdef JK2_MODE
-#	define SPHOST_NAMESPACE	sphost_jo
 #	define SPHOST_GETAPI	SPHost_JO_GetAPI
 #	define SPHOST_MODE		NICJK_GAMEMODE_JOSP
 #	define SPHOST_NAME		"Jedi Outcast SinglePlayer"
 #	define SPHOST_GAMEDLL	"jospgame"
 #else
-#	define SPHOST_NAMESPACE	sphost_ja
 #	define SPHOST_GETAPI	SPHost_JA_GetAPI
 #	define SPHOST_MODE		NICJK_GAMEMODE_JASP
 #	define SPHOST_NAME		"Jedi Academy SinglePlayer"
 #	define SPHOST_GAMEDLL	"jaspgame"
 #endif
 
-#include <stdio.h>
-#include <stdarg.h>
-
 namespace SPHOST_NAMESPACE {
 
-static const nicjk_services_t *svc = nullptr;
+const nicjk_services_t *svc = nullptr;
 static bool initialized = false;
 
-static void HostPrintf( const char *fmt, ... ) {
-	char text[2048];
-	va_list ap;
-	va_start( ap, fmt );
-	vsnprintf( text, sizeof( text ), fmt, ap );
-	va_end( ap );
-	svc->Print( text );
-}
-
-// sphost_status: what the SP host has (stage 2: the SP layout it was compiled with)
+// sphost_status: what the SP host has
 static void Status_f( void ) {
-	HostPrintf( "SP host: %s (stage 2 stub)\n", SPHOST_NAME );
-	HostPrintf( "  SP layout: playerState_t %d bytes, entityState_t %d bytes, usercmd_t %d bytes, MAX_GENTITIES %d\n",
+	Com_Printf( "SP host: %s (stage 3)\n", SPHOST_NAME );
+	Com_Printf( "  SP layout: playerState_t %d bytes, entityState_t %d bytes, usercmd_t %d bytes, MAX_GENTITIES %d\n",
 		(int)sizeof( playerState_t ), (int)sizeof( entityState_t ), (int)sizeof( usercmd_t ), MAX_GENTITIES );
-	HostPrintf( "  game module: %s (loaded from stage 3 on)\n", SPHOST_GAMEDLL );
+	Com_Printf( "  game module: %s%s\n", SPHOST_GAMEDLL, ge ? " (loaded)" : " (not loaded)" );
+	Com_Printf( "  server: %s, map \"%s\", %d entities\n", sv.state == SS_GAME ? "running" : "not running", sv_mapname ? sv_mapname->string : "",
+		ge ? ge->num_entities : 0 );
 }
 
 static int Init( void ) {
@@ -59,9 +51,10 @@ static int Init( void ) {
 		return 1;
 	}
 	initialized = true;
-	svc->CmdAdd( "sphost_status", Status_f );
-	HostPrintf( "^5SP host: %s started (stage 2 - campaigns are not playable yet)\n", SPHOST_NAME );
-	Status_f();
+	SPHost_InitQCommon();		// SP cvar mirrors, memory, commands
+	SV_Init();					// the original SP server: its cvars and commands (map, devmap, load, save, ...)
+	SPHost_AddCommand( "sphost_status", Status_f );
+	Com_Printf( "^5SP host: %s started (stage 3 - the game module runs; nothing is drawn yet)\n", SPHOST_NAME );
 	return 1;
 }
 
@@ -69,16 +62,18 @@ static void Shutdown( void ) {
 	if ( !initialized ) {
 		return;
 	}
-	svc->CmdRemove( "sphost_status" );
+	SV_Shutdown( "Server quit\n" );
+	SPHost_ShutdownQCommon();
 	initialized = false;
 }
 
 static void Frame( int msec ) {
-	(void)msec;
+	SPHost_SyncCvars();
+	SV_Frame( msec, 1.0f );
 }
 
 static int IsActive( void ) {
-	return 0;
+	return sv.state == SS_GAME ? 1 : 0;
 }
 
 static nicjk_sphost_t api = {

@@ -793,7 +793,7 @@ if(BuildMPEngine)
 	# headers from code/ (JA) or code/ + JK2_MODE (JO), linked into nicjk.exe; it reaches the engine only
 	# through sphost/sp_services.h. SPDir comes first so "qcommon/..." always resolves to the SP headers.
 	set(SPHostIncludeDirectories ${SPDir} ${SharedDir} "${CMAKE_BINARY_DIR}/shared" "${GSLIncludeDirectory}" ${MPDir})
-	set(SPHostFiles "${MPDir}/sphost/sp_host.cpp" "${MPDir}/sphost/sp_services.h")
+	set(SPHostFiles "${MPDir}/sphost/sp_host.cpp" "${MPDir}/sphost/sp_services.h" "${MPDir}/sphost/sp_ns_begin.h" "${MPDir}/sphost/sp_server_ns.cpp" "${MPDir}/sphost/sp_qcommon_ns.cpp" "${MPDir}/sphost/sp_qcommon_verbatim_ns.cpp" "${MPDir}/sphost/sp_strip_ns.cpp" "${MPDir}/sphost/sp_cvarcmd_ns.cpp" "${MPDir}/sphost/sp_g2infoarray_ns.cpp" "${MPDir}/sphost/sp_host_local.h")
 	if(BuildJASPGame)
 		add_library(sphost_ja STATIC ${SPHostFiles})
 		set_target_properties(sphost_ja PROPERTIES COMPILE_DEFINITIONS "${SharedDefines};_JK2EXE")

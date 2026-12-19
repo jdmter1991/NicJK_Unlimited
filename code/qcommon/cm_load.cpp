@@ -1199,7 +1199,7 @@ Writes the portal state to a savegame file
 */
 //
 qboolean SG_Append(unsigned int chid, const void *data, int length);
-int SG_Read(unsigned int chid, void *pvAddress, int iLength, void **ppvAddressPtr = NULL);
+int SG_Read(unsigned int chid, void *pvAddress, int iLength, void **ppvAddressPtr); // NicJK: the default argument is in server.h (one declaration in the SP host unity build)
 
 void CM_WritePortalState()
 {
@@ -1208,8 +1208,8 @@ void CM_WritePortalState()
 
 	saved_game.write_chunk<int32_t>(
 		INT_ID('P', 'R', 'T', 'S'),
-		::cmg.areaPortals,
-		::cmg.numAreas * ::cmg.numAreas);
+		cmg.areaPortals,
+		cmg.numAreas * cmg.numAreas);
 }
 
 /*
@@ -1227,8 +1227,8 @@ void CM_ReadPortalState()
 
 	saved_game.read_chunk<int32_t>(
 		INT_ID('P', 'R', 'T', 'S'),
-		::cmg.areaPortals,
-		::cmg.numAreas * ::cmg.numAreas);
+		cmg.areaPortals,
+		cmg.numAreas * cmg.numAreas);
 
 	CM_FloodAreaConnections (cmg);
 }

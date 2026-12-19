@@ -11,6 +11,7 @@ libraries are reached only through sp_services.h. See docs/NICJK_UNIFIED_GAME_AR
 #include "qcommon/qcommon.h"
 #include "sphost/sp_engine.h"
 #include "sphost/sp_services.h"
+#include "sys/sys_loadlib.h"
 
 static nicjkGameMode_t gameMode = NICJK_GAMEMODE_MP;
 static cvar_t *com_gameMode = NULL;
@@ -109,13 +110,16 @@ static void Svc_Error( int fatal, const char *text ) { Com_Error( fatal ? ERR_FA
 static int Svc_Milliseconds( void ) { return Sys_Milliseconds(); }
 
 static void Svc_CvarRegister( const char *name, const char *defaultValue, unsigned int flags ) { Cvar_Get( name, defaultValue, flags, NULL ); }
-static void Svc_CvarSet( const char *name, const char *value ) { Cvar_Set( name, value ); }
+static void Svc_CvarSet( const char *name, const char *value ) { Cvar_Set2( name, value, 0, qtrue ); }
 static void Svc_CvarGetString( const char *name, char *buffer, int size ) { Cvar_VariableStringBuffer( name, buffer, size ); }
 static int Svc_CvarGetInteger( const char *name ) { return Cvar_VariableIntegerValue( name ); }
 static float Svc_CvarGetFloat( const char *name ) { return Cvar_VariableValue( name ); }
 static int Svc_CvarModificationCount( const char *name ) { return Cvar_ModificationCount( name ); }
 
-static void Svc_CmdAdd( const char *name, void (*function)( void ) ) { Cmd_AddCommand( name, function, NULL ); }
+static void Svc_CmdAdd( const char *name, void (*function)( void ) ) {
+	Cmd_RemoveCommand( name );		// the SP command replaces the MP one in the SP modes (map, devmap, load, save, ...)
+	Cmd_AddCommand( name, function, NULL );
+}
 static void Svc_CmdRemove( const char *name ) { Cmd_RemoveCommand( name ); }
 static int Svc_CmdArgc( void ) { return Cmd_Argc(); }
 static void Svc_CmdArgv( int index, char *buffer, int size ) { Cmd_ArgvBuffer( index, buffer, size ); }
@@ -138,6 +142,21 @@ static void Svc_FSClose( int handle ) { FS_FCloseFile( handle ); }
 static int Svc_FSGetFileList( const char *path, const char *ext, char *list, int size ) { return FS_GetFileList( path, ext, list, size ); }
 static int Svc_FSFileExists( const char *path ) { return FS_ReadFile( path, NULL ) > 0 ? 1 : 0; }
 static void Svc_FSDelete( const char *path ) { FS_HomeRemove( path ); }
+fileHandle_t FS_FOpenFileAppend( const char *filename );	// files.cpp (no header declaration)
+static int Svc_FSOpenAppend( const char *path ) { return FS_FOpenFileAppend( path ); }
+static void Svc_FSRename( const char *from, const char *to ) { FS_Rename( from, to ); }
+
+static void *Svc_LoadModule( const char *fileName, const char *symbol, void **symbolAddress ) {
+	void *handle = Sys_LoadDll( fileName, qfalse );	// next to nicjk.exe (then the working directory)
+	*symbolAddress = handle ? (void *)Sys_LoadFunction( handle, symbol ) : NULL;
+	if ( handle && !*symbolAddress ) {
+		Com_Printf( S_COLOR_YELLOW "%s has no %s\n", fileName, symbol );
+		Sys_UnloadDll( handle );
+		handle = NULL;
+	}
+	return handle;
+}
+static void Svc_UnloadModule( void *handle ) { Sys_UnloadDll( handle ); }
 
 static void *Svc_Malloc( int size, int clear ) { return Z_Malloc( size, TAG_GENERAL, clear ? qtrue : qfalse ); }
 static void Svc_Free( void *pointer ) { Z_Free( pointer ); }
@@ -173,6 +192,10 @@ static void Com_FillServices( void ) {
 	services.FSGetFileList = Svc_FSGetFileList;
 	services.FSFileExists = Svc_FSFileExists;
 	services.FSDelete = Svc_FSDelete;
+	services.LoadModule = Svc_LoadModule;
+	services.UnloadModule = Svc_UnloadModule;
+	services.FSOpenAppend = Svc_FSOpenAppend;
+	services.FSRename = Svc_FSRename;
 	services.Malloc = Svc_Malloc;
 	services.Free = Svc_Free;
 }
