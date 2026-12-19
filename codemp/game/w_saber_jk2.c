@@ -563,6 +563,7 @@ int WP_SaberCanBlock_JK2( gentity_t *self, vec3_t point, int dflags, int mod, qb
 	if ( manual )
 	{	// NicJK: the Manual Block Button held - always blocks while block points remain (as WP_SaberCanBlock)
 		extern qboolean PM_SaberInBrokenParry( int move );
+		extern qboolean BG_SabersOff( playerState_t *ps );	// bg_pmove.c (clang: no implicit declarations)
 		if ( self->client->mbPoints <= 0.0f || !self->client->ps.saberEntityNum || BG_SabersOff( &self->client->ps )
 			|| self->client->ps.weapon != WP_SABER || self->client->ps.saberInFlight
 			|| PM_SaberInBrokenParry( self->client->ps.saberMove ) || BG_SaberInAttack_JK2( self->client->ps.saberMove ) )
