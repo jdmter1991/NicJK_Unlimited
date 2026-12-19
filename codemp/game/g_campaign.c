@@ -19,7 +19,8 @@ static qboolean campaignCheckpoint;
 static vec3_t campaignCheckpointOrigin;
 static float campaignCheckpointYaw;
 static char campaignSpawnTarget[MAX_QPATH];
-static qboolean Campaign_Checkpoint( vec3_t origin, vec3_t angles );		// SP's level.spawntarget: where the previous map's level change sends us
+static qboolean Campaign_Checkpoint( vec3_t origin, vec3_t angles );
+static int campaignScriptPlayer;		// SP's level.spawntarget: where the previous map's level change sends us
 static int campaignSpotFired[MAX_GENTITIES / 32 + 1];	// spawn points whose targets have fired (once per map, as in SP)
 
 /*
@@ -32,6 +33,7 @@ From G_InitGame, before the entities spawn.
 void G_CampaignInit( void ) {
 	memset( campaignSpotFired, 0, sizeof( campaignSpotFired ) );
 	campaignCheckpoint = qfalse;
+	campaignScriptPlayer = -1;
 	campaignSpawnTarget[0] = 0;
 	if ( level.gametype != GT_SINGLE_PLAYER ) {
 		return;
@@ -264,4 +266,47 @@ void SP_target_secret( gentity_t *self ) {
 	G_SetOrigin( self, self->s.origin );
 	self->use = target_secret_use;
 	self->noise_index = G_SoundIndex( "sound/interface/secret_area" );
+}
+
+/*
+==============================================================================
+the script "player" (step 2): SP's player entity has targetname / script_targetname "player", which the map scripts
+affect(). In the campaign that is one of the players - the lowest-numbered one in the game; the name moves only when
+that player leaves or spectates (a move mid-script would cut the script off).
+==============================================================================
+*/
+static qboolean Campaign_CanBeScriptPlayer( gentity_t *ent ) {
+	return ( ent->inuse && ent->client && ent->client->pers.connected == CON_CONNECTED
+		&& ent->client->sess.sessionTeam != TEAM_SPECTATOR ) ? qtrue : qfalse;
+}
+
+static void Campaign_SetScriptName( gentity_t *ent, char *name ) {
+	trap->ICARUS_FreeEnt( (sharedEntity_t *)ent );
+	ent->targetname = ent->script_targetname = name;
+	trap->ICARUS_InitEnt( (sharedEntity_t *)ent );
+}
+
+void G_CampaignUpdateScriptPlayer( void ) {
+	if ( level.gametype != GT_SINGLE_PLAYER ) {
+		return;
+	}
+	if ( campaignScriptPlayer >= 0 && Campaign_CanBeScriptPlayer( &g_entities[campaignScriptPlayer] ) ) {
+		return;
+	}
+	if ( campaignScriptPlayer >= 0 && g_entities[campaignScriptPlayer].inuse ) {
+		Campaign_SetScriptName( &g_entities[campaignScriptPlayer], NULL );
+	}
+	campaignScriptPlayer = -1;
+	for ( int i = 0; i < level.maxclients; i++ ) {
+		if ( Campaign_CanBeScriptPlayer( &g_entities[i] ) ) {
+			campaignScriptPlayer = i;
+			Campaign_SetScriptName( &g_entities[i], "player" );
+			return;
+		}
+	}
+}
+
+// the client that is the script "player" now (-1: none)
+int G_CampaignScriptPlayer( void ) {
+	return campaignScriptPlayer;
 }

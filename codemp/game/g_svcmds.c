@@ -1613,6 +1613,41 @@ typedef struct svcmd_s {
 	qboolean	dedicated;
 } svcmd_t;
 
+/*
+==================
+Svcmd_RunScript_f
+
+NicJK campaign: SP's "runscript <ent targetname> scriptname" (OpenJK code/game/g_svcmds.cpp) - runs an ICARUS
+script on an entity, or on the first player when only the script is given.
+==================
+*/
+static void Svcmd_RunScript_f( void ) {
+	char cmd2[MAX_QPATH], cmd3[MAX_QPATH];
+
+	trap->Argv( 1, cmd2, sizeof( cmd2 ) );
+	if ( !cmd2[0] ) {
+		Com_Printf( S_COLOR_RED "usage: runscript <ent targetname> scriptname\n" );
+		return;
+	}
+	trap->Argv( 2, cmd3, sizeof( cmd3 ) );
+	if ( cmd3[0] ) {
+		gentity_t *found = G_Find( NULL, FOFS( targetname ), cmd2 );
+		if ( found ) {
+			trap->ICARUS_RunScript( (sharedEntity_t *)found, va( "%s/%s", Q3_SCRIPT_DIR, cmd3 ) );
+		} else {
+			Com_Printf( S_COLOR_RED "runscript: can't find targetname %s\n", cmd2 );
+		}
+	} else {
+		for ( int i = 0; i < level.maxclients; i++ ) {
+			if ( g_entities[i].inuse && g_entities[i].client && g_entities[i].client->pers.connected == CON_CONNECTED ) {
+				trap->ICARUS_RunScript( (sharedEntity_t *)&g_entities[i], va( "%s/%s", Q3_SCRIPT_DIR, cmd2 ) );
+				return;
+			}
+		}
+		Com_Printf( S_COLOR_RED "runscript: no player to run %s on\n", cmd2 );
+	}
+}
+
 int svcmdcmp( const void *a, const void *b ) {
 	return Q_stricmp( (const char *)a, ((svcmd_t*)b)->name );
 }
@@ -1726,6 +1761,7 @@ svcmd_t svcmds[] = {
 	{ "removeip",					Svcmd_RemoveIP_f,					qfalse },
 	{ "renameAccount",				Svcmd_RenameAccount_f,				qfalse },
 	{ "resetScores",				Svcmd_ResetScores_f,				qfalse },
+	{ "runscript",					Svcmd_RunScript_f,					qfalse },	// NicJK campaign (SP)
 
 	{ "saberDisable",				Svcmd_ToggleSaberDisable_f,			qfalse },
 	{ "saberSystemInfo",			Svcmd_SaberSystemInfo_f,			qfalse },

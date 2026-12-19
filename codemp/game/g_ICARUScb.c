@@ -280,6 +280,60 @@ stringID_table_t setTable[] =
 	ENUM2STRING(SET_USE_SUBTITLES),
 	ENUM2STRING(SET_CLEAN_DAMAGING_ENTS),
 	ENUM2STRING(SET_HUD),
+	// NicJK campaign: the SP set names (OpenJK code/game/Q3_Interface.cpp setTable)
+	ENUM2STRING(SET_RAILCENTERTRACKLOCKED),
+	ENUM2STRING(SET_RAILCENTERTRACKUNLOCKED),
+	ENUM2STRING(SET_SKIN),
+	ENUM2STRING(SET_SABER1),
+	ENUM2STRING(SET_SABER2),
+	ENUM2STRING(SET_PLAYERMODEL),
+	ENUM2STRING(SET_VEHICLE),
+	ENUM2STRING(SET_SECURITY_KEY),
+	ENUM2STRING(SET_CENTERTEXT),
+	ENUM2STRING(SET_SABER_ORIGIN),
+	ENUM2STRING(SET_FACESMILE),
+	ENUM2STRING(SET_FACEGLAD),
+	ENUM2STRING(SET_FACEHAPPY),
+	ENUM2STRING(SET_FACESHOCKED),
+	ENUM2STRING(SET_RENDER_CULL_RADIUS),
+	ENUM2STRING(SET_DISTSQRD_TO_PLAYER),
+	ENUM2STRING(SET_SABER1BLADEON),
+	ENUM2STRING(SET_SABER1BLADEOFF),
+	ENUM2STRING(SET_SABER2BLADEON),
+	ENUM2STRING(SET_SABER2BLADEOFF),
+	ENUM2STRING(SET_DAMAGEENTITY),
+	ENUM2STRING(SET_FIRE_WEAPON_NO_ANIM),
+	ENUM2STRING(SET_SAFE_REMOVE),
+	ENUM2STRING(SET_BOBA_JET_PACK),
+	ENUM2STRING(SET_NO_PVS_CULL),
+	ENUM2STRING(SET_CLOAK),
+	ENUM2STRING(SET_FORCE_HEAL),
+	ENUM2STRING(SET_FORCE_SPEED),
+	ENUM2STRING(SET_FORCE_PUSH),
+	ENUM2STRING(SET_FORCE_PUSH_FAKE),
+	ENUM2STRING(SET_FORCE_PULL),
+	ENUM2STRING(SET_FORCE_MIND_TRICK),
+	ENUM2STRING(SET_FORCE_GRIP),
+	ENUM2STRING(SET_FORCE_LIGHTNING),
+	ENUM2STRING(SET_FORCE_SABERTHROW),
+	ENUM2STRING(SET_FORCE_RAGE),
+	ENUM2STRING(SET_FORCE_PROTECT),
+	ENUM2STRING(SET_FORCE_ABSORB),
+	ENUM2STRING(SET_FORCE_DRAIN),
+	ENUM2STRING(SET_WINTER_GEAR),
+	ENUM2STRING(SET_NO_ANGLES),
+	ENUM2STRING(SET_FORCE_RAGE_LEVEL),
+	ENUM2STRING(SET_FORCE_PROTECT_LEVEL),
+	ENUM2STRING(SET_FORCE_ABSORB_LEVEL),
+	ENUM2STRING(SET_FORCE_DRAIN_LEVEL),
+	ENUM2STRING(SET_FORCE_SIGHT_LEVEL),
+	ENUM2STRING(SET_SABER1_COLOR1),
+	ENUM2STRING(SET_SABER1_COLOR2),
+	ENUM2STRING(SET_SABER2_COLOR1),
+	ENUM2STRING(SET_SABER2_COLOR2),
+	ENUM2STRING(SET_DISMEMBER_LIMB),
+	ENUM2STRING(SET_OBJECTIVE_SUCCEEDED_NO_UPDATE),
+	ENUM2STRING(SET_OBJECTIVE_LIGHTSIDE),
 
 //FIXME: add BOTH_ attributes here too
 	{"",	SET_},
@@ -415,6 +469,113 @@ static char *Q3_GetAnimBoth( gentity_t *ent )
 	return lowerName;
 }
 
+
+/*
+==============================================================================
+NicJK campaign: completing the ICARUS tasks MP started but never finished (SP g_main.cpp G_CheckTasksCompleted and
+bg_panimate.cpp) - without this a script waiting on a voice line or an animation waits forever.
+==============================================================================
+*/
+static int icarusVoiceDoneTime[MAX_GENTITIES];
+
+// the length of a sound file in ms (WAV: data size / byte rate; MP3: file size / bitrate of the first frame) - the
+// server has no sound system, so it reads the file itself
+static int G_SoundFileLengthMs( const char *name ) {
+	static const int mp3Bitrates[2][16] = {	// MPEG-1 layer III, MPEG-2/2.5 layer III, kbit/s
+		{ 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 },
+		{ 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0 } };
+	char path[MAX_QPATH];
+	fileHandle_t f;
+	byte head[4096];
+	int len, got, i;
+
+	Com_sprintf( path, sizeof( path ), "%s.mp3", name );
+	len = trap->FS_Open( path, &f, FS_READ );
+	if ( f && len > 0 ) {
+		got = len < (int)sizeof( head ) ? len : (int)sizeof( head );
+		trap->FS_Read( head, got, f );
+		trap->FS_Close( f );
+		i = 0;
+		if ( got >= 10 && head[0] == 'I' && head[1] == 'D' && head[2] == '3' ) {
+			// skip the ID3v2 tag
+			const int tag = 10 + ( ( head[6] & 0x7f ) << 21 | ( head[7] & 0x7f ) << 14 | ( head[8] & 0x7f ) << 7 | ( head[9] & 0x7f ) );
+			len -= tag;
+			i = tag < got ? tag : got;
+		}
+		for ( ; i + 4 <= got; i++ ) {
+			if ( head[i] == 0xff && ( head[i + 1] & 0xe0 ) == 0xe0 ) {
+				const int mpeg1 = ( head[i + 1] & 0x18 ) == 0x18;
+				const int kbps = mp3Bitrates[mpeg1 ? 0 : 1][( head[i + 2] >> 4 ) & 15];
+				if ( kbps ) {
+					return (int)( (double)( len - i ) * 8.0 / kbps );	// bytes * 8 / (kbit/s) = ms
+				}
+			}
+		}
+		return 0;
+	}
+	Com_sprintf( path, sizeof( path ), "%s.wav", name );
+	len = trap->FS_Open( path, &f, FS_READ );
+	if ( f && len > 0 ) {
+		int byteRate = 0, dataSize = 0;
+		got = len < (int)sizeof( head ) ? len : (int)sizeof( head );
+		trap->FS_Read( head, got, f );
+		trap->FS_Close( f );
+		for ( i = 12; i + 8 <= got; ) {
+			const int csize = head[i + 4] | head[i + 5] << 8 | head[i + 6] << 16 | head[i + 7] << 24;
+			if ( !memcmp( head + i, "fmt ", 4 ) && i + 20 <= got ) {
+				byteRate = head[i + 16] | head[i + 17] << 8 | head[i + 18] << 16 | head[i + 19] << 24;
+			} else if ( !memcmp( head + i, "data", 4 ) ) {
+				dataSize = csize;
+				break;
+			}
+			if ( csize < 0 ) {
+				break;
+			}
+			i += 8 + csize + ( csize & 1 );
+		}
+		if ( byteRate > 0 && dataSize > 0 ) {
+			return (int)( (double)dataSize * 1000.0 / byteRate );
+		}
+	}
+	return 0;
+}
+
+// once per frame for every entity (G_RunFrame)
+void G_ICARUS_CheckTasksCompleted( gentity_t *ent ) {
+	const int n = ent->s.number;
+
+	if ( icarusVoiceDoneTime[n] && level.time >= icarusVoiceDoneTime[n] ) {
+		icarusVoiceDoneTime[n] = 0;
+		if ( trap->ICARUS_TaskIDPending( (sharedEntity_t *)ent, TID_CHAN_VOICE ) ) {
+			trap->ICARUS_TaskIDComplete( (sharedEntity_t *)ent, TID_CHAN_VOICE );
+		}
+	}
+
+	if ( ent->client ) {
+		// SP bg_panimate.cpp: the legs / torso timers ran out
+		if ( ent->client->ps.legsTimer <= 0 && trap->ICARUS_TaskIDPending( (sharedEntity_t *)ent, TID_ANIM_LOWER ) ) {
+			if ( !trap->ICARUS_TaskIDPending( (sharedEntity_t *)ent, TID_ANIM_BOTH ) ) {
+				trap->ICARUS_TaskIDComplete( (sharedEntity_t *)ent, TID_ANIM_LOWER );
+			} else {
+				Q3_TaskIDClear( &ent->taskID[TID_ANIM_LOWER] );	// bottom is done, regardless
+				if ( !trap->ICARUS_TaskIDPending( (sharedEntity_t *)ent, TID_ANIM_UPPER ) ) {
+					trap->ICARUS_TaskIDComplete( (sharedEntity_t *)ent, TID_ANIM_BOTH );
+				}
+			}
+		}
+		if ( ent->client->ps.torsoTimer <= 0 && trap->ICARUS_TaskIDPending( (sharedEntity_t *)ent, TID_ANIM_UPPER ) ) {
+			if ( !trap->ICARUS_TaskIDPending( (sharedEntity_t *)ent, TID_ANIM_BOTH ) ) {
+				trap->ICARUS_TaskIDComplete( (sharedEntity_t *)ent, TID_ANIM_UPPER );
+			} else {
+				Q3_TaskIDClear( &ent->taskID[TID_ANIM_UPPER] );	// top is done, regardless
+				if ( !trap->ICARUS_TaskIDPending( (sharedEntity_t *)ent, TID_ANIM_LOWER ) ) {
+					trap->ICARUS_TaskIDComplete( (sharedEntity_t *)ent, TID_ANIM_BOTH );
+				}
+			}
+		}
+	}
+}
+
 int Q3_PlaySound( int taskID, int entID, const char *name, const char *channel )
 {
 	gentity_t		*ent = &g_entities[entID];
@@ -517,6 +678,10 @@ int Q3_PlaySound( int taskID, int entID, const char *name, const char *channel )
 		}
 		//Remember we're waiting for this
 		trap->ICARUS_TaskIDSet( (sharedEntity_t *)ent, TID_CHAN_VOICE, taskID );
+		{//NicJK: when the line ends (G_ICARUS_CheckTasksCompleted); unknown length: half a second
+			const int ms = G_SoundFileLengthMs( finalName );
+			icarusVoiceDoneTime[ent->s.number] = level.time + ( ms > 0 ? ms : 500 );
+		}
 
 		return qfalse;
 	}
@@ -3355,6 +3520,11 @@ static void Q3_SetWeapon (int entID, const char *wp_name)
 	gentity_t	*ent  = &g_entities[entID];
 	int		wp = GetIDForString( WPTable, wp_name );
 
+	if ( wp < 0 || wp >= WP_NUM_WEAPONS || !ent->client )
+	{//NicJK: an SP-only weapon (WP_SCEPTER, WP_TUSKEN_STAFF, ...) or no client: keep what it has (was a crash)
+		G_DebugPrint( WL_WARNING, "Q3_SetWeapon: weapon %s not available in MP\n", wp_name );
+		return;
+	}
 	ent->client->ps.stats[STAT_WEAPONS] = (1<<wp);
 	ChangeWeapon( ent, wp );
 }
@@ -5731,14 +5901,25 @@ static void Q3_SetSaberActive( int entID, qboolean active )
 	if (!ent->client)
 	{
 		G_DebugPrint( WL_WARNING, "Q3_SetSaberActive: %d is not a client\n", entID);
+		return;	// NicJK: was a NULL dereference
 	}
 
-	//fixme: Take into account player being in state where saber won't toggle? For now we simply won't care.
-	if (!ent->client->ps.saberHolstered && active)
+	// NicJK (SP Q3_SetSaberActive): turning it on switches to the saber first; the old test was inverted (it turned an
+	// active saber off and left an inactive one off)
+	if ( active )
 	{
-		Cmd_ToggleSaber_f(ent);
+		if ( ent->client->ps.weapon != WP_SABER && ( ent->client->ps.stats[STAT_WEAPONS] & ( 1 << WP_SABER ) ) )
+		{
+			ChangeWeapon( ent, WP_SABER );
+			ent->client->ps.weapon = WP_SABER;
+			ent->s.weapon = WP_SABER;
+		}
+		if ( ent->client->ps.weapon == WP_SABER && BG_SabersOff( &ent->client->ps ) )
+		{
+			Cmd_ToggleSaber_f(ent);
+		}
 	}
-	else if (BG_SabersOff( &ent->client->ps ) && !active)
+	else if ( ent->client->ps.weapon == WP_SABER && !BG_SabersOff( &ent->client->ps ) )
 	{
 		Cmd_ToggleSaber_f(ent);
 	}
@@ -5871,12 +6052,18 @@ void UnLockDoors(gentity_t *const ent);
 void LockDoors(gentity_t *const ent);
 
 //returns qtrue if it got to the end, otherwise qfalse.
-qboolean Q3_Set( int taskID, int entID, const char *type_name, const char *data )
+qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char *data_shared )
 {
 	gentity_t	*ent = &g_entities[entID];
 	float		float_data;
 	int			int_data, toSet;
 	vec3_t		vector_data;
+	// NicJK: type_name and data point into the engine's one shared buffer - a set that runs other script code (a use, a
+	// script) would overwrite them, so this set works on its own copies
+	char		type_name[MAX_STRING_CHARS], data[MAX_STRING_CHARS * 2];
+
+	Q_strncpyz( type_name, type_name_shared ? type_name_shared : "", sizeof( type_name ) );
+	Q_strncpyz( data, data_shared ? data_shared : "", sizeof( data ) );
 
 	//Set this for callbacks
 	toSet = GetIDForString( setTable, type_name );
@@ -6925,8 +7112,38 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name, const char *data 
 	case SET_SABER_THROW:
 	case SET_SABER_DEFENSE:
 	case SET_SABER_OFFENSE:
-		int_data = atoi((char *) data);
-		Q3_SetForcePowerLevel( entID, (toSet-SET_FORCE_HEAL_LEVEL), int_data );
+	case SET_FORCE_RAGE_LEVEL:
+	case SET_FORCE_PROTECT_LEVEL:
+	case SET_FORCE_ABSORB_LEVEL:
+	case SET_FORCE_DRAIN_LEVEL:
+	case SET_FORCE_SIGHT_LEVEL:
+		{//NicJK: an explicit map - MP's force power order is not SP's (toSet-SET_FORCE_HEAL_LEVEL gave SABER_THROW ->
+		 //FP_RAGE, SABER_DEFENSE -> FP_PROTECT, SABER_OFFENSE -> FP_ABSORB)
+			int fp = -1;
+			switch ( toSet )
+			{
+			case SET_FORCE_HEAL_LEVEL:		fp = FP_HEAL;				break;
+			case SET_FORCE_JUMP_LEVEL:		fp = FP_LEVITATION;			break;
+			case SET_FORCE_SPEED_LEVEL:		fp = FP_SPEED;				break;
+			case SET_FORCE_PUSH_LEVEL:		fp = FP_PUSH;				break;
+			case SET_FORCE_PULL_LEVEL:		fp = FP_PULL;				break;
+			case SET_FORCE_MINDTRICK_LEVEL:	fp = FP_TELEPATHY;			break;
+			case SET_FORCE_GRIP_LEVEL:		fp = FP_GRIP;				break;
+			case SET_FORCE_LIGHTNING_LEVEL:	fp = FP_LIGHTNING;			break;
+			case SET_SABER_THROW:			fp = FP_SABERTHROW;			break;
+			case SET_SABER_DEFENSE:			fp = FP_SABER_DEFENSE;		break;
+			case SET_SABER_OFFENSE:			fp = FP_SABER_OFFENSE;		break;
+			case SET_FORCE_RAGE_LEVEL:		fp = FP_RAGE;				break;
+			case SET_FORCE_PROTECT_LEVEL:	fp = FP_PROTECT;			break;
+			case SET_FORCE_ABSORB_LEVEL:	fp = FP_ABSORB;				break;
+			case SET_FORCE_DRAIN_LEVEL:		fp = FP_DRAIN;				break;
+			case SET_FORCE_SIGHT_LEVEL:		fp = FP_SEE;				break;
+			default: break;
+			}
+			int_data = atoi((char *) data);
+			if ( fp >= 0 )
+				Q3_SetForcePowerLevel( entID, fp, int_data );
+		}
 		break;
 
 	default:

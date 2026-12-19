@@ -3830,6 +3830,7 @@ void G_RunFrame( int levelTime ) {
 	level.framenum++;
 	level.previousTime = level.time;
 	level.time = levelTime;
+	G_CampaignUpdateScriptPlayer();	// NicJK campaign: who the map scripts' "player" is
 	GProf_FrameBegin();
 
 	// g_fastJPTrace: a safety net for JP_HackScanEnd. Should an entity beyond the player slots have
@@ -3979,6 +3980,8 @@ void G_RunFrame( int levelTime ) {
 		if ( !ent->inuse ) {
 			continue;
 		}
+
+		G_ICARUS_CheckTasksCompleted( ent );	// NicJK: finish voice / animation script tasks (SP)
 
 		// clear events that are too old
 		if ( level.time - ent->eventTime > EVENT_VALID_MSEC ) {

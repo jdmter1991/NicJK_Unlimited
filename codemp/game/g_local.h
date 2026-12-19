@@ -2191,6 +2191,9 @@ void		G_CampaignInit( void );
 gentity_t	*G_CampaignSelectSpawnPoint( gentity_t *ent, vec3_t origin, vec3_t angles );
 qboolean	G_CampaignShouldFireSpawnTargets( gentity_t *spot );
 void		G_CampaignChangeMap( const char *mapname, const char *spawntarget, qboolean hub );
+void		G_CampaignUpdateScriptPlayer( void );
+void		G_ICARUS_CheckTasksCompleted( gentity_t *ent );	// g_ICARUScb.c
+int			G_CampaignScriptPlayer( void );
 
 // NPC_AI_Jedi.c - SP's Rosh and the Kothos twins (vjun3)
 qboolean	Rosh_BeingHealed( gentity_t *self );

@@ -35,7 +35,8 @@ saber systems), `audit_jacoop.md` (JACoop quality-of-life features).
 | 2 | Checkpoints and respawn: `target_autosave` as checkpoint spawn, ICARUS "player" = the leader, lives | dying respawns at the last checkpoint |
 | 3 | Transitions with persistence: per-player SP `playersave` (weapons, ammo, Force, health), `spawntarget`, hubs, `+menu` briefing | t1_sour -> next map keeps the loadout |
 | 4 | ICARUS camera bridge in the engine (`I_Camera*` -> game), `CS_CAMERA`, full `cg_camera` (roll, track, distance, paths), server PVS mirror | stock `.IBI` cutscenes play |
-| 5 | ICARUS completion: the ~85 `NOT SUPPORTED IN MP` commands | every Q3_ command of the SP game exists |
+| 5 | The FULL ICARUS port (user, 2026-12-19): every SP Q3_ set / get / command (Q3_Interface.cpp), the SP-only set names, cameras, so every SP script runs exactly as in SP | every Q3_ command of the SP game exists and behaves as in SP |
+| 5b | The SP weapons (user, 2026-12-19): WP_SCEPTER, WP_TUSKEN_RIFLE, WP_TUSKEN_STAFF, WP_NOGHRI_STICK, WP_JAWA, WP_ATST_MAIN / SIDE, WP_BOT_LASER, WP_TIE_FIGHTER, WP_RAPID_FIRE_CONC, SP's WP_BLASTER_PISTOL - game, cgame and effects | the SP scripts and NPC files arm everyone as in SP |
 | 6 | ALL SP NPC classes and the logic they need (user, 2026-12-19): every SP AI file and function, the class-specific code in combat / saber / pmove / animation / Force, NPC stats keys, behaviour states and group AI; missing SP entities; including the class-specific boss logic (Rosh and the Kothos twins: `Rosh_BeingHealed`, `Rosh_TwinPresent`, `Rosh_TwinNearBy`, `Kothos_HealRosh`, `Kothos_PowerRosh` in AI_Jedi.cpp and their hooks in g_combat.cpp / wp_saber.cpp - only partly ported in OJP, where the vjun3 heal never triggered); also (Animal, AssassinDroid, BobaFett, Civilian, HazardTrooper, RocketTrooper, SaberDroid, SandCreature, Tusken), `g_entities[0]` audit | every entity of every JA map spawns |
 | 7 | Objectives and datapad (server table, cgame / UI), mission status and failure | objectives show as in SP |
 | 8 | Cinematics: in-game RoQ, skip, fades, dissolve, credits | the intro and ending play |
@@ -75,5 +76,16 @@ Step 6 (NPCs) - started:
 - the full SP breakable model (`g_breakable.c`: pain, death with chunks / damage model / explosion, use, throw,
   gravity, all spawnflags, the TIE models) replacing MP's stub - breakables now break in every game mode -
   plus misc_exploding_crate and misc_gas_tank
+
+ICARUS (step 5) - started:
+- the 53 SP set names MP lacked are in the set table (they were silently ignored); bodies follow
+- fixes: the FORCE_*_LEVEL / SABER_THROW / DEFENSE / OFFENSE map (MP's force order differs from SP's, SABER_THROW set
+  Rage), SET_SABERACTIVE (was inverted, now switches to the saber first), Q3_Set copies its strings (the engine's
+  shared buffer is overwritten by nested script calls), Q3_SetWeapon no longer crashes on SP-only weapons
+- task completion: voice lines (length read from the .mp3 / .wav), animation hold times and ROFF moves now finish their
+  ICARUS tasks (they never did in MP, so waiting scripts hung)
+- the script "player" is one campaign player (g_campaign.c); SP's `runscript` server command
+- vjun3 (noclip to the boss door, unlock, door trigger): the boss intro runs - scripts, cinematic animations, dialogue,
+  the player moved to the intro's safe spot - but without cameras (step 4: every camera command is still a stub)
 
 Still missing on t1_sour: misc_trip_mine, misc_camera (step 4), a "ghoul2 instance has no model" warning (x3).

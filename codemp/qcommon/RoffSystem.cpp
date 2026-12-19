@@ -27,6 +27,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "client/cl_cgameapi.h"
 #endif
 #include "server/sv_gameapi.h"
+#include "icarus/Q3_Interface.h"	// NicJK: Q3_TaskIDComplete (ROFF end)
+sharedEntity_t *SV_GentityNum( int num );
 
 // The one and only instance...
 CROFFSystem theROFFSystem;
@@ -832,8 +834,11 @@ void CROFFSystem::UpdateEntities(qboolean isClient)
 		if ( ((SROFFEntity *)(*itr))->mKill == qtrue )
 		{
 			//make sure ICARUS knows ROFF is stopped
-//			CICARUSGameInterface::TaskIDComplete(
-//				entitySystem->GetEntityFromID(((SROFFEntity *)(*itr))->mEntID), TID_MOVE);
+			// NicJK: done - SP's g_roff completes the move task, or a script that waits on a ROFF waits forever
+			if ( !isClient )
+			{
+				Q3_TaskIDComplete( SV_GentityNum( ((SROFFEntity *)(*itr))->mEntID ), TID_MOVE_NAV );
+			}
 			// trash this guy from the list
 			delete (*itr);
 			mROFFEntList.erase( itr );
