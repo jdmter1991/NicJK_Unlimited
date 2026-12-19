@@ -1568,7 +1568,9 @@ void R_Register( void )
 	r_baseNormalY = ri.Cvar_Get( "r_baseNormalY", "1.0", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_baseParallax = ri.Cvar_Get( "r_baseParallax", "0.05", CVAR_ARCHIVE | CVAR_LATCH, "" );
    	r_baseSpecular = ri.Cvar_Get( "r_baseSpecular", "0.04", CVAR_ARCHIVE | CVAR_LATCH, "" );
-	r_dlightMode = ri.Cvar_Get( "r_dlightMode", "1", CVAR_ARCHIVE | CVAR_LATCH, "" );
+	// NicJK: its own name. rd-vulkan archives r_dlightMode 2 (its cheap per-pixel lights); read here, 2 meant a shadow
+	// cubemap for every dynamic light (six extra scene views per light each frame, 145+ views with 31 saber bots)
+	r_dlightMode = ri.Cvar_Get( "r_rend2DlightMode", "1", CVAR_ARCHIVE | CVAR_LATCH, "Rend2 dynamic lights: 1 = lit, 2 = also a shadow cubemap per light (six extra views per light every frame)" );
 	r_pshadowDist = ri.Cvar_Get( "r_pshadowDist", "128", CVAR_ARCHIVE, "" );
 	r_imageUpsample = ri.Cvar_Get( "r_imageUpsample", "0", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_imageUpsampleMaxSize = ri.Cvar_Get( "r_imageUpsampleMaxSize", "1024", CVAR_ARCHIVE | CVAR_LATCH, "" );
