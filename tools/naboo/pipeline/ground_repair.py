@@ -747,21 +747,24 @@ def wall_feet(objects_m, g2, bounds, spacing=0.3):
     T = np.asarray(objects_m, np.float64).reshape(-1, 3, 3)
     n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); ln = np.linalg.norm(n, axis=1)
     steep = (ln > 1e-9) & (np.abs(n[:, 2]) < 0.3 * np.maximum(ln, 1e-12))
-    c = T.mean(1)
-    inb = (c[:, 0] > bounds[0]) & (c[:, 0] < bounds[2]) & (c[:, 1] > bounds[1]) & (c[:, 1] < bounds[3])
+    # a face counts where it overlaps the bounds (long quay faces, 100 m and more, have their centre outside), and
+    # each foot point is kept on its own: inside the bounds and near the ground under it
+    inb = ((T[:, :, 0].max(1) > bounds[0]) & (T[:, :, 0].min(1) < bounds[2]) &
+           (T[:, :, 1].max(1) > bounds[1]) & (T[:, :, 1].min(1) < bounds[3]))
     T = T[steep & inb]; n = n[steep & inb]
-    gz = bilinear(g2, T[:, :, 0].mean(1), T[:, :, 1].mean(1))
-    near = (T[:, :, 2].min(1) < gz + 3.0) & (T[:, :, 2].max(1) > gz - 1.0)
-    T = T[near]; n = n[near]
     nh = n[:, :2] / np.maximum(np.linalg.norm(n[:, :2], axis=1, keepdims=True), 1e-9)
     o = np.argsort(T[:, :, 2], axis=1)
     A = T[np.arange(len(T)), o[:, 0]]; B = T[np.arange(len(T)), o[:, 1]]
     L = np.linalg.norm(B[:, :2] - A[:, :2], axis=1)
-    k = np.clip(np.ceil(L / spacing).astype(np.int64), 1, 400)
+    k = np.clip(np.ceil(L / spacing).astype(np.int64), 1, 1200)
     idx = np.repeat(np.arange(len(T)), k)
     t = (np.concatenate([np.arange(m) for m in k]) + 0.5) / np.repeat(k, k)
     P = A[idx] + (B[idx] - A[idx]) * t[:, None]
-    return P[:, :2], P[:, 2], T[idx, :, 2].max(1), nh[idx]
+    ok = (P[:, 0] > bounds[0]) & (P[:, 0] < bounds[2]) & (P[:, 1] > bounds[1]) & (P[:, 1] < bounds[3])
+    gz = np.full(len(P), np.nan); gz[ok] = bilinear(g2, P[ok, 0], P[ok, 1])
+    zt = T[idx, :, 2].max(1)
+    ok &= (T[idx, :, 2].min(1) < gz + 3.0) & (zt > gz - 1.0)
+    return P[ok, :2], P[ok, 2], zt[ok], nh[idx][ok]
 
 
 def wall_gap_fill(g2, feet, oidx, inb, keep_low, max_move=4.5):
@@ -852,6 +855,78 @@ def stair_mask(g, g2, objects_m, bounds, oidx, inb):
     return st & inb
 
 
+def _near_fade(mask, r0, r1):
+    """1 within r0 grid steps of mask (square distance), falling linearly to 0 at r1"""
+    m = mask.astype(np.float64); w = np.zeros(mask.shape)
+    for k in range(r1 + 1):
+        if k:
+            m = _maxfilter(m, 1)
+        w = np.maximum(w, m * np.clip((r1 - k) / max(r1 - r0, 1), 0.0, 1.0))
+    return w
+
+
+def fill_troughs(g2, use, wz, stairs, floors, info, walls=None, covered=None, bases_cap=None, r=22, max_depth=0.8, max_slope=0.08,
+                 wall_r0=20, wall_r1=30):
+    """the source's long shallow troughs in level walkways and plazas (a quay path sagging 0.3-0.6 m over 30 m): a
+    grey-scale closing with a (2r+1) m window lifts each dry trough towards the level around it. The lift is smooth
+    everywhere: it fades out around anything deeper than max_depth (sunken plazas, ponds), on slopes, around
+    staircases, and away from walls, quays and balustrades (parks keep their own lawns). Ground under a
+    drawn floor (a kerb, a plinth, paving) stops 2 cm below it, so no object is buried"""
+    z = g2[:, :, 2]
+    wet = z <= wz
+    base = use & ~wet
+    w0 = base.astype(np.float64)
+    w0 *= 1.0 - _near_fade(stairs, 2, 6)
+    if covered is not None:
+        w0 *= 1.0 - _near_fade(covered, 3, 9)                      # under and beside bridges and arcades
+    if walls is not None:
+        w0 *= _near_fade(walls, wall_r0, wall_r1)
+    zn = z.copy(); nv = 0
+    for zin in (z,):
+        zc = -_maxfilter(-_maxfilter(zin, r), r)
+        d = np.clip(zc - zn, 0.0, max_depth + 1.0)
+        d = np.where(base, d, 0.0)
+        gy, gx = np.gradient(np.where(wet, z, z + d))
+        w = w0 * np.clip((max_slope * 1.5 - np.hypot(gx, gy)) / (max_slope * 0.5), 0.0, 1.0)
+        w *= np.clip((max_depth * 1.5 - _maxfilter(d, 6)) / (max_depth * 0.5), 0.0, 1.0)
+        lift = np.where(d > 0.01, d * w, 0.0)
+        new = zn + lift
+        sel = lift > 0.005
+        if floors is not None and sel.any():
+            jj, ii = np.nonzero(sel)
+            lo = floors.lowest_floor(g2[jj, ii, 0], g2[jj, ii, 1], zn[jj, ii] + 0.03, new[jj, ii] + 0.05, reach=0.0)
+            new[jj, ii] = np.minimum(new[jj, ii], np.maximum(zn[jj, ii], lo - 0.02))
+        if bases_cap is not None:
+            # never over the foot of a kerb, a bench, a planter or a step: the ground stays at its base and rises
+            # from there at 8 %
+            new = np.minimum(new, np.maximum(zn, bases_cap))
+        zn = new; nv += int(sel.sum())
+    g2 = g2.copy(); g2[:, :, 2] = zn
+    info["trough_vertices"] = nv; info["trough_max_lift"] = round(float((zn - z).max()), 3)
+    return g2
+
+
+def _label(m):
+    """4-connected components of a bool grid: (labels, count)"""
+    try:
+        from scipy import ndimage
+        return ndimage.label(m)
+    except ImportError:
+        pass
+    lab = np.zeros(m.shape, np.int64); n = 0
+    H, W = m.shape
+    for j0, i0 in zip(*np.nonzero(m)):
+        if lab[j0, i0]:
+            continue
+        n += 1; stack = [(j0, i0)]; lab[j0, i0] = n
+        while stack:
+            j, i = stack.pop()
+            for a, b in ((j + 1, i), (j - 1, i), (j, i + 1), (j, i - 1)):
+                if 0 <= a < H and 0 <= b < W and m[a, b] and not lab[a, b]:
+                    lab[a, b] = n; stack.append((a, b))
+    return lab, n
+
+
 def _repair_fill(g, g2, info, cfg_r, bounds, objects_m, bases, decks, inb, oidx, keep_low, step_m):
     """method "fill" (ground_fill.py): the source grid with gentle rises under standing objects and bridge ends,
     and the exact fill surface along every barrier"""
@@ -877,6 +952,31 @@ def _repair_fill(g, g2, info, cfg_r, bounds, objects_m, bases, decks, inb, oidx,
     g2 = g2.copy(); g2[:, :, 2] = np.where(use, zc, z)
     info["spikes_flattened"] = n_sp
     floors = FloorIndex(g2, objects_m) if objects_m is not None and len(objects_m) else None
+    stairs = stair_mask(g, g2, objects_m, bounds, oidx, inb) if oidx is not None else np.zeros(z.shape, bool)
+    walls = None
+    if objects_m is not None and len(objects_m):
+        P_, zb_, zt_, _n = wall_feet(objects_m, g2, bounds)
+        tl = (zt_ - zb_) >= 0.6
+        walls = np.zeros(z.shape, bool)
+        wi = np.clip(np.rint(P_[tl, 0] - g2[0, 0, 0]).astype(np.int64), 0, z.shape[1] - 1)
+        wj = np.clip(np.rint(P_[tl, 1] - g2[0, 0, 1]).astype(np.int64), 0, z.shape[0] - 1)
+        walls[wj, wi] = True
+        # the feet of the short things standing on the ground (kerbs, benches, planters, steps)
+        sh = ~tl & (zb_ > wz) & (zt_ - zb_ > 0.03)
+        cap = np.full(z.shape, np.inf)
+        ci = np.clip(np.rint(P_[sh, 0] - g2[0, 0, 0]).astype(np.int64), 0, z.shape[1] - 1)
+        cj = np.clip(np.rint(P_[sh, 1] - g2[0, 0, 1]).astype(np.int64), 0, z.shape[0] - 1)
+        np.minimum.at(cap, (cj, ci), zb_[sh] - 0.02)
+        big_ = 1e6
+        capf = np.where(np.isfinite(cap), cap, big_)
+        for _ in range(25):
+            capf = np.minimum(capf, -_maxfilter(-capf, 1) + 0.08)
+        bases_cap = np.where(capf < big_ / 2, capf, np.inf)
+    else:
+        bases_cap = None
+    g2 = fill_troughs(g2, inb & ~edge, wz, stairs, floors, info, walls=walls, covered=keep_low, bases_cap=bases_cap,
+                      r=int(cfg_r.get("trough_radius_m", 22)), max_depth=float(cfg_r.get("trough_max_depth_m", 0.8)),
+                      max_slope=float(cfg_r.get("trough_max_slope", 0.08)))
     if bases:
         z0 = g2[:, :, 2].copy()
         g2, si = support_props(g2, bases, float(cfg_r.get("prop_max_gap_m", 1.2)), float(cfg_r.get("prop_reach_m", 0.8)), floors)
@@ -890,7 +990,6 @@ def _repair_fill(g, g2, info, cfg_r, bounds, objects_m, bases, decks, inb, oidx,
     cells = np.zeros((g.shape[0] - 1, g.shape[1] - 1), bool)
     fill = None
     if oidx is not None:
-        stairs = stair_mask(g, g2, objects_m, bounds, oidx, inb)
         info["stair_vertices"] = int(stairs.sum())
         feet = wall_feet(objects_m, g2, bounds)
         cells, fill, fi = gf.fill_surface(g2, feet, oidx, inb, keep_low | stairs, step_m,
