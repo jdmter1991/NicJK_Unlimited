@@ -123,6 +123,21 @@ The parts alone gained nothing that stands out from the noise (and lost on the b
 
 Why the others are off: back attacks start in only about a third of the tries (the game's narrow back trace) and walk the bot backwards meanwhile; pushes knock the enemy down (about 7 in 10) but throw him out of reach, so the fight breaks up; the red stance starts too slowly against bots that never stop swinging (1.02 gives 125 health and 25 armour, so red needs two hits); patient fighting leaves bots facing each other at the edge of reach, because the bots without it hold back there too (switch 8388608).
 
+## Bots that pass as players
+
+Three server switches, all off by default and saved with the server's settings. They change what people see, not how the bots play.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `g_botSimPing` | `0` | `1`: every bot shows a believable ping instead of `BOT` / 0 - on the scoreboard (any client, also unmodded ones), in `getstatus` answers and in `rcon status`. Each bot keeps its own line between `g_botSimPingMin` and `g_botSimPingMax`, drifts 1-3 ms a second towards a target that moves every 6-20 s, jitters by 2 ms, and now and then has a short lag spike of 20-60 ms that dies away in a few seconds. The bot's player configstring loses its `skill` key while this is on, which is how clients told bots apart. The ping is only for show: a bot's projectiles are not moved forward for it (unlagged projectile nudge). `g_fakeClients 1` (the old jaPRO switch, which showed a new random 25-40 every scoreboard) now does the same. |
+| `g_botSimPingMin` / `g_botSimPingMax` | `35` / `110` | The range of the simulated pings in ms. |
+| `g_botsAsPlayers` | `0` | `1`: the server's `getinfo` answer counts bots in `g_humanplayers`, so server browsers that show humans show the full total. `clients` and the `getstatus` player list held the bots already; with `g_botSimPing 1` their pings there are the simulated ones too. `rcon status` still names the bots (address `bot`, the humans / bots line). |
+| `g_forceExp` | `0` | Force experience, as OJP Enhanced had it: `1` starts every player at Force rank `g_minForceRank` and lets kills earn Force points up to `g_maxForceRank`. Every kill of another player earns `g_forceExpPerKill` points, scaled by the victim's rank against the killer's (killing someone two ranks above you is worth more, x0.5 to x2). A bot victim is worth exactly what a human one is, and bots earn and rank up the same way. The ranks need the points of the base game's ladder (Initiate 5, Padawan 10, Jedi 20, Jedi Adept 30, Jedi Guardian 50, Jedi Knight 75, Jedi Master 100). A new rank comes with the next spawn: the player's Force setup is cut down to the rank they have (quietly - no warning and no trip to spectator), and grows back towards their full setup as they rank up; a human's Force menu is told the new rank at once and the screen shows it. Earned points last for the map. Not in Siege (classes have their own powers); teamkills, suicides, warmup and race mode earn nothing. The game log gets a `ForceRank:` line at every new rank. |
+| `g_minForceRank` | `1` | The rank everyone starts at with `g_forceExp 1` (0 Uninitiated .. 7 Jedi Master). |
+| `g_forceExpPerKill` | `5` | Force points a kill earns with `g_forceExp 1`, before the rank scaling. |
+
+Base Jedi Academy multiplayer never gave Force for kills: the Force rank there is fixed by `g_maxForceRank`, and the `nfr` server command only tells a client that rank. `g_forceExp` is NicJK's own version of OJP Enhanced's experience system (OJP gave skill points for damage dealt and left bots out of the rank updates; here a kill earns the points, and bots are treated like humans).
+
 ## How well it works
 
 Measured in bot-against-bot matches on a dedicated server. One match is noisy: two identical groups of 12 bots can differ by 20% in kills over seven minutes, so results were repeated before a switch was turned on.

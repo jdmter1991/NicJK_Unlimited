@@ -6362,6 +6362,7 @@ void ClientEndFrame( gentity_t *ent ) {
 	int frames; //japro smoothclients
 
 	G_SetWeaponDefBits( ent );		// NicJK: its weapon of its own, as it goes out
+	G_BotSimPingThink( ent );		// NicJK g_botSimPing: a bot's believable ping
 	{ extern void G_ManualBlockThink( gentity_t *ent ); G_ManualBlockThink( ent ); }	// NicJK: block points
 
 	if (ent->s.eType == ET_NPC)

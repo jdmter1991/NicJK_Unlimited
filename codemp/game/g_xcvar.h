@@ -354,7 +354,14 @@ XCVAR_DEF( g_removeSpectatorPortals,	"0",			NULL,				CVAR_ARCHIVE,									qtrue
 XCVAR_DEF( g_consoleMOTD,				"",				NULL,				CVAR_ARCHIVE,									qfalse )
 XCVAR_DEF( g_centerMOTDTime,			"5",			NULL,				CVAR_ARCHIVE,									qfalse )
 XCVAR_DEF( g_centerMOTD,				"",				NULL,				CVAR_ARCHIVE,									qfalse )
-XCVAR_DEF( g_fakeClients,				"0",			NULL,				CVAR_ARCHIVE,									qfalse )
+XCVAR_DEF( g_fakeClients,				"0",			CVU_BotSimPing,		CVAR_ARCHIVE,									qfalse )	// old name of g_botSimPing 1 (NicJK: now the same slowly varying ping)
+XCVAR_DEF( g_botSimPing,				"0",			CVU_BotSimPing,		CVAR_ARCHIVE,									qfalse )	// NicJK: bots show a believable, slowly varying ping (scoreboard, getstatus, rcon status) instead of BOT / 0
+XCVAR_DEF( g_botSimPingMin,			"35",			NULL,				CVAR_ARCHIVE,									qfalse )	// NicJK: lowest simulated bot ping (ms)
+XCVAR_DEF( g_botSimPingMax,			"110",			NULL,				CVAR_ARCHIVE,									qfalse )	// NicJK: highest usual simulated bot ping (ms; short spikes can go up to 60 above it)
+XCVAR_DEF( g_botsAsPlayers,			"0",			NULL,				CVAR_ARCHIVE,									qfalse )	// NicJK: server list answers count bots as players (getinfo g_humanplayers); the engine reads it
+XCVAR_DEF( g_forceExp,					"0",			NULL,				CVAR_ARCHIVE,									qfalse )	// NicJK: Force experience - players start at g_minForceRank and earn Force points by killing players (humans and bots alike) up to g_maxForceRank
+XCVAR_DEF( g_minForceRank,				"1",			NULL,				CVAR_ARCHIVE,									qfalse )	// NicJK: the Force rank everyone starts at with g_forceExp (0 Uninitiated .. 7 Jedi Master)
+XCVAR_DEF( g_forceExpPerKill,			"5",			NULL,				CVAR_ARCHIVE,									qfalse )	// NicJK: Force points a kill earns with g_forceExp, scaled by the victim's rank against the killer's (x0.5 .. x2)
 XCVAR_DEF( g_lagIcon,					"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 XCVAR_DEF( g_allowSamePlayerNames,		"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 XCVAR_DEF( sv_maxTeamSize,				"0",			NULL,				CVAR_ARCHIVE,									qtrue )

@@ -42,6 +42,8 @@ Measured uncapped on the earlier Korriban map: 94 to 159 frames per second at th
 
 The bot AI is the largest part of the fork. It has its own page: [NICJK_BOTS.md](NICJK_BOTS.md).
 
+Bots can pass as players (`g_botSimPing`, `g_botsAsPlayers`), and `g_forceExp` lets kills earn Force rank, a bot's as a human's: see [Bots that pass as players](NICJK_BOTS.md#bots-that-pass-as-players).
+
 ## What stays the same
 
 Game rules, movement, saber and Force mechanics are TaystJK's. The bots play through the same input a player has; nothing gives them abilities, damage or information a player would not have. Network protocol and mod compatibility are unchanged: the fork still identifies its extra features to servers and clients the way TaystJK does. Only the names changed: programs, settings file and mod folder are `nicjk` instead of `taystjk`.

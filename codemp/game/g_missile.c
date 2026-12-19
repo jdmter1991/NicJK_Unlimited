@@ -385,7 +385,7 @@ gentity_t *CreateMissileNew( vec3_t org, vec3_t dir, float vel, int life, gentit
 	else if (JK2O_UNLAGGED & UNLAGGED_PROJ_NUDGE && owner->client) {
 		//int prestep = 1000 / sv_fps.integer;
 		//int amount = (owner->client->ps.ping + prestep) * 0.5f;
-		int amount = owner->client->ps.ping * 0.9;
+		int amount = (owner->r.svFlags & SVF_BOT) ? 0 : owner->client->ps.ping * 0.9;	// NicJK: a bot's ping is only for show (g_botSimPing)
 
 		if (amount > g_unlaggedProjectileTolerance.integer)
 			amount = g_unlaggedProjectileTolerance.integer;
@@ -1449,7 +1449,7 @@ gentity_t *fire_grapple(gentity_t *self, vec3_t start, vec3_t dir) {
 
 	if (JK2O_UNLAGGED & UNLAGGED_PROJ_NUDGE && self->client) {
 		//int amount = (owner->client->ps.ping + (1000 / sv_fps.integer)) * 0.5f;
-		int amount = self->client->ps.ping * 0.9;
+		int amount = (self->r.svFlags & SVF_BOT) ? 0 : self->client->ps.ping * 0.9;	// NicJK: a bot's ping is only for show (g_botSimPing)
 
 		if (amount > g_unlaggedProjectileTolerance.integer)
 			amount = g_unlaggedProjectileTolerance.integer;

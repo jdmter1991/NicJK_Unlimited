@@ -2969,7 +2969,7 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 	Q_strcat(buf, sizeof(buf), va("c4\\%s\\", cp_sbRGB2));//rgbsabers
 	Q_strcat(buf, sizeof(buf), va("c5\\%s\\", cp_cosmetics));//cosmetics
 	Q_strcat(buf, sizeof(buf), va("hc\\%i\\", client->pers.maxHealth));
-	if (ent->r.svFlags & SVF_BOT)
+	if ((ent->r.svFlags & SVF_BOT) && !G_BotSimPingOn()) // NicJK g_botSimPing: no "skill" key, so clients show its ping, not BOT
 		Q_strcat(buf, sizeof(buf), va("skill\\%s\\", Info_ValueForKey(userinfo, "skill")));
 	if (level.gametype == GT_DUEL || level.gametype == GT_POWERDUEL) {
 		Q_strcat(buf, sizeof(buf), va("w\\%i\\", client->sess.wins));

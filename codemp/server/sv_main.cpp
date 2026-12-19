@@ -512,6 +512,7 @@ if a user is interested in a server to do a full status
 */
 void SVC_Info( const netadr_t *from ) {
 	int		i, count, humans, wDisable;
+	qboolean	botsAsPlayers;
 	char	*gamedir;
 	char	infostring[MAX_INFO_STRING];
 
@@ -537,11 +538,13 @@ void SVC_Info( const netadr_t *from ) {
 		return;
 
 	// don't count privateclients
+	// NicJK: g_botsAsPlayers counts the bots as players for the server lists too
+	botsAsPlayers = Cvar_VariableIntegerValue( "g_botsAsPlayers" ) ? qtrue : qfalse;
 	count = humans = 0;
 	for ( i = sv_privateClients->integer ; i < sv_maxclients->integer ; i++ ) {
 		if ( svs.clients[i].state >= CS_CONNECTED ) {
 			count++;
-			if ( svs.clients[i].netchan.remoteAddress.type != NA_BOT ) {
+			if ( botsAsPlayers || svs.clients[i].netchan.remoteAddress.type != NA_BOT ) {
 				humans++;
 			}
 		}
@@ -914,7 +917,9 @@ void SV_CalcPings( void ) {
 			continue;
 		}
 		if ( cl->gentity->r.svFlags & SVF_BOT ) {
-			cl->ping = 0;
+			// NicJK: the game module may give a bot a believable ping (g_botSimPing); 0 otherwise, as before
+			ps = SV_GameClientNum( i );
+			cl->ping = ( ps && ps->ping > 0 && ps->ping < 1000 ) ? ps->ping : 0;
 			continue;
 		}
 

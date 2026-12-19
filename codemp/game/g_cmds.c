@@ -80,10 +80,7 @@ void DeathmatchScoreboardMessage( gentity_t *ent ) {
 		if ( cl->pers.connected == CON_CONNECTING ) {
 			ping = -1;
 		} else {
-			ping = cl->ps.ping < 999 ? cl->ps.ping : 999;
-
-			if (g_fakeClients.integer && (g_entities[cl - level.clients].r.svFlags & SVF_BOT))
-				ping = Q_irand(25, 40);
+			ping = cl->ps.ping < 999 ? cl->ps.ping : 999;	// NicJK: a bot's simulated ping is in ps.ping (g_botSimPing / g_fakeClients)
 		}
 
 		if( cl->accuracy_shots ) {

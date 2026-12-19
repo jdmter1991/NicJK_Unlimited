@@ -91,6 +91,10 @@ static void CVU_Headslide(void) {
 	trap->Cvar_Set("jcinfo", va("%i", jcinfo.integer));
 }
 
+static void CVU_BotSimPing(void) {	// NicJK: bots show or lose "BOT" on the scoreboard at once
+	G_BotSimPingRefresh();
+}
+
 static void CVU_PlayerCollision(void) {
 	g_fixPlayerCollision.integer ?
 		(jcinfo2.integer |= JAPRO_CINFO2_FIXPLAYERCOLLISION) : (jcinfo2.integer &= ~JAPRO_CINFO2_FIXPLAYERCOLLISION);
