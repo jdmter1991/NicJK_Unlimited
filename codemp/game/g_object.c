@@ -258,7 +258,10 @@ void G_RunObject( gentity_t *ent )
 	}
 
 	//call touch func
-	ent->touch( ent, &g_entities[tr.entityNum], &tr );
+	if ( ent->touch )
+	{//NicJK: SP checks - an object without one (a falling misc_model_breakable, taspir2's crates) crashed here
+		ent->touch( ent, &g_entities[tr.entityNum], &tr );
+	}
 }
 
 

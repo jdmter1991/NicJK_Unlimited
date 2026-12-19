@@ -2256,7 +2256,11 @@ void ForceLightningDamage(gentity_t* self, gentity_t* traceEnt, vec3_t dir, vec3
 
 				// NEW: Lightning blocking check - damages FP only
 				qboolean blocked = qfalse;
-				if (traceEnt->client->ps.weapon == WP_SABER && !BG_SabersOff(&traceEnt->client->ps)) {
+				if ( Jedi_BossShieldLightning( traceEnt ) ) {
+					// NicJK campaign: SP's - Luke, Desann, Tavion and Kyle shield themselves from it
+					dmg = Q_irand( 0, 1 );
+				}
+				else if (traceEnt->client->ps.weapon == WP_SABER && !BG_SabersOff(&traceEnt->client->ps)) {
 					blocked = WP_SaberBlockLightning(traceEnt, self, &dmg);
 				}
 
@@ -4171,6 +4175,11 @@ void ForceThrow( gentity_t *self, qboolean pull )
 		{
 			int modPowerLevel = powerLevel;
 
+			if ( Rosh_BeingHealed( push_list[x] ) )
+			{// NicJK campaign: SP's - Rosh kneeling for the Kothos twins' heal is not pushed or pulled
+				continue;
+			}
+
 			if (push_list[x]->client)
 			{
 				modPowerLevel = WP_AbsorbConversion(push_list[x], push_list[x]->client->ps.fd.forcePowerLevel[FP_ABSORB], self, powerUse, powerLevel, forcePowerNeeded[self->client->ps.fd.forcePowerLevel[powerUse]][powerUse]);
@@ -4355,7 +4364,8 @@ void ForceThrow( gentity_t *self, qboolean pull )
 							dirLen = VectorLength(pushDir);
 
 							if (BG_KnockDownable(&push_list[x]->client->ps) && 
-								((!(JK2O_TWEAKFORCE & FT_JK2KNOCKDOWN) && (dirLen <= (64*((modPowerLevel - otherPushPower)-1)))) || ((JK2O_TWEAKFORCE & FT_JK2KNOCKDOWN) && (dirLen <= 128))) )  
+								((!(JK2O_TWEAKFORCE & FT_JK2KNOCKDOWN) && (dirLen <= (64*((modPowerLevel - otherPushPower)-1)))) || ((JK2O_TWEAKFORCE & FT_JK2KNOCKDOWN) && (dirLen <= 128)))
+								&& !( level.gametype == GT_SINGLE_PLAYER && Jedi_StopKnockdown( push_list[x], self, pushDir ) ) )	// NicJK campaign: SP's WP_ForceKnockdown - force users may flip or roll out of it
 							{ //can only do a knockdown if fairly close
 								push_list[x]->client->ps.forceHandExtend = HANDEXTEND_KNOCKDOWN;
 								push_list[x]->client->ps.forceHandExtendTime = level.time + 700;
@@ -6750,6 +6760,11 @@ qboolean Jedi_DodgeEvasion( gentity_t *self, gentity_t *shooter, trace_t *tr, in
 	if ( !self || !self->client || self->health <= 0 )
 	{
 		return qfalse;
+	}
+
+	if ( level.gametype == GT_SINGLE_PLAYER && self->NPC && self->s.number >= MAX_CLIENTS )
+	{// NicJK campaign: SP's NPC dodge (NPC_AI_Jedi.c)
+		return Jedi_SPDodgeEvasion( self, shooter, hitLoc );
 	}
 
 	if (!g_forceDodge.integer)

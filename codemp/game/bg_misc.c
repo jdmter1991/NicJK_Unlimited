@@ -67,7 +67,7 @@ const char *bgToggleableSurfaces[BG_NUM_TOGGLEABLE_SURFACES] =
 	"r_gear",
 	"l_gear",						//20
 	"nose",
-	"blah4",
+	"force_shield",					// NicJK campaign: SP's assassin droid bubble shield (was the unused "blah4")
 	"blah5",
 	"l_hand",
 	"r_hand",						//25

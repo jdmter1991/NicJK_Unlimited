@@ -1621,6 +1621,46 @@ NicJK campaign: SP's "runscript <ent targetname> scriptname" (OpenJK code/game/g
 script on an entity, or on the first player when only the script is given.
 ==================
 */
+/*
+=================
+Svcmd_Use_f
+
+NicJK campaign: SP's "use <targetname>" (uses every entity with that name, activated by the script player) and
+"use list" (the usable named entities). A cheat, as in SP.
+=================
+*/
+static void Svcmd_Use_f( void ) {
+	char		name[MAX_STRING_CHARS];
+	gentity_t	*activator;
+	int			pnum;
+
+	if ( !sv_cheats.integer ) {
+		trap->Print( "use: cheats are not enabled on this server\n" );
+		return;
+	}
+	trap->Argv( 1, name, sizeof( name ) );
+	if ( !name[0] ) {
+		trap->Print( "'use' takes targetname of ent or 'list' (lists all usable ents)\n" );
+		return;
+	}
+	if ( !Q_stricmp( name, "list" ) ) {
+		int i;
+		trap->Print( "Listing all usable entities:\n" );
+		for ( i = 1; i < MAX_ENTITIESTOTAL; i++ ) {
+			gentity_t *ent = &g_entities[i];
+			if ( i == ENTITYNUM_WORLD || !ent->inuse || !ent->targetname || !ent->targetname[0] || !ent->use ) {
+				continue;
+			}
+			trap->Print( "%s%s\n", ent->targetname, ent->NPC ? " (NPC)" : "" );
+		}
+		trap->Print( "End of list.\n" );
+		return;
+	}
+	pnum = G_CampaignScriptPlayer();
+	activator = pnum >= 0 ? &g_entities[pnum] : &g_entities[ENTITYNUM_WORLD];
+	G_UseTargets2( activator, activator, name );
+}
+
 static void Svcmd_RunScript_f( void ) {
 	char cmd2[MAX_QPATH], cmd3[MAX_QPATH];
 
@@ -1762,6 +1802,7 @@ svcmd_t svcmds[] = {
 	{ "renameAccount",				Svcmd_RenameAccount_f,				qfalse },
 	{ "resetScores",				Svcmd_ResetScores_f,				qfalse },
 	{ "runscript",					Svcmd_RunScript_f,					qfalse },	// NicJK campaign (SP)
+	{ "use",						Svcmd_Use_f,						qfalse },	// NicJK campaign (SP's, a cheat)
 
 	{ "saberDisable",				Svcmd_ToggleSaberDisable_f,			qfalse },
 	{ "saberSystemInfo",			Svcmd_SaberSystemInfo_f,			qfalse },

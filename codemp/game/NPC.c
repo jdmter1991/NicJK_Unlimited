@@ -1390,6 +1390,13 @@ extern void Boba_FlyStop( gentity_t *self );
 extern void NPC_BSWampa_Default( void );
 extern void NPC_BSCreature_Default( void );
 extern qboolean Jedi_CultistDestroyer( gentity_t *self );
+// NicJK campaign: SP's AI for its other classes (NPC_AI_SandCreature.c, NPC_AI_SaberDroid.c,
+// NPC_AI_AssassinDroid.c, NPC_AI_Civilian.c)
+extern void NPC_BehaviorSet_SandCreature( int bState );
+extern void NPC_BSSD_Default( void );
+extern void BubbleShield_Update( void );
+extern void NPC_BSCivilian_Default( int bState );
+
 void NPC_RunBehavior( int team, int bState )
 {
 	if (NPCS.NPC->s.NPC_class == CLASS_VEHICLE &&
@@ -1407,6 +1414,14 @@ void NPC_RunBehavior( int team, int bState )
 		NPC_BSEmplaced();
 		NPC_CheckCharmed();
 		return;
+	}
+	else if ( NPCS.NPC->client->NPC_class == CLASS_SAND_CREATURE )
+	{//NicJK campaign: SP's sand creature
+		NPC_BehaviorSet_SandCreature( bState );
+	}
+	else if ( NPCS.NPC->client->NPC_class == CLASS_SABER_DROID )
+	{//NicJK campaign: SP's saber droid (before the saber users: it has a saber)
+		NPC_BSSD_Default();
 	}
 //	else if ( NPCS.NPC->client->ps.weapon == WP_SABER )		// this is an _extremely_ shitty comparison.. FIXME: make a CLASS_CULTIST? --eez
 	else if ( NPCS.NPC->client->NPC_class == CLASS_JEDI ||
@@ -1520,6 +1535,11 @@ void NPC_RunBehavior( int team, int bState )
 				break;
 			}
 
+			if ( NPCS.NPC->client->NPC_class == CLASS_ASSASSIN_DROID )
+			{//NicJK campaign: SP's assassin droid bubble shield
+				BubbleShield_Update();
+			}
+
 			if ( NPCS.NPC->enemy && NPCS.NPC->s.weapon == WP_NONE && bState != BS_HUNT_AND_KILL && !trap->ICARUS_TaskIDPending( (sharedEntity_t *)NPCS.NPC, TID_MOVE_NAV ) )
 			{//if in battle and have no weapon, run away, fixme: when in BS_HUNT_AND_KILL, they just stand there
 				if ( bState != BS_FLEE )
@@ -1557,7 +1577,12 @@ void NPC_RunBehavior( int team, int bState )
 		case NPCTEAM_NEUTRAL:
 
 			// special cases for enemy droids
-			if ( NPCS.NPC->client->NPC_class == CLASS_PROTOCOL || NPCS.NPC->client->NPC_class == CLASS_UGNAUGHT ||
+			if ( level.gametype == GT_SINGLE_PLAYER
+				&& ( NPCS.NPC->client->NPC_class == CLASS_UGNAUGHT || NPCS.NPC->client->NPC_class == CLASS_JAWA ) )
+			{//NicJK campaign: SP's - they surrender or run from whoever attacks them
+				NPC_BSCivilian_Default( bState );
+			}
+			else if ( NPCS.NPC->client->NPC_class == CLASS_PROTOCOL || NPCS.NPC->client->NPC_class == CLASS_UGNAUGHT ||
 				NPCS.NPC->client->NPC_class == CLASS_JAWA)
 			{
 				NPC_BehaviorSet_Default(bState);

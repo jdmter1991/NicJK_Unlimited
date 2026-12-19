@@ -2214,9 +2214,16 @@ void		G_CampaignInit( void );
 gentity_t	*G_CampaignSelectSpawnPoint( gentity_t *ent, vec3_t origin, vec3_t angles );
 qboolean	G_CampaignShouldFireSpawnTargets( gentity_t *spot );
 void		G_CampaignChangeMap( const char *mapname, const char *spawntarget, qboolean hub );
+void		G_CampaignLevelChangeSpawn( gentity_t *self );	// SP's target_level_change keys
+void		G_CampaignLevelChange( gentity_t *self );		// SP's target_level_change use
+// NicJK campaign: SP's playersave per player, and SP's menus between levels (step 3)
+void		G_CampaignClientSpawn( gentity_t *ent, gentity_t *spawnPoint );
+void		G_CampaignClientDisconnect( int clientNum );
+qboolean	G_CampaignClientCommand( gentity_t *ent, const char *cmd );
 void		G_CampaignUpdateScriptPlayer( void );
 void		G_ICARUS_CheckTasksCompleted( gentity_t *ent );	// g_ICARUScb.c
 int			G_CampaignScriptPlayer( void );
+void		G_CampaignBringOthers( gentity_t *leader, const vec3_t dest, float yaw );	// co-op: a script moved the script player
 // NicJK campaign: SP's campaign screens (g_campaign.c; drawn by cgame/cg_campaignui.c)
 #define CAMPAIGN_SET_OBJ_HIDE		0	// SP's SET_OBJ_* (objectives.h)
 #define CAMPAIGN_SET_OBJ_SHOW		1
@@ -2262,3 +2269,16 @@ qboolean	G_CampaignCameraClientThink( gentity_t *ent, usercmd_t *ucmd );
 qboolean	Rosh_BeingHealed( gentity_t *self );
 qboolean	Rosh_TwinPresent( gentity_t *self );
 qboolean	Rosh_TwinNearBy( gentity_t *self );
+// NPC_AI_Jedi.c - NicJK campaign: SP's boss classes (Tavion, Kyle, Desann, Alora, ...)
+qboolean	Jedi_StopKnockdown( gentity_t *self, gentity_t *pusher, const vec3_t pushDir );
+qboolean	Jedi_BossShieldLightning( gentity_t *self );
+qboolean	Jedi_SPDodgeEvasion( gentity_t *self, gentity_t *shooter, int hitLoc );
+void		NPC_TavionScepter_Precache( void );
+void		NPC_TavionSithSword_Precache( void );
+// NicJK campaign: SP's other classes
+void		AssassinDroid_ShieldOff( gentity_t *self );
+int			AssassinDroid_CheckArmor( gentity_t *ent, int damage, int mod );
+void		SandCreature_ReleaseVictim( gentity_t *self );
+void		NPC_Rancor_Precache( void );
+void		NPC_MutantRancor_Precache( void );
+void		NPC_EvasionSaber( void );

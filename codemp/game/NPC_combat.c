@@ -1151,6 +1151,20 @@ void WeaponThink( qboolean inCombat )
 		return;
 	}
 
+	if ( level.gametype == GT_SINGLE_PLAYER )
+	{// NicJK campaign: SP's - the assassin droid can't shoot while its shield is up, nobody fires while cloaked
+		if ( (NPCS.NPC->flags&FL_SHIELDED) && NPCS.NPC->client->NPC_class == CLASS_ASSASSIN_DROID )
+		{
+			NPCS.ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK);
+			return;
+		}
+		if ( NPCS.NPC->client->ps.powerups[PW_CLOAKED] )
+		{
+			NPCS.ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK);
+			return;
+		}
+	}
+
 //MCG - Begin
 	//For now, no-one runs out of ammo
 	if(NPCS.NPC->client->ps.ammo[ weaponData[NPCS.client->ps.weapon].ammoIndex ] < 10)	// checkme

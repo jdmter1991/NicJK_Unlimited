@@ -3045,6 +3045,15 @@ void G_HeldByMonster( gentity_t *ent, usercmd_t *ucmd )
 		&& ent->client->ps.hasLookTarget )//NOTE: lookTarget is an entity number, so this presumes that client 0 is NOT a Rancor...
 	{
 		gentity_t *monster = &g_entities[ent->client->ps.lookTarget];
+		if ( level.gametype == GT_SINGLE_PLAYER
+			&& ( !monster->inuse || !monster->client || monster->health <= 0
+				|| ( monster->s.NPC_class == CLASS_WAMPA && monster->activator != ent ) ) )
+		{// NicJK campaign: SP's - my captor is gone (died or removed by a script): let go
+			ent->client->ps.eFlags2 &= ~EF2_HELD_BY_MONSTER;
+			ent->client->ps.hasLookTarget = qfalse;
+			ent->client->ps.lookTarget = 0;
+			return;
+		}
 		if ( monster && monster->client )
 		{
 			//take the monster's waypoint as your own
@@ -3061,6 +3070,11 @@ void G_HeldByMonster( gentity_t *ent, usercmd_t *ucmd )
 					ent->client->ps.origin,
 					ent->client->ps.viewangles,
 					NULL );
+			}
+			else if ( monster->s.NPC_class == CLASS_WAMPA && level.gametype == GT_SINGLE_PLAYER )
+			{// NicJK campaign: SP's wampa holds its victim in its right hand (NPC_AI_Wampa.c)
+				BG_AttachToRancor( monster->ghoul2, monster->r.currentAngles[YAW], monster->r.currentOrigin, level.time,
+					NULL, monster->modelScale, qfalse, ent->client->ps.origin, NULL, NULL );
 			}
 			VectorClear( ent->client->ps.velocity );
 			G_SetOrigin( ent, ent->client->ps.origin );
@@ -4973,6 +4987,9 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 	}
 	else if ( ent->r.svFlags & SVF_BOT ) {
 		pmove.tracemask = MASK_PLAYERSOLID | CONTENTS_MONSTERCLIP;
+	}
+	else if ( client->NPC_class == CLASS_SAND_CREATURE ) {
+		pmove.tracemask = ent->clipmask;	// NicJK campaign: SP's - the sand creature moves through bodies under the sand
 	}
 	else {
 		pmove.tracemask = MASK_PLAYERSOLID;

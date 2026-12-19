@@ -101,6 +101,7 @@ extern void CrystalCratePain			(gentity_t *self, gentity_t *attacker, int damage
 extern void TurretPain					(gentity_t *self, gentity_t *attacker, int damage);
 extern void NPC_Wampa_Pain				(gentity_t *self, gentity_t *attacker, int damage);
 extern void NPC_Rancor_Pain				(gentity_t *self, gentity_t *attacker, int damage);
+extern void SandCreature_Pain			(gentity_t *self, gentity_t *attacker, int damage);	// NicJK campaign
 
 int WP_SetSaberModel( gclient_t *client, class_t npcClass )
 {
@@ -139,7 +140,13 @@ PAIN_FUNC *NPC_PainFunc( gentity_t *ent )
 		// troopers get special pain
 		case CLASS_STORMTROOPER:
 		case CLASS_SWAMPTROOPER:
+		case CLASS_SABOTEUR:	// NicJK campaign: SP's troopers' pain
+		case CLASS_NOGHRI:
 			func = NPC_ST_Pain;
+			break;
+
+		case CLASS_SAND_CREATURE:	// NicJK campaign: SP's
+			func = SandCreature_Pain;
 			break;
 
 		case CLASS_SEEKER:
@@ -230,6 +237,14 @@ NPC_SetMiscDefaultData
 */
 
 extern void G_CreateG2AttachedWeaponModel( gentity_t *ent, const char *weaponModel, int boltNum, int weaponNum );
+// NicJK campaign: SP's other classes (NPC_AI_SandCreature.c, NPC_AI_AssassinDroid.c, NPC_AI_Stormtrooper.c,
+// NPC_AI_Howler.c)
+extern void SandCreature_ClearTimers( gentity_t *ent );
+extern void NPC_SandCreature_Precache( void );
+extern void AssassinDroid_Init( gentity_t *self );
+extern void Saboteur_Cloak( gentity_t *self );
+extern void NPC_Saboteur_Precache( void );
+extern void Howler_ClearTimers( gentity_t *self );
 void NPC_SetMiscDefaultData( gentity_t *ent )
 {
 	if ( ent->spawnflags & SFB_CINEMATIC )
@@ -278,7 +293,72 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
 		ent->mass = 1000;//???
 		ent->flags |= FL_NO_KNOCKBACK;
 		ent->pain = NPC_Rancor_Pain;
-		ent->health *= 4;
+		if ( level.gametype == GT_SINGLE_PLAYER )
+		{// NicJK campaign: SP's - the .npc file's health; the mutant is heavier and smashes through breakables
+			ent->NPC->aiFlags |= NPCAI_NAV_THROUGH_BREAKABLES;
+			if ( Q_stricmp( "mutant_rancor", ent->NPC_type ) == 0 )
+			{
+				ent->spawnflags |= 1;//just so I know it's a mutant rancor as opposed to a normal one
+				ent->mass = 2000;
+			}
+		}
+		else
+		{
+			ent->health *= 4;
+		}
+	}
+	if ( level.gametype == GT_SINGLE_PLAYER )
+	{// NicJK campaign: SP's NPC_SetMiscDefaultData class blocks
+		if ( ent->client->NPC_class == CLASS_SAND_CREATURE )
+		{
+			NPC_SandCreature_Precache();
+			ent->clipmask = CONTENTS_SOLID|CONTENTS_MONSTERCLIP;//it can go through others
+			ent->r.contents = 0;//can't be hit?
+			ent->takedamage = qfalse;//can't be killed
+			ent->flags |= FL_NO_KNOCKBACK;
+			ent->pain = SandCreature_Pain;
+			ent->s.g2radius = 255;
+			SandCreature_ClearTimers( ent );
+		}
+		else if ( ent->client->NPC_class == CLASS_SABER_DROID )
+		{
+			ent->flags |= FL_NO_KNOCKBACK;
+		}
+		else if ( ent->client->NPC_class == CLASS_SABOTEUR )
+		{//can cloak
+			NPC_Saboteur_Precache();
+			ent->NPC->aiFlags |= NPCAI_SHIELDS;//give them the ability to cloak
+			if ( ent->spawnflags & 16 )
+			{//start cloaked
+				Saboteur_Cloak( ent );
+			}
+		}
+		else if ( ent->client->NPC_class == CLASS_ASSASSIN_DROID )
+		{
+			AssassinDroid_Init( ent );
+		}
+		else if ( ent->client->NPC_class == CLASS_HOWLER )
+		{
+			Howler_ClearTimers( ent );
+			ent->NPC->scriptFlags |= SCF_NO_FALLTODEATH;
+			ent->flags |= FL_NO_IMPACT_DMG;
+		}
+		// SP's G_ClassSetDontFlee
+		switch ( ent->client->NPC_class )
+		{
+		case CLASS_SABER_DROID:
+		case CLASS_ASSASSIN_DROID:
+		case CLASS_ALORA:
+		case CLASS_SAND_CREATURE:
+			ent->NPC->scriptFlags |= SCF_DONT_FLEE;
+			break;
+		default:
+			break;
+		}
+		if ( ent->spawnflags & 4096 )
+		{
+			ent->NPC->scriptFlags |= SCF_NO_GROUPS;//don't use combat points or group AI
+		}
 	}
 	// NicJK campaign: SP's per-type defaults (OpenJK code/game/NPC_spawn.cpp NPC_SetMiscDefaultData)
 	if ( Q_stricmp( "DKothos", ent->NPC_type ) == 0
@@ -319,6 +399,10 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
 	{
 		ent->NPC->aiFlags |= NPCAI_SUBBOSS_CHARACTER;
 	}
+	if ( level.gametype == GT_SINGLE_PLAYER && (ent->client->ps.stats[STAT_WEAPONS] & (1<<WP_SCEPTER)) )
+	{// NicJK campaign: SP's NPC_PrecacheByClassName("tavion_scepter")
+		NPC_TavionScepter_Precache();
+	}
 	if ( !Q_stricmp( "Yoda", ent->NPC_type ) )
 	{//FIXME: extern this into NPC.cfg?
 		ent->NPC->scriptFlags |= SCF_NO_FORCE;//force powers don't work on him
@@ -339,6 +423,13 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
 	//	ent->client->ps.SetSaberLength( 0 );
 		WP_SaberInitBladeData( ent );
 		ent->client->ps.saberHolstered = 2;
+		if ( level.gametype == GT_SINGLE_PLAYER && ent->client->saber[0].type == SABER_SITH_SWORD )
+		{// NicJK campaign: SP's NPC_Begin - Tavion's Sith sword: how many times can she recharge?
+			NPC_TavionSithSword_Precache();
+			ent->count = g_npcspskill.integer*2;
+			//To make sure she can do it at least once
+			ent->flags |= FL_UNDYING;
+		}
 	//	G_CreateG2AttachedWeaponModel( ent, ent->client->ps.saber[0].model, ent->handRBolt, 0 );
 	//	if ( ent->client->ps.dualSabers )
 	//	{
@@ -3731,6 +3822,11 @@ SHY - Spawner is shy
 */
 void SP_NPC_Monster_Rancor( gentity_t *self)
 {
+	if ( level.gametype == GT_SINGLE_PLAYER && (self->spawnflags & 1) )
+	{// NicJK campaign: SP's MUTANT spawnflag
+		self->NPC_type = "mutant_rancor";
+	}
+	else
 	self->NPC_type = "rancor";
 
 	SP_NPC_spawner( self );

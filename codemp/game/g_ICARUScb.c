@@ -7731,6 +7731,10 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		if ( ent->client )
 		{//NicJK campaign: a player / NPC moves its own position (SP's G_SetOrigin does) - else it snaps back
 			Q3_SetOrigin( entID, vector_data );
+			if ( entID < MAX_CLIENTS )
+			{//co-op: the other players come along (SP has one player)
+				G_CampaignBringOthers( ent, vector_data, ent->client->ps.viewangles[YAW] );
+			}
 		}
 		else
 		{

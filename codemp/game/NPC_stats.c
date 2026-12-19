@@ -881,6 +881,27 @@ void NPC_Precache ( gentity_t *spawner )
 		}
 	}
 
+	if ( level.gametype == GT_SINGLE_PLAYER && spawner->NPC_type )
+	{// NicJK campaign: SP's NPC_PrecacheByClassName
+		if ( !Q_stricmp( "rancor", spawner->NPC_type ) )
+		{
+			NPC_Rancor_Precache();
+		}
+		else if ( !Q_stricmp( "mutant_rancor", spawner->NPC_type ) )
+		{
+			NPC_Rancor_Precache();
+			NPC_MutantRancor_Precache();
+		}
+		else if ( !Q_stricmp( "tavion_scepter", spawner->NPC_type ) )
+		{
+			NPC_TavionScepter_Precache();
+		}
+		else if ( !Q_stricmp( "tavion_sith_sword", spawner->NPC_type ) )
+		{
+			NPC_TavionSithSword_Precache();
+		}
+	}
+
 	//precache this NPC's possible weapons
 	NPC_PrecacheWeapons( (team_t)playerTeam, spawner->spawnflags, spawner->NPC_type );
 
@@ -3613,6 +3634,15 @@ Ghoul2 Insert Start
 			{
 				trap->GetUserinfo( pnum, userinfo, sizeof( userinfo ) );
 				Q_strncpyz( model, Info_ValueForKey( userinfo, "model" ), sizeof( model ) );
+			}
+			if ( !model[0] )
+			{//the map spawns before anyone has (re)connected: the campaign player of the previous level, else the
+			 //host's own model (a listen server)
+				trap->Cvar_VariableStringBuffer( "g_campaignPlayerModel", model, sizeof( model ) );
+				if ( !model[0] && !trap->Cvar_VariableIntegerValue( "dedicated" ) )
+				{
+					trap->Cvar_VariableStringBuffer( "model", model, sizeof( model ) );
+				}
 			}
 			if ( !model[0] )
 			{

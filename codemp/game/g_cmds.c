@@ -9414,6 +9414,10 @@ void ClientCommand( int clientNum ) {
 		return;
 	//end rww
 
+	// NicJK campaign: SP's menus between levels (/mission, /forcepoint, /loadout, /campaignmenu)
+	if ( level.gametype == GT_SINGLE_PLAYER && G_CampaignClientCommand( ent, cmd ) )
+		return;
+
 	command = (command_t *)Q_LinearSearch( cmd, commands, numCommands, sizeof( commands[0] ), cmdcmp );
 	if ( !command )
 	{

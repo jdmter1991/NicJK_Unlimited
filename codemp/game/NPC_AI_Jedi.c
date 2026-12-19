@@ -1414,9 +1414,745 @@ static void Jedi_CheckDecreaseSaberAnimLevel( void )
 	}
 }
 
+/*
+==============================================================================
+NicJK campaign: SP's boss classes (OpenJK code/game/AI_Jedi.cpp, GPLv2) - kicks, backing off from spin attacks,
+boss Kyle's grab, Tavion's scepter beam and slam and her Sith sword recharge. They only run in the campaign
+(GT_SINGLE_PLAYER): the NPCs of the other game types keep MP's Jedi AI.
+==============================================================================
+*/
+#define JEDI_SPCAMPAIGN()	( level.gametype == GT_SINGLE_PLAYER )
+
+extern qboolean PM_InOnGroundAnim( int anim );
+extern qboolean BG_SuperBreakWinAnim( int anim );
+extern qboolean BG_SuperBreakLoseAnim( int anim );
+extern qboolean BG_StabDownAnim( int anim );
+extern qboolean G_InGetUpAnim( playerState_t *ps );
+extern qboolean G_CanBeEnemy( gentity_t *self, gentity_t *enemy );
+extern void G_GetBoltPosition( gentity_t *self, int boltIndex, vec3_t pos, int modelIndex );
+extern float NPC_EnemyRangeFromBolt( int boltIndex );
+extern qboolean G_EntIsBreakable( int entityNum );
+extern qboolean PM_PainAnim( int anim );
+extern void G_Knockdown( gentity_t *victim );
+
+#define JEDI_KICK_RANGE		16.0f	// SP's STAFF_KICK_RANGE
+
+void NPC_TavionScepter_Precache( void )
+{
+	G_EffectIndex( "scepter/beam_warmup.efx" );
+	G_EffectIndex( "scepter/beam.efx" );
+	G_EffectIndex( "scepter/slam_warmup.efx" );
+	G_EffectIndex( "scepter/slam.efx" );
+	G_EffectIndex( "scepter/impact.efx" );
+	G_SoundIndex( "sound/weapons/scepter/loop.wav" );
+	G_SoundIndex( "sound/weapons/scepter/slam_warmup.wav" );
+	G_SoundIndex( "sound/weapons/scepter/beam_warmup.wav" );
+}
+
+void NPC_TavionSithSword_Precache( void )
+{
+	G_EffectIndex( "scepter/recharge.efx" );
+	G_EffectIndex( "scepter/invincibility.efx" );
+	G_EffectIndex( "scepter/sword.efx" );
+	G_SoundIndex( "sound/weapons/scepter/recharge.wav" );
+}
+
+// SP's Jedi_StartBackOff: back away from a spin attack
+static void Jedi_StartBackOff( void )
+{
+	TIMER_Set( NPCS.NPC, "roamTime", -level.time );
+	TIMER_Set( NPCS.NPC, "strafeLeft", -level.time );
+	TIMER_Set( NPCS.NPC, "strafeRight", -level.time );
+	TIMER_Set( NPCS.NPC, "walking", -level.time );
+	TIMER_Set( NPCS.NPC, "moveforward", -level.time );
+	TIMER_Set( NPCS.NPC, "movenone", -level.time );
+	TIMER_Set( NPCS.NPC, "moveright", -level.time );
+	TIMER_Set( NPCS.NPC, "moveleft", -level.time );
+	TIMER_Set( NPCS.NPC, "movecenter", -level.time );
+	TIMER_Set( NPCS.NPC, "moveback", 1000 );
+	NPCS.ucmd.forwardmove = -127;
+	NPCS.ucmd.rightmove = 0;
+	NPCS.ucmd.upmove = 0;
+	if ( d_JediAI.integer )
+	{
+		Com_Printf( "%s backing off from spin attack!\n", NPCS.NPC->NPC_type );
+	}
+	TIMER_Set( NPCS.NPC, "specialEvasion", 1000 );
+	TIMER_Set( NPCS.NPC, "noRetreat", -level.time );
+	if ( PM_PainAnim( NPCS.NPC->client->ps.legsAnim ) )
+	{
+		NPCS.NPC->client->ps.legsTimer = 0;
+	}
+	VectorClear( NPCS.NPC->client->ps.moveDir );
+}
+
+// SP's Jedi_StopKnockdown: a force user may flip or roll out of a knockdown instead (bosses always do)
+qboolean Jedi_StopKnockdown( gentity_t *self, gentity_t *pusher, const vec3_t pushDir )
+{
+	vec3_t	pDir, fwd, right, ang;
+	float	fDot, rDot;
+	int		strafeTime;
+
+	if ( !self || !self->client || self->s.number < MAX_CLIENTS || !self->NPC )
+	{//only NPCs
+		return qfalse;
+	}
+	if ( self->client->ps.fd.forcePowerLevel[FP_LEVITATION] < FORCE_LEVEL_1 )
+	{//only force-users
+		return qfalse;
+	}
+	if ( self->health <= 0 || Rosh_BeingHealed( self ) )
+	{
+		return qfalse;
+	}
+	if ( self->NPC->aiFlags & NPCAI_BOSS_CHARACTER )
+	{//bosses always get out of a knockdown
+	}
+	else if ( Q_irand( 0, RANK_CAPTAIN+5 ) > self->NPC->rank )
+	{//lower their rank, the more likely they are fall down
+		return qfalse;
+	}
+
+	VectorSet( ang, 0, self->r.currentAngles[YAW], 0 );
+	strafeTime = Q_irand( 1000, 2000 );
+	AngleVectors( ang, fwd, right, NULL );
+	VectorNormalize2( pushDir, pDir );
+	fDot = DotProduct( pDir, fwd );
+	rDot = DotProduct( pDir, right );
+
+	//flip or roll with it (MP: the AI's strafe/move timers steer it next think)
+	if ( fDot >= 0.4f )
+	{
+		TIMER_Set( self, "moveforward", strafeTime );
+	}
+	else if ( fDot <= -0.4f )
+	{
+		TIMER_Set( self, "moveback", strafeTime );
+	}
+	else if ( rDot > 0 )
+	{
+		TIMER_Set( self, "strafeRight", strafeTime );
+		TIMER_Set( self, "strafeLeft", -1 );
+	}
+	else
+	{
+		TIMER_Set( self, "strafeLeft", strafeTime );
+		TIMER_Set( self, "strafeRight", -1 );
+	}
+	G_AddEvent( self, EV_JUMP, 0 );
+	if ( !Q_irand( 0, 1 ) )
+	{//flip
+		self->client->ps.fd.forceJumpCharge = 280;
+	}
+	else
+	{//roll
+		TIMER_Set( self, "duck", strafeTime );
+	}
+	self->painDebounceTime = 0;//so we do something
+	return qtrue;
+}
+
+// SP's Jedi_DecideKick
+static qboolean Jedi_DecideKick( void )
+{
+	if ( PM_InKnockDown( &NPCS.NPC->client->ps ) )
+	{
+		return qfalse;
+	}
+	if ( BG_InRoll( &NPCS.NPC->client->ps, NPCS.NPC->client->ps.legsAnim ) )
+	{
+		return qfalse;
+	}
+	if ( G_InGetUpAnim( &NPCS.NPC->client->ps ) )
+	{
+		return qfalse;
+	}
+	if ( !NPCS.NPC->enemy || (NPCS.NPC->enemy->s.number < MAX_CLIENTS && NPCS.NPC->enemy->health <= 0) )
+	{//have no enemy or enemy is a dead player
+		return qfalse;
+	}
+	if ( Q_irand( 0, RANK_CAPTAIN+5 ) > NPCS.NPCInfo->rank )
+	{//low chance, based on rank
+		return qfalse;
+	}
+	if ( Q_irand( 0, 10 ) > NPCS.NPCInfo->stats.aggression )
+	{//the madder the better
+		return qfalse;
+	}
+	if ( !TIMER_Done( NPCS.NPC, "kickDebounce" ) )
+	{//just did one
+		return qfalse;
+	}
+	if ( NPCS.NPC->client->ps.weapon == WP_SABER )
+	{
+		if ( NPCS.NPC->client->saber[0].saberFlags & SFL_NO_KICKS )
+		{
+			return qfalse;
+		}
+		else if ( NPCS.NPC->client->saber[1].model[0]
+			&& (NPCS.NPC->client->saber[1].saberFlags & SFL_NO_KICKS) )
+		{
+			return qfalse;
+		}
+	}
+	//go for it!
+	return qtrue;
+}
+
+// SP's G_CanKickEntity / G_EnemyInKickRange
+static qboolean Jedi_CanKickEntity( gentity_t *self, gentity_t *target )
+{
+	float range;
+
+	if ( !target || !target->client || target->health <= 0 || PM_InKnockDown( &target->client->ps ) )
+	{
+		return qfalse;
+	}
+	if ( fabs( target->r.currentOrigin[2] - self->r.currentOrigin[2] ) > 32.0f )
+	{
+		return qfalse;
+	}
+	range = self->r.maxs[0]*1.5f + target->r.maxs[0]*1.5f + JEDI_KICK_RANGE;
+	return ( DistanceHorizontalSquared( self->r.currentOrigin, target->r.currentOrigin ) <= range*range ) ? qtrue : qfalse;
+}
+
+// SP's G_PickAutoKick: which side the enemy is on (on the ground only - SP's in-air kicks are left to MP's own moves)
+static int Jedi_PickAutoKick( gentity_t *self, gentity_t *enemy )
+{
+	vec3_t	v_fwd, v_rt, enemyDir, fwdAngs;
+	float	fDot, rDot;
+
+	if ( !enemy || self->client->ps.groundEntityNum == ENTITYNUM_NONE )
+	{
+		return LS_NONE;
+	}
+	VectorSet( fwdAngs, 0, self->client->ps.viewangles[YAW], 0 );
+	VectorSubtract( enemy->r.currentOrigin, self->r.currentOrigin, enemyDir );
+	VectorNormalize( enemyDir );
+	AngleVectors( fwdAngs, v_fwd, v_rt, NULL );
+	fDot = DotProduct( enemyDir, v_fwd );
+	rDot = DotProduct( enemyDir, v_rt );
+	if ( fabs( rDot ) > 0.5f && fabs( fDot ) < 0.5f )
+	{//generally to one side
+		return ( rDot > 0 ) ? LS_KICK_R : LS_KICK_L;
+	}
+	else if ( fabs( fDot ) > 0.5f && fabs( rDot ) < 0.5f )
+	{//generally in front or behind us
+		return ( fDot > 0 ) ? LS_KICK_F : LS_KICK_B;
+	}
+	return LS_NONE;//diagonal to us, kick would miss
+}
+
+// SP's G_PickAutoMultiKick (allowSingles qfalse): the spin and double kicks for enemies on more than one side
+static int Jedi_PickAutoMultiKick( gentity_t *self )
+{
+	int			touch[MAX_GENTITIES];
+	vec3_t		mins, maxs;
+	int			i, num;
+	const float	radius = self->r.maxs[0]*1.5f*2.0f + JEDI_KICK_RANGE + 24.0f;
+	int			front = 0, back = 0, right = 0, left = 0;
+
+	if ( self->client->ps.groundEntityNum == ENTITYNUM_NONE )
+	{//can't do the multikicks in air
+		return LS_NONE;
+	}
+	for ( i = 0; i < 3; i++ )
+	{
+		mins[i] = self->r.currentOrigin[i] - radius;
+		maxs[i] = self->r.currentOrigin[i] + radius;
+	}
+	num = trap->EntitiesInBox( mins, maxs, touch, MAX_GENTITIES );
+	for ( i = 0; i < num; i++ )
+	{
+		gentity_t *ent = &g_entities[touch[i]];
+
+		if ( ent == self || !ent->inuse || !ent->client || ent->health <= 0
+			|| ent->client->playerTeam == self->client->playerTeam
+			|| DistanceSquared( ent->r.currentOrigin, self->r.currentOrigin ) > radius*radius )
+		{
+			continue;
+		}
+		switch ( Jedi_PickAutoKick( self, ent ) )
+		{
+		case LS_KICK_F: front++; break;
+		case LS_KICK_B: back++; break;
+		case LS_KICK_R: right++; break;
+		case LS_KICK_L: left++; break;
+		default: break;
+		}
+	}
+	if ( front && back && (front+back)-(right+left) > 1 )
+	{
+		return LS_KICK_BF;
+	}
+	else if ( right && left && (right+left)-(front+back) > 1 )
+	{
+		return LS_KICK_RL;
+	}
+	else if ( (front || back) && (right || left) )
+	{
+		return LS_KICK_S;
+	}
+	return LS_NONE;
+}
+
+// does the kick: MP's kick traces run off the legs anim (w_saber.c G_KickSomeMofos)
+static qboolean Jedi_DoKick( int kickMove )
+{
+	gentity_t *self = NPCS.NPC;
+
+	if ( kickMove == LS_NONE )
+	{
+		return qfalse;
+	}
+	NPC_SetAnim( self, SETANIM_BOTH, saberMoveData[kickMove].animToUse, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+	if ( self->client->ps.legsAnim != saberMoveData[kickMove].animToUse )
+	{//no such anim on this skeleton
+		return qfalse;
+	}
+	self->client->ps.saberMove = kickMove;
+	self->client->ps.weaponTime = self->client->ps.legsTimer;
+	NPCS.ucmd.forwardmove = NPCS.ucmd.rightmove = NPCS.ucmd.upmove = 0;
+	NPCS.ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK);
+	VectorClear( self->client->ps.moveDir );
+	return qtrue;
+}
+
+// SP's kick check of Jedi_CombatDistance: a multi kick, or a single one at the enemy
+static qboolean Jedi_TryKick( void )
+{
+	if ( !Jedi_DecideKick() )
+	{
+		return qfalse;
+	}
+	if ( Jedi_DoKick( Jedi_PickAutoMultiKick( NPCS.NPC ) )
+		|| ( Jedi_CanKickEntity( NPCS.NPC, NPCS.NPC->enemy ) && Jedi_DoKick( Jedi_PickAutoKick( NPCS.NPC, NPCS.NPC->enemy ) ) ) )
+	{//kicked!
+		TIMER_Set( NPCS.NPC, "kickDebounce", Q_irand( 3000, 10000 ) );
+		return qtrue;
+	}
+	return qfalse;
+}
+
+//===============================================================================================
+//KYLE BOSS
+//===============================================================================================
+// SP's Kyle_CanDoGrab
+static qboolean Kyle_CanDoGrab( void )
+{
+	gentity_t *self = NPCS.NPC;
+
+	if ( self->client->NPC_class == CLASS_KYLE && (self->spawnflags&1) )
+	{//Boss Kyle
+		if ( self->enemy && self->enemy->client && self->enemy->health > 0 )
+		{//have a valid enemy
+			if ( TIMER_Done( self, "grabEnemyDebounce" ) )
+			{//okay to grab again
+				if ( self->client->ps.groundEntityNum != ENTITYNUM_NONE
+					&& self->enemy->client->ps.groundEntityNum != ENTITYNUM_NONE )
+				{//me and enemy are on ground
+					if ( !PM_InOnGroundAnim( self->enemy->client->ps.legsAnim ) && !self->enemy->client->grappleState
+						&& !BG_InGrappleMove( self->enemy->client->ps.torsoAnim ) )
+					{
+						if ( (self->client->ps.weaponTime <= 200 || self->client->ps.torsoAnim == BOTH_KYLE_GRAB)
+							&& !self->client->ps.saberInFlight )
+						{
+							if ( fabs( self->enemy->r.currentOrigin[2] - self->r.currentOrigin[2] ) <= 8.0f )
+							{//close to same level of ground
+								if ( DistanceSquared( self->enemy->r.currentOrigin, self->r.currentOrigin ) <= 10000.0f )
+								{
+									return qtrue;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return qfalse;
+}
+
+// SP's Kyle_GrabEnemy (SP: a LOCK_KYLE_GRAB1/2 saber lock): MP's grapple holds (w_saber.c) - the punches or the knee
+// throw, with the victim in its matching anim; w_saber.c's grapple code does the blows (with SP's timing here)
+static void Kyle_GrabEnemy( void )
+{
+	gentity_t	*self = NPCS.NPC;
+	gentity_t	*victim = self->enemy;
+	const int	torture = Q_irand( 0, 1 ) ? BOTH_KYLE_PA_1 : BOTH_KYLE_PA_2;
+	const int	held = ( torture == BOTH_KYLE_PA_1 ) ? BOTH_PLAYER_PA_1 : BOTH_PLAYER_PA_2;
+
+	G_SetAnim( self, NULL, SETANIM_BOTH, torture, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, 0 );
+	if ( self->client->ps.torsoAnim != torture )
+	{
+		return;
+	}
+	self->client->ps.weaponTime = self->client->ps.torsoTimer;
+	self->client->grappleIndex = victim->s.number;
+	self->client->grappleState = 1;
+	victim->client->grappleIndex = self->s.number;
+	victim->client->grappleState = 20;
+
+	G_SetAnim( victim, NULL, SETANIM_BOTH, held, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, 0 );
+	if ( victim->client->ps.weapon == WP_SABER && !victim->client->ps.saberHolstered )
+	{//turn it off
+		WP_DeactivateSaber( victim, qfalse );
+	}
+	if ( victim->client->ps.torsoTimer < self->client->ps.torsoTimer )
+	{
+		victim->client->ps.torsoTimer = victim->client->ps.legsTimer = self->client->ps.torsoTimer;
+	}
+	victim->client->ps.weaponTime = victim->client->ps.torsoTimer;
+	VectorClear( victim->client->ps.velocity );
+	TIMER_Set( self, "grabEnemyDebounce", self->client->ps.torsoTimer + Q_irand( 4000, 20000 ) );
+}
+
+// SP's Kyle_TryGrab: reach out for him
+static void Kyle_TryGrab( void )
+{
+	gentity_t *self = NPCS.NPC;
+
+	NPC_SetAnim( self, SETANIM_BOTH, BOTH_KYLE_GRAB, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+	self->client->ps.torsoTimer += 200;
+	self->client->ps.legsTimer = self->client->ps.torsoTimer;
+	self->client->ps.weaponTime = self->client->ps.torsoTimer;
+	self->client->ps.saberMove = LS_READY;
+	VectorClear( self->client->ps.velocity );
+	VectorClear( self->client->ps.moveDir );
+	NPCS.ucmd.rightmove = NPCS.ucmd.forwardmove = NPCS.ucmd.upmove = 0;
+	self->painDebounceTime = level.time + self->client->ps.torsoTimer;
+	WP_DeactivateSaber( self, qfalse );
+}
+
+// SP's check, while reaching: grab him or miss (MP: before w_saber.c's player grab gives up at 300 ms, its
+// hand-sized trace is not SP's reach)
+static qboolean Kyle_CheckGrab( float reach )
+{
+	gentity_t *self = NPCS.NPC;
+
+	if ( self->client->ps.torsoAnim != BOTH_KYLE_GRAB || self->client->grappleState )
+	{
+		return qfalse;
+	}
+	if ( self->client->ps.torsoTimer <= 350 )
+	{
+		if ( Kyle_CanDoGrab() && NPC_EnemyRangeFromBolt( self->client->renderInfo.handRBolt ) <= reach )
+		{//grab him!
+			Kyle_GrabEnemy();
+		}
+		else
+		{
+			NPC_SetAnim( self, SETANIM_BOTH, BOTH_KYLE_MISS, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+			self->client->ps.weaponTime = self->client->ps.torsoTimer;
+		}
+	}
+	return qtrue;
+}
+
+//===============================================================================================
+//TAVION BOSS
+//===============================================================================================
+// where the scepter is: SP's scepter model in her left hand (MP draws no second weapon - its beam comes from her
+// left hand)
+static void Tavion_ScepterPoint( gentity_t *self, vec3_t base, vec3_t dir )
+{
+	vec3_t angles;
+
+	if ( self->client->renderInfo.handLBolt >= 0 && self->ghoul2 )
+	{
+		G_GetBoltPosition( self, self->client->renderInfo.handLBolt, base, 0 );
+	}
+	else
+	{
+		VectorCopy( self->client->renderInfo.eyePoint, base );
+	}
+	if ( self->enemy )
+	{//SP aims the beam with her arm at the enemy
+		vec3_t target;
+		VectorCopy( self->enemy->r.currentOrigin, target );
+		if ( self->enemy->client )
+		{
+			target[2] += self->enemy->client->ps.viewheight * 0.5f;
+		}
+		VectorSubtract( target, base, dir );
+	}
+	else
+	{
+		VectorSet( angles, self->client->ps.viewangles[PITCH], self->client->ps.viewangles[YAW], 0 );
+		AngleVectors( angles, dir, NULL, NULL );
+	}
+	VectorNormalize( dir );
+}
+
+// SP's Tavion_ScepterDamage: the beam's hits
+static void Tavion_ScepterDamage( void )
+{
+	gentity_t	*self = NPCS.NPC;
+	vec3_t		base, dir, tip;
+	trace_t		trace;
+
+	if ( !( self->client->ps.stats[STAT_WEAPONS] & (1<<WP_SCEPTER) ) )
+	{
+		return;
+	}
+	Tavion_ScepterPoint( self, base, dir );
+	VectorMA( base, 512, dir, tip );
+	trap->Trace( &trace, base, vec3_origin, vec3_origin, tip, self->s.number, MASK_SHOT, qfalse, 0, 0 );
+	if ( TIMER_Done( self, "scepterBeamFx" ) )
+	{//MP has no bolted effect: the beam is played again along her aim every so often
+		G_PlayEffectID( G_EffectIndex( "scepter/beam.efx" ), base, dir );
+		TIMER_Set( self, "scepterBeamFx", 200 );
+	}
+	if ( trace.fraction < 1.0f )
+	{//hit something
+		gentity_t *traceEnt = &g_entities[trace.entityNum];
+
+		G_PlayEffectID( G_EffectIndex( "scepter/impact.efx" ), trace.endpos, trace.plane.normal );
+		if ( traceEnt->takedamage
+			&& (!traceEnt->client || traceEnt == self->enemy || traceEnt->client->NPC_class != self->client->NPC_class) )
+		{//smack
+			int dmg = Q_irand( 10, 20 )*(g_npcspskill.integer+1);
+			G_Damage( traceEnt, self, self, vec3_origin, trace.endpos, dmg, DAMAGE_NO_KNOCKBACK, MOD_SABER );
+			if ( traceEnt->client )
+			{
+				if ( !Q_irand( 0, 2 ) )
+				{
+					G_AddVoiceEvent( self, Q_irand( EV_CONFUSE1, EV_CONFUSE2 ), 10000 );
+				}
+				else
+				{
+					G_AddVoiceEvent( self, EV_JDETECTED3, 10000 );
+				}
+				G_Throw( traceEnt, dir, Q_flrand( 50, 80 ) );
+				if ( traceEnt->health > 0 && !Q_irand( 0, 2 ) )
+				{//do pain on enemy
+					G_Knockdown( traceEnt );
+				}
+			}
+		}
+	}
+}
+
+// SP's Tavion_ScepterSlam: everyone within 300 of where the scepter hits the floor is thrown and knocked down
+static void Tavion_ScepterSlam( void )
+{
+	gentity_t	*self = NPCS.NPC;
+	vec3_t		handle, bottom, dir, mins, maxs, entDir;
+	trace_t		trace;
+	int			touch[MAX_GENTITIES];
+	int			numEnts, i;
+	const float	radius = 300.0f;
+	const float	halfRad = ( radius/2 );
+
+	Tavion_ScepterPoint( self, handle, dir );
+	VectorCopy( handle, bottom );
+	bottom[2] -= 128.0f;
+	trap->Trace( &trace, handle, vec3_origin, vec3_origin, bottom, self->s.number, MASK_SHOT, qfalse, 0, 0 );
+	G_PlayEffectID( G_EffectIndex( "scepter/slam.efx" ), trace.endpos, trace.plane.normal );
+
+	for ( i = 0; i < 3; i++ )
+	{
+		mins[i] = trace.endpos[i] - radius;
+		maxs[i] = trace.endpos[i] + radius;
+	}
+	numEnts = trap->EntitiesInBox( mins, maxs, touch, MAX_GENTITIES );
+	for ( i = 0; i < numEnts; i++ )
+	{
+		gentity_t	*ent = &g_entities[touch[i]];
+		float		dist;
+
+		if ( !ent->inuse || ent == self || (ent->flags & FL_NO_KNOCKBACK) )
+		{
+			continue;
+		}
+		if ( !ent->client )
+		{//must be a client
+			if ( G_EntIsBreakable( ent->s.number ) )
+			{//damage breakables within range, but not as much
+				G_Damage( ent, self, self, vec3_origin, ent->r.currentOrigin, 100, 0, MOD_SABER );
+			}
+			continue;
+		}
+		if ( ent->client->ps.eFlags2 & EF2_HELD_BY_MONSTER )
+		{//can't be one being held
+			continue;
+		}
+		VectorSubtract( ent->r.currentOrigin, trace.endpos, entDir );
+		dist = VectorNormalize( entDir );
+		if ( dist <= radius )
+		{
+			if ( dist < halfRad )
+			{//close enough to do damage, too
+				G_Damage( ent, self, self, vec3_origin, ent->r.currentOrigin, Q_irand( 20, 30 ), DAMAGE_NO_KNOCKBACK, MOD_SABER );
+			}
+			if ( ent->client->NPC_class != CLASS_RANCOR && ent->client->NPC_class != CLASS_ATST )
+			{
+				float throwStr;
+				if ( g_npcspskill.integer > 1 )
+				{
+					throwStr = 10.0f+((radius-dist)/2.0f);
+					if ( throwStr > 150.0f )
+					{
+						throwStr = 150.0f;
+					}
+				}
+				else
+				{
+					throwStr = 10.0f+((radius-dist)/4.0f);
+					if ( throwStr > 85.0f )
+					{
+						throwStr = 85.0f;
+					}
+				}
+				entDir[2] += 0.1f;
+				VectorNormalize( entDir );
+				G_Throw( ent, entDir, throwStr );
+				if ( ent->health > 0 && ( dist < halfRad || ent->client->ps.groundEntityNum != ENTITYNUM_NONE ) )
+				{//within range of my fist or within ground-shaking range and not in the air
+					G_Knockdown( ent );
+				}
+			}
+		}
+	}
+}
+
+static void Tavion_HoldStill( gentity_t *self )
+{
+	self->painDebounceTime = level.time + self->client->ps.torsoTimer;
+	self->client->ps.pm_time = self->client->ps.torsoTimer;
+	self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+	VectorClear( self->client->ps.velocity );
+	VectorClear( self->client->ps.moveDir );
+}
+
+// SP's Tavion_StartScepterBeam
+static void Tavion_StartScepterBeam( void )
+{
+	gentity_t	*self = NPCS.NPC;
+	vec3_t		base, dir;
+
+	Tavion_ScepterPoint( self, base, dir );
+	G_PlayEffectID( G_EffectIndex( "scepter/beam_warmup.efx" ), base, dir );
+	G_SoundOnEnt( self, CHAN_ITEM, "sound/weapons/scepter/beam_warmup.wav" );
+	self->client->ps.legsTimer = self->client->ps.torsoTimer = 0;
+	NPC_SetAnim( self, SETANIM_BOTH, BOTH_SCEPTER_START, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+	self->client->ps.torsoTimer += 200;
+	self->client->ps.legsTimer = self->client->ps.torsoTimer;
+	Tavion_HoldStill( self );
+}
+
+// SP's Tavion_StartScepterSlam
+static void Tavion_StartScepterSlam( void )
+{
+	gentity_t	*self = NPCS.NPC;
+	vec3_t		base, dir;
+
+	Tavion_ScepterPoint( self, base, dir );
+	G_PlayEffectID( G_EffectIndex( "scepter/slam_warmup.efx" ), base, dir );
+	G_SoundOnEnt( self, CHAN_ITEM, "sound/weapons/scepter/slam_warmup.wav" );
+	self->client->ps.legsTimer = self->client->ps.torsoTimer = 0;
+	NPC_SetAnim( self, SETANIM_BOTH, BOTH_TAVION_SCEPTERGROUND, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+	Tavion_HoldStill( self );
+	self->count = 0;
+}
+
+static qboolean Tavion_HasSithSword( gentity_t *self )
+{
+	return ( self->client->ps.weapon == WP_SABER && self->client->saber[0].type == SABER_SITH_SWORD ) ? qtrue : qfalse;
+}
+
+// SP's Tavion_SithSwordRecharge: she powers up with the sword - healing while in the anim, then invincible for 10
+// seconds; the last of these (count) makes her mortal
+static void Tavion_SithSwordRecharge( void )
+{
+	gentity_t *self = NPCS.NPC;
+
+	if ( self->client->ps.torsoAnim != BOTH_TAVION_SWORDPOWER
+		&& self->count
+		&& TIMER_Done( self, "rechargeDebounce" )
+		&& Tavion_HasSithSword( self ) )
+	{
+		self->s.loopSound = G_SoundIndex( "sound/weapons/scepter/recharge.wav" );
+		self->client->ps.legsTimer = self->client->ps.torsoTimer = 0;
+		NPC_SetAnim( self, SETANIM_BOTH, BOTH_TAVION_SWORDPOWER, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+		G_PlayEffectID( G_EffectIndex( "scepter/recharge.efx" ), self->client->renderInfo.handRPoint, vec3_origin );
+		Tavion_HoldStill( self );
+		self->client->invincibleTime = level.time + self->client->ps.torsoTimer + 10000;
+		G_PlayEffectID( G_EffectIndex( "scepter/invincibility.efx" ), self->r.currentOrigin, vec3_origin );
+		TIMER_Set( self, "rechargeDebounce", self->client->ps.torsoTimer + 10000 + Q_irand( 10000, 20000 ) );
+		self->count--;
+		//now you have a chance of killing her
+		self->flags &= ~FL_UNDYING;
+	}
+}
+
+// SP's Jedi_CheckKataAttack: top-level guys and bosses now and then turn an attack into their kata
+static qboolean Jedi_CheckKataAttack( void )
+{
+	if ( NPCS.NPCInfo->rank >= RANK_LT_COMM )
+	{//only top-level guys and bosses do this
+		if ( (NPCS.ucmd.buttons & BUTTON_ATTACK) && !(NPCS.ucmd.buttons & BUTTON_ALT_ATTACK) )
+		{//attacking, not already going to do a kata move somehow
+			if ( NPCS.NPC->client->ps.groundEntityNum != ENTITYNUM_NONE )
+			{//on the ground
+				if ( NPCS.ucmd.upmove <= 0 && NPCS.NPC->client->ps.fd.forceJumpCharge <= 0 )
+				{//not going to try to jump
+					if ( Q_irand( 0, g_npcspskill.integer+1 ) //50% chance on easy, 66% on medium, 75% on hard
+						&& !Q_irand( 0, 9 ) )//10% chance overall
+					{//base on skill level (MP: attack + alt attack standing still is the kata)
+						NPCS.ucmd.upmove = 0;
+						NPCS.ucmd.forwardmove = NPCS.ucmd.rightmove = 0;
+						VectorClear( NPCS.NPC->client->ps.moveDir );
+						NPCS.ucmd.buttons |= BUTTON_ALT_ATTACK;
+						return qtrue;
+					}
+				}
+			}
+		}
+	}
+	return qfalse;
+}
+
+// SP's boss lightning check (wp_saber.cpp ForceLightningDamage): Luke, Desann, Tavion and Kyle shield themselves
+qboolean Jedi_BossShieldLightning( gentity_t *self )
+{
+	int parts;
+
+	if ( !JEDI_SPCAMPAIGN() || !self || !self->client || self->health <= 0 || !self->NPC
+		|| !(self->NPC->aiFlags & NPCAI_BOSS_CHARACTER) )
+	{
+		return qfalse;
+	}
+	if ( self->client->ps.groundEntityNum != ENTITYNUM_NONE && !BG_SpinningSaberAnim( self->client->ps.legsAnim )
+		&& !BG_FlippingAnim( self->client->ps.legsAnim ) && !PM_RollingAnim( self->client->ps.legsAnim ) )
+	{//if on a surface and not in a spin or flip, play full body resist
+		parts = SETANIM_BOTH;
+	}
+	else
+	{//play resist just in torso
+		parts = SETANIM_TORSO;
+	}
+	NPC_SetAnim( self, parts, BOTH_RESISTPUSH, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+	Jedi_PlayDeflectSound( self );
+	return qtrue;
+}
+
 extern void ForceDrain( gentity_t *self );
 static void Jedi_CombatDistance( int enemy_dist )
 {//FIXME: for many of these checks, what we really want is horizontal distance to enemy
+	if ( JEDI_SPCAMPAIGN()
+		&& enemy_dist < 128
+		&& NPCS.NPC->enemy
+		&& NPCS.NPC->enemy->client
+		&& (NPCS.NPC->enemy->client->ps.torsoAnim == BOTH_SPINATTACK6
+			|| NPCS.NPC->enemy->client->ps.torsoAnim == BOTH_SPINATTACK7 ) )
+	{//NicJK campaign: SP's - whoa, back off!!!
+		if ( Q_irand( -3, NPCS.NPCInfo->rank ) > RANK_CREWMAN )
+		{
+			Jedi_StartBackOff();
+			return;
+		}
+	}
 	if ( NPCS.NPC->client->ps.fd.forcePowersActive&(1<<FP_GRIP) &&
 		NPCS.NPC->client->ps.fd.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_1 )
 	{//when gripping, don't move
@@ -1467,6 +2203,14 @@ static void Jedi_CombatDistance( int enemy_dist )
 		{
 			Jedi_Advance();
 		}
+	}
+	else if ( JEDI_SPCAMPAIGN() && NPCS.NPC->client->ps.legsAnim == BOTH_ALORA_SPIN_THROW )
+	{//NicJK campaign: SP's - don't move at all
+	}
+	else if ( JEDI_SPCAMPAIGN() && NPCS.NPC->client->ps.torsoAnim == BOTH_KYLE_GRAB )
+	{//NicJK campaign: SP's - see if we grabbed enemy (else just sit here)
+		Kyle_CheckGrab( 72.0f );
+		return;
 	}
 	else if ( NPCS.NPC->client->ps.saberInFlight &&
 		!PM_SaberInBrokenParry( NPCS.NPC->client->ps.saberMove )
@@ -1557,6 +2301,10 @@ static void Jedi_CombatDistance( int enemy_dist )
 			}
 			else
 			{
+				if ( JEDI_SPCAMPAIGN() && Jedi_TryKick() )
+				{//NicJK campaign: SP's - kicked!
+					return;
+				}
 				ForceThrow( NPCS.NPC, qfalse );
 			}
 		}
@@ -1576,6 +2324,23 @@ static void Jedi_CombatDistance( int enemy_dist )
 	}
 	else if ( enemy_dist <= -16 )
 	{//we're too damn close!
+		if ( JEDI_SPCAMPAIGN() )
+		{//NicJK campaign: SP's - boss Kyle's grab, Tavion's scepter slam, a kick
+			if ( !Q_irand( 0, 30 ) && Kyle_CanDoGrab() )
+			{
+				Kyle_TryGrab();
+				return;
+			}
+			else if ( (NPCS.NPC->client->ps.stats[STAT_WEAPONS] & (1<<WP_SCEPTER)) && !Q_irand( 0, 20 ) )
+			{
+				Tavion_StartScepterSlam();
+				return;
+			}
+			if ( Jedi_TryKick() )
+			{
+				return;
+			}
+		}
 		Jedi_Retreat();
 	}
 	else if ( enemy_dist <= 0 )
@@ -1583,6 +2348,23 @@ static void Jedi_CombatDistance( int enemy_dist )
 		//if we are attacking, see if we should stop
 		if ( NPCS.NPCInfo->stats.aggression < 4 )
 		{//back off and defend
+			if ( JEDI_SPCAMPAIGN() )
+			{//NicJK campaign: SP's - boss Kyle's grab, Tavion's scepter slam, a kick
+				if ( !Q_irand( 0, 30 ) && Kyle_CanDoGrab() )
+				{
+					Kyle_TryGrab();
+					return;
+				}
+				else if ( (NPCS.NPC->client->ps.stats[STAT_WEAPONS] & (1<<WP_SCEPTER)) && !Q_irand( 0, 20 ) )
+				{
+					Tavion_StartScepterSlam();
+					return;
+				}
+				if ( Jedi_TryKick() )
+				{
+					return;
+				}
+			}
 			Jedi_Retreat();
 		}
 	}
@@ -1593,7 +2375,20 @@ static void Jedi_CombatDistance( int enemy_dist )
 			&& NPCS.NPC->health < NPCS.NPC->client->pers.maxHealth*0.75f
 			&& !Q_irand( 0, 2 ) )
 		{
-			if ( (NPCS.NPC->client->ps.fd.forcePowersKnown&(1<<FP_HEAL)) != 0
+			if ( JEDI_SPCAMPAIGN()
+				&& NPCS.NPC->enemy
+				&& NPCS.NPC->enemy->s.number < MAX_CLIENTS
+				&& NPCS.NPC->client->NPC_class != CLASS_KYLE
+				&& ((NPCS.NPCInfo->aiFlags&NPCAI_BOSS_CHARACTER) || NPCS.NPC->client->NPC_class == CLASS_SHADOWTROOPER)
+				&& Q_irand( 0, 3-g_npcspskill.integer ) )
+			{//NicJK campaign: SP's - hmm, bosses should do this less against the player
+			}
+			else if ( JEDI_SPCAMPAIGN() && Tavion_HasSithSword( NPCS.NPC ) )
+			{//NicJK campaign: SP's
+				Tavion_SithSwordRecharge();
+				usedForce = qtrue;
+			}
+			else if ( (NPCS.NPC->client->ps.fd.forcePowersKnown&(1<<FP_HEAL)) != 0
 				&& (NPCS.NPC->client->ps.fd.forcePowersActive&(1<<FP_HEAL)) == 0
 				&& Q_irand( 0, 1 ) )
 			{
@@ -1640,7 +2435,17 @@ static void Jedi_CombatDistance( int enemy_dist )
 		{//approach enemy
 			if ( !usedForce )
 			{
-				Jedi_Advance();
+				if ( JEDI_SPCAMPAIGN()
+					&& NPCS.NPC->enemy
+					&& NPCS.NPC->enemy->client
+					&& (NPCS.NPC->enemy->client->ps.torsoAnim == BOTH_SPINATTACK6
+						|| NPCS.NPC->enemy->client->ps.torsoAnim == BOTH_SPINATTACK7 ) )
+				{//NicJK campaign: SP's - stay put!
+				}
+				else
+				{
+					Jedi_Advance();
+				}
 			}
 		}
 	}
@@ -1705,8 +2510,36 @@ static void Jedi_CombatDistance( int enemy_dist )
 					}
 				}
 			}
+			if ( JEDI_SPCAMPAIGN()
+				&& NPCS.NPC->client->NPC_class == CLASS_KYLE
+				&& (NPCS.NPC->spawnflags&1)
+				&& (NPCS.NPC->enemy && NPCS.NPC->enemy->client && !NPCS.NPC->enemy->client->ps.saberInFlight)
+				&& TIMER_Done( NPCS.NPC, "kyleTakesSaber" )
+				&& !Q_irand( 0, 20 ) )
+			{//NicJK campaign: SP's - boss Kyle pulls
+				ForceThrow( NPCS.NPC, qtrue );
+				return;
+			}
+			else if ( JEDI_SPCAMPAIGN()
+				&& (NPCS.NPC->client->ps.stats[STAT_WEAPONS] & (1<<WP_SCEPTER))
+				&& !Q_irand( 0, 20 ) )
+			{//NicJK campaign: SP's - Tavion's scepter beam
+				Tavion_StartScepterBeam();
+				return;
+			}
 			chanceScale = 0;
-			if ( NPCS.NPC->client->NPC_class == CLASS_DESANN || !Q_stricmp("Yoda",NPCS.NPC->NPC_type) )
+			if ( JEDI_SPCAMPAIGN() && NPCS.NPC->client->NPC_class == CLASS_KYLE && (NPCS.NPC->spawnflags&1) )
+			{//NicJK campaign: SP's
+				chanceScale = 4;
+			}
+			else if ( JEDI_SPCAMPAIGN()
+				&& NPCS.NPC->enemy
+				&& NPCS.NPC->enemy->s.number < MAX_CLIENTS
+				&& ((NPCS.NPCInfo->aiFlags&NPCAI_BOSS_CHARACTER) || NPCS.NPC->client->NPC_class == CLASS_SHADOWTROOPER) )
+			{//NicJK campaign: SP's - hmm, bosses do this less against player
+				chanceScale = 8 - g_npcspskill.integer*2;
+			}
+			else if ( NPCS.NPC->client->NPC_class == CLASS_DESANN || !Q_stricmp("Yoda",NPCS.NPC->NPC_type) )
 			{
 				chanceScale = 1;
 			}
@@ -1816,8 +2649,17 @@ static void Jedi_CombatDistance( int enemy_dist )
 	}
 	else
 	{//we're not close enough to attack, but not far enough away to be safe
+		if ( JEDI_SPCAMPAIGN() && !Q_irand( 0, 30 ) && Kyle_CanDoGrab() )
+		{//NicJK campaign: SP's
+			Kyle_TryGrab();
+			return;
+		}
 		if ( NPCS.NPCInfo->stats.aggression < 4 )
 		{//back off and defend
+			if ( JEDI_SPCAMPAIGN() && Jedi_TryKick() )
+			{//NicJK campaign: SP's - kicked!
+				return;
+			}
 			Jedi_Retreat();
 		}
 		else if ( NPCS.NPCInfo->stats.aggression > 5 )
@@ -2451,6 +3293,125 @@ NOTE: always blocking projectiles in this func!
 -------------------------
 */
 extern qboolean G_FindClosestPointOnLineSegment( const vec3_t start, const vec3_t end, const vec3_t from, vec3_t result );
+// NicJK campaign: SP's Jedi_InNoAIAnim - in special moves only boss-level guys (rank commander+) still parry and act
+static qboolean Jedi_InNoAIAnim( gentity_t *self )
+{
+	if ( !self || !self->client )
+	{//wtf???
+		return qtrue;
+	}
+	if ( self->NPC && self->NPC->rank >= RANK_COMMANDER )
+	{//boss-level guys can multitask, the rest need to chill out during special moves
+		return qfalse;
+	}
+	if ( BG_KickingAnim( self->client->ps.legsAnim )
+		|| BG_StabDownAnim( self->client->ps.legsAnim )
+		|| BG_InRoll( &self->client->ps, self->client->ps.legsAnim )
+		|| BG_SaberInKata( self->client->ps.saberMove )
+		|| BG_SuperBreakWinAnim( self->client->ps.torsoAnim )
+		|| BG_SuperBreakLoseAnim( self->client->ps.torsoAnim ) )
+	{
+		return qtrue;
+	}
+	switch ( self->client->ps.legsAnim )
+	{
+	case BOTH_BUTTERFLY_LEFT:
+	case BOTH_BUTTERFLY_RIGHT:
+	case BOTH_BUTTERFLY_FL1:
+	case BOTH_BUTTERFLY_FR1:
+	case BOTH_FLIP_F:
+	case BOTH_FLIP_B:
+	case BOTH_FLIP_L:
+	case BOTH_FLIP_R:
+	case BOTH_DODGE_FL:
+	case BOTH_DODGE_FR:
+	case BOTH_DODGE_BL:
+	case BOTH_DODGE_BR:
+	case BOTH_DODGE_L:
+	case BOTH_DODGE_R:
+	case BOTH_DODGE_HOLD_FL:
+	case BOTH_DODGE_HOLD_FR:
+	case BOTH_DODGE_HOLD_BL:
+	case BOTH_DODGE_HOLD_BR:
+	case BOTH_DODGE_HOLD_L:
+	case BOTH_DODGE_HOLD_R:
+	case BOTH_FORCEWALLRUNFLIP_START:
+	case BOTH_JUMPATTACK6:
+	case BOTH_JUMPATTACK7:
+	case BOTH_JUMPFLIPSLASHDOWN1:
+	case BOTH_JUMPFLIPSTABDOWN:
+	case BOTH_FORCELEAP2_T__B_:
+	case BOTH_ROLL_STAB:
+	case BOTH_SPINATTACK6:
+	case BOTH_SPINATTACK7:
+	case BOTH_PULL_IMPALE_STAB:
+	case BOTH_PULL_IMPALE_SWING:
+	case BOTH_A6_FB:
+	case BOTH_A6_LR:
+	case BOTH_A7_HILT:
+		return qtrue;
+	}
+	return qfalse;
+}
+
+// NicJK campaign: SP's Jedi_CheckJumpEvasionSafety - an evasion jump that would land off a ledge is cancelled (SP's
+// NAV_MoveDirSafe; MP has no such brushes: a trace for floor where the jump goes)
+static qboolean Jedi_JumpDirSafe( gentity_t *self, vec3_t dir, float dist )
+{
+	vec3_t	end, down;
+	trace_t	trace;
+
+	VectorMA( self->r.currentOrigin, dist, dir, end );
+	trap->Trace( &trace, self->r.currentOrigin, self->r.mins, self->r.maxs, end, self->s.number, self->clipmask, qfalse, 0, 0 );
+	VectorCopy( trace.endpos, end );
+	VectorCopy( end, down );
+	down[2] -= 256.0f;
+	trap->Trace( &trace, end, self->r.mins, self->r.maxs, down, self->s.number, self->clipmask|CONTENTS_LAVA|CONTENTS_SLIME, qfalse, 0, 0 );
+	if ( trace.fraction >= 1.0f || trace.startsolid || (trace.contents & (CONTENTS_LAVA|CONTENTS_SLIME)) )
+	{//a drop or something deadly
+		return qfalse;
+	}
+	return qtrue;
+}
+
+static void Jedi_CheckJumpEvasionSafety( gentity_t *self, usercmd_t *cmd, evasionType_t evasionType )
+{
+	if ( evasionType != EVASION_OTHER//not a FlipEvasion, which does it's own safety checks
+		&& self->client->ps.groundEntityNum != ENTITYNUM_NONE )
+	{//on terra firma right now
+		if ( self->client->ps.velocity[2] > 0
+			|| self->client->ps.fd.forceJumpCharge
+			|| cmd->upmove > 0 )
+		{//going to jump
+			vec3_t	fwd, rt, angs, moveDir;
+			float	speed = self->client->ps.speed > 0 ? self->client->ps.speed : 200.0f;
+
+			VectorSet( angs, 0, self->client->ps.viewangles[YAW], 0 );
+			AngleVectors( angs, fwd, rt, NULL );
+			VectorScale( fwd, cmd->forwardmove, moveDir );
+			VectorMA( moveDir, cmd->rightmove, rt, moveDir );
+			if ( VectorNormalize( moveDir ) > 0 && !Jedi_JumpDirSafe( self, moveDir, speed ) )
+			{//we can't jump in the dir we're pushing in: cancel the evasion
+				self->client->ps.velocity[2] = 0;
+				self->client->ps.fd.forceJumpCharge = 0;
+				cmd->upmove = 0;
+			}
+			else if ( self->client->ps.velocity[0] || self->client->ps.velocity[1] )
+			{//sliding
+				vec3_t jumpDir;
+				float jumpDist = VectorNormalize2( self->client->ps.velocity, jumpDir );
+				jumpDir[2] = 0;
+				if ( VectorNormalize( jumpDir ) > 0 && !Jedi_JumpDirSafe( self, jumpDir, jumpDist ) )
+				{//this jump combined with our momentum would send us off a ledge, so cancel it
+					self->client->ps.velocity[2] = 0;
+					self->client->ps.fd.forceJumpCharge = 0;
+					cmd->upmove = 0;
+				}
+			}
+		}
+	}
+}
+
 evasionType_t Jedi_SaberBlockGo( gentity_t *self, usercmd_t *cmd, vec3_t pHitloc, vec3_t phitDir, gentity_t *incoming, float dist ) //dist = 0.0f
 {
 	vec3_t hitloc, hitdir, diff, fwdangles={0,0,0}, right;
@@ -2460,6 +3421,23 @@ evasionType_t Jedi_SaberBlockGo( gentity_t *self, usercmd_t *cmd, vec3_t pHitloc
 	int	  dodgeAnim = -1;
 	qboolean	saberBusy = qfalse, doDodge = qfalse;
 	evasionType_t	evasionType = EVASION_NONE;
+
+	if ( JEDI_SPCAMPAIGN() && self && self->client )
+	{//NicJK campaign: SP's
+		if ( Rosh_BeingHealed( self ) )
+		{
+			return EVASION_NONE;
+		}
+		if ( BG_InSpecialJump( self->client->ps.legsAnim )
+			&& BG_SaberInSpecialAttack( self->client->ps.torsoAnim ) )
+		{
+			return EVASION_NONE;
+		}
+		if ( Jedi_InNoAIAnim( self ) )
+		{
+			return EVASION_NONE;
+		}
+	}
 
 	//FIXME: if we don't have our saber in hand, pick the force throw option or a jump or strafe!
 	//FIXME: reborn don't block enough anymore
@@ -3022,6 +4000,10 @@ evasionType_t Jedi_SaberBlockGo( gentity_t *self, usercmd_t *cmd, vec3_t pHitloc
 	{
 		return EVASION_NONE;
 	}
+	if ( JEDI_SPCAMPAIGN() )
+	{//NicJK campaign: SP's - see if it's okay to jump
+		Jedi_CheckJumpEvasionSafety( self, cmd, evasionType );
+	}
 	//stop taunting
 	TIMER_Set( self, "taunting", 0 );
 	//stop gripping
@@ -3085,6 +4067,165 @@ evasionType_t Jedi_SaberBlockGo( gentity_t *self, usercmd_t *cmd, vec3_t pHitloc
 
 extern float ShortestLineSegBewteen2LineSegs( vec3_t start1, vec3_t end1, vec3_t start2, vec3_t end2, vec3_t close_pnt1, vec3_t close_pnt2 );
 extern int WPDEBUG_SaberColor( saber_colors_t saberColor );
+// NicJK campaign: SP's Jedi_CheckEvadeSpecialAttacks - back away from the player's spin attacks, roll or jump out of
+// the way of his roll-stab
+static evasionType_t Jedi_CheckEvadeSpecialAttacks( void )
+{
+	gentity_t	*self = NPCS.NPC;
+	gentity_t	*enemy;
+	float		minSafeDistSq;
+
+	if ( !JEDI_SPCAMPAIGN() || !self || !self->client )
+	{
+		return EVASION_NONE;
+	}
+	enemy = self->enemy;
+	if ( !enemy || enemy->health <= 0 || !enemy->client )
+	{//don't keep blocking him once he's dead (or if not a client)
+		return EVASION_NONE;
+	}
+	if ( enemy->s.number >= MAX_CLIENTS )
+	{//only do these against player
+		return EVASION_NONE;
+	}
+	if ( !TIMER_Done( self, "specialEvasion" ) )
+	{//still evading from last time
+		return EVASION_NONE;
+	}
+
+	minSafeDistSq = ( self->r.maxs[0]*1.5f + enemy->r.maxs[0]*1.5f + enemy->client->saber[0].blade[0].length + 24.0f );
+	minSafeDistSq *= minSafeDistSq;
+
+	if ( enemy->client->ps.torsoAnim == BOTH_SPINATTACK6
+		|| enemy->client->ps.torsoAnim == BOTH_SPINATTACK7 )
+	{//back away from these
+		if ( (NPCS.NPCInfo->aiFlags&NPCAI_BOSS_CHARACTER)
+			|| self->client->NPC_class == CLASS_SHADOWTROOPER
+			|| self->client->NPC_class == CLASS_ALORA
+			|| Q_irand( 0, NPCS.NPCInfo->rank ) > RANK_LT_JG )
+		{//see if we should back off
+			if ( InFront( self->r.currentOrigin, enemy->r.currentOrigin, enemy->r.currentAngles, 0.0f ) )
+			{//facing me
+				if ( DistanceSquared( self->r.currentOrigin, enemy->r.currentOrigin ) < minSafeDistSq )
+				{//back off!
+					Jedi_StartBackOff();
+					return EVASION_OTHER;
+				}
+			}
+		}
+	}
+	else if ( enemy->client->ps.torsoAnim == BOTH_ROLL_STAB
+		|| ( enemy->client->ps.torsoAnim == BOTH_ROLL_F && (enemy->client->pers.cmd.buttons & BUTTON_ATTACK) ) )
+	{//either already in a roll-stab or may go into one
+		if ( (NPCS.NPCInfo->aiFlags&NPCAI_BOSS_CHARACTER)
+			|| self->client->NPC_class == CLASS_SHADOWTROOPER
+			|| self->client->NPC_class == CLASS_ALORA
+			|| Q_irand( -3, NPCS.NPCInfo->rank ) > RANK_LT_JG )
+		{//see if we should evade
+			vec3_t yawOnlyAngles;
+			VectorSet( yawOnlyAngles, 0, enemy->r.currentAngles[YAW], 0 );
+			if ( InFront( self->r.currentOrigin, enemy->r.currentOrigin, yawOnlyAngles, 0.25f ) )
+			{//facing me
+				const float distSq = DistanceSquared( self->r.currentOrigin, enemy->r.currentOrigin );
+				if ( distSq < minSafeDistSq )
+				{//evade!
+					qboolean doJump = ( enemy->client->ps.torsoAnim == BOTH_ROLL_STAB || distSq < 3000.0f ) ? qtrue : qfalse;//not much time left, just jump!
+					if ( (NPCS.NPCInfo->scriptFlags&SCF_NO_ACROBATICS) || !doJump )
+					{//roll?
+						vec3_t enemyRight, dir2Me;
+						float dot;
+
+						AngleVectors( yawOnlyAngles, NULL, enemyRight, NULL );
+						VectorSubtract( self->r.currentOrigin, enemy->r.currentOrigin, dir2Me );
+						VectorNormalize( dir2Me );
+						dot = DotProduct( enemyRight, dir2Me );
+
+						NPCS.ucmd.forwardmove = 0;
+						TIMER_Start( self, "duck", Q_irand( 500, 1500 ) );
+						NPCS.ucmd.upmove = -127;
+						//NOTE: this *assumes* I'm facing him!
+						if ( dot > 0 )
+						{//I'm to his right
+							if ( !NPC_MoveDirClear( 0, -127, qfalse ) )
+							{//jump instead
+								doJump = qtrue;
+							}
+							else
+							{
+								TIMER_Start( self, "strafeLeft", Q_irand( 500, 1500 ) );
+								TIMER_Set( self, "strafeRight", 0 );
+								NPCS.ucmd.rightmove = -127;
+								if ( self->client->ps.groundEntityNum != ENTITYNUM_NONE )
+								{//just force it
+									NPC_SetAnim( self, SETANIM_BOTH, BOTH_ROLL_L, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+									G_AddEvent( self, EV_ROLL, 0 );
+									self->client->ps.saberMove = LS_NONE;
+								}
+							}
+						}
+						else
+						{//I'm to his left
+							if ( !NPC_MoveDirClear( 0, 127, qfalse ) )
+							{//jump instead
+								doJump = qtrue;
+							}
+							else
+							{
+								TIMER_Start( self, "strafeRight", Q_irand( 500, 1500 ) );
+								TIMER_Set( self, "strafeLeft", 0 );
+								NPCS.ucmd.rightmove = 127;
+								if ( self->client->ps.groundEntityNum != ENTITYNUM_NONE )
+								{//just force it
+									NPC_SetAnim( self, SETANIM_BOTH, BOTH_ROLL_R, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+									G_AddEvent( self, EV_ROLL, 0 );
+									self->client->ps.saberMove = LS_NONE;
+								}
+							}
+						}
+						if ( !doJump )
+						{
+							TIMER_Set( self, "specialEvasion", 3000 );
+							return EVASION_DUCK;
+						}
+					}
+					//didn't roll, do jump
+					if ( self->s.weapon != WP_SABER
+						|| (NPCS.NPCInfo->aiFlags&NPCAI_BOSS_CHARACTER)
+						|| self->client->NPC_class == CLASS_SHADOWTROOPER
+						|| self->client->NPC_class == CLASS_ALORA
+						|| Q_irand( -3, NPCS.NPCInfo->rank ) > RANK_CREWMAN )
+					{//superjump
+						self->client->ps.fd.forceJumpCharge = 320;
+						if ( Q_irand( 0, 2 ) )
+						{//make it a backflip
+							NPCS.ucmd.forwardmove = -127;
+							TIMER_Set( self, "roamTime", -level.time );
+							TIMER_Set( self, "strafeLeft", -level.time );
+							TIMER_Set( self, "strafeRight", -level.time );
+							TIMER_Set( self, "walking", -level.time );
+							TIMER_Set( self, "moveforward", -level.time );
+							TIMER_Set( self, "movenone", -level.time );
+							TIMER_Set( self, "moveright", -level.time );
+							TIMER_Set( self, "moveleft", -level.time );
+							TIMER_Set( self, "movecenter", -level.time );
+							TIMER_Set( self, "moveback", Q_irand( 500, 1000 ) );
+						}
+						TIMER_Set( self, "specialEvasion", 3000 );
+						return EVASION_FJUMP;
+					}
+					else
+					{//normal jump
+						NPCS.ucmd.upmove = 127;
+						TIMER_Set( self, "specialEvasion", 2000 );
+						return EVASION_JUMP;
+					}
+				}
+			}
+		}
+	}
+	return EVASION_NONE;
+}
+
 static qboolean Jedi_SaberBlock( int saberNum, int bladeNum ) //saberNum = 0, bladeNum = 0
 {
 	vec3_t hitloc, saberTipOld, saberTip, top, bottom, axisPoint, saberPoint, dir;//saberBase,
@@ -3313,6 +4454,19 @@ static qboolean Jedi_SaberBlock( int saberNum, int bladeNum ) //saberNum = 0, bl
 		TIMER_Set( NPCS.NPC, "parryReCalcTime", dodgeTime );
 		TIMER_Set( NPCS.NPC, "parryTime", dodgeTime );
 	}
+	if ( JEDI_SPCAMPAIGN()
+		&& evasionType != EVASION_DUCK_PARRY
+		&& evasionType != EVASION_JUMP_PARRY
+		&& evasionType != EVASION_JUMP
+		&& evasionType != EVASION_DUCK
+		&& evasionType != EVASION_FJUMP )
+	{//NicJK campaign: SP's
+		evasionType_t special = Jedi_CheckEvadeSpecialAttacks();
+		if ( special != EVASION_NONE )
+		{//got a new evasion! see if it's okay to jump
+			Jedi_CheckJumpEvasionSafety( NPCS.NPC, &NPCS.ucmd, special );
+		}
+	}
 	return qtrue;
 }
 /*
@@ -3369,6 +4523,10 @@ static void Jedi_EvasionSaber( vec3_t enemy_movedir, float enemy_dist, vec3_t en
 		{
 			return;
 		}
+	}
+	else if ( JEDI_SPCAMPAIGN() && Jedi_CheckEvadeSpecialAttacks() != EVASION_NONE )
+	{//NicJK campaign: SP's
+		return;
 	}
 
 	VectorSubtract( NPCS.NPC->r.currentOrigin, NPCS.NPC->enemy->r.currentOrigin, dirEnemy2Me );
@@ -3741,6 +4899,20 @@ static void Jedi_SetEnemyInfo( vec3_t enemy_dest, vec3_t enemy_dir, float *enemy
 }
 
 extern float WP_SpeedOfMissileForWeapon( int wp, qboolean alt_fire );
+// NicJK campaign: SP's NPC_EvasionSaber - a gun-using commando cultist (saboteur) steps out of a saber's way
+void NPC_EvasionSaber( void )
+{
+	if ( NPCS.ucmd.upmove <= 0//not jumping
+		&& (!NPCS.ucmd.upmove || !NPCS.ucmd.rightmove) )//either just ducking or just strafing (i.e.: not rolling
+	{//see if we need to avoid their saber
+		vec3_t	enemy_dir, enemy_movedir, enemy_dest;
+		float	enemy_dist, enemy_movespeed;
+		//set enemy
+		Jedi_SetEnemyInfo( enemy_dest, enemy_dir, &enemy_dist, enemy_movedir, &enemy_movespeed, 300 );
+		Jedi_EvasionSaber( enemy_movedir, enemy_dist, enemy_dir );
+	}
+}
+
 static void Jedi_FaceEnemy( qboolean doPitch )
 {
 	vec3_t	enemy_eyes, eyes, angles;
@@ -5821,6 +6993,10 @@ static void Jedi_Attack( void )
 			Jedi_FaceEnemy( qtrue );
 		}
 		NPC_UpdateAngles( qtrue, qtrue );
+		if ( JEDI_SPCAMPAIGN() )
+		{//NicJK campaign: SP's - see if we grabbed enemy (else just sit here)
+			Kyle_CheckGrab( 88.0f );
+		}
 		return;
 	}
 
@@ -5849,7 +7025,11 @@ static void Jedi_Attack( void )
 					chance = 3.0f;//he pushes *hard*
 				}
 			}
-			else if ( NPCS.NPC->client->NPC_class == CLASS_TAVION )
+			else if ( NPCS.NPC->client->NPC_class == CLASS_TAVION
+				|| ( JEDI_SPCAMPAIGN()	// NicJK campaign: SP's
+					&& ( NPCS.NPC->client->NPC_class == CLASS_SHADOWTROOPER
+						|| NPCS.NPC->client->NPC_class == CLASS_ALORA
+						|| (NPCS.NPC->client->NPC_class == CLASS_KYLE && (NPCS.NPC->spawnflags&1)) ) ) )
 			{
 				chance = 2.0f+g_npcspskill.value;//from 2 to 4
 			}
@@ -5867,6 +7047,17 @@ static void Jedi_Attack( void )
 				if ( chance > maxChance )
 				{
 					chance = maxChance;
+				}
+			}
+			if ( JEDI_SPCAMPAIGN() )
+			{//NicJK campaign: SP's
+				if ( NPCS.NPCInfo->aiFlags & NPCAI_BOSS_CHARACTER )
+				{
+					chance += Q_irand( 0, 2 );
+				}
+				else if ( NPCS.NPCInfo->aiFlags & NPCAI_SUBBOSS_CHARACTER )
+				{
+					chance += Q_irand( -1, 1 );
 				}
 			}
 		//	if ( flrand( -4.0f, chance ) >= 0.0f && !(NPC->client->ps.pm_flags&PMF_ATTACK_HELD) )
@@ -5918,7 +7109,10 @@ static void Jedi_Attack( void )
 	//FIXME: don't do this if we have other enemies to fight...?
 	if ( NPCS.NPC->enemy )
 	{
-		if ( NPCS.NPC->enemy->health <= 0 && NPCS.NPC->enemy->enemy == NPCS.NPC && NPCS.NPC->client->playerTeam != NPCTEAM_PLAYER )//good guys don't gloat
+		if ( NPCS.NPC->enemy->health <= 0 && NPCS.NPC->enemy->enemy == NPCS.NPC
+			&& ( NPCS.NPC->client->playerTeam != NPCTEAM_PLAYER
+				|| ( JEDI_SPCAMPAIGN() && NPCS.NPC->client->NPC_class == CLASS_KYLE && (NPCS.NPC->spawnflags&1)
+					&& NPCS.NPC->enemy->s.number < MAX_CLIENTS ) ) )//good guys don't gloat (NicJK campaign: SP's - unless it's Kyle having just killed his student)
 		{//my enemy is dead and I killed him
 			NPCS.NPCInfo->enemyCheckDebounceTime = 0;//keep looking for others
 
@@ -5987,7 +7181,11 @@ static void Jedi_Attack( void )
 					}
 					else
 					{//got there
-						if ( NPCS.NPC->health < NPCS.NPC->client->pers.maxHealth
+						if ( JEDI_SPCAMPAIGN() && NPCS.NPC->health < NPCS.NPC->client->pers.maxHealth && Tavion_HasSithSword( NPCS.NPC ) )
+						{//NicJK campaign: SP's
+							Tavion_SithSwordRecharge();
+						}
+						else if ( NPCS.NPC->health < NPCS.NPC->client->pers.maxHealth
 							&& (NPCS.NPC->client->ps.fd.forcePowersKnown&(1<<FP_HEAL)) != 0
 							&& (NPCS.NPC->client->ps.fd.forcePowersActive&(1<<FP_HEAL)) == 0 )
 						{
@@ -6103,9 +7301,14 @@ static void Jedi_Attack( void )
 		}
 	}
 
-	if ( NPCS.NPC->client->NPC_class != CLASS_BOBAFETT )
+	//NicJK campaign: SP's - check for trying a kata move
+	if ( JEDI_SPCAMPAIGN() && Jedi_CheckKataAttack() )
+	{//doing a kata attack
+	}
+	else if ( NPCS.NPC->client->NPC_class != CLASS_BOBAFETT )
 	{
 		if ( NPCS.NPC->client->NPC_class == CLASS_TAVION
+			|| ( JEDI_SPCAMPAIGN() && ( NPCS.NPC->client->NPC_class == CLASS_SHADOWTROOPER || NPCS.NPC->client->NPC_class == CLASS_ALORA ) )
 			|| (g_npcspskill.integer && ( NPCS.NPC->client->NPC_class == CLASS_DESANN || NPCS.NPCInfo->rank >= Q_irand( RANK_CREWMAN, RANK_CAPTAIN ))))
 		{//Tavion will kick in force speed if the player does...
 			if ( NPCS.NPC->enemy
@@ -6130,6 +7333,38 @@ static void Jedi_Attack( void )
 				if ( !Q_irand( 0, chance ) )
 				{
 					ForceSpeed( NPCS.NPC, 0 );
+				}
+			}
+		}
+		//NicJK campaign: SP's - sometimes Alora flips towards you instead of runs
+		if ( JEDI_SPCAMPAIGN() && NPCS.NPC->client->NPC_class == CLASS_ALORA && NPCS.NPC->enemy )
+		{
+			if ( NPCS.ucmd.buttons & BUTTON_ALT_ATTACK )
+			{//chance of doing a special dual saber throw (in SP only an animation)
+				if ( NPCS.NPC->client->ps.fd.saberAnimLevel == SS_DUAL
+					&& !NPCS.NPC->client->ps.saberInFlight )
+				{
+					if ( Distance( NPCS.NPC->enemy->r.currentOrigin, NPCS.NPC->r.currentOrigin ) >= 120 )
+					{
+						NPC_SetAnim( NPCS.NPC, SETANIM_BOTH, BOTH_ALORA_SPIN_THROW, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+						NPCS.NPC->client->ps.weaponTime = NPCS.NPC->client->ps.torsoTimer;
+						NPCS.ucmd.buttons &= ~BUTTON_ALT_ATTACK;
+					}
+				}
+			}
+			else if ( NPCS.ucmd.forwardmove > 0
+				&& fabs( (float)NPCS.ucmd.rightmove ) < 32
+				&& !(NPCS.ucmd.buttons & BUTTON_WALKING)
+				&& !(NPCS.ucmd.buttons & BUTTON_ATTACK)
+				&& NPCS.NPC->client->ps.saberMove == LS_READY
+				&& NPCS.NPC->client->ps.legsAnim == BOTH_RUN_DUAL )
+			{//running at us, not attacking
+				if ( Distance( NPCS.NPC->enemy->r.currentOrigin, NPCS.NPC->r.currentOrigin ) > 80 )
+				{
+					if ( !Q_irand( 0, 6 ) )
+					{
+						NPC_SetAnim( NPCS.NPC, SETANIM_BOTH, Q_irand( BOTH_ALORA_FLIP_1, BOTH_ALORA_FLIP_3 ), SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+					}
 				}
 			}
 		}
@@ -6398,10 +7633,26 @@ static qboolean Jedi_RoshAndTwins( void ) {
 		}
 		NPC_UpdateAngles( qtrue, qtrue );
 	} else if ( NPCS.NPCInfo->aiFlags & NPCAI_ROSH ) {
+		if ( !( self->flags & FL_UNDYING ) || ( self->health != 1 && self->client->invincibleTime <= level.time ) ) {
+			// NicJK: not waiting for the twins - how long he may finish what he is doing once he is
+			TIMER_Set( self, "roshKneelWait", 1500 );
+		}
 		if ( self->flags & FL_UNDYING ) {
 			// Vil and/or Dasariah still around to heal me
 			if ( self->health == 1 || self->client->invincibleTime > level.time ) {
 				if ( Rosh_TwinPresent( self ) ) {
+					if ( self->client->ps.weaponTime > 0 && TIMER_Done( self, "roshKneelWait" )
+						&& self->client->ps.saberLockTime <= level.time ) {
+						// NicJK: SP waits for his attack to end, which there it always does. MP's movement code leaves
+						// weaponTime standing in some states (a thrown or knocked-away saber, kicks and super breaks
+						// held by their timers, hand-extend anims), and this branch, which stops his moves every
+						// think, keeps him in them: he hung there and never knelt. After SP's longest attack he stops.
+						self->client->ps.weaponTime = 0;
+						if ( self->client->ps.forceHandExtend != HANDEXTEND_KNOCKDOWN ) {
+							self->client->ps.forceHandExtend = HANDEXTEND_NONE;
+							self->client->ps.forceHandExtendTime = 0;
+						}
+					}
 					if ( !self->client->ps.weaponTime ) {
 						// not attacking
 						if ( self->client->ps.legsAnim != BOTH_FORCEHEAL_START && self->client->ps.legsAnim != BOTH_FORCEHEAL_STOP ) {
@@ -6422,10 +7673,17 @@ static qboolean Jedi_RoshAndTwins( void ) {
 					self->client->ps.saberBlocked = BLOCKED_NONE;
 					self->client->ps.saberMove = LS_NONE;
 					NPCS.ucmd.forwardmove = NPCS.ucmd.rightmove = NPCS.ucmd.upmove = 0;	// NicJK: no hop out of the kneel
+					self->client->ps.fd.forceJumpCharge = 0;
 					self->painDebounceTime = level.time + 500;
 					self->client->ps.pm_time = 500;
 					self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
-					VectorClear( self->client->ps.velocity );
+					if ( self->client->ps.groundEntityNum != ENTITYNUM_NONE || self->client->ps.velocity[2] > 0 ) {
+						VectorClear( self->client->ps.velocity );
+					} else {
+						// NicJK: in the air he keeps falling - SP clears all of it, and here, with his speed cleared
+						// every think, he hung above the floor in his jump anim
+						self->client->ps.velocity[0] = self->client->ps.velocity[1] = 0;
+					}
 					VectorClear( self->client->ps.moveDir );
 					return qtrue;
 				}
@@ -6450,9 +7708,9 @@ qboolean Jedi_InSpecialMove( void )
 		return qtrue;
 	}
 
-	/*if ( Jedi_InNoAIAnim( NPC ) )
-	{//in special anims, don't do force powers or attacks, just face the enemy
-		if ( NPC->enemy )
+	if ( JEDI_SPCAMPAIGN() && Jedi_InNoAIAnim( NPCS.NPC ) )
+	{//NicJK campaign: SP's - in special anims, don't do force powers or attacks, just face the enemy
+		if ( NPCS.NPC->enemy )
 		{
 			NPC_FaceEnemy( qtrue );
 		}
@@ -6461,7 +7719,7 @@ qboolean Jedi_InSpecialMove( void )
 			NPC_UpdateAngles( qtrue, qtrue );
 		}
 		return qtrue;
-	}*/
+	}
 
 	if ( NPCS.NPC->client->ps.torsoAnim == BOTH_FORCE_DRAIN_GRAB_START
 		|| NPCS.NPC->client->ps.torsoAnim == BOTH_FORCE_DRAIN_GRAB_HOLD )
@@ -6485,25 +7743,43 @@ qboolean Jedi_InSpecialMove( void )
 		NPC_UpdateAngles( qtrue, qtrue );
 		return qtrue;
 	}
-	/*else if ( NPC->client->ps.torsoAnim == BOTH_SCEPTER_HOLD )
+	// NicJK campaign: SP's - Tavion's scepter beam (start, hold, stop) and slam
+	if ( NPCS.NPC->client->ps.torsoAnim == BOTH_SCEPTER_START )
 	{
-		if ( NPC->client->ps.torsoTimer <= 100 )
+		if ( NPCS.NPC->client->ps.torsoTimer <= 100 )
+		{//go into the hold
+			NPCS.NPC->s.loopSound = G_SoundIndex( "sound/weapons/scepter/loop.wav" );
+			NPCS.NPC->client->ps.legsTimer = NPCS.NPC->client->ps.torsoTimer = 0;
+			NPC_SetAnim( NPCS.NPC, SETANIM_BOTH, BOTH_SCEPTER_HOLD, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+			NPCS.NPC->client->ps.torsoTimer += 200;
+			NPCS.NPC->client->ps.legsTimer = NPCS.NPC->client->ps.torsoTimer;
+			Tavion_HoldStill( NPCS.NPC );
+			TIMER_Set( NPCS.NPC, "scepterBeamFx", -level.time );
+		}
+		if ( NPCS.NPC->enemy )
 		{
-			NPC->s.loopSound = 0;
-			G_StopEffect( G_EffectIndex( "scepter/beam.efx" ), NPC->weaponModel[1], NPC->genericBolt1, NPC->s.number );
-			NPC->client->ps.legsTimer = NPC->client->ps.torsoTimer = 0;
-			NPC_SetAnim( NPC, SETANIM_BOTH, BOTH_SCEPTER_STOP, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
-			NPC->painDebounceTime = level.time + NPC->client->ps.torsoTimer;
-			NPC->client->ps.pm_time = NPC->client->ps.torsoTimer;
-			NPC->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
-			VectorClear( NPC->client->ps.velocity );
-			VectorClear( NPC->client->ps.moveDir );
+			NPC_FaceEnemy( qtrue );
+		}
+		else
+		{
+			NPC_UpdateAngles( qtrue, qtrue );
+		}
+		return qtrue;
+	}
+	else if ( NPCS.NPC->client->ps.torsoAnim == BOTH_SCEPTER_HOLD )
+	{
+		if ( NPCS.NPC->client->ps.torsoTimer <= 100 )
+		{
+			NPCS.NPC->s.loopSound = 0;
+			NPCS.NPC->client->ps.legsTimer = NPCS.NPC->client->ps.torsoTimer = 0;
+			NPC_SetAnim( NPCS.NPC, SETANIM_BOTH, BOTH_SCEPTER_STOP, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+			Tavion_HoldStill( NPCS.NPC );
 		}
 		else
 		{
 			Tavion_ScepterDamage();
 		}
-		if ( NPC->enemy )
+		if ( NPCS.NPC->enemy )
 		{
 			NPC_FaceEnemy( qtrue );
 		}
@@ -6513,9 +7789,9 @@ qboolean Jedi_InSpecialMove( void )
 		}
 		return qtrue;
 	}
-	else if ( NPC->client->ps.torsoAnim == BOTH_SCEPTER_STOP )
+	else if ( NPCS.NPC->client->ps.torsoAnim == BOTH_SCEPTER_STOP )
 	{
-		if ( NPC->enemy )
+		if ( NPCS.NPC->enemy )
 		{
 			NPC_FaceEnemy( qtrue );
 		}
@@ -6525,17 +7801,29 @@ qboolean Jedi_InSpecialMove( void )
 		}
 		return qtrue;
 	}
-	else if ( NPC->client->ps.torsoAnim == BOTH_TAVION_SCEPTERGROUND )
+	else if ( NPCS.NPC->client->ps.torsoAnim == BOTH_TAVION_SCEPTERGROUND
+		&& (NPCS.NPC->client->ps.stats[STAT_WEAPONS] & (1<<WP_SCEPTER)) )
 	{
-		if ( NPC->client->ps.torsoTimer <= 1200
-			&& !NPC->count )
+		if ( NPCS.NPC->client->ps.torsoTimer <= 1200
+			&& !NPCS.NPC->count
+			&& !g_bossMelee.integer )	// (with g_bossMelee on, w_saber.c's slam does it)
 		{
 			Tavion_ScepterSlam();
-			NPC->count = 1;
+			NPCS.NPC->count = 1;
 		}
 		NPC_UpdateAngles( qtrue, qtrue );
 		return qtrue;
-	}*/
+	}
+	if ( NPCS.NPC->s.loopSound && JEDI_SPCAMPAIGN() )
+	{//(SP's G_StopEffect when the hold is cut short)
+		if ( NPCS.NPC->s.loopSound == G_SoundIndex( "sound/weapons/scepter/loop.wav" )
+			|| ( NPCS.NPC->client->ps.torsoAnim != BOTH_TAVION_SWORDPOWER
+				&& NPCS.NPC->s.loopSound == G_SoundIndex( "sound/weapons/scepter/recharge.wav" ) ) )
+		{
+			NPCS.NPC->s.loopSound = 0;
+		}
+	}
+
 
 	if ( Jedi_CultistDestroyer( NPCS.NPC ) )
 	{
@@ -6560,6 +7848,17 @@ qboolean Jedi_InSpecialMove( void )
 	// NicJK campaign: Rosh and the Kothos twins
 	if ( Jedi_RoshAndTwins() )
 	{
+		return qtrue;
+	}
+	if ( JEDI_SPCAMPAIGN() && BG_SuperBreakWinAnim( NPCS.NPC->client->ps.torsoAnim ) )
+	{//NicJK campaign: SP's
+		NPC_FaceEnemy( qtrue );
+		if ( NPCS.NPC->client->ps.groundEntityNum != ENTITYNUM_NONE )
+		{
+			VectorClear( NPCS.NPC->client->ps.velocity );
+		}
+		VectorClear( NPCS.NPC->client->ps.moveDir );
+		NPCS.ucmd.rightmove = NPCS.ucmd.forwardmove = NPCS.ucmd.upmove = 0;
 		return qtrue;
 	}
 	return qfalse;
@@ -6639,4 +7938,132 @@ void NPC_BSJedi_Default( void )
 			NPCS.NPCInfo->enemyCheckDebounceTime = level.time + Q_irand( 1000, 3000 );
 		}
 	}
+	if ( JEDI_SPCAMPAIGN() && Tavion_HasSithSword( NPCS.NPC ) )
+	{//NicJK campaign: SP's
+		if ( NPCS.NPC->health < 100
+			&& !Q_irand( 0, 20 ) )
+		{
+			Tavion_SithSwordRecharge();
+		}
+	}
+}
+
+/*
+NicJK campaign: SP's Jedi_DodgeEvasion for NPCs (w_force.c's is the player's and MP's): a Jedi (Boba, a cultist)
+dodges an instant-hit shot with a dodge anim and a speed blur, or jumps a shot at the legs. SP has no chance roll for
+NPCs here - its callers decide who may dodge.
+*/
+qboolean Jedi_SPDodgeEvasion( gentity_t *self, gentity_t *shooter, int hitLoc )
+{
+	int	dodgeAnim = -1;
+
+	if ( !self || !self->client || !self->NPC || self->health <= 0 )
+	{
+		return qfalse;
+	}
+	if ( self->s.weapon != WP_SABER
+		&& self->client->NPC_class != CLASS_BOBAFETT
+		&& self->client->NPC_class != CLASS_REBORN )
+	{//(SP's callers: saber users, Boba and the cultists)
+		return qfalse;
+	}
+	if ( self->client->ps.groundEntityNum == ENTITYNUM_NONE )
+	{//can't dodge in mid-air
+		return qfalse;
+	}
+	if ( self->client->ps.pm_time && (self->client->ps.pm_flags&PMF_TIME_KNOCKBACK) )
+	{//in some effect that stops me from moving on my own
+		return qfalse;
+	}
+	if ( Rosh_BeingHealed( self ) )
+	{
+		return qfalse;
+	}
+
+	switch( hitLoc )
+	{
+	case HL_NONE:
+		return qfalse;
+
+	case HL_FOOT_RT:
+	case HL_FOOT_LT:
+	case HL_LEG_RT:
+	case HL_LEG_LT:
+	case HL_WAIST:
+		if ( !self->enemy && shooter && shooter->client && G_CanBeEnemy( self, shooter ) )
+		{
+			G_SetEnemy( self, shooter );
+		}
+		if ( (self->NPC->scriptFlags&SCF_NO_ACROBATICS) || PM_InKnockDown( &self->client->ps ) )
+		{
+			return qfalse;
+		}
+		if ( self->client->ps.fd.forceRageRecoveryTime > level.time || (self->client->ps.fd.forcePowersActive&(1<<FP_RAGE)) )
+		{//no fancy dodges when raging or recovering
+			return qfalse;
+		}
+		if ( self->client->NPC_class == CLASS_BOBAFETT && !Q_irand( 0, 1 ) )
+		{
+			return qfalse; // half the time he dodges
+		}
+		if ( self->client->NPC_class == CLASS_BOBAFETT
+			|| (self->client->NPC_class == CLASS_REBORN && self->s.weapon != WP_SABER) )
+		{
+			self->client->ps.fd.forceJumpCharge = 280;
+		}
+		else
+		{
+			self->client->ps.fd.forceJumpCharge = 320;
+			WP_ForcePowerStop( self, FP_GRIP );
+		}
+		return qtrue;
+
+	case HL_BACK_RT:
+		dodgeAnim = BOTH_DODGE_FL;
+		break;
+	case HL_CHEST_RT:
+		dodgeAnim = BOTH_DODGE_BL;
+		break;
+	case HL_BACK_LT:
+		dodgeAnim = BOTH_DODGE_FR;
+		break;
+	case HL_CHEST_LT:
+		dodgeAnim = BOTH_DODGE_BR;
+		break;
+	case HL_BACK:
+	case HL_CHEST:
+		dodgeAnim = Q_irand( BOTH_DODGE_FL, BOTH_DODGE_R );
+		break;
+	case HL_ARM_RT:
+	case HL_HAND_RT:
+		dodgeAnim = BOTH_DODGE_L;
+		break;
+	case HL_ARM_LT:
+	case HL_HAND_LT:
+		dodgeAnim = BOTH_DODGE_R;
+		break;
+	case HL_HEAD:
+		dodgeAnim = Q_irand( BOTH_DODGE_FL, BOTH_DODGE_BR );
+		break;
+	default:
+		return qfalse;
+	}
+
+	//set the dodge anim we chose
+	NPC_SetAnim( self, SETANIM_BOTH, dodgeAnim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+	self->client->ps.legsTimer = self->client->ps.torsoTimer;
+	//maybe force them to stop moving in this case?
+	self->client->ps.pm_time = self->client->ps.torsoTimer + Q_irand( 100, 1000 );
+	self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+	//do force speed effect (MP: the speed blur)
+	self->client->ps.powerups[PW_SPEEDBURST] = level.time + self->client->ps.torsoTimer;
+	G_Sound( self, CHAN_BODY, G_SoundIndex( "sound/weapons/force/speed.wav" ) );
+
+	WP_ForcePowerStop( self, FP_GRIP );
+	if ( !self->enemy && shooter && shooter->client && G_CanBeEnemy( self, shooter ) )
+	{
+		G_SetEnemy( self, shooter );
+		Jedi_Aggression( self, 10 );
+	}
+	return qtrue;
 }

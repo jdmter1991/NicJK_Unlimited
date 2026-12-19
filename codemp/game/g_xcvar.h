@@ -336,6 +336,7 @@ XCVAR_DEF( g_antiWallhack,				"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 // clients predict it.
 // NicJK campaign (gametype 5): set by a campaign level change, read when the next map loads
 XCVAR_DEF( g_campaignSpawnTarget,			"",				NULL,				CVAR_TEMP                   ,					qfalse )
+XCVAR_DEF( g_campaignPlayerModel,			"",				NULL,				CVAR_TEMP                   ,					qfalse )	// NicJK campaign: the previous level's player model, for its "player" NPCs
 XCVAR_DEF( g_campaignLightSide,				"",				NULL,				CVAR_TEMP                   ,					qfalse )	// SP's cross-level LIGHTSIDE_OBJ ("display status")
 XCVAR_DEF( g_manualBlock,					"0",			NULL,				0                           ,					qtrue )	// experimental: off unless the host turns it on (never saved)
 // JK2 1.02 saber system (off = JKA saber, unchanged). Ported from mvsdk's 1.02 code paths. In the

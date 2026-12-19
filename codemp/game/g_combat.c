@@ -2248,6 +2248,15 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 		return;
 	}
 
+	// NicJK campaign (SP g_combat.cpp): the assassin droid's shield goes, a sand creature lets go of its victim
+	if ( self->client->NPC_class == CLASS_ASSASSIN_DROID ) {
+		AssassinDroid_ShieldOff( self );
+	}
+	if ( self->client->NPC_class == CLASS_SAND_CREATURE ) {
+		self->client->ps.eFlags &= ~EF_NODRAW;
+		self->s.eFlags &= ~EF_NODRAW;
+		SandCreature_ReleaseVictim( self );
+	}
 	// NicJK campaign (SP g_combat.cpp): a Kothos twin dies - Rosh is no longer undying and loses the powers they gave him
 	if ( self->NPC && ( self->NPC->aiFlags & NPCAI_HEAL_ROSH ) && self->client->leader ) {
 		self->client->leader->flags &= ~FL_UNDYING;
@@ -4710,6 +4719,11 @@ void G_Knockdown( gentity_t *victim )
 	{//NicJK campaign (SP): not while the twins heal him
 		return;
 	}
+	if ( level.gametype == GT_SINGLE_PLAYER && victim && victim->client
+		&& Jedi_StopKnockdown( victim, NULL, victim->client->ps.velocity ) )
+	{//NicJK campaign: SP's - force users may flip or roll out of a knockdown (bosses always do)
+		return;
+	}
 	if ( victim && victim->client && BG_KnockDownable(&victim->client->ps) )
 	{
 		victim->client->ps.forceHandExtend = HANDEXTEND_KNOCKDOWN;
@@ -4809,7 +4823,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 		return;
 	}
 
-	if (!targ->takedamage) {
+	if (!targ->takedamage
+		&& !( targ->client && targ->client->NPC_class == CLASS_SAND_CREATURE && targ->activator && targ->activator == inflictor )) {
+		// NicJK campaign: SP's - a sand creature is only hurt by what it swallowed (a thermal detonator)
 		return;
 	}
 
@@ -5624,6 +5640,11 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	take = damage;
 
 	// save some from armor
+	if ( targ->client && targ->client->NPC_class == CLASS_ASSASSIN_DROID )
+	{// NicJK campaign: SP's CheckArmor for the assassin droid (NPC_AI_AssassinDroid.c)
+		asave = AssassinDroid_CheckArmor( targ, take, mod );
+	}
+	else
 	asave = CheckArmor (targ, take, dflags);
 
 	if (asave)

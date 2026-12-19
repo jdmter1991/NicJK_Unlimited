@@ -49,6 +49,10 @@ saber systems), `audit_jacoop.md` (JACoop quality-of-life features).
 - **vjun3, the final fight** (user, 2026-12-19): when rosh_dark is at low health he becomes invulnerable and the Kothos
   twins heal him with their beams. It never triggered in OJP; it must work here.
 - t1_sour from the start (the first test map), then every JA map in order (step 9).
+- **Co-op** (user, 2026-12-19): several players must be able to join and play the full campaign together. Every ported
+  SP piece works for any number of players - no "the player is entity 0" code, the scripts' "player" is the campaign
+  script player (the others follow its scripted moves), cinematics, objectives, level changes, menus and saved loadouts
+  for all of them. Each step is tested with at least two players (a second client or a bot).
 
 ## As built (2026-12-19)
 
@@ -58,10 +62,40 @@ Step 1 (gametype plumbing) - done, tested on t1_sour (the player spawns at the m
 - `codemp/game/g_campaign.c`: SP spawn selection (the level change's spawn target, else an unnamed start; spawnflag 2
   drops to the floor; co-op players get a free spot beside the start), spawn-point targets fire once per map, the
   campaign level change (`target_level_change`: next map in the same mode, `g_campaignSpawnTarget`; `disconnect` ends
-  the campaign; `+menu` logged until step 3)
+  the campaign; `+menu`: step 3)
 
 Step 2 (checkpoints) - built: `target_autosave` = checkpoint (respawn there; spawnflag 1 brings the other players),
 `target_secret` (sound and message; statistics in step 7).
+
+Step 3 (transitions with persistence) - built, not yet played (g_campaign.c):
+- SP's playersave per player: on a level change every player's health, armor, weapons, held weapon, ammo, holdables,
+  Force powers known, Force levels and Force pool go into `g_campaignSave<client number>` (CVAR text, read and cleared
+  by the next map; only after a campaign transition - a plain `map` starts afresh and also clears `tier_storyinfo` /
+  `tiers_complete`, as SP's `map`). The first spawn on the next map restores it (SP's Player_RestoreFromPrevLevel);
+  without KEEP_PREV (start spawnflag 1) health, armor (= max health) and Force are filled, as SP; NOWEAPON (64) takes
+  the weapons. Sabers are MP's own setup (userinfo saber1 / saber2) and carry over by themselves.
+- a new player (no save) gets SP's start: saber (STUN_BATON 32: stun baton) and MP's fists, no holdables, full health,
+  armor 100 (0 at a KEEP_PREV start), his MP Force setup
+- respawn: a dead player comes back with his snapshot - the last checkpoint (`target_autosave` snapshots every living
+  player), else his state 2 s after his first spawn on the level (SP's reload); a dead player at the level change takes
+  his snapshot along; a mission failure restarts the level with everyone's arrival state; a player who leaves frees his slot
+- `target_level_change` keys as SP: `tier_storyinfo` (number or `++`) -> cvar on use, tier missions add themselves to
+  `tiers_complete`, the tier victory / story sound (NO_STORYSOUND 2), `storyhead`, `saber_menu`, `weapon_menu`; HUB (1)
+  is a plain transition (SP's loadtransition also saves the map - no MP savegames, no JA map uses it)
+- `+menu`: SP opens its between-levels UI (`uimenu`): ingameMissionSelect / 1-3 / ingameGotoTier (briefing and mission
+  select by `tier_storyinfo`, minus `tiers_complete`; 3 -> t1_inter, 5/11/17 also and 6/12/18 only academy2/4/6), then
+  ingameForceSelect (+1 level on absorb / heal / mindtrick / protect / drain / grip / lightning / rage, max 3) and
+  ingameWpnSelect (weapons and inventory cleared, saber + blaster pistol, up to two weapons and a throwable with SP's
+  ammo); academy2/4/6 `+ingameWpnSelect` -> hoth2 / vjun1 / taspir1 (`weapon_menu`); academy3 `+saberstyleMenu` /
+  academy5 `+saberMenu` -> tier 2 / 3 select. MP's UI has none of these screens, so the server runs them: players are
+  held, the choices go to every console, `/mission <name|n>` (first pick wins, starts 10 s later, `/mission go` at once;
+  none in 90 s: the first one), `/forcepoint <power>`, `/loadout <weapons..> [throwable]`, `/campaignmenu`; the picked
+  mission's SP briefing string shows (BRIEFINGS_<MAP>). Not done: the menus' screens themselves (a UI port, OJP-style),
+  SP's saber style / second saber choice (MP's saber setup instead)
+- test: `g_gametype 5; devmap t1_sour`, give weapons / Force (`give all`), finish the level (or noclip to the trigger
+  of its level change, targetname `end_level`), pick with `/mission t1_surprise`, `/forcepoint heal`, `/loadout repeater thermal`;
+  on t1_surprise the loadout and Force are as picked, health / armor as SP's start (no KEEP_PREV); die before a checkpoint
+  -> the same state again
 
 Step 6 (NPCs) - started:
 - the 10 SP classes base JKA MP lacked (appended to class_t, no existing value moves), the 13 SP NPCAI flags
@@ -112,6 +146,24 @@ SP weapons and the vjun3 boss fight:
   beam him back to full health while he is invulnerable - the OJP bug is gone
 - known: in some fights Rosh hangs a unit off the floor at 1 hp in his jump pose and never kneels (no heal); killing the
   twins still lets him die. A held kneel now survives the airborne check, but another movement path still resets him
+
+NPCs and bosses (step 6, port order 3-4), 2026-12-20:
+- boss classes: Tavion's scepter beam / slam (left hand), Kyle's grab (MP grapple holds), Alora's flips and spin, SP's
+  kicks, katas, back-off attacks, special-attack evasions and dodges, boss damage caps and lightning shields
+- new AI: civilians, assassin droid (bubble shield, shock), saber droid, sand creature (turfrange), saboteur cloak,
+  Noghri stick swing, full Howler, wampa grab / bite / throw, mutant rancor fire breath and breakable smashing
+- Rosh: no parry / lock / dodge while he waits at 1 hp for the twins (that kept him from kneeling), a stuck weapon timer
+  clears after 1.5 s, he falls instead of hanging in the air
+- open: MD3 NPCs (t3_byss's mouse droid; MP draws only Ghoul2 NPCs)
+
+Map sweep (step 9), 2026-12-20: all 34 JA SP maps load in the campaign on the dedicated server; fixed on the way:
+taspir2's crash (G_RunObject called a missing touch function - SP checks), camera aim points (MP freed info_null at
+once, SP keeps it a moment so ref_tags link). No map hits MAX_SOUNDS / MAX_FX / MAX_MODELS.
+
+Co-op: a script move of the campaign player brings the others along (vjun3's skip locks a door behind it); SP's
+"use <targetname>" / "use list" cheat; campaign map changes run next (EXEC_INSERT); the "player" NPC takes the
+previous level's player model when the next map spawns before anyone reconnects. Tested with two players (a bot):
+t1_sour -> mission menu -> t1_surprise, both players' states carried over, t1_surprise's intro plays.
 
 Campaign UI (step 8):
 - objectives (CS_CAMPAIGN_UI, shared by every co-op player, late joiners too), SP's "New Objective Information" flash,

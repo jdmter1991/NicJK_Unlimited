@@ -5091,6 +5091,11 @@ void ClientSpawn(gentity_t *ent) {
 		}
 	}
 
+	if ( level.gametype == GT_SINGLE_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime )
+	{	// NicJK campaign: SP's start loadout, the state brought from the last level, or the checkpoint's (playersave)
+		G_CampaignClientSpawn( ent, spawnPoint );
+	}
+
 	G_SetOrigin( ent, spawn_origin );
 	VectorCopy( spawn_origin, client->ps.origin );
 
@@ -5283,6 +5288,8 @@ void ClientDisconnect( int clientNum ) {
 	if ( !ent->client || ent->client->pers.connected == CON_DISCONNECTED ) {
 		return;
 	}
+
+	G_CampaignClientDisconnect( clientNum );	// NicJK campaign: the slot's carried state goes with the player
 
 //JAPRO - Serverside - Stop those pesky reconnect whores - Start
 	if (JK2O_FIXKILLCREDIT > 1 && (ent->health > 0) && !(ent->r.svFlags & SVF_BOT) && 0 <= ent->client->ps.otherKiller && ent->client->ps.otherKiller < MAX_CLIENTS && ent->client->ps.otherKillerTime > level.time && ent->client->sess.sessionTeam != TEAM_SPECTATOR)

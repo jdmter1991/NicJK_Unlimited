@@ -997,8 +997,8 @@ void target_level_change_use(gentity_t *self, gentity_t *other, gentity_t *activ
 	G_ActivateBehavior(self,BSET_USE);
 
 	if ( level.gametype == GT_SINGLE_PLAYER )
-	{	// NicJK campaign: SP's level change (spawn target, menus, hubs)
-		G_CampaignChangeMap( self->message, self->target, ( self->spawnflags & 1 ) ? qtrue : qfalse );
+	{	// NicJK campaign: SP's level change (tier_storyinfo, spawn target, menus, hubs, the players' state)
+		G_CampaignLevelChange( self );
 		return;
 	}
 
@@ -1008,8 +1008,10 @@ void target_level_change_use(gentity_t *self, gentity_t *other, gentity_t *activ
 		trap->SendConsoleCommand(EXEC_APPEND, va("map %s\n", self->message));
 }
 
-/*QUAKED target_level_change (1 0 0) (-4 -4 -4) (4 4 4)
+/*QUAKED target_level_change (1 0 0) (-4 -4 -4) (4 4 4) HUB NO_STORYSOUND
 "mapname" - Name of map to change to
+Campaign (SP's keys): "mapname" may be "+menuname" (SP's menu between levels); "target" - spawn point on the new map;
+"tier_storyinfo" - number or "++"; "storyhead"; "saber_menu"; "weapon_menu". HUB is a plain change (no MP saves).
 */
 void SP_target_level_change( gentity_t *self )
 {
@@ -1022,6 +1024,11 @@ void SP_target_level_change( gentity_t *self )
 	{
 		trap->Error( ERR_DROP, "target_level_change with no mapname!\n");
 		return;
+	}
+
+	if ( level.gametype == GT_SINGLE_PLAYER )
+	{	// NicJK campaign: SP's tier_storyinfo / storyhead / saber_menu / weapon_menu keys
+		G_CampaignLevelChangeSpawn( self );
 	}
 
 	G_SetOrigin( self, self->s.origin );

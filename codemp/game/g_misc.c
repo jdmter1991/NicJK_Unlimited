@@ -51,6 +51,13 @@ void SP_info_camp( gentity_t *self ) {
 Used as a positional target for calculations in the utilities (spotlights, etc), but removed during gameplay.
 */
 void SP_info_null( gentity_t *self ) {
+	if ( level.gametype == GT_SINGLE_PLAYER && !( self->spawnflags & 1 ) )
+	{//NicJK campaign: SP's - kept a moment so ref_tags (camera aim points) and the like can link to it first
+		G_SetOrigin( self, self->s.origin );
+		self->think = G_FreeEntity;
+		self->nextthink = level.time + START_TIME_REMOVE_ENTS;
+		return;
+	}
 	G_FreeEntity( self );
 }
 

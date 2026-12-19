@@ -2526,6 +2526,50 @@ static void ST_CutOff( void )
 	move = qtrue;
 }
 
+/*
+NicJK campaign: SP's saboteur cloak (OpenJK code/game/AI_Stormtrooper.cpp Saboteur_Cloak / Saboteur_Decloak, GPLv2):
+a saboteur (NPCAI_SHIELDS) cloaks while it is not shooting and decloaks to fire. (SP's 2-second PW_UNCLOAKING fade
+has no MP powerup: the cloak goes at once.)
+*/
+extern void G_SoundOnEnt( gentity_t *ent, soundChannel_t channel, const char *soundPath );
+void NPC_Saboteur_Precache( void )
+{
+	G_SoundIndex( "sound/chars/shadowtrooper/cloak.wav" );
+	G_SoundIndex( "sound/chars/shadowtrooper/decloak.wav" );
+}
+
+void Saboteur_Decloak( gentity_t *self, int uncloakTime )
+{
+	if ( self && self->client )
+	{
+		if ( self->client->ps.powerups[PW_CLOAKED] && TIMER_Done( self, "decloakwait" ) )
+		{//Uncloak
+			self->client->ps.powerups[PW_CLOAKED] = 0;
+			G_SoundOnEnt( self, CHAN_ITEM, "sound/chars/shadowtrooper/decloak.wav" );
+			TIMER_Set( self, "nocloak", uncloakTime );
+		}
+	}
+}
+
+void Saboteur_Cloak( gentity_t *self )
+{
+	if ( self && self->client && self->NPC )
+	{
+		if ( TIMER_Done( self, "nocloak" ) )
+		{//not sitting around waiting to cloak again
+			if ( !(self->NPC->aiFlags&NPCAI_SHIELDS) )
+			{//not allowed to cloak, actually
+				Saboteur_Decloak( self, 2000 );
+			}
+			else if ( !self->client->ps.powerups[PW_CLOAKED] )
+			{//cloak
+				self->client->ps.powerups[PW_CLOAKED] = Q3_INFINITE;
+				G_SoundOnEnt( self, CHAN_ITEM, "sound/chars/shadowtrooper/cloak.wav" );
+			}
+		}
+	}
+}
+
 void NPC_BSST_Attack( void )
 {
 	vec3_t	enemyDir, shootDir;
@@ -2772,6 +2816,14 @@ void NPC_BSST_Attack( void )
 		TIMER_Set( NPCS.NPC, "duck", -1 );
 	}
 
+	if ( level.gametype == GT_SINGLE_PLAYER
+		&& NPCS.NPC->client->NPC_class == CLASS_REBORN//cultist using a gun
+		&& NPCS.NPCInfo->rank >= RANK_LT_COMM //commando or better
+		&& NPCS.NPC->enemy->s.weapon == WP_SABER )//fighting a saber-user
+	{//NicJK campaign: SP's - commando saboteur vs. jedi/reborn: see if we need to avoid their saber
+		NPC_EvasionSaber();
+	}
+
 	if ( !TIMER_Done( NPCS.NPC, "flee" ) )
 	{//running away
 		faceEnemy = qfalse;
@@ -2809,6 +2861,10 @@ void NPC_BSST_Attack( void )
 	//FIXME: don't shoot right away!
 	if ( NPCS.NPC->client->ps.weaponTime > 0 )
 	{
+		if ( NPCS.NPC->client->NPC_class == CLASS_SABOTEUR )
+		{//NicJK campaign: SP's
+			Saboteur_Decloak( NPCS.NPC, 2000 );
+		}
 		if ( NPCS.NPC->s.weapon == WP_ROCKET_LAUNCHER )
 		{
 			if ( !enemyLOS || !enemyCS )
@@ -2823,11 +2879,22 @@ void NPC_BSST_Attack( void )
 	}
 	else if ( shoot )
 	{//try to shoot if it's time
+		if ( NPCS.NPC->client->NPC_class == CLASS_SABOTEUR )
+		{//NicJK campaign: SP's
+			Saboteur_Decloak( NPCS.NPC, 2000 );
+		}
 		if ( TIMER_Done( NPCS.NPC, "attackDelay" ) )
 		{
 			if( !(NPCS.NPCInfo->scriptFlags & SCF_FIRE_WEAPON) ) // we've already fired, no need to do it again here
 			{
 				WeaponThink( qtrue );
+			}
+			if ( NPCS.NPC->s.weapon == WP_NOGHRI_STICK
+				&& enemyDist < (48*48) )
+			{//NicJK campaign: SP's - a Noghri up close swings its stick
+				NPCS.ucmd.buttons &= ~BUTTON_ATTACK;
+				NPCS.ucmd.buttons |= BUTTON_ALT_ATTACK;
+				NPCS.NPC->client->ps.weaponTime = Q_irand( 1500, 2000 );
 			}
 			//NASTY
 			if ( NPCS.NPC->s.weapon == WP_ROCKET_LAUNCHER
@@ -2841,6 +2908,10 @@ void NPC_BSST_Attack( void )
 				NPCS.NPC->client->ps.weaponTime = Q_irand( 1000, 2500 );
 			}
 		}
+	}
+	else if ( NPCS.NPC->client->NPC_class == CLASS_SABOTEUR && NPCS.NPC->attackDebounceTime < level.time )
+	{//NicJK campaign: SP's - not shooting: cloak
+		Saboteur_Cloak( NPCS.NPC );
 	}
 }
 

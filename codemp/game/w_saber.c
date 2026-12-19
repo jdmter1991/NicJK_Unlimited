@@ -47,6 +47,7 @@ qboolean PM_SaberInBounce( int move );
 qboolean BG_SaberInReturn( int move );
 qboolean BG_InKnockDownOnGround( playerState_t *ps );
 qboolean BG_StabDownAnim( int anim );
+qboolean BG_SuperBreakWinAnim( int anim );
 qboolean BG_SabersOff( playerState_t *ps );
 qboolean BG_SaberInTransitionAny( int move );
 qboolean BG_SaberInAttackPure( int move );
@@ -1554,6 +1555,11 @@ qboolean WP_SabersCheckLock( gentity_t *ent1, gentity_t *ent2 )
 
 	if (!g_saberLocking.integer)
 	{
+		return qfalse;
+	}
+
+	if ( Rosh_BeingHealed( ent1 ) || Rosh_BeingHealed( ent2 ) )
+	{// NicJK campaign: SP's - no saber lock with Rosh while the Kothos twins heal him (SP: WP_SaberParry fails)
 		return qfalse;
 	}
 
@@ -3673,6 +3679,32 @@ void WP_SaberApplyDamage( gentity_t *self )
 			dflags |= DAMAGE_NO_DISMEMBER;
 		}
 		dflags |= saberKnockbackFlags[i];
+
+		if ( level.gametype == GT_SINGLE_PLAYER && victim->client && self->client
+			&& !BG_SuperBreakWinAnim( self->client->ps.torsoAnim ) && !BG_StabDownAnim( self->client->ps.torsoAnim ) )
+		{// NicJK campaign: SP's saber damage capping (g_saberDamageCapping) - a boss takes and deals at most this much
+		 // per hit (every player of the co-op campaign counts as SP's player)
+			if ( victim->s.number >= MAX_CLIENTS
+				&& ( victim->client->NPC_class == CLASS_SHADOWTROOPER
+					|| ( victim->NPC && (victim->NPC->aiFlags & NPCAI_BOSS_CHARACTER) ) ) )
+			{//hit a boss character
+				const float maxDmg = ( ( 3 - g_npcspskill.integer ) * 5 ) + 10;
+				if ( totalDmg[i] > maxDmg )
+				{
+					totalDmg[i] = maxDmg;
+				}
+			}
+			if ( victim->s.number < MAX_CLIENTS && self->NPC
+				&& ( (self->NPC->aiFlags & (NPCAI_BOSS_CHARACTER|NPCAI_SUBBOSS_CHARACTER))
+					|| self->client->NPC_class == CLASS_SHADOWTROOPER ) )
+			{//player hit by a boss character
+				const float maxDmg = ( ( g_npcspskill.integer + 1 ) * 4 ) + 3;
+				if ( totalDmg[i] > maxDmg )
+				{
+					totalDmg[i] = maxDmg;
+				}
+			}
+		}
 
 		G_Damage( victim, self, self, dmgDir[i], dmgSpot[i], totalDmg[i], dflags, MOD_SABER );
 	}
@@ -6019,6 +6051,11 @@ void WP_SaberStartMissileBlockCheck_GProfBody( gentity_t *self, usercmd_t *ucmd 
 
 	if (self->client->ps.weaponTime > 0)
 	{ //don't autoblock while busy with stuff
+		return;
+	}
+
+	if ( Rosh_BeingHealed( self ) )
+	{// NicJK campaign: SP's - Rosh waiting for the Kothos twins' heal neither blocks nor evades
 		return;
 	}
 
@@ -9150,7 +9187,7 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 					}
 
 					//check for smashy events
-					if (g_bossMelee.integer && G_SPGrappleBeats(self, grappler))
+					if ((g_bossMelee.integer || level.gametype == GT_SINGLE_PLAYER) && G_SPGrappleBeats(self, grappler))	// NicJK campaign: boss Kyle's holds with SP's timing
 					{//NicJK: the Single Player timing of Kyle's holds
 					}
 					else if (self->client->ps.torsoAnim == BOTH_KYLE_PA_1)
@@ -10501,6 +10538,12 @@ int WP_SaberCanBlock(gentity_t* self, vec3_t point, int dflags, int mod, qboolea
 
 	if (!self || !self->client || !point)
 		{ if ( manual ) g_manualBlockFail[1]++; return 0; }
+
+	if ( Rosh_BeingHealed( self ) )
+	{// NicJK campaign: SP's WP_SaberParry - Rosh kneeling for the Kothos twins' heal does not parry (each parry would
+	 // hold his weaponTime up, and he only kneels once it has run out)
+		return 0;
+	}
 
 	if ( manual )
 	{	// NicJK: the Manual Block Button held - always blocks while block points remain; not with no saber to block
