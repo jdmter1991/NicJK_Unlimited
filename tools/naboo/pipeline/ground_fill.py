@@ -228,11 +228,18 @@ def barrier_bands(g, feet, oidx, inb, skip, step_m=0.35, reach_dry=3.0, reach_we
             okk &= h <= ztc[:, None] + 0.3                                 # a quay's top is flush with its walkway
             hiw = np.where(okk, h, -np.inf)
             khi = hiw.argmax(1)
+            # ...but never above the first dry walkway: ground that is already flat and dry (over the water by a metre)
+            # is the walkway itself; a kerb, a plinth or a higher plaza further on must not lift it (that made bumps)
+            dry = okk & (h > wet_z + 1.0)
+            kdry = np.where(dry.any(1), dry.argmax(1), -1)
+            hdry = h[np.arange(m), np.clip(kdry, 0, len(ds) - 1)]
+            hhi = h[np.arange(m), khi]
+            khi = np.where((kdry >= 0) & (hdry < hhi - 0.05), kdry, khi)
             k = np.where(okk.any(1), np.where(wet | floating, khi, okk.argmax(1)), -1)
             # a retaining wall or a quay wall whose top is flush with a walkway behind it (the terrain stays low for
             # a few metres behind the face): the first flat ground at about the wall's top
             retain = ~floating & (ztc - h0 > 1.0)
-            ktop_ok = flat & (np.abs(h - ztc[:, None]) < 0.4) & (ds[None, :] <= reach[:, None])
+            ktop_ok = flat & (np.abs(h - ztc[:, None]) < 0.4) & (ds[None, :] <= np.maximum(reach, reach_float)[:, None])   # a tall wall's ramp behind it runs further
             ktop = np.where(ktop_ok.any(1), ktop_ok.argmax(1), -1)
             # only a ditch behind the wall: its flat bottom at the foot is at most 1.5 m long (a ramp up to the walkway
             # follows), never a lower area of its own that happens to end at a higher walkway
@@ -277,6 +284,14 @@ def fill_surface(g, feet, oidx, inb, skip, step_m=0.35, **kw):
     P, zb, zt, nh = P[tall], zb[tall], zt[tall], nh[tall]
     feet = (P, zb, zt, nh)
     wt = walk_top(g, oidx, inb) if oidx is not None else None
+    if wt is not None and skip is not None:
+        # a staircase's treads are no walkway to fill up to (the ground beside the steps stays as it is)
+        wx0, wy0, wr, wtop = wt
+        yy, xx = np.meshgrid(wy0 + np.arange(wtop.shape[0]) * wr, wx0 + np.arange(wtop.shape[1]) * wr, indexing="ij")
+        vi = np.clip(np.rint(xx - g[0, 0, 0]).astype(np.int64), 0, g.shape[1] - 1)
+        vj = np.clip(np.rint(yy - g[0, 0, 1]).astype(np.int64), 0, g.shape[0] - 1)
+        wtop = np.where(skip[vj, vi], -np.inf, wtop)
+        wt = (wx0, wy0, wr, wtop)
     OK, SG, LV, MD, DS = barrier_bands(g, feet, oidx, inb, skip, step_m, wt=wt, **kw)
     H, W = g.shape[:2]
     x0, y0 = g[0, 0, 0], g[0, 0, 1]
@@ -347,6 +362,7 @@ def fill_surface(g, feet, oidx, inb, skip, step_m=0.35, **kw):
     # more) takes the band of the highest of them, so the corner fills too; a band's open end (one side) stays
     zc = g[:, :, 2]
     cz = (zc[:-1, :-1] + zc[:-1, 1:] + zc[1:, :-1] + zc[1:, 1:]) / 4.0
+    added = np.zeros(owner.shape, bool)                            # cells a band reached only by the corner or hole fill
     for _ in range(3):
         cov = owner >= 0
         lv_c = np.where(cov, LV[np.maximum(owner, 0)], -np.inf)
@@ -363,7 +379,7 @@ def fill_surface(g, feet, oidx, inb, skip, step_m=0.35, **kw):
         add = ~cov & (n_side >= 2) & (cz < best_l - 0.05)
         if not add.any():
             break
-        owner = np.where(add, best_o, owner)
+        owner = np.where(add, best_o, owner); added |= add
     cells = owner >= 0
     # 3 cm under the walkway's level: a walkway that dips a few cm keeps its own ground (no flat patches with jagged
     # outlines), the fill still meets it within a hair
@@ -371,8 +387,49 @@ def fill_surface(g, feet, oidx, inb, skip, step_m=0.35, **kw):
     # no band in cells with a skipped corner (bridges, stairs) or outside the repair bounds
     sk = skip[:-1, :-1] | skip[:-1, 1:] | skip[1:, :-1] | skip[1:, 1:]
     ib = inb[:-1, :-1] & inb[:-1, 1:] & inb[1:, :-1] & inb[1:, 1:]
-    cells &= ~sk & ib
+    # broad flat dry ground (the vertices within 6 cm over a 5 m window, over the water by a metre) is a plaza or a
+    # walkway of its own: no band raises it (bands from benches, plinths or ledges made slabs and bumps on plazas)
+    wz_ = float(kw.get("wet_z", 433.0)) + 1.0
+    zmx = zc.copy(); zmn = zc.copy()
+    for dj in range(-2, 3):
+        for di in range(-2, 3):
+            if dj or di:
+                r_ = np.roll(np.roll(zc, dj, 0), di, 1)
+                zmx = np.maximum(zmx, r_); zmn = np.minimum(zmn, r_)
+    fv = ((zmx - zmn) <= 0.06) & (zc > wz_)
+    flatc = fv[:-1, :-1] & fv[:-1, 1:] & fv[1:, :-1] & fv[1:, 1:]
+    flatc &= np.where(owner >= 0, LV[np.maximum(owner, 0)] - 0.03 > cz + 0.05, False)
+    cells &= ~sk & ib & ~flatc
     owner[~cells] = -1
+    # holes inside a band (a cell the stair margin or a missed raster step left out, with banded cells on three or
+    # four sides) take the highest neighbour's band: an open hole made a pit with pyramids around it
+    for _ in range(4):
+        cov = owner >= 0
+        n_side = np.zeros(cov.shape, np.int64); best_l = np.full(cov.shape, -np.inf); best_o = np.full(cov.shape, -1, np.int64)
+        lv_c = np.where(cov, LV[np.maximum(owner, 0)], -np.inf)
+        for dj, di in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            sh_c = np.zeros_like(cov); sh_l = np.full(cov.shape, -np.inf); sh_o = np.full(cov.shape, -1, np.int64)
+            sj0, sj1 = max(dj, 0), cov.shape[0] + min(dj, 0); si0, si1 = max(di, 0), cov.shape[1] + min(di, 0)
+            sh_c[sj0:sj1, si0:si1] = cov[sj0 - dj:sj1 - dj, si0 - di:si1 - di]
+            sh_l[sj0:sj1, si0:si1] = lv_c[sj0 - dj:sj1 - dj, si0 - di:si1 - di]
+            sh_o[sj0:sj1, si0:si1] = owner[sj0 - dj:sj1 - dj, si0 - di:si1 - di]
+            n_side += sh_c
+            take = sh_c & (sh_l > best_l)
+            best_l = np.where(take, sh_l, best_l); best_o = np.where(take, sh_o, best_o)
+        n8 = np.zeros(cov.shape, np.int64)
+        for dj in (-1, 0, 1):
+            for di in (-1, 0, 1):
+                if dj or di:
+                    sh8 = np.zeros_like(cov)
+                    sj0, sj1 = max(dj, 0), cov.shape[0] + min(dj, 0); si0, si1 = max(di, 0), cov.shape[1] + min(di, 0)
+                    sh8[sj0:sj1, si0:si1] = cov[sj0 - dj:sj1 - dj, si0 - di:si1 - di]
+                    n8 += sh8
+        add = ~cov & ib & (best_o >= 0) & ((n_side >= 3) | (n8 >= 5)) & ~(fv[:-1, :-1] & fv[:-1, 1:] & fv[1:, :-1] & fv[1:, 1:])
+        if not add.any():
+            break
+        owner = np.where(add, best_o, owner); added |= add
+    cells = owner >= 0
+    Lc = np.where(cells, LV[np.maximum(owner, 0)] - 0.03, 0.0)
     # cells whose surface does not change at all need no exact mesh
     jj, ii = np.nonzero(cells)
     # the level as a smooth surface: each vertex takes the mean level of the band cells around it, so a walkway that
@@ -445,7 +502,8 @@ def fill_surface(g, feet, oidx, inb, skip, step_m=0.35, **kw):
         tris += F + Wf; kinds += [0] * len(F) + [1] * len(Wf)
         n_changed += 1
     fill = {"cell": np.asarray(cidx, np.int64), "tri": np.asarray(tris, np.float64).reshape(-1, 3, 3),
-            "kind": np.asarray(kinds, np.int8)}
+            "kind": np.asarray(kinds, np.int8),
+            "dbg": {"owner": owner.astype(np.int32), "added": added, "P": P, "nh": nh, "zb": zb, "zt": zt, "LV": LV, "DS": DS, "SG": SG}}
     info = {"barrier_points": int(len(P)), "bands": int(OK.sum()), "raise": int((OK & (MD > 0)).sum()),
             "lower": int((OK & (MD < 0)).sum()), "cells": int(cells.sum()), "tris": int(len(tris))}
     return cells, fill, info
