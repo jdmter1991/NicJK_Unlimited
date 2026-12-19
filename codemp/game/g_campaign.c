@@ -13,6 +13,7 @@ co-op ideas follow OpenJediProject (GPLv2).
 static vec3_t playerMins = { -15, -15, DEFAULT_MINS_2 };	// the player box (as g_client.c)
 static vec3_t playerMaxs = { 15, 15, DEFAULT_MAXS_2 };
 qboolean SpotWouldTelefrag3( vec3_t spot );	// g_client.c
+void LogExit( const char *string );				// g_main.c
 
 static qboolean campaignCheckpoint;
 static vec3_t campaignCheckpointOrigin;

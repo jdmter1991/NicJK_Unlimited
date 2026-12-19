@@ -6145,6 +6145,8 @@ Rosh (NPCAI_ROSH) is undying while a twin lives: at 1 hp he kneels, invincible, 
 heal him with their beam; when both are dead his death script runs (G_Damage).
 ==============================================================================
 */
+qboolean G_ClearLineOfSight( const vec3_t point1, const vec3_t point2, int ignore, int clipmask );	// NPC_senses.c
+
 static qboolean Kothos_TwinAlive( gentity_t *twin ) {
 	return ( twin && twin->inuse && twin->health > 0 ) ? qtrue : qfalse;
 }
