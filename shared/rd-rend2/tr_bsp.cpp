@@ -4524,6 +4524,11 @@ void RE_LoadWorldMap( const char *name ) {
 	tr.worldMapLoaded = qtrue;
 	tr.world = world;
 
+	// [THEED-OPENJK-002] BEGIN
+	// optional cooked static world next to the BSP (maps/<name>.tworld)
+	R_LoadTWorld( name );
+	// [THEED-OPENJK-002] END
+
 	R_PushDebugGroup(AL_SCENE, "World loading");
 	R_PushDebugGroup(AL_VIEW, "Weather depth");
 	R_InitWeatherForMap();
