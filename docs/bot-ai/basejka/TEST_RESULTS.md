@@ -71,6 +71,12 @@ build), and no *_jk2.c file changed.
   (the 1.02 red DFA order under ST_JK2RDFA keeps attack first). r14, 3 min, 12 bots each:
   - BaseJKA: flips / DFAs tried 5, started 3 (r13: 4 tried, 2 started);
   - jka_jk2_1.02: tried 38, started 18 (r13: 11 tried, 2 started).
+  BaseJKA bots now try the flip / DFA more (user, 2026-12-19): a wider band (yellow 90-220, red 95-200), facing
+  0.85 instead of 0.92, red without the blocker read, allowed while his saber is at work (only a swing that lands
+  before ours keeps it back), every 2-4 s instead of 3.5-6 s. jka_jk2_1.02 keeps the earlier rule.
+  - r15 / r20 (3 min, 12 bots, BaseJKA): tried 19 / 14, started 4 / 5 (r14: 5 tried, 3 started).
+  - The bot's start counter samples the move at bot frames and misses some: a game-side checkpoint (r19, 2 min)
+    showed 15 yellow flips, 4 red DFAs and 3 dual / staff jump attacks chosen while the counter said 11.
 - **Ripostes after a blocked swing:** rare (2-3 a match). JKA plays a visible bounce first, and the follow-up branch is
   not counted separately.
 - **Saber locks:** none occurred in these runs (`g_saberLocking` is off under BaseJKA's defaults and rare under
