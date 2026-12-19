@@ -37,6 +37,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include <vector>
 
 #include "qcommon/qcommon.h"
+#include "sphost/sp_engine.h"
 
 #ifndef DEDICATED
 #ifndef FINAL_BUILD
@@ -1588,7 +1589,7 @@ long FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean unique
 		return -1;
 	}
 
-	isUserConfig = !Q_stricmp( filename, "autoexec.cfg" ) || !Q_stricmp( filename, Q3CONFIG_CFG );
+	isUserConfig = !Q_stricmp( filename, "autoexec.cfg" ) || !Q_stricmp( filename, Com_GameModeConfigName() );
 
 	//
 	// search through the path, one element at a time
@@ -4584,8 +4585,8 @@ void FS_InitFilesystem( void ) {
 	// if we can't find default.cfg, assume that the paths are
 	// busted and error out now, rather than getting an unreadable
 	// graphics screen when the font fails to load
-	if ( FS_ReadFile( "mpdefault.cfg", NULL ) <= 0 ) {
-		Com_Error( ERR_FATAL, "Couldn't load mpdefault.cfg" );
+	if ( FS_ReadFile( Com_GameModeDefaultConfig(), NULL ) <= 0 ) {	// NicJK: per game mode
+		Com_Error( ERR_FATAL, "Couldn't load %s", Com_GameModeDefaultConfig() );
 		// bk001208 - SafeMode see below, FIXME?
 	}
 
@@ -4621,7 +4622,7 @@ void FS_Restart( int checksumFeed, qboolean inPlace ) {
 	// if we can't find default.cfg, assume that the paths are
 	// busted and error out now, rather than getting an unreadable
 	// graphics screen when the font fails to load
-	if ( FS_ReadFile( "mpdefault.cfg", NULL ) <= 0 ) {
+	if ( FS_ReadFile( Com_GameModeDefaultConfig(), NULL ) <= 0 ) {	// NicJK: per game mode
 		// this might happen when connecting to a pure server not using BASEGAME/pak0.pk3
 		// (for instance a TA demo server)
 		if (lastValidBase[0]) {
@@ -4634,13 +4635,13 @@ void FS_Restart( int checksumFeed, qboolean inPlace ) {
 			Com_Error( ERR_DROP, "Invalid game folder\n" );
 			return;
 		}
-		Com_Error( ERR_FATAL, "Couldn't load mpdefault.cfg" );
+		Com_Error( ERR_FATAL, "Couldn't load %s", Com_GameModeDefaultConfig() );
 	}
 
 	if ( Q_stricmp(fs_gamedirvar->string, lastValidGame) && !fs_forcegame->string[0] ) {
 		// skip the jampconfig.cfg if "safe" is on the command line
 		if ( !Com_SafeMode() ) {
-			Cbuf_AddText ("exec " Q3CONFIG_CFG "\n");
+			Cbuf_AddText( va( "exec %s\n", Com_GameModeConfigName() ) );	// NicJK: per game mode
 		}
 	}
 

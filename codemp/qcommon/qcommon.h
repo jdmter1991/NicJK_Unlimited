@@ -555,6 +555,7 @@ void	Cvar_Update( vmCvar_t *vmCvar );
 // updates an interpreted modules' version of a cvar
 
 cvar_t	*Cvar_Set2(const char *var_name, const char *value, uint32_t defaultFlags, qboolean force);
+int		Cvar_ModificationCount( const char *var_name );	// NicJK: -1 if the cvar does not exist
 //
 
 cvar_t	*Cvar_Set( const char *var_name, const char *value );
