@@ -3389,7 +3389,7 @@ const char *BG_GetGametypeString( int gametype )
 	case GT_POWERDUEL:
 		return "Power Duel";
 	case GT_SINGLE_PLAYER:
-		return "Cooperative";
+		return "Campaign";	// NicJK: the SP campaign game mode (docs/SP_CAMPAIGN_GAMETYPE.md)
 
 	case GT_TEAM:
 		return "Team Deathmatch";
@@ -3414,7 +3414,8 @@ int BG_GetGametypeForString( const char *gametype )
 	else if ( !Q_stricmp( gametype, "duel" ) )			return GT_DUEL;
 	else if ( !Q_stricmp( gametype, "powerduel" ) )		return GT_POWERDUEL;
 	else if ( !Q_stricmp( gametype, "sp" )
-			||!Q_stricmp( gametype, "coop" ) )			return GT_SINGLE_PLAYER;
+			||!Q_stricmp( gametype, "coop" )
+			||!Q_stricmp( gametype, "campaign" ) )		return GT_SINGLE_PLAYER;
 	else if ( !Q_stricmp( gametype, "tdm" )
 			||!Q_stricmp( gametype, "tffa" )
 			||!Q_stricmp( gametype, "team" ) )			return GT_TEAM;

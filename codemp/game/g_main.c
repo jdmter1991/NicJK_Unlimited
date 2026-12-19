@@ -1285,7 +1285,7 @@ void CalculateRanks( void ) {
 		}
 	}
 
-	if ( !g_warmup.integer || level.gametype == GT_SIEGE )
+	if ( !g_warmup.integer || level.gametype == GT_SIEGE || level.gametype == GT_SINGLE_PLAYER )	// NicJK: no warmup in the campaign
 		level.warmupTime = 0;
 
 	qsort( level.sortedClients, level.numConnectedClients,
@@ -2357,6 +2357,12 @@ void CheckExitRules( void ) {
 		}
 	}
 	*/
+
+	// NicJK campaign (docs/SP_CAMPAIGN_GAMETYPE.md): no score, time or frag limits - a campaign map ends through its
+	// level change, its mission failure or an escape
+	if ( level.gametype == GT_SINGLE_PLAYER ) {
+		return;
+	}
 
 	// check for sudden death
 	if (level.gametype != GT_SIEGE)
