@@ -54,6 +54,23 @@ build), and no *_jk2.c file changed.
   The movement code now gets the attack with every listed condition met (rising, under 32 above the ground, Force
   enough, no special jump), but the flip move is still never set (no PM_SetSaberMove call for it). What rejects it
   after the choice was not found; it needs a debugger session in bg_saber.c. Lunges work (12-40 a match).
+  Narrowed further (r10_chain):
+  - the attack chain count is 0 at every attempt, so the yellow chain limit is not the cause;
+  - on the first airborne frame the attack produces no move at all (the saber stays in ready and only the plain
+    200 ms weapon delay is set);
+  - so PM_SaberAttackForMovement returns LS_NONE in this case, and the caller falls back to ready.
+
+  Fixed 2026-12-19 (r12_air / r13): the bot pressed attack on the ground together with jump. That started an
+  ordinary overhead swing on the ground, and its wind-up kept the saber busy through the whole jump, so no attack
+  could be chosen while rising. The bot now presses only jump + forward on the ground and attacks from the first
+  airborne frame. Whenever the attack falls while still rising fast (vz 280-400), the game picks the special:
+  - r13_jka (BaseJKA, 3 min, 12 bots): 1 yellow flip stab, 1 red DFA;
+  - r13_jkajk2 (jka_jk2_1.02): 4 red DFAs.
+  No engine change was needed; the flip conditions in bg_saber.c work as written.
+  The decision frame itself still pressed attack on the ground; it now presses only jump + forward in the JKA order
+  (the 1.02 red DFA order under ST_JK2RDFA keeps attack first). r14, 3 min, 12 bots each:
+  - BaseJKA: flips / DFAs tried 5, started 3 (r13: 4 tried, 2 started);
+  - jka_jk2_1.02: tried 38, started 18 (r13: 11 tried, 2 started).
 - **Ripostes after a blocked swing:** rare (2-3 a match). JKA plays a visible bounce first, and the follow-up branch is
   not counted separately.
 - **Saber locks:** none occurred in these runs (`g_saberLocking` is off under BaseJKA's defaults and rare under

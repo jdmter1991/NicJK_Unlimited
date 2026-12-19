@@ -250,6 +250,22 @@ def support_props(g2, bases, max_gap=2.0, reach=0.8, floors=None):
             fl = floors.has_floor(B[:, 0], B[:, 1], B[:, 2] - 0.3, B[:, 2] + 0.05)
             if fl.mean() >= 0.5:
                 continue                                              # rests on paving, a deck or a plinth: not floating
+        # never above the ground around the object: a mound on a flat walkway is a bump. The level of the ring 1-2.5 m
+        # outside its feet (its higher quarter: the walkway side of a quay edge) caps the rise; an object that floats
+        # over flat ground all round gets nothing (no pedestal)
+        cxy = B[:, :2].mean(0); rad = float(np.hypot(*(B[:, :2] - cxy).T).max())
+        r0, r1 = rad + reach + 1.0, rad + reach + 2.5
+        k_ = int(np.ceil(r1)) + 1
+        j_c = int(np.rint(cxy[1] - y0)); i_c = int(np.rint(cxy[0] - x0))
+        sj = slice(max(j_c - k_, 0), min(j_c + k_ + 1, z.shape[0])); si = slice(max(i_c - k_, 0), min(i_c + k_ + 1, z.shape[1]))
+        dr = np.hypot(g2[sj, si, 0] - cxy[0], g2[sj, si, 1] - cxy[1])
+        ring = z[sj, si][(dr >= r0) & (dr <= r1)]
+        if not len(ring):
+            continue
+        cap = float(np.percentile(ring, 75)) + 0.03
+        base = min(base, cap)
+        if base <= float(gz.min()) + 0.03:
+            continue
         n_obj += 1
         ci = np.rint(B[:, 0] - x0).astype(np.int64); cj = np.rint(B[:, 1] - y0).astype(np.int64)
         # flat under the object out to `reach`, then easing down at `fall` (m per m) into the ground around: a gentle
@@ -840,6 +856,26 @@ def _repair_fill(g, g2, info, cfg_r, bounds, objects_m, bases, decks, inb, oidx,
     """method "fill" (ground_fill.py): the source grid with gentle rises under standing objects and bridge ends,
     and the exact fill surface along every barrier"""
     import ground_fill as gf
+    # the source's narrow spurs, ridges, dents and slots on dry ground (prisms beside stairs and walls, pyramids, 1-2 m
+    # wide dips): a grey-scale opening (erode, dilate) takes off every rise narrower than 3 m, a closing (dilate,
+    # erode) fills every dip narrower than 3 m. Slopes, terraces and anything wider stay exactly as they are
+    wz = float(cfg_r.get("water_level_m", 433.0)) + 1.0
+    z = g2[:, :, 2]
+
+    def _mm(a, f):
+        out = a.copy()
+        for dj in (-1, 0, 1):
+            for di in (-1, 0, 1):
+                if dj or di:
+                    out = f(out, np.roll(np.roll(a, dj, 0), di, 1))
+        return out
+    zo = _mm(_mm(z, np.minimum), np.maximum)                   # opening
+    zc = _mm(_mm(zo, np.maximum), np.minimum)                  # then closing
+    edge = np.zeros(z.shape, bool); edge[:2, :] = True; edge[-2:, :] = True; edge[:, :2] = True; edge[:, -2:] = True
+    use = inb & ~edge & (np.minimum(z, zc) > wz) & (np.abs(zc - z) > 0.05)
+    n_sp = int(use.sum())
+    g2 = g2.copy(); g2[:, :, 2] = np.where(use, zc, z)
+    info["spikes_flattened"] = n_sp
     floors = FloorIndex(g2, objects_m) if objects_m is not None and len(objects_m) else None
     if bases:
         z0 = g2[:, :, 2].copy()
