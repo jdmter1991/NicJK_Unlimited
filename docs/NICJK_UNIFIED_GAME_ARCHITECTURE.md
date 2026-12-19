@@ -1,6 +1,6 @@
 # NicJK unified game architecture
 
-Status: design accepted 2026-12-19 ("full native host layer"). Stage 1 done, stage 2 done (2026-12-19), stage 3 next.
+Status: design accepted 2026-12-19 ("full native host layer"). Stage 1 done, stage 2 done, stage 3 in progress (2026-12-19).
 
 ## Goal
 
@@ -110,6 +110,27 @@ round, so the duplicated names cannot clash. Contents (stage 2 fixes the exact l
   against a missing UI module.
 - Start an SP mode: `nicjk.x86_64.exe +set com_gameMode jasp` or
   `nicjk.x86_64.exe +set com_gameMode josp +set com_joBasePath "E:\SteamLibrary\steamapps\common\Jedi Outcast\GameData"`.
+
+## Stage 3 so far
+
+- The original SP engine code the game module needs is compiled unchanged inside the host namespace (unity files,
+  `codemp/sphost/sp_*_ns.cpp`): the SP server (`code/server/*`), SP collision (`cm_*`, with sub-BSPs and Ghoul2
+  collision records), savegames (`ojk_saved_game`), message encoding, the loopback net channel, `q_shared`, StringEd,
+  JO's `strip`, the SP cvar and command systems, MD4. `sp_ns_begin.h` includes the standard headers and the plain-C
+  `shared/qcommon` helpers first, so they stay outside the namespace and shared with NicJK.
+- Changes to the imported files: 76 `::Name` qualifiers removed (they would bypass the namespace), one duplicate
+  default argument, and `sv_game.cpp` loads `jaspgame` (NicJK's JA SP module name).
+- `sp_qcommon_ns.cpp`: console, errors, time, files, memory with SP tags (tag lists, so `Z_TagFree` works), the module
+  loader, the Ghoul2 instance container (`sp_g2infoarray_ns.cpp`, from OpenJK's G2_API.cpp), stubs for the client,
+  cgame, cinematics, sound and renderer (later stages).
+- Cvars: the SP `cvar_t` objects (read directly by the game module) are bridged both ways to NicJK cvars, so the
+  NicJK console, the mode's config and the command line work on them; the SP rules (ROM, INIT, LATCH, cheats) stay.
+- Commands: every SP command is also registered in the NicJK console (replacing an MP command of the same name in the
+  SP modes) and dispatched to the SP `Cmd_ExecuteString`.
+- Services v3: module loading, forced cvar sets, append, rename.
+- First run (`+devmap t1_sour`): the host starts, then the map load stops at the first renderer call
+  (`re.RegisterMedia_LevelLoadBegin`). Next: a server-side Ghoul2 for the host (as NicJK MP's server has its own),
+  built from the original SP Ghoul2 code, plus the server-side renderer entries (`SVModelInit`, the G2 clock).
 
 ## Build
 

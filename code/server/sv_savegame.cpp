@@ -602,7 +602,7 @@ void SG_ReadCvars()
 		psValue = reinterpret_cast<const char*>(
 			saved_game.get_buffer_data());
 
-		::Cvar_Set(psName.c_str(), psValue);
+		Cvar_Set(psName.c_str(), psValue);
 	}
 }
 
@@ -645,8 +645,8 @@ void SG_WriteServerConfigStrings()
 
 				saved_game.write_chunk(
 					INT_ID('C', 'S', 'D', 'A'),
-					::sv.configstrings[i],
-					static_cast<int>(strlen(::sv.configstrings[i]) + 1));
+					sv.configstrings[i],
+					static_cast<int>(strlen(sv.configstrings[i]) + 1));
 			}
 		}
 	}
@@ -791,7 +791,7 @@ int SG_GetSaveGameComment(
 
 	// Read timestamp
 	//
-	time_t tFileTime = ::SG_GetTime(0);
+	time_t tFileTime = SG_GetTime(0);
 
 	if (is_succeed)
 	{
@@ -803,7 +803,7 @@ int SG_GetSaveGameComment(
 
 		if (is_succeed)
 		{
-			tFileTime = ::SG_GetTime(
+			tFileTime = SG_GetTime(
 				fileTime);
 		}
 	}
@@ -906,7 +906,7 @@ static bool SG_ReadScreenshot(
 
 	if (is_succeed)
 	{
-		jpeg_data = static_cast<byte*>(::Z_Malloc(
+		jpeg_data = static_cast<byte*>(Z_Malloc(
 			static_cast<int>(screenshot_length + 4096),
 			TAG_TEMP_WORKSPACE,
 			qfalse));
@@ -932,7 +932,7 @@ static bool SG_ReadScreenshot(
 
 	if (is_succeed)
 	{
-		::re.LoadJPGFromBuffer(
+		re.LoadJPGFromBuffer(
 			jpeg_data,
 			screenshot_length,
 			&image,
@@ -946,7 +946,7 @@ static bool SG_ReadScreenshot(
 		{
 			if (screenshot_ptr)
 			{
-				::memcpy(
+				memcpy(
 					screenshot_ptr,
 					image,
 					SG_SCR_WIDTH * SG_SCR_HEIGHT * 4);
@@ -954,7 +954,7 @@ static bool SG_ReadScreenshot(
 
 			if (set_as_loading_screen)
 			{
-				::SCR_SetScreenshot(
+				SCR_SetScreenshot(
 					image,
 					SG_SCR_WIDTH,
 					SG_SCR_HEIGHT);
@@ -968,12 +968,12 @@ static bool SG_ReadScreenshot(
 
 	if (jpeg_data)
 	{
-		::Z_Free(jpeg_data);
+		Z_Free(jpeg_data);
 	}
 
 	if (image)
 	{
-		::Z_Free(image);
+		Z_Free(image);
 	}
 
 	return is_succeed;
@@ -1206,11 +1206,11 @@ qboolean SG_WriteSavegame(const char *psPathlessBaseName, qboolean qbAutosave)
 	{
 		sgh.write_chunk<int32_t>(
 			INT_ID('T', 'I', 'M', 'E'),
-			::sv.time);
+			sv.time);
 
 		sgh.write_chunk<int32_t>(
 			INT_ID('T', 'I', 'M', 'R'),
-			::sv.timeResidual);
+			sv.timeResidual);
 
 		CM_WritePortalState();
 		SG_WriteServerConfigStrings();
@@ -1254,19 +1254,19 @@ qboolean SG_ReadSavegame(
 	ojk::SavedGameHelper sgh(
 		&saved_game);
 
-	const int iPrevTestSave = ::sv_testsave->integer;
+	const int iPrevTestSave = sv_testsave->integer;
 
 	ojk::ScopeGuard scope_guard(
 		[&]()
 	{
-		::sv_testsave->integer = 0;
+		sv_testsave->integer = 0;
 	},
 
 		[&]()
 	{
 		saved_game.close();
 
-		::sv_testsave->integer = iPrevTestSave;
+		sv_testsave->integer = iPrevTestSave;
 	}
 	);
 
@@ -1274,8 +1274,8 @@ qboolean SG_ReadSavegame(
 	if (!saved_game.open(psPathlessBaseName))
 	{
 		//S_COLOR_RED "Failed to open savegame \"%s\"\n", psPathlessBaseName);
-		::Com_Printf(
-			::GetString_FailedToOpenSaveGame(
+		Com_Printf(
+			GetString_FailedToOpenSaveGame(
 				psPathlessBaseName,
 				qtrue));
 
@@ -1286,8 +1286,8 @@ qboolean SG_ReadSavegame(
 	//
 	if (psPathlessBaseName != sLastSaveFileLoaded)
 	{
-		::Q_strncpyz(
-			::sLastSaveFileLoaded,
+		Q_strncpyz(
+			sLastSaveFileLoaded,
 			psPathlessBaseName,
 			sizeof(sLastSaveFileLoaded));
 	}
@@ -1298,7 +1298,7 @@ qboolean SG_ReadSavegame(
 		INT_ID('C', 'O', 'M', 'M'),
 		sComment);
 
-	::Com_DPrintf(
+	Com_DPrintf(
 		"Reading: %s\n",
 		sComment);
 
@@ -1306,7 +1306,7 @@ qboolean SG_ReadSavegame(
 		INT_ID('C', 'M', 'T', 'M'));
 
 #ifdef JK2_MODE
-	::SG_ReadScreenshot(
+	SG_ReadScreenshot(
 		true,
 		nullptr);
 #endif
@@ -1315,18 +1315,18 @@ qboolean SG_ReadSavegame(
 		INT_ID('M', 'P', 'C', 'M'),
 		sMapCmd);
 
-	::SG_ReadCvars();
+	SG_ReadCvars();
 
 	// read game state
-	const qboolean qbAutosave = ::ReadGame();
+	const qboolean qbAutosave = ReadGame();
 
-	::eSavedGameJustLoaded = (qbAutosave ? eAUTO : eFULL);
+	eSavedGameJustLoaded = (qbAutosave ? eAUTO : eFULL);
 
 	// note that this also trashes the whole G_Alloc pool as well (of course)
-	::SV_SpawnServer(
+	SV_SpawnServer(
 		sMapCmd,
 		eForceReload_NOTHING,
-		(::eSavedGameJustLoaded != eFULL ? qtrue : qfalse));
+		(eSavedGameJustLoaded != eFULL ? qtrue : qfalse));
 
 	// read in all the level data...
 	//
@@ -1334,18 +1334,18 @@ qboolean SG_ReadSavegame(
 	{
 		sgh.read_chunk<int32_t>(
 			INT_ID('T', 'I', 'M', 'E'),
-			::sv.time);
+			sv.time);
 
 		sgh.read_chunk<int32_t>(
 			INT_ID('T', 'I', 'M', 'R'),
-			::sv.timeResidual);
+			sv.timeResidual);
 
-		::CM_ReadPortalState();
-		::SG_ReadServerConfigStrings();
+		CM_ReadPortalState();
+		SG_ReadServerConfigStrings();
 	}
 
 	// always done now, but ent reader only does player if auto
-	::ge->ReadLevel(
+	ge->ReadLevel(
 		qbAutosave,
 		qbLoadTransition);
 
