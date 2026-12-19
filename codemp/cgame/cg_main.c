@@ -3168,6 +3168,10 @@ Ghoul2 Insert Start
 // this is a No-No now we have stl vector classes in here.
 //	memset( &cg, 0, sizeof( cg ) );
 	CG_Init_CG();
+	{
+		extern void CG_ClearCISoundCache( void );
+		CG_ClearCISoundCache();		// sound handles belong to this level
+	}
 	CG_InitItems();
 
 	//create the global jetpack instance

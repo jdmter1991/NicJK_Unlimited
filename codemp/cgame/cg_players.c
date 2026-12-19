@@ -906,7 +906,61 @@ int CG_G2EvIndexForModel(void *g2, int animIndex)
 	return evtIndex;
 }
 
+// NicJK: the custom sounds of a model are looked up once per level. A player's info is rebuilt whenever its
+// configstring changes (a respawn that changes the sabers, a name or team change), and every rebuild used to open
+// sounds.cfg and register every custom sound again: file opens inside the pk3s, many times a second with 31 bots.
+typedef struct {
+	char		modelName[MAX_QPATH], skinName[MAX_QPATH];
+	qboolean	modelloaded, isDefaultModel, teamSounds;
+	gender_t	gender;
+	sfxHandle_t	sounds[MAX_CUSTOM_SOUNDS], siegeSounds[MAX_CUSTOM_SIEGE_SOUNDS], duelSounds[MAX_CUSTOM_DUEL_SOUNDS];
+} ciSoundCache_t;
+#define CI_SOUND_CACHE	64
+static ciSoundCache_t	ciSoundCache[CI_SOUND_CACHE];
+static int				ciSoundCacheNum, ciSoundCacheNext;
+
+void CG_ClearCISoundCache( void )
+{
+	ciSoundCacheNum = ciSoundCacheNext = 0;
+}
+
+static void CG_LoadCISoundsUncached(clientInfo_t *ci, qboolean modelloaded, qboolean isDefaultModel);
+
 void CG_LoadCISounds(clientInfo_t *ci, qboolean modelloaded, qboolean isDefaultModel)
+{
+	const qboolean teamSounds = ( cgs.gametype >= GT_TEAM || com_buildScript.integer ) ? qtrue : qfalse;
+	ciSoundCache_t *c;
+	int i;
+
+	for ( i = 0; i < ciSoundCacheNum; i++ ) {
+		c = &ciSoundCache[i];
+		if ( c->modelloaded == modelloaded && c->isDefaultModel == isDefaultModel && c->teamSounds == teamSounds
+			&& ( !isDefaultModel || c->gender == ci->gender )
+			&& !Q_stricmp( c->modelName, ci->modelName ) && !Q_stricmp( c->skinName, ci->skinName ) ) {
+			ci->gender = c->gender;
+			memcpy( ci->sounds, c->sounds, sizeof( ci->sounds ) );
+			memcpy( ci->siegeSounds, c->siegeSounds, sizeof( ci->siegeSounds ) );
+			memcpy( ci->duelSounds, c->duelSounds, sizeof( ci->duelSounds ) );
+			return;
+		}
+	}
+
+	CG_LoadCISoundsUncached( ci, modelloaded, isDefaultModel );
+
+	c = &ciSoundCache[ciSoundCacheNext];
+	ciSoundCacheNext = ( ciSoundCacheNext + 1 ) % CI_SOUND_CACHE;
+	if ( ciSoundCacheNum < CI_SOUND_CACHE )
+		ciSoundCacheNum++;
+	Q_strncpyz( c->modelName, ci->modelName, sizeof( c->modelName ) );
+	Q_strncpyz( c->skinName, ci->skinName, sizeof( c->skinName ) );
+	c->modelloaded = modelloaded; c->isDefaultModel = isDefaultModel; c->teamSounds = teamSounds;
+	c->gender = ci->gender;
+	memcpy( c->sounds, ci->sounds, sizeof( c->sounds ) );
+	memcpy( c->siegeSounds, ci->siegeSounds, sizeof( c->siegeSounds ) );
+	memcpy( c->duelSounds, ci->duelSounds, sizeof( c->duelSounds ) );
+}
+
+static void CG_LoadCISoundsUncached(clientInfo_t *ci, qboolean modelloaded, qboolean isDefaultModel)
 {
 	fileHandle_t f;
 	qboolean	isFemale = qfalse;

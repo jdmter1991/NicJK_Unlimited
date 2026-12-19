@@ -1216,8 +1216,12 @@ void G_JK2SaberCheckSingle( gentity_t *ent )
 		if ( !mainOK )
 		{
 			G_SetSaber( ent, 0, keep, qfalse );
+			Info_SetValueForKey( userinfo, "saber1", keep );
 		}
 		G_SetSaber( ent, 1, "none", qfalse );
+		// NicJK: the single saber goes into the userinfo too. Without it every respawn read the two sabers again,
+		// converted them again and resent the player's info, and every client reloaded that player (sounds included)
+		Info_SetValueForKey( userinfo, "saber2", "none" );
 		trap->SetUserinfo( ent-g_entities, userinfo );
 		ClientUserinfoChanged( ent-g_entities );
 		G_SaberModelSetup( ent );
