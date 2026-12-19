@@ -442,7 +442,7 @@ valid by restoring what it tracks (program, array buffer, uniform buffer, vertex
 #include "glsl_shaders.h"		// fallback_tworldProgram (glsl/tworld.glsl, made by tools/theed/vk_to_gl_tworld.py)
 
 #ifndef TW_DEFER_OPAQUE_DEFAULT
-#define TW_DEFER_OPAQUE_DEFAULT	"0"
+#define TW_DEFER_OPAQUE_DEFAULT	"1"	// NicJK's rend2 runs surface functions with another target bound than the one the view ends in
 #endif
 #define TW_UBO_TWORLD	13		// uniform block bindings, above the ones Rend2 uses (UNIFORM_BLOCK_COUNT)
 #define TW_UBO_ENTITY	14
