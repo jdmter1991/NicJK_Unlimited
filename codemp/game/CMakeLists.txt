@@ -54,6 +54,7 @@ set(MPGameGameFiles
 	"${MPDir}/game/g_account.c"
 	"${MPDir}/game/g_active.c"
 	"${MPDir}/game/g_bot.c"
+	"${MPDir}/game/g_humanlike.c"
 	"${MPDir}/game/g_breakable.c"
 	"${MPDir}/game/g_campaign.c"
 	"${MPDir}/game/g_camera.c"

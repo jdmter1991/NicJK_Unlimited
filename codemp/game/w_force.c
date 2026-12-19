@@ -258,14 +258,18 @@ void WP_InitForcePowers( gentity_t *ent ) {
 
 	if ( g_forceBasedTeams.integer ) {
 		if ( ent->client->sess.sessionTeam == TEAM_RED )
-			warnClient = !(BG_LegalizedForcePowers( forcePowers, sizeof (forcePowers), g_maxForceRank.integer, HasSetSaberOnly(), FORCE_DARKSIDE, level.gametype, g_forcePowerDisable.integer ));
+			warnClient = !(BG_LegalizedForcePowers( forcePowers, sizeof (forcePowers), G_ForceRankCap( ent ), HasSetSaberOnly(), FORCE_DARKSIDE, level.gametype, g_forcePowerDisable.integer ));
 		else if ( ent->client->sess.sessionTeam == TEAM_BLUE )
-			warnClient = !(BG_LegalizedForcePowers( forcePowers, sizeof (forcePowers), g_maxForceRank.integer, HasSetSaberOnly(), FORCE_LIGHTSIDE, level.gametype, g_forcePowerDisable.integer ));
+			warnClient = !(BG_LegalizedForcePowers( forcePowers, sizeof (forcePowers), G_ForceRankCap( ent ), HasSetSaberOnly(), FORCE_LIGHTSIDE, level.gametype, g_forcePowerDisable.integer ));
 		else
-			warnClient = !(BG_LegalizedForcePowers( forcePowers, sizeof (forcePowers), g_maxForceRank.integer, HasSetSaberOnly(), 0, level.gametype, g_forcePowerDisable.integer ));
+			warnClient = !(BG_LegalizedForcePowers( forcePowers, sizeof (forcePowers), G_ForceRankCap( ent ), HasSetSaberOnly(), 0, level.gametype, g_forcePowerDisable.integer ));
 	}
 	else
-		warnClient = !(BG_LegalizedForcePowers( forcePowers, sizeof (forcePowers), g_maxForceRank.integer, HasSetSaberOnly(), 0, level.gametype, g_forcePowerDisable.integer ));
+		warnClient = !(BG_LegalizedForcePowers( forcePowers, sizeof (forcePowers), G_ForceRankCap( ent ), HasSetSaberOnly(), 0, level.gametype, g_forcePowerDisable.integer ));
+
+	// NicJK g_forceExp: a config above the rank earned so far is cut down quietly - no warning, no trip to spectator
+	if ( g_forceExp.integer && level.gametype != GT_SIEGE && ent->s.eType != ET_NPC )
+		warnClient = qfalse;
 
 	//rww - parse through the string manually and eat out all the appropriate data
 	i = 0;
@@ -406,14 +410,14 @@ void WP_InitForcePowers( gentity_t *ent ) {
 
 				// event isn't very reliable, I made it a string. This way I can send it to just one client also,
 				//	as opposed to making a broadcast event.
-				trap->SendServerCommand( ent->s.number, va( "nfr %i %i %i", g_maxForceRank.integer, 1, ent->client->sess.sessionTeam ) );
+				trap->SendServerCommand( ent->s.number, va( "nfr %i %i %i", G_ForceRankCap( ent ), 1, ent->client->sess.sessionTeam ) );
 				// arg1 is new max rank, arg2 is non-0 if force menu should be shown, arg3 is the current team
 			}
 			ent->client->sess.setForce = qtrue;
 		}
 
 		if ( !didEvent )
-			trap->SendServerCommand( ent->s.number, va( "nfr %i %i %i", g_maxForceRank.integer, 0, ent->client->sess.sessionTeam ) );
+			trap->SendServerCommand( ent->s.number, va( "nfr %i %i %i", G_ForceRankCap( ent ), 0, ent->client->sess.sessionTeam ) );
 
 		// the server has one or more force powers disabled and the client is using them in his config
 		if ( warnClientLimit )

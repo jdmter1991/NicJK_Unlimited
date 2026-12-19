@@ -894,6 +894,7 @@ typedef struct clientPersistant_s {
 
 	stats_t		stats;
 	qboolean	weaponDefsSent;			// NicJK: its client was told it has weapons of their own (told again at a spawn)
+	float		forceExp;				// NicJK g_forceExp: Force points earned by kills this map
 } clientPersistant_t;
 
 typedef struct renderInfo_s
@@ -2018,6 +2019,12 @@ void Cmd_SaberAttackCycle_JK2( gentity_t *ent );
 void G_JK2SaberStats( char *buf, int bufSize );
 void WP_SaberInitBladeData( gentity_t *ent );
 void WP_InitForcePowers( gentity_t *ent );
+// NicJK g_humanlike.c: bots that pass as players, Force experience
+void G_BotSimPingThink( gentity_t *ent );
+void G_BotSimPingRefresh( void );
+qboolean G_BotSimPingOn( void );
+int G_ForceRankCap( gentity_t *ent );
+void G_ForceExpKill( gentity_t *attacker, gentity_t *victim );
 void WP_SpawnInitForcePowers( gentity_t *ent );
 void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd );
 int ForcePowerUsableOn(gentity_t *attacker, gentity_t *other, forcePowers_t forcePower);

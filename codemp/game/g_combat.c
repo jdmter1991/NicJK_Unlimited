@@ -2770,6 +2770,7 @@ extern void RunEmplacedWeapon( gentity_t *ent, usercmd_t **ucmd );
 					}
 				}
 			} else {
+				G_ForceExpKill( attacker, self );	// NicJK g_forceExp: Force points for the kill, a bot's as a human's
 				if (level.gametype == GT_JEDIMASTER)
 				{
 					if ((attacker->client && attacker->client->ps.isJediMaster) ||
