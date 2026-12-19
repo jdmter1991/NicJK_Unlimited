@@ -26,6 +26,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #ifdef _G2_GORE
 
 #define MAX_LODS (8)
+void R_Free(void *pvAddress);	// NicJK: declared here, not in the destructor (MSVC binds a block-scope extern to the global namespace)
+
 struct GoreTextureCoordinates
 {
 	float *tex[MAX_LODS];
@@ -45,7 +47,6 @@ struct GoreTextureCoordinates
 		{
 			if ( tex[i] )
 			{
-				extern void R_Free(void *pvAddress);
 				R_Free(tex[i]);
 				tex[i] = 0;
 			}

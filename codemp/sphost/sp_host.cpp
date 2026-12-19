@@ -52,6 +52,7 @@ static int Init( void ) {
 	}
 	initialized = true;
 	SPHost_InitQCommon();		// SP cvar mirrors, memory, commands
+	SPHost_InitRefServer();		// the server side of the SP renderer interface: Ghoul2, models, skins
 	SV_Init();					// the original SP server: its cvars and commands (map, devmap, load, save, ...)
 	SPHost_AddCommand( "sphost_status", Status_f );
 	Com_Printf( "^5SP host: %s started (stage 3 - the game module runs; nothing is drawn yet)\n", SPHOST_NAME );

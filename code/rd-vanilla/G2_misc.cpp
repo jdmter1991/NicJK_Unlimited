@@ -1785,7 +1785,7 @@ void G2_SaveGhoul2Models(
 	CGhoul2Info_v& ghoul2)
 {
 	ojk::SavedGameHelper saved_game(
-		::ri.saved_game);
+		ri.saved_game);
 
 	saved_game.reset_buffer();
 
@@ -1881,7 +1881,7 @@ void G2_LoadGhoul2Model(
 	static_cast<void>(buffer);
 
 	ojk::SavedGameHelper saved_game(
-		::ri.saved_game);
+		ri.saved_game);
 
 	// first thing, lets see how many ghoul2 models we have, and resize our buffers accordingly
 	int model_count = 0;
@@ -1925,7 +1925,7 @@ void G2_LoadGhoul2Model(
 		{
 			ghoul2[i].mModelindex = i;
 
-			::G2_SetupModelPointers(
+			G2_SetupModelPointers(
 				&ghoul2[i]);
 		}
 

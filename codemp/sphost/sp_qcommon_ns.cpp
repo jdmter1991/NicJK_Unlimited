@@ -274,6 +274,24 @@ qboolean Z_IsFromZone( const void *pvAddress, memtag_t eTag ) {
 	return ( h && h->tag == ( (int)eTag & 0xFF ) ) ? qtrue : qfalse;
 }
 
+int Z_MemSize( memtag_t eTag ) {
+	int total = 0;
+	for ( spZoneHeader_t *h = zoneTags[(int)eTag & 0xFF]; h; h = h->next ) total += h->size;
+	return total;
+}
+
+void Z_MorphMallocTag( void *pvAddress, memtag_t eDesiredTag ) {
+	spZoneHeader_t *h = Z_Header( pvAddress );
+	if ( !h ) return;
+	if ( h->prev ) h->prev->next = h->next; else zoneTags[h->tag] = h->next;
+	if ( h->next ) h->next->prev = h->prev;
+	h->tag = (int)eDesiredTag & 0xFF;
+	h->prev = nullptr;
+	h->next = zoneTags[h->tag];
+	if ( h->next ) h->next->prev = h;
+	zoneTags[h->tag] = h;
+}
+
 int Z_Validate( void ) { return 0; }
 void Hunk_Clear( void ) {}
 void Hunk_SetMark( void ) {}
