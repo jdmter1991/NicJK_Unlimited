@@ -110,6 +110,17 @@ SP weapons and the vjun3 boss fight:
   stub: cinematic poses never released), Rosh's kneel held the MP way (SP's -1 hold is no hold in MP)
 - vjun3: intro cameras, skip (time back to normal, player in the boss room), Rosh fights, kneels at 1 hp, the Kothos twins
   beam him back to full health while he is invulnerable - the OJP bug is gone
-- known: Rosh's legs switch between the kneel and the jump pose while he kneels (he is 1 unit off the ground)
+- known: in some fights Rosh hangs a unit off the floor at 1 hp in his jump pose and never kneels (no heal); killing the
+  twins still lets him die. A held kneel now survives the airborne check, but another movement path still resets him
+
+Campaign UI (step 8):
+- objectives (CS_CAMPAIGN_UI, shared by every co-op player, late joiners too), SP's "New Objective Information" flash,
+  the datapad objectives page while +campaign_objectives is held (cg_campaignui.c); mission failed (SP's box and reason,
+  every player held, the map restarts after 5 s); SP's closing credits, scroll text and text colours, HUD on/off;
+  screen dissolve approximated by a fade; SET_LOADGAME restarts the level
+- start points and script runners are logical entities (numbers past MAX_GENTITIES): the once-per-map start targets,
+  the script voice / animation task checks and the voice-time table now cover them (t1_sour's intro never ran before)
+- SP's "player" NPC (the player's double in cinematics) takes the campaign player's model and skin
+- t1_sour: the intro plays with cameras, bars and captions, skips, objectives screen works
 
 Still missing on t1_sour: misc_trip_mine, misc_camera (step 4), a "ghoul2 instance has no model" warning (x3).
