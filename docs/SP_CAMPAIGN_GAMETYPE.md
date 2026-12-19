@@ -1,12 +1,10 @@
 # SP campaigns as a NicJK multiplayer game mode
 
 Status: plan accepted 2026-12-19 (user: "add them as a separate game mode like FFA, TFFA etc are, OJP-style, but with
-all SP functions"). Step 1 in progress.
+all SP functions"). Step 1 done, step 2 built, step 6 (NPCs) in progress.
 
-An earlier attempt (a native "SP host" running the original SP engine code inside nicjk.exe) was removed from
-NicJK on 2026-12-19 at the user's request; it is kept only as reference on the local branch
-`reference/sp-host-attempt` (not pushed). The original SP game code to port from is OpenJK's `code/` and `codeJK2/`,
-read from `E:\jedi academy modding archive\OpenJK-Rend2-tworld-support` - it is not copied into NicJK.
+The original SP game code to port from is OpenJK's `code/` and `codeJK2/`, read from
+`E:\jedi academy modding archive\OpenJK-Rend2-tworld-support` - it is not copied into NicJK.
 
 ## The mode
 
