@@ -2,8 +2,8 @@
   py fill_floor_holes.py <export_dir> <tworld>
 For every upward-facing triangle the cooked world draws at its nearest detail level (opaque materials, placements
 inside the collision bounds, terrain tiles left out: terrain under building floors has no collision on purpose),
-the collision triangles (<export_dir>/collision/collision_tris.npy) are asked whether there is collision within 16
-units under the triangle's centre, its corners pulled 20 % towards the centre and, for triangles over 2 m2, a lattice
+the collision triangles (<export_dir>/collision/collision_tris.npy) are asked whether there is collision within 3
+units (floor_fill_max_sink_units) under the triangle's centre, its corners pulled 20 % towards the centre and, for triangles over 2 m2, a lattice
 of about one point per square metre. Where there is none, the drawn
 triangle is added to the collision as it is. The reduced collision of a large mesh (quay paving, palace floors) can
 sag below or miss parts of the drawn floor; this puts the drawn floor back exactly there.
@@ -44,6 +44,7 @@ def solid_shader(n):
     return suf.startswith("o") and not (n.startswith("textures/naboo/gt_") or "terrain" in n or "roof" in n or n.startswith("textures/naboo/dd_"))
 ok_mat = np.array([(f & 1) == 0 and solid_shader(n) for n, f in zip(names, mats["flags"].astype(np.int64))])
 MIN_AREA = float(cfg.get("floor_fill_min_area_m2", 0.2)) * UPM * UPM
+SINK = float(cfg.get("floor_fill_max_sink_units", 3.0))
 C = insts["c"].astype(np.float64)
 inb = (C[:, 0] > blo[0]) & (C[:, 0] < bhi[0]) & (C[:, 1] > blo[1]) & (C[:, 1] < bhi[1])
 D = []
@@ -118,7 +119,9 @@ for a, b in zip(starts, np.r_[starts[1:], len(ks)]):
         ins = (np.abs(det)[None, :] > 1e-9) & (u >= -1e-4) & (v >= -1e-4) & (u + v <= 1 + 1e-4)
         z = A[None, :, 2] + u * e1[None, :, 2] + v * e2[None, :, 2]
         dz = q[:, None, 2] - z
-        has[pi[s:s + 256]] = (ins & (dz > -24) & (dz < 16)).any(1)
+        # collision at the drawn floor: from 24 units above down to 3 units (8 cm) under it. Collision further down
+        # (a reduced mesh sagging, the terrain under paving that has none) left players' feet sunk into the floor
+        has[pi[s:s + 256]] = (ins & (dz > -24) & (dz < SINK)).any(1)
 missing = np.zeros(len(D), bool); np.logical_or.at(missing, owner, ~has)
 add = D[missing]
 # winding: collision triangles face outward (up for floors), as drawn
