@@ -250,6 +250,7 @@ void SP_func_bobbing (gentity_t *ent);
 void SP_func_pendulum( gentity_t *ent );
 void SP_func_button (gentity_t *ent);
 void SP_func_door (gentity_t *ent);
+void SP_func_door_secret (gentity_t *ent);
 void SP_func_train (gentity_t *ent);
 void SP_func_timer (gentity_t *self);
 void SP_func_breakable (gentity_t *ent);
@@ -546,6 +547,7 @@ spawn_t	spawns[] = {
 	{ "func_breakable",					qfalse,			SP_func_breakable },
 	{ "func_button",					qfalse,			SP_func_button },
 	{ "func_door",						qfalse,			SP_func_door },
+	{ "func_door_secret",				qfalse,			SP_func_door_secret },
 	{ "func_glass",						qfalse,			SP_func_glass },
 	{ "func_group",						qfalse,			SP_info_null },
 	{ "func_pendulum",					qfalse,			SP_func_pendulum },

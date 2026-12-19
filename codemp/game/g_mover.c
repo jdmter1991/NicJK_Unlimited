@@ -66,6 +66,12 @@ void G_PlayDoorLoopSound( gentity_t *ent )
 {
 	if (!ent->soundSet || !ent->soundSet[0])
 	{
+		// NicJK: a mover without a sound set may name its own sounds (snd_start/snd_loop/snd_stop, InitMover)
+		if ( ent->soundLoop )
+		{
+			ent->s.loopSound = ent->soundLoop;
+			ent->s.loopIsSoundset = qfalse;
+		}
 		return;
 	}
 
@@ -89,6 +95,12 @@ void G_PlayDoorSound( gentity_t *ent, int type )
 {
 	if (!ent->soundSet || !ent->soundSet[0])
 	{
+		// NicJK: own start/stop sounds of a mover without a sound set (Quake map conversions)
+		int snd = (type == BMS_START) ? ent->sound1to2 : (type == BMS_END) ? ent->soundPos1 : 0;
+		if ( snd )
+		{
+			G_AddEvent( ent, EV_GENERAL_SOUND, snd );
+		}
 		return;
 	}
 
@@ -1067,6 +1079,18 @@ void InitMover( gentity_t *ent )
 			ent->s.modelindex2 = G_ModelIndex( ent->model2 );
 		}
 	}
+	// NicJK: own mover sounds, used when there is no "soundSet": "snd_start" plays when it starts moving (either
+	// way), "snd_loop" while it moves, "snd_stop" when it arrives (Quake doors, buttons and plats work like this)
+	{
+		char *snd;
+		if ( G_SpawnString( "snd_start", "", &snd ) && snd[0] )
+			ent->sound1to2 = ent->sound2to1 = G_SoundIndex( snd );
+		if ( G_SpawnString( "snd_loop", "", &snd ) && snd[0] )
+			ent->soundLoop = G_SoundIndex( snd );
+		if ( G_SpawnString( "snd_stop", "", &snd ) && snd[0] )
+			ent->soundPos1 = ent->soundPos2 = G_SoundIndex( snd );
+	}
+
 	// if the "color" or "light" keys are set, setup constantLight
 	lightSet = G_SpawnFloat( "light", "100", &light );
 	colorSet = G_SpawnVector( "color", "1 1 1", color );
@@ -1691,6 +1715,14 @@ Plats are always drawn in the extended position so they will light correctly.
 "color"		constantLight color
 "light"		constantLight radius
 */
+static void Use_Q1PlatFirst( gentity_t *ent, gentity_t *other, gentity_t *activator )
+{
+	ent->use = 0;						// Quake: SUB_Null after the first use
+	SpawnPlatTrigger( ent );
+	// down at once (QuakeC plat_go_down); a think would be put off by Touch_Plat for as long as a player stands on it
+	ReturnToPos1( ent );
+}
+
 void SP_func_plat (gentity_t *ent) {
 	float		lip, height;
 
@@ -1727,6 +1759,24 @@ void SP_func_plat (gentity_t *ent) {
 	ent->blocked = Blocked_Door;
 
 	ent->parent = ent;	// so it can be treated as a door
+
+	// NicJK, Quake plats ("q1plat" "1"): wait 3 s at the top as in Quake, and a plat with a targetname starts at the
+	// top until it is first used, then goes down and works as a normal plat (QuakeC plat_use)
+	{
+		int q1plat = 0;
+		G_SpawnInt( "q1plat", "0", &q1plat );
+		if ( q1plat )
+		{
+			ent->wait = 3000;
+			if ( ent->targetname )
+			{
+				SetMoverState( ent, MOVER_POS2, level.time );
+				trap->LinkEntity( (sharedEntity_t *)ent );
+				ent->use = Use_Q1PlatFirst;
+				return;
+			}
+		}
+	}
 
 	// spawn the trigger if one hasn't been custom made
 	if ( !ent->targetname ) {
@@ -3380,4 +3430,186 @@ void SP_func_wall( gentity_t *ent )
 
 	trap->LinkEntity ((sharedEntity_t *)ent);
 
+}
+
+/*
+===============================================================================
+
+QUAKE SECRET DOOR (NicJK, for Quake map conversions)
+
+===============================================================================
+*/
+
+/*QUAKED func_door_secret (0 .5 .8) ? OPEN_ONCE 1ST_LEFT 1ST_DOWN NO_SHOOT ALWAYS_SHOOT
+Quake's secret door: slides sideways (or down) by its width, then back along its angle by its length, waits, and
+returns the same way. Opens when used, or when shot if it has no targetname (or ALWAYS_SHOOT).
+"angle"		direction of the second move (the door's "back")
+"wait"		seconds before it closes (default 5)
+"t_width"	length of the first move (default: the door's size across)
+"t_length"	length of the second move (default: the door's size along "angle")
+"dmg"		damage when it is blocked (default 2)
+"snd_use", "snd_loop", "snd_stop"	sounds at activation, while moving and at each stop
+*/
+#define SECRET_OPEN_ONCE	1
+#define SECRET_1ST_LEFT		2
+#define SECRET_1ST_DOWN		4
+#define SECRET_NO_SHOOT		8
+#define SECRET_YES_SHOOT	16
+
+static void Secret_Sound( gentity_t *ent, int snd )
+{
+	if ( snd )
+		G_AddEvent( ent, EV_GENERAL_SOUND, snd );
+}
+
+static void Secret_Move( gentity_t *ent, vec3_t dest, void (*done)( gentity_t * ) )
+{
+	vec3_t	delta;
+	float	dist;
+	int		dur;
+
+	VectorSubtract( dest, ent->r.currentOrigin, delta );
+	dist = VectorLength( delta );
+	dur = (int)( dist / ent->speed * 1000.0f );
+	if ( dur < 1 )
+		dur = 1;
+	VectorCopy( ent->r.currentOrigin, ent->s.pos.trBase );
+	VectorScale( delta, 1000.0f / dur, ent->s.pos.trDelta );
+	ent->s.pos.trDuration = dur;
+	ent->s.pos.trTime = level.time;
+	ent->s.pos.trType = TR_LINEAR_STOP;
+	ent->think = done;
+	ent->nextthink = level.time + dur;
+	if ( ent->soundLoop )
+	{	// Quake's move sound loops while the door moves
+		ent->s.loopSound = ent->soundLoop;
+		ent->s.loopIsSoundset = qfalse;
+	}
+	else
+	{
+		Secret_Sound( ent, ent->sound1to2 );
+	}
+}
+
+static void Secret_Stop( gentity_t *ent, vec3_t at )
+{
+	VectorCopy( at, ent->s.pos.trBase );
+	VectorCopy( at, ent->r.currentOrigin );
+	VectorClear( ent->s.pos.trDelta );
+	ent->s.pos.trType = TR_STATIONARY;
+	ent->s.loopSound = 0;
+	ent->s.loopIsSoundset = qfalse;
+	trap->LinkEntity( (sharedEntity_t *)ent );
+	Secret_Sound( ent, ent->soundPos1 );
+}
+
+static void Secret_Pain( gentity_t *self, gentity_t *attacker, int damage );
+
+static void Secret_Done( gentity_t *ent )
+{
+	Secret_Stop( ent, ent->pos1 );
+	ent->think = 0;
+	if ( !ent->targetname || ( ent->spawnflags & SECRET_YES_SHOOT ) )
+	{
+		ent->health = 10000;
+		ent->takedamage = qtrue;
+	}
+}
+static void Secret_Move6( gentity_t *ent ) { Secret_Move( ent, ent->pos1, Secret_Done ); }
+static void Secret_Move5( gentity_t *ent ) { Secret_Stop( ent, ent->pos3 ); ent->think = Secret_Move6; ent->nextthink = level.time + 1000; }
+static void Secret_Move4( gentity_t *ent ) { Secret_Move( ent, ent->pos3, Secret_Move5 ); }
+static void Secret_Move3( gentity_t *ent )
+{
+	Secret_Stop( ent, ent->pos2 );
+	if ( !( ent->spawnflags & SECRET_OPEN_ONCE ) )
+	{
+		ent->think = Secret_Move4;
+		ent->nextthink = level.time + (int)( ent->wait * 1000.0f );
+	}
+	else
+	{
+		ent->think = 0;
+	}
+}
+static void Secret_Move2( gentity_t *ent ) { Secret_Move( ent, ent->pos2, Secret_Move3 ); }
+static void Secret_Move1( gentity_t *ent ) { Secret_Stop( ent, ent->pos3 ); ent->think = Secret_Move2; ent->nextthink = level.time + 1000; }
+
+static void Secret_Use( gentity_t *ent, gentity_t *other, gentity_t *activator )
+{
+	vec3_t	fwd, right, up, size;
+	float	width, length, side;
+
+	ent->health = 10000;
+	if ( !VectorCompare( ent->r.currentOrigin, ent->pos1 ) || ent->s.pos.trType != TR_STATIONARY )
+		return;		// still moving around
+	G_UseTargets( ent, activator );
+	if ( !( ent->spawnflags & SECRET_NO_SHOOT ) )
+		ent->takedamage = qfalse;
+	Secret_Sound( ent, ent->sound2to1 );
+
+	AngleVectors( ent->movedir, fwd, right, up );
+	VectorSubtract( ent->r.maxs, ent->r.mins, size );
+	width = ent->genericValue1 ? ent->genericValue1 : fabs( DotProduct( ( ent->spawnflags & SECRET_1ST_DOWN ) ? up : right, size ) );
+	length = ent->genericValue2 ? ent->genericValue2 : fabs( DotProduct( fwd, size ) );
+	side = ( ent->spawnflags & SECRET_1ST_LEFT ) ? -1.0f : 1.0f;
+	if ( ent->spawnflags & SECRET_1ST_DOWN )
+		VectorMA( ent->pos1, -width, up, ent->pos3 );
+	else
+		VectorMA( ent->pos1, width * side, right, ent->pos3 );
+	VectorMA( ent->pos3, length, fwd, ent->pos2 );
+	Secret_Move( ent, ent->pos3, Secret_Move1 );
+}
+
+static void Secret_Pain( gentity_t *self, gentity_t *attacker, int damage )
+{
+	Secret_Use( self, attacker, attacker );
+}
+
+static void Secret_Die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int mod )
+{
+	self->health = 10000;
+	Secret_Use( self, attacker, attacker );
+}
+
+static void Secret_Blocked( gentity_t *ent, gentity_t *other )
+{
+	if ( level.time < ent->genericValue3 )
+		return;
+	ent->genericValue3 = level.time + 500;
+	G_Damage( other, ent, ent, NULL, NULL, ent->damage, 0, MOD_CRUSH );
+}
+
+void SP_func_door_secret( gentity_t *ent )
+{
+	char	*snd;
+
+	VectorCopy( ent->s.angles, ent->movedir );	// angles of the moves (the door itself is not rotated)
+	VectorClear( ent->s.angles );
+	if ( !ent->wait )
+		ent->wait = 5;
+	ent->speed = 50;								// Quake's fixed speed
+	G_SpawnInt( "dmg", "2", &ent->damage );
+	G_SpawnInt( "t_width", "0", &ent->genericValue1 );
+	G_SpawnInt( "t_length", "0", &ent->genericValue2 );
+	ent->genericValue3 = 0;
+
+	VectorCopy( ent->s.origin, ent->pos1 );
+	VectorCopy( ent->s.origin, ent->pos2 );
+	trap->SetBrushModel( (sharedEntity_t *)ent, ent->model );
+	InitMover( ent );								// also reads snd_start / snd_stop
+	if ( G_SpawnString( "snd_use", "", &snd ) && snd[0] )
+		ent->sound2to1 = G_SoundIndex( snd );
+	else
+		ent->sound2to1 = 0;
+
+	ent->use = Secret_Use;
+	ent->reached = 0;
+	ent->blocked = Secret_Blocked;
+	if ( !ent->targetname || ( ent->spawnflags & SECRET_YES_SHOOT ) )
+	{
+		ent->health = 10000;
+		ent->takedamage = qtrue;
+		ent->pain = Secret_Pain;
+		ent->die = Secret_Die;
+	}
 }
