@@ -523,6 +523,14 @@ static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *fra
 			|| (ent->r.broadcastClients[frame->ps.clientNum/32] & (1 << (frame->ps.clientNum % 32))) )
 		{
 			SV_AddEntToSnapshot( svEnt, ent, eNums );
+			if ( !portal && (ent->r.svFlags & SVF_PORTAL) && (ent->r.svFlags & SVF_BROADCAST) )
+			{	// NicJK: a broadcast portal (the campaign's script camera) also sends everything visible from its view
+#ifndef DEDICATED
+				SV_AddEntitiesVisibleFromPoint( ent->s.origin2, frame, eNums, qtrue );
+#else
+				SV_AddEntitiesVisibleFromPoint( ent->s.origin2, frame, eNums, qtrue, skipDuelCull );
+#endif
+			}
 			continue;
 		}
 

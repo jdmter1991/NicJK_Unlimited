@@ -307,6 +307,7 @@ XCVAR_DEF( cg_deferPlayers,						"1",					NULL,					CVAR_ARCHIVE )
 XCVAR_DEF( cg_errorDecay,						"100",					NULL,					CVAR_NONE )
 XCVAR_DEF( cg_footsteps,						"3",					NULL,					CVAR_ARCHIVE )
 XCVAR_DEF( cg_fov,								"90",					NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_subtitles,						"0",					NULL,					CVAR_ARCHIVE ) // NicJK campaign: SP's g_subtitles - 0 off, 1 all speech, 2 cinematics only
 XCVAR_DEF( cg_fovAspectAdjust,					"1",					NULL,					CVAR_ARCHIVE ) //fixed skyportal issue
 XCVAR_DEF( cg_fovViewmodel,						"80",					NULL,					CVAR_ARCHIVE )
 XCVAR_DEF( cg_fovViewmodelAdjust,				"1",					NULL,					CVAR_ARCHIVE ) // shifts viewmodels down above cg_fov 90

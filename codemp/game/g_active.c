@@ -3714,6 +3714,15 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 		G_HeldByMonster( ent, ucmd );
 	}
 
+	if ( !isNPC && level.gametype == GT_SINGLE_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR )
+	{	// NicJK campaign: frozen while the script camera is on; use skips the cinematic (g_camera.c)
+		G_CampaignCameraClientThink( ent, ucmd );
+	}
+	if ( !isNPC )
+	{	// NicJK campaign: SP's script overrides of the command - player locks, locked weapons, forced moves and powers
+		G_ICARUS_ScriptUcmd( ent, ucmd );
+	}
+
 	// sanity check the command time to prevent speedup cheating
 	if ( ucmd->serverTime > level.time + 200 ) {
 		ucmd->serverTime = level.time + 200;

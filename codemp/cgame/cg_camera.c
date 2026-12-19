@@ -1,0 +1,451 @@
+/*
+===========================================================================
+Copyright (C) 2000 - 2013, Raven Software, Inc.
+Copyright (C) 2013 - 2015, OpenJK contributors
+
+This file is part of the OpenJK source code.
+
+OpenJK is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License version 2 as
+published by the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, see <http://www.gnu.org/licenses/>.
+===========================================================================
+*/
+
+// cg_camera.c -- NicJK campaign: the client half of the SP script camera. The server runs the camera (game/g_camera.c)
+// and puts it on one entity, named by CS_CAMPAIGN_CAMERA; here the view is drawn from it (interpolated between
+// snapshots, never across a cut), with SP's cinematic bars, fade and shake (cg_camera.cpp's CGCam_DrawWideScreen /
+// CGCam_UpdateShake).
+
+#include "cg_local.h"
+#include "ui/ui_shared.h"
+
+extern displayContextDef_t cgDC;
+
+#define	BAR_DURATION	1000.0f
+#define BAR_HEIGHT		( 480 / 10 )
+
+static centity_t *CG_CampaignCameraEnt( void )
+{
+	const char	*s;
+	int			num;
+	centity_t	*cent;
+
+	if ( cgs.gametype != GT_SINGLE_PLAYER )
+		return NULL;
+	s = CG_ConfigString( CS_CAMPAIGN_CAMERA );
+	if ( !s || !s[0] )
+		return NULL;
+	num = atoi( s );
+	if ( num <= 0 || num >= ENTITYNUM_WORLD )
+		return NULL;
+	cent = &cg_entities[num];
+	if ( !cent->currentValid )
+		return NULL;
+	return cent;
+}
+
+qboolean CG_CampaignCameraOn( void )
+{
+	centity_t *cent = CG_CampaignCameraEnt();
+	return ( cent && ( cent->currentState.generic1 & CAMF_ON ) ) ? qtrue : qfalse;
+}
+
+static float CG_CampaignCameraFOVAvg( const centity_t *cent )
+{
+	return cent->currentState.apos.trDelta[1] ? cent->currentState.apos.trDelta[1] : 90.0f;
+}
+
+// SP's CGCam_UpdateShake: also shakes the player's own view
+static void CG_CampaignCameraShake( const centity_t *cent, vec3_t origin, vec3_t angles )
+{
+	const entityState_t *s = &cent->currentState;
+	float	intensity_scale, intensity;
+	int		i;
+
+	if ( s->pos.trDuration <= 0 || cg.time > s->pos.trTime + s->pos.trDuration || cg.time < s->pos.trTime )
+		return;
+	intensity_scale = 1.0f - ( (float)( cg.time - s->pos.trTime ) / (float)s->pos.trDuration ) * ( CG_CampaignCameraFOVAvg( cent ) / 90.0f );
+	intensity = s->apos.trDelta[0] * intensity_scale;
+	for ( i = 0; i < 3; i++ )
+		origin[i] += Q_flrand( -1.0f, 1.0f ) * intensity;
+	for ( i = 0; i < 2; i++ )	// don't do ROLL
+		angles[i] += Q_flrand( -1.0f, 1.0f ) * intensity;
+}
+
+void CG_CampaignCameraShakeView( void )
+{
+	centity_t *cent = CG_CampaignCameraEnt();
+	if ( !cent )
+		return;
+	CG_CampaignCameraShake( cent, cg.refdef.vieworg, cg.refdef.viewangles );
+	AnglesToAxis( cg.refdef.viewangles, cg.refdef.viewaxis );
+}
+
+// builds cg.refdef from the script camera while it has the view; qfalse when it hasn't
+qboolean CG_CampaignCameraView( void )
+{
+	centity_t		*cent = CG_CampaignCameraEnt();
+	const entityState_t	*cur, *next;
+	vec3_t			org, ang;
+	float			fov_x, fov_y, x;
+	int				i;
+
+	if ( !cent || !( cent->currentState.generic1 & CAMF_ON ) )
+		return qfalse;
+	cur = &cent->currentState;
+	next = &cent->nextState;
+	if ( cent->interpolate && cg.nextSnap && ( ( next->generic1 >> CAMF_CUT_SHIFT ) & CAMF_CUT_MASK ) == ( ( cur->generic1 >> CAMF_CUT_SHIFT ) & CAMF_CUT_MASK ) )
+	{	// between the two snapshots
+		float f = cg.frameInterpolation;
+		for ( i = 0; i < 3; i++ )
+		{
+			org[i] = cur->pos.trBase[i] + f * ( next->pos.trBase[i] - cur->pos.trBase[i] );
+			ang[i] = LerpAngle( cur->apos.trBase[i], next->apos.trBase[i], f );
+		}
+		fov_x = cur->angles2[0] + f * ( next->angles2[0] - cur->angles2[0] );
+	}
+	else
+	{
+		VectorCopy( cur->pos.trBase, org );
+		VectorCopy( cur->apos.trBase, ang );
+		fov_x = cur->angles2[0];
+	}
+	if ( fov_x < 1 )
+		fov_x = 1;
+	else if ( fov_x > 179 )
+		fov_x = 179;
+
+	CG_CampaignCameraShake( cent, org, ang );
+	VectorCopy( org, cg.refdef.vieworg );
+	VectorCopy( ang, cg.refdef.viewangles );
+	AnglesToAxis( cg.refdef.viewangles, cg.refdef.viewaxis );
+
+	// SP's CG_CalcFOVFromX, with the widescreen adjustment the player's view has
+	if ( cg_fovAspectAdjust.integer )
+	{
+		const float baseAspect = 0.75f;
+		const float aspect = (float)cgs.glconfig.vidWidth / (float)cgs.glconfig.vidHeight;
+		fov_x = atan( tan( fov_x * M_PI / 360.0f ) * baseAspect * aspect ) * 360.0f / M_PI;
+	}
+	x = cg.refdef.width / tan( fov_x / 360 * M_PI );
+	fov_y = atan2( cg.refdef.height, x );
+	fov_y = fov_y * 360 / M_PI;
+	cg.refdef.fov_x = fov_x;
+	cg.refdef.fov_y = fov_y;
+	cg.refdef.viewContents = CG_PointContents( cg.refdef.vieworg, -1 );
+	return qtrue;
+}
+
+// SP's CGCam_DrawWideScreen: the cinematic bars and the script fade
+void CG_CampaignCameraDraw2D( void )
+{
+	centity_t			*cent = CG_CampaignCameraEnt();
+	const entityState_t	*s;
+	vec4_t				color;
+	float				f;
+	int					i;
+
+	if ( !cent )
+		return;
+	s = &cent->currentState;
+
+	f = ( cg.time - s->time2 ) / BAR_DURATION;
+	if ( f < 0 )
+		f = 0;
+	else if ( f > 1 )
+		f = 1;
+	if ( !( s->generic1 & CAMF_ON ) )
+		f = 1.0f - f;
+	if ( f > 0 )
+	{
+		float h = BAR_HEIGHT * f;
+		color[0] = color[1] = color[2] = 0.0f;
+		color[3] = f;
+		CG_FillRect( 0, 0, SCREEN_WIDTH, h, color );
+		CG_FillRect( 0, SCREEN_HEIGHT - h, SCREEN_WIDTH, h, color );
+	}
+
+	// fade: source (pos.trDelta, angles2[1]) to dest (angles, angles2[2]) from time over speed ms
+	if ( s->speed <= 0 || cg.time >= s->time + s->speed )
+	{
+		VectorCopy( s->angles, color );
+		color[3] = s->angles2[2];
+	}
+	else
+	{
+		float t = ( cg.time - s->time ) / s->speed;
+		if ( t < 0 )
+			t = 0;
+		for ( i = 0; i < 3; i++ )
+			color[i] = s->pos.trDelta[i] + t * ( s->angles[i] - s->pos.trDelta[i] );
+		color[3] = s->angles2[1] + t * ( s->angles2[2] - s->angles2[1] );
+	}
+	if ( color[3] > 0.0f )
+		CG_FillRect( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, color );
+}
+
+/*
+===============================================================================
+CAPTION TEXT (SP's cg_text.cpp): a speech line's text, from the level's string package, shown two lines at a time
+while it plays. The server sends "ct <sound> <length ms> <flags>" (flags 1: in a cinematic, 2: always shown) and
+"cts" when a cinematic ends. cg_subtitles as SP's g_subtitles: 0 off, 1 all speech, 2 cinematics only.
+===============================================================================
+*/
+#define MAX_CAPTION_LINES	32
+
+static struct {
+	int		time, nextTime, letterTime, currentLine, lines, y;
+	char	text[MAX_CAPTION_LINES][256];
+} cgCaption;
+
+void CG_CaptionTextStop( void )
+{
+	cgCaption.time = 0;
+}
+
+static int CG_CaptionStringWithRetry( const char *ref, char *dest, int size )
+{
+	char		level[MAX_QPATH];
+	const char	*map, *p;
+
+	if ( ref[0] == '#' )	// the package name is already built in
+		return trap->SE_GetStringTextString( ref + 1, dest, size ) ? (int)strlen( dest ) : 0;
+	map = cgs.mapname;	// maps/<name>.bsp
+	p = strrchr( map, '/' );
+	Q_strncpyz( level, p ? p + 1 : map, sizeof( level ) );
+	COM_StripExtension( level, level, sizeof( level ) );
+	Q_strupr( level );
+	if ( trap->SE_GetStringTextString( va( "%s_%s", level, ref ), dest, size ) && dest[0] )
+		return (int)strlen( dest );
+	if ( !Q_stricmp( level, "YAVIN1B" ) && trap->SE_GetStringTextString( va( "YAVIN1_%s", ref ), dest, size ) && dest[0] )
+		return (int)strlen( dest );	// additional string file some levels need (SP)
+	return 0;
+}
+
+static void CG_CaptionText( const char *str, int playingTimeMS, qboolean inCamera )
+{
+	const char	*s, *holds, *bestBreak, *lastGood;
+	char		text[8192];
+	int			i, holdTime, lengthInChars, fontHeight;
+	const int	font = cgDC.Assets.qhMediumFont;
+	const float	scale = trap->R_Language_IsAsian() ? 0.8f : 1.0f;
+
+	holds = strrchr( str, '/' );
+	if ( !holds )
+		return;
+	text[0] = 0;
+	if ( !CG_CaptionStringWithRetry( holds + 1, text, sizeof( text ) ) )
+		return;
+
+	fontHeight = (int)( ( trap->R_Language_IsAsian() ? 1.4f : 1.0f ) * (float)trap->R_Font_HeightPixels( font, scale ) );
+	cgCaption.time = cg.time;
+	if ( inCamera )
+		cgCaption.y = SCREEN_HEIGHT - ( ( 480 / 10 ) / 2 );	// a centred Y, in the lower bar
+	else
+		cgCaption.y = (int)( 0.88f * ( (float)SCREEN_HEIGHT - (float)fontHeight * 1.5f ) );	// above the HUD
+	cgCaption.currentLine = 0;
+	cgCaption.lines = 1;
+	memset( cgCaption.text, 0, sizeof( cgCaption.text ) );
+
+	// break it into lines
+	i = 0;
+	s = text;
+	holds = s;
+	lengthInChars = strlen( s );
+	if ( !lengthInChars )
+		lengthInChars = 1;
+	cgCaption.letterTime = playingTimeMS / lengthInChars;
+	bestBreak = s;
+	while ( *s && i < MAX_CAPTION_LINES )
+	{
+		qboolean	trailingPunct;
+		int			advance;
+		unsigned int letter;
+
+		lastGood = s;
+		letter = trap->R_AnyLanguage_ReadCharFromString( s, &advance, &trailingPunct );
+		s += advance;
+		if ( letter == 32 && cgCaption.text[i][0] == '\0' )
+		{	// a space at the start of a line
+			holds++;
+			continue;
+		}
+		if ( letter > 255 )
+			Q_strcat( cgCaption.text[i], sizeof( cgCaption.text[i] ), va( "%c%c", letter >> 8, letter & 0xFF ) );
+		else
+			Q_strcat( cgCaption.text[i], sizeof( cgCaption.text[i] ), va( "%c", letter & 0xFF ) );
+		if ( letter == '\n' )
+		{	// explicit new line
+			cgCaption.text[i][strlen( cgCaption.text[i] ) - 1] = '\0';
+			i++;
+			holds = s;
+			bestBreak = s;
+			cgCaption.lines++;
+		}
+		else if ( trap->R_Font_StrLenPixels( cgCaption.text[i], font, scale ) >= SCREEN_WIDTH )
+		{	// reached the screen edge: cap the line after the last good break
+			if ( !( letter > 255 && trailingPunct && !trap->R_Language_UsesSpaces() ) )
+			{
+				if ( bestBreak == holds )
+					bestBreak = lastGood;	// no space or punctuation right across: break after the last good letter
+				if ( bestBreak - holds >= 0 && bestBreak - holds < (int)sizeof( cgCaption.text[i] ) )
+					cgCaption.text[i][bestBreak - holds] = '\0';
+				holds = s = bestBreak;
+				i++;
+				cgCaption.lines++;
+			}
+		}
+		if ( trailingPunct || letter == ' ' || ( letter > 255 && !trap->R_Language_UsesSpaces() ) )
+			bestBreak = s;
+	}
+	if ( cgCaption.lines > MAX_CAPTION_LINES )
+		cgCaption.lines = MAX_CAPTION_LINES;
+
+	// how long each two lines stay up
+	holdTime = strlen( cgCaption.text[0] );
+	if ( cgCaption.lines > 1 )
+		holdTime += strlen( cgCaption.text[1] );
+	cgCaption.nextTime = cg.time + holdTime * cgCaption.letterTime;
+}
+
+void CG_CaptionText_f( void )
+{
+	int flags = atoi( CG_Argv( 3 ) );
+
+	if ( !( flags & 2 ) )
+	{	// the player's subtitle setting (SP's g_subtitles)
+		if ( cg_subtitles.integer == 0 )
+			return;
+		if ( cg_subtitles.integer == 2 && !( flags & 1 ) )
+			return;
+	}
+	CG_CaptionText( CG_Argv( 1 ), atoi( CG_Argv( 2 ) ), ( flags & 1 ) ? qtrue : qfalse );
+}
+
+void CG_DrawCaptionText( void )
+{
+	static const vec4_t	white = { 1, 1, 1, 1 };
+	const int			font = cgDC.Assets.qhMediumFont;
+	const float			scale = trap->R_Language_IsAsian() ? 0.8f : 1.0f;
+	centity_t			*cent;
+	int					i, x, y, w, fontHeight;
+	qboolean			twoLines;
+
+	if ( !cgCaption.time )
+		return;
+	cent = CG_CampaignCameraEnt();
+	if ( cent && ( cent->currentState.generic1 & CAMF_SKIPPING ) )
+	{
+		cgCaption.time = 0;
+		return;
+	}
+	if ( cgCaption.nextTime < cg.time )
+	{
+		cgCaption.currentLine += 2;
+		if ( cgCaption.currentLine >= cgCaption.lines )
+		{
+			cgCaption.time = 0;
+			return;
+		}
+		else
+		{
+			int holdTime = strlen( cgCaption.text[cgCaption.currentLine] );
+			if ( cgCaption.currentLine + 1 < MAX_CAPTION_LINES )
+				holdTime += strlen( cgCaption.text[cgCaption.currentLine + 1] );
+			cgCaption.nextTime = cg.time + holdTime * cgCaption.letterTime;
+		}
+	}
+
+	fontHeight = (int)( ( trap->R_Language_IsAsian() ? 1.4f : 1.0f ) * (float)trap->R_Font_HeightPixels( font, scale ) );
+	twoLines = ( cgCaption.currentLine + 1 < MAX_CAPTION_LINES && cgCaption.text[cgCaption.currentLine + 1][0] ) ? qtrue : qfalse;
+	y = cgCaption.y - ( (float)fontHeight * ( twoLines ? 1 : 0.5f ) );	// y was a centred position
+	y -= trap->R_Language_IsAsian() ? 0 : 4;
+	trap->R_SetColor( white );
+	for ( i = cgCaption.currentLine; i < cgCaption.currentLine + 2 && i < MAX_CAPTION_LINES; ++i )
+	{
+		w = trap->R_Font_StrLenPixels( cgCaption.text[i], font, scale );
+		if ( w )
+		{
+			x = ( SCREEN_WIDTH - w ) / 2;
+			trap->R_Font_DrawString( x, y, cgCaption.text[i], white, font, -1, scale );
+			y += fontHeight;
+		}
+	}
+	trap->R_SetColor( NULL );
+}
+
+/*
+===============================================================================
+IN-GAME VIDEO (SP's SET_VIDEO_PLAY / inGameCinematic): a .roq played over the whole screen while the game runs on.
+The server sends "njkvid <name> <fade in> <fade out>"; the video ends at its end, or when the cinematic is skipped.
+===============================================================================
+*/
+static struct {
+	int			handle;
+	int			startTime;
+	qboolean	fadeIn, fadeOut;
+} cgVideo = { -1 };
+
+void CG_CampaignVideoStop( void )
+{
+	if ( cgVideo.handle >= 0 )
+		trap->CIN_StopCinematic( cgVideo.handle );
+	cgVideo.handle = -1;
+}
+
+void CG_CampaignVideo_f( void )
+{
+	char name[MAX_QPATH];
+
+	CG_CampaignVideoStop();
+	Q_strncpyz( name, CG_Argv( 1 ), sizeof( name ) );
+	if ( !name[0] )
+		return;
+	if ( !strchr( name, '.' ) )
+		Q_strcat( name, sizeof( name ), ".roq" );
+	cgVideo.fadeIn = atoi( CG_Argv( 2 ) ) ? qtrue : qfalse;
+	cgVideo.fadeOut = atoi( CG_Argv( 3 ) ) ? qtrue : qfalse;
+	cgVideo.startTime = cg.time;
+	cgVideo.handle = trap->CIN_PlayCinematic( name, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, CIN_system );
+}
+
+qboolean CG_CampaignVideoPlaying( void )
+{
+	return cgVideo.handle >= 0 ? qtrue : qfalse;
+}
+
+// over everything else; qtrue while a video plays
+qboolean CG_CampaignVideoDraw( void )
+{
+	centity_t *cent;
+
+	if ( cgVideo.handle < 0 )
+		return qfalse;
+	cent = CG_CampaignCameraEnt();
+	if ( cent && ( cent->currentState.generic1 & CAMF_SKIPPING ) )
+	{
+		CG_CampaignVideoStop();
+		return qfalse;
+	}
+	if ( trap->CIN_RunCinematic( cgVideo.handle ) == FMV_EOF )
+	{
+		CG_CampaignVideoStop();
+		return qfalse;
+	}
+	trap->CIN_DrawCinematic( cgVideo.handle );
+	if ( cgVideo.fadeIn && cg.time - cgVideo.startTime < 1000 )
+	{	// up from black over the first second (SP's cl_VidFadeUp)
+		vec4_t black = { 0, 0, 0, 0 };
+		black[3] = 1.0f - ( cg.time - cgVideo.startTime ) / 1000.0f;
+		CG_FillRect( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, black );
+	}
+	return qtrue;
+}

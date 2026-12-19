@@ -119,6 +119,12 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define CS_CLIENT_DUELHEALTHS	31		// nmckenzie: DUEL_HEALTH.  Hopefully adding this cs is safe and good?
 #define CS_GLOBAL_AMBIENT_SET	32
 
+#define CS_CAMPAIGN_CAMERA		34		// NicJK campaign: the script camera's entity number (g_camera.c / cg_camera.c), or ""
+#define CAMF_ON					0x01	// its generic1: the camera has the view
+#define CAMF_SKIPPING			0x02	// the cinematic is being skipped
+#define CAMF_CUT_SHIFT			2		// a counter of the cuts - no interpolation across one
+#define CAMF_CUT_MASK			0x3f
+
 #define CS_LEGACY_FIXES			36
 
 #define CS_AMBIENT_SET			37

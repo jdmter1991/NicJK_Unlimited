@@ -420,6 +420,8 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 
 	// parse the key/value pairs and spawn gentities
 	G_CampaignInit();	// NicJK campaign: the spawn target of this map load
+	G_CampaignCameraInit();	// NicJK campaign: the script camera
+	G_ICARUS_ClearPlayerLocks();	// NicJK campaign: no script player lock survives a level change
 	G_SpawnEntitiesFromString(qfalse);
 
 	//setup the warp functionality, and database stuff - japro
@@ -3982,6 +3984,7 @@ void G_RunFrame( int levelTime ) {
 		}
 
 		G_ICARUS_CheckTasksCompleted( ent );	// NicJK: finish voice / animation script tasks (SP)
+		G_ICARUS_EntityFrame( ent );			// NicJK campaign: SP's G_Animate frames and the TID_LOCATION check
 
 		// clear events that are too old
 		if ( level.time - ent->eventTime > EVENT_VALID_MSEC ) {
@@ -4566,6 +4569,8 @@ void G_RunFrame( int levelTime ) {
 #ifdef _G_FRAME_PERFANAL
 	trap->PrecisionTimer_Start(&timer_ClientEndframe);
 #endif
+	G_CampaignCameraFrame();	// NicJK campaign: the script camera (g_camera.c)
+
 	// perform final fixups on the players
 	ent = &g_entities[0];
 	for (i=0 ; i < level.maxclients ; i++, ent++ ) {

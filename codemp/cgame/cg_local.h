@@ -2995,3 +2995,16 @@ void CG_RailTrail( clientInfo_t *ci, vec3_t start, vec3_t end, int time );
 
 
 extern cgameImport_t *trap;
+
+// cg_camera.c - NicJK campaign: the SP script camera
+qboolean	CG_CampaignCameraOn( void );
+qboolean	CG_CampaignCameraView( void );
+void		CG_CampaignCameraShakeView( void );
+void		CG_CampaignCameraDraw2D( void );
+void		CG_CaptionText_f( void );
+void		CG_CaptionTextStop( void );
+void		CG_DrawCaptionText( void );
+void		CG_CampaignVideo_f( void );
+void		CG_CampaignVideoStop( void );
+qboolean	CG_CampaignVideoPlaying( void );
+qboolean	CG_CampaignVideoDraw( void );

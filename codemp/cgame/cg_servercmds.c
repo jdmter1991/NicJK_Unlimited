@@ -1857,9 +1857,12 @@ int svcmdcmp( const void *a, const void *b ) {
 static serverCommand_t	commands[] = {
 	{ "chat",				CG_Chat_f },
 	{ "clientLevelShot",	CG_ClientLevelShot_f },
+	{ "cosmetics",			CG_ParseCosmetics },
 	{ "cp",					CG_CenterPrint_f },
 	{ "cps",				CG_CenterPrintSE_f },
 	{ "cs",					CG_ConfigStringModified },
+	{ "ct",					CG_CaptionText_f },		// NicJK campaign: SP's speech captions (cg_camera.c)
+	{ "cts",				CG_CaptionTextStop },
 	{ "ircg",				CG_RestoreClientGhoul_f },
 	{ "kg2",				CG_KillGhoul2_f },
 	{ "kls",				CG_KillLoopSounds_f },
@@ -1869,6 +1872,7 @@ static serverCommand_t	commands[] = {
 	{ "ltchat",				CG_Chat_f },
 	{ "map_restart",		CG_MapRestart },
 	{ "nfr",				CG_NewForceRank_f },
+	{ "njkvid",				CG_CampaignVideo_f },	// NicJK campaign: SP's in-game video (cg_camera.c)
 	{ "print",				CG_Print_f },
 	{ "rcg",				CG_RestoreClientGhoul_f },
 	{ "remapShader",		CG_RemapShader_f },
@@ -1879,7 +1883,6 @@ static serverCommand_t	commands[] = {
 	{ "sxd",				CG_ParseSiegeExtendedData },
 	{ "tchat",				CG_Chat_f },
 	{ "tinfo",				CG_ParseTeamInfo },
-	{ "cosmetics",			CG_ParseCosmetics },
 };
 
 static const size_t numCommands = ARRAY_LEN( commands );

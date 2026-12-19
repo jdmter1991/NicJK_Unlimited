@@ -633,9 +633,10 @@ static int Q3_Evaluate( int p1Type, const char *p1, int p2Type, const char *p2, 
 Q3_CameraFade
 -------------------------
 */
+static void Q3_CameraCommand( const char *fmt, ... );	// NicJK: below
 static void Q3_CameraFade( float sr, float sg, float sb, float sa, float dr, float dg, float db, float da, float duration )
 {
-	Q3_DebugPrint( WL_WARNING, "Q3_CameraFade: NOT SUPPORTED IN MP\n");
+	Q3_CameraCommand( "fade %f %f %f %f %f %f %f %f %f", sr, sg, sb, sa, dr, dg, db, da, duration );
 }
 
 /*
@@ -645,7 +646,7 @@ Q3_CameraPath
 */
 static void Q3_CameraPath( const char *name )
 {
-	Q3_DebugPrint( WL_WARNING, "Q3_CameraPath: NOT SUPPORTED IN MP\n");
+	Q3_CameraCommand( "path \"%s\"", name ? name : "" );
 }
 
 /*
@@ -721,54 +722,75 @@ int ReadFromSaveGame(unsigned long chid, void *pvAddress, int iLength /* , void 
 	return 1;
 }
 
+/*
+-------------------------
+NicJK: the camera commands go to the game module (the campaign's camera, game/g_camera.c) as the set
+"NJK_CAMERA <command> <arguments>" through the ordinary set call - a game module that does not know it treats it as
+an unknown set (a no-op), so no game API changes. Camera commands are not tasks: ICARUS completes them itself.
+-------------------------
+*/
+static void Q3_CameraCommand( const char *fmt, ... )
+{
+	T_G_ICARUS_SET *sharedMem = (T_G_ICARUS_SET *)sv.mSharedMemory;
+	va_list argptr;
+
+	sharedMem->taskID = -1;
+	sharedMem->entID = 0;
+	strcpy( sharedMem->type_name, "NJK_CAMERA" );
+	va_start( argptr, fmt );
+	Q_vsnprintf( sharedMem->data, sizeof( sharedMem->data ), fmt, argptr );
+	va_end( argptr );
+	GVM_ICARUS_Set();
+}
+
 void CGCam_Enable( void )
 {
-	CGCam_Anything();
+	Q3_CameraCommand( "enable" );
 }
 
 void CGCam_Disable( void )
 {
-	CGCam_Anything();
+	Q3_CameraCommand( "disable" );
 }
 
 void CGCam_Zoom( float FOV, float duration )
 {
-	CGCam_Anything();
+	Q3_CameraCommand( "zoom %f %f", FOV, duration );
 }
 
 void CGCam_Pan( vec3_t dest, vec3_t panDirection, float duration )
 {
-	CGCam_Anything();
+	Q3_CameraCommand( "pan %f %f %f %f %f %f %f", dest[0], dest[1], dest[2], panDirection[0], panDirection[1], panDirection[2], duration );
 }
 
 void CGCam_Move( vec3_t dest, float duration )
 {
-	CGCam_Anything();
+	Q3_CameraCommand( "move %f %f %f %f", dest[0], dest[1], dest[2], duration );
 }
 
 void CGCam_Shake( float intensity, int duration )
 {
-	CGCam_Anything();
+	Q3_CameraCommand( "shake %f %d", intensity, duration );
 }
 
 void CGCam_Follow( const char *cameraGroup, float speed, float initLerp )
 {
-	CGCam_Anything();
+	Q3_CameraCommand( "follow \"%s\" %f %f", cameraGroup ? cameraGroup : "", speed, initLerp );
 }
 
 void CGCam_Track( const char *trackName, float speed, float initLerp )
 {
-	CGCam_Anything();
+	Q3_CameraCommand( "track \"%s\" %f %f", trackName ? trackName : "", speed, initLerp );
 }
 
 void CGCam_Distance( float distance, float initLerp )
 {
-	CGCam_Anything();
+	Q3_CameraCommand( "distance %f %f", distance, initLerp );
 }
 
 void CGCam_Roll( float	dest, float duration )
 {
-	CGCam_Anything();
+	Q3_CameraCommand( "roll %f %f", dest, duration );
 }
 
 int ICARUS_LinkEntity( int entID, CSequencer *sequencer, CTaskManager *taskManager );

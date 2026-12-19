@@ -130,6 +130,7 @@ field_t fields[] = {
 	{ "attackscript",			FOFS( behaviorSet[BSET_ATTACK] ),		F_STRING },//name of script to run
 	{ "awakescript",			FOFS( behaviorSet[BSET_AWAKE] ),		F_STRING },//name of script to run
 	{ "blockedscript",			FOFS( behaviorSet[BSET_BLOCKED] ),		F_STRING },//name of script to run
+	{ "cameragroup",			FOFS( cameraGroup ),					F_STRING },// NicJK campaign: the script camera can follow it
 	{ "chunksize",				FOFS( mass ),							F_FLOAT },//for func_breakables
 	{ "classname",				FOFS( classname ),						F_STRING },
 	{ "closetarget",			FOFS( closetarget ),					F_STRING },//for doors
@@ -742,6 +743,7 @@ spawn_t	spawns[] = {
 	{ "trigger_KOTH",					qfalse,	SP_trigger_KOTH},//JAPRO KOTH
 
 	{ "trigger_lightningstrike",		qfalse,	SP_trigger_lightningstrike },
+	{ "trigger_location",				qtrue,	SP_trigger_location },	// NicJK campaign: SP's named areas (SET_LOCATION)
 	{ "trigger_multiple",				qfalse,	SP_trigger_multiple },
 
 	{ "trigger_newpush",				qfalse,	SP_trigger_newpush },

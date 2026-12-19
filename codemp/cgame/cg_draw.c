@@ -11618,6 +11618,18 @@ static void CG_Draw2D( void ) {
 		return;
 	}
 
+	// NicJK campaign: an in-game video covers everything; the script camera's cinematic bars and fade (SP); while
+	// the camera has the view, no HUD
+	if ( CG_CampaignVideoDraw() )
+		return;
+	CG_CampaignCameraDraw2D();
+	CG_DrawCaptionText();
+	if ( CG_CampaignCameraOn() )
+	{
+		CG_ChatBox_DrawStrings();
+		return;
+	}
+
     if (cg_killfeed.integer) CG_Draw2DNew();
 
 	CG_Draw2DScreenTints();

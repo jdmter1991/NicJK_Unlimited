@@ -88,4 +88,18 @@ ICARUS (step 5) - started:
 - vjun3 (noclip to the boss door, unlock, door trigger): the boss intro runs - scripts, cinematic animations, dialogue,
   the player moved to the intro's safe spot - but without cameras (step 4: every camera command is still a stub)
 
+Camera and client (step 5, part 2):
+- the script camera (game/g_camera.c, SP's cg_camera.cpp run by the server): move, pan, roll, zoom / zoom accel,
+  follow a camera group (centre or tag), track a path_corner chain with distance, ROFF camera paths with their cut /
+  fov notetracks, fades and shakes; one broadcast entity carries it to the clients (CS_CAMPAIGN_CAMERA), and the engine
+  sends what the camera sees while it has the view (sv_snapshot.cpp: a broadcast SVF_PORTAL)
+- cgame/cg_camera.c: the view from it (interpolated, never across a cut), SP's letterbox bars, fade and shake (the shake
+  also outside the camera), no HUD / view weapon in a cinematic; SP's captions ("ct" / "cts", cg_subtitles = SP's
+  g_subtitles: 0 off, 1 all, 2 cinematics); in-game videos (SET_VIDEO_PLAY, fades)
+- players are frozen, have no contents and lose active powers in a cinematic; use skips it (its skip script, timescale 100
+  until the camera is off)
+- the remaining SP set / get commands (g_ICARUScb.c): every SP set has a body or a "campaign UI step pending" note -
+  the UI ones (objectives, mission failed / status, credits, scroll text, HUD, load game, datapad) are the next step
+- vjun3: the boss intro plays with its cameras, bars and captions
+
 Still missing on t1_sour: misc_trip_mine, misc_camera (step 4), a "ghoul2 instance has no model" warning (x3).

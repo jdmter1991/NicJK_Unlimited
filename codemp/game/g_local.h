@@ -109,6 +109,12 @@ extern vec3_t gPainPoint;
 #define FL_DMG_BY_HEAVY_WEAP_ONLY	0x02000000 //only take dmg from explosives
 
 #define FL_BBRUSH					0x04000000 //I am a breakable brush
+#define FL_NO_IMPACT_DMG			0x08000000 // NicJK campaign: SP's FL_NO_IMPACT_DMG - no falling or impact damage
+
+// NicJK campaign: SP's script server flags (r.svFlags bits the engine does not use), with SP's values
+#define SVF_LOCKEDENEMY				0x00040000	// keep current enemy until dead
+#define SVF_IGNORE_ENEMIES			0x00080000	// ignore all enemies
+#define SVF_MOVER_ADJ_AREA_PORTALS	0x80000000	// scripted movers open/close area portals
 
 #ifndef FINAL_BUILD
 #define DEBUG_SABER_BOX
@@ -557,6 +563,11 @@ struct gentity_s {
 	char		*target4;		//For multiple targets, not used for firing/triggering/using, though, only for path branches
 	char		*target5;		//mainly added for siege items
 	char		*target6;		//mainly added for siege items
+	char		*cameraGroup;	// NicJK campaign: SP's camera group - the script camera can follow all the entities in one
+	int			startFrame, endFrame;	// NicJK campaign: SP's script frame animation of a non-client (SET_STARTFRAME/ENDFRAME)
+	qboolean	loopAnim;		// NicJK campaign: SP's loopAnim - that frame animation loops
+	int			scriptFrames;	// NicJK campaign: bit 1 a script set its frames, bit 2 animating (SP's SVF_ANIMATING)
+	int			scriptFrameTime;	// NicJK campaign: when that animation steps next (SP steps once a 20 fps server frame)
 
 	char		*team;
 	char		*targetShaderName;
@@ -1006,7 +1017,11 @@ struct gclient_s {
 	int			pushEffectTime;
 
 	int			invulnerableTimer;
+	int			campaignCamOldButtons;	// NicJK campaign: the buttons of its last command while the script camera was on
 	int			invincibleTime;		// NicJK campaign: SP's PW_INVINCIBLE - no damage at all until this time (Rosh while the Kothos twins heal him)
+	int			forced_forwardmove, forced_rightmove;	// NicJK campaign: SP's script forced movement (SET_FORWARDMOVE/RIGHTMOVE)
+	int			forcePowersForced;	// NicJK campaign: SP's ps.forcePowersForced - script-forced force powers (SET_FORCE_*)
+	qboolean	noDismember;		// NicJK campaign: SP's client->dismembered - cannot be dismembered (SET_DISMEMBERABLE false)
 
 	int			saberCycleQueue;
 
@@ -2194,6 +2209,23 @@ void		G_CampaignChangeMap( const char *mapname, const char *spawntarget, qboolea
 void		G_CampaignUpdateScriptPlayer( void );
 void		G_ICARUS_CheckTasksCompleted( gentity_t *ent );	// g_ICARUScb.c
 int			G_CampaignScriptPlayer( void );
+// NicJK campaign: SP's per-frame script state (g_ICARUScb.c)
+extern qboolean	player_locked;	// SP's SET_PLAYER_LOCKED
+void		G_ICARUS_ScriptUcmd( gentity_t *ent, usercmd_t *ucmd );	// SP's script overrides of a client's command
+void		G_ICARUS_EntityFrame( gentity_t *ent );	// SP's G_Animate frame animation and TID_LOCATION check
+void		SP_trigger_location( gentity_t *ent );	// SP's trigger_location (named areas for SET_LOCATION)
+void		G_ICARUS_ClearPlayerLocks( void );	// clears SET_PLAYER_LOCKED / SET_LOCK_PLAYER_WEAPONS (a level starts)
+// g_camera.c - the SP script camera
+extern qboolean	g_inCamera;
+void		G_CampaignCameraInit( void );
+void		G_CampaignCameraFrame( void );
+void		G_CampaignCameraCommand( const char *data );
+void		G_CampaignCameraGroupZOfs( float ofs );
+void		G_CampaignCameraGroupTag( const char *tag );
+void		G_CampaignSetCinematicSkipScript( const char *scriptname );
+qboolean	G_CampaignInCamera( void );
+qboolean	G_CampaignSkippingCinematic( void );
+qboolean	G_CampaignCameraClientThink( gentity_t *ent, usercmd_t *ucmd );
 
 // NPC_AI_Jedi.c - SP's Rosh and the Kothos twins (vjun3)
 qboolean	Rosh_BeingHealed( gentity_t *self );

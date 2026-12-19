@@ -42,6 +42,11 @@ void G_ClearEnemy (gentity_t *self)
 
 	if ( self->enemy )
 	{
+		if ( self->enemy->inuse && self->enemy->health > 0 && ( self->r.svFlags & SVF_LOCKEDENEMY ) )
+		{// NicJK campaign: SP's SVF_LOCKEDENEMY - keeps its enemy until that one is dead
+			return;
+		}
+
 		if(	self->client && self->client->renderInfo.lookTarget == self->enemy->s.number )
 		{
 			NPC_ClearLookTarget( self );
@@ -1885,8 +1890,7 @@ gentity_t *NPC_CheckEnemy( qboolean findNew, qboolean tooFarOk, qboolean setEnem
 		}
 	}
 
-	//if ( NPC->svFlags & SVF_IGNORE_ENEMIES )
-	if (0) //rwwFIXMEFIXME: support for this flag
+	if ( NPCS.NPC->r.svFlags & SVF_IGNORE_ENEMIES )	// NicJK campaign: SP's SVF_IGNORE_ENEMIES
 	{//We're ignoring all enemies for now
 		if ( setEnemy )
 		{
@@ -1895,20 +1899,17 @@ gentity_t *NPC_CheckEnemy( qboolean findNew, qboolean tooFarOk, qboolean setEnem
 		return NULL;
 	}
 
-	//rwwFIXMEFIXME: support for this flag
-	/*
-	if ( NPC->svFlags & SVF_LOCKEDENEMY )
-	{//keep this enemy until dead
-		if ( NPC->enemy )
+	if ( NPCS.NPC->r.svFlags & SVF_LOCKEDENEMY )
+	{// NicJK campaign: SP's SVF_LOCKEDENEMY - keep this enemy until dead
+		if ( NPCS.NPC->enemy )
 		{
-			if ( (!NPC->NPC && !(NPC->svFlags & SVF_NONNPC_ENEMY) ) || NPC->enemy->health > 0 )
-			{//Enemy never had health (a train or info_not_null, etc) or did and is now dead (NPCs, turrets, etc)
+			if ( NPCS.NPC->enemy->health > 0 )
+			{
 				return NULL;
 			}
 		}
-		NPC->svFlags &= ~SVF_LOCKEDENEMY;
+		NPCS.NPC->r.svFlags &= ~SVF_LOCKEDENEMY;
 	}
-	*/
 
 	if ( NPCS.NPC->enemy )
 	{

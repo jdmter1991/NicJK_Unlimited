@@ -36,6 +36,18 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 qboolean BG_SabersOff( playerState_t *ps );
 extern stringID_table_t WPTable[];
 extern stringID_table_t BSTable[];
+// NicJK campaign: what SP's sets use from the rest of the game module
+extern stringID_table_t TeamTable[];
+static qboolean player_weapons_locked = qfalse;	// SP's FL_LOCK_PLAYER_WEAPONS on the player (SET_LOCK_PLAYER_WEAPONS)
+saber_colors_t TranslateSaberColor( const char *name );
+void WP_SetSaber( int entNum, saberInfo_t *sabers, int saberNum, const char *saberName );
+qboolean G_SetSaber( gentity_t *ent, int saberNum, char *saberName, qboolean siegeOverride );
+qboolean G_SaberModelSetup( gentity_t *ent );
+qboolean saberKnockOutOfHand( gentity_t *saberent, gentity_t *saberOwner, vec3_t velocity );
+void saberKnockDown( gentity_t *saberent, gentity_t *saberOwner, gentity_t *other );
+void G_GetDismemberBolt( gentity_t *self, vec3_t boltPoint, int limbType );
+void G_Dismember( gentity_t *ent, gentity_t *enemy, vec3_t point, int limbType, float limbRollBase, float limbPitchBase, int deathAnim, qboolean postDeath );
+void G_SoundOnEnt( gentity_t *ent, soundChannel_t channel, const char *soundPath );
 
 
 //This is a hack I guess. It's because we can't include the file this enum is in
@@ -618,6 +630,26 @@ int Q3_PlaySound( int taskID, int entID, const char *name, const char *channel )
 		bBroadcast = qtrue;
 	}
 
+	// NicJK campaign: SP's captions - every player near the speaker (or all, in a cinematic or a broadcast) gets the
+	// line; their cg_subtitles decides (SP's g_subtitles). Not while a cinematic is skipped.
+	if ( level.gametype == GT_SINGLE_PLAYER && !G_CampaignSkippingCinematic()
+		&& ( type_voice || !Q_stricmpn( finalName, "SOUND/CHARS/", 12 ) ) )
+	{
+		const int	ms = G_SoundFileLengthMs( finalName );
+		const int	flags = ( g_inCamera ? 1 : 0 ) | ( ( ent->NPC && ( ent->NPC->scriptFlags & SCF_USE_SUBTITLES ) ) ? 2 : 0 );
+		const float	range = !Q_stricmp( channel, "CHAN_VOICE_ATTEN" ) ? 350.0f : 1200.0f;
+		int			i;
+
+		for ( i = 0; i < level.maxclients; i++ )
+		{
+			gentity_t *pl = &g_entities[i];
+			if ( !pl->inuse || !pl->client || pl->client->pers.connected != CON_CONNECTED || ( pl->r.svFlags & SVF_BOT ) )
+				continue;
+			if ( g_inCamera || bBroadcast || DistanceSquared( ent->r.currentOrigin, pl->r.currentOrigin ) < range * range )
+				trap->SendServerCommand( i, va( "ct \"%s\" %i %i", finalName, ms > 0 ? ms : 2000, flags ) );
+		}
+	}
+
 	// if we're in-camera, check for skipping cinematic and ifso, no subtitle print (since screen is not being
 	//	updated anyway during skipping). This stops leftover subtitles being left onscreen after unskipping.
 	//
@@ -802,6 +834,11 @@ void moverCallback( gentity_t *ent )
 	{//reached closed
 		MatchTeam( ent, MOVER_POS1, level.time );
 		//SetMoverState( ent, MOVER_POS1, level.time );
+		//close the portal
+		if ( ent->r.svFlags & SVF_MOVER_ADJ_AREA_PORTALS )
+		{// NicJK campaign: SP's SET_ADJUST_AREA_PORTALS
+			trap->AdjustAreaPortalState( (sharedEntity_t *)ent, qfalse );
+		}
 	}
 
 	if ( ent->blocked == Blocked_Mover )
@@ -931,6 +968,11 @@ void Q3_Lerp2End( int entID, int taskID, float duration )
 		ent->s.eType = ET_MOVER;
 	}
 
+	if ( ent->moverState == MOVER_POS1 && (ent->r.svFlags & SVF_MOVER_ADJ_AREA_PORTALS) )
+	{// NicJK campaign: SP's SET_ADJUST_AREA_PORTALS - open the portal
+		trap->AdjustAreaPortalState( (sharedEntity_t *)ent, qtrue );
+	}
+
 	//FIXME: set up correctly!!!
 	ent->moverState = MOVER_1TO2;
 	ent->s.eType = ET_MOVER;
@@ -998,6 +1040,11 @@ void Q3_Lerp2Pos( int taskID, int entID, vec3_t origin, vec3_t angles, float dur
 	{
 		VectorCopy( ent->r.currentOrigin, ent->pos1 );
 		VectorCopy( origin, ent->pos2 );
+
+		if ( moverState == MOVER_POS1 && (ent->r.svFlags & SVF_MOVER_ADJ_AREA_PORTALS) )
+		{// NicJK campaign: SP's SET_ADJUST_AREA_PORTALS - open the portal
+			trap->AdjustAreaPortalState( (sharedEntity_t *)ent, qtrue );
+		}
 
 		moverState = MOVER_1TO2;
 	}
@@ -1418,7 +1465,7 @@ int Q3_GetFloat( int entID, int type, const char *name, float *value )
 		break;
 
 	case SET_SKILL:
-		return 0;
+		*value = g_npcspskill.integer;	// NicJK campaign: SP's g_spskill
 		break;
 
 	case SET_XVELOCITY://## %f="0.0" # Velocity along X axis
@@ -1452,38 +1499,76 @@ int Q3_GetFloat( int entID, int type, const char *name, float *value )
 		*value = ent->r.currentOrigin[2] - ent->s.origin[2];
 		break;
 
+	// NicJK campaign: from here on SP's GetFloat (the MP stubs returned nothing for most of these)
 	case SET_DPITCH://## %f="0.0" # Pitch for NPC to turn to
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_DPITCH, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->desiredPitch;
 		break;
 
 	case SET_DYAW://## %f="0.0" # Yaw for NPC to turn to
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_DYAW, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->desiredPitch;	// sic: SP returns the pitch here too
 		break;
 
 	case SET_WIDTH://## %f="0.0" # Width of NPC bounding box
 		*value = ent->r.mins[0];
 		break;
 	case SET_TIMESCALE://## %f="0.0" # Speed-up slow down game (0 - 1.0)
-		return 0;
+		{
+			char	ts[MAX_CVAR_VALUE_STRING];
+
+			trap->Cvar_VariableStringBuffer( "timescale", ts, sizeof( ts ) );
+			*value = atof( ts );
+		}
 		break;
 	case SET_CAMERA_GROUP_Z_OFS://## %s="NULL" # all ents with this cameraGroup will be focused on
 		return 0;
 		break;
 
 	case SET_VISRANGE://## %f="0.0" # How far away NPC can see
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_VISRANGE, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.visrange;
 		break;
 
 	case SET_EARSHOT://## %f="0.0" # How far an NPC can hear
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_EARSHOT, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.earshot;
 		break;
 
 	case SET_VIGILANCE://## %f="0.0" # How often to look for enemies (0 - 1.0)
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_VIGILANCE, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.vigilance;
 		break;
 
 	case SET_GRAVITY://## %f="0.0" # Change this ent's gravity - 800 default
-		*value = g_gravity.value;
+		if ( ent->client && ent->NPC && (ent->NPC->aiFlags & NPCAI_CUSTOM_GRAVITY) )
+		{
+			*value = ent->client->ps.gravity;
+		}
+		else
+		{
+			*value = g_gravity.value;
+		}
 		break;
 
 	case SET_FACEEYESCLOSED:
@@ -1492,15 +1577,24 @@ int Q3_GetFloat( int entID, int type, const char *name, float *value )
 	case SET_FACEBLINK:		//## %f="0.0" # Set face to Blink expression for number of seconds
 	case SET_FACEBLINKFROWN:	//## %f="0.0" # Set face to Blinkfrown expression for number of seconds
 	case SET_FACEFROWN:		//## %f="0.0" # Set face to Frown expression for number of seconds
+	case SET_FACESMILE:		//## %f="0.0" # Set face to Smile expression for number of seconds
+	case SET_FACEGLAD:		//## %f="0.0" # Set face to Glad expression for number of seconds
+	case SET_FACEHAPPY:		//## %f="0.0" # Set face to Happy expression for number of seconds
+	case SET_FACESHOCKED:		//## %f="0.0" # Set face to Shocked expression for number of seconds
 	case SET_FACENORMAL:		//## %f="0.0" # Set face to Normal expression for number of seconds
-		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_FACE___ not implemented\n" );
+		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_FACE___ not implemented\n" );	// SP neither
 		return 0;
 		break;
 	case SET_WAIT:		//## %f="0.0" # Change an entity's wait field
 		*value = ent->wait;
 		break;
 	case SET_FOLLOWDIST:		//## %f="0.0" # How far away to stay from leader in BS_FOLLOW_LEADER
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_FOLLOWDIST, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->followDist;
 		break;
 	//# #sep ints
 	case SET_ANIM_HOLDTIME_LOWER://## %d="0" # Hold lower anim for number of milliseconds
@@ -1520,7 +1614,7 @@ int Q3_GetFloat( int entID, int type, const char *name, float *value )
 		*value = ent->client->ps.torsoTimer;
 		break;
 	case SET_ANIM_HOLDTIME_BOTH://## %d="0" # Hold lower and upper anims for number of milliseconds
-		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_ANIM_HOLDTIME_BOTH not implemented\n" );
+		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_ANIM_HOLDTIME_BOTH not implemented\n" );	// SP neither
 		return 0;
 		break;
 	case SET_ARMOR://## %d="0" # Change armor
@@ -1532,106 +1626,218 @@ int Q3_GetFloat( int entID, int type, const char *name, float *value )
 		*value = ent->client->ps.stats[STAT_ARMOR];
 		break;
 	case SET_WALKSPEED://## %d="0" # Change walkSpeed
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_WALKSPEED, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.walkSpeed;
 		break;
 	case SET_RUNSPEED://## %d="0" # Change runSpeed
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_RUNSPEED, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.runSpeed;
 		break;
 	case SET_YAWSPEED://## %d="0" # Change yawSpeed
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_YAWSPEED, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.yawSpeed;
 		break;
 	case SET_AGGRESSION://## %d="0" # Change aggression 1-5
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_AGGRESSION, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.aggression;
 		break;
 	case SET_AIM://## %d="0" # Change aim 1-5
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_AIM, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.aim;
 		break;
 	case SET_FRICTION://## %d="0" # Change ent's friction - 6 default
-		return 0;
+		return 0;	// MP's playerState has no friction (Q3_SetFriction is unsupported too)
 		break;
 	case SET_SHOOTDIST://## %d="0" # How far the ent can shoot - 0 uses weapon
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_SHOOTDIST, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.shootDistance;
 		break;
 	case SET_HFOV://## %d="0" # Horizontal field of view
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_HFOV, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.hfov;
 		break;
 	case SET_VFOV://## %d="0" # Vertical field of view
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_VFOV, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->stats.vfov;
 		break;
 	case SET_DELAYSCRIPTTIME://## %d="0" # How many seconds to wait before running delayscript
-		return 0;
+		*value = ent->delayScriptTime - level.time;
 		break;
 	case SET_FORWARDMOVE://## %d="0" # NPC move forward -127(back) to 127
-		return 0;
+		if ( ent->client == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_FORWARDMOVE, %s not a client\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->client->forced_forwardmove;
 		break;
 	case SET_RIGHTMOVE://## %d="0" # NPC move right -127(left) to 127
-		return 0;
+		if ( ent->client == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_RIGHTMOVE, %s not a client\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->client->forced_rightmove;
 		break;
 	case SET_STARTFRAME:	//## %d="0" # frame to start animation sequence on
-		return 0;
+		*value = ent->startFrame;
 		break;
 	case SET_ENDFRAME:	//## %d="0" # frame to end animation sequence on
-		return 0;
+		*value = ent->endFrame;
 		break;
 	case SET_ANIMFRAME:	//## %d="0" # of current frame
-		return 0;
+		*value = ent->s.frame;
 		break;
 
 	case SET_SHOT_SPACING://## %d="1000" # Time between shots for an NPC - reset to defaults when changes weapon
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_SHOT_SPACING, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->burstSpacing;
 		break;
 	case SET_MISSIONSTATUSTIME://## %d="0" # Amount of time until Mission Status should be shown after death
+		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_MISSIONSTATUSTIME: campaign UI step pending\n" );
 		return 0;
 		break;
 	//# #sep booleans
 	case SET_IGNOREPAIN://## %t="BOOL_TYPES" # Do not react to pain
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_IGNOREPAIN, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = ent->NPC->ignorePain;
 		break;
 	case SET_IGNOREENEMIES://## %t="BOOL_TYPES" # Do not acquire enemies
-		return 0;
+		*value = (ent->r.svFlags&SVF_IGNORE_ENEMIES) ? 1 : 0;
 		break;
 	case SET_IGNOREALERTS://## Do not get enemy set by allies in area(ambush)
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_IGNOREALERTS, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = (ent->NPC->scriptFlags&SCF_IGNORE_ALERTS);
 		break;
 	case SET_DONTSHOOT://## %t="BOOL_TYPES" # Others won't shoot you
-		return 0;
+		*value = (ent->flags&FL_DONT_SHOOT);
 		break;
 	case SET_NOTARGET://## %t="BOOL_TYPES" # Others won't pick you as enemy
 		*value = (ent->flags&FL_NOTARGET);
 		break;
 	case SET_DONTFIRE://## %t="BOOL_TYPES" # Don't fire your weapon
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_DONTFIRE, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = (ent->NPC->scriptFlags&SCF_DONT_FIRE);
 		break;
 
 	case SET_LOCKED_ENEMY://## %t="BOOL_TYPES" # Keep current enemy until dead
-		return 0;
+		*value = (ent->r.svFlags&SVF_LOCKEDENEMY) ? 1 : 0;
 		break;
 	case SET_CROUCHED://## %t="BOOL_TYPES" # Force NPC to crouch
-		return 0;
-		break;
 	case SET_WALKING://## %t="BOOL_TYPES" # Force NPC to move at walkSpeed
-		return 0;
-		break;
 	case SET_RUNNING://## %t="BOOL_TYPES" # Force NPC to move at runSpeed
-		return 0;
-		break;
 	case SET_CHASE_ENEMIES://## %t="BOOL_TYPES" # NPC will chase after enemies
-		return 0;
-		break;
 	case SET_LOOK_FOR_ENEMIES://## %t="BOOL_TYPES" # NPC will be on the lookout for enemies
-		return 0;
-		break;
 	case SET_FACE_MOVE_DIR://## %t="BOOL_TYPES" # NPC will face in the direction it's moving
-		return 0;
-		break;
 	case SET_FORCED_MARCH://## %t="BOOL_TYPES" # Force NPC to move at runSpeed
-		return 0;
+	case SET_ALT_FIRE://## %t="BOOL_TYPES" # Force NPC to use altfire when shooting
+	case SET_NO_RESPONSE://## %t="BOOL_TYPES" # NPCs will do generic responses when this is on (usescripts override generic responses as well)
+	case SET_NO_COMBAT_TALK://## %t="BOOL_TYPES" # NPCs will not do their combat talking noises when this is on
+	case SET_NO_ALERT_TALK://## %t="BOOL_TYPES" # NPCs will not do their combat talking noises when this is on
+	case SET_USE_CP_NEAREST://## %t="BOOL_TYPES" # NPCs will use their closest combat points, not try and find ones next to the player, or flank player
+	case SET_NO_FORCE:
+	case SET_NO_ACROBATICS:
+	case SET_USE_SUBTITLES:
+	case SET_NO_FALLTODEATH://## %t="BOOL_TYPES" # NPC will not be affected by force powers
+	case SET_MORELIGHT://## %t="BOOL_TYPES" # NPCs will use their closest combat points, not try and find ones next to the player, or flank player
+	case SET_NO_GROUPS:
+	case SET_FIRE_WEAPON_NO_ANIM:
+	case SET_SAFE_REMOVE:
+	case SET_NO_MINDTRICK:
+		{// an NPC's script flag (SP: one case each, the same test)
+			int	scf = 0;
+
+			if ( ent->NPC == NULL )
+			{
+				G_DebugPrint( WL_WARNING, "Q3_GetFloat: %s, %s not an NPC\n", name, ent->targetname );
+				return 0;
+			}
+			switch ( toGet )
+			{
+			case SET_CROUCHED:				scf = SCF_CROUCHED;				break;
+			case SET_WALKING:				scf = SCF_WALKING;				break;
+			case SET_RUNNING:				scf = SCF_RUNNING;				break;
+			case SET_CHASE_ENEMIES:			scf = SCF_CHASE_ENEMIES;		break;
+			case SET_LOOK_FOR_ENEMIES:		scf = SCF_LOOK_FOR_ENEMIES;		break;
+			case SET_FACE_MOVE_DIR:			scf = SCF_FACE_MOVE_DIR;		break;
+			case SET_FORCED_MARCH:			scf = SCF_FORCED_MARCH;			break;	// SP tested the set number here (a bug)
+			case SET_ALT_FIRE:				scf = SCF_ALT_FIRE;				break;
+			case SET_NO_RESPONSE:			scf = SCF_NO_RESPONSE;			break;
+			case SET_NO_COMBAT_TALK:		scf = SCF_NO_COMBAT_TALK;		break;
+			case SET_NO_ALERT_TALK:			scf = SCF_NO_ALERT_TALK;		break;
+			case SET_USE_CP_NEAREST:		scf = SCF_USE_CP_NEAREST;		break;
+			case SET_NO_FORCE:				scf = SCF_NO_FORCE;				break;
+			case SET_NO_ACROBATICS:			scf = SCF_NO_ACROBATICS;		break;
+			case SET_USE_SUBTITLES:			scf = SCF_USE_SUBTITLES;		break;
+			case SET_NO_FALLTODEATH:		scf = SCF_NO_FALLTODEATH;		break;
+			case SET_MORELIGHT:				scf = SCF_MORELIGHT;			break;
+			case SET_NO_GROUPS:				scf = SCF_NO_GROUPS;			break;
+			case SET_FIRE_WEAPON_NO_ANIM:	scf = SCF_FIRE_WEAPON_NO_ANIM;	break;
+			case SET_SAFE_REMOVE:			scf = SCF_SAFE_REMOVE;			break;
+			case SET_NO_MINDTRICK:			scf = SCF_NO_MIND_TRICK;		break;
+			default:						break;
+			}
+			*value = (ent->NPC->scriptFlags & scf) ? 1 : 0;
+		}
 		break;
 	case SET_UNDYING://## %t="BOOL_TYPES" # Can take damage down to 1 but not die
-		return 0;
+		*value = (ent->flags&FL_UNDYING) ? 1 : 0;
 		break;
 	case SET_NOAVOID://## %t="BOOL_TYPES" # Will not avoid other NPCs or architecture
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_NOAVOID, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = (ent->NPC->aiFlags&NPCAI_NO_COLL_AVOID) ? 1 : 0;
 		break;
 
 	case SET_SOLID://## %t="BOOL_TYPES" # Make yourself notsolid or solid
@@ -1641,94 +1847,114 @@ int Q3_GetFloat( int entID, int type, const char *name, float *value )
 		*value = (ent->r.svFlags&SVF_PLAYER_USABLE);
 		break;
 	case SET_LOOP_ANIM://## %t="BOOL_TYPES" # For non-NPCs: loop your animation sequence
-		return 0;
+		*value = ent->loopAnim;
 		break;
 	case SET_INTERFACE://## %t="BOOL_TYPES" # Player interface on/off
-		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_INTERFACE not implemented\n" );
+		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_INTERFACE not implemented\n" );	// SP neither
 		return 0;
 		break;
 	case SET_SHIELDS://## %t="BOOL_TYPES" # NPC has no shields (Borg do not adapt)
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_SHIELDS, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = (ent->NPC->aiFlags&NPCAI_SHIELDS) ? 1 : 0;
+		break;
+	case SET_SABERACTIVE:
+		if ( ent->client == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_SABERACTIVE, %s not a client\n", ent->targetname );
+			return 0;
+		}
+		*value = !BG_SabersOff( &ent->client->ps );
 		break;
 	case SET_INVISIBLE://## %t="BOOL_TYPES" # Makes an NPC not solid and not visible
 		*value = (ent->s.eFlags&EF_NODRAW);
 		break;
 	case SET_VAMPIRE://## %t="BOOL_TYPES" # Makes an NPC not solid and not visible
+		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_VAMPIRE: campaign cgame step pending\n" );
 		return 0;
 		break;
 	case SET_FORCE_INVINCIBLE://## %t="BOOL_TYPES" # Makes an NPC not solid and not visible
-		return 0;
+		if ( !ent->client )
+		{
+			return 0;
+		}
+		*value = (ent->client->invincibleTime > level.time);
 		break;
 	case SET_GREET_ALLIES://## %t="BOOL_TYPES" # Makes an NPC greet teammates
-		return 0;
+		if ( ent->NPC == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_GREET_ALLIES, %s not an NPC\n", ent->targetname );
+			return 0;
+		}
+		*value = (ent->NPC->aiFlags&NPCAI_GREET_ALLIES) ? 1 : 0;
 		break;
 	case SET_VIDEO_FADE_IN://## %t="BOOL_TYPES" # Makes video playback fade in
-		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_VIDEO_FADE_IN not implemented\n" );
+		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_VIDEO_FADE_IN not implemented\n" );	// SP neither
 		return 0;
 		break;
 	case SET_VIDEO_FADE_OUT://## %t="BOOL_TYPES" # Makes video playback fade out
-		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_VIDEO_FADE_OUT not implemented\n" );
+		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_VIDEO_FADE_OUT not implemented\n" );	// SP neither
 		return 0;
 		break;
 	case SET_PLAYER_LOCKED://## %t="BOOL_TYPES" # Makes it so player cannot move
-		return 0;
+		*value = player_locked;
 		break;
 	case SET_LOCK_PLAYER_WEAPONS://## %t="BOOL_TYPES" # Makes it so player cannot switch weapons
-		return 0;
+		*value = player_weapons_locked;
 		break;
 	case SET_NO_IMPACT_DAMAGE://## %t="BOOL_TYPES" # Makes it so player cannot switch weapons
-		return 0;
+		*value = (ent->flags&FL_NO_IMPACT_DMG) ? 1 : 0;
 		break;
 	case SET_NO_KNOCKBACK://## %t="BOOL_TYPES" # Stops this ent from taking knockback from weapons
 		*value = (ent->flags&FL_NO_KNOCKBACK);
-		break;
-	case SET_ALT_FIRE://## %t="BOOL_TYPES" # Force NPC to use altfire when shooting
-		return 0;
-		break;
-	case SET_NO_RESPONSE://## %t="BOOL_TYPES" # NPCs will do generic responses when this is on (usescripts override generic responses as well)
-		return 0;
 		break;
 	case SET_INVINCIBLE://## %t="BOOL_TYPES" # Completely unkillable
 		*value = (ent->flags&FL_GODMODE);
 		break;
 	case SET_MISSIONSTATUSACTIVE:	//# Turns on Mission Status Screen
-		return 0;
-		break;
-	case SET_NO_COMBAT_TALK://## %t="BOOL_TYPES" # NPCs will not do their combat talking noises when this is on
-		return 0;
-		break;
-	case SET_NO_ALERT_TALK://## %t="BOOL_TYPES" # NPCs will not do their combat talking noises when this is on
-		return 0;
-		break;
-	case SET_USE_CP_NEAREST://## %t="BOOL_TYPES" # NPCs will use their closest combat points, not try and find ones next to the player, or flank player
+		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_MISSIONSTATUSACTIVE: campaign UI step pending\n" );
 		return 0;
 		break;
 	case SET_DISMEMBERABLE://## %t="BOOL_TYPES" # NPC will not be affected by force powers
-		return 0;
-		break;
-	case SET_NO_FORCE:
-		return 0;
-		break;
-	case SET_NO_ACROBATICS:
-		return 0;
-		break;
-	case SET_USE_SUBTITLES:
-		return 0;
-		break;
-	case SET_NO_FALLTODEATH://## %t="BOOL_TYPES" # NPC will not be affected by force powers
-		return 0;
-		break;
-	case SET_MORELIGHT://## %t="BOOL_TYPES" # NPCs will use their closest combat points, not try and find ones next to the player, or flank player
-		return 0;
+		if ( ent->client == NULL )
+		{
+			G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_DISMEMBERABLE, %s not a client\n", ent->targetname );
+			return 0;
+		}
+		*value = !(ent->client->noDismember);
 		break;
 	case SET_TREASONED://## %t="BOOL_TYPES" # Player has turned on his own- scripts will stop: NPCs will turn on him and level changes load the brig
-		return 0;
+		G_DebugPrint( WL_VERBOSE, "SET_TREASONED is disabled, do not use\n" );
+		*value = 0;
 		break;
 	case SET_DISABLE_SHADER_ANIM:	//## %t="BOOL_TYPES" # Shaders won't animate
+		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_DISABLE_SHADER_ANIM: campaign cgame step pending\n" );
 		return 0;
 		break;
 	case SET_SHADER_ANIM:	//## %t="BOOL_TYPES" # Shader will be under frame control
+		*value = (ent->s.eFlags & EF_SHADER_ANIM) ? 1 : 0;
+		break;
+
+	case SET_OBJECTIVE_LIGHTSIDE:
+		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_OBJECTIVE_LIGHTSIDE: campaign UI step pending\n" );
 		return 0;
+		break;
+
+	case SET_DISTSQRD_TO_PLAYER:	// SP (kef 4/16/03): squared distance to the player (here: the campaign's script player)
+		{
+			const int	pnum = G_CampaignScriptPlayer();
+			vec3_t		distSquared;
+
+			if ( pnum < 0 || pnum >= MAX_CLIENTS || !g_entities[pnum].inuse )
+			{
+				return 0;
+			}
+			VectorSubtract( g_entities[pnum].r.currentOrigin, ent->r.currentOrigin, distSquared );
+			*value = VectorLengthSquared( distSquared );
+		}
 		break;
 
 	default:
@@ -1949,7 +2175,17 @@ int Q3_GetString( int entID, int type, const char *name, char **value )
 		return 0;
 		break;
 	case SET_LOOK_TARGET://## %s="NULL" # object for NPC to look at
-		G_DebugPrint( WL_WARNING, "Q3_GetString: SET_LOOK_TARGET, NOT SUPPORTED IN MULTIPLAYER\n" );
+		if ( ent->client == NULL )
+		{// NicJK campaign: SP's (was a "not supported" that still returned success)
+			G_DebugPrint( WL_WARNING, "Q3_GetString: SET_LOOK_TARGET, %s not a client\n", ent->targetname );
+			return 0;
+		}
+		if ( ent->client->renderInfo.lookTarget < 0 || ent->client->renderInfo.lookTarget >= ENTITYNUM_WORLD
+			|| !g_entities[ent->client->renderInfo.lookTarget].targetname )
+		{
+			return 0;
+		}
+		*value = g_entities[ent->client->renderInfo.lookTarget].targetname;
 		break;
 	case SET_TARGET2://## %s="NULL" # Set/change your target2: on NPC's: this fires when they're knocked out by the red hypo
 		return 0;
@@ -2022,6 +2258,11 @@ int Q3_GetString( int entID, int type, const char *name, char **value )
 		break;
 	case SET_LCARSTEXT:	//## %s="" # key of text string to print in LCARS frame
 		G_DebugPrint( WL_WARNING, "Q3_GetString: SET_LCARSTEXT not implemented\n" );
+		return 0;
+		break;
+
+	case SET_CENTERTEXT:
+		G_DebugPrint( WL_WARNING, "Q3_GetString: SET_CENTERTEXT not implemented\n" );	// NicJK campaign: SP neither
 		return 0;
 		break;
 
@@ -2263,6 +2504,11 @@ void Q3_Lerp2Origin( int taskID, int entID, vec3_t origin, float duration )
 	{
 		VectorCopy( ent->r.currentOrigin, ent->pos1 );
 		VectorCopy( origin, ent->pos2 );
+
+		if ( moverState == MOVER_POS1 && (ent->r.svFlags & SVF_MOVER_ADJ_AREA_PORTALS) )
+		{// NicJK campaign: SP's SET_ADJUST_AREA_PORTALS - open the portal
+			trap->AdjustAreaPortalState( (sharedEntity_t *)ent, qtrue );
+		}
 
 		moverState = MOVER_1TO2;
 	}
@@ -3236,9 +3482,24 @@ Q3_SetWidth
 ============
 */
 static void Q3_SetWidth( int entID, int data )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetWidth: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's Q3_SetWidth
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetWidth: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !ent->NPC )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetWidth: '%s' is not an NPC\n", ent->targetname );
+		return;
+	}
+
+	ent->r.maxs[0] = ent->r.maxs[1] =  data;
+	ent->r.mins[0] = ent->r.mins[1] = -data;
+	trap->LinkEntity( (sharedEntity_t *)ent );
 }
 
 /*
@@ -3304,9 +3565,8 @@ Q3_SetVampire
 ============
 */
 static void Q3_SetVampire( int entID, qboolean vampire )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetVampire: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's vampire is only a look (PW_DISINT_2, the ghost shell drawn by SP's cgame)
+	G_DebugPrint( WL_WARNING, "Q3_SetVampire: campaign cgame step pending\n" );
 }
 /*
 ============
@@ -3539,9 +3799,48 @@ Q3_SetItem
 ============
 */
 static void Q3_SetItem (int entID, const char *item_name)
-{ //rww - unused in mp
-	G_DebugPrint( WL_WARNING, "Q3_SetItem: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's Q3_SetItem - SP's inventory items as MP's holdable items
+	gentity_t	*self  = &g_entities[entID];
+	int			hi = -1;
+
+	if ( !self )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetItem: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !self->client )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetItem: '%s' is not a player/NPC!\n", self->targetname );
+		return;
+	}
+
+	if ( !Q_stricmp( item_name, "INV_ELECTROBINOCULARS" ) )		hi = HI_BINOCULARS;
+	else if ( !Q_stricmp( item_name, "INV_BACTA_CANISTER" ) )	hi = HI_MEDPAC;
+	else if ( !Q_stricmp( item_name, "INV_SEEKER" ) )			hi = HI_SEEKER;
+	else if ( !Q_stricmp( item_name, "INV_SENTRY" ) )			hi = HI_SENTRY_GUN;
+	else if ( !Q_stricmp( item_name, "INV_LIGHTAMP_GOGGLES" ) )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetItem: MP has no light amp goggles\n" );
+		return;
+	}
+	else
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetItem: unknown item %s\n", item_name );
+		return;
+	}
+
+	// SP counts up to 5 bacta / seekers / sentries; MP's holdables are one each
+	self->client->ps.stats[STAT_HOLDABLE_ITEMS] |= ( 1 << hi );
+	if ( !self->client->ps.stats[STAT_HOLDABLE_ITEM] )
+	{
+		gitem_t	*item = BG_FindItemForHoldable( hi );
+
+		if ( item )
+		{
+			self->client->ps.stats[STAT_HOLDABLE_ITEM] = item - bg_itemlist;
+		}
+	}
 }
 
 
@@ -4074,10 +4373,8 @@ Q3_SetPainTarget
 ============
 */
 static void Q3_SetPainTarget (int entID, const char *targetname)
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetPainTarget: NOT SUPPORTED IN MP\n");
-	/*
-	sharedEntity_t	*self  = SV_GentityNum(entID);
+{// NicJK campaign: SP's Q3_SetPainTarget (MP fires paintarget in NPC_Pain and breakables)
+	gentity_t	*self  = &g_entities[entID];
 
 	if ( !self )
 	{
@@ -4093,7 +4390,6 @@ static void Q3_SetPainTarget (int entID, const char *targetname)
 	{
 		self->paintarget = G_NewString((char *)targetname);
 	}
-	*/
 }
 
 /*
@@ -4126,9 +4422,9 @@ static void Q3_SetFullName (int entID, const char *fullName)
 }
 
 static void Q3_SetMusicState( const char *dms )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetMusicState: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP sets level.dmState for its dynamic music, which only SP's client plays (MP's cgame has no
+ // dynamic music state - the engine's "s_dynamic" is a local console command)
+	G_DebugPrint( WL_WARNING, "Q3_SetMusicState: %s: campaign cgame step pending\n", dms );
 }
 
 static void Q3_SetForcePowerLevel ( int entID, int forcePower, int forceLevel )
@@ -4272,9 +4568,8 @@ Q3_SetEvent
 =============
 */
 static void Q3_SetEvent( int entID, const char *event_name )
-{ //rwwFIXMEFIXME: Use in MP?
-	G_DebugPrint( WL_WARNING, "Q3_SetEvent: NOT SUPPORTED IN MP (may be in future, ask if needed)\n");
-	return;
+{// NicJK campaign: SP's eventTable has no events (every case is commented out) - SP does nothing either
+	G_DebugPrint( WL_VERBOSE, "Q3_SetEvent: %s - no script events (as in SP)\n", event_name );
 }
 
 /*
@@ -4311,10 +4606,29 @@ Q3_SetIgnoreEnemies
 ============
 */
 static void Q3_SetIgnoreEnemies( int entID, qboolean data)
-{
+{// NicJK campaign: SP's Q3_SetIgnoreEnemies
+	gentity_t	*ent  = &g_entities[entID];
 
-	G_DebugPrint( WL_WARNING, "Q3_SetIgnoreEnemies: NOT SUPPORTED IN MP");
-	return;
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetIgnoreEnemies: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !ent->NPC )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetIgnoreEnemies: '%s' is not an NPC!\n", ent->targetname );
+		return;
+	}
+
+	if ( data )
+	{
+		ent->r.svFlags |= SVF_IGNORE_ENEMIES;
+	}
+	else
+	{
+		ent->r.svFlags &= ~SVF_IGNORE_ENEMIES;
+	}
 }
 
 /*
@@ -4535,9 +4849,62 @@ Q3_SetLockedEnemy
 ============
 */
 static void Q3_SetLockedEnemy ( int entID, qboolean locked)
+{// NicJK campaign: SP's Q3_SetLockedEnemy (honoured in NPC_FindEnemy / NPC_PickEnemy / G_ClearEnemy)
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetLockedEnemy: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !ent->NPC )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetLockedEnemy: '%s' is not an NPC!\n", ent->targetname );
+		return;
+	}
+
+	if ( locked )
+	{
+		ent->r.svFlags |= SVF_LOCKEDENEMY;
+	}
+	else
+	{
+		ent->r.svFlags &= ~SVF_LOCKEDENEMY;
+	}
+}
+
+/*
+============
+Q3_SetScriptFlag
+
+NicJK campaign: SP's many one-flag sets on an NPC's scriptFlags, in one place
+============
+*/
+static void Q3_SetScriptFlag( int entID, int flag, qboolean add, const char *setName )
 {
-	G_DebugPrint( WL_WARNING, "Q3_SetLockedEnemy: NOT SUPPORTED IN MP\n");
-	return;
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "%s: invalid entID %d\n", setName, entID);
+		return;
+	}
+
+	if ( !ent->NPC )
+	{
+		G_DebugPrint( WL_ERROR, "%s: '%s' is not an NPC!\n", setName, ent->targetname );
+		return;
+	}
+
+	if ( add )
+	{
+		ent->NPC->scriptFlags |= flag;
+	}
+	else
+	{
+		ent->NPC->scriptFlags &= ~flag;
+	}
 }
 
 char cinematicSkipScript[1024];
@@ -4549,9 +4916,8 @@ Q3_SetCinematicSkipScript
 ============
 */
 static void Q3_SetCinematicSkipScript( char *scriptname )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetCinematicSkipScript: NOT SUPPORTED IN MP\n");
-	return;
+{	// NicJK campaign: the script that runs when the cinematic is skipped (g_camera.c)
+	G_CampaignSetCinematicSkipScript( scriptname );
 }
 
 /*
@@ -4562,9 +4928,14 @@ Q3_SetNoMindTrick
 ============
 */
 static void Q3_SetNoMindTrick( int entID, qboolean add)
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetNoMindTrick: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's Q3_SetNoMindTrick
+	gentity_t	*ent  = &g_entities[entID];
+
+	Q3_SetScriptFlag( entID, SCF_NO_MIND_TRICK, add, "Q3_SetNoMindTrick" );
+	if ( add && ent && ent->NPC )
+	{//ends a mind trick already on it
+		ent->NPC->confusionTime = 0;
+	}
 }
 
 /*
@@ -5072,9 +5443,8 @@ Q3_SetUseSubtitles
 ============
 */
 static void Q3_SetUseSubtitles( int entID, qboolean add)
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetUseSubtitles: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's Q3_SetUseSubtitles
+	Q3_SetScriptFlag( entID, SCF_USE_SUBTITLES, add, "Q3_SetUseSubtitles" );
 }
 
 /*
@@ -5118,9 +5488,22 @@ Q3_SetDismemberable
 ============
 */
 static void Q3_SetDismemberable( int entID, qboolean dismemberable)
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetDismemberable: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's Q3_SetDismemberable (honoured in G_CheckForDismemberment)
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetDismemberable: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !ent->client )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetDismemberable: '%s' is not an client!\n", ent->targetname );
+		return;
+	}
+
+	ent->client->noDismember = !dismemberable;
 }
 
 
@@ -5132,9 +5515,8 @@ Q3_SetMoreLight
 ============
 */
 static void Q3_SetMoreLight( int entID, qboolean add )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetMoreLight: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's Q3_SetMoreLight (the flag; SP's cgame gives such NPCs a minimum light - MP's cgame does not yet)
+	Q3_SetScriptFlag( entID, SCF_MORELIGHT, add, "Q3_SetMoreLight" );
 }
 
 /*
@@ -5213,9 +5595,17 @@ Q3_SetForceInvincible
 ============
 */
 static void Q3_SetForceInvincible( int entID, qboolean forceInv )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetForceInvicible: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's Q3_SetForceInvincible - god mode plus PW_INVINCIBLE (MP: client->invincibleTime)
+	gentity_t	*self  = &g_entities[entID];
+
+	if ( !self || !self->client )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetForceInvincible: entID %d not a client\n", entID);
+		return;
+	}
+
+	Q3_SetInvincible( entID, forceInv );
+	self->client->invincibleTime = forceInv ? Q3_INFINITE : 0;
 }
 
 /*
@@ -5358,8 +5748,7 @@ static void Q3_SetForwardMove( int entID, int fmoveVal)
 		return;
 	}
 
-	G_DebugPrint( WL_WARNING, "Q3_SetForwardMove: NOT SUPPORTED IN MP\n");
-	//ent->client->forced_forwardmove = fmoveVal;
+	ent->client->forced_forwardmove = fmoveVal;	// NicJK campaign: SP's (applied in G_ICARUS_ScriptUcmd)
 }
 
 /*
@@ -5385,8 +5774,7 @@ static void Q3_SetRightMove( int entID, int rmoveVal)
 		return;
 	}
 
-	G_DebugPrint( WL_WARNING, "Q3_SetRightMove: NOT SUPPORTED IN MP\n");
-	//ent->client->forced_rightmove = rmoveVal;
+	ent->client->forced_rightmove = rmoveVal;	// NicJK campaign: SP's (applied in G_ICARUS_ScriptUcmd)
 }
 
 /*
@@ -5444,9 +5832,15 @@ Q3_CameraGroup
 ============
 */
 static void Q3_CameraGroup( int entID, char *camG)
-{
-	G_DebugPrint( WL_WARNING, "Q3_CameraGroup: NOT SUPPORTED IN MP\n");
-	return;
+{	// NicJK campaign: SP's - the script camera can follow every entity of a group
+	gentity_t *ent = &g_entities[entID];
+
+	if ( !ent->inuse )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_CameraGroup: invalid entID %d\n", entID );
+		return;
+	}
+	ent->cameraGroup = G_NewString( camG );
 }
 
 /*
@@ -5458,8 +5852,7 @@ Q3_CameraGroupZOfs
 */
 static void Q3_CameraGroupZOfs( float camGZOfs )
 {
-	G_DebugPrint( WL_WARNING, "Q3_CameraGroupZOfs: NOT SUPPORTED IN MP\n");
-	return;
+	G_CampaignCameraGroupZOfs( camGZOfs );
 }
 /*
 ============
@@ -5470,8 +5863,7 @@ Q3_CameraGroup
 */
 static void Q3_CameraGroupTag( char *camGTag )
 {
-	G_DebugPrint( WL_WARNING, "Q3_CameraGroupTag: NOT SUPPORTED IN MP\n");
-	return;
+	G_CampaignCameraGroupTag( camGTag );
 }
 
 /*
@@ -5481,7 +5873,9 @@ Q3_RemoveRHandModel
 */
 static void Q3_RemoveRHandModel( int entID, char *addModel)
 {
-	G_DebugPrint( WL_WARNING, "Q3_RemoveRHandModel: NOT SUPPORTED IN MP\n");
+	// NicJK campaign: SP adds the model to the entity's own ghoul2 instance on its hand bolt; MP's clients draw their
+	// own ghoul2 instances (the server's is never seen), so this needs a cgame step
+	G_DebugPrint( WL_WARNING, "Q3_RemoveRHandModel: campaign cgame step pending\n" );
 }
 
 /*
@@ -5491,7 +5885,9 @@ Q3_AddRHandModel
 */
 static void Q3_AddRHandModel( int entID, char *addModel)
 {
-	G_DebugPrint( WL_WARNING, "Q3_AddRHandModel: NOT SUPPORTED IN MP\n");
+	// NicJK campaign: SP adds the model to the entity's own ghoul2 instance on its hand bolt; MP's clients draw their
+	// own ghoul2 instances (the server's is never seen), so this needs a cgame step
+	G_DebugPrint( WL_WARNING, "Q3_AddRHandModel: campaign cgame step pending\n" );
 }
 
 /*
@@ -5501,7 +5897,9 @@ Q3_AddLHandModel
 */
 static void Q3_AddLHandModel( int entID, char *addModel)
 {
-	G_DebugPrint( WL_WARNING, "Q3_AddLHandModel: NOT SUPPORTED IN MP\n");
+	// NicJK campaign: SP adds the model to the entity's own ghoul2 instance on its hand bolt; MP's clients draw their
+	// own ghoul2 instances (the server's is never seen), so this needs a cgame step
+	G_DebugPrint( WL_WARNING, "Q3_AddLHandModel: campaign cgame step pending\n" );
 }
 
 /*
@@ -5511,7 +5909,9 @@ Q3_RemoveLHandModel
 */
 static void Q3_RemoveLHandModel( int entID, char *addModel)
 {
-	G_DebugPrint( WL_WARNING, "Q3_RemoveLHandModel: NOT SUPPORTED IN MP\n");
+	// NicJK campaign: SP adds the model to the entity's own ghoul2 instance on its hand bolt; MP's clients draw their
+	// own ghoul2 instances (the server's is never seen), so this needs a cgame step
+	G_DebugPrint( WL_WARNING, "Q3_RemoveLHandModel: campaign cgame step pending\n" );
 }
 
 /*
@@ -5570,8 +5970,8 @@ Q3_Face
 ============
 */
 static void Q3_Face( int entID,int expression, float holdtime)
-{
-	G_DebugPrint( WL_WARNING, "Q3_Face: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP's facial animation timers live on the server's client; MP's cgame runs the faces by itself
+	G_DebugPrint( WL_WARNING, "Q3_Face: campaign cgame step pending\n" );
 }
 
 /*
@@ -5583,10 +5983,79 @@ Q3_SetLocation
   Argument		: const char *location
 ============
 */
-static qboolean Q3_SetLocation( int entID, const char *location )
+/*
+============
+G_GetLocationForEnt
+
+NicJK campaign: SP's - the "message" of the trigger_location the entity is in
+============
+*/
+static char *G_GetLocationForEnt( gentity_t *ent )
 {
-	G_DebugPrint( WL_WARNING, "Q3_SetLocation: NOT SUPPORTED IN MP\n");
-	return qtrue;
+	vec3_t		mins, maxs;
+	gentity_t	*found = NULL;
+
+	VectorAdd( ent->r.currentOrigin, ent->r.mins, mins );
+	VectorAdd( ent->r.currentOrigin, ent->r.maxs, maxs );
+
+	while ( (found = G_Find( found, FOFS(classname), "trigger_location" )) != NULL )
+	{
+		if ( trap->EntityContact( mins, maxs, (sharedEntity_t *)found, qfalse ) )
+		{
+			return found->message;
+		}
+	}
+
+	return NULL;
+}
+
+/*QUAKED trigger_location (.1 .5 .1) ?
+NicJK campaign: SP's trigger_location.
+When an ent is asked for it's location, it will return this ent's "message" field if it is in it.
+  "message" - location name
+
+  NOTE: always rectangular
+*/
+void SP_trigger_location( gentity_t *ent )
+{
+	if ( !ent->message || !ent->message[0] )
+	{
+		trap->Print( "WARNING: trigger_location with no message!\n" );
+		G_FreeEntity( ent );
+		return;
+	}
+
+	trap->SetBrushModel( (sharedEntity_t *)ent, ent->model );
+	ent->r.contents = 0;
+	ent->r.svFlags = SVF_NOCLIENT;
+
+	trap->LinkEntity( (sharedEntity_t *)ent );
+}
+
+static qboolean Q3_SetLocation( int entID, const char *location )
+{// NicJK campaign: SP's Q3_SetLocation - the task completes when the entity is in that location
+	gentity_t	*ent = &g_entities[entID];
+	char		*currentLoc;
+
+	if ( !ent )
+	{
+		return qtrue;
+	}
+
+	if ( !G_Find( NULL, FOFS(classname), "trigger_location" ) )
+	{// no named areas on this map (or trigger_location is not spawned yet): don't hold the script forever
+		G_DebugPrint( WL_WARNING, "Q3_SetLocation: no trigger_location on this map (%s)\n", location );
+		return qtrue;
+	}
+
+	currentLoc = G_GetLocationForEnt( ent );
+	if ( currentLoc && currentLoc[0] && Q_stricmp( location, currentLoc ) == 0 )
+	{
+		return qtrue;
+	}
+
+	ent->message = G_NewString( location );
+	return qfalse;
 }
 
 /*
@@ -5600,8 +6069,19 @@ Q3_SetPlayerLocked
 */
 qboolean	player_locked = qfalse;
 static void Q3_SetPlayerLocked( int entID, qboolean locked )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetPlayerLocked: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP's Q3_SetPlayerLocked - every player (SP: player 0) is held still (G_ICARUS_ScriptUcmd)
+	int	i;
+
+	player_locked = locked;
+	for ( i = 0; i < MAX_CLIENTS; i++ )
+	{
+		gentity_t *pl = &g_entities[i];
+
+		if ( pl->inuse && pl->client )
+		{//stop him too
+			VectorClear( pl->client->ps.velocity );
+		}
+	}
 }
 
 /*
@@ -5614,8 +6094,9 @@ Q3_SetLockPlayerWeapons
 ============
 */
 static void Q3_SetLockPlayerWeapons( int entID, qboolean locked )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetLockPlayerWeapons: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP's Q3_SetLockPlayerWeapons (SP: player 0's FL_LOCK_PLAYER_WEAPONS) - every player, applied in
+ // G_ICARUS_ScriptUcmd
+	player_weapons_locked = locked;
 }
 
 
@@ -5629,8 +6110,21 @@ Q3_SetNoImpactDamage
 ============
 */
 static void Q3_SetNoImpactDamage( int entID, qboolean noImp )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetNoImpactDamage: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP's Q3_SetNoImpactDamage (honoured in G_Damage: no MOD_FALLING damage)
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetNoImpactDamage: invalid entID %d\n", entID);
+		return;
+	}
+
+	ent->flags &= ~FL_NO_IMPACT_DMG;
+
+	if( noImp )
+	{
+		ent->flags |= FL_NO_IMPACT_DMG;
+	}
 }
 
 /*
@@ -5741,8 +6235,16 @@ Q3_SetDelayScriptTime
 ============
 */
 static void Q3_SetDelayScriptTime(int entID, int delayTime)
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetDelayScriptTime: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP's Q3_SetDelayScriptTime (NPC_ExecuteBState runs the delayed script)
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetDelayScriptTime: invalid entID %d\n", entID);
+		return;
+	}
+
+	ent->delayScriptTime = level.time + delayTime;
 }
 
 
@@ -5787,9 +6289,8 @@ Q3_SetDisableShaderAnims
 ============
 */
 static void Q3_SetDisableShaderAnims( int entID, int disabled )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetDisableShaderAnims: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's EF_DISABLE_SHADER_ANIM has no MP entity flag or cgame support yet
+	G_DebugPrint( WL_WARNING, "Q3_SetDisableShaderAnims: campaign cgame step pending\n" );
 }
 
 /*
@@ -5802,9 +6303,23 @@ Q3_SetShaderAnim
 ============
 */
 static void Q3_SetShaderAnim( int entID, int disabled )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetShaderAnim: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's Q3_SetShaderAnim - the shader animates by s.frame
+	gentity_t *ent = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetShaderAnim: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( disabled )
+	{
+		ent->s.eFlags |= EF_SHADER_ANIM;
+	}
+	else
+	{
+		ent->s.eFlags &= ~EF_SHADER_ANIM;
+	}
 }
 
 /*
@@ -5817,8 +6332,28 @@ Q3_SetStartFrame
 ============
 */
 static void Q3_SetStartFrame( int entID, int startFrame )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetStartFrame: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP's Q3_SetStartFrame (G_ICARUS_EntityFrame runs the animation)
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetStartFrame: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( ent->client )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetLoopAnim: command not valid on players/NPCs!\n" );
+		return;
+	}
+
+	ent->scriptFrames |= 1;	// G_ICARUS_EntityFrame animates it
+
+	if ( startFrame >= 0 )
+	{
+		ent->s.frame = startFrame;
+		ent->startFrame = startFrame;
+	}
 }
 
 
@@ -5832,8 +6367,27 @@ Q3_SetEndFrame
 ============
 */
 static void Q3_SetEndFrame( int entID, int endFrame )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetEndFrame: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP's Q3_SetEndFrame
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetEndFrame: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( ent->client )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetEndFrame: command not valid on players/NPCs!\n" );
+		return;
+	}
+
+	ent->scriptFrames |= 1;	// G_ICARUS_EntityFrame animates it
+
+	if ( endFrame >= 0 )
+	{
+		ent->endFrame = endFrame;
+	}
 }
 
 /*
@@ -5846,8 +6400,37 @@ Q3_SetAnimFrame
 ============
 */
 static void Q3_SetAnimFrame( int entID, int animFrame )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetAnimFrame: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP's Q3_SetAnimFrame
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetAnimFrame: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( ent->client )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetAnimFrame: command not valid on players/NPCs!\n" );
+		return;
+	}
+
+	ent->scriptFrames |= 1;	// G_ICARUS_EntityFrame animates it
+
+	if ( animFrame >= ent->endFrame )
+	{
+		ent->s.frame = ent->endFrame;
+	}
+	else if ( animFrame >= ent->startFrame )
+	{
+		ent->s.frame = animFrame;
+	}
+	else
+	{
+		// FIXME/NOTE: Set s.frame anyway??
+		G_DebugPrint( WL_WARNING, "Q3_SetAnimFrame: value must be valid number between StartFrame and EndFrame.\n" );
+		return;
+	}
 }
 
 /*
@@ -5860,8 +6443,24 @@ Q3_SetLoopAnim
 ============
 */
 static void Q3_SetLoopAnim( int entID, qboolean loopAnim )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetLoopAnim: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP's Q3_SetLoopAnim
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetLoopAnim: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( ent->client )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetLoopAnim: command not valid on players/NPCs!\n" );
+		return;
+	}
+
+	ent->scriptFrames |= 1;	// G_ICARUS_EntityFrame animates it
+
+	ent->loopAnim = loopAnim;
 }
 
 
@@ -5875,9 +6474,29 @@ Q3_SetShields
 ============
 */
 static void Q3_SetShields( int entID, qboolean shields )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetShields: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's Q3_SetShields
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetShields: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !ent->NPC )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetShields: '%s' is not an NPC!\n", ent->targetname );
+		return;
+	}
+
+	if ( shields )
+	{
+		ent->NPC->aiFlags |= NPCAI_SHIELDS;
+	}
+	else
+	{
+		ent->NPC->aiFlags &= ~NPCAI_SHIELDS;
+	}
 }
 
 /*
@@ -5962,9 +6581,38 @@ Q3_SetCleanDamagingEnts
 ============
 */
 static void Q3_SetCleanDamagingEnts( void )
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetCleanDamagingEnts: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's Q3_SetCleanDamagingEnts - removes placed explosives and the players' sentries, kills seekers
+	gentity_t	*ent;
+	int			i;
+
+	for ( i = 0; i < ENTITYNUM_WORLD; i++ )
+	{
+		ent = &g_entities[i];
+
+		if ( !ent->inuse )
+		{
+			continue;
+		}
+
+		if ( !ent->client && ent->classname
+			&& ( !Q_stricmp( ent->classname, "detpack" ) || !Q_stricmp( ent->classname, "laserTrap" )
+				|| !Q_stricmp( ent->classname, "thermal_detonator" ) ) )
+		{
+			// check for a client, otherwise we could remove someone holding this weapon
+			G_FreeEntity( ent );
+		}
+		else if ( !ent->client && ent->classname && !Q_stricmp( ent->classname, "sentryGun" )
+			&& ent->parent && ent->parent->s.number < MAX_CLIENTS )
+		{
+			// a player-owned personal assault sentry gun (SP: "PAS")
+			G_FreeEntity( ent );
+		}
+		else if ( ent->client && ent->client->NPC_class == CLASS_SEEKER )
+		{
+			// they blow up when they run out of ammo, so this may as well just do the same.
+			G_Damage( ent, ent, ent, NULL, NULL, 999, 0, MOD_UNKNOWN );
+		}
+	}
 }
 
 vec4_t textcolor_caption;
@@ -5977,9 +6625,8 @@ Q3_SetTextColor
 -------------------------
 */
 static void Q3_SetTextColor ( vec4_t textcolor,const char *color)
-{
-	G_DebugPrint( WL_WARNING, "Q3_SetTextColor: NOT SUPPORTED IN MP\n");
-	return;
+{// NicJK campaign: SP's text colours are read by SP's cgame text prints
+	G_DebugPrint( WL_WARNING, "Q3_SetTextColor: campaign UI step pending\n" );
 }
 
 /*
@@ -6026,11 +6673,9 @@ Prints a message in the center of the screen
 =============
 */
 static void Q3_ScrollText ( const char *id)
-{
-	G_DebugPrint( WL_WARNING, "Q3_ScrollText: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP sends "st" (a scrolling text crawl) that MP's cgame does not have
+	G_DebugPrint( WL_WARNING, "Q3_ScrollText: campaign UI step pending\n" );
 	//trap->SendServerCommand( -1, va("st \"%s\"", id));
-
-	return;
 }
 
 /*
@@ -6041,17 +6686,1010 @@ Prints a message in the center of the screen giving it an LCARS frame around it
 =============
 */
 static void Q3_LCARSText ( const char *id)
-{
-	G_DebugPrint( WL_WARNING, "Q3_ScrollText: NOT SUPPORTED IN MP\n");
+{// NicJK campaign: SP sends "lt" that MP's cgame does not have
+	G_DebugPrint( WL_WARNING, "Q3_LCARSText: campaign UI step pending\n" );
 	//trap->SendServerCommand( -1, va("lt \"%s\"", id));
+}
 
-	return;
+/*
+=============================================================================
+
+NicJK campaign: SP's sets that base MP had no function for (OpenJK code/game/Q3_Interface.cpp), and the per-frame
+parts of SP's script state
+
+=============================================================================
+*/
+
+/*
+============
+Q3_SetAdjustAreaPortals
+============
+*/
+static void Q3_SetAdjustAreaPortals( int entID, qboolean adjust )
+{
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetAdjustAreaPortals: invalid entID %d\n", entID);
+		return;
+	}
+
+	ent->r.svFlags = (adjust) ? (ent->r.svFlags|SVF_MOVER_ADJ_AREA_PORTALS) : (ent->r.svFlags&~SVF_MOVER_ADJ_AREA_PORTALS);
+}
+
+/*
+============
+Q3_SetDmgByHeavyWeapOnly
+============
+*/
+static void Q3_SetDmgByHeavyWeapOnly( int entID, qboolean dmg )
+{
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetDmgByHeavyWeapOnly: invalid entID %d\n", entID);
+		return;
+	}
+
+	ent->flags = (dmg) ? (ent->flags|FL_DMG_BY_HEAVY_WEAP_ONLY) : (ent->flags&~FL_DMG_BY_HEAVY_WEAP_ONLY);
+}
+
+/*
+============
+Q3_SetShielded
+============
+*/
+static void Q3_SetShielded( int entID, qboolean dmg )
+{
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetShielded: invalid entID %d\n", entID);
+		return;
+	}
+
+	ent->flags = (dmg) ? (ent->flags|FL_SHIELDED) : (ent->flags&~FL_SHIELDED);
+}
+
+/*
+============
+Q3_ScriptTeam
+
+SP's script team names (TEAM_PLAYER ...) are MP's NPCTEAM_ names
+============
+*/
+static int Q3_ScriptTeam( const char *teamName )
+{
+	int	team = GetIDForString( TeamTable, teamName );
+
+	if ( team < 0 )
+	{
+		team = GetIDForString( TeamTable, va( "NPC%s", teamName ) );
+	}
+	return team;
+}
+
+/*
+============
+Q3_SetPlayerTeam
+============
+*/
+static void Q3_SetPlayerTeam( int entID, const char *teamName )
+{
+	gentity_t	*ent  = &g_entities[entID];
+	int			newTeam;
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetPlayerTeam: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !ent->client )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetPlayerTeam: ent %d is NOT a player or NPC!\n", entID);
+		return;
+	}
+
+	newTeam = Q3_ScriptTeam( teamName );
+	if ( newTeam < 0 )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetPlayerTeam: unknown team %s\n", teamName );
+		return;
+	}
+	ent->client->playerTeam = (npcteam_t)newTeam;
+	if ( ent->NPC )
+	{// MP's cgame reads an NPC's team from s.teamowner
+		ent->s.teamowner = newTeam;
+	}
+}
+
+/*
+============
+Q3_SetEnemyTeam
+============
+*/
+static void Q3_SetEnemyTeam( int entID, const char *teamName )
+{
+	gentity_t	*ent  = &g_entities[entID];
+	int			newTeam;
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetEnemyTeam: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !ent->client )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetEnemyTeam: ent %d is NOT a player or NPC!\n", entID);
+		return;
+	}
+
+	newTeam = Q3_ScriptTeam( teamName );
+	if ( newTeam < 0 )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetEnemyTeam: unknown team %s\n", teamName );
+		return;
+	}
+	ent->client->enemyTeam = (npcteam_t)newTeam;
+}
+
+/*
+============
+Q3_SetRenderCullRadius
+
+SP sets s.radius; MP's entity state carries the ghoul2 cull radius in s.g2radius, which is 8 bits on the network
+============
+*/
+static void Q3_SetRenderCullRadius( int entID, float float_data )
+{
+	gentity_t	*self  = &g_entities[entID];
+	int			radius = (int)float_data;
+
+	if ( !self )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetRenderCullRadius: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( radius < 0 )
+	{
+		radius = 0;
+	}
+	else if ( radius > 255 )
+	{
+		radius = 255;
+	}
+	self->s.g2radius = radius;
+}
+
+/*
+============
+Q3_SetBobaJetPack
+
+Turn on/off Boba's jet pack (SP: the jet effects on his jet bolts - MP's game cannot play a bolted effect, so the
+sounds only)
+============
+*/
+static void Q3_SetBobaJetPack( int entID, qboolean add )
+{
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetBobaJetPack: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !ent->NPC )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetBobaJetPack: '%s' is not an NPC!\n", ent->targetname );
+		return;
+	}
+
+	// make sure we this is Boba Fett
+	if ( ent->client && ent->client->NPC_class != CLASS_BOBAFETT )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetBobaJetPack: '%s' is not Boba Fett!\n", ent->targetname );
+		return;
+	}
+
+	if ( add )
+	{
+		//take-off sound
+		G_SoundOnEnt( ent, CHAN_ITEM, "sound/chars/boba/bf_blast-off.wav" );
+		//jet loop sound
+		ent->s.loopSound = G_SoundIndex( "sound/chars/boba/bf_jetpack_lp.wav" );
+	}
+	else
+	{
+		//stop jet loop sound
+		ent->s.loopSound = 0;
+		G_SoundOnEnt( ent, CHAN_ITEM, "sound/chars/boba/bf_land.wav" );
+	}
+}
+
+/*
+============
+Q3_SetBroadcast
+
+SP's SET_NO_PVS_CULL
+============
+*/
+static void Q3_SetBroadcast( int entID, qboolean broadcast )
+{
+	gentity_t *ent = &g_entities[entID];
+
+	if ( broadcast )
+	{
+		ent->r.svFlags |= SVF_BROADCAST;
+	}
+	else
+	{
+		ent->r.svFlags &= ~SVF_BROADCAST;
+	}
+}
+
+/*
+============
+Q3_SetCloak
+
+SP's Saboteur_Cloak / Saboteur_Decloak (SET_CLOAK)
+============
+*/
+static void Q3_Decloak( gentity_t *self, int uncloakTime )
+{
+	if ( self && self->client )
+	{
+		if ( self->client->ps.powerups[PW_CLOAKED] && TIMER_Done( self, "decloakwait" ) )
+		{//Uncloak
+			self->client->ps.powerups[PW_CLOAKED] = 0;
+			G_SoundOnEnt( self, CHAN_ITEM, "sound/chars/shadowtrooper/decloak.wav" );
+			TIMER_Set( self, "nocloak", uncloakTime );
+		}
+	}
+}
+
+static void Q3_SetCloak( int entID, qboolean cloak )
+{
+	gentity_t *self = &g_entities[entID];
+
+	if ( !cloak )
+	{
+		Q3_Decloak( self, 2000 );
+		return;
+	}
+	if ( self && self->client && self->NPC )
+	{
+		if ( TIMER_Done( self, "nocloak" ) )
+		{//not sitting around waiting to cloak again
+			if ( !(self->NPC->aiFlags&NPCAI_SHIELDS) )
+			{//not allowed to cloak, actually
+				Q3_Decloak( self, 2000 );
+			}
+			else if ( !self->client->ps.powerups[PW_CLOAKED] )
+			{//cloak
+				self->client->ps.powerups[PW_CLOAKED] = Q3_INFINITE;
+				G_SoundOnEnt( self, CHAN_ITEM, "sound/chars/shadowtrooper/cloak.wav" );
+			}
+		}
+	}
+}
+
+/*
+============
+Q3_SetForcePower
+
+SP's - forces a force power on (the instant ones fire once, grip / lightning / drain / saber throw hold until turned
+off; G_ICARUS_ScriptUcmd does it, as SP's WP_CheckForcedPowers)
+============
+*/
+static void Q3_SetForcePower( int entID, int forcePower, qboolean powerOn )
+{
+	gentity_t *ent = &g_entities[entID];
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetForcePower: invalid entID %d\n", entID);
+		return;
+	}
+	if ( !ent->client )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetForcePower: ent # %d not a client!\n", entID );
+		return;
+	}
+	if ( powerOn )
+	{
+		ent->client->forcePowersForced |= (1<<forcePower);
+	}
+	else
+	{
+		ent->client->forcePowersForced &= ~(1<<forcePower);
+	}
+}
+
+/*
+============
+Q3_SetForcePushFake
+
+SP's ForceThrow( ent, qfalse, qtrue ): the push gesture and sound, pushing nothing
+============
+*/
+static void Q3_SetForcePushFake( int entID )
+{
+	gentity_t *self = &g_entities[entID];
+
+	if ( !self || !self->client )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetForcePushFake: ent # %d not a client!\n", entID );
+		return;
+	}
+
+	G_Sound( self, CHAN_BODY, G_SoundIndex( "sound/weapons/force/push.wav" ) );
+	if ( self->client->ps.forceHandExtend == HANDEXTEND_NONE )
+	{
+		self->client->ps.forceHandExtend = HANDEXTEND_FORCEPUSH;
+		self->client->ps.forceHandExtendTime = level.time + 1000;
+	}
+	self->client->ps.powerups[PW_DISINT_4] = level.time + 1100;
+	self->client->ps.powerups[PW_PULL] = 0;
+}
+
+/*
+============
+Q3_SwitchToSaber
+
+SP's Q3_SetSaberBladeActive: switch to the saber first
+============
+*/
+static qboolean Q3_SwitchToSaber( gentity_t *ent, const char *setName )
+{
+	if ( ent->client->ps.weapon != WP_SABER )
+	{
+		if ( (ent->client->ps.stats[STAT_WEAPONS]&(1<<WP_SABER)) )
+		{//change to it right now
+			ChangeWeapon( ent, WP_SABER );
+			ent->client->ps.weapon = WP_SABER;
+			ent->s.weapon = WP_SABER;
+			ent->client->ps.weaponstate = WEAPON_READY;
+			G_AddEvent( ent, EV_GENERAL_SOUND, G_SoundIndex( "sound/weapons/change.wav" ));
+		}
+		else
+		{
+			G_DebugPrint( WL_ERROR, "%s: '%s' is not using a saber!\n", setName, ent->targetname );
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+/*
+============
+Q3_SetSaberBladeActive
+
+SP's - one blade of one saber on or off. MP's network carries only ps.saberHolstered (0 all on, 1 only the first
+blade of the first saber, 2 all off), so the blades come out the nearest of those three.
+============
+*/
+static void Q3_SetSaberBladeActive( int entID, int iSaber, int iBlade, qboolean bActive )
+{
+	gentity_t	*ent  = &g_entities[entID];
+	qboolean	wasOff, primaryOn, othersOn;
+	int			numBlades = 0, holstered;
+
+	if ( !ent )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetSaberBladeActive: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !ent->client )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetSaberBladeActive: '%s' is not an player/NPC!\n", ent->targetname );
+		return;
+	}
+
+	if ( !Q3_SwitchToSaber( ent, "Q3_SetSaberBladeActive" ) )
+	{
+		return;
+	}
+
+	if ( iSaber < 0 || iSaber >= MAX_SABERS || !ent->client->saber[iSaber].model[0]
+		|| iBlade < 0 || iBlade >= ent->client->saber[iSaber].numBlades )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetSaberBladeActive: '%s' has no blade %d on saber %d\n", ent->targetname, iBlade, iSaber+1 );
+		return;
+	}
+
+	numBlades = ent->client->saber[0].numBlades + ( ent->client->saber[1].model[0] ? ent->client->saber[1].numBlades : 0 );
+	holstered = ent->client->ps.saberHolstered;
+	wasOff = ( holstered >= 2 );
+	primaryOn = ( holstered < 2 );
+	othersOn = ( holstered == 0 && numBlades > 1 );
+
+	if ( iSaber == 0 && iBlade == 0 )
+	{
+		primaryOn = bActive;
+	}
+	else if ( bActive )
+	{
+		othersOn = qtrue;
+	}
+	else if ( numBlades <= 2 )
+	{// the only other blade
+		othersOn = qfalse;
+	}
+
+	if ( primaryOn )
+	{
+		holstered = othersOn ? 0 : 1;
+	}
+	else
+	{// MP cannot show other blades without the first one: on if one was just turned on, else off
+		holstered = ( othersOn && bActive ) ? 0 : 2;
+	}
+
+	BG_SI_BladeActivate( &ent->client->saber[iSaber], iBlade, bActive );
+	ent->client->ps.saberHolstered = holstered;
+
+	if ( wasOff && holstered < 2 && ent->client->saber[0].soundOn )
+	{
+		G_Sound( ent, CHAN_WEAPON, ent->client->saber[0].soundOn );
+	}
+	else if ( !wasOff && holstered >= 2 && ent->client->saber[0].soundOff )
+	{
+		G_Sound( ent, CHAN_WEAPON, ent->client->saber[0].soundOff );
+	}
+}
+
+/*
+============
+Q3_SetSaber
+
+SP's WP_SetSaber from a script (SET_SABER1 / SET_SABER2). A player's sabers go out through its userinfo (as the
+"saber" command does), an NPC's through s.npcSaber1 / 2.
+============
+*/
+static void Q3_SetSaber( int entID, int saberNum, const char *saberName )
+{
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent || !ent->client )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetSaber: ent %d is not a player/NPC!\n", entID );
+		return;
+	}
+
+	if ( entID < MAX_CLIENTS )
+	{
+		char	userinfo[MAX_INFO_STRING];
+
+		trap->GetUserinfo( entID, userinfo, sizeof( userinfo ) );
+		Info_SetValueForKey( userinfo, va( "saber%i", saberNum+1 ), saberName );
+		trap->SetUserinfo( entID, userinfo );
+		G_SetSaber( ent, saberNum, (char *)saberName, qtrue );
+		ClientUserinfoChanged( entID );
+	}
+	else
+	{
+		WP_SetSaber( entID, ent->client->saber, saberNum, saberName );
+		if ( saberNum == 0 )
+		{
+			ent->s.npcSaber1 = G_ModelIndex( va( "@%s", ent->client->saber[0].name ) );
+		}
+		else
+		{
+			ent->s.npcSaber2 = ent->client->saber[1].model[0] ? G_ModelIndex( va( "@%s", ent->client->saber[1].name ) ) : 0;
+		}
+	}
+	G_SaberModelSetup( ent );
+}
+
+/*
+============
+Q3_SetSaberColor
+
+SP's WP_SaberSetColor from a script (SET_SABER1_COLOR1 ...). MP sends one colour a saber: the first blade's
+colour (COLOR1) is the one shown - a player's through its userinfo color1 / color2, an NPC's in s.boltToPlayer.
+============
+*/
+static void Q3_SetSaberColor( int entID, int saberNum, int bladeNum, const char *colorName )
+{
+	gentity_t		*ent  = &g_entities[entID];
+	saber_colors_t	color = TranslateSaberColor( colorName );
+
+	if ( !ent || !ent->client )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetSaberColor: ent %d is not a player/NPC!\n", entID );
+		return;
+	}
+	if ( saberNum < 0 || saberNum >= MAX_SABERS || bladeNum < 0 || bladeNum >= MAX_BLADES )
+	{
+		return;
+	}
+
+	ent->client->saber[saberNum].blade[bladeNum].color = color;
+	if ( bladeNum != 0 )
+	{
+		return;
+	}
+
+	if ( entID < MAX_CLIENTS )
+	{
+		char	userinfo[MAX_INFO_STRING];
+
+		trap->GetUserinfo( entID, userinfo, sizeof( userinfo ) );
+		Info_SetValueForKey( userinfo, va( "color%i", saberNum+1 ), va( "%i", (int)color ) );
+		trap->SetUserinfo( entID, userinfo );
+		ClientUserinfoChanged( entID );
+	}
+	else if ( saberNum == 0 )
+	{
+		ent->s.boltToPlayer = ( ent->s.boltToPlayer & 0x38 ) + ( color + 1 );
+	}
+	else
+	{
+		ent->s.boltToPlayer = ( ent->s.boltToPlayer & 0x7 ) + ( ( color + 1 ) << 3 );
+	}
+}
+
+/*
+============
+Q3_SetSaberOrigin
+
+SP's WP_SetSaberOrigin: knocks the saber out of hand (or stops a thrown one) and drops it at that spot
+============
+*/
+static void Q3_SetSaberOrigin( int entID, vec3_t newOrg )
+{
+	gentity_t	*self  = &g_entities[entID];
+	gentity_t	*dropped;
+
+	if ( !self || !self->client )
+	{
+		return;
+	}
+	if ( self->client->ps.saberEntityNum <= 0 || self->client->ps.saberEntityNum >= ENTITYNUM_WORLD )
+	{//no saber ent to reposition
+		return;
+	}
+	if ( self->client->NPC_class == CLASS_SABER_DROID )
+	{//saber droids can't drop their saber
+		return;
+	}
+	dropped = &g_entities[self->client->ps.saberEntityNum];
+	if ( !self->client->ps.saberInFlight )
+	{//not already in air
+		if ( !saberKnockOutOfHand( dropped, self, vec3_origin ) )
+		{//couldn't throw it
+			G_DebugPrint( WL_WARNING, "Q3_SetSaberOrigin: could not drop %s's saber\n", self->targetname );
+			return;
+		}
+	}
+	else
+	{//drop it instantly
+		saberKnockDown( dropped, self, self );
+	}
+	G_SetOrigin( dropped, newOrg );
+	VectorClear( dropped->s.pos.trDelta );
+	trap->LinkEntity( (sharedEntity_t *)dropped );
+	//don't pull it back on the next frame
+	if ( self->NPC )
+	{
+		self->NPC->last_ucmd.buttons &= ~BUTTON_ATTACK;
+	}
+}
+
+/*
+============
+Q3_DismemberLimb
+
+SP's - cuts off the limb at that hit location (SP's HLTable names: HL_HEAD, HL_ARM_RT ...)
+============
+*/
+static void Q3_DismemberLimb( int entID, const char *hitLocName )
+{
+	static const char *hlNames[HL_MAX] =
+	{
+		"HL_NONE", "HL_FOOT_RT", "HL_FOOT_LT", "HL_LEG_RT", "HL_LEG_LT", "HL_WAIST", "HL_BACK_RT", "HL_BACK_LT",
+		"HL_BACK", "HL_CHEST_RT", "HL_CHEST_LT", "HL_CHEST", "HL_ARM_RT", "HL_ARM_LT", "HL_HAND_RT", "HL_HAND_LT",
+		"HL_HEAD", "HL_GENERIC1", "HL_GENERIC2", "HL_GENERIC3", "HL_GENERIC4", "HL_GENERIC5", "HL_GENERIC6"
+	};
+	gentity_t	*self  = &g_entities[entID];
+	int			hitLoc = HL_NONE, part = -1, i;
+	vec3_t		point;
+
+	if ( !self )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_DismemberLimb: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !self->client )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_DismemberLimb: '%s' is not a player/NPC!\n", self->targetname );
+		return;
+	}
+
+	if ( !self->ghoul2 )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_DismemberLimb: '%s' is not a ghoul model!\n", self->targetname );
+		return;
+	}
+
+	for ( i = HL_NONE + 1; i < HL_MAX; i++ )
+	{
+		if ( !Q_stricmp( hitLocName, hlNames[i] ) )
+		{
+			hitLoc = i;
+			break;
+		}
+	}
+
+	switch ( hitLoc )
+	{
+	case HL_FOOT_RT:
+	case HL_LEG_RT:
+		part = G2_MODELPART_RLEG;
+		break;
+	case HL_FOOT_LT:
+	case HL_LEG_LT:
+		part = G2_MODELPART_LLEG;
+		break;
+	case HL_ARM_RT:
+	case HL_CHEST_RT:
+	case HL_BACK_LT:
+		part = G2_MODELPART_RARM;
+		break;
+	case HL_HAND_RT:
+		part = G2_MODELPART_RHAND;
+		break;
+	case HL_ARM_LT:
+	case HL_CHEST_LT:
+	case HL_BACK_RT:
+	case HL_HAND_LT:
+		part = G2_MODELPART_LARM;
+		break;
+	case HL_WAIST:
+	case HL_BACK:
+	case HL_CHEST:
+		part = G2_MODELPART_WAIST;
+		break;
+	case HL_HEAD:
+		part = G2_MODELPART_HEAD;
+		break;
+	default:
+		break;
+	}
+
+	if ( part < 0 )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_DismemberLimb: '%s' is not a valid hit location!\n", hitLocName );
+		return;
+	}
+
+	G_GetDismemberBolt( self, point, part );
+	G_Dismember( self, self, point, part, 90, 0, self->client->ps.torsoAnim, qfalse );
+}
+
+/*
+============
+Q3_SetSkin
+
+SP just sets the skin on the entity's ghoul2 model ("models/players/tavion_new/model_possessed.skin"). A player's
+skin goes out through its userinfo model; MP's cgame never reloads an NPC's model, so an NPC's needs a cgame step.
+============
+*/
+static void Q3_SetSkin( int entID, const char *skinPath )
+{
+	gentity_t	*ent  = &g_entities[entID];
+	char		model[MAX_QPATH], skin[MAX_QPATH];
+	const char	*p, *file;
+
+	if ( !ent || !ent->inuse || !ent->client || entID >= MAX_CLIENTS )
+	{
+		G_DebugPrint( WL_WARNING, "Q3_SetSkin: %s: campaign cgame step pending (only a player's skin can change)\n", skinPath );
+		return;
+	}
+
+	// models/players/<model>/model_<skin>.skin -> <model>/<skin>
+	p = skinPath;
+	if ( !Q_stricmpn( p, "models/players/", 15 ) )
+	{
+		p += 15;
+	}
+	file = strchr( p, '/' );
+	if ( !file || file == p )
+	{
+		G_DebugPrint( WL_ERROR, "Q3_SetSkin: can't read the model of %s\n", skinPath );
+		return;
+	}
+	Q_strncpyz( model, p, ( (int)( file - p ) + 1 < (int)sizeof( model ) ) ? (int)( file - p ) + 1 : (int)sizeof( model ) );
+	file++;
+	if ( !Q_stricmpn( file, "model_", 6 ) )
+	{
+		file += 6;
+	}
+	Q_strncpyz( skin, file, sizeof( skin ) );
+	COM_StripExtension( skin, skin, sizeof( skin ) );
+
+	{
+		char	userinfo[MAX_INFO_STRING];
+
+		trap->GetUserinfo( entID, userinfo, sizeof( userinfo ) );
+		Info_SetValueForKey( userinfo, "model", va( "%s/%s", model, skin ) );
+		trap->SetUserinfo( entID, userinfo );
+		ClientUserinfoChanged( entID );
+	}
+}
+
+/*
+============
+Q3_CenterPrint
+
+SP's CenterPrint: a "@" string key or "!" plain text goes to the screen centre, anything else is a developer note
+============
+*/
+static void Q3_CenterPrint( const char *text )
+{
+	if ( text[0] == '@' )
+	{// a string key - MP's "cps" looks it up
+		trap->SendServerCommand( -1, va( "cps \"%s\"", text ) );
+		return;
+	}
+	if ( text[0] == '!' )
+	{
+		trap->SendServerCommand( -1, va( "cp \"%s\"", text + 1 ) );
+		return;
+	}
+
+	G_DebugPrint( WL_VERBOSE, "%s\n", text );	// Just a developers note
+}
+
+/*
+============
+G_ICARUS_ClearPlayerLocks
+
+NicJK campaign: SP's player_locked and locked weapons do not outlive the level (SP: the player entity's flag is
+new each map) - call it when a level starts
+============
+*/
+void G_ICARUS_ClearPlayerLocks( void )
+{
+	player_locked = qfalse;
+	player_weapons_locked = qfalse;
+}
+
+/*
+============
+G_ICARUS_ScriptUcmd
+
+NicJK campaign: SP's script overrides of a client's command - player_locked (SP cg_predict / bg_pangles), the locked
+weapons (FL_LOCK_PLAYER_WEAPONS), forced movement (SP ClientThink_real) and forced force powers
+(SP WP_CheckForcedPowers). Call it with the command before the client's Pmove.
+============
+*/
+void G_ICARUS_ScriptUcmd( gentity_t *ent, usercmd_t *ucmd )
+{
+	gclient_t	*client;
+	int			forcePower;
+
+	if ( !ent || !ent->client || !ucmd )
+	{
+		return;
+	}
+	client = ent->client;
+
+	if ( ent->s.number < MAX_CLIENTS )
+	{
+		if ( player_locked )
+		{//lock out player control - no moving, no buttons, the view does not turn
+			int i;
+
+			ucmd->forwardmove = 0;
+			ucmd->rightmove = 0;
+			ucmd->buttons = 0;
+			ucmd->upmove = 0;
+			for ( i = 0; i < 3; i++ )
+			{
+				ucmd->angles[i] = ANGLE2SHORT( client->ps.viewangles[i] ) - client->ps.delta_angles[i];
+			}
+		}
+		if ( player_weapons_locked )
+		{//no weapon change, and (as SP's comment says) no force powers either
+			ucmd->weapon = client->ps.weapon;
+			ucmd->buttons &= ~(BUTTON_FORCEPOWER|BUTTON_FORCEGRIP|BUTTON_FORCE_LIGHTNING|BUTTON_FORCE_DRAIN);
+		}
+	}
+
+	//Apply forced movement
+	if ( client->forced_forwardmove )
+	{
+		ucmd->forwardmove = client->forced_forwardmove;
+	}
+	if ( client->forced_rightmove )
+	{
+		ucmd->rightmove = client->forced_rightmove;
+	}
+
+	if ( !client->forcePowersForced )
+	{
+		return;
+	}
+	for ( forcePower = FP_FIRST; forcePower < NUM_FORCE_POWERS; forcePower++ )
+	{
+		if ( !(client->forcePowersForced&(1<<forcePower)) )
+		{
+			continue;
+		}
+		switch ( forcePower )
+		{
+		case FP_HEAL:
+			ForceHeal( ent );
+			client->forcePowersForced &= ~(1<<forcePower);	//do only once
+			break;
+		case FP_SPEED:
+			ForceSpeed( ent, 0 );
+			client->forcePowersForced &= ~(1<<forcePower);	//do only once
+			break;
+		case FP_PUSH:
+			ForceThrow( ent, qfalse );	// SP's forced push cannot be resisted; MP's push has no such switch
+			client->forcePowersForced &= ~(1<<forcePower);	//do only once
+			break;
+		case FP_PULL:
+			ForceThrow( ent, qtrue );
+			client->forcePowersForced &= ~(1<<forcePower);	//do only once
+			break;
+		case FP_TELEPATHY:
+			ForceTelepathy( ent );
+			client->forcePowersForced &= ~(1<<forcePower);	//do only once
+			break;
+		case FP_GRIP:
+			ucmd->buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCE_DRAIN|BUTTON_FORCE_LIGHTNING);
+			ucmd->buttons |= BUTTON_FORCEGRIP;	//holds until cleared
+			break;
+		case FP_LIGHTNING:
+			ucmd->buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCEGRIP|BUTTON_FORCE_DRAIN);
+			ucmd->buttons |= BUTTON_FORCE_LIGHTNING;	//holds until cleared
+			break;
+		case FP_SABERTHROW:
+			ucmd->buttons &= ~(BUTTON_ATTACK|BUTTON_FORCEGRIP|BUTTON_FORCE_DRAIN|BUTTON_FORCE_LIGHTNING);
+			ucmd->buttons |= BUTTON_ALT_ATTACK;	//holds until cleared?
+			break;
+		case FP_RAGE:
+			ForceRage( ent );
+			client->forcePowersForced &= ~(1<<forcePower);	//do only once
+			break;
+		case FP_PROTECT:
+			ForceProtect( ent );
+			client->forcePowersForced &= ~(1<<forcePower);	//do only once
+			break;
+		case FP_ABSORB:
+			ForceAbsorb( ent );
+			client->forcePowersForced &= ~(1<<forcePower);	//do only once
+			break;
+		case FP_DRAIN:
+			ucmd->buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCEGRIP|BUTTON_FORCE_LIGHTNING);
+			ucmd->buttons |= BUTTON_FORCE_DRAIN;	//holds until cleared
+			break;
+		default:	// levitation, saber defense / offense, sight: nothing (as in SP)
+			break;
+		}
+	}
+}
+
+/*
+============
+G_ICARUS_Animate
+
+NicJK campaign: SP's G_Animate - steps a non-client's s.frame from startFrame to endFrame (a script's
+SET_STARTFRAME / SET_ENDFRAME / SET_LOOP_ANIM) and completes the animation task at the end. Only entities a script
+gave frames are touched (SP runs it on every non-client and exempts SVF_SELF_ANIMATING ones).
+============
+*/
+static void G_ICARUS_Animate( gentity_t *self )
+{
+	if ( self->s.eFlags & EF_SHADER_ANIM )
+	{
+		return;
+	}
+	if ( level.time < self->scriptFrameTime )
+	{// SP steps one frame a 20 fps server frame
+		return;
+	}
+	self->scriptFrameTime = level.time + 50;
+
+	if ( self->s.frame == self->endFrame )
+	{
+		if ( self->scriptFrames & 2 )
+		{
+			if ( self->loopAnim )
+			{
+				self->s.frame = self->startFrame;
+			}
+			else
+			{
+				self->scriptFrames &= ~2;
+			}
+
+			//Finished sequence - FIXME: only do this once even on looping anims?
+			trap->ICARUS_TaskIDComplete( (sharedEntity_t *)self, TID_ANIM_BOTH );
+		}
+		return;
+	}
+
+	self->scriptFrames |= 2;
+
+	if ( self->startFrame < self->endFrame )
+	{
+		if ( self->s.frame < self->startFrame || self->s.frame > self->endFrame )
+		{
+			self->s.frame = self->startFrame;
+		}
+		else
+		{
+			self->s.frame++;
+		}
+	}
+	else if ( self->startFrame > self->endFrame )
+	{
+		if ( self->s.frame > self->startFrame || self->s.frame < self->endFrame )
+		{
+			self->s.frame = self->startFrame;
+		}
+		else
+		{
+			self->s.frame--;
+		}
+	}
+	else
+	{
+		self->s.frame = self->endFrame;
+	}
+}
+
+/*
+============
+G_ICARUS_EntityFrame
+
+NicJK campaign: SP's per-frame script work on one entity (SP G_RunFrame): the frame animation, and completing a
+SET_LOCATION task once the entity is in that trigger_location. Call it once a frame for every entity in use.
+============
+*/
+void G_ICARUS_EntityFrame( gentity_t *ent )
+{
+	if ( !ent || !ent->inuse )
+	{
+		return;
+	}
+
+	if ( !ent->client && (ent->scriptFrames & 1) )
+	{
+		G_ICARUS_Animate( ent );
+	}
+
+	if ( ent->taskID[TID_LOCATION] >= 0 && trap->ICARUS_TaskIDPending( (sharedEntity_t *)ent, TID_LOCATION ) )
+	{
+		char	*currentLoc = G_GetLocationForEnt( ent );
+
+		if ( currentLoc && currentLoc[0] && ent->message && Q_stricmp( ent->message, currentLoc ) == 0 )
+		{//we're in the desired location
+			trap->ICARUS_TaskIDComplete( (sharedEntity_t *)ent, TID_LOCATION );
+		}
+		//FIXME: else see if were in other trigger_locations?
+	}
 }
 
 void UnLockDoors(gentity_t *const ent);
 void LockDoors(gentity_t *const ent);
 
 //returns qtrue if it got to the end, otherwise qfalse.
+static int campaignVideoFadeIn, campaignVideoFadeOut;	// NicJK campaign: SET_VIDEO_FADE_IN / OUT for SET_VIDEO_PLAY
+
 qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char *data_shared )
 {
 	gentity_t	*ent = &g_entities[entID];
@@ -6064,6 +7702,12 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 
 	Q_strncpyz( type_name, type_name_shared ? type_name_shared : "", sizeof( type_name ) );
 	Q_strncpyz( data, data_shared ? data_shared : "", sizeof( data ) );
+
+	if ( !Q_stricmp( type_name, "NJK_CAMERA" ) )
+	{	// NicJK campaign: a script camera command from the engine's ICARUS (not a task)
+		G_CampaignCameraCommand( data );
+		return qtrue;
+	}
 
 	//Set this for callbacks
 	toSet = GetIDForString( setTable, type_name );
@@ -6223,11 +7867,11 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		break;
 
 	case SET_PLAYER_TEAM:
-		G_DebugPrint( WL_WARNING, "Q3_SetPlayerTeam: Not in MP ATM, let a programmer (ideally Rich) know if you need it\n");
+		Q3_SetPlayerTeam( entID, (char *) data );	// NicJK campaign: SP's
 		break;
 
 	case SET_ENEMY_TEAM:
-		G_DebugPrint( WL_WARNING, "Q3_SetEnemyTeam: NOT SUPPORTED IN MP\n");
+		Q3_SetEnemyTeam( entID, (char *) data );	// NicJK campaign: SP's
 		break;
 
 	case SET_HEALTH:
@@ -6369,6 +8013,11 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		Q3_SetScale( entID, float_data);
 		break;
 
+	case SET_RENDER_CULL_RADIUS:	// NicJK campaign: SP's
+		float_data = atof((char *) data);
+		Q3_SetRenderCullRadius( entID, float_data );
+		break;
+
 	case SET_COUNT:
 		Q3_SetCount( entID, (char *) data);
 		break;
@@ -6427,8 +8076,21 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 			Q3_SetNoTarget( entID, qfalse);
 		break;
 
-	case SET_LEAN:
-		G_DebugPrint( WL_WARNING, "SET_LEAN NOT SUPPORTED IN MP\n" );
+	case SET_LEAN:	// NicJK campaign: SP's Q3_SetLean (NPC_ApplyScriptFlags leans by SCF_LEAN_RIGHT / LEFT)
+		if(!Q_stricmp("right", ((char *)data)))
+		{
+			Q3_SetScriptFlag( entID, SCF_LEAN_LEFT, qfalse, "Q3_SetLean" );
+			Q3_SetScriptFlag( entID, SCF_LEAN_RIGHT, qtrue, "Q3_SetLean" );
+		}
+		else if(!Q_stricmp("left", ((char *)data)))
+		{
+			Q3_SetScriptFlag( entID, SCF_LEAN_RIGHT, qfalse, "Q3_SetLean" );
+			Q3_SetScriptFlag( entID, SCF_LEAN_LEFT, qtrue, "Q3_SetLean" );
+		}
+		else
+		{
+			Q3_SetScriptFlag( entID, SCF_LEAN_RIGHT|SCF_LEAN_LEFT, qfalse, "Q3_SetLean" );
+		}
 		break;
 
 	case SET_SHOOTDIST:
@@ -6540,6 +8202,13 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 
 	case SET_CINEMATIC_SKIPSCRIPT :
 		Q3_SetCinematicSkipScript((char *) data);
+		break;
+
+	case SET_RAILCENTERTRACKLOCKED :
+	case SET_RAILCENTERTRACKUNLOCKED :
+		// NicJK campaign: SP's Rail_LockCenterOfTrack / Rail_UnLockCenterOfTrack - SP's rail tracks (g_rail.cpp) are not
+		// in MP
+		G_DebugPrint( WL_WARNING, "%s: SP's rail tracks are not ported (%s)\n", type_name, data );
 		break;
 
 
@@ -6827,6 +8496,10 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 	case SET_FACEBLINK:
 	case SET_FACEBLINKFROWN:
 	case SET_FACEFROWN:
+	case SET_FACESMILE:
+	case SET_FACEGLAD:
+	case SET_FACEHAPPY:
+	case SET_FACESHOCKED:
 	case SET_FACENORMAL:
 		float_data = atof((char *) data);
 		Q3_Face(entID, toSet, float_data);
@@ -6838,6 +8511,10 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 
 	case SET_LCARSTEXT:
 		Q3_LCARSText( (char *)data );
+		break;
+
+	case SET_CENTERTEXT:	// NicJK campaign: SP's
+		Q3_CenterPrint( (char *)data );
 		break;
 
 	case SET_CAPTIONTEXTCOLOR:
@@ -6892,8 +8569,8 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		break;
 
 	case SET_INTERFACE:
-		G_DebugPrint( WL_WARNING, "Q3_SetInterface: NOT SUPPORTED IN MP\n");
-
+		// NicJK campaign: SP sets cg_drawStatus, a cvar of the server player's own client
+		G_DebugPrint( WL_WARNING, "SET_INTERFACE: campaign UI step pending\n" );
 		break;
 
 	case SET_SHIELDS:
@@ -6918,20 +8595,54 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		}
 		break;
 
+	// NicJK campaign: SP's sets from here to SET_NO_GROUPS
+	case SET_SABER1BLADEON:
+		int_data = atoi((char *) data);
+		Q3_SetSaberBladeActive( entID, 0, int_data, qtrue );
+		break;
+
+	case SET_SABER1BLADEOFF:
+		int_data = atoi((char *) data);
+		Q3_SetSaberBladeActive( entID, 0, int_data, qfalse );
+		break;
+
+	case SET_SABER2BLADEON:
+		int_data = atoi((char *) data);
+		Q3_SetSaberBladeActive( entID, 1, int_data, qtrue );
+		break;
+
+	case SET_SABER2BLADEOFF:
+		int_data = atoi((char *) data);
+		Q3_SetSaberBladeActive( entID, 1, int_data, qfalse );
+		break;
+
+	case SET_DAMAGEENTITY:
+		int_data = atoi((char *) data);
+		G_Damage( ent, ent, ent, NULL, NULL, int_data, 0, MOD_UNKNOWN );
+		break;
+
+	case SET_SABER_ORIGIN:
+		if ( sscanf( data, "%f %f %f", &vector_data[0], &vector_data[1], &vector_data[2] ) != 3 ) {
+			G_DebugPrint( WL_WARNING, "Q3_Set: failed sscanf on SET_SABER_ORIGIN (%s)\n", data );
+			break;
+		}
+		Q3_SetSaberOrigin( entID, vector_data );
+		break;
+
 	case SET_ADJUST_AREA_PORTALS:
-		G_DebugPrint( WL_WARNING, "Q3_SetAdjustAreaPortals: NOT SUPPORTED IN MP\n");
+		Q3_SetAdjustAreaPortals( entID, (qboolean)(Q_stricmp("true",(char*)data)==0) );
 		break;
 
 	case SET_DMG_BY_HEAVY_WEAP_ONLY:
-		G_DebugPrint( WL_WARNING, "Q3_SetDmgByHeavyWeapOnly: NOT SUPPORTED IN MP\n");
+		Q3_SetDmgByHeavyWeapOnly( entID, (qboolean)(Q_stricmp("true",(char*)data)==0) );
 		break;
 
 	case SET_SHIELDED:
-		G_DebugPrint( WL_WARNING, "Q3_SetShielded: NOT SUPPORTED IN MP\n");
+		Q3_SetShielded( entID, (qboolean)(Q_stricmp("true",(char*)data)==0) );
 		break;
 
 	case SET_NO_GROUPS:
-		G_DebugPrint( WL_WARNING, "Q3_SetNoGroups: NOT SUPPORTED IN MP\n");
+		Q3_SetScriptFlag( entID, SCF_NO_GROUPS, (qboolean)(Q_stricmp("true",(char*)data)==0), "Q3_SetNoGroups" );
 		break;
 
 	case SET_FIRE_WEAPON:
@@ -6942,6 +8653,39 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		else if(!Q_stricmp("false", ((char *)data)))
 		{
 			Q3_SetFireWeapon( entID, qfalse);
+		}
+		break;
+
+	case SET_FIRE_WEAPON_NO_ANIM:	// NicJK campaign: SP's
+		if(!Q_stricmp("true", ((char *)data)))
+		{
+			Q3_SetScriptFlag( entID, SCF_FIRE_WEAPON_NO_ANIM, qtrue, "Q3_SetFireWeaponNoAnim" );
+		}
+		else if(!Q_stricmp("false", ((char *)data)))
+		{
+			Q3_SetScriptFlag( entID, SCF_FIRE_WEAPON_NO_ANIM, qfalse, "Q3_SetFireWeaponNoAnim" );
+		}
+		break;
+
+	case SET_SAFE_REMOVE:	// NicJK campaign: SP's
+		if(!Q_stricmp("true", ((char *)data)))
+		{
+			Q3_SetScriptFlag( entID, SCF_SAFE_REMOVE, qtrue, "Q3_SetSafeRemove" );
+		}
+		else if(!Q_stricmp("false", ((char *)data)))
+		{
+			Q3_SetScriptFlag( entID, SCF_SAFE_REMOVE, qfalse, "Q3_SetSafeRemove" );
+		}
+		break;
+
+	case SET_BOBA_JET_PACK:	// NicJK campaign: SP's
+		if(!Q_stricmp("true", ((char *)data)))
+		{
+			Q3_SetBobaJetPack( entID, qtrue);
+		}
+		else if(!Q_stricmp("false", ((char *)data)))
+		{
+			Q3_SetBobaJetPack( entID, qfalse);
 		}
 		break;
 
@@ -6964,12 +8708,12 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		}
 		break;
 	case SET_END_SCREENDISSOLVE:
-		G_DebugPrint( WL_WARNING, "SET_END_SCREENDISSOLVE: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_END_SCREENDISSOLVE: campaign UI step pending\n" );
 		break;
 
 	case SET_MISSION_STATUS_SCREEN:
 		//Cvar_Set("cg_missionstatusscreen", "1");
-		G_DebugPrint( WL_WARNING, "SET_MISSION_STATUS_SCREEN: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_MISSION_STATUS_SCREEN: campaign UI step pending\n" );
 		break;
 
 	case SET_FUNC_USABLE_VISIBLE:
@@ -7000,18 +8744,17 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		//	skip will now only skip one section of a multiple-part story (eg VOY1 bridge sequence)
 		//
 //		if ( g_timescale->value <= 1.0f )
-		{
-			G_DebugPrint( WL_WARNING, "SET_VIDEO_PLAY: NOT SUPPORTED IN MP\n");
-			//SV_SendConsoleCommand( va("inGameCinematic %s\n", (char *)data) );
+		{	// NicJK campaign: every player's client plays it (cgame/cg_camera.c)
+			trap->SendServerCommand( -1, va( "njkvid \"%s\" %i %i", (char *)data, campaignVideoFadeIn, campaignVideoFadeOut ) );
 		}
 		break;
 
-	case SET_VIDEO_FADE_IN:
-		G_DebugPrint( WL_WARNING, "SET_VIDEO_FADE_IN: NOT SUPPORTED IN MP\n");
+	case SET_VIDEO_FADE_IN:	// NicJK campaign: SP's cl_VidFadeUp, for the next video
+		campaignVideoFadeIn = !Q_stricmp( "true", (char *)data ) ? 1 : 0;
 		break;
 
-	case SET_VIDEO_FADE_OUT:
-		G_DebugPrint( WL_WARNING, "SET_VIDEO_FADE_OUT: NOT SUPPORTED IN MP\n");
+	case SET_VIDEO_FADE_OUT:	// SP's cl_VidFadeDown
+		campaignVideoFadeOut = !Q_stricmp( "true", (char *)data ) ? 1 : 0;
 		break;
 	case SET_REMOVE_TARGET:
 		Q3_SetRemoveTarget( entID, (const char *) data );
@@ -7019,7 +8762,7 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 
 	case SET_LOADGAME:
 		//trap->SendConsoleCommand( va("load %s\n", (const char *) data ) );
-		G_DebugPrint( WL_WARNING, "SET_LOADGAME: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_LOADGAME: campaign UI step pending\n" );
 		break;
 
 	case SET_MENU_SCREEN:
@@ -7027,36 +8770,39 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		break;
 
 	case SET_OBJECTIVE_SHOW:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_SHOW: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_SHOW: campaign UI step pending\n" );
 		break;
 	case SET_OBJECTIVE_HIDE:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_HIDE: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_HIDE: campaign UI step pending\n" );
 		break;
 	case SET_OBJECTIVE_SUCCEEDED:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_SUCCEEDED: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_SUCCEEDED: campaign UI step pending\n" );
+		break;
+	case SET_OBJECTIVE_SUCCEEDED_NO_UPDATE:
+		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_SUCCEEDED_NO_UPDATE: campaign UI step pending\n" );
 		break;
 	case SET_OBJECTIVE_FAILED:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_FAILED: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_FAILED: campaign UI step pending\n" );
 		break;
 
 	case SET_OBJECTIVE_CLEARALL:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_CLEARALL: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_CLEARALL: campaign UI step pending\n" );
 		break;
 
 	case SET_MISSIONFAILED:
-		G_DebugPrint( WL_WARNING, "SET_MISSIONFAILED: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_MISSIONFAILED: campaign UI step pending\n" );
 		break;
 
 	case SET_MISSIONSTATUSTEXT:
-		G_DebugPrint( WL_WARNING, "SET_MISSIONSTATUSTEXT: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_MISSIONSTATUSTEXT: campaign UI step pending\n" );
 		break;
 
 	case SET_MISSIONSTATUSTIME:
-		G_DebugPrint( WL_WARNING, "SET_MISSIONSTATUSTIME: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_MISSIONSTATUSTIME: campaign UI step pending\n" );
 		break;
 
 	case SET_CLOSINGCREDITS:
-		G_DebugPrint( WL_WARNING, "SET_CLOSINGCREDITS: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_CLOSINGCREDITS: campaign UI step pending\n" );
 		break;
 
 	case SET_SKILL:
@@ -7098,7 +8844,7 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		break;
 
 	case SET_HUD:
-		G_DebugPrint( WL_WARNING, "SET_HUD: NOT SUPPORTED IN MP\n");
+		G_DebugPrint( WL_WARNING, "SET_HUD: campaign UI step pending\n" );
 		break;
 
 	case SET_FORCE_HEAL_LEVEL:
@@ -7144,6 +8890,109 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 			if ( fp >= 0 )
 				Q3_SetForcePowerLevel( entID, fp, int_data );
 		}
+		break;
+
+	// NicJK campaign: SP's sets from here to SET_SKIN
+	case SET_SABER1:
+	case SET_SABER2:
+		Q3_SetSaber( entID, toSet-SET_SABER1, (char *)data );
+		break;
+
+	case SET_PLAYERMODEL:
+		G_DebugPrint( WL_WARNING, "SET_PLAYERMODEL: campaign UI step pending (%s)\n", data );
+		break;
+
+	case SET_VEHICLE:
+		// SP: Use( entID, data ) - uses the target named so (the vehicle's own preconditions still apply)
+		if ( data[0] )
+		{
+			G_UseTargets2( ent, ent, data );
+		}
+		break;
+
+	case SET_SECURITY_KEY:
+		G_DebugPrint( WL_WARNING, "SET_SECURITY_KEY: campaign UI step pending (%s)\n", data );
+		break;
+
+	case SET_SABER1_COLOR1:
+	case SET_SABER1_COLOR2:
+		Q3_SetSaberColor( entID, 0, toSet-SET_SABER1_COLOR1, (char *)data );
+		break;
+	case SET_SABER2_COLOR1:
+	case SET_SABER2_COLOR2:
+		Q3_SetSaberColor( entID, 1, toSet-SET_SABER2_COLOR1, (char *)data );
+		break;
+	case SET_DISMEMBER_LIMB:
+		Q3_DismemberLimb( entID, (char *)data );
+		break;
+	case SET_NO_PVS_CULL:
+		Q3_SetBroadcast( entID, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	// Set a Saboteur to cloak (true) or un-cloak (false).
+	case SET_CLOAK:
+		Q3_SetCloak( entID, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_HEAL:
+		Q3_SetForcePower( entID, FP_HEAL, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_SPEED:
+		Q3_SetForcePower( entID, FP_SPEED, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_PUSH:
+		Q3_SetForcePower( entID, FP_PUSH, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_PUSH_FAKE:
+		Q3_SetForcePushFake( entID );
+		break;
+	case SET_FORCE_PULL:
+		Q3_SetForcePower( entID, FP_PULL, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_MIND_TRICK:
+		Q3_SetForcePower( entID, FP_TELEPATHY, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_GRIP:
+		Q3_SetForcePower( entID, FP_GRIP, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_LIGHTNING:
+		Q3_SetForcePower( entID, FP_LIGHTNING, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_SABERTHROW:
+		Q3_SetForcePower( entID, FP_SABERTHROW, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_RAGE:
+		Q3_SetForcePower( entID, FP_RAGE, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_PROTECT:
+		Q3_SetForcePower( entID, FP_PROTECT, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_ABSORB:
+		Q3_SetForcePower( entID, FP_ABSORB, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+	case SET_FORCE_DRAIN:
+		Q3_SetForcePower( entID, FP_DRAIN, (qboolean)(Q_stricmp("true",(char*)data)==0) );
+		break;
+
+	case SET_WINTER_GEAR:
+		// SP swaps the player's torso / legs to the "torso_g1" / "lower_e1" winter skins of its character
+		G_DebugPrint( WL_WARNING, "SET_WINTER_GEAR: campaign UI step pending\n" );
+		break;
+
+	case SET_NO_ANGLES:
+		// SP's FL_NO_ANGLES is read by SP's cgame (no bone angle overrides); MP's entity flags never reach the client
+		G_DebugPrint( WL_WARNING, "SET_NO_ANGLES: campaign cgame step pending\n" );
+		break;
+
+	case SET_SKIN:
+		Q3_SetSkin( entID, (char *)data );
+		break;
+
+	case SET_OBJECTIVE_LIGHTSIDE:
+		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_LIGHTSIDE: campaign UI step pending\n" );
+		break;
+
+	case SET_DISTSQRD_TO_PLAYER:
+		// SP: a value to get only (Q3_GetFloat); setting it is a plain script variable
+		trap->ICARUS_SetVar( taskID, entID, type_name, data );
 		break;
 
 	default:

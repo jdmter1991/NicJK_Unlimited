@@ -75,11 +75,10 @@ static void NPC_CheckAttacker( gentity_t *other, int mod )
 	if ( other->flags & FL_NOTARGET )
 		return;
 
-//	if ( NPC->svFlags & SVF_LOCKEDENEMY )
-//	{//IF LOCKED, CANNOT CHANGE ENEMY!!!!!
-//		return;
-//	}
-	//rwwFIXMEFIXME: support this
+	if ( NPCS.NPC->r.svFlags & SVF_LOCKEDENEMY )
+	{//IF LOCKED, CANNOT CHANGE ENEMY!!!!!	(NicJK campaign: SP's, back)
+		return;
+	}
 
 	//If we haven't taken a target, just get mad
 	if ( NPCS.NPC->enemy == NULL )//was using "other", fixed to NPC
@@ -484,10 +483,9 @@ void NPC_Pain(gentity_t *self, gentity_t *attacker, int damage)
 					voiceEvent = EV_FFTURN;
 					self->NPC->behaviorState = self->NPC->tempBehavior = self->NPC->defaultBehavior = BS_DEFAULT;
 					other->flags &= ~FL_NOTARGET;
-					//self->svFlags &= ~(SVF_IGNORE_ENEMIES|SVF_ICARUS_FREEZE|SVF_NO_COMBAT_SOUNDS);
-					self->r.svFlags &= ~SVF_ICARUS_FREEZE;
+					self->r.svFlags &= ~(SVF_IGNORE_ENEMIES|SVF_ICARUS_FREEZE|SVF_NO_COMBAT_SOUNDS);	// NicJK campaign: SP's
 					G_SetEnemy( self, other );
-					//self->svFlags |= SVF_LOCKEDENEMY; //rwwFIXMEFIXME: proper support for these flags.
+					self->r.svFlags |= SVF_LOCKEDENEMY;
 					self->NPC->scriptFlags &= ~(SCF_DONT_FIRE|SCF_CROUCHED|SCF_WALKING|SCF_NO_COMBAT_TALK|SCF_FORCED_MARCH);
 					self->NPC->scriptFlags |= (SCF_CHASE_ENEMIES|SCF_NO_MIND_TRICK);
 					//NOTE: we also stop ICARUS altogether
@@ -621,7 +619,7 @@ void NPC_Touch(gentity_t *self, gentity_t *other, trace_t *trace)
 			NPCS.NPCInfo->aiFlags |= NPCAI_TOUCHED_GOAL;
 		}
 
-		if( /*!(self->svFlags&SVF_LOCKEDENEMY) && !(self->svFlags&SVF_IGNORE_ENEMIES) &&*/ !(other->flags & FL_NOTARGET) )
+		if( !(self->r.svFlags&SVF_LOCKEDENEMY) && !(self->r.svFlags&SVF_IGNORE_ENEMIES) && !(other->flags & FL_NOTARGET) )	// NicJK campaign: SP's
 		{
 			if ( self->client->enemyTeam )
 			{//See if we bumped into an enemy

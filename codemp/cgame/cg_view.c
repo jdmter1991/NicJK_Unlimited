@@ -1710,6 +1710,11 @@ static int CG_CalcViewValues( void ) {
 	CG_CalcVrect();
 
 	ps = &cg.predictedPlayerState;
+
+	if ( CG_CampaignCameraView() )
+	{	// NicJK campaign: the SP script camera (cg_camera.c)
+		return 0;
+	}
 /*
 	if (cg.cameraMode) {
 		vec3_t origin, angles;
@@ -1842,6 +1847,8 @@ static int CG_CalcViewValues( void ) {
 	if ( cg.hyperspace ) {
 		cg.refdef.rdflags |= RDF_NOWORLDMODEL | RDF_HYPERSPACE;
 	}
+
+	CG_CampaignCameraShakeView();	// NicJK campaign: a script camera shake also shakes the player's view (SP)
 
 	// field of view
 	return CG_CalcFov();
@@ -3038,6 +3045,11 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 	if (cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR)
 	{
 		cg.renderingThirdPerson = 0;
+	}
+
+	if ( CG_CampaignCameraOn() )
+	{	// NicJK campaign: the script camera has the view - the player is seen like anyone else, no view weapon
+		cg.renderingThirdPerson = qtrue;
 	}
 
 	// build cg.refdef

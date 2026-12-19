@@ -4452,6 +4452,11 @@ void G_CheckForDismemberment(gentity_t *ent, gentity_t *enemy, vec3_t point, int
 	vec3_t boltPoint;
 	int dismember = g_dismember.integer;
 
+	if ( ent->client && ent->client->noDismember )
+	{// NicJK campaign: SP's client->dismembered (SET_DISMEMBERABLE false)
+		return;
+	}
+
 	if (ent->localAnimIndex > 1)
 	{
 		if (!ent->NPC)
@@ -5447,6 +5452,11 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 
 		// NicJK campaign: SP's PW_INVINCIBLE
 		if ( targ->client && targ->client->invincibleTime > level.time && !(dflags & DAMAGE_NO_PROTECTION) ) {
+			return;
+		}
+
+		// NicJK campaign: SP's FL_NO_IMPACT_DMG (SET_NO_IMPACT_DAMAGE) - no falling or impact damage
+		if ( (targ->flags & FL_NO_IMPACT_DMG) && mod == MOD_FALLING && !(dflags & DAMAGE_NO_PROTECTION) ) {
 			return;
 		}
 

@@ -1428,8 +1428,7 @@ qboolean NPC_FindEnemy( qboolean checkAlerts )
 	gentity_t *newenemy;
 
 	//We're ignoring all enemies for now
-	//if( NPC->svFlags & SVF_IGNORE_ENEMIES )
-	if (0) //rwwFIXMEFIXME: support for flag
+	if ( NPCS.NPC->r.svFlags & SVF_IGNORE_ENEMIES )	// NicJK campaign: SP's SVF_IGNORE_ENEMIES
 	{
 		G_ClearEnemy( NPCS.NPC );
 		return qfalse;
@@ -1442,9 +1441,8 @@ qboolean NPC_FindEnemy( qboolean checkAlerts )
 	}
 
 	//Don't want a new enemy
-	//rwwFIXMEFIXME: support for locked enemy
-	//if ( ( ValidEnemy( NPC->enemy ) ) && ( NPC->svFlags & SVF_LOCKEDENEMY ) )
-	//	return qtrue;
+	if ( ( NPC_ValidEnemy( NPCS.NPC->enemy ) ) && ( NPCS.NPC->r.svFlags & SVF_LOCKEDENEMY ) )	// NicJK campaign: SP's SVF_LOCKEDENEMY
+		return qtrue;
 
 	//See if the player is closer than our current enemy
 	if ( NPC_CheckPlayerDistance() )
@@ -1453,7 +1451,7 @@ qboolean NPC_FindEnemy( qboolean checkAlerts )
 	}
 
 	//Otherwise, turn off the flag
-//	NPC->svFlags &= ~SVF_LOCKEDENEMY;
+	NPCS.NPC->r.svFlags &= ~SVF_LOCKEDENEMY;	// NicJK campaign: SP's SVF_LOCKEDENEMY
 	//See if the player is closer than our current enemy
 	if ( NPCS.NPC->client->NPC_class != CLASS_RANCOR
 		&& NPCS.NPC->client->NPC_class != CLASS_WAMPA

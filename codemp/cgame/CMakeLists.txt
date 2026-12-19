@@ -89,6 +89,7 @@ set(MPCGameCgameFiles
 	"${MPDir}/cgame/cg_syscalls.c"
 	"${MPDir}/cgame/cg_turret.c"
 	"${MPDir}/cgame/cg_view.c"
+	"${MPDir}/cgame/cg_camera.c"
 	"${MPDir}/cgame/cg_weaponinit.c"
 	"${MPDir}/cgame/cg_weapons.c"
 	"${MPDir}/cgame/cg_weapondefs.c"

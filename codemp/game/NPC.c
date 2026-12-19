@@ -669,6 +669,52 @@ void NPC_ApplyScriptFlags (void)
 	{//Use altfire instead
 		NPCS.ucmd.buttons |= BUTTON_ALT_ATTACK;
 	}
+
+	// NicJK campaign: SP's SCF_SAFE_REMOVE - removes the NPC once no player can see its spot (SP: player 0's PVS)
+	if ( NPCS.NPCInfo->scriptFlags & SCF_SAFE_REMOVE )
+	{
+		int			i;
+		qboolean	seen = qfalse;
+
+		for ( i = 0; i < MAX_CLIENTS; i++ )
+		{
+			gentity_t *pl = &g_entities[i];
+
+			if ( pl->inuse && pl->client && pl->client->pers.connected == CON_CONNECTED
+				&& pl->client->sess.sessionTeam != TEAM_SPECTATOR
+				&& trap->InPVS( NPCS.NPC->r.currentOrigin, pl->r.currentOrigin ) )
+			{
+				seen = qtrue;
+				break;
+			}
+		}
+		if ( !seen )
+		{
+			G_UseTargets2( NPCS.NPC, NPCS.NPC, NPCS.NPC->target3 );
+			NPCS.NPC->s.eFlags |= EF_NODRAW;
+			NPCS.NPC->s.eType = ET_INVISIBLE;
+			NPCS.NPC->r.contents = 0;
+			NPCS.NPC->health = 0;
+			NPCS.NPC->targetname = NULL;
+
+			//Disappear in half a second
+			NPCS.NPC->think = G_FreeEntity;
+			NPCS.NPC->nextthink = level.time + FRAMETIME;
+		}
+	}
+
+	// NicJK campaign: SP's SCF_FIRE_WEAPON_NO_ANIM (SP NPC_BSCinematic) - fires without the firing animation
+	if ( (NPCS.NPCInfo->scriptFlags & SCF_FIRE_WEAPON_NO_ANIM) && NPCS.NPCInfo->behaviorState == BS_CINEMATIC )
+	{
+		if ( TIMER_Done( NPCS.NPC, "NoAnimFireDelay" ) )
+		{
+			TIMER_Set( NPCS.NPC, "NoAnimFireDelay", NPC_AttackDebounceForWeapon() );
+			FireWeapon( NPCS.NPC, (qboolean)((NPCS.NPCInfo->scriptFlags & SCF_ALT_FIRE) != 0) );
+		}
+	}
+
+	// NicJK campaign: SP's script overrides of the command (forced moves, forced force powers)
+	G_ICARUS_ScriptUcmd( NPCS.NPC, &NPCS.ucmd );
 }
 
 void Q3_DebugPrint( int level, const char *format, ... );
