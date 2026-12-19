@@ -43,6 +43,7 @@ static qboolean uieHasCvarHelp; // uie extends past MenuReset with CvarHelp
 //
 
 void UIVM_Init( qboolean inGameLoad ) {
+	if ( !uivm ) return;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if ( uivm->isLegacy ) {
 		VM_Call( uivm, UI_INIT, inGameLoad );
 		return;
@@ -53,6 +54,7 @@ void UIVM_Init( qboolean inGameLoad ) {
 }
 
 void UIVM_Shutdown( void ) {
+	if ( !uivm ) return;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if ( uivm->isLegacy ) {
 		VM_Call( uivm, UI_SHUTDOWN );
 		VM_Call( uivm, UI_MENU_RESET );
@@ -65,6 +67,7 @@ void UIVM_Shutdown( void ) {
 }
 
 void UIVM_KeyEvent( int key, qboolean down ) {
+	if ( !uivm ) return;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if ( uivm->isLegacy ) {
 		VM_Call( uivm, UI_KEY_EVENT, key, down );
 		return;
@@ -75,6 +78,7 @@ void UIVM_KeyEvent( int key, qboolean down ) {
 }
 
 void UIVM_MouseEvent( int dx, int dy ) {
+	if ( !uivm ) return;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if ( uivm->isLegacy ) {
 		VM_Call( uivm, UI_MOUSE_EVENT, dx, dy );
 		return;
@@ -85,6 +89,7 @@ void UIVM_MouseEvent( int dx, int dy ) {
 }
 
 void UIVM_Refresh( int realtime ) {
+	if ( !uivm ) return;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if ( uivm->isLegacy ) {
 		VM_Call( uivm, UI_REFRESH, realtime );
 		return;
@@ -95,6 +100,7 @@ void UIVM_Refresh( int realtime ) {
 }
 
 qboolean UIVM_IsFullscreen( void ) {
+	if ( !uivm ) return qfalse;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if ( uivm->isLegacy ) {
 		return (qboolean)VM_Call( uivm, UI_IS_FULLSCREEN );
 	}
@@ -104,6 +110,7 @@ qboolean UIVM_IsFullscreen( void ) {
 }
 
 void UIVM_SetActiveMenu( uiMenuCommand_t menu ) {
+	if ( !uivm ) return;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if ( uivm->isLegacy ) {
 		VM_Call( uivm, UI_SET_ACTIVE_MENU, menu );
 		return;
@@ -114,6 +121,7 @@ void UIVM_SetActiveMenu( uiMenuCommand_t menu ) {
 }
 
 qboolean UIVM_ConsoleCommand( int realTime ) {
+	if ( !uivm ) return qfalse;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if ( uivm->isLegacy ) {
 		return (qboolean)VM_Call( uivm, UI_CONSOLE_COMMAND, realTime );
 	}
@@ -122,6 +130,7 @@ qboolean UIVM_ConsoleCommand( int realTime ) {
 	return uie->ConsoleCommand( realTime );
 }
 void UIVM_DrawConnectScreen( qboolean overlay ) {
+	if ( !uivm ) return;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if ( uivm->isLegacy ) {
 		VM_Call( uivm, UI_DRAW_CONNECT_SCREEN, overlay );
 		return;
@@ -132,12 +141,14 @@ void UIVM_DrawConnectScreen( qboolean overlay ) {
 }
 
 void UIVM_PostConnect( void ) {
+	if ( !uivm ) return;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if ( uivm->isLegacy ) {
 		VM_Call( uivm, UI_POST_CONNECT );
 	}
 }
 
 void UIVM_CvarHelp( const char *cvarName, qboolean enter, char *helpBuffer, size_t helpBufferSize ) {
+	if ( !uivm ) return;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if (!uivm)
 		return;
 
@@ -153,6 +164,7 @@ void UIVM_CvarHelp( const char *cvarName, qboolean enter, char *helpBuffer, size
 }
 
 void UIVM_CommandHelp( const char *commandName, char *helpBuffer, size_t helpBufferSize ) {
+	if ( !uivm ) return;	// NicJK: no UI module (SP modes before the SP UI module, stage 7)
 	if (!uivm)
 		return;
 

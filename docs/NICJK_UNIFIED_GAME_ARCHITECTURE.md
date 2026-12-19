@@ -1,6 +1,6 @@
 # NicJK unified game architecture
 
-Status: design accepted 2026-12-19 ("full native host layer"). Stage 1 in progress.
+Status: design accepted 2026-12-19 ("full native host layer"). Stage 1 done, stage 2 done (2026-12-19), stage 3 next.
 
 ## Goal
 
@@ -88,6 +88,29 @@ round, so the duplicated names cannot clash. Contents (stage 2 fixes the exact l
   - JO SP: `nicjk_josp/` (config `nicjk_josp.cfg`, saves `nicjk_josp/saves/`), JO assets from the JO install path
 - JO data is never loaded in JA SP and the other way round (separate search paths, animation tables, ICARUS builds).
 
+## Stage 2 as built
+
+- `codemp/sphost/sp_services.h`: the plain-C interface (`nicjk_services_t` v1: console, errors, time, cvars by name,
+  commands, filesystem, memory; `nicjk_sphost_t` v1: Init, Shutdown, Frame, IsActive). One entry point per host:
+  `SPHost_JA_GetAPI`, `SPHost_JO_GetAPI`.
+- `codemp/sphost/sp_engine.cpp` (MP headers, in nicjk.exe and nicjkded): `com_gameMode` (`mp`/`jasp`/`josp` or
+  0/1/2, command line only, MP on the dedicated server), the services table, `Com_StartSPHost` / `Com_SPHostFrame` /
+  `Com_ShutdownSPHost`.
+- `codemp/sphost/sp_host.cpp` (SP headers): the host, compiled as `sphost_ja` (code/) and `sphost_jo`
+  (code/ + `JK2_MODE`), static libraries linked into nicjk.exe when `BuildJASPGame` / `BuildJOSPGame` are on.
+  Stage 2 host: starts, registers `sphost_status`, reports its SP layout (JA: playerState_t 4992 bytes, JO: 960).
+- Engine hooks: `Com_InitGameMode` right after the command line (before the filesystem), `Com_StartSPHost` after
+  `CL_StartHunkUsers`, the host frame next to `SV_Frame`, shutdown in `Com_Quit`.
+- Mode isolation: SP modes set `fs_game` and `fs_forcegame` (which the NicJK client otherwise forces to `nicjk`) to
+  `nicjk_jasp` / `nicjk_josp`, so the MP mod folder is neither read nor written; configs `nicjk_jasp.cfg` /
+  `nicjk_josp.cfg`; the default config and game-data probe is the original SP `default.cfg` (MP: `mpdefault.cfg`).
+  JO: `+set com_joBasePath <Jedi Outcast GameData>` becomes `fs_basepath`. The renderers are found next to
+  nicjk.exe, so JO mode needs no renderer in the JO install.
+- Without a UI module (SP modes until stage 7) the console is the interface; every `UIVM_*` entry point is guarded
+  against a missing UI module.
+- Start an SP mode: `nicjk.x86_64.exe +set com_gameMode jasp` or
+  `nicjk.x86_64.exe +set com_gameMode josp +set com_joBasePath "E:\SteamLibrary\steamapps\common\Jedi Outcast\GameData"`.
+
 ## Build
 
 New CMake options next to the existing ones (MP targets unchanged):
@@ -107,7 +130,7 @@ They are kept as close to upstream as possible; NicJK changes in them are marked
 | # | Stage | Done when |
 |---|---|---|
 | 1 | Import SP game sources, build `jaspgame` / `jospgame` in NicJK's CMake | both DLLs compile and link |
-| 2 | `nicjk_services_t` + `com_gameMode` + mode isolation (configs, paths) | nicjk.exe starts in each mode and reaches the SP host stub |
+| 2 | `nicjk_services_t` + `com_gameMode` + mode isolation (configs, paths) | nicjk.exe starts in each mode and reaches the SP host stub (done) |
 | 3 | SP host: game import table, SP cvar mirrors, memory tags | SP game DLL `Init` runs on a map without a renderer (dedicated-style test) |
 | 4 | SP host server: spawn, snapshots, transitions, ICARUS-driven maps | a JA map runs headless, scripts fire, transitions work |
 | 5 | Renderer SP interface (rd-vanilla first, then rd-vulkan), SP G2 API | the SP cgame draws the world and Ghoul2 models |

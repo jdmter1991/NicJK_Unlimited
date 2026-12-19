@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // cl_main.c  -- client main loop
 
 #include "client.h"
+#include "sphost/sp_engine.h"
 
 #include <limits.h>
 #include "ghoul2/G2.h"
@@ -2811,7 +2812,12 @@ void CL_StartHunkUsers( void ) {
 
 	if ( !cls.uiStarted ) {
 		cls.uiStarted = qtrue;
-		CL_InitUI();
+		if ( Com_GameMode() == 0 ) {
+			CL_InitUI();
+		} else {
+			// NicJK: the SP modes get the SP UI module in stage 7; until then the console is the interface
+			Key_SetCatcher( Key_GetCatcher() | KEYCATCH_CONSOLE );
+		}
 	}
 }
 

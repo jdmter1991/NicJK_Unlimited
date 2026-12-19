@@ -29,6 +29,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "qcommon/game_version.h"
 #include "qcommon/com_profile.h"
 #include "qcommon/q_jobs.h"
+#include "sphost/sp_engine.h"
 #include "../server/NPCNav/navigator.h"
 #include "../shared/sys/sys_local.h"
 #if defined(_WIN32)
@@ -503,6 +504,7 @@ void Com_Quit_f( void ) {
 	// don't try to shutdown if we are in a recursive error
 	if ( !com_errorEntered ) {
 		SV_Shutdown ("Server quit\n");
+		Com_ShutdownSPHost();	// NicJK
 		CL_Shutdown ();
 		Com_Shutdown ();
 		FS_Shutdown(qtrue);
@@ -1256,13 +1258,13 @@ Com_ExecuteCfg
 
 void Com_ExecuteCfg(void)
 {
-	Cbuf_ExecuteText(EXEC_NOW, "exec mpdefault.cfg\n");
+	Cbuf_ExecuteText(EXEC_NOW, va( "exec %s\n", Com_GameModeDefaultConfig() ));	// NicJK: per game mode
 	Cbuf_Execute(); // Always execute after exec to prevent text buffer overflowing
 
 	if(!Com_SafeMode())
 	{
 		// skip the q3config.cfg and autoexec.cfg if "safe" is on the command line
-		Cbuf_ExecuteText(EXEC_NOW, "exec " Q3CONFIG_CFG "\n");
+		Cbuf_ExecuteText(EXEC_NOW, va( "exec %s\n", Com_GameModeConfigName() ));
 		Cbuf_Execute();
 		Cbuf_ExecuteText(EXEC_NOW, "exec autoexec.cfg\n");
 		Cbuf_Execute();
@@ -1382,6 +1384,9 @@ void Com_Init( char *commandLine ) {
 
 		// override anything from the config files with command line args
 		Com_StartupVariable( NULL );
+
+		// NicJK: the game mode (mp / jasp / josp) decides fs_game, the config and the JO base path
+		Com_InitGameMode();
 
 		Com_InitZoneMemoryVars();
 		Cmd_Init ();
@@ -1555,6 +1560,9 @@ void Com_Init( char *commandLine ) {
 
 		CL_StartHunkUsers();
 
+		// NicJK: in the SP modes the SP host takes over the game layer
+		Com_StartSPHost();
+
 		// make sure single player is off by default
 		Cvar_Set("ui_singlePlayerActive", "0");
 
@@ -1605,7 +1613,7 @@ void Com_WriteConfiguration( void ) {
 	}
 	cvar_modifiedFlags &= ~CVAR_ARCHIVE;
 
-	Com_WriteConfigToFile( Q3CONFIG_CFG );
+	Com_WriteConfigToFile( Com_GameModeConfigName() );	// NicJK: per game mode
 }
 
 
@@ -1952,6 +1960,7 @@ void Com_Frame( void ) {
 		}
 
 		SV_Frame( msec );
+		Com_SPHostFrame( msec );	// NicJK: SP modes
 
 		// if "dedicated" has been modified, start up
 		// or shut down the client system.

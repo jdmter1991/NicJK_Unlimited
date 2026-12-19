@@ -15,8 +15,9 @@ are marked `// NicJK:` / `# NicJK:`. So far:
 | Stage | State |
 |---|---|
 | 1 Game module `jaspgamex86_64` (game + cgame + ICARUS) builds in NicJK's CMake (`-DBuildJASPGame=ON`) | done 2026-12-19 |
-| 2 nicjk_services_t, `com_gameMode jasp`, isolated config / saves | next |
-| 3-8 SP host (game API, server, renderer SP interface, cgame syscalls, cinematics, UI, savegames) | planned |
+| 2 nicjk_services_t, `com_gameMode jasp`, isolated config / saves | done 2026-12-19 (host stub starts in nicjk.exe) |
+| 3 Game import table, SP cvar mirrors, memory tags; the game module Init on a map | next |
+| 4-8 SP host (game API, server, renderer SP interface, cgame syscalls, cinematics, UI, savegames) | planned |
 | 10 Full campaign run | planned |
 
 ## Notes for the host layer
