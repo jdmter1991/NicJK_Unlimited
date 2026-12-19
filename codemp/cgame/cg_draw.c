@@ -28,6 +28,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "hud_tribes.h"
 
 #include "game/bg_saga.h"
+#include "game/bg_campaign.h"	// NicJK campaign: SP's script text colours
 
 #include "ui/ui_shared.h"
 #include "ui/ui_public.h"
@@ -7489,6 +7490,12 @@ static void CG_DrawCenterString( void ) {
 	if ( !color ) {
 		return;
 	}
+	if ( cgs.gametype == GT_SINGLE_PLAYER ) {
+		// NicJK campaign: SP's textcolor_center (SET_CENTERTEXTCOLOR), faded as the print
+		static vec4_t campaignColor;
+		VectorCopy4( CG_CampaignUITextColor( CAMPAIGN_TEXT_CENTER, color ), campaignColor );
+		color = campaignColor;
+	}
 
 	trap->R_SetColor( color );
 
@@ -11624,6 +11631,13 @@ static void CG_Draw2D( void ) {
 		return;
 	CG_CampaignCameraDraw2D();
 	CG_DrawCaptionText();
+	// NicJK campaign: SP's campaign screens (cg_campaignui.c) - its end credits, mission failed screen and datapad
+	// objectives cover the HUD
+	if ( CG_CampaignUIDraw() )
+	{
+		CG_ChatBox_DrawStrings();
+		return;
+	}
 	if ( CG_CampaignCameraOn() )
 	{
 		CG_ChatBox_DrawStrings();
@@ -11686,7 +11700,8 @@ static void CG_Draw2D( void ) {
 		CG_SaberClashFlare();
 	} else {
 		// don't draw any status if dead or the scoreboard is being explicitly shown
-		if ( !cg.showScores && cg.snap->ps.stats[STAT_HEALTH] > 0 ) {
+		if ( !cg.showScores && cg.snap->ps.stats[STAT_HEALTH] > 0
+			&& CG_CampaignUIHUDShown() ) {	// NicJK campaign: a script can switch the HUD off (SP's SET_HUD / SET_INTERFACE)
 
 			if ( /*cg_drawStatus.integer*/0 ) {
 				//Reenable if stats are drawn with menu system again

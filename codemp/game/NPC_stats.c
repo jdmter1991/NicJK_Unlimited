@@ -863,6 +863,9 @@ void NPC_Precache ( gentity_t *spawner )
 		{
 			Com_Printf("MD3 model using NPCs are not supported in MP\n");
 		}
+		else if ( !Q_stricmp( playerModel, "player" ) )
+		{//NicJK campaign: SP's "player" NPC takes the player's model when it spawns (NPC_ParseParms) - nothing to precache
+		}
 		else
 		{ //if we have a model/skin then index them so they'll be registered immediately
 			//when the client gets a configstring update.
@@ -3590,6 +3593,38 @@ Ghoul2 Insert Start
 		{ //vehicles want their names fed in as models
 			//we put the $ in front to indicate a name and not a model
 			strcpy(playerModel, va("$%s", NPCName));
+		}
+		if ( !Q_stricmp( playerModel, "player" ) )
+		{//NicJK campaign: SP's "player" NPC (the player's double in cinematics) looks like the player - SP reads
+		 //g_char_model; here the campaign's script player's model and skin (any player's when there is none)
+			int pnum = level.gametype == GT_SINGLE_PLAYER ? G_CampaignScriptPlayer() : -1;
+			int i;
+			char userinfo[MAX_INFO_STRING], model[MAX_QPATH], *slash;
+
+			model[0] = 0;
+			for ( i = 0; i < level.maxclients && pnum < 0; i++ )
+			{
+				if ( g_entities[i].inuse && g_entities[i].client && g_entities[i].client->pers.connected == CON_CONNECTED && !( g_entities[i].r.svFlags & SVF_BOT ) )
+				{
+					pnum = i;
+				}
+			}
+			if ( pnum >= 0 )
+			{
+				trap->GetUserinfo( pnum, userinfo, sizeof( userinfo ) );
+				Q_strncpyz( model, Info_ValueForKey( userinfo, "model" ), sizeof( model ) );
+			}
+			if ( !model[0] )
+			{
+				Q_strncpyz( model, "kyle", sizeof( model ) );
+			}
+			slash = strchr( model, '/' );
+			if ( slash )
+			{
+				*slash = 0;
+				Q_strncpyz( customSkin, slash + 1, sizeof( customSkin ) );
+			}
+			Q_strncpyz( playerModel, model, sizeof( playerModel ) );
 		}
 		SetupGameGhoul2Model(NPC, playerModel, customSkin);
 

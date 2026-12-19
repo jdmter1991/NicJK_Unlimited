@@ -6421,6 +6421,7 @@ static qboolean Jedi_RoshAndTwins( void ) {
 					}
 					self->client->ps.saberBlocked = BLOCKED_NONE;
 					self->client->ps.saberMove = LS_NONE;
+					NPCS.ucmd.forwardmove = NPCS.ucmd.rightmove = NPCS.ucmd.upmove = 0;	// NicJK: no hop out of the kneel
 					self->painDebounceTime = level.time + 500;
 					self->client->ps.pm_time = 500;
 					self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;

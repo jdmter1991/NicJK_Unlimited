@@ -118,6 +118,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define CS_CLIENT_DUELISTS		30		// client numbers for both current duelists. Needed for a number of client-side things.
 #define CS_CLIENT_DUELHEALTHS	31		// nmckenzie: DUEL_HEALTH.  Hopefully adding this cs is safe and good?
 #define CS_GLOBAL_AMBIENT_SET	32
+#define CS_CAMPAIGN_UI			33		// NicJK campaign: SP's objectives, mission failed, HUD and text colours (bg_campaign.h)
 
 #define CS_CAMPAIGN_CAMERA		34		// NicJK campaign: the script camera's entity number (g_camera.c / cg_camera.c), or ""
 #define CAMF_ON					0x01	// its generic1: the camera has the view

@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "cg_local.h"
 #include "ui/ui_shared.h"
+#include "game/bg_campaign.h"
 
 extern displayContextDef_t cgDC;
 
@@ -336,6 +337,7 @@ void CG_DrawCaptionText( void )
 	const int			font = cgDC.Assets.qhMediumFont;
 	const float			scale = trap->R_Language_IsAsian() ? 0.8f : 1.0f;
 	centity_t			*cent;
+	const float			*color;
 	int					i, x, y, w, fontHeight;
 	qboolean			twoLines;
 
@@ -368,14 +370,15 @@ void CG_DrawCaptionText( void )
 	twoLines = ( cgCaption.currentLine + 1 < MAX_CAPTION_LINES && cgCaption.text[cgCaption.currentLine + 1][0] ) ? qtrue : qfalse;
 	y = cgCaption.y - ( (float)fontHeight * ( twoLines ? 1 : 0.5f ) );	// y was a centred position
 	y -= trap->R_Language_IsAsian() ? 0 : 4;
-	trap->R_SetColor( white );
+	color = CG_CampaignUITextColor( CAMPAIGN_TEXT_CAPTION, white );	// SP's textcolor_caption (SET_CAPTIONTEXTCOLOR)
+	trap->R_SetColor( color );
 	for ( i = cgCaption.currentLine; i < cgCaption.currentLine + 2 && i < MAX_CAPTION_LINES; ++i )
 	{
 		w = trap->R_Font_StrLenPixels( cgCaption.text[i], font, scale );
 		if ( w )
 		{
 			x = ( SCREEN_WIDTH - w ) / 2;
-			trap->R_Font_DrawString( x, y, cgCaption.text[i], white, font, -1, scale );
+			trap->R_Font_DrawString( x, y, cgCaption.text[i], color, font, -1, scale );
 			y += fontHeight;
 		}
 	}

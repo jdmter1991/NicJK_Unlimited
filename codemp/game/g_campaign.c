@@ -9,11 +9,13 @@ co-op ideas follow OpenJediProject (GPLv2).
 */
 
 #include "g_local.h"
+#include "bg_campaign.h"
 
 static vec3_t playerMins = { -15, -15, DEFAULT_MINS_2 };	// the player box (as g_client.c)
 static vec3_t playerMaxs = { 15, 15, DEFAULT_MAXS_2 };
 qboolean SpotWouldTelefrag3( vec3_t spot );	// g_client.c
 void LogExit( const char *string );				// g_main.c
+void G_DebugPrint( int printLevel, const char *format, ... );	// g_ICARUScb.c
 
 static qboolean campaignCheckpoint;
 static vec3_t campaignCheckpointOrigin;
@@ -21,7 +23,10 @@ static float campaignCheckpointYaw;
 static char campaignSpawnTarget[MAX_QPATH];
 static qboolean Campaign_Checkpoint( vec3_t origin, vec3_t angles );
 static int campaignScriptPlayer;		// SP's level.spawntarget: where the previous map's level change sends us
-static int campaignSpotFired[MAX_GENTITIES / 32 + 1];	// spawn points whose targets have fired (once per map, as in SP)
+static int campaignSpotFired[MAX_ENTITIESTOTAL / 32 + 1];	// (starts are logical entities: numbers past MAX_GENTITIES)	// spawn points whose targets have fired (once per map, as in SP)
+static void Campaign_UIInit( void );
+static void Campaign_UIFrame( void );
+static void Campaign_SaveLightSide( void );
 
 /*
 ==================
@@ -43,6 +48,7 @@ void G_CampaignInit( void ) {
 	if ( campaignSpawnTarget[0] ) {
 		Com_Printf( "Campaign: arriving at spawn target \"%s\"\n", campaignSpawnTarget );
 	}
+	Campaign_UIInit();	// SP's objectives (LIGHTSIDE_OBJ carried over from the previous map)
 }
 
 // SP spawnflags 2 on a start: drop the player to the floor under it
@@ -149,7 +155,7 @@ the intro scripts again.
 */
 qboolean G_CampaignShouldFireSpawnTargets( gentity_t *spot ) {
 	const int n = spot - g_entities;
-	if ( n < 0 || n >= MAX_GENTITIES ) {
+	if ( n < 0 || n >= MAX_ENTITIESTOTAL ) {
 		return qfalse;
 	}
 	if ( campaignSpotFired[n >> 5] & ( 1 << ( n & 31 ) ) ) {
@@ -183,6 +189,7 @@ void G_CampaignChangeMap( const char *mapname, const char *spawntarget, qboolean
 		return;
 	}
 	trap->Cvar_Set( "g_campaignSpawnTarget", spawntarget ? spawntarget : "" );
+	Campaign_SaveLightSide();	// SP's G_WriteClientSessionData: the one objective that crosses levels
 	trap->SendConsoleCommand( EXEC_APPEND, va( "%s %s\n", sv_cheats.integer ? "devmap" : "map", mapname ) );
 }
 
@@ -290,6 +297,7 @@ void G_CampaignUpdateScriptPlayer( void ) {
 	if ( level.gametype != GT_SINGLE_PLAYER ) {
 		return;
 	}
+	Campaign_UIFrame();	// a failed mission restarts the level
 	if ( campaignScriptPlayer >= 0 && Campaign_CanBeScriptPlayer( &g_entities[campaignScriptPlayer] ) ) {
 		return;
 	}
@@ -309,4 +317,317 @@ void G_CampaignUpdateScriptPlayer( void ) {
 // the client that is the script "player" now (-1: none)
 int G_CampaignScriptPlayer( void ) {
 	return campaignScriptPlayer;
+}
+
+/*
+==============================================================================
+SP's campaign screens: the objectives (SP's Q3_SetObjective / objectives.h), the mission failed screen
+(Q3_SetMissionFailed), the HUD switches, the script text colours and the end credits. The state belongs to the level
+and is shared by every co-op player (SP kept it on the one player's session); it goes to the clients in
+CS_CAMPAIGN_UI (bg_campaign.h), so late joiners get it too. cgame/cg_campaignui.c draws it.
+==============================================================================
+*/
+#define CAMPAIGN_FAIL_HOLD	5000	// SP holds the screen at least 2 s (Q3_SetMissionFailed); 5 s here, as the map then restarts for everyone
+
+#define CAMPAIGN_OBJ( n ) #n,
+static const char *campaignObjectiveNames[CAMPAIGN_MAX_OBJECTIVES] = { CAMPAIGN_OBJECTIVES };
+#undef CAMPAIGN_OBJ
+#define CAMPAIGN_MF( n ) "MISSIONFAILED_" #n,
+static const char *campaignMissionFailedNames[CAMPAIGN_MAX_MISSIONFAILED] = { CAMPAIGN_MISSIONFAILED };
+#undef CAMPAIGN_MF
+// SP's statusTextTable (Elite Force's texts; only these set SP's statusTextIndex)
+static const char *campaignStatusTextNames[] = {
+	"STAT_INSUBORDINATION", "STAT_YOUCAUSEDDEATHOFTEAMMATE", "STAT_DIDNTPROTECTTECH", "STAT_DIDNTPROTECT7OF9",
+	"STAT_NOTSTEALTHYENOUGH", "STAT_STEALTHTACTICSNECESSARY", "STAT_WATCHYOURSTEP", "STAT_JUDGEMENTMUCHDESIRED"
+};
+// SP's SetTextColor names (anything else is white)
+static const char *campaignColorNames[] = { "BLACK", "RED", "GREEN", "YELLOW", "BLUE", "CYAN", "MAGENTA", "WHITE" };
+static const char *campaignTextColorKeys[CAMPAIGN_NUM_TEXTCOLORS] = { "cc", "tc", "sc" };
+
+static struct {
+	qboolean	display[CAMPAIGN_MAX_OBJECTIVES];	// SP's sess.mission_objectives
+	int			status[CAMPAIGN_MAX_OBJECTIVES];
+	int			updates;				// SP's missionInfo_Updated, counted
+	qboolean	hudOff;					// SP's SET_HUD (cg_drawHUD 0)
+	qboolean	interfaceOff;			// SP's SET_INTERFACE (cg_drawStatus 0)
+	qboolean	failed;					// SP's cg.missionStatusShow
+	int			statusTextIndex;		// SP's statusTextIndex: the mission failed reason
+	int			restartTime;			// when the failed level starts again
+	qboolean	restarting;
+	int			statusDeadTime;			// SP's cg.missionStatusDeadTime
+	const char	*textColor[CAMPAIGN_NUM_TEXTCOLORS];
+	int			prisonersCur, prisonersMax;	// SP's ui_prisonerobj_currtotal / maxtotal
+	char		arrivalLightSide[32];	// LIGHTSIDE_OBJ as the level started (a restart goes back to it)
+} campaignUI;
+
+static int Campaign_FindName( const char **names, int count, const char *name ) {	// SP's GetIDForString
+	for ( int i = 0; i < count; i++ ) {
+		if ( !Q_stricmp( names[i], name ) ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+// the state to the clients
+static void Campaign_UISync( void ) {
+	char info[MAX_INFO_STRING];
+	char objs[CAMPAIGN_MAX_OBJECTIVES + 1];
+	int last = -1;
+
+	if ( level.gametype != GT_SINGLE_PLAYER ) {
+		return;
+	}
+	for ( int i = 0; i < CAMPAIGN_MAX_OBJECTIVES; i++ ) {
+		objs[i] = (char)( '0' + ( campaignUI.display[i] ? 3 : 0 ) + campaignUI.status[i] );
+		if ( objs[i] != '0' ) {
+			last = i;
+		}
+	}
+	objs[last + 1] = 0;
+
+	info[0] = 0;
+	if ( objs[0] ) {
+		Info_SetValueForKey( info, "o", objs );
+	}
+	if ( campaignUI.updates ) {
+		Info_SetValueForKey( info, "u", va( "%i", campaignUI.updates ) );
+	}
+	if ( campaignUI.hudOff ) {
+		Info_SetValueForKey( info, "h", "0" );
+	}
+	if ( campaignUI.interfaceOff ) {
+		Info_SetValueForKey( info, "i", "0" );
+	}
+	if ( campaignUI.failed ) {
+		Info_SetValueForKey( info, "mf", va( "%i", campaignUI.statusTextIndex ) );
+	}
+	for ( int i = 0; i < CAMPAIGN_NUM_TEXTCOLORS; i++ ) {
+		if ( campaignUI.textColor[i] ) {
+			Info_SetValueForKey( info, campaignTextColorKeys[i], campaignUI.textColor[i] );
+		}
+	}
+	if ( campaignUI.prisonersCur || campaignUI.prisonersMax ) {
+		Info_SetValueForKey( info, "pc", va( "%i", campaignUI.prisonersCur ) );
+		Info_SetValueForKey( info, "pm", va( "%i", campaignUI.prisonersMax ) );
+	}
+	trap->SetConfigstring( CS_CAMPAIGN_UI, info );
+}
+
+// G_CampaignInit: a new level - SP's G_ReadSessionData clears the objectives but LIGHTSIDE_OBJ, which crosses levels
+static void Campaign_UIInit( void ) {
+	char s[32];
+	int display = 0, status = CAMPAIGN_OBJ_STAT_PENDING;
+
+	memset( &campaignUI, 0, sizeof( campaignUI ) );
+	campaignUI.statusTextIndex = -1;
+	trap->Cvar_VariableStringBuffer( "g_campaignLightSide", s, sizeof( s ) );
+	trap->Cvar_Set( "g_campaignLightSide", "" );	// it belongs to this map load only
+	Q_strncpyz( campaignUI.arrivalLightSide, s, sizeof( campaignUI.arrivalLightSide ) );
+	if ( s[0] && sscanf( s, "%i %i", &display, &status ) == 2 ) {
+		campaignUI.display[CAMPAIGN_LIGHTSIDE_OBJ] = display ? qtrue : qfalse;
+		campaignUI.status[CAMPAIGN_LIGHTSIDE_OBJ] = Com_Clampi( CAMPAIGN_OBJ_STAT_PENDING, CAMPAIGN_OBJ_STAT_FAILED, status );
+	}
+	Campaign_UISync();
+}
+
+// SP's G_WriteClientSessionData: "We're saving only one objective"
+static void Campaign_SaveLightSide( void ) {
+	trap->Cvar_Set( "g_campaignLightSide", va( "%i %i", campaignUI.display[CAMPAIGN_LIGHTSIDE_OBJ] ? 1 : 0,
+		campaignUI.status[CAMPAIGN_LIGHTSIDE_OBJ] ) );
+}
+
+/*
+==================
+G_CampaignRestartLevel
+
+The mission failed (or SP's SET_LOADGAME - MP has no savegames): the level starts again from where the players
+arrived, with LIGHTSIDE_OBJ as it was then. The checkpoints and the objectives of the level start anew.
+==================
+*/
+void G_CampaignRestartLevel( void ) {
+	char mapname[MAX_QPATH];
+
+	if ( level.gametype != GT_SINGLE_PLAYER || campaignUI.restarting ) {
+		return;
+	}
+	trap->Cvar_VariableStringBuffer( "mapname", mapname, sizeof( mapname ) );
+	if ( !mapname[0] ) {
+		return;
+	}
+	campaignUI.restarting = qtrue;
+	Com_Printf( "Campaign: restarting %s\n", mapname );
+	trap->Cvar_Set( "g_campaignSpawnTarget", campaignSpawnTarget );
+	trap->Cvar_Set( "g_campaignLightSide", campaignUI.arrivalLightSide );
+	trap->SendConsoleCommand( EXEC_APPEND, va( "%s %s\n", sv_cheats.integer ? "devmap" : "map", mapname ) );
+}
+
+static void Campaign_UIFrame( void ) {
+	if ( campaignUI.failed && !campaignUI.restarting && level.time >= campaignUI.restartTime ) {
+		G_CampaignRestartLevel();
+	}
+}
+
+// SP's missionInfo_Updated = qtrue: the "New Objective Information" flash
+void G_CampaignObjectiveUpdated( void ) {
+	campaignUI.updates++;
+	Campaign_UISync();
+}
+
+/*
+==================
+G_CampaignSetObjective
+
+SP's Q3_SetObjective (setObj: CAMPAIGN_SET_OBJ_*). A shown objective that changes flashes "New Objective
+Information" on every player's screen, as in SP.
+==================
+*/
+void G_CampaignSetObjective( const char *name, int setObj ) {
+	const int id = Campaign_FindName( campaignObjectiveNames, CAMPAIGN_MAX_OBJECTIVES, name );
+	qboolean flash = qfalse;
+
+	if ( id < 0 ) {
+		G_DebugPrint( WL_WARNING, "G_CampaignSetObjective: unknown objective \"%s\"\n", name );
+		return;
+	}
+	switch ( setObj ) {
+	case CAMPAIGN_SET_OBJ_HIDE:
+		campaignUI.display[id] = qfalse;
+		break;
+	case CAMPAIGN_SET_OBJ_SHOW:
+		campaignUI.display[id] = qtrue;
+		flash = qtrue;
+		break;
+	case CAMPAIGN_SET_OBJ_PENDING:
+		campaignUI.status[id] = CAMPAIGN_OBJ_STAT_PENDING;
+		flash = campaignUI.display[id];
+		break;
+	case CAMPAIGN_SET_OBJ_SUCCEEDED:
+		campaignUI.status[id] = CAMPAIGN_OBJ_STAT_SUCCEEDED;
+		flash = campaignUI.display[id];
+		break;
+	case CAMPAIGN_SET_OBJ_FAILED:
+		campaignUI.status[id] = CAMPAIGN_OBJ_STAT_FAILED;
+		flash = campaignUI.display[id];
+		break;
+	default:
+		return;
+	}
+	if ( flash ) {
+		campaignUI.updates++;
+	}
+	// (SP's G_CheckPlayerDarkSide when LIGHTSIDE_OBJ fails - its player team and red saber - is not part of co-op;
+	// the state itself crosses the levels and scripts read it with SET_OBJECTIVE_LIGHTSIDE)
+	Campaign_UISync();
+}
+
+// SP's Q3_ObjectiveClearAll
+void G_CampaignObjectiveClearAll( void ) {
+	memset( campaignUI.display, 0, sizeof( campaignUI.display ) );
+	memset( campaignUI.status, 0, sizeof( campaignUI.status ) );
+	Campaign_UISync();
+}
+
+// SP's get of SET_OBJECTIVE_LIGHTSIDE: LIGHTSIDE_OBJ's status (2: turned to the dark side)
+int G_CampaignLightSideStatus( void ) {
+	return campaignUI.status[CAMPAIGN_LIGHTSIDE_OBJ];
+}
+
+/*
+==================
+G_CampaignMissionFailed
+
+SP's Q3_SetMissionFailed: the mission failed screen with its reason - on every player's screen - and, after SP's
+hold time, the level from its start (SP waits for the player to load a game instead). SP's player dies; here every
+player is held where he stands (SP's player_locked) until the restart.
+==================
+*/
+void G_CampaignMissionFailed( const char *reason ) {
+	if ( level.gametype != GT_SINGLE_PLAYER ) {
+		return;
+	}
+	campaignUI.statusTextIndex = Campaign_FindName( campaignMissionFailedNames, CAMPAIGN_MAX_MISSIONFAILED, reason );
+	if ( !campaignUI.failed ) {
+		campaignUI.failed = qtrue;
+		campaignUI.restartTime = level.time + CAMPAIGN_FAIL_HOLD;
+	}
+	player_locked = qtrue;
+	Campaign_UISync();
+}
+
+// SP's Q3_SetStatusText: only SP's own status texts change statusTextIndex (the reason the next failed screen shows)
+void G_CampaignSetStatusText( const char *name ) {
+	const int id = Campaign_FindName( campaignStatusTextNames, (int)ARRAY_LEN( campaignStatusTextNames ), name );
+	if ( id >= 0 ) {
+		campaignUI.statusTextIndex = id;
+		if ( campaignUI.failed ) {
+			Campaign_UISync();
+		}
+	}
+}
+
+// SP's SET_MISSIONSTATUSTIME: how long after the player's death SP's mission status screen comes up (a co-op player
+// who dies comes back at the checkpoint, so it only answers the scripts' get)
+void G_CampaignSetStatusTime( int msec ) {
+	campaignUI.statusDeadTime = level.time + msec;
+}
+
+int G_CampaignStatusTime( void ) {
+	return campaignUI.statusDeadTime - level.time;
+}
+
+// SP's get of SET_MISSIONSTATUSACTIVE (cg.missionStatusShow)
+qboolean G_CampaignMissionFailedShown( void ) {
+	return campaignUI.failed;
+}
+
+// SP's SET_HUD (cg_drawHUD) and SET_INTERFACE (cg_drawStatus), for every player
+void G_CampaignSetHUD( qboolean on ) {
+	campaignUI.hudOff = on ? qfalse : qtrue;
+	Campaign_UISync();
+}
+
+void G_CampaignSetInterface( qboolean on ) {
+	campaignUI.interfaceOff = on ? qfalse : qtrue;
+	Campaign_UISync();
+}
+
+// SP's SetTextColor (SET_CAPTIONTEXTCOLOR / SET_CENTERTEXTCOLOR / SET_SCROLLTEXTCOLOR)
+void G_CampaignSetTextColor( int which, const char *color ) {
+	int c;
+
+	if ( which < 0 || which >= CAMPAIGN_NUM_TEXTCOLORS ) {
+		return;
+	}
+	c = Campaign_FindName( campaignColorNames, (int)ARRAY_LEN( campaignColorNames ), color );
+	campaignUI.textColor[which] = campaignColorNames[c >= 0 ? c : (int)ARRAY_LEN( campaignColorNames ) - 1];
+	Campaign_UISync();
+}
+
+// SP's PrisonerObjCheck: a script variable that counts t2_rancor's prisoners (its objective text shows the count)
+void G_CampaignPrisonerObjCheck( const char *name, const char *data ) {
+	float value = 0.0f;
+
+	if ( !Q_stricmp( "ui_prisonerobj_currtotal", name ) ) {
+		trap->ICARUS_GetFloatVariable( name, &value );
+		campaignUI.prisonersCur = (int)value;
+		Campaign_UISync();
+	} else if ( !Q_stricmp( "ui_prisonerobj_maxtotal", name ) ) {
+		campaignUI.prisonersMax = atoi( data );
+		Campaign_UISync();
+	}
+}
+
+// SP's SET_CLOSINGCREDITS (cg_endcredits 1): every player's client rolls the credits, then goes back to the menu
+void G_CampaignClosingCredits( void ) {
+	if ( level.gametype == GT_SINGLE_PLAYER ) {
+		trap->SendServerCommand( -1, "njkcredits" );
+	}
+}
+
+// SP's SET_END_SCREENDISSOLVE (the renderer's dissolve of the last frame into the game)
+void G_CampaignEndScreenDissolve( void ) {
+	if ( level.gametype == GT_SINGLE_PLAYER ) {
+		trap->SendServerCommand( -1, "njkdissolve" );
+	}
 }

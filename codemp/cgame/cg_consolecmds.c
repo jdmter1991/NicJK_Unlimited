@@ -2469,6 +2469,9 @@ void CG_SFXSaberInfo_f( void ); // cg_players.c
 static consoleCommand_t	commands[] = {
 	{ "+scores",					CG_ScoresDown_f },
 	{ "-scores",					CG_ScoresUp_f },
+	{ "+campaign_objectives",		CG_CampaignObjectivesDown_f },	// NicJK campaign: SP's datapad objectives, held up
+	{ "-campaign_objectives",		CG_CampaignObjectivesUp_f },
+	{ "campaign_objectives",		CG_CampaignObjectives_f },		// the same, on / off
 	{ "briefing",					CG_SiegeBriefing_f },
 	{ "clientlist",					CG_ClientList_f },
 	{ "forcenext",					CG_NextForcePower_f },

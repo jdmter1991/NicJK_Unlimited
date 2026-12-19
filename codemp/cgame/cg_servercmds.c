@@ -1869,9 +1869,12 @@ static serverCommand_t	commands[] = {
 	{ "lchat",				CG_Chat_f },
 	// loaddeferred can be both a servercmd and a consolecmd
 	{ "loaddefered",		CG_LoadDeferredPlayers }, // FIXME: spelled wrong, but not changing for demo
+	{ "lt",					CG_CampaignLCARSText_f },	// NicJK campaign: SP's LCARS text (cg_campaignui.c)
 	{ "ltchat",				CG_Chat_f },
 	{ "map_restart",		CG_MapRestart },
 	{ "nfr",				CG_NewForceRank_f },
+	{ "njkcredits",			CG_CampaignCredits_f },	// NicJK campaign: SP's end credits (cg_campaignui.c)
+	{ "njkdissolve",		CG_CampaignDissolve_f },	// NicJK campaign: SP's end screen dissolve (cg_campaignui.c)
 	{ "njkvid",				CG_CampaignVideo_f },	// NicJK campaign: SP's in-game video (cg_camera.c)
 	{ "print",				CG_Print_f },
 	{ "rcg",				CG_RestoreClientGhoul_f },
@@ -1880,6 +1883,7 @@ static serverCommand_t	commands[] = {
 	{ "scl",				CG_SiegeClassSelect_f },
 	{ "scores",				CG_ParseScores },
 	{ "spc",				CG_SiegeProfileMenu_f },
+	{ "st",					CG_CampaignScrollText_f },	// NicJK campaign: SP's scroll text (cg_campaignui.c)
 	{ "sxd",				CG_ParseSiegeExtendedData },
 	{ "tchat",				CG_Chat_f },
 	{ "tinfo",				CG_ParseTeamInfo },

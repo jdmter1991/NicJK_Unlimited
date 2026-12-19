@@ -3311,6 +3311,7 @@ Ghoul2 Insert End
 	CG_RegisterCvars();
 
 	CG_InitConsoleCommands();
+	CG_CampaignUIInit();	// NicJK campaign: SP's campaign screens (cg_campaignui.c)
 	CG_LoadHolsterConfig(); // NicJK: model-specific holster places (holsters.cfg, optional)
 	CG_PoseClear();	// NicJK
 

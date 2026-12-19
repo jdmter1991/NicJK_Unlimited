@@ -7149,7 +7149,10 @@ static void PM_GroundTraceMissed( void ) {
 		point[2] -= 64;
 
 		pm->trace (&trace, pm->ps->origin, pm->mins, pm->maxs, point, pm->ps->clientNum, pm->tracemask);
-		if ( trace.fraction == 1.0 || pm->ps->pm_type == PM_FLOAT ) {
+		if ( pm->ps->legsAnim == BOTH_FORCEHEAL_START && pm->ps->legsTimer > 0 )
+		{//NicJK campaign: a held healing kneel (Rosh while the Kothos twins heal him) stays, even a unit off the floor
+		}
+		else if ( trace.fraction == 1.0 || pm->ps->pm_type == PM_FLOAT ) {
 			if ( pm->ps->velocity[2] <= 0 && !(pm->ps->pm_flags&PMF_JUMP_HELD))
 			{
 				//PM_SetAnim(SETANIM_LEGS,BOTH_INAIR1,SETANIM_FLAG_OVERRIDE);

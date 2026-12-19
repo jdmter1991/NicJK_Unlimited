@@ -3013,3 +3013,15 @@ void		CG_CampaignVideo_f( void );
 void		CG_CampaignVideoStop( void );
 qboolean	CG_CampaignVideoPlaying( void );
 qboolean	CG_CampaignVideoDraw( void );
+// cg_campaignui.c - NicJK campaign: SP's campaign screens (objectives, mission failed, scroll text, end credits)
+void		CG_CampaignUIInit( void );
+qboolean	CG_CampaignUIDraw( void );
+qboolean	CG_CampaignUIHUDShown( void );
+const float	*CG_CampaignUITextColor( int which, const float *color );	// which: campaignTextColor_t (bg_campaign.h)
+void		CG_CampaignObjectivesDown_f( void );
+void		CG_CampaignObjectivesUp_f( void );
+void		CG_CampaignObjectives_f( void );
+void		CG_CampaignScrollText_f( void );
+void		CG_CampaignLCARSText_f( void );
+void		CG_CampaignCredits_f( void );
+void		CG_CampaignDissolve_f( void );

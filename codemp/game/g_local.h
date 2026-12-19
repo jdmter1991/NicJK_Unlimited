@@ -2217,6 +2217,28 @@ void		G_CampaignChangeMap( const char *mapname, const char *spawntarget, qboolea
 void		G_CampaignUpdateScriptPlayer( void );
 void		G_ICARUS_CheckTasksCompleted( gentity_t *ent );	// g_ICARUScb.c
 int			G_CampaignScriptPlayer( void );
+// NicJK campaign: SP's campaign screens (g_campaign.c; drawn by cgame/cg_campaignui.c)
+#define CAMPAIGN_SET_OBJ_HIDE		0	// SP's SET_OBJ_* (objectives.h)
+#define CAMPAIGN_SET_OBJ_SHOW		1
+#define CAMPAIGN_SET_OBJ_PENDING	2
+#define CAMPAIGN_SET_OBJ_SUCCEEDED	3
+#define CAMPAIGN_SET_OBJ_FAILED		4
+void		G_CampaignSetObjective( const char *name, int setObj );
+void		G_CampaignObjectiveUpdated( void );
+void		G_CampaignObjectiveClearAll( void );
+int			G_CampaignLightSideStatus( void );
+void		G_CampaignMissionFailed( const char *reason );
+void		G_CampaignSetStatusText( const char *name );
+void		G_CampaignSetStatusTime( int msec );
+int			G_CampaignStatusTime( void );
+qboolean	G_CampaignMissionFailedShown( void );
+void		G_CampaignSetHUD( qboolean on );
+void		G_CampaignSetInterface( qboolean on );
+void		G_CampaignSetTextColor( int which, const char *color );	// which: campaignTextColor_t (bg_campaign.h)
+void		G_CampaignPrisonerObjCheck( const char *name, const char *data );
+void		G_CampaignClosingCredits( void );
+void		G_CampaignEndScreenDissolve( void );
+void		G_CampaignRestartLevel( void );
 // NicJK campaign: SP's per-frame script state (g_ICARUScb.c)
 extern qboolean	player_locked;	// SP's SET_PLAYER_LOCKED
 void		G_ICARUS_ScriptUcmd( gentity_t *ent, usercmd_t *ucmd );	// SP's script overrides of a client's command

@@ -4543,6 +4543,8 @@ void G_RunFrame( int levelTime ) {
 			continue;
 		}
 		// Logical entities only think, nothing else
+		G_ICARUS_CheckTasksCompleted( ent );	// NicJK: their scripts' voice / animation waits end too (script runners)
+		G_ICARUS_EntityFrame( ent );
 		G_RunThink(ent);
 	}
 

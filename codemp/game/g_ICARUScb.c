@@ -32,6 +32,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "icarus/Q3_Interface.h"
 #include "icarus/Q3_Registers.h"
 #include "g_nav.h"
+#include "bg_campaign.h"	// NicJK campaign: SP's campaign screens (g_campaign.c)
 
 qboolean BG_SabersOff( playerState_t *ps );
 extern stringID_table_t WPTable[];
@@ -488,7 +489,7 @@ NicJK campaign: completing the ICARUS tasks MP started but never finished (SP g_
 bg_panimate.cpp) - without this a script waiting on a voice line or an animation waits forever.
 ==============================================================================
 */
-static int icarusVoiceDoneTime[MAX_GENTITIES];
+static int icarusVoiceDoneTime[MAX_ENTITIESTOTAL];	// (logical entities too: script runners play lines)
 
 // the length of a sound file in ms (WAV: data size / byte rate; MP3: file size / bitrate of the first frame) - the
 // server has no sound system, so it reads the file itself
@@ -1730,8 +1731,7 @@ int Q3_GetFloat( int entID, int type, const char *name, float *value )
 		*value = ent->NPC->burstSpacing;
 		break;
 	case SET_MISSIONSTATUSTIME://## %d="0" # Amount of time until Mission Status should be shown after death
-		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_MISSIONSTATUSTIME: campaign UI step pending\n" );
-		return 0;
+		*value = G_CampaignStatusTime();	// NicJK campaign: SP's cg.missionStatusDeadTime - level.time
 		break;
 	//# #sep booleans
 	case SET_IGNOREPAIN://## %t="BOOL_TYPES" # Do not react to pain
@@ -1915,8 +1915,7 @@ int Q3_GetFloat( int entID, int type, const char *name, float *value )
 		*value = (ent->flags&FL_GODMODE);
 		break;
 	case SET_MISSIONSTATUSACTIVE:	//# Turns on Mission Status Screen
-		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_MISSIONSTATUSACTIVE: campaign UI step pending\n" );
-		return 0;
+		*value = G_CampaignMissionFailedShown();	// NicJK campaign: SP's cg.missionStatusShow
 		break;
 	case SET_DISMEMBERABLE://## %t="BOOL_TYPES" # NPC will not be affected by force powers
 		if ( ent->client == NULL )
@@ -1939,8 +1938,7 @@ int Q3_GetFloat( int entID, int type, const char *name, float *value )
 		break;
 
 	case SET_OBJECTIVE_LIGHTSIDE:
-		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_OBJECTIVE_LIGHTSIDE: campaign UI step pending\n" );
-		return 0;
+		*value = G_CampaignLightSideStatus();	// NicJK campaign: SP's LIGHTSIDE_OBJ status (2: the dark side)
 		break;
 
 	case SET_DISTSQRD_TO_PLAYER:	// SP (kef 4/16/03): squared distance to the player (here: the campaign's script player)
@@ -6622,18 +6620,15 @@ static void Q3_SetCleanDamagingEnts( void )
 	}
 }
 
-vec4_t textcolor_caption;
-vec4_t textcolor_center;
-vec4_t textcolor_scroll;
-
 /*
 -------------------------
 Q3_SetTextColor
 -------------------------
 */
-static void Q3_SetTextColor ( vec4_t textcolor,const char *color)
-{// NicJK campaign: SP's text colours are read by SP's cgame text prints
-	G_DebugPrint( WL_WARNING, "Q3_SetTextColor: campaign UI step pending\n" );
+static void Q3_SetTextColor ( int textcolor,const char *color)
+{// NicJK campaign: SP's textcolor_caption / center / scroll, read by its cgame's text prints - here they go to every
+	// client (g_campaign.c, CS_CAMPAIGN_UI)
+	G_CampaignSetTextColor( textcolor, color );
 }
 
 /*
@@ -6645,7 +6640,7 @@ Change color text prints in
 */
 static void Q3_SetCaptionTextColor ( const char *color)
 {
-	Q3_SetTextColor(textcolor_caption,color);
+	Q3_SetTextColor(CAMPAIGN_TEXT_CAPTION,color);
 }
 
 /*
@@ -6657,7 +6652,7 @@ Change color text prints in
 */
 static void Q3_SetCenterTextColor ( const char *color)
 {
-	Q3_SetTextColor(textcolor_center,color);
+	Q3_SetTextColor(CAMPAIGN_TEXT_CENTER,color);
 }
 
 /*
@@ -6669,7 +6664,7 @@ Change color text prints in
 */
 static void Q3_SetScrollTextColor ( const char *color)
 {
-	Q3_SetTextColor(textcolor_scroll,color);
+	Q3_SetTextColor(CAMPAIGN_TEXT_SCROLL,color);
 }
 
 /*
@@ -6680,9 +6675,11 @@ Prints a message in the center of the screen
 =============
 */
 static void Q3_ScrollText ( const char *id)
-{// NicJK campaign: SP sends "st" (a scrolling text crawl) that MP's cgame does not have
-	G_DebugPrint( WL_WARNING, "Q3_ScrollText: campaign UI step pending\n" );
-	//trap->SendServerCommand( -1, va("st \"%s\"", id));
+{// NicJK campaign: SP's "st" (a string key scrolled up the screen), to every player (cgame/cg_campaignui.c)
+	if ( level.gametype == GT_SINGLE_PLAYER )
+	{
+		trap->SendServerCommand( -1, va("st \"%s\"", id));
+	}
 }
 
 /*
@@ -6693,9 +6690,11 @@ Prints a message in the center of the screen giving it an LCARS frame around it
 =============
 */
 static void Q3_LCARSText ( const char *id)
-{// NicJK campaign: SP sends "lt" that MP's cgame does not have
-	G_DebugPrint( WL_WARNING, "Q3_LCARSText: campaign UI step pending\n" );
-	//trap->SendServerCommand( -1, va("lt \"%s\"", id));
+{// NicJK campaign: SP's "lt", to every player (SP's own cgame only prints it to the console)
+	if ( level.gametype == GT_SINGLE_PLAYER )
+	{
+		trap->SendServerCommand( -1, va("lt \"%s\"", id));
+	}
 }
 
 /*
@@ -8583,8 +8582,8 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		break;
 
 	case SET_INTERFACE:
-		// NicJK campaign: SP sets cg_drawStatus, a cvar of the server player's own client
-		G_DebugPrint( WL_WARNING, "SET_INTERFACE: campaign UI step pending\n" );
+		// NicJK campaign: SP sets cg_drawStatus, a cvar of the player's own client - here every player's status display
+		G_CampaignSetInterface( !Q_stricmp( "true", (char *)data ) ? qtrue : qfalse );
 		break;
 
 	case SET_SHIELDS:
@@ -8722,12 +8721,12 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		}
 		break;
 	case SET_END_SCREENDISSOLVE:
-		G_DebugPrint( WL_WARNING, "SET_END_SCREENDISSOLVE: campaign UI step pending\n" );
+		G_CampaignEndScreenDissolve();	// NicJK campaign: SP's "endscreendissolve" (cgame: a fade - no renderer dissolve)
 		break;
 
 	case SET_MISSION_STATUS_SCREEN:
-		//Cvar_Set("cg_missionstatusscreen", "1");
-		G_DebugPrint( WL_WARNING, "SET_MISSION_STATUS_SCREEN: campaign UI step pending\n" );
+		// NicJK campaign: SP has no case for it (its cg_missionstatusscreen was taken out) - a plain script variable
+		trap->ICARUS_SetVar( taskID, entID, type_name, data );
 		break;
 
 	case SET_FUNC_USABLE_VISIBLE:
@@ -8775,48 +8774,52 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		break;
 
 	case SET_LOADGAME:
-		//trap->SendConsoleCommand( va("load %s\n", (const char *) data ) );
-		G_DebugPrint( WL_WARNING, "SET_LOADGAME: campaign UI step pending\n" );
+		// NicJK campaign: SP loads a savegame ("load <name>"); MP has none - the level starts again (g_campaign.c)
+		G_CampaignRestartLevel();
 		break;
 
 	case SET_MENU_SCREEN:
 		//UI_SetActiveMenu( (const char *) data );
 		break;
 
+	// NicJK campaign: SP's objectives are the level's, shared by every player (g_campaign.c, CS_CAMPAIGN_UI)
 	case SET_OBJECTIVE_SHOW:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_SHOW: campaign UI step pending\n" );
+		G_CampaignObjectiveUpdated();	// SP: missionInfo_Updated (flashing text), cg_updatedDataPadObjective
+		G_CampaignSetObjective((const char *) data ,CAMPAIGN_SET_OBJ_SHOW);
+		G_CampaignSetObjective((const char *) data ,CAMPAIGN_SET_OBJ_PENDING);
 		break;
 	case SET_OBJECTIVE_HIDE:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_HIDE: campaign UI step pending\n" );
+		G_CampaignSetObjective((const char *) data ,CAMPAIGN_SET_OBJ_HIDE);
 		break;
 	case SET_OBJECTIVE_SUCCEEDED:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_SUCCEEDED: campaign UI step pending\n" );
+		G_CampaignObjectiveUpdated();	// SP: missionInfo_Updated (flashing text), cg_updatedDataPadObjective
+		G_CampaignSetObjective((const char *) data ,CAMPAIGN_SET_OBJ_SUCCEEDED);
 		break;
 	case SET_OBJECTIVE_SUCCEEDED_NO_UPDATE:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_SUCCEEDED_NO_UPDATE: campaign UI step pending\n" );
+		G_CampaignSetObjective((const char *) data ,CAMPAIGN_SET_OBJ_SUCCEEDED);
 		break;
 	case SET_OBJECTIVE_FAILED:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_FAILED: campaign UI step pending\n" );
+		G_CampaignSetObjective((const char *) data ,CAMPAIGN_SET_OBJ_FAILED);
 		break;
 
 	case SET_OBJECTIVE_CLEARALL:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_CLEARALL: campaign UI step pending\n" );
+		G_CampaignObjectiveClearAll();
 		break;
 
 	case SET_MISSIONFAILED:
-		G_DebugPrint( WL_WARNING, "SET_MISSIONFAILED: campaign UI step pending\n" );
+		G_CampaignMissionFailed((const char *) data);	// every player sees it; the level then starts again
 		break;
 
 	case SET_MISSIONSTATUSTEXT:
-		G_DebugPrint( WL_WARNING, "SET_MISSIONSTATUSTEXT: campaign UI step pending\n" );
+		G_CampaignSetStatusText((const char *) data);
 		break;
 
 	case SET_MISSIONSTATUSTIME:
-		G_DebugPrint( WL_WARNING, "SET_MISSIONSTATUSTIME: campaign UI step pending\n" );
+		G_CampaignSetStatusTime( atoi((char *) data) );	// SP: cg.missionStatusDeadTime = level.time + int_data
 		break;
 
 	case SET_CLOSINGCREDITS:
-		G_DebugPrint( WL_WARNING, "SET_CLOSINGCREDITS: campaign UI step pending\n" );
+		G_CampaignClosingCredits();	// SP: cg_endcredits 1 - every player's client rolls the credits
 		break;
 
 	case SET_SKILL:
@@ -8858,7 +8861,8 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		break;
 
 	case SET_HUD:
-		G_DebugPrint( WL_WARNING, "SET_HUD: campaign UI step pending\n" );
+		// NicJK campaign: SP sets cg_drawHUD - here every player's HUD (CS_CAMPAIGN_UI)
+		G_CampaignSetHUD( !Q_stricmp( "true", (char *)data ) ? qtrue : qfalse );
 		break;
 
 	case SET_FORCE_HEAL_LEVEL:
@@ -9001,7 +9005,9 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		break;
 
 	case SET_OBJECTIVE_LIGHTSIDE:
-		G_DebugPrint( WL_WARNING, "SET_OBJECTIVE_LIGHTSIDE: campaign UI step pending\n" );
+		// NicJK campaign: SP has no set for it (a value to get; set LIGHTSIDE_OBJ with SET_OBJECTIVE_*) - a plain
+		// script variable, as SP's default
+		trap->ICARUS_SetVar( taskID, entID, type_name, data );
 		break;
 
 	case SET_DISTSQRD_TO_PLAYER:
@@ -9012,6 +9018,7 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 	default:
 		//G_DebugPrint( WL_ERROR, "Q3_Set: '%s' is not a valid set field\n", type_name );
 		trap->ICARUS_SetVar( taskID, entID, type_name, data );
+		G_CampaignPrisonerObjCheck( type_name, (const char *)data );	// NicJK campaign: SP's PrisonerObjCheck
 		break;
 	}
 
