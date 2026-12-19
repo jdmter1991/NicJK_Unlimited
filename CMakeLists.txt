@@ -43,6 +43,9 @@ option(BuildMPGame "Whether to create projects for the MP server-side gamecode (
 option(BuildMPCGame "Whether to create projects for the MP clientside gamecode (cgamex86.dll)" ON)
 option(BuildMPUI "Whether to create projects for the MP UI code (uix86.dll)" ON)
 option(BuildMPRend2 "Whether to create projects for the EXPERIMENTAL MP rend2 renderer (rd-rend2t_x86.dll)" ON)
+# NicJK unified engine (docs/NICJK_UNIFIED_GAME_ARCHITECTURE.md): the original SP game modules, run by nicjk.exe
+option(BuildJASPGame "Whether to create projects for the JA SinglePlayer game module (jaspgamex86_64.dll)" OFF)
+option(BuildJOSPGame "Whether to create projects for the JO SinglePlayer game module (jospgamex86_64.dll)" OFF)
 
 option(BuildDiscordRichPresence "Whether to build with Discord Rich Presence integration" ON)
 
@@ -202,6 +205,8 @@ set(SharedLib "shared")
 #
 #=============================================================================
 set(MPDir "${CMAKE_SOURCE_DIR}/codemp")
+set(SPDir "${CMAKE_SOURCE_DIR}/code")
+set(JK2SPDir "${CMAKE_SOURCE_DIR}/codeJK2")
 set(SharedDir ${CMAKE_SOURCE_DIR}/shared)
 set(OpenJKLibDir "${CMAKE_SOURCE_DIR}/lib")
 set(GSLIncludeDirectory "${OpenJKLibDir}/gsl-lite/include")
@@ -646,6 +651,15 @@ if(TaystJKOpenAL AND UseInternalOpenAL)
 endif()
 # Add projects
 add_subdirectory(${MPDir})
+# SP game modules (game + cgame in one module each, as in the original SP architecture)
+set(SPGame "jaspgame${Architecture}")
+set(JK2SPGame "jospgame${Architecture}")
+if(BuildJASPGame)
+	add_subdirectory("${SPDir}/game")
+endif()
+if(BuildJOSPGame)
+	add_subdirectory("${JK2SPDir}/game")
+endif()
 
 if(BuildSymbolServer)
 	add_subdirectory("tools/WinSymbol")

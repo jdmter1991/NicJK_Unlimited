@@ -820,6 +820,8 @@ void main() {
 			vec3 occ = vec3( frag_ao );
 			if ( frag_gi.a > 0.5 && u_tw.lightColor[3].g > 0.0 )
 				occ = mix( vec3( 1.0 ), clamp( frag_gi.rgb / u_tw.lightColor[3].rgb, vec3( 0.0 ), vec3( 1.0 ) ), u_tw.lightPos[1].z );
+			if ( frag_tile.y > 249.5 && frag_tile.y < 250.5 && u_tw.spare.z < 0.0 )
+				occ = mix( vec3( 1.0 ), occ, -u_tw.spare.z - 1.0 );		// WoW terrain: r_tworldWoWTerrainAO of it (WoW's ground has none)
 			lit = mix( ambI, amb, ext ) * occ + u_entity.directedLight.rgb * ( ndl * vis * ext );
 			color.rgb = base.rgb * frag_tint * lit;
 		}

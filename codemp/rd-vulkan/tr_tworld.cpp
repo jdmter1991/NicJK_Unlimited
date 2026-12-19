@@ -502,6 +502,7 @@ static cvar_t	*r_tworldWoWTime;
 static cvar_t	*r_tworldWoWDayLength;
 static cvar_t	*r_tworldWoWServerTime;
 static cvar_t	*r_tworldWoWGI;
+static cvar_t	*r_tworldWoWTerrainAO;
 static cvar_t	*r_tworldWoWGIRef;
 static cvar_t	*r_tworldWoWVertexLight;
 
@@ -1634,6 +1635,7 @@ void R_LoadTWorld( const char *bspName )
 	r_tworldWoWTime = ri.Cvar_Get( "r_tworldWoWTime", "-2", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: WoW's time of day for maps whose .twlight has WoW's day: -2 = the server host's real time of day (as WoW follows the realm's clock), 0-2880 half-minutes fixed (720 = 6:00, 1440 = noon, 2160 = 18:00), -1 = WoW's day/night cycle running on the game time (r_tworldWoWDayLength)" );
 	r_tworldWoWServerTime = ri.Cvar_Get( "r_tworldWoWServerTime", "-1", CVAR_TEMP, "Cooked world, WoW lighting: the server host's time of day in half-minutes, set by cgame (-1 = none)" );
 	r_tworldWoWDayLength = ri.Cvar_Get( "r_tworldWoWDayLength", "48", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: minutes of game time per WoW day when r_tworldWoWTime is -1" );
+	r_tworldWoWTerrainAO = ri.Cvar_Get( "r_tworldWoWTerrainAO", "0", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: how much of the baked occlusion (.tao / .tgi) WoW's terrain takes, 0 .. 1 (0 = none, as in WoW, whose ground has no baked occlusion; 1 = as every other mesh). Only WoW terrain (maps with a .twterrain): buildings, props and other maps keep theirs" );
 	r_tworldWoWGI = ri.Cvar_Get( "r_tworldWoWGI", "1", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: strength of the baked .tgi light (DevoGI sky visibility and bounce light) on the ambient; 0 = the vertex AO alone" );
 	r_tworldWoWVertexLight = ri.Cvar_Get( "r_tworldWoWVertexLight", "1", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: scale of the WMO vertex light (maps/<name>.twvl) on the prepared MOCV / 255; 1 = matches WoW screenshots of the Seat of the Pantheon, 2 = as WebWowViewerCpp passes it to its shader, 0 = off" );
 	r_tworldWoWGIRef = ri.Cvar_Get( "r_tworldWoWGIRef", "0", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: the .tgi light that counts as open sky (the ambient unchanged), per unit of the facing factor; 0 = found from the map's upward-facing baked surfaces at load" );
@@ -3154,6 +3156,8 @@ static qboolean RB_TWorldInstanced( tworld_t *tw, const int pass )
 		f[12] = ( usePbr ? 1.0f : -1.0f ) * ( 1.0f + ( r_tworldHazeBox->integer ? tw->fogBoxHalfM : 0.0f ) );
 		f[13] = r_tworldFoliageLight->value;
 		f[14] = ( r_tworldHaze->value > 1.0f && !wow ) ? 0.693147f / r_tworldHaze->value : 0.0f;		// WoW: its own fog below
+		if ( wow )
+			f[14] = -1.0f - Com_Clamp( 0.0f, 1.0f, r_tworldWoWTerrainAO->value );		// (no haze in WoW mode) spare.z < 0: -1 - the WoW terrain's occlusion share
 		f[35] = Com_Clamp( 0.0f, 1.0f, r_tworldIndoor->value );
 		f[43] = Com_Clamp( 0.0f, 1.0f, r_tworldAO->value );
 		if ( wow ) {

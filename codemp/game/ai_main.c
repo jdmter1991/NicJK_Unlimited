@@ -4686,8 +4686,8 @@ static void Bot_JKAX(bot_state_t* bs, usercmd_t* ucmd) {
 	}
 	if (x->lungePhase == 1) x->lungePhase = 0;
 	if (x->flipPhase == 1 || x->flipPhase == 2) {
-		J2X_TRACE("JAX %d t%d flip%d: chain %d hd %.0f dot %.2f move %d vz %.0f ground %d style %d weaponTime %d\n", bs->client, level.time, x->flipPhase, ps->saberAttackChainCount, hd, dot, m,
-			ps->velocity[2], ps->groundEntityNum != ENTITYNUM_NONE, ps->fd.saberAnimLevel, ps->weaponTime);
+		J2X_TRACE("JAX %d t%d flip%d: chain %d hd %.0f dot %.2f move %d vz %.0f ground %d style %d weaponTime %d legs %d fp %d btn %d\n", bs->client, level.time, x->flipPhase, ps->saberAttackChainCount, hd, dot, m,
+			ps->velocity[2], ps->groundEntityNum != ENTITYNUM_NONE, ps->fd.saberAnimLevel, ps->weaponTime, ps->legsAnim, ps->fd.forcePower, ucmd->buttons & BUTTON_ATTACK);
 		// the 1.02 flip (as the red DFA): jump pressed while a yellow attack that began under 0.5 s ago is running,
 		// near the ground, with him within 200 ahead (bg_saber_jk2.c) - so: W + attack first, then the jump
 		if (level.time - x->flipTime > 1200 || (x->flipPhase == 2 && ps->groundEntityNum != ENTITYNUM_NONE && level.time - x->flipTime > 300)) {	// JKA: until he lands (the attack may start a frame later)
@@ -5096,12 +5096,16 @@ static void Bot_JKAX(bot_state_t* bs, usercmd_t* ucmd) {
 		ucmd->buttons &= ~BUTTON_ATTACK;
 		return;
 	}
-	if (!(off & J2XP_SPECIALS) && ((style == SS_MEDIUM && hd < 200.0f && hd > 110.0f) || (style == SS_STRONG && hd < 190.0f && hd > 95.0f && (x->adapt & J2XA_BLOCKER || !BotJAX_CanBlockStance(ep, ps))))
-			&& skill >= 3 && dot > 0.92f && fabs(dz) < 32.0f && !enemyThreat && !enemyActive
+	// BaseJKA: the flip / DFA goes over his swing, so it may start while his saber is at work (only a swing that
+	// lands before ours keeps it back), in a wider band, red without the blocker read, and more often (user, 2026-12-19)
+	const qboolean flipBase = JKAJK2SABER() ? qfalse : qtrue;
+	if (!(off & J2XP_SPECIALS) && ((style == SS_MEDIUM && hd < (flipBase ? 220.0f : 200.0f) && hd > (flipBase ? 90.0f : 110.0f))
+			|| (style == SS_STRONG && hd < (flipBase ? 200.0f : 190.0f) && hd > 95.0f && (flipBase || x->adapt & J2XA_BLOCKER || !BotJAX_CanBlockStance(ep, ps))))
+			&& skill >= 3 && dot > (flipBase ? 0.85f : 0.92f) && fabs(dz) < 32.0f && !enemyThreat && (flipBase || !enemyActive)
 		&& level.time >= x->flipNext && ps->groundEntityNum != ENTITYNUM_NONE && ready && ps->weaponTime <= 0) {	// (it goes over him: no path check)
 		x->flipPhase = 1;					// yellow flip: attack (standing), then jump + W as the attack part runs
 		x->flipTime = level.time;
-		x->flipNext = level.time + Q_irand(3500, 6000);
+		x->flipNext = level.time + (flipBase ? Q_irand(2000, 4000) : Q_irand(3500, 6000));
 		botJAXEval[J2X_FLIP_TRY]++;
 		ucmd->forwardmove = 127;
 		ucmd->rightmove = 0;
