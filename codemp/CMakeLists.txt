@@ -268,9 +268,6 @@ if(BuildMPEngine OR BuildMPDed)
 		"${MPDir}/qcommon/cm_trace.cpp"
 		"${MPDir}/qcommon/cmd.cpp"
 		"${MPDir}/qcommon/common.cpp"
-		"${MPDir}/sphost/sp_engine.cpp"
-		"${MPDir}/sphost/sp_engine.h"
-		"${MPDir}/sphost/sp_services.h"
 		"${MPDir}/qcommon/cvar.cpp"
 		"${MPDir}/qcommon/disablewarnings.h"
 		"${MPDir}/qcommon/files.cpp"
@@ -788,30 +785,6 @@ if(BuildMPEngine)
 	set_target_properties(${MPEngine} PROPERTIES INCLUDE_DIRECTORIES "${MPEngineIncludeDirectories}")
 	set_target_properties(${MPEngine} PROPERTIES PROJECT_LABEL "MP Client")
 	target_link_libraries(${MPEngine} ${MPEngineLibraries})
-
-	# NicJK unified engine: the SP host layer (docs/NICJK_UNIFIED_GAME_ARCHITECTURE.md), compiled with the SP
-	# headers from code/ (JA) or code/ + JK2_MODE (JO), linked into nicjk.exe; it reaches the engine only
-	# through sphost/sp_services.h. SPDir comes first so "qcommon/..." always resolves to the SP headers.
-	set(SPHostIncludeDirectories ${SPDir} "${SPDir}/rd-common" ${SharedDir} "${CMAKE_BINARY_DIR}/shared" "${GSLIncludeDirectory}" ${MPDir})
-	set(SPHostFiles "${MPDir}/sphost/sp_host.cpp" "${MPDir}/sphost/sp_services.h" "${MPDir}/sphost/sp_ns_begin.h" "${MPDir}/sphost/sp_server_ns.cpp" "${MPDir}/sphost/sp_qcommon_ns.cpp" "${MPDir}/sphost/sp_qcommon_verbatim_ns.cpp" "${MPDir}/sphost/sp_strip_ns.cpp" "${MPDir}/sphost/sp_cvarcmd_ns.cpp" "${MPDir}/sphost/sp_g2server_ns.cpp" "${MPDir}/sphost/sp_refserver_ns.cpp" "${MPDir}/sphost/sp_host_local.h")
-	# the SP renderer code (server-side Ghoul2) is compiled as the SP renderer is: with RENDERER
-	set_source_files_properties("${MPDir}/sphost/sp_g2server_ns.cpp" "${MPDir}/sphost/sp_refserver_ns.cpp" PROPERTIES COMPILE_DEFINITIONS "RENDERER")
-	if(BuildJASPGame)
-		add_library(sphost_ja STATIC ${SPHostFiles})
-		set_target_properties(sphost_ja PROPERTIES COMPILE_DEFINITIONS "${SharedDefines};_JK2EXE")
-		set_target_properties(sphost_ja PROPERTIES INCLUDE_DIRECTORIES "${SPHostIncludeDirectories}")
-		set_target_properties(sphost_ja PROPERTIES PROJECT_LABEL "SP Host (Jedi Academy)")
-		target_link_libraries(${MPEngine} sphost_ja)
-		target_compile_definitions(${MPEngine} PRIVATE NICJK_SPHOST_JA)
-	endif()
-	if(BuildJOSPGame)
-		add_library(sphost_jo STATIC ${SPHostFiles})
-		set_target_properties(sphost_jo PROPERTIES COMPILE_DEFINITIONS "${SharedDefines};_JK2EXE;JK2_MODE")
-		set_target_properties(sphost_jo PROPERTIES INCLUDE_DIRECTORIES "${SPHostIncludeDirectories}")
-		set_target_properties(sphost_jo PROPERTIES PROJECT_LABEL "SP Host (Jedi Outcast)")
-		target_link_libraries(${MPEngine} sphost_jo)
-		target_compile_definitions(${MPEngine} PRIVATE NICJK_SPHOST_JO)
-	endif()
 
 	if (GIT_FOUND)
 		add_dependencies(${MPEngine} GET_GIT_TAG_AND_HASH)

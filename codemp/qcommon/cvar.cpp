@@ -118,12 +118,6 @@ static cvar_t *Cvar_FindVar( const char *var_name ) {
 Cvar_VariableValue
 ============
 */
-// NicJK: the modification count of a cvar by name, -1 if it does not exist (SP host cvar mirrors)
-int Cvar_ModificationCount( const char *var_name ) {
-	cvar_t *var = Cvar_FindVar( var_name );
-	return var ? var->modificationCount : -1;
-}
-
 float Cvar_VariableValue( const char *var_name ) {
 	cvar_t	*var;
 
