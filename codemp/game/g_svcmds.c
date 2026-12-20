@@ -1670,7 +1670,7 @@ first player) - for rcon and scripted test runs
 =================
 */
 void Cmd_NPC_f( gentity_t *ent );
-static void Svcmd_NPC_f( void ) {
+static void Svcmd_CampaignNPC_f( void ) {
 	int pnum = G_CampaignScriptPlayer();
 	int i;
 
@@ -1827,7 +1827,7 @@ svcmd_t svcmds[] = {
 	{ "renameAccount",				Svcmd_RenameAccount_f,				qfalse },
 	{ "resetScores",				Svcmd_ResetScores_f,				qfalse },
 	{ "runscript",					Svcmd_RunScript_f,					qfalse },	// NicJK campaign (SP)
-	{ "npc",						Svcmd_NPC_f,						qfalse },	// NicJK campaign (SP's server npc command)
+	{ "npc",						Svcmd_CampaignNPC_f,						qfalse },	// NicJK campaign (SP's server npc command)
 	{ "use",						Svcmd_Use_f,						qfalse },	// NicJK campaign (SP's, a cheat)
 
 	{ "saberDisable",				Svcmd_ToggleSaberDisable_f,			qfalse },
