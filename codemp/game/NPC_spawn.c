@@ -4461,12 +4461,43 @@ void Cmd_NPC_f( gentity_t *ent )
 		Com_Printf( "Valid NPC commands are:\n" );
 		Com_Printf( " spawn [NPC type (from NPCs.cfg)]\n" );
 		Com_Printf( " kill [NPC targetname] or [all(kills all NPCs)] or 'team [teamname]'\n" );
+		Com_Printf( " damage [NPC targetname or type] [amount] (real damage: undying, invincibility and death scripts apply)\n" );
 		Com_Printf( " showbounds (draws exact bounding boxes of NPCs)\n" );
 		Com_Printf( " score [NPC targetname] (prints number of kills per NPC)\n" );
 	}
 	else if ( Q_stricmp( cmd, "spawn" ) == 0 )
 	{
 		NPC_Spawn_f( ent );
+	}
+	else if ( Q_stricmp( cmd, "damage" ) == 0 )
+	{//NicJK: damage NPCs through G_Damage - unlike kill, an undying boss stays at 1 hp and a death script runs as in play
+		char name[MAX_QPATH], amount[32];
+		int i, n = 0, dmg;
+
+		trap->Argv( 2, name, sizeof( name ) );
+		trap->Argv( 3, amount, sizeof( amount ) );
+		dmg = atoi( amount );
+		if ( !name[0] || dmg <= 0 )
+		{
+			Com_Printf( "npc damage [NPC targetname or type] [amount]\n" );
+			return;
+		}
+		for ( i = MAX_CLIENTS; i < ENTITYNUM_MAX_NORMAL; i++ )
+		{
+			gentity_t *e = &g_entities[i];
+			if ( !e->inuse || !e->NPC || !e->client || e->health <= 0 )
+				continue;
+			if ( ( e->targetname && !Q_stricmp( e->targetname, name ) ) || ( e->NPC_type && !Q_stricmp( e->NPC_type, name ) ) )
+			{
+				G_Damage( e, ent, ent, NULL, NULL, dmg, DAMAGE_NO_PROTECTION, MOD_SABER );
+				Com_Printf( "npc damage: %s (%s) %d -> health %d\n", e->targetname ? e->targetname : "-", e->NPC_type, dmg, e->health );
+				n++;
+			}
+		}
+		if ( !n )
+		{
+			Com_Printf( "npc damage: no living NPC named %s\n", name );
+		}
 	}
 	else if ( Q_stricmp( cmd, "kill" ) == 0 )
 	{

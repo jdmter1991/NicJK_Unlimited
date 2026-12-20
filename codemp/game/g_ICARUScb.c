@@ -2878,8 +2878,7 @@ Q3_SetAnimHoldTime
 ============
 */
 static void Q3_SetAnimHoldTime( int entID, int int_data, qboolean lower )
-{//NicJK campaign: SP's - how long the current animation holds; 0 lets it go (a cinematic pose held with -1 otherwise
- //never ends and the NPC can't act)
+{//NicJK campaign: SP's - how long the current animation holds; -1 until a script says otherwise, 0 lets it go
 	gentity_t	*ent  = &g_entities[entID];
 
 	if ( !ent )
@@ -2895,8 +2894,8 @@ static void Q3_SetAnimHoldTime( int entID, int int_data, qboolean lower )
 	}
 
 	if ( int_data < 0 )
-	{
-		int_data = 0;
+	{//SP's -1: hold it until a script lets it go (cinematic poses: BOTH_CIN_*) - MP only holds while the timer is above 0
+		int_data = 0x3fffffff;
 	}
 	if ( lower )
 	{

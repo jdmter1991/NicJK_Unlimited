@@ -1661,6 +1661,31 @@ static void Svcmd_Use_f( void ) {
 	G_UseTargets2( activator, activator, name );
 }
 
+/*
+=================
+Svcmd_NPC_f
+
+NicJK campaign: SP's "npc" server command (spawn / kill / damage / ...), run as the campaign's script player (else the
+first player) - for rcon and scripted test runs
+=================
+*/
+void Cmd_NPC_f( gentity_t *ent );
+static void Svcmd_NPC_f( void ) {
+	int pnum = G_CampaignScriptPlayer();
+	int i;
+
+	for ( i = 0; i < level.maxclients && pnum < 0; i++ ) {
+		if ( g_entities[i].inuse && g_entities[i].client && g_entities[i].client->pers.connected == CON_CONNECTED ) {
+			pnum = i;
+		}
+	}
+	if ( pnum < 0 ) {
+		trap->Print( "npc: no player on the server to run it as\n" );
+		return;
+	}
+	Cmd_NPC_f( &g_entities[pnum] );
+}
+
 static void Svcmd_RunScript_f( void ) {
 	char cmd2[MAX_QPATH], cmd3[MAX_QPATH];
 
@@ -1802,6 +1827,7 @@ svcmd_t svcmds[] = {
 	{ "renameAccount",				Svcmd_RenameAccount_f,				qfalse },
 	{ "resetScores",				Svcmd_ResetScores_f,				qfalse },
 	{ "runscript",					Svcmd_RunScript_f,					qfalse },	// NicJK campaign (SP)
+	{ "npc",						Svcmd_NPC_f,						qfalse },	// NicJK campaign (SP's server npc command)
 	{ "use",						Svcmd_Use_f,						qfalse },	// NicJK campaign (SP's, a cheat)
 
 	{ "saberDisable",				Svcmd_ToggleSaberDisable_f,			qfalse },
