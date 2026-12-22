@@ -3749,6 +3749,7 @@ void CG_CalcEntityLerpPositions( centity_t *cent ) {
 	if (cent->currentState.number == cg.clientNum) {
 		VectorCopy(cg.predictedPlayerState.origin, cent->lerpOrigin);
 		VectorCopy(cg.predictedPlayerState.origin, cent->currentState.pos.trBase);
+		CG_RotsGlide(cent->lerpOrigin); // NicJK
 	}
 
 	if (goAway)

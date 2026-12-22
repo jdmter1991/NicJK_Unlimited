@@ -1054,7 +1054,7 @@ void CG_PredictPlayerState( void ) {
 	clientInfo_t *ci;
 	const int REAL_CMD_BACKUP = (cl_commandsize.integer >= 4 && cl_commandsize.integer <= 512 ) ? (cl_commandsize.integer) : (CMD_BACKUP); //Loda - FPS UNLOCK client modcode
 
-	const qboolean rotsPair = CG_RotsBeginPrediction(); // NicJK: a Revenge of the Sith fighter in a paired move: the server places it
+	const qboolean rotsServer = CG_RotsBeginPrediction(); // NicJK: a Revenge of the Sith fighter that only the server can move now
 
 	cg.hyperspace = qfalse;	// will be set if touching a trigger_teleport
 
@@ -1080,8 +1080,16 @@ void CG_PredictPlayerState( void ) {
 		return;
 	}
 
+	// NicJK: CG_TransitionSnapshot does not know this case, so the events come here, as after a prediction
+	if ( rotsServer && !cg_noPredict.integer && !g_synchronousClients.integer && !CG_UsingEWeb() ) {
+		oldPlayerState = cg.predictedPlayerState;
+		CG_InterpolatePlayerState( qtrue );
+		CG_TransitionPlayerState( &cg.predictedPlayerState, &oldPlayerState );
+		return;
+	}
+
 	// non-predicting local movement will grab the latest angles
-	if ( cg_noPredict.integer || g_synchronousClients.integer || CG_UsingEWeb() || rotsPair ) {
+	if ( cg_noPredict.integer || g_synchronousClients.integer || CG_UsingEWeb() ) {
 		CG_InterpolatePlayerState( qtrue );
 		if (CG_Piloting(cg.predictedPlayerState.m_iVehicleNum))
 		{

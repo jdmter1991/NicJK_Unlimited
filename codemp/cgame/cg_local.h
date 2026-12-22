@@ -385,6 +385,7 @@ typedef struct clientInfo_s {
 	// gameplay
 	char			modelName[MAX_QPATH];
 	char			skinName[MAX_QPATH];
+	char			rotsModel[MAX_QPATH];	// NicJK: the model as the server has it, which cg_forceModel leaves alone (cg_rots.c)
 //	char			headModelName[MAX_QPATH];
 //	char			headSkinName[MAX_QPATH];
 	char			forcePowers[MAX_QPATH];
@@ -2969,6 +2970,7 @@ qboolean CG_RotsBeginPrediction( void );
 void CG_RotsSetPrediction( pmove_t *move );
 void CG_RotsKeepPrediction( void );
 void CG_RotsOwnEntity( centity_t *cent );
+void CG_RotsGlide( vec3_t origin );
 void CG_RotsEndFrame( void );
 qboolean CG_RotsAnimate( centity_t *cent );
 void CG_RotsState_f( void );

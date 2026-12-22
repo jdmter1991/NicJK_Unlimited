@@ -27,8 +27,6 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_pmove_rots.h"
 
 #define ROTS_CLIMB			STEPSIZE	// stairs, up and down
-#define ROTS_FOREIGN_UP		200.0f		// a velocity from outside above one of these takes the fighter off their feet
-#define ROTS_FOREIGN_SIDE	300.0f
 #define ROTS_PUSH_MSEC		200			// a weaker one dies out in this time
 #define ROTS_MAX_NEIGHBOURS	8
 

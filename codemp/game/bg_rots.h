@@ -974,6 +974,7 @@ typedef struct rotsSim_s {
 	float			frameBefore;		// at the end of the tick before
 	float			speed;				// set by the script, first the sequence's
 	float			playSpeed;			// of the link
+	uint8_t			startedBy;			// rotsLinkKind_t, for the log
 	int32_t			ticks;				// since the start
 	int16_t			blend;				// ticks the old clip needs to fade
 	int16_t			blendLeft;			// > 0: the new clip waits at its start frame
@@ -1455,6 +1456,11 @@ typedef struct rotsMissing_s {
 	int			kind;			// rotsFuncKind_t
 } rotsMissing_t;
 qboolean	BG_RotsListIncomplete( const rotsData_t *data, int cls, int index, rotsMissing_t *out );
+// for logs and the screen, "-" = nothing; the lists have a space between their names
+const char	*BG_RotsSequenceName( const rotsData_t *data, int cls, int slot );
+const char	*BG_RotsLinkName( int kind );
+const char	*BG_RotsButtonNames( uint32_t bits, char *out, int size );
+const char	*BG_RotsWindowNames( const rotsData_t *data, uint32_t bits, char *out, int size );
 
 // Lookup. Names without regard to case and to brackets. -1 or NULL = not there.
 int			BG_RotsClassByName( const rotsData_t *data, const char *name );

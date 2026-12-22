@@ -34,6 +34,12 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define STRUCK_KEPT			4
 
 void WP_SaberAddG2Model( gentity_t *saberent, const char *saberModel, qhandle_t saberSkin );	// w_saber.c
+// g_rots_log.c
+qboolean G_RotsLogs( void );
+void G_RotsLogBegin( const char *name );
+void G_RotsLogTick( const rotsData_t *data, const rotsFight_t *fight, const rotsTick_t *tick );
+void G_RotsLogHit( const rotsData_t *data, const rotsHit_t *hit, int64_t tick, const rotsFight_t *attacker, const rotsFight_t *victim, float left );
+void G_RotsLogEnd( void );
 
 typedef struct rotsFighter_s {
 	rotsFight_t			fight;		// with the state of the interpreter
@@ -130,6 +136,7 @@ void G_RotsShutdown( void )
 {
 	int	i;
 
+	G_RotsLogEnd();
 	for ( i = 0; i < MAX_GENTITIES; i++ )
 	{
 		free( fighters[i] );
@@ -879,7 +886,7 @@ static void Hit_Show( const rotsHit_t *hit, const gentity_t *attacker, gentity_t
 }
 
 // The exact strength is in the fighter; G_Damage gets the whole points of Jedi Academy, for score, death and messages.
-static void Rules_Hit( void *user, const rotsHit_t *hit )
+static void Take_Hit( const rotsHit_t *hit )
 {
 	gentity_t		*target = &g_entities[hit->victim];
 	gentity_t		*attacker = hit->attacker >= 0 && hit->attacker < MAX_GENTITIES && g_entities[hit->attacker].inuse
@@ -932,6 +939,22 @@ static void Rules_Hit( void *user, const rotsHit_t *hit )
 }
 
 // A push of the Force on somebody of another combat system.
+static int64_t		judged;			// the tick whose blows are being decided, 0 = none
+
+static void Rules_Hit( void *user, const rotsHit_t *hit )
+{
+	const rotsFighter_t	*victim = Fighter( &g_entities[hit->victim] );
+	const rotsFighter_t	*attacker = hit->attacker >= 0 && hit->attacker < MAX_GENTITIES ? Fighter( &g_entities[hit->attacker] ) : NULL;
+
+	(void)user;
+	Take_Hit( hit );
+	if ( G_RotsLogs() && victim )
+	{
+		G_RotsLogHit( rotsData, hit, judged ? judged : victim->fight.sim.tick - 1, attacker ? &attacker->fight : NULL, &victim->fight,
+			victim->fight.sim.health );
+	}
+}
+
 static void Other_Pushed( gentity_t *attacker, gentity_t *target, int strength, const vec3_t dir )
 {
 	const float	speed = 250.0f + 150.0f * strength;
@@ -1409,7 +1432,19 @@ static void Rules_Run( void )
 			}
 			continue;
 		}
+		judged = tick;
 		BG_RotsResolveTick( rotsData, &rules, ready, numReady, tick );
+		judged = 0;
+		for ( i = 0; i < numReady && G_RotsLogs(); i++ )
+		{
+			const rotsFight_t	*fight = &fighters[ready[i]]->fight;
+			const rotsTick_t	*record = &fight->ticks[tick % ROTS_KEPT_TICKS];
+
+			if ( record->tick == tick )
+			{
+				G_RotsLogTick( rotsData, fight, record );
+			}
+		}
 	}
 }
 
@@ -1735,7 +1770,7 @@ static void Play_Sequence( int entity, const char *name )
 	}
 }
 
-// rots | rots incomplete [class] | rots play <player number> <sequence>
+// rots | rots incomplete [class] | rots play <player number> <sequence> | rots log [name]
 void Svcmd_Rots_f( void )
 {
 	char	what[MAX_TOKEN_CHARS], first[MAX_TOKEN_CHARS], second[MAX_TOKEN_CHARS];
@@ -1755,6 +1790,17 @@ void Svcmd_Rots_f( void )
 	else if ( !Q_stricmp( what, "play" ) )
 	{
 		Play_Sequence( atoi( first ), second );
+	}
+	else if ( !Q_stricmp( what, "log" ) )
+	{
+		if ( first[0] )
+		{
+			G_RotsLogBegin( first );
+		}
+		else
+		{
+			G_RotsLogEnd();
+		}
 	}
 	else
 	{

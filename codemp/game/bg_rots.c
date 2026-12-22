@@ -764,6 +764,43 @@ qboolean BG_RotsListIncomplete( const rotsData_t *data, int cls, int index, rots
 	return qfalse;
 }
 
+const char *BG_RotsSequenceName( const rotsData_t *data, int cls, int slot ) {
+	const rotsSlot_t	*info = BG_RotsSlot( data, cls, slot );
+
+	return info ? ROTS_STRING( data, data->seqs[info->seq].name ) : "-";
+}
+
+const char *BG_RotsLinkName( int kind ) {
+	static const char *const	names[] = { "offer", "branch", "state", "next", "outside" };		// rotsLinkKind_t
+
+	return kind >= 0 && kind < (int)ARRAY_LEN( names ) ? names[kind] : "-";
+}
+
+const char *BG_RotsButtonNames( uint32_t bits, char *out, int size ) {
+	static const char *const	names[ROTSB_COUNT] = { "fast", "strong", "jump", "block", "grasp", "critical", "crouch", "stun", "throw", "ext2", "l3", "r3" };
+	int							i;
+
+	out[0] = 0;
+	for ( i = 0; i < ROTSB_COUNT; i++ ) {
+		if ( bits >> i & 1 ) {
+			Q_strcat( out, size, va( "%s%s", out[0] ? " " : "", names[i] ) );
+		}
+	}
+	return out[0] ? out : "-";
+}
+
+const char *BG_RotsWindowNames( const rotsData_t *data, uint32_t bits, char *out, int size ) {
+	int	i;
+
+	out[0] = 0;
+	for ( i = 0; i < data->num[ROTSL_WINDOWS] && i < ROTS_MAX_WINDOWS; i++ ) {
+		if ( bits >> i & 1 ) {
+			Q_strcat( out, size, va( "%s%s", out[0] ? " " : "", ROTS_STRING( data, data->windows[i] ) ) );
+		}
+	}
+	return out[0] ? out : "-";
+}
+
 /*
 ===========================================================================
 BYTE CODE
@@ -1797,6 +1834,7 @@ static qboolean Start_Sequence( rotsRun_t *run, const rotsLink_t *link ) {
 	start = sim->nextStart != -1 ? sim->nextStart : start;
 	sim->nextBlend = sim->nextStart = -1;
 	sim->starts++;
+	sim->startedBy = link->kind;
 	run->starting = 1;
 	run->repeated = 0;
 	if ( old ) {

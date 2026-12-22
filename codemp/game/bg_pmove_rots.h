@@ -70,6 +70,8 @@ typedef struct rotsPm_s {		// pmove_t.rots
 } rotsPm_t;
 
 #define ROTS_BOX			15		// half the width of the box
+#define ROTS_FOREIGN_UP		200.0f	// a velocity from outside above one of these takes the fighter off their feet
+#define ROTS_FOREIGN_SIDE	300.0f
 
 int64_t	BG_RotsTickAt( int time );				// number of the tick that runs at this time
 int		BG_RotsTickTime( int64_t tick );		// when it begins

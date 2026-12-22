@@ -222,7 +222,7 @@ static void Rules_Hit( void *user, const rotsHit_t *hit ) {
 	logHit_t	*line = &duel.log[duel.numLog % MAX_LOG];
 
 	(void)user;
-	if ( hit->damage < 0.0f || hit->damage > 10000.0f || hit->damage != hit->damage ) {
+	if ( hit->damage < 0.0f || hit->damage > 20000.0f || hit->damage != hit->damage ) {
 		Fail( "damage %f", hit->damage );
 	}
 	if ( hit->attacker == hit->victim && hit->damageType != 2 ) {

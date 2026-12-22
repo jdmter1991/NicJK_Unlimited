@@ -508,5 +508,6 @@ XCVAR_DEF(cg_pitchHudRgba, 						"204 204 204 204", 		CG_PitchHUDColorChange, 		
 // TaystJK cgame capabilities advertised to the game through userinfo. Third-party cgame forks MUST use their own userinfo cvar and bit namespace.
 XCVAR_DEF( taystJKcgflags,						"0",					CG_UpdateTaystJKCGFlags,	CVAR_ROM|CVAR_USERINFO )
 XCVAR_DEF( rotsdat,								"0",					CG_UpdateRotsData,			CVAR_ROM|CVAR_USERINFO )
+XCVAR_DEF( cg_rotsDebug,							"0",					NULL,						CVAR_NONE )	// the state of the own Revenge of the Sith fighter and of the target
 
 #undef XCVAR_DEF

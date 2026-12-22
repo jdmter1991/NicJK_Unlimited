@@ -19,12 +19,14 @@ copy of the game. The tools only read that copy, they never change it.
 | Export of 15 bodies with their hilts and 2,759 animations on the original skeletons | done, compared with the original's own skinning; seen in the game with the right pose, textures and hilt (standing only) |
 | Exact motion between two frames (`codemp/rd-common/g2_bonemix.h`) | written for all four renderers, measured, all four built; only Vulkan has been looked at in the game |
 | Reader of the moves (`rots.py moves`) and the data file for the engine (`rots.py dat`) | written; 1,497 sequences and 289 functions of the original read without a gap |
-| Original movement and combat (`codemp/game/bg_rots*.c`, `g_rots.c`, `cg_rots.c`) | written: movement, combination trees, blocks, counters, saber lock, Force powers, thrown saber, deflecting shots, reactions, computer opponents. Tested in a program without the engine (`tests/rots`); tests in the game have only begun |
+| Original movement and combat (`codemp/game/bg_rots*.c`, `g_rots.c`, `cg_rots.c`) | written: movement, combination trees, blocks, counters, saber lock, Force powers, thrown saber, deflecting shots, reactions, computer opponents. Tested in a program without the engine (`tests/rots`); saber lock, shunt and trap shunt keep the recorded times of the original. Tests in the game have only begun; the latest changes of the client compile but have not been tried in the game |
 | JA-native characters (`rots.py ja`) and porting tool (`rots.py port`) | written, being checked by a second reader |
 | Window with a view of models and animations (`rots.py serve`) | written, tests pass; not yet part of Durasteel Studio |
 | Comparison with the original, regression tests | not started |
 
 Servers and players without `rots.dat` and the bodies see no difference: every hook asks first whether the player is such a fighter.
+Diagnostics, off by default: `cg_rotsDebug 1` shows the state of the own fighter and of the target; on the server `rots` lists the
+fighters, `rots log NAME` writes every tick and every blow to `rots_logs/NAME.csv` and `NAME_events.csv`, `rots log` ends it.
 Settings: `g_rotsCombat` (0 = the bodies are shown as an ordinary character), `g_rotsRating`, `g_rotsDamageToOthers`, `g_rotsDamageFromOthers`.
 
 ## Tools

@@ -2395,6 +2395,7 @@ void CG_NewClientInfo( int clientNum, qboolean entitiesInitialized ) {
 
 	// model
 	v = Info_ValueForKey( configstring, "model" );
+	Q_strncpyz( newInfo.rotsModel, v, sizeof( newInfo.rotsModel ) ); // NicJK
 	if ( cg_forceModel.integer ) {
 		// forcemodel makes everyone use a single model
 		// to prevent load hitches
