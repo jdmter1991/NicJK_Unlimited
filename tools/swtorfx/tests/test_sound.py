@@ -48,7 +48,8 @@ def bank(objs, plays, tones):
             kind, target, p = w if isinstance(w, tuple) else (0x0403, w, {})
             n += 1
             acts.append(900000 + n)
-            objs = objs + [(acts[-1], sound.ACTION, struct.pack("<HI", kind, target) + b"\0" + bytes([len(p)]) + bytes(p) + b"".join(struct.pack("<I", v) for v in p.values()) + b"\0")]
+            objs = objs + [(acts[-1], sound.ACTION, struct.pack("<HI", kind, target) + bytes([len(p)]) + bytes(p) + b"".join(struct.pack("<I", v) for v in p.values())
+                            + b"\0\4" + struct.pack("<I", 7))]          # no random ranges, the curve of the fade, the bank
         objs = objs + [(sound.fnv(e), sound.EVENT, struct.pack(f"<I{len(acts)}I", len(acts), *acts))]
     for oid, kind, b in objs:
         h += struct.pack("<BII", kind, len(b) + 4, oid) + b
@@ -97,13 +98,25 @@ class Mix(unittest.TestCase):
     def test_sequence_without_end(self):
         t = {11: (300, 1.0), 12: (600, 1.0)}
         s = sounds([box(5, 0, [1, 2], loops=0, ms=200.0, fade=1, mode=1, on=1, order=[2, 1]), tone(1, 5, 11), tone(2, 5, 12)],
-                   {"Play_d": [5, (0x0103, 5, {sound.DELAY: 7000})]}, t)
+                   {"Play_d": [5, (0x0103, 5, {sound.DELAY: 15000})]}, t)
         (a,), on, limit = s.event("Play_d")
-        self.assertEqual((on, limit, len(a)), (True, 7.0, int(sound.LOOP * sound.RATE)))
+        self.assertEqual((on, limit, len(a)), (True, 15.0, int(sound.LOOP * sound.RATE)))
         r = sound.RATE
         self.assertAlmostEqual(pitch(a[int(0.3 * r):int(0.7 * r)]), 600, delta=4)                  # the list's order, not the numbers'
         self.assertAlmostEqual(pitch(a[int(1.1 * r):int(1.5 * r)]), 300, delta=4)                  # each cross-fade takes 0.2 s off
         self.assertLess(abs(float(a[0] - a[-1])), 0.1)
+
+    def test_an_event_that_ends_its_own_sound(self):
+        s = sounds([box(50, 0, [1]), tone(1, 50, 11, repeats=0), tone(2, 0, 12)],
+                   {"Play_f": [(0x0403, 1, {sound.FADE: 500}), (0x0103, 50, {sound.DELAY: 1000, sound.FADE: 2000}), (0x0103, 2, {sound.DELAY: 200})],
+                    "Play_g": [(0x0103, 1, {sound.FADE: 500}), 1]}, {11: (440, 1.0), 12: (300, 1.0)})
+        (a,), on, limit = s.event("Play_f")
+        self.assertEqual((on, limit, len(a)), (False, 0, 3 * sound.RATE))
+        loud = lambda t: float(np.abs(a[int(t * sound.RATE):][:200]).max())
+        self.assertAlmostEqual(loud(0.25), 0.25, delta=0.02)               # fades in
+        self.assertAlmostEqual(loud(0.9), 0.5, delta=0.01)                 # the other stop is for something else
+        self.assertAlmostEqual(loud(2), 0.25, delta=0.02)                  # and out
+        self.assertTrue(s.event("Play_g")[1])                              # a stop at once ends an earlier one, not this one
 
     def test_layers_play_together(self):
         s = sounds([layer(9, 0, [1, 2]), tone(1, 9, 11), tone(2, 9, 12, repeats=0)], {"Play_e": [9]}, {11: (300, 0.5), 12: (2000, 1.0)})

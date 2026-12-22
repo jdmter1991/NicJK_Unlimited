@@ -216,6 +216,10 @@ static void Play( xfShown_t *s, int slot, const swfxAnchor_t *caster, const swfx
 	{
 		s->fx[slot] = CG_SwtorFx_Play( fx, caster, target, time, s->seed );
 	}
+	else if ( slot == EFV_IMPACT && s->fx[EFV_PROJECTILE] && !s->vis->hostMoves )
+	{	// it flew by itself and brings an impact of its own: nothing to stand in for
+		return;
+	}
 	else if ( Fallback( s->vis, slot ) && slot != EFV_PROJECTILE )
 	{
 		vec3_t org, way;
@@ -347,11 +351,11 @@ static void Show( xfShown_t *s )
 		Stop( s, EFV_CASTER );
 		Stop( s, EFV_TARGET );
 		if ( s->state == EFS_HIT && !There( s->target ) )
-		{	// a wall
+		{	// a wall: that is where it ends now, with its own impact
 			AtPoint( &target, s->from, s->angles );
 			CG_SwtorFx_Move( s->fx[EFV_PROJECTILE], qtrue, &target );
 		}
-		if ( s->state == EFS_GONE || s->vis->hostMoves || !There( s->target ) )
+		if ( s->state == EFS_GONE || s->vis->hostMoves )
 		{
 			Stop( s, EFV_PROJECTILE );
 		}

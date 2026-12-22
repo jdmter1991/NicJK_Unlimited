@@ -216,7 +216,7 @@ struct World {
 	size_t				problems;							// of the library, already told
 	int					serial;
 	swfx::DrawList		list;
-	std::vector<Playing *> owners;							// of its shines
+	std::vector<Playing *> owners, meshOwners;				// of its shines and meshes
 	int					quads, dropped, particles, most, triangles;
 	World() : lib( files ), heard( -1 ), problems( 0 ), serial( 0 ), quads( 0 ), dropped( 0 ), particles( 0 ), most( 0 ), triangles( 0 ) {}
 };
@@ -901,7 +901,7 @@ static void CutMap( const swfx::Shine &s, Cutting &c ) {
 static bool Same( const swfx::Vec3 &a, const swfx::Vec3 &b, float most ) { return fabsf( a.x - b.x ) < most && fabsf( a.y - b.y ) < most && fabsf( a.z - b.z ) < most; }
 
 // Lays the pictures over pieces of a surface. corners: which points a piece has, or NULL when they follow each other. lift: in JA units.
-static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spot> &spots, const int *counts, const int *corners, size_t pieces, float lift ) {
+static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spot> &spots, const int *counts, const int *corners, size_t pieces, float lift, bool bothSides ) {
 	enum { MOST = 12, BRIGHTEST = 4 };
 	static std::vector<polyVert_t> lit, piles[MOST + 1];
 	static std::vector<float>	colors;								// may be brighter than a vertex can be
@@ -942,9 +942,13 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 			if ( n > MOST ) continue;
 			for ( int q = 0; q < n; q++ ) any |= seen[corners ? corners[at + q] : at + q] != 0;
 			if ( !any ) continue;
-			if ( corners ) {									// the far side of a body
-				const swfx::Vec3 &o = spots[corners[at]].p, e = spots[corners[at + 1]].p - o, g = spots[corners[at + 2]].p - o, v = eye - o;
-				if ( ( g.y * e.z - g.z * e.y ) * v.x + ( g.z * e.x - g.x * e.z ) * v.y + ( g.x * e.y - g.y * e.x ) * v.z <= 0 ) continue;
+			if ( !bothSides ) {
+				bool front = false;
+				for ( int q = 0; q < n && !front; q++ ) {
+					const swfx::Spot &x = spots[corners ? corners[at + q] : at + q];
+					front = Dot( x.normal, x.toEye ) > 0;
+				}
+				if ( !front ) continue;
 			}
 			if ( world->triangles >= MAX_QUADS ) {
 				world->dropped++;
@@ -959,16 +963,44 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 	}
 }
 
+// On the models of its own effect: some of these cannot be seen by themselves and are there only to be shone on.
+static void DrawShineOnModels( const swfx::Shine &s, const Playing &p, const refdef_t *rd ) {
+	static std::vector<swfx::Spot>	spots;
+	static std::vector<int>			corners;
+
+	for ( size_t i = 0; i < world->list.meshes.size(); i++ ) {
+		const swfx::Mesh &m = world->list.meshes[i];
+		if ( world->meshOwners[i] != &p ) continue;
+		const Shape &shape = ShapeOf( m.model );
+		for ( size_t k = 0; k < shape.model.surfaces.size(); k++ ) {
+			const swfx::Model::Surface &f = shape.model.surfaces[k];
+			spots.resize( f.pos.size() / 3 );
+			for ( size_t v = 0; v < spots.size(); v++ ) {
+				const float			*q = &f.pos[v * 3], *n = &f.normal[v * 3];
+				swfx::Spot			&x = spots[v];
+				const swfx::Vec3	normal = m.at.ax * n[0] + m.at.ay * n[1] + m.at.az * n[2];
+				const float			size = sqrtf( Dot( normal, normal ) );
+				x.p = m.at.pos + m.at.ax * ( q[0] * m.scale[0] ) + m.at.ay * ( q[1] * m.scale[1] ) + m.at.az * ( q[2] * m.scale[2] );
+				x.normal = size > 0 ? normal * ( 1 / size ) : swfx::Vec3( 0, 1, 0 );
+				x.rest = swfx::Vec3( q[0], q[1], q[2] );
+				x.restNormal = swfx::Vec3( n[0], n[1], n[2] );
+				if ( f.uv[0].size() > v * 2 + 1 ) for ( int a = 0; a < 2; a++ ) x.st[a] = f.uv[0][v * 2 + a];
+			}
+			corners.assign( f.tris.begin(), f.tris.end() );
+			if ( !corners.empty() ) Lay( s, rd, spots, NULL, &corners[0], corners.size() / 3, 0, f.two );
+		}
+	}
+}
+
 static void DrawShine( const swfx::Shine &s, Playing &p, const refdef_t *rd ) {
 	const int now = theFxHelper.GetTime();
-	if ( s.onto & swfx::Shine::MODELS ) Tell( "projectors that shine on the effect's own models are not drawn yet" );
 	if ( rd->rdflags & RDF_NOWORLDMODEL ) return;
 	for ( int k = 0; k < 2; k++ ) {							// characters around them are not looked for: only these two are known
 		if ( !( s.onto & ( k ? swfx::Shine::TARGET | swfx::Shine::OTHERS : swfx::Shine::CASTER | swfx::Shine::OTHERS ) ) ) continue;
 		p.bodies[k] = true;
 		Figure *f = p.figure[k];
 		if ( !f || f->time != now || f->tris.empty() || ( k && f == p.figure[0] && ( s.onto & ( swfx::Shine::CASTER | swfx::Shine::OTHERS ) ) ) ) continue;
-		Lay( s, rd, f->spots, NULL, &f->tris[0], f->tris.size() / 3, f->lod ? 1.0f : 0.4f );	// a coarser body than the one that is seen dips into it
+		Lay( s, rd, f->spots, NULL, &f->tris[0], f->tris.size() / 3, f->lod ? 1.0f : 0.4f, false );	// a coarser body than the one that is seen dips into it
 	}
 	if ( !( s.onto & swfx::Shine::WORLD ) ) return;
 
@@ -977,7 +1009,7 @@ static void DrawShine( const swfx::Shine &s, Playing &p, const refdef_t *rd ) {
 		CutMap( s, c );
 	}
 	c.used = cls.framecount;
-	if ( !c.counts.empty() ) Lay( s, rd, c.spots, &c.counts[0], NULL, c.counts.size(), 0 );
+	if ( !c.counts.empty() ) Lay( s, rd, c.spots, &c.counts[0], NULL, c.counts.size(), 0, true );
 }
 
 // Loops have to be named in every frame; other sounds are started once, moved along, and cut when their part stops if the event says so.
@@ -1032,6 +1064,7 @@ void CL_SwtorFx_Render( void ) {
 	const int now = theFxHelper.GetTime();
 	world->list.Clear();
 	world->owners.clear();
+	world->meshOwners.clear();
 	world->particles = 0;
 
 	for ( int i = 0; i < MAX_INSTANCES; i++ ) {
@@ -1065,6 +1098,7 @@ void CL_SwtorFx_Render( void ) {
 		if ( world->heard != cls.framecount ) Hear( *p );
 		p->run->Draw( world->list );
 		world->owners.resize( world->list.shines.size(), p );
+		world->meshOwners.resize( world->list.meshes.size(), p );
 		p->bodies[0] = p->bodies[1] = false;
 	}
 	world->heard = cls.framecount;
@@ -1089,6 +1123,7 @@ void CL_SwtorFx_Render( void ) {
 		else ++it;
 	}
 	for ( size_t i = 0; i < d.meshes.size(); i++ ) DrawMesh( d.meshes[i], rd );
+	for ( size_t i = 0; i < d.shines.size(); i++ ) if ( d.shines[i].onto & swfx::Shine::MODELS ) DrawShineOnModels( d.shines[i], *world->owners[i], rd );
 	for ( size_t i = 0; i < d.sprites.size(); i++ ) DrawSprite( d.sprites[i], rd );
 	for ( size_t i = 0; i < d.strips.size(); i++ ) DrawStrip( d.strips[i], rd );
 	for ( size_t i = 0; i < d.ribbons.size(); i++ ) DrawRibbon( d.ribbons[i], rd );

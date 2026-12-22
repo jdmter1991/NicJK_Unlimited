@@ -151,7 +151,7 @@ Barriers enclose the whole body there as well.
 The engine names these when an effect uses them, and strict mode refuses the effect:
 
 - Followers. No Force power has them: they belong to ships, squads and companions.
-- Projectors that shine on the effect's own models (23 parts in effects of Force users). `CYLINDER` (4 of them) is taken as a flat one.
+- `CYLINDER` projectors (4 in effects of Force users) are taken as flat ones.
 - Models: distortion, projections other than the coordinates of the model, more than 8,000 triangles. Layers that move apart multiply or hide
   each other at the vertices instead of at each pixel. The packer names each case. Models with bones keep the pose they were saved in.
 - Soft particles, distortion, noise (`P(n)<...>`) and `~SINE` values.

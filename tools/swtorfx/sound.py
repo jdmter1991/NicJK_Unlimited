@@ -1,7 +1,8 @@
 """The sounds of an effect: from the name of a Wwise event to WAV files that Jedi Academy plays.
 
 An event plays a tree of objects: sounds, containers that take their sounds in turn or at random, layers that play together. JA plays plain
-files, so the tree is mixed here: up to four variants of a sound that plays once, one seamless loop for a sound that goes on. A random order
+files, so the tree is mixed here: up to four variants of a sound that plays once, one seamless loop for a sound that goes on. An event may end
+its own sounds after a while, with a fade: that is mixed as well, and such a sound is one that plays once, unless it is very long. A random order
 is therefore the same at every repeat, and distance curves, buses and game parameters are left out.
 
 Banks are read here (version 62). The sounds in them are in Wwise's own Vorbis form, and this package has no decoder for that: it is loaded
@@ -245,32 +246,42 @@ class Sounds:
 
     def event(self, name: str) -> Optional[Tuple[List[np.ndarray], bool, float]]:
         """(variants, goes on, ends after s or 0), None when no bank has the event or it plays nothing."""
-        plays, limit = [], 0.0
+        plays, stops, limit = [], [], 0.0
         for a in self.events.get(fnv(name), []):
             b = self.actions.get(a, b"")
             if len(b) < 8:
                 continue
             what, target = struct.unpack_from("<HI", b)
-            p = bundle(b, 7, False)[0]
-            delay, fade = (struct.unpack("<I", p[k])[0] / 1000 if k in p else 0.0 for k in (DELAY, FADE))
+            p, o = bundle(b, 6, False)
+            spread = bundle(b, o, True)[0]
+            delay, fade = ((struct.unpack("<I", p[k])[0] if k in p else 0) / 1000 + (sum(struct.unpack("<2i", spread[k])) / 2000 if k in spread else 0)
+                           for k in (DELAY, FADE))
             if what >> 8 == 4 and target in self.nodes:
-                gain = cents = 0.0
+                gain, cents, line = 0.0, 0.0, [target]
                 up = self.nodes[target].parent
                 for _ in range(32):
                     if up not in self.nodes:
                         break
+                    line.append(up)
                     gain, cents, up = gain + self.nodes[up].gain, cents + self.nodes[up].cents, self.nodes[up].parent
-                plays.append((target, delay, fade, gain, cents))
-            elif what >> 8 == 1 and delay:
-                limit = max(limit, delay)
+                plays.append((target, delay, fade, gain, cents, line))
+            elif what >> 8 == 1 and delay > 0:
+                stops.append((delay, fade, target))             # at once: it ends an earlier one, or something else
         if not plays:
             return None
         out: List[np.ndarray] = []
         alone = len(plays) == 1 and self.lone_loop(plays[0][0])
+        ends = [min(((d, f) for d, f, t in stops if t in p[5]), default=None) for p in plays]
+        limit = max((sum(e) for e in ends if e), default=0.0)
+        whole = limit <= LONGEST                                # its end can be a part of the file
         for v in range(VARIANTS):
             r, mix, goes_on = random.Random(fnv(name) + v), np.zeros(1, np.float32), False
-            for target, delay, fade, gain, cents in plays:
+            for (target, delay, fade, gain, cents, _), end in zip(plays, ends):
                 a, on = self.play(target, LONGEST, r, v, gain, cents)
+                if end and whole:
+                    stay, out_ = max(int((end[0] - delay) * RATE), 0), max(int(end[1] * RATE), 1)
+                    a, on = a[:stay + out_].copy(), False
+                    a[stay:] *= 1 - np.arange(len(a) - min(stay, len(a)), dtype=np.float32) / out_
                 n = min(int(fade * RATE), len(a))
                 if n and not on:
                     a[:n] *= np.linspace(0, 1, n, dtype=np.float32)
@@ -293,7 +304,7 @@ class Sounds:
                 return [mix], True, limit
             if not any(len(a) == len(mix) and np.array_equal(a, mix) for a in out):
                 out.append(mix)
-        return out, False, limit
+        return out, False, 0.0
 
     def _leaf(self, oid: int) -> int:
         while self.nodes[oid].kind != SOUND:
