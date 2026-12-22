@@ -203,7 +203,7 @@ static void Trigger_Fight(gentity_t *ent,usercmd_t *cmd,int restrictTo){
 static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed){
  static int nextHop,nextLog,prev,lastAlive,cleared;
  static vec3_t returnPos;
- const char *group=id==730?"tuskin_counter":id==544?"end_cin":"locked_2";
+ const char *group=id==582?"unlocklastdoor":id==730?"tuskin_counter":id==544?"end_cin":"locked_2";
  playerState_t *ps=&ent->client->ps;
  int count=0,target=0;
  float best=1e9f;
@@ -304,7 +304,7 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
  int t=level.time;
  if(t>=nextLog||target!=prev){
   QA_PRINT("QA_COUNTER %d %d %d %d %d %.1f %d\n",t,id,count,target,target?g_entities[target].health:0,best,ent->health);
-  if(target)QA_PRINT("SPEED_DUEL %s %d %d %d %d\n",id==730?"t1_surprise":"t1_sour",t,id,target,g_entities[target].health);
+  if(target)QA_PRINT("SPEED_DUEL %s %d %d %d %d\n",id==582?"vjun3":id==730?"t1_surprise":"t1_sour",t,id,target,g_entities[target].health);
   nextLog=t+1000;prev=target;
  }
  // The counter can start a delayed second wave or an ending script.
@@ -340,6 +340,7 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
   nextHop=t+500;
  }
  Trigger_Fight(ent,cmd,target);
+ if(id==582&&elapsed>=1800&&elapsed<1850)cmd->generic_cmd=GENCMD_FORCE_SPEED;
  if(best<105){cmd->angles[PITCH]=ANGLE2SHORT(id==544?37:16)-ps->delta_angles[PITCH];cmd->forwardmove=best>55?65:0;cmd->rightmove=(t/850)%2?80:-80;if(t%1100<950)cmd->buttons|=BUTTON_ATTACK;}
  return 1;
 }
@@ -414,6 +415,23 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  wasCamera=0;
  if(ent->health<=0||t<ready||k>=n)return;
  TriggerGoal *g=&goals[k];
+ // The dark route is opt-in. Approach the choice actor only after
+ // control returns, and stop on camera entry or actor removal.
+ if(phase&&seen&&g->kind==9&&g->id==1218&&!Q_stricmp(map,"taspir2")&&t-ready<8500){
+  for(int i=1;i<ENTITYNUM_WORLD;i++){
+   gentity_t *u=&g_entities[i];
+   if(!u->inuse||!u->client||!u->NPC||u->health<1||!u->targetname||Q_stricmp(u->targetname,"npc_rosh3"))continue;
+   vec3_t delta;
+   VectorSubtract(u->client->ps.origin,ps->origin,delta);
+   if(VectorLength(delta)>360)break;
+   cmd->angles[YAW]=ANGLE2SHORT(atan2f(delta[1],delta[0])*57.29578f)-ps->delta_angles[YAW];
+   cmd->angles[PITCH]=ANGLE2SHORT(14)-ps->delta_angles[PITCH];
+   if(VectorLength(delta)>50)cmd->forwardmove=85;
+   if(VectorLength(delta)<90&&t%1100<950)cmd->buttons|=BUTTON_ATTACK;
+   if(t%500<50)QA_PRINT("QA_CHOICE_ATTACK %d %d %.1f\n",t,i,VectorLength(delta));
+   return;
+  }
+ }
  if(!phase){
   Trigger_Cast("approach",g->id);
   phase=Trigger_Land(ent,g,aim);
@@ -458,6 +476,8 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
   cmd->rightmove=(elapsed/800)%2?60:-60;
   if(elapsed%1300<1150)cmd->buttons|=BUTTON_ATTACK;
  }
+ // Defeat the Reborn from t41 before crossing the last door trigger.
+ if(!seen&&!Q_stricmp(map,"vjun3")&&g->id==582&&Trigger_CounterFight(ent,cmd,g->id,elapsed))return;
  if(!seen&&((!Q_stricmp(map,"t1_sour")&&(g->id==555||g->id==556||g->id==544))||(!Q_stricmp(map,"t1_surprise")&&g->id==730))&&Trigger_CounterFight(ent,cmd,g->id,elapsed))return;
  if(!seen&&elapsed>900&&g->kind==6){
   Trigger_Fight(ent,cmd,0);

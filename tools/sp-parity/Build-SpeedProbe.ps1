@@ -39,7 +39,7 @@ if($Sites){
 }
 Push-Location $old
 try {
- $units=@('g_active','g_target')
+ $units=@('g_active','g_target','NPC_spawn')
  if($TraceEscort){
   if(!$Sites){throw 'Escort requires trigger mode'}
   $units+='g_combat'
@@ -112,6 +112,11 @@ try {
    $add='if (targ->NPC && targ->client && targ->health>0 && take && ((targ->targetname && !Q_stricmpn(targ->targetname,"jail",4)) || (targ->script_targetname && !Q_stricmpn(targ->script_targetname,"jail",4)))) { REPORT("SPEED_HIT %d %d %d %d %d %d %d %d %d %s %s\n",level.time,targ->s.number,targ->health,take,damage,mod,dflags,attacker?attacker->s.number:-1,attacker&&attacker->client?attacker->client->ps.weapon:-1,attacker&&attacker->NPC_type?attacker->NPC_type:"-",inflictor&&inflictor->classname?inflictor->classname:"-"); }'
    $add+=' if(!targ->s.number && take){REPORT("SPEED_WOUND %d %d %d %d %d %s %s\n",level.time,targ->health,take,mod,attacker?attacker->s.number:-1,attacker&&attacker->NPC_type?attacker->NPC_type:"-",inflictor&&inflictor->classname?inflictor->classname:"-");}'
    $text=$text.Replace($old,$add.Replace('REPORT',$fn)+"`n`t`t"+$old)
+  }elseif($name -eq 'NPC_spawn'){
+   $hook='client->ps.stats[STAT_MAX_HEALTH] = ent->NPC->stats.health;'
+   if($text.Split($hook,[StringSplitOptions]::None).Length -ne 2){throw 'Missing unique spawn hook'}
+   $fn=if($sp){'gi.Printf'}else{'Com_Printf'}
+   $text=$text.Replace($hook,$hook+' if (ent->NPC_type) '+$fn+'("QA_SPAWN_HP %d %d %s %d\n",level.time,ent->s.number,ent->NPC_type,client->pers.maxHealth);')
   }elseif($name -eq 'g_active'){
    $a=if($sp){'void ClientThink_real( gentity_t *ent, usercmd_t *ucmd )'}else{'void ClientThink_real_GProfBody( gentity_t *ent ) {'}
    $b=if($sp){'qboolean	inSpinFlipAttack = PM_AdjustAnglesForSpinningFlip( ent, ucmd, qfalse );'}else{'ucmd = &ent->client->pers.cmd;'}

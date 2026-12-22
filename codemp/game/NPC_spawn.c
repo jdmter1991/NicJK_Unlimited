@@ -1081,7 +1081,20 @@ void NPC_Begin (gentity_t *ent)
 			//&& ent->client->NPC_class != CLASS_DESANN
 			&& ent->client->NPC_class != CLASS_JEDI )
 		{// up everyone except jedi
-			ent->NPC->stats.health += ent->NPC->stats.health/4 * g_npcspskill.integer; // 100% on easy, 125% on medium, 150% on hard
+			// Match SP's boss curve after map overrides and class exemptions.
+			if ( level.gametype == GT_SINGLE_PLAYER && ent->NPC_type &&
+				( !Q_stricmp( ent->NPC_type, "tavion_sith_sword" ) ||
+				  !Q_stricmp( ent->NPC_type, "tavion_scepter" ) ||
+				  !Q_stricmp( ent->NPC_type, "kyle_boss" ) ||
+				  !Q_stricmp( ent->NPC_type, "alora_dual" ) ||
+				  !Q_stricmp( ent->NPC_type, "alora_boss" ) ) )
+			{
+				ent->NPC->stats.health = (int)ceil( ent->NPC->stats.health * ( 0.75f + 0.25f * g_npcspskill.value ) );
+			}
+			else
+			{
+				ent->NPC->stats.health += ent->NPC->stats.health/4 * g_npcspskill.integer;
+			}
 		}
 
 		client->pers.maxHealth = client->ps.stats[STAT_MAX_HEALTH] = ent->NPC->stats.health;

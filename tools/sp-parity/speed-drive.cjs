@@ -14,6 +14,7 @@ const maps=only==='all'?order:only.split(',');
 if(!maps.length||maps.some(m=>!plan.maps.some(v=>v.map===m)||!/^\w+$/.test(m)))throw Error('Unknown map');
 const routes=JSON.parse(fs.readFileSync(path.join(run,'inputs.json'))),input=path.join(process.env.NICJK_QA_INPUT,'inputs.txt');
 const teleport=fs.existsSync(path.join(run,'trigger-plan.json'));
+const darkChoice=teleport&&process.env.NICJK_QA_ROSH_CHOICE==='dark';
 const saved=fs.existsSync(results)?fs.readFileSync(results,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];
 let i=saved.length;
 if(saved.some((r,j)=>r.map!==maps[j]||r.side!==side||r.speed!==speed||r.requestedSkill!==skill||r.escort!==escort))throw Error('Resume original plan only');
@@ -40,13 +41,15 @@ function setup(){
  let vals=teleport?goals:goals.map(([x,y,z,reach=53,action=0,ms=0])=>[x,y,z,reach,action,ms]);
  if(teleport&&vals.some(a=>a.length!==8))throw Error('Use trigger coordinates with the trigger probe');
  if(vals.some(a=>a.some(v=>!Number.isFinite(v))))throw Error('invalid goal');
+ if(darkChoice&&m==='taspir2')vals=vals.map(a=>a[0]===1218?[1218,9,...a.slice(2)]:a);
  write(input,[m,...vals.map(a=>a.join(' '))].join('\n'));
  write(path.join(out,'inputs-'+i+'.txt'),fs.readFileSync(input,'utf8'));
  write(file(slot(i+1)),'// running');
+ const choiceInit=teleport&&m==='taspir2'?'set qaMercy "'+(sp?'weapon 1':'sv_saberswitch')+'"\n':'';
  const h=sp?'set g_saber saber_sidious_hd\nset g_saber2 ""\nset g_saber_type single\nset g_saber_color red\nsex m\ng_char_model nicsithsidious_vanilla':'set saber1 saber_sidious_hd\nset saber2 none\nset color1 0\nsex male\nheadmodel nicsithsidious_vanilla/default\ncg_debugAnim 0';
  const late=sp&&m==='t2_rancor';
  const trace=teleport||process.env.NICJK_SPEED_POSES==='1';
- return ['echo SPEED_BEGIN_'+i,'fixedtime 0','timescale 1','g_ICARUSDebug 5','set '+skillName+' '+skill,late?'developer 0':'developer 1','model nicsithsidious_vanilla/default',h,!sp&&trace?'cg_debugAnim -2':'','set sv_crashStacks 1','devmap '+m,'wait '+(late?20:6),'developer 1','g_ICARUSDebug 5','com_maxfps '+(speed===1?60:speed*20),'fixedtime '+(speed===1?0:50),'wait 12','mapname',skillName,'fixedtime','timescale',sp?'model':'headmodel','sex',sp?'g_saber\ng_saber2\ng_char_model':'saber1\nsaber2\nwhich models/players/_humanoid/_humanoid.gla','which models/weapons2/saber_sidious_hd/saber_w.glm','echo SPEED_READY_'+i,'set qaPulse "wait 10;exec '+slot(i+1)+';vstr qaPulse"'].join('\n');
+ return choiceInit+['echo SPEED_BEGIN_'+i,'fixedtime 0','timescale 1','g_ICARUSDebug 5','set '+skillName+' '+skill,late?'developer 0':'developer 1','model nicsithsidious_vanilla/default',h,!sp&&trace?'cg_debugAnim -2':'','set sv_crashStacks 1','devmap '+m,'wait '+(late?20:6),'developer 1','g_ICARUSDebug 5','com_maxfps '+(speed===1?60:speed*20),'fixedtime '+(speed===1?0:50),'wait 12','mapname',skillName,'fixedtime','timescale',sp?'model':'headmodel','sex',sp?'g_saber\ng_saber2\ng_char_model':'saber1\nsaber2\nwhich models/players/_humanoid/_humanoid.gla','which models/weapons2/saber_sidious_hd/saber_w.glm','echo SPEED_READY_'+i,'set qaPulse "wait 10;exec '+slot(i+1)+';vstr qaPulse"'].join('\n');
 }
 if(pid==='prepare'){
  // QA_FILE is compiled into each game DLL. A relocated probe otherwise
@@ -93,11 +96,13 @@ function consume(){
   // The saber droid unlocks 121 only after combat. Keep a live duel
   // distinct from a stalled movement command or a new camera.
   if(teleport&&((r.map==='t1_surprise'&&/^SPEED_DUEL t1_surprise \d+ 730 \d+ \d+$/.test(s))||
+    (r.map==='vjun3'&&/^SPEED_DUEL vjun3 \d+ 582 \d+ \d+$/.test(s))||
     (r.map==='t1_sour'&&/^SPEED_DUEL t1_sour \d+ (?:555|556|544) \d+ \d+$/.test(s))||
     (r.map==='yavin2'&&/^SPEED_DUEL yavin2 \d+ 126 \d+ \d+$/.test(s))||
     (r.map==='yavin1b'&&/^SPEED_DUEL yavin1b \d+ 21 \d+ \d+$/.test(s)))){
    r.lastDuel=+s.split(' ')[2];
   }
+  if(teleport&&r.map==='taspir2'&&/player\(0\).*SET_CENTERTEXT.*SP_INGAME_LSDS_CHOICE/i.test(s))r.choicePrompt=true;
   if(/^SPEED_FRAME /.test(s)){
    let [,m,t,c,k,n,x,y,z,yaw,hp,weapon]=s.split(' ');if(m.toLowerCase()!==r.map)continue;
    if(!r.loaded){r.loaded=now();r.first=+t;r.progress=+t}
@@ -138,6 +143,12 @@ async function runClient(){
   try{consume()}catch(e){if(!['EBUSY','EACCES','EPERM'].includes(e.code))throw e}
   let alive=true;try{process.kill(Number(pid),0)}catch(e){if(e.code==='ESRCH')alive=false;else throw e}
   if(check()){if(alive)write(file(slot(i+1)),'quit');return}
+  // Use the ordinary saber toggle once, only after Rosh's choice is live.
+  // The client may execute this file several times before the next poll.
+  if(alive&&!darkChoice&&r.choicePrompt&&!r.mercyAt&&!r.cam&&r.hp>0&&!r.exit&&!r.failure){
+   write(file(slot(i+1)),'vstr qaMercy\nset qaMercy ""');
+   r.mercyAt=r.last;
+  }
   let status='';
   if(r.exit)status='exit-trigger';
   else if(r.failure)status='mission-failed';
