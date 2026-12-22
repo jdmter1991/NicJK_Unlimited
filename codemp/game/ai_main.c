@@ -6089,6 +6089,7 @@ static void BotUpdateInput_Head(bot_state_t* bs, int time, int elapsed_time, bot
 	}
 	//convert the bot input to a usercmd
 	BotInputToUserCommand_Head(bs, bi, &bs->lastucmd, bs->cur_ps.delta_angles, time, bs->noUseTime);
+	G_RotsBotCommand(bs->client, bs->settings.skill, &bs->lastucmd, bi->viewangles);	// NicJK: a Revenge of the Sith fighter
 }
 
 static void BotUpdateInput_Tail(bot_state_t* bs, bot_input_t* bi) {

@@ -1620,6 +1620,8 @@ void StopFollowing( gentity_t *ent ) {
 	for ( i=0; i<PW_NUM_POWERUPS; i++ )
 		ent->client->ps.powerups[i] = 0;
 
+	G_RotsSetFlag( ent );	// NicJK: they may have watched a Revenge of the Sith fighter
+
 	SetClientViewAngle( ent, ent->client->ps.viewangles ); //Fix viewangles getting fucked up when we stop spectating someone?
 }
 

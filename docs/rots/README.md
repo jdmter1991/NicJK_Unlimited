@@ -17,17 +17,24 @@ copy of the game. The tools only read that copy, they never change it.
 |---|---|
 | Readers for the game's archives, meshes, animations and tables | done, tested against real data |
 | Export of 15 bodies with their hilts and 2,759 animations on the original skeletons | done, compared with the original's own skinning; seen in the game with the right pose, textures and hilt (standing only) |
-| Exact motion between two frames (`codemp/rd-common/g2_bonemix.h`) | written for all four renderers, measured; the Vulkan renderer and the dedicated server are built, the others not yet |
-| Original movement and combat | in work: the complete reader of the moves and the program part that plays them |
-| JA-native characters, porting tool, menus, comparison with the original | not started |
+| Exact motion between two frames (`codemp/rd-common/g2_bonemix.h`) | written for all four renderers, measured, all four built; only Vulkan has been looked at in the game |
+| Reader of the moves (`rots.py moves`) and the data file for the engine (`rots.py dat`) | written; 1,497 sequences and 289 functions of the original read without a gap |
+| Original movement and combat (`codemp/game/bg_rots*.c`, `g_rots.c`, `cg_rots.c`) | written: movement, combination trees, blocks, counters, saber lock, Force powers, thrown saber, deflecting shots, reactions, computer opponents. Tested in a program without the engine (`tests/rots`); tests in the game have only begun |
+| JA-native characters (`rots.py ja`) and porting tool (`rots.py port`) | written, being checked by a second reader |
+| Window with a view of models and animations (`rots.py serve`) | written, tests pass; not yet part of Durasteel Studio |
+| Comparison with the original, regression tests | not started |
 
-The bodies can be chosen as player models (`rots_anakin`, `rots_yoda` ...), but they only borrow a few animations under Jedi Academy rules; their own combat is not
-there yet. All other modes of NicJK behave as before.
+Servers and players without `rots.dat` and the bodies see no difference: every hook asks first whether the player is such a fighter.
+Settings: `g_rotsCombat` (0 = the bodies are shown as an ordinary character), `g_rotsRating`, `g_rotsDamageToOthers`, `g_rotsDamageFromOthers`.
 
 ## Tools
 
     python tools/rots/rots.py check  GAME              checks that all archives are complete and readable
     python tools/rots/rots.py native GAME -o FOLDER    writes the bodies, hilts and animations for NicJK
+    python tools/rots/rots.py dat    GAME -o FOLDER    writes the moves of the fighters as rots.dat
+    python tools/rots/rots.py ja     GAME JA -o FOLDER writes the characters on Jedi Academy's skeleton (JA = its base folder)
+    python tools/rots/rots.py port   --help            player models of Jedi Academy on the original skeletons, chosen one by one
+    python tools/rots/rots.py serve  GAME --ja JA --open   all of this in a window
 
     --bodies-only                                      with `native`: leaves the skeletons and animations as they are
 

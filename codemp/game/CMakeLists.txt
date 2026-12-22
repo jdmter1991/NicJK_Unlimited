@@ -33,6 +33,7 @@ endif(WIN32)
 set(MPGameDefines ${MPSharedDefines} "_GAME" )
 set(MPGameGameFiles
 	"${MPDir}/game/ai_main.c"
+	"${MPDir}/game/ai_rots.c"
 	"${MPDir}/game/ai_util.c"
 	"${MPDir}/game/ai_wpnav.c"
 	"${MPDir}/game/AnimalNPC.c"
@@ -43,6 +44,11 @@ set(MPGameGameFiles
 	"${MPDir}/game/bg_misc.c"
 	"${MPDir}/game/bg_panimate.c"
 	"${MPDir}/game/bg_pmove.c"
+	"${MPDir}/game/bg_rots.c"
+	"${MPDir}/game/bg_rots_body.c"
+	"${MPDir}/game/bg_rots_force.c"
+	"${MPDir}/game/bg_rots_rules.c"
+	"${MPDir}/game/bg_rots_script.c"
 	"${MPDir}/game/bg_saber.c"
 	"${MPDir}/game/bg_saber_jk2.c"
 	"${MPDir}/game/bg_saberLoad.c"
@@ -77,6 +83,7 @@ set(MPGameGameFiles
 	"${MPDir}/game/g_nav.c"
 	"${MPDir}/game/g_navnew.c"
 	"${MPDir}/game/g_object.c"
+	"${MPDir}/game/g_rots.c"
 	"${MPDir}/game/g_saga.c"
 	"${MPDir}/game/g_session.c"
 	"${MPDir}/game/g_spawn.c"

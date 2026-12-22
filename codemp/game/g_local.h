@@ -679,6 +679,8 @@ struct gentity_s {
 	// OpenJK add
 	int			useDebounceTime;	// for cultist_destroyer
 	qboolean	isLogical;		// Determines if this ent is logical or not
+
+	int			rotsShot;		// NicJK: what a ROTS fighter has answered to this shot (g_rots.c)
 };
 
 #define DAMAGEREDIRECT_HEAD		1
@@ -867,6 +869,8 @@ typedef struct clientPersistant_s {
 	//int		movementStyle; //move this to session data
 
 	char		saber1[MAX_QPATH], saber2[MAX_QPATH];
+	char		rotsModel[MAX_QPATH];	// NicJK: the model in force, once a ROTS fighter's was asked for (g_rots.c)
+	qboolean	rotsSupport;			// NicJK: this player's game can predict ROTS fighters
 
 	int			vote, teamvote; // 0 = none, 1 = yes, 2 = no
 
@@ -1932,6 +1936,34 @@ const char *G_GetStringEdString(char *refSection, char *refName);
 //
 char *ClientConnect( int clientNum, qboolean firstTime, qboolean isBot );
 qboolean ClientUserinfoChanged( int clientNum );
+
+// NicJK: the fighters of "Revenge of the Sith" (g_rots.c)
+struct rotsBody_s;
+int G_RotsRules( void );
+int G_RotsDataSum( void );
+void G_RotsShutdown( void );
+const char *G_ClientModel( gentity_t *ent, const char *userinfo );
+void G_RotsUserinfo( gentity_t *ent, const char *userinfo );
+void G_RotsBeforeSpawn( gentity_t *ent, char *userinfo );
+const struct rotsBody_s *G_RotsBody( const gentity_t *ent );
+void G_RotsSpawn( gentity_t *ent );
+void G_RotsSetFlag( gentity_t *ent );
+void G_RotsDisconnect( int clientNum );
+void G_RotsFollow( gentity_t *watcher );
+void G_RotsBeforeMove( gentity_t *ent, pmove_t *move );
+void G_RotsEndFrame( void );
+qboolean G_RotsSaberUpdate( gentity_t *self );
+qboolean G_RotsPose( gentity_t *self );
+float G_RotsYaw( const gentity_t *ent );
+qboolean G_RotsMayHurt( const gentity_t *attacker, const gentity_t *target );
+void G_RotsBotCommand( int clientNum, float skill, usercmd_t *cmd, vec3_t viewangles );	// ai_rots.c
+qboolean G_RotsNpcThink( gentity_t *self );
+const char *G_RotsNpcModel( gentity_t *ent, const char *model );
+int G_RotsBlocks( gentity_t *self, const vec3_t point, qboolean projectile, int means, int attackStrength );
+void G_RotsShotFlies( gentity_t *shot );
+qboolean G_RotsShotTouches( gentity_t *target, gentity_t *shot, const vec3_t normal );
+int G_RotsTakes( gentity_t *target, const gentity_t *attacker, int take, int means );
+void Svcmd_Rots_f( void );
 void ClientDisconnect( int clientNum );
 void ClientBegin( int clientNum, qboolean allowTeamReset );
 void G_BreakArm(gentity_t *ent, int arm);

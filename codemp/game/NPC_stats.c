@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "b_local.h"
 #include "b_public.h"
 #include "anims.h"
+#include "bg_rots_body.h"
 #include "ghoul2/G2.h"
 
 extern qboolean NPCsPrecached;
@@ -3644,6 +3645,10 @@ Ghoul2 Insert Start
 					trap->Cvar_VariableStringBuffer( "model", model, sizeof( model ) );
 				}
 			}
+			if ( BG_RotsBody( model ) )
+			{//NicJK: its own skeleton has no animations for the campaign's scenes
+				Q_strncpyz( model, BG_RotsBody( model )->standIn, sizeof( model ) );
+			}
 			if ( !model[0] )
 			{
 				Q_strncpyz( model, "kyle", sizeof( model ) );
@@ -3655,6 +3660,10 @@ Ghoul2 Insert Start
 				Q_strncpyz( customSkin, slash + 1, sizeof( customSkin ) );
 			}
 			Q_strncpyz( playerModel, model, sizeof( playerModel ) );
+		}
+		if ( BG_RotsBody( playerModel ) )
+		{//NicJK: a fighter of "Revenge of the Sith" (g_rots.c), or the character that stands in where they are off
+			Q_strncpyz( playerModel, G_RotsNpcModel( NPC, playerModel ), sizeof( playerModel ) );
 		}
 		SetupGameGhoul2Model(NPC, playerModel, customSkin);
 

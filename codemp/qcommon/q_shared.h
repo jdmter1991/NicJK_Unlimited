@@ -1440,7 +1440,9 @@ typedef enum
 	GENCMD_BOW,
 	GENCMD_MEDITATE,
 	GENCMD_FLOURISH,
-	GENCMD_GLOAT
+	GENCMD_GLOAT,
+	GENCMD_ROTS_TARGET_NEXT = 32,	// NicJK: for Revenge of the Sith fighters, 32 to 47
+	GENCMD_ROTS_TARGET_PREV
 } genCmds_t;
 
 // usercmd_t is sent to the server each client frame

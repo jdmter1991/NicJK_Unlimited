@@ -1826,6 +1826,7 @@ svcmd_t svcmds[] = {
 	{ "removeip",					Svcmd_RemoveIP_f,					qfalse },
 	{ "renameAccount",				Svcmd_RenameAccount_f,				qfalse },
 	{ "resetScores",				Svcmd_ResetScores_f,				qfalse },
+	{ "rots",						Svcmd_Rots_f,						qfalse },	// NicJK: the fighters of "Revenge of the Sith"
 	{ "runscript",					Svcmd_RunScript_f,					qfalse },	// NicJK campaign (SP)
 	{ "npc",						Svcmd_CampaignNPC_f,						qfalse },	// NicJK campaign (SP's server npc command)
 	{ "use",						Svcmd_Use_f,						qfalse },	// NicJK campaign (SP's, a cheat)

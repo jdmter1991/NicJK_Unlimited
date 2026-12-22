@@ -215,7 +215,7 @@ qboolean G_PlayerHasCustomSkeleton(gentity_t *ent)
 	{
 		char userinfo[MAX_INFO_STRING];
 		trap->GetUserinfo( ent->s.number, userinfo, sizeof( userinfo ) );
-		return BG_OwnSkeletonModel( Info_ValueForKey( userinfo, "model" ) );
+		return BG_OwnSkeletonModel( G_ClientModel( ent, userinfo ) );
 	}
 }
 
@@ -1954,7 +1954,7 @@ void TryUse( gentity_t *ent )
 
 	if (target && target->m_pVehicle && target->client &&
 		target->s.NPC_class == CLASS_VEHICLE &&
-		!ent->client->ps.zoomMode)
+		!ent->client->ps.zoomMode && !BG_IsRots(&ent->client->ps)) // NicJK: Revenge of the Sith fighters have no animations for riding
 	{ //if target is a vehicle then perform appropriate checks
 		Vehicle_t *pVeh = target->m_pVehicle;
 

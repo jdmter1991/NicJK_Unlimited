@@ -2393,6 +2393,8 @@ typedef struct cgs_s {
 	int			jcinfo2;
 	int         taystJKinfo;
 	int         manualBlock;	// server's g_manualBlock: the Manual Block Button is allowed (for predicting it)
+	int         rotsRules;		// NicJK server's rules for the fighters of "Revenge of the Sith", 0 = none (G_RotsRules)
+	int         rotsDataSum;	// and the sum of its rots.dat
 	int         jk2_102sabersystem;	// server's g_jk2_102sabersystem (JK2 1.02 saber system)
 	int			exLedgeGrab;		// NicJK server's g_ledgeGrab (the ledge grab)
 	int			exSPAttacks;	// NicJK server's g_spAttacks (the Single Player attacks)
@@ -2956,6 +2958,21 @@ void CG_PoseArmIK( centity_t *cent, const vec3_t rootAngles );
 void CG_PoseFlinch( centity_t *cent, int health );
 void CG_PoseClear( void );
 float CG_PoseLegsYaw( centity_t *cent );
+
+// cg_rots.c: the fighters of "Revenge of the Sith"
+int CG_RotsDataSum( void );
+void CG_RotsRestart( void );
+void CG_RotsShutdown( void );
+qboolean CG_IsRots( const centity_t *cent );
+qboolean CG_RotsCorpse( centity_t *corpse, int clientNum );
+qboolean CG_RotsBeginPrediction( void );
+void CG_RotsSetPrediction( pmove_t *move );
+void CG_RotsKeepPrediction( void );
+void CG_RotsOwnEntity( centity_t *cent );
+void CG_RotsEndFrame( void );
+qboolean CG_RotsAnimate( centity_t *cent );
+void CG_RotsState_f( void );
+void CG_RotsDrawHud( void );
 int CG_TorsoAnimShown( centity_t *cent );
 int CG_DualLightningAnim( centity_t *cent, int anim );
 int CG_LegsAnimShown( centity_t *cent );				// NicJK: the legs' animation drawn (cg_players.c)

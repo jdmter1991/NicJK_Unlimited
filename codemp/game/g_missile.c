@@ -624,6 +624,11 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace ) {
 		return;
 	}
 
+	if ( !isKnockedSaber && G_RotsShotTouches( other, ent, trace->plane.normal ) )
+	{	// a fighter of "Revenge of the Sith" has turned it
+		return;
+	}
+
 	if (other->takedamage && other->client &&
 		ent->s.weapon != WP_ROCKET_LAUNCHER &&
 		ent->s.weapon != WP_THERMAL &&
@@ -1189,6 +1194,11 @@ void G_RunMissile_GProfBody( gentity_t *ent ) {
 	{
 		isKnockedSaber = qtrue;
 		ent->s.pos.trType = TR_GRAVITY;
+	}
+
+	if ( !isKnockedSaber )
+	{
+		G_RotsShotFlies( ent );
 	}
 
 	// get current position

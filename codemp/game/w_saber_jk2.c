@@ -559,6 +559,12 @@ int WP_SaberCanBlock_JK2( gentity_t *self, vec3_t point, int dflags, int mod, qb
 	extern qboolean PM_SaberInTransition( int move );
 	const qboolean manualFromMove = ( manual && ( PM_SaberInReturn( self->client->ps.saberMove )
 		|| PM_SaberInTransition( self->client->ps.saberMove ) ) ) ? qtrue : qfalse;
+	const int rots = point ? G_RotsBlocks( self, point, projectile, mod, attackStr ) : -1;
+
+	if ( rots >= 0 )
+	{	// a fighter of "Revenge of the Sith" blocks by the rules of that game (g_rots.c)
+		return rots;
+	}
 
 	if ( manual )
 	{	// NicJK: the Manual Block Button held - always blocks while block points remain (as WP_SaberCanBlock)

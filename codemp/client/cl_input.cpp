@@ -281,6 +281,18 @@ void IN_GenCMD19( void )
 	cl.gcmdValue = GENCMD_SABERATTACKCYCLE;
 }
 
+static void IN_RotsTargetNext( void )
+{
+	cl.gcmdSendValue = qtrue;
+	cl.gcmdValue = GENCMD_ROTS_TARGET_NEXT;
+}
+
+static void IN_RotsTargetPrev( void )
+{
+	cl.gcmdSendValue = qtrue;
+	cl.gcmdValue = GENCMD_ROTS_TARGET_PREV;
+}
+
 void IN_GenCMD20( void )
 {
 	cl.gcmdSendValue = qtrue;
@@ -1854,6 +1866,10 @@ static const cmdList_t inputCmds[] =
 	{ "flourish", "Flourish", IN_GenCMD30, NULL },
 	{ "gloat", "Gloat", IN_GenCMD31, NULL },
 	{ "useGivenForce", "Use specified force power", IN_UseGivenForce, NULL },
+	{ "+rots_target", "Revenge of the Sith fighters: hold and move the mouse towards an enemy to choose them", IN_Button15Down, NULL },
+	{ "-rots_target", NULL, IN_Button15Up, NULL },
+	{ "rots_target_next", "Revenge of the Sith fighters: choose the next enemy to the right", IN_RotsTargetNext, NULL },
+	{ "rots_target_prev", "Revenge of the Sith fighters: choose the next enemy to the left", IN_RotsTargetPrev, NULL },
 	{ "automap_button", "Show/hide automap", IN_AutoMapButton, NULL },
 	{ "automap_toggle", "Show/hide radar", IN_AutoMapToggle, NULL },
 	{ "voicechat", "Open voice chat menu", IN_VoiceChatButton, NULL },

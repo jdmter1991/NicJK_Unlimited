@@ -2370,6 +2370,11 @@ qboolean BG_CanItemBeGrabbed( int gametype, const entityState_t *ent, const play
 
 	item = &bg_itemlist[ent->modelindex];
 
+	if ( ps && BG_IsRots( ps ) && ( item->giType == IT_WEAPON || item->giType == IT_AMMO || item->giType == IT_HOLDABLE || item->giType == IT_ARMOR ) )
+	{ // NicJK: a Revenge of the Sith fighter has only the saber
+		return qfalse;
+	}
+
 	if ( ps )
 	{
 		if ( ps->trueJedi )
@@ -3081,6 +3086,8 @@ This is done after each set of usercmd_t on the server,
 and after local prediction on the client
 ========================
 */
+void BG_RotsSendState( const playerState_t *ps, entityState_t *s );	// bg_pmove_rots.c
+
 void BG_PlayerStateToEntityState( playerState_t *ps, entityState_t *s, qboolean snap ) {
 	int		i;
 
@@ -3261,6 +3268,13 @@ void BG_PlayerStateToEntityState( playerState_t *ps, entityState_t *s, qboolean 
 	s->customRGBA[3] = ps->customRGBA[3];
 
 	s->m_iVehicleNum = ps->m_iVehicleNum;
+
+#ifndef UI_BUILD
+	if ( BG_IsRots( ps ) )
+	{ // NicJK: which animation, which frame, and the way the body faces
+		BG_RotsSendState( ps, s );
+	}
+#endif
 }
 
 /*
@@ -3273,6 +3287,11 @@ and after local prediction on the client
 */
 void BG_PlayerStateToEntityStateExtraPolate( playerState_t *ps, entityState_t *s, int time, qboolean snap ) {
 	BG_PlayerStateToEntityState( ps, s, snap );
+
+	if ( BG_IsRots( ps ) )
+	{ // NicJK: its way is that of its animation, nothing to guess; trDuration carries the animation
+		return;
+	}
 
 	// send the position moving on from the last command so clients can extrapolate it
 	s->pos.trType = TR_LINEAR_STOP;

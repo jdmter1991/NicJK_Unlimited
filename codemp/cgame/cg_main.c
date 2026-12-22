@@ -3536,6 +3536,8 @@ void CG_Shutdown( void )
 
 	// don't advertise our capabilities to whatever cgame loads next
 	trap->Cvar_Set( "taystJKcgflags", "0" );
+	trap->Cvar_Set( "rotsdat", "0" );
+	CG_RotsShutdown();
 }
 
 /*

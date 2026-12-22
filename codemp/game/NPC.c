@@ -1988,6 +1988,13 @@ void NPC_Think ( gentity_t *self)//, int msec )
 		return;
 	}
 
+	if ( G_RotsNpcThink( self ) )
+	{	// NicJK: a Revenge of the Sith fighter thinks for itself (ai_rots.c)
+		trap->ICARUS_MaintainTaskManager( self->s.number );
+		VectorCopy( self->r.currentOrigin, self->client->ps.origin );
+		return;
+	}
+
 	self->nextthink = level.time + FRAMETIME/2;
 
 

@@ -6178,6 +6178,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 			}
 		}
 		BotStyle_NoteHit( attacker, targ, take, mod );	// (bots learn which saber style fares how against which - records only)
+		take = G_RotsTakes( targ, attacker, take, mod );	// (the fighters of "Revenge of the Sith")
 		targ->health = targ->health - take;
 
 		if ( (targ->flags&FL_UNDYING) )

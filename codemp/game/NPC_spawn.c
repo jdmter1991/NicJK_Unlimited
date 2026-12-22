@@ -1302,6 +1302,7 @@ void NPC_Begin (gentity_t *ent)
 	}
 
 	ChangeWeapon( ent, ent->client->ps.weapon );//yes, again... sigh
+	G_RotsSpawn( ent );	// NicJK: with the body of a Revenge of the Sith fighter it fights as one
 
 	if ( !(ent->spawnflags & SFB_STARTINSOLID) )
 	{//Not okay to start in solid

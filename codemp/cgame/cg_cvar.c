@@ -289,9 +289,17 @@ static void CG_UpdateTaystJKCGFlags( void ) {
 	int flags = 0;
 
 	flags |= TAYSTJK_CGFLAG_SCORE_DEATHS;
+	if ( CG_RotsDataSum() )
+		flags |= TAYSTJK_CGFLAG_ROTS;
 
 	if ( taystJKcgflags.integer != flags )
 		trap->Cvar_Set( "taystJKcgflags", va( "%i", flags ) );
+}
+
+// NicJK: the sum of the own rots.dat, for the server
+static void CG_UpdateRotsData( void ) {
+	if ( rotsdat.integer != CG_RotsDataSum() )
+		trap->Cvar_Set( "rotsdat", va( "%i", CG_RotsDataSum() ) );
 }
 
 static const cvarTable_t cvarTable[] = {

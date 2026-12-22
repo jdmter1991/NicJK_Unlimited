@@ -69,6 +69,10 @@ static void PmoveSingle_JK2( pmove_t *pmove );
 qboolean PM_AdjustAngleForWallRun_JK2( playerState_t *ps, usercmd_t *ucmd, qboolean doMove );
 void BG_AdjustClientSpeed_JK2( playerState_t *ps, usercmd_t *cmd, int svTime );
 
+// the fighters of Revenge of the Sith (bg_pmove_rots.c, included at the end of this file); only used while BG_IsRots() is true
+int BG_RotsStepTime( int time, int msec );
+void PM_RotsMove( pmove_t *pmove );
+
 bgEntity_t *pm_entSelf = NULL;
 bgEntity_t *pm_entVeh = NULL;
 
@@ -14758,6 +14762,7 @@ void PM_ManualBlockStance( void ) {
 }
 
 void PmoveSingle (pmove_t *pmove) {
+	if ( BG_IsRots( pmove->ps ) ) { PM_RotsMove( pmove ); return; } // Revenge of the Sith (bg_pmove_rots.c)
 	if ( JK2SABER() && pmove->ps->clientNum < MAX_CLIENTS ) { BG_ManualBlockCmd( pmove->ps, &pmove->cmd ); PmoveSingle_JK2( pmove ); return; } // JK2 1.02 (bg_pmove_jk2.c)
 	qboolean stiffenedUp = qfalse;
 	float gDist = 0;
@@ -16541,6 +16546,9 @@ void Pmove (pmove_t *pmove) {
 				msec = 66;
 			}
 		}
+		if ( BG_IsRots( pmove->ps ) ) { // its steps end where its ticks do
+			msec = BG_RotsStepTime( pmove->ps->commandTime, msec );
+		}
 		pmove->cmd.serverTime = pmove->ps->commandTime + msec;
 
 		PmoveSingle( pmove );
@@ -16554,3 +16562,6 @@ void Pmove (pmove_t *pmove) {
 
 // JK2 1.02 movement (g_jk2_102sabersystem)
 #include "bg_pmove_jk2.c"
+
+// the fighters of Revenge of the Sith (g_rotsCombat)
+#include "bg_pmove_rots.c"

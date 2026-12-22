@@ -6129,6 +6129,7 @@ void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd ) {
 }
 void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 {
+	if ( self && self->client && BG_IsRots( &self->client->ps ) ) { return; } // NicJK: a Revenge of the Sith fighter has the Force of its own game (g_rots.c)
 	if ( JK2SABER() && self && !self->NPC ) { WP_ForcePowersUpdate_JK2(self, ucmd); return; } // JK2 1.02 (w_force_jk2.c)
 	int			i;//, holo, holoregen;
 	int			prepower = 0;

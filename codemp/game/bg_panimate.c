@@ -3523,6 +3523,11 @@ void BG_SetAnimFinal(playerState_t *ps, animation_t *animations,
 {
 	float editAnimSpeed = 1;
 
+	if ( BG_IsRots( ps ) )
+	{ // NicJK: a Revenge of the Sith fighter plays the animations of its own game (bg_pmove_rots.c)
+		return;
+	}
+
 	if (!animations)
 	{
 		return;

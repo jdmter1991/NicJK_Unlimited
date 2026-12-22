@@ -2767,7 +2767,8 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 	}
 
 	// set model
-	Q_strncpyz(model, Info_ValueForKey(userinfo, "model"), sizeof(model));
+	G_RotsUserinfo(ent, userinfo);
+	Q_strncpyz(model, G_ClientModel(ent, userinfo), sizeof(model));
 
 	if (d_perPlayerGhoul2.integer && Q_stricmp(model, client->modelname)) {
 		Q_strncpyz(client->modelname, model, sizeof(client->modelname));
@@ -2992,7 +2993,8 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 	// only going to be true for allowable server-side custom skeleton cases
 	if (modelChanged) {
 		// update the server g2 instance if appropriate
-		char* modelname = Info_ValueForKey(userinfo, "model");
+		char modelname[MAX_QPATH];
+		Q_strncpyz(modelname, G_ClientModel(ent, userinfo), sizeof(modelname));
 		SetupGameGhoul2Model(ent, modelname, NULL);
 
 		if (ent->ghoul2 && ent->client)
@@ -3289,7 +3291,7 @@ void ClientBegin( int clientNum, qboolean allowTeamReset ) {
 	gentity_t	*ent;
 	gclient_t	*client;
 	int			flags, i;
-	char		userinfo[MAX_INFO_VALUE], *modelname;
+	char		userinfo[MAX_INFO_VALUE], modelname[MAX_QPATH];
 	int			spawnCount;
 
 	ent = g_entities + clientNum;
@@ -3409,7 +3411,7 @@ void ClientBegin( int clientNum, qboolean allowTeamReset ) {
 
 	// First time model setup for that player.
 	trap->GetUserinfo( clientNum, userinfo, sizeof(userinfo) );
-	modelname = Info_ValueForKey (userinfo, "model");
+	Q_strncpyz(modelname, G_ClientModel(ent, userinfo), sizeof(modelname));
 	SetupGameGhoul2Model(ent, modelname, NULL);
 
 	if (g_playerLog.integer && ent && ent->client && !(ent->r.svFlags & SVF_BOT))
@@ -3683,6 +3685,11 @@ void G_UpdateClientAnims(gentity_t *self, float animSpeedScale)
 	static float animSpeed, lAnimSpeedScale;
 	qboolean setTorso = qfalse;
 	const animation_t *remapAnims = G_AnimRemap_Visual(self);
+
+	if ( G_RotsPose( self ) )
+	{ // NicJK: a Revenge of the Sith fighter
+		return;
+	}
 
 	torsoAnim = (self->client->ps.torsoAnim);
 	legsAnim = (self->client->ps.legsAnim);
@@ -4279,6 +4286,7 @@ void ClientSpawn(gentity_t *ent) {
 
 	//first we want the userinfo so we can see if we should update this client's saber -rww
 	trap->GetUserinfo( index, userinfo, sizeof( userinfo ) );
+	G_RotsBeforeSpawn( ent, userinfo );
 
 	for ( i=0; i<MAX_SABERS; i++ )
 	{
@@ -4486,7 +4494,7 @@ void ClientSpawn(gentity_t *ent) {
 		vec3_t colorOverride = {0.0f};
 
 		VectorClear( colorOverride );
-		Q_strncpyz( model, Info_ValueForKey( userinfo, "model" ), sizeof( model ) );
+		Q_strncpyz( model, G_ClientModel( ent, userinfo ), sizeof( model ) );
 
 		BG_ValidateSkinForTeam( model, skin, savedSess.sessionTeam, colorOverride );
 		if ( colorOverride[0] != 0.0f || colorOverride[1] != 0.0f || colorOverride[2] != 0.0f )
@@ -5114,7 +5122,7 @@ void ClientSpawn(gentity_t *ent) {
 
 	// Apply model scale (modelscale.cfg) to the drawn size and the box // Niksata Edit - FIX FOR /default
 	trap->GetUserinfo(ent - g_entities, userinfo, sizeof(userinfo));
-	G_ApplyPlayerModelScale(ent, Info_ValueForKey(userinfo, "model"), qtrue);
+	G_ApplyPlayerModelScale(ent, G_ClientModel(ent, userinfo), qtrue);
 
 	if (!level.intermissiontime) {
 		if (ent->client->sess.sessionTeam != TEAM_SPECTATOR) {
@@ -5199,6 +5207,8 @@ void ClientSpawn(gentity_t *ent) {
 	// initialize animations and other things
 
 	client->pers.haste = qfalse; //reset this upon respawn i guess
+
+	G_RotsSpawn( ent );	// NicJK: from here on a Revenge of the Sith fighter, or none any more
 
 	client->ps.commandTime = level.time - 100;
 	ent->client->pers.cmd.serverTime = level.time;
@@ -5290,6 +5300,7 @@ void ClientDisconnect( int clientNum ) {
 	}
 
 	G_CampaignClientDisconnect( clientNum );	// NicJK campaign: the slot's carried state goes with the player
+	G_RotsDisconnect( clientNum );
 
 //JAPRO - Serverside - Stop those pesky reconnect whores - Start
 	if (JK2O_FIXKILLCREDIT > 1 && (ent->health > 0) && !(ent->r.svFlags & SVF_BOT) && 0 <= ent->client->ps.otherKiller && ent->client->ps.otherKiller < MAX_CLIENTS && ent->client->ps.otherKillerTime > level.time && ent->client->sess.sessionTeam != TEAM_SPECTATOR)

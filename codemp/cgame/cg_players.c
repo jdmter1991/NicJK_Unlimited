@@ -4794,6 +4794,12 @@ static void CG_PlayerAnimation( centity_t *cent, int *legsOld, int *legs, float 
 		*legsOld = *legs = *torsoOld = *torso = 0;
 		return;
 	}
+	if ( CG_RotsAnimate( cent ) )
+	{ // NicJK: a Revenge of the Sith fighter (cg_rots.c)
+		*legsOld = *legs = *torsoOld = *torso = cent->pe.legs.frame;
+		*legsBackLerp = *torsoBackLerp = 0.0f;
+		return;
+	}
 
 	if (!PM_RunningAnim(cent->currentState.legsAnim) &&
 		!PM_WalkingAnim(cent->currentState.legsAnim))

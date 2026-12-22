@@ -583,6 +583,7 @@ void G_ShutdownGame( int restart ) {
 	G_CleanAllFakeClients(); //get rid of dynamically allocated fake client structs.
 
 	BG_ClearAnimsets(); //free all dynamic allocations made through the engine
+	G_RotsShutdown();
 
 //	Com_Printf("... Gameside GHOUL2 Cleanup\n");
 	while (i < MAX_GENTITIES)
@@ -4582,6 +4583,7 @@ void G_RunFrame( int levelTime ) {
 			GPZ_POP();
 		}
 	}
+	G_RotsEndFrame();	// NicJK: where everybody is in this snapshot, for the Revenge of the Sith fighters
 #ifdef _G_FRAME_PERFANAL
 	iTimer_ClientEndframe = trap->PrecisionTimer_End(timer_ClientEndframe);
 #endif

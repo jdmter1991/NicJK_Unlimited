@@ -1,0 +1,1213 @@
+/*
+===========================================================================
+Copyright (C) 2026, NicJK contributors
+
+This file is part of the NicJK source code, based on OpenJK.
+
+OpenJK is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License version 2 as
+published by the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, see <http://www.gnu.org/licenses/>.
+===========================================================================
+*/
+
+// The fighters of "Revenge of the Sith" on the client: the prediction of the own one, and the pose everybody is drawn with.
+// How they move and fight is in bg_rots.c and bg_pmove_rots.c, the same code as on the server.
+
+#include "cg_local.h"
+#include "ui/menudef.h"
+#include "game/bg_rots_body.h"
+#include "game/bg_pmove_rots.h"
+#include "ghoul2/G2.h"
+
+#define KEPT				1024	// states of the own fighter, one for each millisecond of command time
+#define PAST_FRAMES			64
+#define PAST_BODIES			64
+#define PAST_STEP			8		// ms between two of them
+#define SHOWN_SIMS			16
+#define STANDS_STILL		0.0001f	// as a speed: 0 would divide by zero, and every frame is set by hand
+#define GLIDE_MSEC			100		// a corrected direction fades in over so long
+
+typedef struct keptState_s {
+	int			time;				// command time
+	rotsSim_t	sim;
+	rotsMover_t	mover;
+} keptState_t;
+
+typedef struct pastBody_s {
+	int			entity;
+	vec3_t		origin;				// at the floor
+	vec3_t		velocity;
+	float		yaw;
+} pastBody_t;
+
+static struct {
+	int			time;
+	int			count;
+	pastBody_t	bodies[PAST_BODIES];
+} past[PAST_FRAMES];				// where the others were drawn
+static int	pastNewest;
+
+static struct {
+	rotsData_t	*data;
+	qboolean	tried;
+	keptState_t	*kept;				// KEPT of them
+} files;
+
+static struct {						// the own fighter, while it is predicted
+	qboolean	on;
+	rotsSim_t	sim;
+	rotsMover_t	mover;
+	rotsWorld_t	world;
+	rotsEnv_t	env;
+	rotsPm_t	pm;
+	int			newest;				// command time of the last state kept, 0 = none
+	int			spawn;				// number of the life
+
+	int			drawnTime;			// command time and direction of the last picture
+	float		drawnYaw;
+	float		yawError;
+	int			yawErrorTime;
+} own;
+
+// What of a fighter goes into a picture.
+typedef struct shown_s {
+	int		slot;
+	float	frame;
+	float	blendLeft;				// ticks; the new clip waits at its first frame
+	int		blend;					// ticks the whole change takes
+} shown_t;
+
+static struct {
+	void	*ghoul2;
+	int		slot;
+	int		time;
+	int		blendEnds;
+	qboolean	blending;
+	int		cueSlot;				// whose sounds have been played
+	float	cueFrame;				// up to here
+	int		cueTime;
+	int		pose;					// frame of the skeleton file
+	qboolean	layered;			// arms and torso have an animation of their own
+	int		layer;					// number of the layer they show, -1 = the same as the legs
+	int		layerEnds;				// of its blending
+} drawn[MAX_GENTITIES];
+
+/*
+===============================================================================
+
+THE FILE
+
+===============================================================================
+*/
+
+static rotsData_t *Data_Read( void )
+{
+	fileHandle_t	f = 0;
+	const int		size = trap->FS_Open( ROTS_DAT_PATH, &f, FS_READ );
+	char			error[256] = "it is empty";
+	rotsData_t		*data = NULL;
+	void			*file;
+
+	if ( !f )
+	{
+		return NULL;
+	}
+	file = size > 0 ? malloc( size ) : NULL;
+	if ( file )
+	{
+		trap->FS_Read( file, size, f );
+		data = BG_RotsLoad( file, size, error, sizeof( error ) );
+		free( file );
+	}
+	trap->FS_Close( f );
+	if ( !data )
+	{
+		trap->Print( S_COLOR_YELLOW "%s cannot be used: %s\n", ROTS_DAT_PATH, error );
+	}
+	return data;
+}
+
+static const rotsData_t *Own_File( void )
+{
+	if ( !files.tried )
+	{
+		files.tried = qtrue;
+		files.data = Data_Read();
+		files.kept = files.data ? (keptState_t *)calloc( KEPT, sizeof( keptState_t ) ) : NULL;
+		if ( files.data && !files.kept )
+		{
+			BG_RotsFree( files.data );
+			files.data = NULL;
+		}
+	}
+	return files.data;
+}
+
+// The data, if it is the server's too. Otherwise its numbers would mean other moves here.
+static const rotsData_t *Data( void )
+{
+	const rotsData_t	*data = BG_RotsRulesOn() ? Own_File() : NULL;
+
+	return data && (int)data->crc == cgs.rotsDataSum ? data : NULL;
+}
+
+// For the userinfo: the sum of the own file, 0 = there is none.
+int CG_RotsDataSum( void )
+{
+	const rotsData_t	*data = Own_File();
+
+	return data ? (int)data->crc : 0;
+}
+
+void CG_RotsRestart( void )
+{
+	int	i;
+
+	own.on = qfalse;
+	own.newest = own.drawnTime = 0;
+	own.yawError = 0.0f;
+	for ( i = 0; files.kept && i < KEPT; i++ )
+	{
+		files.kept[i].time = 0;
+	}
+	memset( past, 0, sizeof( past ) );
+	memset( drawn, 0, sizeof( drawn ) );
+}
+
+void CG_RotsShutdown( void )
+{
+	CG_RotsRestart();
+	BG_RotsFree( files.data );
+	free( files.kept );
+	memset( &files, 0, sizeof( files ) );
+	BG_RotsFreeRigs();
+}
+
+/*
+===============================================================================
+
+THE OTHERS, AS THE OWN FIGHTER SEES THEM
+
+===============================================================================
+*/
+
+static int Class_Of( const centity_t *cent )
+{
+	const rotsData_t	*data = Data();
+	const rotsBody_t	*body;
+
+	if ( data && cent->currentState.eType == ET_NPC )
+	{	// models/players/<name>/model.glm
+		const char	*path = CG_ConfigString( CS_MODELS + cent->currentState.modelindex );
+		char		name[MAX_QPATH];
+		char		*end;
+
+		if ( Q_stricmpn( path, "models/players/", 15 ) )
+		{
+			return -1;
+		}
+		Q_strncpyz( name, path + 15, sizeof( name ) );
+		end = strchr( name, '/' );
+		if ( end )
+		{
+			*end = '\0';
+		}
+		body = BG_RotsBody( name );
+		return body ? BG_RotsClassByName( data, body->className ) : -1;
+	}
+	if ( !data || cent->currentState.eType != ET_PLAYER || cent->currentState.number >= MAX_CLIENTS )
+	{
+		return -1;
+	}
+	body = BG_RotsBody( cgs.clientinfo[cent->currentState.number].modelName );
+	return body ? BG_RotsClassByName( data, body->className ) : -1;
+}
+
+qboolean CG_IsRots( const centity_t *cent )
+{
+	return (qboolean)( ( cent->currentState.eFlags & EF_ROTS_COMBAT ) && Class_Of( cent ) >= 0 );
+}
+
+// As much of the state of another fighter as the server sends to everybody.
+static const rotsSim_t *Others_Sim( const centity_t *cent, int cls, float yaw )
+{
+	static rotsSim_t	sims[SHOWN_SIMS];
+	static int			next;
+	const rotsData_t	*data = Data();
+	rotsSim_t			*sim = &sims[next++ % SHOWN_SIMS];
+	const rotsSlot_t	*slot;
+	qboolean			critical;
+	int					number, blend, blendLeft;
+	const float			frame = BG_RotsUnpackObserver( cent->currentState.pos.trDuration, &number, &critical, &blend, &blendLeft );
+
+	slot = BG_RotsSlot( data, cls, number );
+	if ( !slot )
+	{
+		return NULL;
+	}
+	memset( sim, 0, sizeof( *sim ) );
+	sim->entity = (uint16_t)cent->currentState.number;
+	sim->cls = (uint8_t)cls;
+	sim->slot = (uint16_t)number;
+	sim->clip = slot->clip;
+	sim->row = slot->row;
+	sim->flags[0] = data->seqs[slot->seq].flags[0];
+	sim->flags[1] = data->seqs[slot->seq].flags[1];
+	sim->critical = (uint8_t)critical;
+	sim->dead = ( cent->currentState.eFlags & EF_DEAD ) ? 1 : 0;
+	sim->frame = sim->frameBefore = frame;
+	sim->blend = (int16_t)blend;
+	sim->blendLeft = (int16_t)blendLeft;
+	sim->bodyRadius = data->classes[cls].bodyRadius;
+	sim->bodyHeight = data->classes[cls].bodyHeight;
+	sim->yaw = sim->yawBefore = yaw;
+	sim->airborne = cent->currentState.groundEntityNum == ENTITYNUM_NONE;
+	sim->target = sim->chosenTarget = sim->partner = -1;
+	return sim;
+}
+
+static qboolean Is_Body( const centity_t *cent )
+{
+	return (qboolean)( cent->currentValid && cent->currentState.number != cg.predictedPlayerState.clientNum
+		&& ( cent->currentState.eType == ET_PLAYER || cent->currentState.eType == ET_NPC ) );
+}
+
+// As G_RotsMayHurt.
+static qboolean Is_Enemy( const centity_t *cent )
+{
+	const playerState_t	*ps = &cg.predictedPlayerState;
+	const entityState_t	*s = &cent->currentState;
+
+	if ( ps->duelInProgress || s->bolt1 == 1 )
+	{
+		return (qboolean)( ps->duelInProgress && ps->duelIndex == s->number );
+	}
+	if ( s->eFlags & EF_INVULNERABLE )
+	{
+		return qfalse;
+	}
+	return (qboolean)( cgs.gametype < GT_TEAM || s->number >= MAX_CLIENTS || ( cgs.rotsRules & ROTS_RULE_FRIENDLY_FIRE )
+		|| cgs.clientinfo[s->number].team != ps->persistant[PERS_TEAM] );
+}
+
+// At the end of a picture: where everybody was drawn. The server goes back to the same places (Trail_At).
+void CG_RotsEndFrame( void )
+{
+	int	slot, i;
+
+	if ( !own.on || ( past[pastNewest].time <= cg.time && cg.time - past[pastNewest].time < PAST_STEP ) )
+	{
+		return;
+	}
+	if ( past[pastNewest].time > cg.time )
+	{
+		memset( past, 0, sizeof( past ) );
+	}
+	slot = pastNewest = ( pastNewest + 1 ) % PAST_FRAMES;
+	past[slot].time = cg.time;
+	past[slot].count = 0;
+	for ( i = 0; i < cg.snap->numEntities && past[slot].count < PAST_BODIES; i++ )
+	{
+		const centity_t	*cent = &cg_entities[cg.snap->entities[i].number];
+		pastBody_t		*body = &past[slot].bodies[past[slot].count];
+
+		if ( !Is_Body( cent ) )
+			continue;
+		body->entity = cent->currentState.number;
+		VectorCopy( cent->lerpOrigin, body->origin );
+		body->origin[2] += MINS_Z;
+		VectorCopy( cent->currentState.pos.trDelta, body->velocity );
+		body->yaw = cent->lerpAngles[YAW];
+		past[slot].count++;
+	}
+}
+
+static const pastBody_t *Past_Find( int frame, int entity )
+{
+	int	i;
+
+	for ( i = 0; i < past[frame].count; i++ )
+	{
+		if ( past[frame].bodies[i].entity == entity )
+		{
+			return &past[frame].bodies[i];
+		}
+	}
+	return NULL;
+}
+
+static qboolean Past_At( int entity, int time, pastBody_t *out )
+{
+	const pastBody_t	*from, *to = NULL;
+	int					i, frame, later = -1;
+	float				part;
+
+	for ( i = 0; i < PAST_FRAMES; i++ )
+	{
+		frame = ( pastNewest + PAST_FRAMES - i ) % PAST_FRAMES;
+		if ( !past[frame].time )
+			break;
+		if ( past[frame].time <= time )
+		{
+			from = Past_Find( frame, entity );
+			to = later >= 0 ? Past_Find( later, entity ) : NULL;
+			if ( !from )
+				break;
+			*out = *from;
+			if ( to )
+			{
+				part = (float)( time - past[frame].time ) / ( past[later].time - past[frame].time );
+				VectorSubtract( to->origin, from->origin, out->origin );
+				VectorMA( from->origin, part, out->origin, out->origin );
+				out->yaw = from->yaw + AngleSubtract( to->yaw, from->yaw ) * part;
+			}
+			return qtrue;
+		}
+		later = frame;
+	}
+	return qfalse;
+}
+
+static qboolean Env_Other( void *user, int entity, rotsOther_t *out )
+{
+	const rotsWorld_t	*world = (const rotsWorld_t *)user;
+	const centity_t		*cent;
+	pastBody_t			body;
+	int					cls;
+
+	if ( entity < 0 || entity >= ENTITYNUM_WORLD || !Is_Body( &cg_entities[entity] ) )
+	{
+		return qfalse;
+	}
+	cent = &cg_entities[entity];
+	if ( !Past_At( entity, world->time, &body ) )
+	{
+		VectorCopy( cent->currentState.pos.trBase, body.origin );
+		body.origin[2] += MINS_Z;
+		VectorCopy( cent->currentState.pos.trDelta, body.velocity );
+		body.yaw = cent->currentState.apos.trBase[YAW];
+	}
+	memset( out, 0, sizeof( *out ) );
+	out->entity = entity;
+	VectorCopy( body.origin, out->origin );
+	VectorCopy( body.velocity, out->velocity );
+	out->yaw = body.yaw;
+	out->radius = ( cent->currentState.solid & 255 ) ? ( cent->currentState.solid & 255 ) : ROTS_BOX;
+	out->height = ( ( cent->currentState.solid >> 16 ) & 255 ) - 32 - MINS_Z;
+	out->alive = !( cent->currentState.eFlags & EF_DEAD );
+	out->airborne = cent->currentState.groundEntityNum == ENTITYNUM_NONE;
+	out->enemy = Is_Enemy( cent );
+	cls = ( cent->currentState.eFlags & EF_ROTS_COMBAT ) ? Class_Of( cent ) : -1;
+	if ( cls >= 0 )
+	{
+		const rotsClass_t	*c = &Data()->classes[cls];
+
+		out->sim = Others_Sim( cent, cls, body.yaw );
+		out->radius = c->bodyRadius * c->scale * ROTS_UNIT;
+		out->height = c->bodyHeight * c->scale * ROTS_UNIT;
+	}
+	return qtrue;
+}
+
+static int Env_Others( void *user, const vec3_t origin, float range, int *entities, int most )
+{
+	float	distances[MAX_CLIENTS];
+	int		count = 0, i, k;
+
+	if ( most > MAX_CLIENTS )
+	{
+		most = MAX_CLIENTS;
+	}
+	for ( i = 0; i < cg.snap->numEntities; i++ )
+	{
+		const int	entity = cg.snap->entities[i].number;
+		rotsOther_t	other;
+		float		distance;
+
+		if ( !Env_Other( user, entity, &other ) )
+			continue;
+		distance = DistanceSquared( origin, other.origin );
+		if ( distance > range * range || ( count == most && ( !most || distance >= distances[count - 1] ) ) )
+			continue;
+		if ( count < most )
+			count++;
+		for ( k = count - 1; k > 0 && distances[k - 1] > distance; k-- )
+		{
+			distances[k] = distances[k - 1];
+			entities[k] = entities[k - 1];
+		}
+		distances[k] = distance;
+		entities[k] = entity;
+	}
+	return count;
+}
+
+static void Env_Print( void *user, const char *text )
+{
+	if ( cg_showMiss.integer )
+	{
+		trap->Print( S_COLOR_YELLOW "ROTS fighter: %s\n", text );
+	}
+}
+
+/*
+===============================================================================
+
+PREDICTION
+
+===============================================================================
+*/
+
+const rotsPm_t *BG_RotsFighter( int entity )
+{
+	return own.on && entity == cg.predictedPlayerState.clientNum ? &own.pm : NULL;
+}
+
+static qboolean Holds_Partner( const playerState_t *ps )
+{
+	rotsWire_t	wire;
+
+	if ( !( ps->eFlags & EF_ROTS_COMBAT ) )
+	{
+		return qfalse;
+	}
+	BG_RotsUnpackWire( &ps->ammo[ROTS_WIRE_FIRST], &wire );
+	return (qboolean)( wire.partner >= 0 );
+}
+
+// At the start of the prediction. qtrue: the own fighter is in a paired move, where the server places both of them. Then
+// they are drawn between two snapshots like everybody else.
+qboolean CG_RotsBeginPrediction( void )
+{
+	own.on = qfalse;
+	return (qboolean)( cg.snap && cg.nextSnap && Data() && Holds_Partner( &cg.snap->ps ) && Holds_Partner( &cg.nextSnap->ps ) );
+}
+
+static void Own_Prepare( const rotsData_t *data, int mask )
+{
+	own.world.trace = CG_Trace;
+	own.world.entity = cg.predictedPlayerState.clientNum;
+	own.world.mask = mask;
+	own.world.top = cg.predictedPlayerState.standheight;
+	own.world.time = cg.predictedPlayerState.commandTime;
+	own.env.user = &own.world;
+	own.env.ground = BG_RotsGround;
+	own.env.blocked = BG_RotsBlocked;
+	own.env.other = Env_Other;
+	own.env.others = Env_Others;
+	own.env.print = Env_Print;
+	own.env.rules = 0;
+	own.pm.data = data;
+	own.pm.sim = &own.sim;
+	own.pm.mover = &own.mover;
+	own.pm.ticks = NULL;
+	own.pm.env = &own.env;
+}
+
+// Nothing here fits the server's state: a new life, a blow, a lost connection.
+static void Own_Rebuild( const rotsData_t *data, const playerState_t *ps, int cls )
+{
+	const int64_t		tick = BG_RotsTickAt( ps->commandTime );
+	const keptState_t	*newest = &files.kept[own.newest % KEPT];
+	const int			spawn = ps->persistant[PERS_SPAWN_COUNT];
+
+	if ( own.newest && newest->time == own.newest && own.spawn == spawn && newest->sim.cls == cls )
+	{
+		own.sim = newest->sim;
+		own.mover = newest->mover;
+	}
+	else
+	{
+		memset( &own.mover, 0, sizeof( own.mover ) );
+		memset( &own.sim, 0, sizeof( own.sim ) );
+		BG_RotsSpawn( data, &own.sim, &own.env, cls, ps->clientNum, ps->viewangles[YAW], tick );
+	}
+	own.spawn = spawn;
+	VectorCopy( ps->velocity, own.mover.velocity );
+	VectorClear( own.mover.push );
+	BG_RotsRebuild( data, &own.sim, &own.env, &ps->ammo[ROTS_WIRE_FIRST], tick );
+}
+
+// The server starts deflections; this game only learns of them.
+static void Own_Layer( const playerState_t *ps )
+{
+	rotsLayer_t	layer;
+
+	BG_RotsUnpackLayer( ps->rocketTargetTime, &layer );
+	if ( layer.starts == ( own.sim.layerStarts & 31 ) && ( layer.clip >= 0 ) == ( own.sim.layerClip != ROTS_NONE ) )
+	{
+		return;
+	}
+	own.sim.layerStarts = (uint8_t)layer.starts;
+	own.sim.layerClip = layer.clip >= 0 && layer.clip < own.pm.data->num[ROTSL_CLIPS] ? (uint16_t)layer.clip : ROTS_NONE;
+	own.sim.layerFrame = layer.frame;
+	own.sim.layerSpeed = layer.speed;
+	own.sim.layerBlend = (uint8_t)layer.blend;
+	own.sim.layerOut = 2;
+	own.sim.layerHead = layer.head ? 1 : 0;
+}
+
+// The state of the fighter that belongs to the player state of the newest snapshot, before the commands since then run.
+void CG_RotsSetPrediction( pmove_t *move )
+{
+	const playerState_t	*ps = &cg.predictedPlayerState;
+	const rotsData_t	*data = Data();
+	const keptState_t	*kept;
+	rotsCompare_t		result = ROTSCMP_REBUILD;
+	int					cls;
+
+	move->rots = NULL;
+	if ( !data || !BG_IsRots( ps ) || ( cls = Class_Of( &cg_entities[ps->clientNum] ) ) < 0 )
+	{
+		return;
+	}
+	Own_Prepare( data, move->tracemask );
+	own.on = qtrue;
+	kept = &files.kept[ps->commandTime % KEPT];
+	if ( kept->time == ps->commandTime && kept->sim.cls == cls && own.spawn == ps->persistant[PERS_SPAWN_COUNT] )
+	{
+		result = BG_RotsCompare( data, &kept->sim, &ps->ammo[ROTS_WIRE_FIRST] );
+	}
+	if ( result == ROTSCMP_REBUILD )
+	{
+		Own_Rebuild( data, ps, cls );
+	}
+	else
+	{
+		own.sim = kept->sim;
+		own.mover = kept->mover;
+		if ( result == ROTSCMP_CORRECT )
+		{
+			BG_RotsCorrect( data, &own.sim, &ps->ammo[ROTS_WIRE_FIRST] );
+		}
+	}
+	if ( result != ROTSCMP_SAME && cg_showMiss.integer )
+	{
+		trap->Print( "ROTS fighter %s at %d\n", result == ROTSCMP_REBUILD ? "rebuilt" : "corrected", ps->commandTime );
+	}
+	own.sim.health = ps->stats[STAT_HEALTH] * 10.0f;
+	own.sim.dead = ps->stats[STAT_HEALTH] <= 0;
+	Own_Layer( ps );
+	move->rots = &own.pm;
+	CG_RotsKeepPrediction();
+}
+
+// After every predicted command.
+void CG_RotsKeepPrediction( void )
+{
+	const int	time = cg.predictedPlayerState.commandTime;
+	keptState_t	*kept;
+
+	if ( !own.on )
+	{
+		return;
+	}
+	kept = &files.kept[time % KEPT];
+	kept->time = own.newest = time;
+	kept->sim = own.sim;
+	kept->mover = own.mover;
+	if ( time == own.drawnTime )
+	{	// the last picture showed this moment: does it still look the same?
+		const float	yaw = BG_RotsShownYaw( &own.sim, BG_RotsTickPart( &own.sim, time ) );
+		const float	off = AngleSubtract( own.drawnYaw, yaw );
+
+		if ( fabsf( off ) > 0.1f )
+		{
+			own.yawError = off;
+			own.yawErrorTime = cg.oldTime;
+		}
+		own.drawnTime = 0;
+	}
+}
+
+static float Glide( float error, int since, float msec )
+{
+	const float	left = 1.0f - ( cg.time - since ) / msec;
+
+	return left > 0.0f && left <= 1.0f ? error * left : 0.0f;
+}
+
+// The own fighter as it is drawn: errors of the prediction glide away instead of making the body jump.
+void CG_RotsOwnEntity( centity_t *cent )
+{
+	const int	time = cg.predictedPlayerState.commandTime;
+	float		yaw;
+	int			i;
+
+	if ( !own.on )
+	{
+		return;
+	}
+	for ( i = 0; i < 3 && cg_errorDecay.value > 0.0f; i++ )
+	{
+		cent->currentState.pos.trBase[i] += Glide( cg.predictedError[i], cg.predictedErrorTime, cg_errorDecay.value );
+	}
+	yaw = BG_RotsShownYaw( &own.sim, BG_RotsTickPart( &own.sim, time ) ) + Glide( own.yawError, own.yawErrorTime, GLIDE_MSEC );
+	cent->currentState.apos.trBase[YAW] = AngleNormalize180( yaw );
+	own.drawnTime = time;
+	own.drawnYaw = yaw;
+}
+
+/*
+===============================================================================
+
+THE POSE
+
+===============================================================================
+*/
+
+static void Shown_FromWord( int word, shown_t *out )
+{
+	qboolean	critical;
+	int			blendLeft;
+
+	out->frame = BG_RotsUnpackObserver( word, &out->slot, &critical, &out->blend, &blendLeft );
+	out->blendLeft = (float)blendLeft;
+}
+
+// Some ticks later, while nothing new begins.
+static void Shown_Advance( const rotsData_t *data, int cls, shown_t *shown, float ticks )
+{
+	const rotsSeq_t		*seq = BG_RotsSeq( data, cls, shown->slot );
+	const rotsClip_t	*clip = BG_RotsClip( data, cls, shown->slot );
+	const float			waits = shown->blendLeft < ticks ? shown->blendLeft : ticks;
+	float				last;
+
+	shown->blendLeft -= waits;
+	if ( !seq || !clip )
+	{
+		return;
+	}
+	shown->frame += ( ticks - waits ) * seq->speed;
+	last = clip->ticks - 1.0f;
+	if ( shown->frame > last )
+	{
+		shown->frame = ( seq->flags[0] & ( 1u << ROTSQ_LOOPED ) ) && last > 0.0f ? fmodf( shown->frame, last ) : last;
+	}
+}
+
+// Between two snapshots, ticks apart. Did the later one's sequence begin in between, it is shown from that moment on.
+static void Shown_Between( const rotsData_t *data, int cls, const shown_t *a, const shown_t *b, float part, float ticks, shown_t *out )
+{
+	const rotsSeq_t	*seq = BG_RotsSeq( data, cls, b->slot );
+	const qboolean	looped = (qboolean)( seq && ( seq->flags[0] & ( 1u << ROTSQ_LOOPED ) ) );
+	const qboolean	fresh = (qboolean)( a->slot != b->slot || b->blendLeft > a->blendLeft
+						|| ( b->frame < a->frame - 0.5f && !looped ) );
+	float			since;
+
+	*out = *a;
+	if ( !fresh )
+	{
+		if ( a->blendLeft <= 0.0f && b->frame >= a->frame )
+		{	// also right when the script changes the speed on the way
+			out->frame = a->frame + ( b->frame - a->frame ) * part;
+			return;
+		}
+		Shown_Advance( data, cls, out, part * ticks );
+		return;
+	}
+	since = b->blendLeft > 0.0f ? b->blend - b->blendLeft : b->blend + ( b->blend ? b->frame : 0.0f );
+	since -= ( 1.0f - part ) * ticks;		// since it began, at the moment that is shown
+	if ( since < 0.0f && part < 1.0f )
+	{
+		Shown_Advance( data, cls, out, part * ticks );
+		return;
+	}
+	*out = *b;
+	if ( since < b->blend )
+	{
+		out->blendLeft = b->blend - since;
+		out->frame = b->blendLeft > 0.0f ? b->frame : 0.0f;
+	}
+	else if ( b->blendLeft <= 0.0f )
+	{
+		out->frame = b->frame - ( 1.0f - part ) * ticks * ( seq ? seq->speed : 1.0f );
+		if ( out->frame < 0.0f )
+		{
+			out->frame = 0.0f;
+		}
+	}
+}
+
+// The word everybody gets, made of the player state: for who is followed, a demo, and the own fighter in a paired move.
+static int Word_FromState( const playerState_t *ps )
+{
+	rotsWire_t	wire;
+
+	BG_RotsUnpackWire( &ps->ammo[ROTS_WIRE_FIRST], &wire );
+	return BG_RotsPackObserver( wire.slot, (qboolean)wire.critical, wire.blendLeft, wire.frame, wire.blendLeft );
+}
+
+static void Shown_Find( const rotsData_t *data, int cls, const centity_t *cent, shown_t *out )
+{
+	const int		number = cent->currentState.number;
+	const qboolean	mine = (qboolean)( number == cg.predictedPlayerState.clientNum );
+	shown_t			a, b;
+	float			ticks;
+	qboolean		later;
+
+	if ( mine && own.on )
+	{
+		out->slot = own.sim.slot;
+		out->frame = BG_RotsShownFrame( data, &own.sim, BG_RotsTickPart( &own.sim, cg.predictedPlayerState.commandTime ) );
+		out->blend = own.sim.blend;
+		out->blendLeft = own.sim.blendLeft > 0 ? (float)own.sim.blendLeft : 0.0f;
+		return;
+	}
+	Shown_FromWord( mine ? Word_FromState( &cg.snap->ps ) : cent->currentState.pos.trDuration, &a );
+	later = (qboolean)( cg.nextSnap && cg.nextSnap->serverTime > cg.snap->serverTime
+		&& ( mine ? BG_IsRots( &cg.nextSnap->ps ) : cent->interpolate ) );
+	if ( !later )
+	{
+		*out = a;
+		Shown_Advance( data, cls, out, Com_Clamp( 0.0f, 200.0f, (float)( cg.time - cg.snap->serverTime ) ) * ROTS_TICKS / 1000.0f );
+		return;
+	}
+	Shown_FromWord( mine ? Word_FromState( &cg.nextSnap->ps ) : cent->nextState.pos.trDuration, &b );
+	ticks = ( cg.nextSnap->serverTime - cg.snap->serverTime ) * ROTS_TICKS / 1000.0f;
+	Shown_Between( data, cls, &a, &b, Com_Clamp( 0.0f, 1.0f, cg.frameInterpolation ), ticks, out );
+}
+
+// The second layer between two snapshots, ticks apart. a and b: the words of both.
+static void Layer_Between( const rotsData_t *data, const rotsLayer_t *a, const rotsLayer_t *b, float part, float ticks, rotsLayer_t *out )
+{
+	float	frame;
+
+	*out = *b;
+	if ( b->clip >= 0 && b->clip == a->clip && b->starts == a->starts )
+	{
+		out->frame = a->frame + ( b->frame - a->frame ) * part;
+		return;
+	}
+	if ( b->clip >= 0 )
+	{
+		out->frame = b->frame - ( 1.0f - part ) * ticks * b->speed;
+		if ( out->frame >= 0.0f )
+		{
+			return;
+		}
+	}
+	frame = a->frame + part * ticks * a->speed;
+	if ( a->clip >= 0 && a->clip < data->num[ROTSL_CLIPS] && frame < data->clips[a->clip].ticks - 1 && ( b->clip >= 0 || part < 0.5f ) )
+	{
+		*out = *a;
+		out->frame = frame;
+	}
+	else if ( b->clip >= 0 )
+	{	// not begun yet
+		out->clip = -1;
+	}
+}
+
+static void Layer_Find( const rotsData_t *data, const centity_t *cent, rotsLayer_t *out )
+{
+	const qboolean	mine = (qboolean)( cent->currentState.number == cg.predictedPlayerState.clientNum );
+	rotsLayer_t		a, b;
+
+	if ( mine && own.on )
+	{
+		BG_RotsUnpackLayer( BG_RotsPackLayer( &own.sim ), out );
+		out->frame = own.sim.layerFrame + own.sim.layerSpeed * BG_RotsTickPart( &own.sim, cg.predictedPlayerState.commandTime );
+		return;
+	}
+	BG_RotsUnpackLayer( mine ? cg.snap->ps.rocketTargetTime : cent->currentState.apos.trDuration, &a );
+	if ( cg.nextSnap && cg.nextSnap->serverTime > cg.snap->serverTime && ( mine ? BG_IsRots( &cg.nextSnap->ps ) : cent->interpolate ) )
+	{
+		BG_RotsUnpackLayer( mine ? cg.nextSnap->ps.rocketTargetTime : cent->nextState.apos.trDuration, &b );
+		Layer_Between( data, &a, &b, Com_Clamp( 0.0f, 1.0f, cg.frameInterpolation ),
+			( cg.nextSnap->serverTime - cg.snap->serverTime ) * ROTS_TICKS / 1000.0f, out );
+		return;
+	}
+	*out = a;
+	out->frame += Com_Clamp( 0.0f, 200.0f, (float)( cg.time - cg.snap->serverTime ) ) * ROTS_TICKS / 1000.0f * a.speed;
+}
+
+static void Bone_Play( const centity_t *cent, const char *bone, const rotsRigClip_t *clip, float frame, int msec )
+{
+	trap->G2API_SetBoneAnim( cent->ghoul2, 0, bone, clip->first, clip->first + clip->count,
+		BONE_ANIM_OVERRIDE_FREEZE | ( msec > 0 ? BONE_ANIM_BLEND : 0 ), STANDS_STILL, cg.time, frame, msec );
+}
+
+/*
+==================
+Layer_Set
+
+The original gives arms and torso to the second layer and leaves the head to the first, except for the throw in the air.
+Ghoul2 cannot take an animation from a bone again. So once a body has shown a layer, its upper half is always told what to
+play, mostly the same as the legs.
+==================
+*/
+static void Layer_Set( const centity_t *cent, const rotsRig_t *rig, const rotsData_t *data, const rotsLayer_t *layer,
+	const rotsRigClip_t *base, float baseFrame, int baseBlend, qboolean basePlays )
+{
+	static const char	*bones[2] = { "spine1_g", "neck_g" };
+	const int			number = cent->currentState.number;
+	const rotsRigClip_t	*clip = layer->clip >= 0 && layer->clip < data->num[ROTSL_CLIPS]
+							? BG_RotsRigClip( rig, ROTS_STRING( data, data->clips[layer->clip].name ) ) : NULL;
+	const int			show = clip ? layer->starts : -1;
+	const float			frame = clip ? clip->first + Com_Clamp( 0.0f, clip->count - 1.0f, layer->frame / rig->step ) : baseFrame;
+	int					i;
+
+	if ( drawn[number].ghoul2 != cent->ghoul2 )
+	{
+		drawn[number].layered = qfalse;
+		drawn[number].layer = -1;
+	}
+	if ( !clip && !drawn[number].layered )
+	{
+		return;
+	}
+	drawn[number].layered = qtrue;
+	if ( show != drawn[number].layer )
+	{
+		const int	msec = (int)( layer->blend * 1000.0f / ROTS_TICKS );
+
+		for ( i = 0; i < 2; i++ )
+		{
+			if ( i && clip && !layer->head )
+			{
+				Bone_Play( cent, bones[i], base, baseFrame, baseBlend );
+				continue;
+			}
+			Bone_Play( cent, bones[i], clip ? clip : base, frame, msec );
+		}
+		drawn[number].layer = show;
+		drawn[number].layerEnds = cg.time + msec;
+		return;
+	}
+	for ( i = 0; i < 2; i++ )
+	{
+		if ( clip && ( !i || layer->head ) )
+		{
+			if ( cg.time >= drawn[number].layerEnds )
+			{
+				Bone_Play( cent, bones[i], clip, frame, 0 );
+			}
+		}
+		else if ( basePlays && ( clip || cg.time >= drawn[number].layerEnds || baseBlend ) )
+		{
+			Bone_Play( cent, bones[i], base, baseFrame, baseBlend );
+		}
+	}
+}
+
+/*
+==================
+Pose_Set
+
+Every picture sets the frame by hand, so the animation cannot drift away from the rules. Only a change to another clip is
+left to Ghoul2, which blends from the last pose; meanwhile the new clip stands still in the original too.
+==================
+*/
+static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t *clip, const shown_t *shown,
+	const rotsData_t *data, const rotsLayer_t *layer )
+{
+	const int		number = cent->currentState.number;
+	const float		frame = clip->first + Com_Clamp( 0.0f, clip->count - 1.0f, shown->frame / rig->step );
+	const qboolean	known = (qboolean)( drawn[number].ghoul2 == cent->ghoul2 && cg.time - drawn[number].time < 500
+						&& drawn[number].time <= cg.time );
+	const qboolean	begins = (qboolean)( shown->blendLeft > 0.0f && ( !drawn[number].blending || drawn[number].slot != shown->slot ) );
+	const int		msec = known && begins ? (int)( shown->blendLeft * 1000.0f / ROTS_TICKS ) : 0;
+	const qboolean	plays = (qboolean)( msec > 0 || !known || shown->blendLeft <= 0.0f || cg.time >= drawn[number].blendEnds );
+
+	if ( plays )
+	{
+		Bone_Play( cent, "model_root", clip, frame, msec );
+		if ( msec > 0 )
+		{
+			drawn[number].blendEnds = cg.time + msec;
+		}
+	}
+	Layer_Set( cent, rig, data, layer, clip, frame, msec, plays );
+	drawn[number].ghoul2 = cent->ghoul2;
+	drawn[number].slot = shown->slot;
+	drawn[number].time = cg.time;
+	drawn[number].blending = (qboolean)( shown->blendLeft > 0.0f );
+	drawn[number].pose = (int)frame;
+	return (int)frame;
+}
+
+/*
+===============================================================================
+
+SOUNDS
+
+The original's animations say when a foot comes down, a blade swings or cloth flaps. What is heard then is Jedi Academy's.
+
+===============================================================================
+*/
+
+typedef struct cueSound_s {
+	const char	*name;				// beginning of the original's name
+	const char	*sound;				// NULL = nothing here is like it
+	int			first, last;		// for the number in the name
+	int			channel;
+} cueSound_t;
+
+static const cueSound_t cueSounds[] = {		// the first that fits
+	{ "wep_ls_swing_med",		"sound/weapons/saber/saberhup%d.wav", 4, 6, CHAN_WEAPON },
+	{ "wep_ls_swing_slow",		"sound/weapons/saber/saberhup%d.wav", 7, 9, CHAN_WEAPON },
+	{ "wep_ls_swing",			"sound/weapons/saber/saberhup%d.wav", 1, 3, CHAN_WEAPON },
+	{ "wep_ls_dble_swing",		"sound/weapons/saber/saberspin%d.wav", 1, 3, CHAN_WEAPON },
+	{ "wep_ls_attack",			"sound/weapons/saber/saberhup%d.wav", 7, 9, CHAN_WEAPON },
+	{ "wep_ls_drag",			"sound/weapons/saber/saberhitwall%d.wav", 1, 3, CHAN_AUTO },
+	{ "wep_ls_plunge",			"sound/weapons/saber/saberhit%d.wav", 1, 3, CHAN_AUTO },
+	{ "wep_ls_hit",				"sound/weapons/saber/saberhit%d.wav", 1, 3, CHAN_AUTO },
+	{ "wep_ls_prjctl_deflect",	"sound/weapons/saber/saberblock%d.wav", 1, 9, CHAN_AUTO },
+	{ "wep_grevbg_zap",			"sound/weapons/saber/saberblock%d.wav", 1, 9, CHAN_AUTO },
+	{ "drd_grevbg_swish",		"sound/weapons/melee/swing%d.wav", 1, 4, CHAN_AUTO },
+	{ "jedi_whoosh",			"sound/weapons/melee/swing%d.wav", 1, 4, CHAN_AUTO },
+	{ "jedi_kick",				"sound/weapons/melee/punch%d.mp3", 1, 4, CHAN_AUTO },
+	{ "jedi_punch",				"sound/weapons/melee/punch%d.mp3", 1, 4, CHAN_AUTO },
+	{ "jedi_ls_hilt_bash",		"sound/weapons/melee/punch%d.mp3", 1, 4, CHAN_AUTO },
+	{ "jedi_flap",				"sound/player/roll1.wav", 0, 0, CHAN_BODY },
+	{ "jedi_bodyfall",			"sound/player/bodyfall_human%d.wav", 1, 3, CHAN_BODY },
+	{ "fly_bipd_bdyfll",		"sound/player/bodyfall_human%d.wav", 1, 3, CHAN_BODY },
+	{ "force_push",				"sound/weapons/force/push.wav", 0, 0, CHAN_AUTO },
+	{ "for_force_shockwave",	"sound/weapons/force/push.wav", 0, 0, CHAN_AUTO },
+	{ "for_force_throw",		"sound/weapons/force/push.wav", 0, 0, CHAN_AUTO },
+	{ "for_force_draw",			"sound/weapons/force/pull.wav", 0, 0, CHAN_AUTO },
+	{ "for_force_charge",		"sound/weapons/force/jumpbuild.wav", 0, 0, CHAN_AUTO },
+	{ "for_force_heal",			"sound/weapons/force/heal.wav", 0, 0, CHAN_AUTO },
+	{ "for_force_stun",			"sound/weapons/force/distract.wav", 0, 0, CHAN_AUTO },
+	{ "for_force_defend",		"sound/weapons/force/protecthit.mp3", 0, 0, CHAN_AUTO },
+	{ "for_block_force",		"sound/weapons/force/protecthit.mp3", 0, 0, CHAN_AUTO },
+	{ "force_jump",				"sound/weapons/force/jump.wav", 0, 0, CHAN_AUTO },
+	{ "for_speed",				"sound/weapons/force/speed.wav", 0, 0, CHAN_AUTO },
+	{ "force_lightning",		"sound/weapons/force/lightning.wav", 0, 0, CHAN_AUTO },
+	{ "for_lightning",			"sound/weapons/force/lightning.wav", 0, 0, CHAN_AUTO },
+};
+
+void CG_PlayerAnimEventDo( centity_t *cent, animevent_t *animEvent );
+
+static void Cue_Step( centity_t *cent, qboolean left, qboolean heavy )
+{
+	animevent_t	step;
+
+	memset( &step, 0, sizeof( step ) );
+	step.eventType = AEV_FOOTSTEP;
+	step.eventData[AED_FOOTSTEP_TYPE] = left ? ( heavy ? FOOTSTEP_HEAVY_L : FOOTSTEP_L ) : ( heavy ? FOOTSTEP_HEAVY_R : FOOTSTEP_R );
+	CG_PlayerAnimEventDo( cent, &step );
+}
+
+static void Cue_Do( centity_t *cent, const rotsCue_t *cue, const char *name )
+{
+	const int		number = cent->currentState.number;
+	const size_t	length = strlen( name );
+	const qboolean	droid = (qboolean)!Q_stricmpn( name, "grievous_fs_", 12 );
+	const clientInfo_t	*ci = cent->currentState.eType == ET_NPC ? cent->npcClient : number < MAX_CLIENTS ? &cgs.clientinfo[number] : NULL;
+	sfxHandle_t		sound = 0;
+	size_t			i;
+
+	if ( cue->kind == ROTSCUE_STEP_LEFT || cue->kind == ROTSCUE_STEP_RIGHT )
+	{
+		Cue_Step( cent, (qboolean)( cue->kind == ROTSCUE_STEP_LEFT ), droid );
+		return;
+	}
+	if ( cue->kind != ROTSCUE_SOUND )
+	{
+		return;
+	}
+	if ( droid || !Q_stricmpn( name, "fs_", 3 ) )
+	{	// ..._l and ..._r; stops and landings have no side
+		Cue_Step( cent, (qboolean)( length > 2 && !Q_stricmp( name + length - 2, "_l" ) ), droid );
+		return;
+	}
+	for ( i = 0; i < ARRAY_LEN( cueSounds ); i++ )
+	{
+		const cueSound_t	*one = &cueSounds[i];
+
+		if ( Q_stricmpn( name, one->name, (int)strlen( one->name ) ) )
+		{
+			continue;
+		}
+		if ( !strncmp( one->name, "wep_ls_swing", 12 ) && ci && ci->infoValid && ci->saber[0].swingSound[0] )
+		{
+			sound = ci->saber[0].swingSound[Q_irand( 0, 2 )];
+		}
+		else if ( one->sound )
+		{
+			sound = trap->S_RegisterSound( one->last ? va( one->sound, Q_irand( one->first, one->last ) ) : one->sound );
+		}
+		if ( sound )
+		{
+			trap->S_StartSound( NULL, number, one->channel, sound );
+		}
+		return;
+	}
+}
+
+// In a private duel only the two are heard, as with Jedi Academy's own events.
+static qboolean Silent( const centity_t *cent )
+{
+	const playerState_t	*ps = &cg.predictedPlayerState;
+
+	return (qboolean)( ps->duelInProgress && cent->currentState.number != ps->clientNum && cent->currentState.number != ps->duelIndex );
+}
+
+// Everything between the last picture and this one. A clip that has gone round plays its end and its beginning.
+static void Cues_Run( centity_t *cent, const rotsData_t *data, const rotsClip_t *clip, const shown_t *shown )
+{
+	const int		number = cent->currentState.number;
+	const float		now = shown->blendLeft > 0.0f ? -1.0f : shown->frame;
+	const qboolean	same = (qboolean)( drawn[number].cueSlot == shown->slot );
+	const qboolean	seen = (qboolean)( cg.time - drawn[number].cueTime < 300 && drawn[number].cueTime <= cg.time );
+	const float		before = same ? drawn[number].cueFrame : -1.0f;
+	const qboolean	round = (qboolean)( same && now < before );
+	int				i;
+
+	drawn[number].cueSlot = shown->slot;
+	drawn[number].cueFrame = now;
+	drawn[number].cueTime = cg.time;
+	if ( !seen || Silent( cent ) )
+	{
+		return;
+	}
+	for ( i = 0; i < clip->numCues; i++ )
+	{
+		const rotsCue_t	*cue = &data->cues[clip->firstCue + i];
+
+		if ( round ? cue->tick <= now : ( cue->tick > before && cue->tick <= now ) )
+		{
+			Cue_Do( cent, cue, ROTS_STRING( data, cue->name ) );
+		}
+	}
+}
+
+// CG_Player lets lightning leave the left hand along the angles of the upper body. Here they lead to the target.
+static void Aim_Lightning( centity_t *cent )
+{
+	const int		target = cent->currentState.lookTarget;
+	const centity_t	*other = target >= 0 && target < ENTITYNUM_WORLD ? &cg_entities[target] : NULL;
+	vec3_t			way, angles;
+
+	VectorSet( angles, 0.0f, cent->lerpAngles[YAW], 0.0f );
+	if ( other && other->currentValid )
+	{
+		VectorSubtract( other->lerpOrigin, cent->lerpOrigin, way );
+		way[2] -= 12.0f;		// from the hand to the chest
+		if ( VectorLengthSquared( way ) > 1.0f )
+		{
+			vectoangles( way, angles );
+		}
+	}
+	cent->pe.torso.pitchAngle = AngleNormalize180( angles[PITCH] );
+	cent->pe.torso.yawAngle = angles[YAW];
+}
+
+// Takes the place of CG_PlayerAnimation for these fighters. qfalse: not such a fighter.
+qboolean CG_RotsAnimate( centity_t *cent )
+{
+	const rotsData_t	*data = Data();
+	const int			cls = ( cent->currentState.eFlags & EF_ROTS_COMBAT ) ? Class_Of( cent ) : -1;
+	const rotsSlot_t	*slot;
+	const rotsRig_t		*rig;
+	const rotsRigClip_t	*clip;
+	char				gla[MAX_QPATH] = { 0 };
+	shown_t				shown;
+	rotsLayer_t			layer;
+
+	if ( cls < 0 || !cent->ghoul2 )
+	{
+		return qfalse;
+	}
+	trap->G2API_GetGLAName( cent->ghoul2, 0, gla );
+	rig = BG_RotsRig( gla );
+	if ( !rig )
+	{
+		return qfalse;
+	}
+	if ( cent->currentState.activeForcePass )
+	{
+		Aim_Lightning( cent );
+	}
+	Shown_Find( data, cls, cent, &shown );
+	Layer_Find( data, cent, &layer );
+	slot = BG_RotsSlot( data, cls, shown.slot );
+	clip = slot ? BG_RotsRigClip( rig, ROTS_STRING( data, data->clips[slot->clip].name ) ) : NULL;
+	if ( clip )
+	{
+		cent->pe.legs.frame = cent->pe.legs.oldFrame = cent->pe.torso.frame = cent->pe.torso.oldFrame = Pose_Set( cent, rig, clip, &shown, data, &layer );
+		Cues_Run( cent, data, &data->clips[slot->clip], &shown );
+	}
+	return qtrue;
+}
+
+// The body that stays behind when a dead fighter comes back: it keeps the last pose. qfalse: not such a fighter.
+qboolean CG_RotsCorpse( centity_t *corpse, int clientNum )
+{
+	const centity_t	*source = &cg_entities[clientNum];
+	const int		pose = drawn[clientNum].pose;
+	static const char	*bones[3] = { "model_root", "spine1_g", "neck_g" };
+	int				i;
+
+	if ( !corpse->ghoul2 || !source->ghoul2 || drawn[clientNum].ghoul2 != source->ghoul2 )
+	{
+		return qfalse;
+	}
+	for ( i = 0; i < ( drawn[clientNum].layered ? 3 : 1 ); i++ )
+	{
+		trap->G2API_SetBoneAnim( corpse->ghoul2, 0, bones[i], pose, pose + 1, BONE_ANIM_OVERRIDE_FREEZE, STANDS_STILL, cg.time, (float)pose, 0 );
+	}
+	return qtrue;
+}
+
+// The combat rating above the right part of the HUD, for the player in view. Full = masterful: no block stops them now.
+void CG_RotsDrawHud( void )
+{
+	static const struct { int least; const char *name; } grades[] = { { 100, "Masterful" }, { 70, "Impressive" }, { 35, "Good" }, { 0, "Fair" } };
+	const playerState_t	*ps = &cg.predictedPlayerState;
+	const vec4_t		back = { 0.0f, 0.0f, 0.0f, 0.45f }, rising = { 0.45f, 0.70f, 1.0f, 0.85f }, full = { 1.0f, 0.75f, 0.2f, 0.95f };
+	const float			width = 88.0f * cgs.widthRatioCoef, height = 4.0f, y = 368.0f;
+	const float			x = SCREEN_WIDTH - width - 10.0f * cgs.widthRatioCoef;
+	vec4_t				colour;
+	rotsWire_t			wire;
+	int					percent, i;
+
+	if ( !( ps->eFlags & EF_ROTS_COMBAT ) || ps->stats[STAT_HEALTH] <= 0 || !cg.snap || cg.snap->ps.pm_type == PM_INTERMISSION )
+	{
+		return;
+	}
+	BG_RotsUnpackWire( &ps->ammo[ROTS_WIRE_FIRST], &wire );
+	if ( !wire.rating )
+	{
+		return;
+	}
+	percent = wire.rating * 100 / ROTS_RATING_STEPS;
+	Vector4Copy( percent >= 100 ? full : rising, colour );
+	for ( i = 0; percent < grades[i].least; i++ )
+	{
+	}
+	CG_FillRect( x - 1.0f, y - 1.0f, width + 2.0f, height + 2.0f, back );
+	CG_FillRect( x, y, width * percent / 100.0f, height, colour );
+	CG_Text_Paint( x, y - 14.0f, 0.5f, colour, grades[i].name, 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_SMALL );
+}
+
+// What the own fighter does, for tests: rots_state
+void CG_RotsState_f( void )
+{
+	const rotsData_t	*data = Own_File();
+
+	if ( !data )
+	{
+		trap->Print( "%s is missing.\n", ROTS_DAT_PATH );
+		return;
+	}
+	trap->Print( "rots.dat %08X, the server's %08X, rules %d\n", data->crc, (unsigned)cgs.rotsDataSum, cgs.rotsRules );
+	if ( own.on )
+	{
+		const rotsSlot_t	*slot = BG_RotsSlot( data, own.sim.cls, own.sim.slot );
+
+		trap->Print( "%s: %s, frame %.1f, %d ticks, yaw %.0f, Force %.0f, target %d, partner %d\n",
+			ROTS_STRING( data, data->classes[own.sim.cls].name ), slot ? ROTS_STRING( data, data->seqs[slot->seq].name ) : "-",
+			own.sim.frame, own.sim.ticks, own.sim.yaw, own.sim.force, own.sim.target, own.sim.partner );
+	}
+}

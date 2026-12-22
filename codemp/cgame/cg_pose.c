@@ -2181,7 +2181,8 @@ void CG_PoseThink( centity_t *cent, const vec3_t rootAngles )
 	float		ikDF[3][3];				// (its forearm's turn, found at its upper arm)
 	qboolean	ikHave = qfalse;
 
-	if ( !cg_pose.integer || !cent->ghoul2 || num < 0 || num >= MAX_GENTITIES || cent->localAnimIndex <= 1 )
+	if ( !cg_pose.integer || !cent->ghoul2 || num < 0 || num >= MAX_GENTITIES || cent->localAnimIndex <= 1
+		|| CG_IsRots( cent ) )	// (a Revenge of the Sith fighter has another skeleton)
 	{
 		return;
 	}
@@ -3357,6 +3358,10 @@ float CG_PoseLegsYaw( centity_t *cent )
 	int		num = cent->currentState.number;
 	float	target = cent->lerpAngles[YAW], diff, dt, rate, speed;
 
+	if ( CG_IsRots( cent ) )
+	{	// a Revenge of the Sith fighter: the rules turn the whole body
+		return target;
+	}
 	if ( cg_pose.integer && num >= 0 && num < MAX_CLIENTS && cent->currentState.eType == ET_PLAYER && cent->localAnimIndex > 1
 		 && cent->localAnimIndex < bgNumAllAnims && bgAllAnims[cent->localAnimIndex].numNamed
 		 && !( cent->currentState.eFlags & EF_DEAD ) && ( cg_poseLayers.integer & 1024 ) )

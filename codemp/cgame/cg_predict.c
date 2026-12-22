@@ -1054,6 +1054,8 @@ void CG_PredictPlayerState( void ) {
 	clientInfo_t *ci;
 	const int REAL_CMD_BACKUP = (cl_commandsize.integer >= 4 && cl_commandsize.integer <= 512 ) ? (cl_commandsize.integer) : (CMD_BACKUP); //Loda - FPS UNLOCK client modcode
 
+	const qboolean rotsPair = CG_RotsBeginPrediction(); // NicJK: a Revenge of the Sith fighter in a paired move: the server places it
+
 	cg.hyperspace = qfalse;	// will be set if touching a trigger_teleport
 
 	// if this is the first frame we must guarantee
@@ -1079,7 +1081,7 @@ void CG_PredictPlayerState( void ) {
 	}
 
 	// non-predicting local movement will grab the latest angles
-	if ( cg_noPredict.integer || g_synchronousClients.integer || CG_UsingEWeb() ) {
+	if ( cg_noPredict.integer || g_synchronousClients.integer || CG_UsingEWeb() || rotsPair ) {
 		CG_InterpolatePlayerState( qtrue );
 		if (CG_Piloting(cg.predictedPlayerState.m_iVehicleNum))
 		{
@@ -1296,6 +1298,8 @@ void CG_PredictPlayerState( void ) {
 			cg.predictKnockbackHasLastBaseVel = qfalse;
 		}
 	}
+
+	CG_RotsSetPrediction( &cg_pmove );	// NicJK: sets cg_pmove.rots
 
 	// run cmds
 	moved = qfalse;
@@ -1572,6 +1576,7 @@ void CG_PredictPlayerState( void ) {
 			}
 
 			Pmove (&cg_pmove);
+			CG_RotsKeepPrediction();	// NicJK
 
 			BG_AnimVariantTimes( cg.animVarStart, oldLegs, oldTorso, pps->legsAnim, pps->torsoAnim,
 				(qboolean)( pps->legsAnim != oldLegs || pps->legsFlip != oldLF ),

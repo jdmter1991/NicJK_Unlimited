@@ -9043,6 +9043,11 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 	}
 #endif
 
+	if ( G_RotsSaberUpdate( self ) )
+	{ // NicJK: a Revenge of the Sith fighter, whose blades hit by its own rules
+		return;
+	}
+
 	if (self && self->inuse && self->client)
 	{
 		if (self->client->saberCycleQueue)
@@ -10527,6 +10532,12 @@ int WP_SaberCanBlock(gentity_t* self, vec3_t point, int dflags, int mod, qboolea
 	// (a deliberate block cuts the return short); attacks in progress still cannot
 	const qboolean manualFromMove = ( manual && ( PM_SaberInReturn( self->client->ps.saberMove )
 		|| PM_SaberInTransition( self->client->ps.saberMove ) ) ) ? qtrue : qfalse;
+	const int rots = point ? G_RotsBlocks( self, point, projectile, mod, attackStr ) : -1;
+
+	if ( rots >= 0 )
+	{	// a fighter of "Revenge of the Sith" blocks by the rules of that game (g_rots.c)
+		return rots;
+	}
 
 	if ( manual )
 		g_manualBlockFail[0]++;	// checks made while the block was held

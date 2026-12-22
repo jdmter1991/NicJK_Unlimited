@@ -339,6 +339,15 @@ XCVAR_DEF( g_campaignSpawnTarget,			"",				NULL,				CVAR_TEMP                   
 XCVAR_DEF( g_campaignPlayerModel,			"",				NULL,				CVAR_TEMP                   ,					qfalse )	// NicJK campaign: the previous level's player model, for its "player" NPCs
 XCVAR_DEF( g_campaignLightSide,				"",				NULL,				CVAR_TEMP                   ,					qfalse )	// SP's cross-level LIGHTSIDE_OBJ ("display status")
 XCVAR_DEF( g_manualBlock,					"0",			NULL,				0                           ,					qtrue )	// experimental: off unless the host turns it on (never saved)
+// The fighters of "Revenge of the Sith" (g_rots.c). They exist only where their files are installed and only for players
+// who pick such a body; 0: these bodies are shown as an ordinary character instead.
+XCVAR_DEF( g_rotsCombat,					"1",			NULL,				CVAR_ARCHIVE,									qtrue )
+// g_rotsRating 1: hits fill the combat rating of the original, and who has it full breaks every block for 20 seconds.
+XCVAR_DEF( g_rotsRating,					"1",			NULL,				CVAR_ARCHIVE,									qtrue )
+// Between them the numbers of the original count (1000 health, shown as 100). Against players of the other systems a blow
+// of 10 % there is multiplied by this here, and theirs by the second one.
+XCVAR_DEF( g_rotsDamageToOthers,			"5",			NULL,				CVAR_ARCHIVE,									qtrue )
+XCVAR_DEF( g_rotsDamageFromOthers,			"0.5",			NULL,				CVAR_ARCHIVE,									qtrue )
 // JK2 1.02 saber system (off = JKA saber, unchanged). Ported from mvsdk's 1.02 code paths. In the
 // server info so clients predict it. While on: single saber only.
 XCVAR_DEF( g_jk2_102sabersystem,			"0",			NULL,				CVAR_ARCHIVE|CVAR_SERVERINFO,					qtrue )

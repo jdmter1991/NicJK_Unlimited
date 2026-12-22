@@ -973,7 +973,9 @@ int BG_ActionFlagsOf( int animIndex, int anim )
 BG_OwnSkeletonModel
 
 A player model that keeps its own skeleton and animations (as the NicJK NPCs do) instead of the game's _humanoid one:
-its folder holds a behavior.beh (the NicJK exports write it) and its .glm names a GLA that is not _humanoid's.
+its folder holds a behavior.beh (the NicJK exports write it) and its .glm names a GLA that is not _humanoid's and that
+is there with its animation.cfg (a skeleton shared by several models lies in another pk3: without it the model counts as
+unknown, where the game would stop with an error).
 modelName: "name" or "name/skin". The answer is kept (the files are read once per name).
 ==================
 */
@@ -981,6 +983,35 @@ modelName: "name" or "name/skin". The answer is kept (the files are read once pe
 static char		ownSkelName[OWNSKEL_CACHE][MAX_QPATH];
 static qboolean	ownSkelIs[OWNSKEL_CACHE];
 static int		ownSkelNum;
+
+static qboolean OwnSkel_FileExists( const char *path )
+{
+	fileHandle_t f = 0;
+	int len = trap->FS_Open( path, &f, FS_READ );
+
+	if ( f )
+	{
+		trap->FS_Close( f );
+	}
+	return (qboolean)( len > 0 );
+}
+
+static qboolean OwnSkel_SkeletonExists( const char *glaName )
+{//(glaName: without its extension)
+	char path[MAX_QPATH], *slash;
+
+	if ( !OwnSkel_FileExists( va( "%s.gla", glaName ) ) )
+	{
+		return qfalse;
+	}
+	Q_strncpyz( path, glaName, sizeof( path ) );
+	slash = strrchr( path, '/' );
+	if ( slash )
+	{
+		*slash = 0;
+	}
+	return OwnSkel_FileExists( va( "%s/animation.cfg", path ) );
+}
 
 qboolean BG_OwnSkeletonModel( const char *modelName )
 {
@@ -1025,6 +1056,7 @@ qboolean BG_OwnSkeletonModel( const char *modelName )
 		{
 			trap->FS_Close( f );
 		}
+		is = (qboolean)( is && OwnSkel_SkeletonExists( hdr + 72 ) );
 	}
 	if ( ownSkelNum < OWNSKEL_CACHE )
 	{

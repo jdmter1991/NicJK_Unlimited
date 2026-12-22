@@ -1657,6 +1657,8 @@ void SpectatorThink( gentity_t *ent, usercmd_t *ucmd ) {
 		pmove.baseEnt = (bgEntity_t *)g_entities;
 		pmove.entSize = sizeof(gentity_t);
 
+		G_RotsSetFlag( ent );	// NicJK: who only watches is no Revenge of the Sith fighter
+
 		// perform a pmove
 		Pmove (&pmove);
 		// save results of pmove
@@ -3502,7 +3504,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 		// model changed in game where the bigger box did not fit: try again until there is room
 		char ui[MAX_INFO_STRING];
 		trap->GetUserinfo( ent - g_entities, ui, sizeof( ui ) );
-		G_ApplyPlayerModelScale( ent, Info_ValueForKey( ui, "model" ), qfalse );
+		G_ApplyPlayerModelScale( ent, G_ClientModel( ent, ui ), qfalse );
 	}
 
 	client = ent->client;
@@ -5276,6 +5278,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 
 	G_WeaponDefCmd( ent, &pmove.cmd );	// NicJK: a weapon of its own it picks - one it has
 	G_SetWeaponDefBits( ent );
+	G_RotsBeforeMove( ent, &pmove );	// NicJK: a Revenge of the Sith fighter (g_rots.c)
 	{
 		const int oldLegs = ent->client->ps.legsAnim, oldTorso = ent->client->ps.torsoAnim;
 		const int oldLF = ent->client->ps.legsFlip, oldTF = ent->client->ps.torsoFlip;
@@ -5366,7 +5369,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 	}
 
 	//if (pmove.cmd.generic_cmd && (pmove.cmd.generic_cmd != ent->client->lastGenCmd || ent->client->lastGenCmdTime < level.time))
-	if (pmove.cmd.generic_cmd)
+	if (pmove.cmd.generic_cmd && (!BG_IsRots(&ent->client->ps) || pmove.cmd.generic_cmd == GENCMD_ENGAGE_DUEL)) // NicJK: for Revenge of the Sith fighters the others are buttons of their pad
 	{
 		//ent->client->lastGenCmd = pmove.cmd.generic_cmd;
 		//if (pmove.cmd.generic_cmd != GENCMD_FORCE_THROW && pmove.cmd.generic_cmd != GENCMD_FORCE_PULL)
@@ -5713,7 +5716,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 		TryUse(ent);
 		ent->client->ps.useDelay = level.time + 100;
 	}
-	if (g_allowTargetLaser.integer && ent->client->pers.cmd.buttons & BUTTON_TARGET) { //Add cvar to enable/disable
+	if (g_allowTargetLaser.integer && !BG_IsRots(&ent->client->ps) && ent->client->pers.cmd.buttons & BUTTON_TARGET) { //Add cvar to enable/disable
 		TryTargettingLaser(ent);
 	}
 
@@ -6337,6 +6340,7 @@ void SpectatorClientEndFrame( gentity_t *ent ) {
 				ent->client->ps.eFlags = cl->ps.eFlags;
 				ent->client->ps = cl->ps;
 				ent->client->ps.pm_flags |= PMF_FOLLOW;
+				G_RotsFollow( ent );	// NicJK
 
 				if (g_blockDuelHealthSpec.integer && ent->client->ps.duelInProgress) {
 					ent->client->ps.stats[STAT_ARMOR] = 0;
@@ -6499,7 +6503,7 @@ void ClientEndFrame( gentity_t *ent ) {
 	}
 
 	// did the client miss any frames?
-	if ( frames > 0 && g_smoothClients.integer == 1 && VectorLength(ent->client->ps.velocity) >= 90 && !(ent->r.svFlags & SVF_BOT)) { // loda - sad hack fix this
+	if ( frames > 0 && g_smoothClients.integer == 1 && VectorLength(ent->client->ps.velocity) >= 90 && !(ent->r.svFlags & SVF_BOT) && !BG_IsRots(&ent->client->ps)) { // loda - sad hack fix this
 		// yep, missed one or more, so extrapolate the player's movement
 		//G_PredictPlayerMove( ent, (float)frames / sv_fps.integer );
 		G_PredictPlayerStepSlideMove( ent, (float)frames / sv_fps.integer );

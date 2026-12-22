@@ -1974,6 +1974,7 @@ void CG_DrawHUD(centity_t	*cent)
 		CG_DrawTrajectoryLine();
 
 	if(cg_drawHud.integer){
+		CG_RotsDrawHud();	// NicJK: the combat rating of a Revenge of the Sith fighter
 		if(IsJaPRO() && cg.predictedPlayerState.stats[STAT_MOVEMENTSTYLE] == MV_TRIBES)
 		{
 			cg.tribesHUD = qtrue;

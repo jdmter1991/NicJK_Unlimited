@@ -656,6 +656,7 @@ extern int bgForcePowerCost[NUM_FORCE_POWERS][NUM_FORCE_POWER_LEVELS];
 // TaystJK cgame capabilities advertised to the game through userinfo.
 // Third-party cgame forks MUST use their own userinfo cvar and bit namespace.
 #define TAYSTJK_CGFLAG_SCORE_DEATHS         (1<<0)
+#define TAYSTJK_CGFLAG_ROTS                 (1<<1)	// NicJK: can play and predict ROTS fighters, its rots.dat is userinfo "rotsdat"
 
 #define _SPPHYSICS 1
 #define _COOP 1
@@ -788,6 +789,8 @@ typedef struct pmove_s {
 	//rww - bg entitystate access method
 	bgEntity_t	*baseEnt; //base address of the entity array (g_entities or cg_entities)
 	int			entSize; //size of the struct (gentity_t or centity_t) so things can be dynamic
+
+	const struct rotsPm_s	*rots;	// NicJK: a fighter with the rules of "Revenge of the Sith" (bg_pmove_rots.h)
 } pmove_t;
 
 
@@ -897,7 +900,15 @@ typedef enum {
 #define EF_ALT_FIRING			(1<<10)		// for alt-fires, mostly for lightning guns though
 #define	EF_JETPACK_ACTIVE		(1<<11)		//jetpack is activated
 
-#define EF_NOT_USED_1			(1<<12)		// not used
+#define EF_ROTS_COMBAT			(1<<12)		// NicJK: moves and fights by the rules of "Revenge of the Sith" (bg_rots.h)
+#ifdef _CGAME	// another mod's server may use this bit for something else
+#define BG_RotsRulesOn()		( cgs.rotsRules & 1 )
+#else
+#define BG_RotsRulesOn()		1
+#endif
+#define ROTS_RULE_FRIENDLY_FIRE	(1<<10)		// of the rules number (G_RotsRules)
+#define BG_IsRots( ps )			( ( ( ps )->eFlags & EF_ROTS_COMBAT ) && BG_RotsRulesOn() && ( ps )->pm_type != PM_SPECTATOR \
+								&& ( ps )->pm_type != PM_NOCLIP && ( ps )->pm_type != PM_INTERMISSION && ( ps )->pm_type != PM_SPINTERMISSION )
 
 #define	EF_TALK					(1<<13)		// draw a talk balloon
 #define	EF_CONNECTION			(1<<14)		// draw a connection trouble sprite

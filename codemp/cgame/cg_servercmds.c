@@ -252,9 +252,9 @@ void CG_ParseServerinfo( void ) {
 	cgs.taystJKinfo =  atoi(Info_ValueForKey(info, "taystJKinfo")); // taystjk feature flags
 	cgs.jk2_102sabersystem = atoi(Info_ValueForKey(info, "g_jk2_102sabersystem"));
 	{	// NicJK: the expanded game settings and the Manual Block Button, one key (G_UpdateExpandedInfo); missing values read 0
-		int v[9] = { 0 };
+		int v[11] = { 0 };
 		float grip = 0.0f;
-		sscanf( Info_ValueForKey( info, "njkx" ), "%d %d %d %d %d %d %f %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &grip, &v[7], &v[8] );
+		sscanf( Info_ValueForKey( info, "njkx" ), "%d %d %d %d %d %d %f %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &grip, &v[7], &v[8], &v[9], &v[10] );
 		cgs.exLedgeGrab = v[0];
 		cgs.exSPAttacks = v[1];
 		cgs.exAcrobaticAttacks = v[2];
@@ -264,6 +264,8 @@ void CG_ParseServerinfo( void ) {
 		cgs.exGripSpeedScale = grip;
 		cgs.exSaberNoForceDrain = v[7];
 		cgs.manualBlock = v[8];
+		cgs.rotsRules = v[9];
+		cgs.rotsDataSum = v[10];
 	}
 	cgs.jkajk2sabersystem = cgs.jk2_102sabersystem ? 0 : atoi(Info_ValueForKey(info, "g_jka_jk2_102sabersystem"));
 	BG_JK2SetTables( cgs.jk2_102sabersystem ? qtrue : qfalse ); // JK2 1.02 force costs and weapon rows
@@ -1255,6 +1257,7 @@ static void CG_MapRestart( void ) {
 #endif
 	CG_InitMarkPolys();
 	CG_KillCEntityInstances();
+	CG_RotsRestart();
 
 	// make sure the "3 frags left" warnings play again
 	cg.fraglimitWarnings = 0;
@@ -1455,7 +1458,7 @@ static void CG_BodyQueueCopy(centity_t *cent, int clientNum, int knownWeapon)
 		trap->G2API_CopySpecificGhoul2Model(CG_G2WeaponInstance(cent, knownWeapon), 0, cent->ghoul2, 1);
 	}
 
-	if (!cent->ownerRagging)
+	if (!cent->ownerRagging && !CG_RotsCorpse(cent, clientNum))
 	{
 		int aNum;
 		int eFrame;
