@@ -6717,6 +6717,12 @@ static void Jedi_Patrol( void )
 {
 	NPCS.NPC->client->ps.saberBlocked = BLOCKED_NONE;
 
+	// This patrol has its own proximity scan, bypassing NPC_FindEnemy.
+	// An ICARUS actor ignoring enemies must still follow its goal, but
+	// cannot pick a target or ignite a saber from that scan.
+	if ( level.gametype == GT_SINGLE_PLAYER && (NPCS.NPC->r.svFlags & SVF_IGNORE_ENEMIES) )
+		goto finish;
+
 	if ( Jedi_WaitingAmbush( NPCS.NPC ) )
 	{//hiding on the ceiling
 		NPC_SetAnim( NPCS.NPC, SETANIM_BOTH, BOTH_CEILING_CLING, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
@@ -7394,12 +7400,24 @@ static gentity_t *Rosh_FindTwin( void ) {
 	return Kothos_TwinAlive( twin ) ? twin : NULL;
 }
 
-qboolean Rosh_BeingHealed( gentity_t *self ) {
+// Movement and weapons follow the actual animation, not invulnerability.
+// An interrupted heal has the same get-up, but no protection or health bonus.
+qboolean Rosh_InHealPose( const gentity_t *self ) {
+	return self && self->NPC && self->client && self->health > 0
+		&& ( self->NPC->aiFlags & NPCAI_ROSH ) && self->client->ps.legsTimer > 0
+		&& ( self->client->ps.legsAnim == BOTH_FORCEHEAL_START || self->client->ps.legsAnim == BOTH_FORCEHEAL_STOP );
+}
+
+qboolean Rosh_BeingHealed( const gentity_t *self ) {
 	if ( self && self->NPC && self->client
 		&& ( self->NPC->aiFlags & NPCAI_ROSH )
 		&& ( self->flags & FL_UNDYING )
 		&& ( self->health == 1						// needs healing
-			|| self->client->invincibleTime > level.time ) ) {	// being healed
+			|| self->client->invincibleTime > level.time
+			// SP holds this pose indefinitely. Both twins can be in cooldown
+			// after the last beam's 500 ms of damage immunity has expired.
+			|| ( self->client->ps.legsAnim == BOTH_FORCEHEAL_START && self->client->ps.legsTimer > 0
+				&& self->client->ps.torsoAnim == BOTH_FORCEHEAL_START ) ) ) {
 		return qtrue;
 	}
 	return qfalse;
@@ -7428,19 +7446,27 @@ qboolean Rosh_TwinNearBy( gentity_t *self ) {
 
 // the beam from one of the twin's hands to Rosh
 static void Kothos_Beam( gentity_t *twin, gentity_t *target ) {
-	vec3_t fxOrg, fxDir;
+	vec3_t fxOrg, fxDir, fxAngles;
 	const int bolt = Q_irand( 0, 1 ) ? twin->client->renderInfo.handLBolt : twin->client->renderInfo.handRBolt;
 	VectorCopy( twin->client->renderInfo.eyePoint, fxOrg );
 	if ( twin->ghoul2 && bolt >= 0 ) {
 		mdxaBone_t boltMatrix;
 		vec3_t angles;
 		VectorSet( angles, 0, twin->r.currentAngles[YAW], 0 );
-		trap->G2API_GetBoltMatrix( twin->ghoul2, 0, bolt, &boltMatrix, angles, twin->r.currentOrigin, level.time, NULL, twin->modelScale );
-		BG_GiveMeVectorFromMatrix( &boltMatrix, ORIGIN, fxOrg );
+		if ( trap->G2API_GetBoltMatrix( twin->ghoul2, 0, bolt, &boltMatrix, angles, twin->r.currentOrigin, level.time, NULL, twin->modelScale ) )
+			BG_GiveMeVectorFromMatrix( &boltMatrix, ORIGIN, fxOrg );
 	}
 	VectorSubtract( target->r.currentOrigin, fxOrg, fxDir );
-	VectorNormalize( fxDir );
-	G_PlayEffectID( G_EffectIndex( "force/kothos_beam.efx" ), fxOrg, fxDir );
+	// SP accepts a direction. EV_PLAY_EFFECT_ID transmits Euler angles
+	// and the MP client calls AngleVectors on them.
+	vectoangles( fxDir, fxAngles );
+	gentity_t *beam = G_PlayEffectID( G_EffectIndex( "force/kothos_beam.efx" ), fxOrg, fxAngles );
+	// Carry SP's companion EV_KOTHOS_BEAM endpoints on the same event.
+	// This keeps the MP event numbers and wire format unchanged.
+	beam->s.otherEntityNum = twin->s.number;
+	beam->s.otherEntityNum2 = target->s.number;
+	VectorCopy( target->r.currentOrigin, beam->s.origin2 );
+	beam->r.svFlags |= SVF_BROADCAST;
 }
 
 static qboolean Kothos_HealRosh( void ) {
@@ -7471,6 +7497,10 @@ static qboolean Kothos_HealRosh( void ) {
 			rosh->NPC->ignorePain = qfalse;
 		}
 		rosh->health = rosh->client->ps.stats[STAT_MAX_HEALTH];
+		if ( developer.integer ) {
+			Com_Printf( "CAMPHEAL %d actor=%d complete hp=%d max=%d\n", level.time, rosh->s.number,
+				rosh->health, rosh->client->ps.stats[STAT_MAX_HEALTH] );
+		}
 	} else {
 		G_PlayEffectID( G_EffectIndex( "force/kothos_recharge.efx" ), rosh->r.currentOrigin, rosh->r.currentAngles );
 		rosh->client->invincibleTime = level.time + 500;
@@ -7633,14 +7663,39 @@ static qboolean Jedi_RoshAndTwins( void ) {
 		}
 		NPC_UpdateAngles( qtrue, qtrue );
 	} else if ( NPCS.NPCInfo->aiFlags & NPCAI_ROSH ) {
-		if ( !( self->flags & FL_UNDYING ) || ( self->health != 1 && self->client->invincibleTime <= level.time ) ) {
+		const qboolean healing = Rosh_BeingHealed( self );
+		const qboolean kneeling = self->client->ps.legsAnim == BOTH_FORCEHEAL_START;
+		const qboolean hasHealer = (healing || kneeling) && Rosh_TwinPresent( self );
+
+		if ( self->client->ps.legsAnim == BOTH_FORCEHEAL_STOP && Rosh_InHealPose( self ) ) {
+			// Let the existing timer expire without restarting the transition.
+			NPCS.ucmd.forwardmove = NPCS.ucmd.rightmove = NPCS.ucmd.upmove = 0;
+			NPCS.ucmd.buttons = 0;
+			return qtrue;
+		}
+
+		// If the last healer dies, Kothos_HealRosh can no longer release
+		// the indefinite kneel. Stand up once, retaining the actual health.
+		// Do not award the recharge or protection for a completed heal.
+		if ( kneeling && !hasHealer ) {
+			self->client->ps.legsTimer = self->client->ps.torsoTimer = 0;
+			NPC_SetAnim( self, SETANIM_BOTH, BOTH_FORCEHEAL_STOP, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD );
+			self->client->invincibleTime = 0;
+			NPCS.NPCInfo->ignorePain = qfalse;
+			if ( developer.integer ) {
+				Com_Printf( "CAMPHEAL %d actor=%d interrupted hp=%d max=%d\n", level.time, self->s.number,
+					self->health, self->client->ps.stats[STAT_MAX_HEALTH] );
+			}
+			return qtrue;
+		}
+		if ( !healing ) {
 			// NicJK: not waiting for the twins - how long he may finish what he is doing once he is
 			TIMER_Set( self, "roshKneelWait", 1500 );
 		}
 		if ( self->flags & FL_UNDYING ) {
 			// Vil and/or Dasariah still around to heal me
-			if ( self->health == 1 || self->client->invincibleTime > level.time ) {
-				if ( Rosh_TwinPresent( self ) ) {
+			if ( healing ) {
+				if ( hasHealer ) {
 					if ( self->client->ps.weaponTime > 0 && TIMER_Done( self, "roshKneelWait" )
 						&& self->client->ps.saberLockTime <= level.time ) {
 						// NicJK: SP waits for his attack to end, which there it always does. MP's movement code leaves
@@ -7666,7 +7721,7 @@ static qboolean Jedi_RoshAndTwins( void ) {
 							NPCS.NPCInfo->ignorePain = qtrue;
 						}
 						else if ( self->client->ps.legsAnim == BOTH_FORCEHEAL_START )
-						{	// keep kneeling until the twins have healed him (Rosh_BeingHealed stands him up)
+						{	// keep kneeling until Kothos_HealRosh starts the release
 							self->client->ps.torsoTimer = self->client->ps.legsTimer = 10000;
 						}
 					}

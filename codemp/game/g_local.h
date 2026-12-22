@@ -511,6 +511,7 @@ struct gentity_s {
 	int			alliedTeam;			// only useable by this team, never target this team
 
 	int			roffid;				// if roffname != NULL then set on spawn
+	vec3_t		roffStartOrigin, roffStartAngles; // Script loop anchor, private to the server.
 
 	qboolean	neverFree;			// if true, FreeEntity will only unlink
 									// bodyque uses this
@@ -1991,6 +1992,7 @@ void G_InitBots( void );
 char *G_GetBotInfoByNumber( int num );
 char *G_GetBotInfoByName( const char *name );
 void G_CheckBotSpawn( void );
+void G_AddBotToSpawnQueue( int clientNum, int delay );
 void G_RemoveQueuedBotBegin( int clientNum );
 qboolean G_BotConnect( int clientNum, qboolean restart );
 void Svcmd_AddBot_f( void );
@@ -2211,7 +2213,13 @@ qboolean G_ManualBlockOwnsFuel( gentity_t *ent );	// ps.cloakFuel shows the bloc
 
 // g_campaign.c - the Campaign game mode (gametype 5), docs/SP_CAMPAIGN_GAMETYPE.md
 void		G_CampaignInit( void );
+qboolean	G_CampaignMenuActive( void );
+const char	*G_CampaignHilt( int n, int hand );
+int			G_CampaignBladeColor( int n, int hand );
+int			G_CampaignNextStyle( gentity_t *ent, int current );
+qboolean	G_CampaignSecurityKey( gentity_t *holder, const char *name, qboolean pickup );
 gentity_t	*G_CampaignSelectSpawnPoint( gentity_t *ent, vec3_t origin, vec3_t angles );
+void G_CampaignPlacePlayer( gentity_t *player );
 qboolean	G_CampaignShouldFireSpawnTargets( gentity_t *spot );
 void		G_CampaignChangeMap( const char *mapname, const char *spawntarget, qboolean hub );
 void		G_CampaignLevelChangeSpawn( gentity_t *self );	// SP's target_level_change keys
@@ -2254,7 +2262,15 @@ void		SP_trigger_location( gentity_t *ent );	// SP's trigger_location (named are
 void		G_ICARUS_ClearPlayerLocks( void );	// clears SET_PLAYER_LOCKED / SET_LOCK_PLAYER_WEAPONS (a level starts)
 // g_camera.c - the SP script camera
 extern qboolean	g_inCamera;
+void		G_RailReset( void );
+void		G_RailInit( void );
+void		G_RailFrame( void );
+void		G_RailLock( const char *name, qboolean locked );
 void		G_CampaignCameraInit( void );
+qboolean	G_CampaignScriptFrame( void );
+void		G_MaintainIcarus( int entNum );
+gentity_t	*G_CampaignViewSource( int clientNum );
+void		G_CampaignSetView( int clientNum, gentity_t *source );
 qboolean	G_ForceBothSides( void );	// g_forceBothSides, or the campaign: light and dark powers together (SP)
 void		G_CampaignCameraFrame( void );
 void		G_CampaignCameraCommand( const char *data );
@@ -2266,7 +2282,8 @@ qboolean	G_CampaignSkippingCinematic( void );
 qboolean	G_CampaignCameraClientThink( gentity_t *ent, usercmd_t *ucmd );
 
 // NPC_AI_Jedi.c - SP's Rosh and the Kothos twins (vjun3)
-qboolean	Rosh_BeingHealed( gentity_t *self );
+qboolean	Rosh_BeingHealed( const gentity_t *self );
+qboolean	Rosh_InHealPose( const gentity_t *self );
 qboolean	Rosh_TwinPresent( gentity_t *self );
 qboolean	Rosh_TwinNearBy( gentity_t *self );
 // NPC_AI_Jedi.c - NicJK campaign: SP's boss classes (Tavion, Kyle, Desann, Alora, ...)

@@ -1747,6 +1747,17 @@ int ST_GetCPFlags( void )
 	}
 	return cpFlags;
 }
+// SP squad AI repositions for lost sight or a close threat. Do not start
+// an MP scouting or interception run against a visible, distant NPC.
+static qboolean ST_CampaignFiringPosition( gentity_t *self )
+{
+	gentity_t *enemy = self->enemy;
+	return level.gametype == GT_SINGLE_PLAYER && self->client->ps.weapon == WP_BLASTER
+		&& enemy && enemy->NPC && enemy->health > 0
+		&& DistanceSquared( self->r.currentOrigin, enemy->r.currentOrigin ) >= 128 * 128
+		&& NPC_ClearLOS4( enemy );
+}
+
 /*
 -------------------------
 ST_Commander
@@ -2117,6 +2128,10 @@ void ST_Commander( void )
 					//we're not using a cp, so we need to set runner to true right here
 					runner = qtrue;
 				}
+				else if ( !cpFlags && ST_CampaignFiringPosition( NPCS.NPC ) )
+				{
+					continue;
+				}
 				else if ( enemyProtected )
 				{//if no-one has a clear shot at the enemy, someone should go after him
 					//FIXME: if I'm in an area where no safe combat points have a clear shot at me, they don't come after me... they should anyway, though after some extra hesitation.
@@ -2462,6 +2477,7 @@ static void ST_CutOff( void )
 	trace_t		tr;
 
 	if ( !g_npcSmart.integer || !enemy || !enemy->client || enemy->health <= 0
+		|| ST_CampaignFiringPosition( self )
 		|| ( !enemyLOS && level.time - NPCS.NPCInfo->enemyLastSeenTime > 3000 ) )
 	{//(it saw its enemy go, a moment ago at most)
 		return;

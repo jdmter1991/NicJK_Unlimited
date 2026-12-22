@@ -2167,6 +2167,21 @@ void CG_PoseArmIK( centity_t *cent, const vec3_t rootAngles )
 	pa->applied = qtrue;
 }
 
+// Release the custom skeleton's previous additive angles before SP sets
+// the neck and spine. Rebuild the pose state on return to regular play.
+void CG_PoseBeginScene( centity_t *cent )
+{
+	const int n = cent->currentState.number;
+	if ( (unsigned)n >= MAX_GENTITIES || !cent->ghoul2 )
+		return;
+	poseEnt_t *pe = &poseEnts[n];
+	if ( pe->ghoul2 != cent->ghoul2 )
+		return;
+	if ( pe->skel )
+		P_Reset( cent, pe, &poseSkels[pe->skel - 1] );
+	memset( pe, 0, sizeof( *pe ) );
+}
+
 void CG_PoseThink( centity_t *cent, const vec3_t rootAngles )
 {
 	poseEnt_t	*pe;

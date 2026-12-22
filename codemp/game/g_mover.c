@@ -23,6 +23,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "g_local.h"
+#include "bg_campaign.h"
 
 
 /*
@@ -525,6 +526,8 @@ void G_RunMover( gentity_t *ent ) {
 	GPZ_POP();
 }
 void G_RunMover_GProfBody( gentity_t *ent ) {
+	// Rail brushes are scenery. G_RailFrame moves them without pushing actors.
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->s.generic1 == CAMP_RAIL ) return;
 	// if not a team captain, don't do anything, because
 	// the captain will handle everything
 	if ( ent->flags & FL_TEAMSLAVE ) {
@@ -952,7 +955,7 @@ void Use_BinaryMover( gentity_t *ent, gentity_t *other, gentity_t *activator )
 	}
 
 #if 1
-	if (activator->client &&
+	if (activator && activator->client &&
 		activator->client->sess.raceMode && 
 		(!other || !(other->spawnflags & 4)) && 
 		!(ent->spawnflags & 256) && //Let mapmaker bypass this...
@@ -1917,7 +1920,8 @@ void Reached_Train( gentity_t *ent ) {
 	}
 
 	// fire all other targets
-	G_UseTargets( next, NULL );
+	// SP passes the train to path-corner targets, including the Artus mine doors.
+	G_UseTargets( next, level.gametype == GT_SINGLE_PLAYER ? ent : NULL );
 
 	// set the new trajectory
 	ent->nextTrain = next->nextTrain;
@@ -3611,5 +3615,343 @@ void SP_func_door_secret( gentity_t *ent )
 		ent->takedamage = qtrue;
 		ent->pain = Secret_Pain;
 		ent->die = Secret_Die;
+	}
+}
+
+// Campaign rail scenery. Adapted from Raven / OpenJK game/g_rail.cpp.
+// Tracks and lanes are authoring brushes. Only moving scenery needs a network
+// entity. Resolve references after spawning so the BSP can list them in any order.
+#define RAIL_TRACKS 4
+#define RAIL_LANES 8
+#define RAIL_MOVERS 150
+#define RAIL_COLUMNS 32
+
+typedef struct {
+	const char *name;
+	int axis, across, dir, cell, cols, rows, attempts;
+	int start, step, next, travel;
+	float edge, low, middle, speed;
+	// Entries only arrive from one end. For each column, remember the first
+	// row at which it is free again, instead of storing an entire moving grid.
+	int row, freeRow[RAIL_COLUMNS];
+	int count, list[RAIL_MOVERS];
+	qboolean locked;
+} railTrack_t;
+
+typedef struct {
+	const char *name, *target;
+	vec3_t mins, maxs;
+	int start, first, end;
+	railTrack_t *track;
+} railLane_t;
+
+typedef struct {
+	gentity_t *ent;
+	railTrack_t *track;
+	railLane_t *lane;
+	vec3_t center;
+	int cols, rows;
+	qboolean centered;
+	unsigned int heard;
+} railMover_t;
+
+static struct {
+	int tracks, lanes, movers;
+	railTrack_t track[RAIL_TRACKS];
+	railLane_t lane[RAIL_LANES];
+	railMover_t mover[RAIL_MOVERS];
+	int sounds[31];
+} rails;
+
+void G_RailReset( void ) {
+	memset( &rails, 0, sizeof( rails ) );
+}
+
+static float Rail_Snap( float value, int cell ) {
+	int units = (int)fabsf( value );
+	int rem = units % cell;
+	units -= rem;
+	if ( rem > cell / 2 ) units += cell;
+	return value < 0 ? -units : units;
+}
+
+static qboolean Rail_Brush( gentity_t *ent, qboolean valid ) {
+	if ( level.gametype != GT_SINGLE_PLAYER || !valid || !ent->model || ent->model[0] != '*' ) {
+		if ( level.gametype == GT_SINGLE_PLAYER )
+			Com_Printf( S_COLOR_YELLOW "Campaign: ignoring invalid %s at %d\n", ent->classname, ent->s.number );
+		G_FreeEntity( ent );
+		return qfalse;
+	}
+	trap->SetBrushModel( (sharedEntity_t *)ent, ent->model );
+	trap->UnlinkEntity( (sharedEntity_t *)ent );
+	return qtrue;
+}
+
+static int Rail_Start( void ) {
+	int delay;
+	G_SpawnInt( "delay", "0", &delay );
+	return level.time + Com_Clampi( 0, 3600000, delay );
+}
+
+void SP_rail_track( gentity_t *ent ) {
+	if ( !Rail_Brush( ent, rails.tracks < RAIL_TRACKS && ent->targetname &&
+		ent->speed >= 1 && ent->speed <= 1000 && ent->radius >= 1 && ent->radius <= 65536 ) ) return;
+	railTrack_t *t = &rails.track[rails.tracks];
+	int yaw = (int)AngleNormalize360( ent->s.angles[YAW] + 0.1f );
+	t->axis = (yaw == 90 || yaw == 270) ? 1 : 0;
+	t->across = 1 - t->axis;
+	t->dir = yaw == 180 || yaw == 270 ? -1 : 1;
+	t->name = ent->targetname;
+	t->cell = (int)ent->radius;
+	t->attempts = ent->count > 0 ? Q_min( ent->count, RAIL_MOVERS ) : 3;
+	t->start = Rail_Start();
+	t->low = Rail_Snap( ent->r.mins[t->across], t->cell );
+	float high = Rail_Snap( ent->r.maxs[t->across], t->cell );
+	t->middle = Rail_Snap( (high + t->low) * 0.5f, t->cell );
+	t->cols = (int)((high - t->low) / t->cell);
+	float length = ent->r.maxs[t->axis] - ent->r.mins[t->axis];
+	t->rows = (int)((Rail_Snap( ent->r.maxs[t->axis], t->cell ) -
+		Rail_Snap( ent->r.mins[t->axis], t->cell )) / t->cell);
+	t->edge = Rail_Snap( t->dir > 0 ? ent->r.mins[t->axis] : ent->r.maxs[t->axis], t->cell );
+	t->speed = (int)ent->speed * t->cell;
+	t->step = 1000 / (int)ent->speed;
+	t->travel = (int)(1000.0f * length / t->speed);
+	if ( t->cols > 0 && t->cols <= RAIL_COLUMNS && t->rows > 0 && t->travel > 0 ) {
+		++rails.tracks;
+	} else {
+		Com_Printf( S_COLOR_YELLOW "Campaign: invalid grid for rail track %s\n", t->name );
+	}
+	G_FreeEntity( ent );
+}
+
+void SP_rail_lane( gentity_t *ent ) {
+	if ( !Rail_Brush( ent, rails.lanes < RAIL_LANES && ent->targetname && ent->target ) ) return;
+	railLane_t *lane = &rails.lane[rails.lanes++];
+	lane->name = ent->targetname;
+	lane->target = ent->target;
+	lane->start = Rail_Start();
+	VectorCopy( ent->r.mins, lane->mins );
+	VectorCopy( ent->r.maxs, lane->maxs );
+	G_FreeEntity( ent );
+}
+
+void SP_rail_mover( gentity_t *ent ) {
+	if ( !Rail_Brush( ent, rails.movers < RAIL_MOVERS && ent->target ) ) return;
+	railMover_t *m = &rails.mover[rails.movers++];
+	m->ent = ent;
+	m->centered = (ent->spawnflags & 1) ? qtrue : qfalse;
+	VectorAdd( ent->r.mins, ent->r.maxs, m->center );
+	VectorScale( m->center, 0.5f, m->center );
+	m->center[2] = 0;
+	ent->r.svFlags = SVF_USE_CURRENT_ORIGIN;
+	ent->s.eType = ET_MOVER;
+	ent->s.generic1 = CAMP_RAIL;
+	ent->s.eFlags |= EF_NODRAW;
+	ent->clipmask = ent->r.contents = 0;
+	ent->s.pos.trType = TR_STATIONARY;
+}
+
+static railTrack_t *Rail_Find( const char *name ) {
+	for ( int i = 0; i < rails.tracks; ++i )
+		if ( !Q_stricmp( rails.track[i].name, name ) ) return &rails.track[i];
+	return NULL;
+}
+
+void G_RailLock( const char *name, qboolean locked ) {
+	railTrack_t *t = Rail_Find( name );
+	if ( !t ) {
+		Com_Printf( S_COLOR_YELLOW "Campaign: unknown rail track %s\n", name );
+		return;
+	}
+	t->locked = locked;
+	if ( developer.integer ) Com_Printf( "CAMPRAIL lock=%s state=%d time=%d\n", name, locked, level.time );
+}
+
+void G_RailInit( void ) {
+	for ( int i = 0; i < rails.lanes; ++i ) {
+		railLane_t *lane = &rails.lane[i];
+		railTrack_t *t = Rail_Find( lane->target );
+		if ( !t ) continue;
+		lane->first = Q_max( 0, (int)((Rail_Snap( lane->mins[t->across], t->cell ) - t->low) / t->cell) );
+		lane->end = Q_min( t->cols, (int)((Rail_Snap( lane->maxs[t->across], t->cell ) - t->low) / t->cell) );
+		if ( lane->first < lane->end ) lane->track = t;
+		if ( developer.integer ) Com_Printf( "CAMPRAIL lane=%s track=%s first=%d end=%d start=%d\n",
+			lane->name, t->name, lane->first, lane->end, lane->start );
+	}
+	for ( int i = 0; i < rails.movers; ++i ) {
+		railMover_t *m = &rails.mover[i];
+		gentity_t *ent = m->ent;
+		railTrack_t *t = Rail_Find( ent->target );
+		for ( int j = 0; !t && j < rails.lanes; ++j ) {
+			if ( !Q_stricmp( ent->target, rails.lane[j].name ) ) {
+				m->lane = &rails.lane[j];
+				t = m->lane->track;
+			}
+		}
+		if ( !t ) {
+			Com_Printf( S_COLOR_YELLOW "Campaign: unlinked rail mover %s\n", ent->target );
+			G_FreeEntity( ent );
+			m->ent = NULL;
+			continue;
+		}
+		m->track = t;
+		t->list[t->count++] = i;
+		int width = m->lane ? m->lane->end - m->lane->first : t->cols;
+		m->cols = Q_min( width, 1 + (int)((ent->r.maxs[t->across] - ent->r.mins[t->across]) / t->cell) );
+		m->rows = Q_min( t->rows, 1 + (int)((ent->r.maxs[t->axis] - ent->r.mins[t->axis]) / t->cell) );
+	}
+	if ( !rails.movers ) return;
+	for ( int i = 1; i < 30; ++i ) rails.sounds[i] = G_SoundIndex( va( "sound/effects/woosh%d.mp3", i ) );
+	rails.sounds[30] = G_SoundIndex( "sound/effects/whoosh_tunnel.mp3" );
+	if ( developer.integer ) {
+		for ( int i = 0; i < rails.tracks; ++i ) {
+			railTrack_t *t = &rails.track[i];
+			Com_Printf( "CAMPRAIL track=%s count=%d cols=%d rows=%d speed=%.0f start=%d\n",
+				t->name, t->count, t->cols, t->rows, t->speed * t->dir, t->start );
+		}
+	}
+}
+
+static int Rail_Column( const railTrack_t *t, const railMover_t *m ) {
+	int test[RAIL_COLUMNS], count = 0;
+	int start = m->lane ? m->lane->first : 0;
+	int end = m->lane ? m->lane->end : t->cols;
+	if ( m->centered ) {
+		start += (end - start) / 2 - m->cols / 2;
+		end = start + m->cols;
+	}
+	for ( int i = start; i + m->cols <= end; ++i ) test[count++] = i;
+	while ( count ) {
+		int pick = Q_irand( 0, count - 1 );
+		int col = test[pick];
+		test[pick] = test[--count];
+		int j;
+		for ( j = col; j < col + m->cols; ++j ) {
+			if ( t->freeRow[j] > t->row ) break;
+		}
+		if ( j == col + m->cols ) return col;
+	}
+	return -1;
+}
+
+static qboolean Rail_Valid( const railMover_t *m ) {
+	return m->ent && m->ent->inuse && m->ent->s.eType == ET_MOVER && m->ent->s.generic1 == CAMP_RAIL;
+}
+
+static void Rail_Advance( railTrack_t *t ) {
+	t->next = level.time + t->step;
+	for ( int i = 0; i < t->attempts; ++i ) {
+		railMover_t *m = &rails.mover[t->list[Q_irand( 0, t->count - 1 )]];
+		if ( !Rail_Valid( m ) || m->ent->s.pos.trType != TR_STATIONARY ||
+			level.time < (m->lane ? m->lane->start : t->start) || (m->centered && t->locked) ) continue;
+		int col = Rail_Column( t, m );
+		if ( col < 0 ) continue;
+		for ( int j = col; j < col + m->cols; ++j ) t->freeRow[j] = t->row + m->rows;
+		vec3_t pos = { 0 };
+		pos[t->axis] = t->edge - t->dir * 0.5f * m->rows * t->cell;
+		pos[t->across] = t->low + (col + 0.5f * m->cols) * t->cell;
+		if ( m->centered && !m->lane ) {
+			// Preserve the authored lateral offset of centered support structures.
+			pos[t->across] = t->middle - m->center[t->across] < t->cell * 0.5f ?
+				m->center[t->across] : t->middle;
+		}
+		VectorSubtract( pos, m->center, pos );
+		gentity_t *ent = m->ent;
+		G_SetOrigin( ent, pos );
+		ent->s.pos.trType = TR_LINEAR_STOP;
+		ent->s.pos.trTime = level.time;
+		ent->s.pos.trDuration = t->travel + t->step * m->rows;
+		VectorClear( ent->s.pos.trDelta );
+		ent->s.pos.trDelta[t->axis] = t->dir * t->speed;
+		ent->s.eFlags &= ~EF_NODRAW;
+		m->heard = 0;
+		if ( developer.integer ) Com_Printf( "CAMPRAIL spawn=%d route=%s row=%d col=%d width=%d depth=%d center=%d time=%d duration=%d\n",
+			ent->s.number, ent->target, t->row, col, m->cols, m->rows, m->centered, level.time, ent->s.pos.trDuration );
+	}
+	++t->row;
+}
+
+// Each listener hears the passing brush once per trip. A shared event would
+// duplicate sounds for nearby co-op players and silence a distant listener.
+static void Rail_Audio( railMover_t *m, int client ) {
+	static const int small[] = { 2, 4, 6, 13, 17 };
+	static const int medium[] = { 1, 3, 14, 15, 16, 18, 19, 20, 21, 26, 27, 28 };
+	static const int large[] = { 5, 10, 11, 12, 22, 23, 29 };
+	static const int support[] = { 7, 8, 9, 24, 25 };
+	railTrack_t *t = m->track;
+	vec3_t delta, origin;
+	const float *eye = g_entities[client].client->ps.origin;
+	VectorAdd( m->ent->r.currentOrigin, m->center, delta );
+	VectorSubtract( delta, eye, delta );
+	delta[2] = 0;
+	float distance = VectorNormalize( delta );
+	int sound;
+	if ( m->centered && !m->lane ) {
+		if ( distance >= (m->rows > 10 ? 3000.0f : 2500.0f) ) return;
+		VectorCopy( eye, origin );
+		origin[2] += 50;
+		sound = m->rows > 10 ? 30 : support[Q_irand( 0, ARRAY_LEN( support ) - 1 )];
+	} else {
+		if ( distance >= 1500 || t->dir * delta[t->axis] <= -0.45f ) return;
+		float frac = distance / 1500.0f;
+		VectorMA( eye, distance * frac * frac * 0.6f, delta, origin );
+		if ( m->rows > 4 ) sound = large[Q_irand( 0, ARRAY_LEN( large ) - 1 )];
+		else if ( m->rows > 2 ) sound = medium[Q_irand( 0, ARRAY_LEN( medium ) - 1 )];
+		else sound = small[Q_irand( 0, ARRAY_LEN( small ) - 1 )];
+	}
+	m->heard |= 1u << client;
+	if ( !rails.sounds[sound] ) return;
+	gentity_t *te = G_TempEntity( origin, EV_GENERAL_SOUND );
+	te->r.svFlags |= SVF_SINGLECLIENT;
+	te->r.singleClient = client;
+	te->s.eventParm = rails.sounds[sound];
+	te->s.saberEntityNum = CHAN_AUTO;
+	if ( developer.integer ) Com_Printf( "CAMPRAIL sound=%d ent=%d listener=%d time=%d\n",
+		sound, m->ent->s.number, client, level.time );
+}
+
+void G_RailFrame( void ) {
+	if ( !rails.movers ) return;
+	if ( level.pause.state != PAUSE_NONE ) {
+		int dt = level.time - level.previousTime;
+		for ( int i = 0; i < rails.tracks; ++i ) {
+			rails.track[i].next += dt;
+			rails.track[i].start += dt;
+		}
+		for ( int i = 0; i < rails.lanes; ++i ) rails.lane[i].start += dt;
+		for ( int i = 0; i < rails.movers; ++i ) {
+			railMover_t *m = &rails.mover[i];
+			if ( Rail_Valid( m ) && m->ent->s.pos.trType == TR_LINEAR_STOP ) m->ent->s.pos.trTime += dt;
+		}
+		return;
+	}
+	unsigned int listeners = 0;
+	for ( int i = 0; i < level.maxclients; ++i ) {
+		gentity_t *p = &g_entities[i];
+		if ( p->inuse && p->client && p->client->pers.connected == CON_CONNECTED &&
+			!(p->r.svFlags & SVF_BOT) && p->client->sess.sessionTeam != TEAM_SPECTATOR &&
+			!(trap->PointContents( p->client->ps.origin, i ) & CONTENTS_INSIDE) )
+			listeners |= 1u << i;
+	}
+	for ( int i = 0; i < rails.tracks; ++i ) {
+		railTrack_t *t = &rails.track[i];
+		if ( t->count && level.time > t->next ) Rail_Advance( t );
+	}
+	for ( int i = 0; i < rails.movers; ++i ) {
+		railMover_t *m = &rails.mover[i];
+		if ( !Rail_Valid( m ) ) continue;
+		gentity_t *ent = m->ent;
+		if ( ent->s.pos.trType != TR_LINEAR_STOP ) continue;
+		if ( level.time >= ent->s.pos.trTime + ent->s.pos.trDuration ) {
+			ent->s.eFlags |= EF_NODRAW;
+			ent->s.pos.trType = TR_STATIONARY;
+			trap->UnlinkEntity( (sharedEntity_t *)ent );
+			continue;
+		}
+		BG_EvaluateTrajectory( &ent->s.pos, level.time, ent->r.currentOrigin );
+		trap->LinkEntity( (sharedEntity_t *)ent );
+		for ( int n = 0; n < level.maxclients; ++n ) {
+			if ( (listeners & ~m->heard) & (1u << n) ) Rail_Audio( m, n );
+		}
 	}
 }

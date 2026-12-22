@@ -3093,9 +3093,16 @@ extern void RunEmplacedWeapon( gentity_t *ent, usercmd_t **ucmd );
 		}
 		else if (self->NPC && self->client && self->client->NPC_class != CLASS_MARK1 &&
 			self->client->NPC_class != CLASS_VEHICLE)
-		{ //in this case if we're an NPC it's my guess that we want to get removed straight away.
-			self->think = G_FreeEntity;
-			self->nextthink = level.time;
+		{
+			// A campaign NPC with no death animation can still own a script.
+			// Keep its normal dead think until ICARUS finishes the queued work.
+			if ( level.gametype != GT_SINGLE_PLAYER ||
+				( !self->behaviorSet[BSET_DEATH] &&
+				  !( (self->NPC->scriptFlags & SCF_FFDEATH) && self->behaviorSet[BSET_FFDEATH] ) ) )
+			{
+				self->think = G_FreeEntity;
+				self->nextthink = level.time;
+			}
 		}
 
 		if (self->client->ourSwoopNum) {
@@ -5188,7 +5195,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	if ( knockback > 200 ) {
 		knockback = 200;
 	}
-	if ( targ->flags & FL_NO_KNOCKBACK ) {
+	// G_Damage applies momentum before checking invincibility. A hit
+	// between AI ticks must not slide Rosh out of the twins' heal.
+	if ( (targ->flags & FL_NO_KNOCKBACK) || Rosh_BeingHealed( targ ) ) {
 		knockback = 0;
 	}
 	if ( dflags & DAMAGE_NO_KNOCKBACK ) {
@@ -5897,6 +5906,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	}
 
 	if ( g_debugDamage.integer ) {
+		if ( g_debugDamage.integer > 1 && level.gametype == GT_SINGLE_PLAYER && attacker && attacker->client && targ->client )
+			trap->Print( "CAMPHIT t=%d from=%d to=%d damage=%d armor=%d\n",
+				level.time, attacker->s.number, targ->s.number, take, asave );
 		trap->Print( "%i: client:%i health:%i damage:%i armor:%i\n", level.time, targ->s.number,
 			targ->health, take, asave );
 	}
@@ -6308,9 +6320,14 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 				}
 			}
 
+			// player_die starts the NPC's death behavior itself. Starting it
+			// again can run the same scripted target twice.
+			const qboolean npcDeath = level.gametype == GT_SINGLE_PLAYER &&
+				targ->NPC && targ->die == player_die;
 			targ->enemy = attacker;
 			targ->die (targ, inflictor, attacker, take, mod);
-			G_ActivateBehavior( targ, BSET_DEATH );
+			if ( !npcDeath )
+				G_ActivateBehavior( targ, BSET_DEATH );
 			return;
 		}
 		else

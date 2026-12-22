@@ -1882,9 +1882,14 @@ bgLoadedAnim_t bgAllAnims[MAX_ANIM_FILES];
 int bgNumAllAnims = 2; //start off at 2, because 0 will always be assigned to humanoid, and 1 will always be rockettrooper
 
 //ALWAYS call on game/cgame init
+static int bgCampaignSet = -1;
+
 void BG_InitAnimsets(void)
 {
+	bgCampaignSet = -1;
+	bgNumAllAnims = 2;
 	memset(&bgAllAnims, 0, sizeof(bgAllAnims));
+	bgAllAnims[0].campaignHumanoid = qtrue;
 	BGPAFtextLoaded = qfalse;	// VVFIXME - The PC doesn't seem to need this, but why?
 	BG_AnimRemap_Reset(); // NicJK per-model-anims-config.cfg is read again on next use
 }
@@ -2743,6 +2748,60 @@ qboolean BG_ValidAnim( int animIndex, int anim )
 					   && anim < ANIM_NAMED_FIRST + bgAllAnims[animIndex].numNamed );
 }
 
+// SP keeps ordinary animations and the map's BOTH_CIN_* ranges on one
+// logical skeleton. The frame ranges refer to separate GLAs.
+qboolean BG_CinematicAnim( int animIndex, int anim )
+{
+	// Non-humanoids (e.g. swoops and rancors) have their own BOTH_CIN rows.
+	return bgCampaignSet >= 0 && anim >= BOTH_CIN_1 && anim <= BOTH_CIN_50
+		&& animIndex >= 0 && animIndex < bgNumAllAnims && bgAllAnims[animIndex].campaignHumanoid
+		&& bgAllAnims[bgCampaignSet].anims[anim].numFrames > 0;
+}
+
+// Face frames come from the same GLA as the current root. The cinematic
+// tables can use different rates for idle expressions than the base humanoid.
+const animation_t *BG_CampaignFaceTable( int animIndex, int legsAnim )
+{
+	if ( BG_CinematicAnim( animIndex, legsAnim ) )
+		return bgAllAnims[bgCampaignSet].anims;
+	return bgAllAnims[animIndex].anims;
+}
+
+void BG_CopyCampaignAnimations( animation_t *anims )
+{
+	if ( bgCampaignSet < 0 || !anims )
+		return;
+	for ( int i = BOTH_CIN_1; i <= BOTH_CIN_50; ++i )
+		if ( BG_CinematicAnim( 0, i ) )
+			anims[i] = bgAllAnims[bgCampaignSet].anims[i];
+}
+
+void BG_LoadCampaignAnimations( const char *map )
+{
+	char file[MAX_QPATH];
+	const char *base = strrchr( map, '/' );
+	base = base ? base + 1 : map;
+	fileHandle_t f;
+	if ( !base[0] || strlen( base ) * 2 + sizeof( "models/players/_humanoid_/_humanoid_.gla" ) > sizeof( file ) )
+		return;
+	Com_sprintf( file, sizeof( file ), "models/players/_humanoid_%s/_humanoid_%s.gla", base, base );
+	int len = trap->FS_Open( file, &f, FS_READ );
+	if ( len < 0 )
+		return;
+	if ( f )
+		trap->FS_Close( f );
+	if ( !len )
+		return;
+	Com_sprintf( file, sizeof( file ), "models/players/_humanoid_%s/animation.cfg", base );
+	bgCampaignSet = BG_ParseAnimationFile( file, NULL, qfalse );
+	if ( bgCampaignSet < 0 )
+		return;
+	for ( int i = 0; i < bgNumAllAnims; ++i )
+		if ( bgAllAnims[i].campaignHumanoid )
+			BG_CopyCampaignAnimations( bgAllAnims[i].anims );
+	Com_Printf( "Campaign: loaded cinematic animation table %s\n", file );
+}
+
 int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean isHumanoid)
 {
 	char		*text_p;
@@ -3150,6 +3209,8 @@ int BG_ParseAnimationFile(const char *filename, animation_t *animset, qboolean i
 	}
 	*/
 
+	if ( usedIndex == 0 )
+		BG_CopyCampaignAnimations( animset );
 	return usedIndex;
 }
 

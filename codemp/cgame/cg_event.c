@@ -3656,6 +3656,24 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 
 			AngleVectors(es->angles, fxDir, 0, 0);
 
+			// SP uses the leader's interpolated origin for the line. The
+			// server supplies the hand bolt and a fallback for a culled target.
+			if ( cgs.gametype == GT_SINGLE_PLAYER && event == EV_PLAY_EFFECT_ID &&
+				es->otherEntityNum >= MAX_CLIENTS && es->otherEntityNum < ENTITYNUM_WORLD &&
+				es->otherEntityNum2 >= MAX_CLIENTS && es->otherEntityNum2 < ENTITYNUM_WORLD &&
+				!Q_stricmp( CG_ConfigString( CS_EFFECTS + es->eventParm ), "force/kothos_beam.efx" ) )
+			{
+				centity_t *target = &cg_entities[es->otherEntityNum2];
+				vec3_t end;
+				if ( target->currentValid && target->currentState.eType == ET_NPC )
+					VectorCopy( target->lerpOrigin, end );
+				else
+					VectorCopy( es->origin2, end );
+				VectorSubtract( end, es->origin, fxDir );
+				if ( VectorNormalize( fxDir ) > 0.0f )
+					FX_KothosBeam( es->origin, end );
+			}
+
 			if (!fxDir[0] && !fxDir[1] && !fxDir[2])
 			{
 				fxDir[1] = 1;

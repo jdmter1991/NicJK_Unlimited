@@ -620,8 +620,12 @@ int CSequencer::ParseAffect( CBlock *block, bstream_t *bstream )
 	int			ret;
 	sharedEntity_t	*ent = 0;
 
-	entname	= (char*) block->GetMemberData( 0 );
-	ent		= m_ie->I_GetEntityByName( entname );
+	// An embedded get has a numeric token here, not a string.
+	if ( block->GetMember( 0 )->GetID() != ID_GET )
+	{
+		entname = (char *)block->GetMemberData( 0 );
+		ent = m_ie->I_GetEntityByName( entname );
+	}
 
 	if( !ent ) // if there wasn't a valid entname in the affect, we need to check if it's a get command
 	{
@@ -687,13 +691,10 @@ int CSequencer::ParseAffect( CBlock *block, bstream_t *bstream )
 				break;
 		}//end id switch
 
-		if(p1)
+		entname = p1;
+		if ( entname )
 		{
-			ent = m_ie->I_GetEntityByName( p1 );
-		}
-		if(!ent)
-		{	// a valid entity name was not returned from the get command
-			m_ie->I_DPrintf( WL_WARNING, "'%s' : invalid affect() target\n");
+			ent = m_ie->I_GetEntityByName( entname );
 		}
 
 	} // end if(!ent)
@@ -705,7 +706,7 @@ int CSequencer::ParseAffect( CBlock *block, bstream_t *bstream )
 
 	if (stream_sequencer == NULL)
 	{
-		m_ie->I_DPrintf( WL_WARNING, "'%s' : invalid affect() target\n", entname );
+		m_ie->I_DPrintf( WL_WARNING, "'%s' : invalid affect() target\n", entname && *entname ? entname : "<unset>" );
 
 		//Fast-forward out of this affect block onto the next valid code
 		CSequence *backSeq = m_curSequence;
@@ -1747,8 +1748,12 @@ void CSequencer::CheckAffect( CBlock **command )
 	if ( block->GetBlockID() == ID_AFFECT )
 	{
 		CSequencer *sequencer	= NULL;
-		entname = (char*) block->GetMemberData( memberNum++ );
-		ent		= m_ie->I_GetEntityByName( entname );
+		if ( block->GetMember( 0 )->GetID() != ID_GET )
+		{
+			entname = (char *)block->GetMemberData( 0 );
+			ent = m_ie->I_GetEntityByName( entname );
+		}
+		memberNum++;
 
 		if( !ent ) // if there wasn't a valid entname in the affect, we need to check if it's a get command
 		{
@@ -1814,7 +1819,7 @@ void CSequencer::CheckAffect( CBlock **command )
 			}
 			if(!ent)
 			{	// a valid entity name was not returned from the get command
-				m_ie->I_DPrintf( WL_WARNING, "'%s' : invalid affect() target\n");
+				m_ie->I_DPrintf( WL_WARNING, "'%s' : invalid affect() target\n", p1 && *p1 ? p1 : "<unset>" );
 			}
 
 		} // end if(!ent)

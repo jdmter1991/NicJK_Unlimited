@@ -88,6 +88,8 @@ static qhandle_t CG_CampaignFont( qhandle_t font )
 THE SERVER'S STATE (CS_CAMPAIGN_UI)
 ===============================================================================
 */
+static void Mission_Parse( const char *cs );
+
 static void CG_CampaignUIParse( void )
 {
 	const char	*cs, *v;
@@ -144,10 +146,12 @@ static void CG_CampaignUIParse( void )
 	cgCUI.prisonersCur = atoi( Info_ValueForKey( cs, "pc" ) );
 	cgCUI.prisonersMax = atoi( Info_ValueForKey( cs, "pm" ) );
 	cgCUI.parsed = qtrue;
+	Mission_Parse( cs );
 }
 
 void CG_CampaignUIInit( void )
 {
+	CG_MissionClose();
 	memset( &cgCUI, 0, sizeof( cgCUI ) );
 }
 
@@ -1000,4 +1004,724 @@ qboolean CG_CampaignUIDraw( void )
 		CG_CampaignDrawInfoFlash();
 
 	return covers;
+}
+
+// SP intermission. Only the server chooses the available maps and commits
+// the result. Browsing, reading a briefing and undoing picks stay local.
+typedef enum { MS_MAP, MS_BRIEF, MS_FORCE, MS_GUNS, MS_READY, MS_STYLE, MS_SABER } missionPage_t;
+enum { MS_BACK = 40, MS_NEXT, MS_PREV_FIELD = 50 };
+enum { MS_SINGLE, MS_DUAL, MS_STAFF };
+typedef struct { int id, x, y, w, h; } missionButton_t;
+static struct {
+	qboolean open, captured, mouse, guns;
+	missionPage_t page;
+	char maps[6][MAX_QPATH];
+	char reply[1024];
+	int count, tier, locked, goTime, map, rank[8];
+	int focus, force, gear[3], mx, my, hover, numButtons;
+	int training, known, style, form, hilt[2], blade[2];
+	struct {
+		void *model;
+		char path[MAX_QPATH];
+		int bolt[2];
+	} preview[2];
+	missionButton_t buttons[16];
+} ms;
+
+static const struct {
+	const char *map, *planet, *speaker, *voice;
+	int x, y;
+} msWorlds[] = {
+	{ "t1_sour", "tatooine", "kyle", "07kyk001", 255, 204 },
+	{ "t1_surprise", "tatooine", "kyle", "04kyk001", 255, 204 },
+	{ "t1_fatal", "bakura", "luke", "08luk001", 226, 132 },
+	{ "t1_danger", "blenjeel", "luke", "06luk001", 317, 177 },
+	{ "t1_rail", "core", "kyle", "05kyk001", 334, 142 },
+	{ "t2_rancor", "narkreeta", "protocol", "12pro001", 340, 174 },
+	{ "t2_trip", "zonju", "protocol", "15pro001", 170, 224 },
+	{ "t2_wedge", "krildor", "wedge", "13wea001", 270, 114 },
+	{ "t2_rogue", "coruscant", "kyle", "14kyk001", 348, 104 },
+	{ "t2_dpred", "dosuun", "protocol", "16pro001", 164, 164 },
+	{ "t3_rift", "chandrila", "luke", "23luk001", 280, 119 },
+	{ "t3_stamp", "tanaab", "kyle", "25kyk001", 395, 137 },
+	{ "t3_hevil", "yalara", "luke", "22luk001", 181, 163 },
+	{ "t3_byss", "byss", "kyle", "21kyk001", 305, 114 },
+	{ "t3_bounty", "ordman", "kyle", "24kyk001", 389, 79 },
+};
+
+static int Mission_World( int i ) {
+	for ( int w = 0; w < ARRAY_LEN( msWorlds ); ++w ) {
+		if ( !Q_stricmp( msWorlds[w].map, ms.maps[i] ) ) return w;
+	}
+	return -1;
+}
+
+// Order matches campaignForceChoices and campaignWeaponChoices in g_campaign.c.
+static const struct { const char *label, *icon, *key; } msForce[] = {
+	{ "Absorb", "lt_absorb", "ABSORB" }, { "Heal", "lt_heal", "HEAL" },
+	{ "Mind Trick", "lt_mind_trick", "MIND_TRICK" }, { "Protect", "lt_protect", "PROTECT" },
+	{ "Drain", "dk_drain", "DRAIN" }, { "Grip", "dk_grip", "GRIP" },
+	{ "Lightning", "dk_l1", "LIGHTNING" }, { "Rage", "dk_rage", "RAGE" }
+};
+static const struct { const char *label, *icon, *key; } msGear[] = {
+	{ "Blaster rifle", "blaster", "BLASTER_RIFLE" }, { "Disruptor", "disruptor", "DISRUPTOR_RIFLE" },
+	{ "Bowcaster", "bowcaster", "BOWCASTER" }, { "DEMP 2", "demp2", "DEMP2" },
+	{ "Repeater", "repeater", "HEAVYREPEATER" }, { "Flechette", "flechette", "FLECHETTE" },
+	{ "Concussion rifle", "c_rifle", "CONCUSSION" }, { "Rocket launcher", "merrsonn", "MERR_SONN" },
+	{ "Thermal detonators", "thermal", "THERMAL_DETONATOR" }, { "Detonation packs", "detpack", "DET_PACK" },
+	{ "Trip mines", "tripmine", "TRIP_MINE" }
+};
+
+void CG_MissionClose( void ) {
+	for ( int i = 0; i < 2; ++i ) {
+		if ( ms.preview[i].model ) trap->G2API_CleanGhoul2Models( &ms.preview[i].model );
+	}
+	if ( ms.captured ) {
+		trap->Key_SetCatcher( trap->Key_GetCatcher() & ~KEYCATCH_CGAME );
+	}
+	memset( &ms, 0, sizeof( ms ) );
+}
+
+static void Mission_Page( missionPage_t page ) {
+	ms.page = page;
+	ms.numButtons = 0;
+	ms.hover = -1;
+	ms.mouse = qfalse;
+	ms.focus = page == MS_MAP ? ms.map : page == MS_FORCE && ms.force ? ms.force - 1 : 0;
+	if ( page == MS_STYLE ) ms.focus = ms.style - SS_FAST;
+	if ( page == MS_SABER ) ms.focus = ms.form;
+}
+
+static void Mission_Parse( const char *cs ) {
+	char maps[192], *map;
+	const char *ranks, *ready;
+	int n = cg.clientNum;
+	Q_strncpyz( maps, Info_ValueForKey( cs, "maps" ), sizeof( maps ) );
+	if ( !maps[0] || n < 0 || n >= MAX_CLIENTS ) {
+		CG_MissionClose();
+		return;
+	}
+	ms.count = 0;
+	for ( map = maps; map && *map && ms.count < ARRAY_LEN( ms.maps ); ) {
+		char *next = strchr( map, ',' );
+		if ( next ) *next++ = 0;
+		if ( strspn( map, "abcdefghijklmnopqrstuvwxyz0123456789_" ) != strlen( map ) ) {
+			CG_MissionClose();
+			return;
+		}
+		Q_strncpyz( ms.maps[ms.count++], map, MAX_QPATH );
+		map = next;
+	}
+	ms.tier = atoi( Info_ValueForKey( cs, "tier" ) );
+	ms.guns = atoi( Info_ValueForKey( cs, "guns" ) ) != 0;
+	ms.locked = atoi( Info_ValueForKey( cs, "pick" ) );
+	ms.goTime = atoi( Info_ValueForKey( cs, "go" ) );
+	if ( !ms.count || ms.locked >= ms.count || ms.locked < -1 ) {
+		CG_MissionClose();
+		return;
+	}
+	ranks = Info_ValueForKey( cs, "ranks" );
+	if ( strlen( ranks ) >= (n + 1) * 8 ) {
+		for ( int i = 0; i < 8; ++i ) {
+			ms.rank[i] = Com_Clampi( 0, 3, ranks[n*8+i] - '0' );
+		}
+	}
+	if ( !ms.open ) {
+		ms.open = qtrue;
+		ms.mx = 320;
+		ms.my = 240;
+		ms.map = 0;
+		ms.training = Com_Clampi( 0, 2, atoi( Info_ValueForKey( cs, "learn" ) ) );
+		const char *styles = Info_ValueForKey( cs, "styles" );
+		ms.known = (int)strlen( styles ) > n ? (Com_Clampi( 0, 7, styles[n]-'0' ) << 1) : 0;
+		ms.known |= 1 << SS_MEDIUM;
+		ms.style = (ms.known & (1 << SS_FAST)) ? SS_STRONG : SS_FAST;
+		ms.hilt[0] = ms.hilt[1] = 1;
+		ms.blade[0] = SABER_BLUE;
+		ms.blade[1] = SABER_GREEN;
+		Mission_Page( ms.training == 1 ? MS_STYLE : ms.training == 2 ? MS_SABER : ms.guns ? MS_GUNS : MS_MAP );
+	}
+	if ( ms.locked >= 0 && (ms.page == MS_STYLE || ms.page == MS_SABER) ) {
+		ms.map = ms.locked; // A co-op pick locks the map, never another player's lesson.
+	} else if ( ms.locked >= 0 && (ms.locked != ms.map || ms.page == MS_MAP) ) {
+		ms.map = ms.locked;
+		Mission_Page( ms.guns ? MS_GUNS : MS_BRIEF );
+	}
+	ready = Info_ValueForKey( cs, "ready" );
+	if ( (int)strlen( ready ) > n && ready[n] == '1' ) Mission_Page( MS_READY );
+}
+
+static qboolean Mission_Tier( void ) {
+	return (ms.tier & (1 << ms.map)) != 0;
+}
+
+static void Mission_Commit( void ) {
+	const int *gear = ms.gear;
+	const qboolean armed = Mission_Tier() || ms.guns;
+	char saber[64] = "";
+	if ( ms.training ) {
+		const int style = ms.form == MS_DUAL ? SS_DUAL : ms.form == MS_STAFF ? SS_STAFF : ms.style;
+		Com_sprintf( saber, sizeof( saber ), " %d %d %d %d %d", style,
+			ms.training == 2 ? ms.hilt[0] : 0, ms.training == 2 ? ms.blade[0] : 0,
+			ms.form == MS_DUAL ? ms.hilt[1] : 0, ms.form == MS_DUAL ? ms.blade[1] : 0 );
+	}
+	trap->SendClientCommand( va( "campaignready %d %d %d %d %d%s", ms.map + 1,
+		Mission_Tier() ? ms.force : 0, armed ? gear[0] : 0, armed ? gear[1] : 0, armed ? gear[2] : 0, saber ) );
+}
+
+static int Mission_FieldCount( void ) {
+	return ms.form == MS_DUAL ? 7 : 5;
+}
+
+static qboolean Mission_CanLearn( int style ) {
+	return (style >= SS_FAST && style <= SS_STRONG &&
+		(ms.known == ((1 << SS_FAST) | (1 << SS_MEDIUM) | (1 << SS_STRONG)) || !(ms.known & (1 << style)))) ? qtrue : qfalse;
+}
+
+static void Mission_Adjust( int id, int dir ) {
+	if ( id < 3 || id >= Mission_FieldCount() ) return;
+	ms.focus = id;
+	const int hand = (id - 3) / 2;
+	const int count = ms.form == MS_STAFF || !(id & 1) ? 5 : 9;
+	int *v = id & 1 ? &ms.hilt[hand] : &ms.blade[hand];
+	*v = 1 + (*v - 1 + dir + count) % count;
+}
+
+static void Mission_Act( int id ) {
+	if ( !ms.open || ms.page == MS_READY ) return;
+	if ( id == MS_BACK ) {
+		trap->S_StartLocalSound( trap->S_RegisterSound( "sound/interface/esc.mp3" ), CHAN_LOCAL_SOUND );
+		if ( ms.page == MS_STYLE && ms.training == 2 ) Mission_Page( MS_SABER );
+		else if ( ms.training && (ms.page == MS_MAP || (ms.page == MS_BRIEF && ms.locked >= 0)) )
+			Mission_Page( ms.form == MS_SINGLE ? MS_STYLE : MS_SABER );
+		else if ( ms.page == MS_BRIEF && ms.locked < 0 ) Mission_Page( MS_MAP );
+		else if ( ms.page == MS_FORCE ) Mission_Page( MS_BRIEF );
+		else if ( ms.page == MS_GUNS && !ms.guns ) Mission_Page( MS_FORCE );
+		return;
+	}
+	if ( id == MS_NEXT ) {
+		trap->S_StartLocalSound( trap->S_RegisterSound( "sound/interface/button1.mp3" ), CHAN_LOCAL_SOUND );
+		if ( ms.page == MS_SABER && ms.form == MS_SINGLE ) {
+			Mission_Page( MS_STYLE );
+		} else if ( ms.page == MS_STYLE || ms.page == MS_SABER ) {
+			if ( ms.page == MS_STYLE && !ms.mouse && Mission_CanLearn( ms.focus + SS_FAST ) ) ms.style = ms.focus + SS_FAST;
+			Mission_Page( ms.locked < 0 ? MS_MAP : MS_BRIEF );
+		} else if ( ms.page == MS_MAP ) {
+			ms.map = ms.focus;
+			Mission_Page( MS_BRIEF );
+		} else if ( ms.page == MS_BRIEF && Mission_Tier() ) {
+			int w = Mission_World( ms.map );
+			ms.reply[0] = 0;
+			if ( w >= 0 ) {
+				const char *sound = va( "sound/chars/%s/%s.mp3", msWorlds[w].speaker, msWorlds[w].voice );
+				trap->S_StartLocalSound( trap->S_RegisterSound( sound ), CHAN_VOICE );
+				trap->SE_GetStringTextString( va( "%s_%s", msWorlds[w].map, msWorlds[w].voice ),
+					ms.reply, sizeof( ms.reply ) );
+			}
+			Mission_Page( MS_FORCE );
+		} else if ( ms.page == MS_FORCE ) {
+			qboolean available = qfalse;
+			for ( int i = 0; i < 8; ++i ) {
+				if ( ms.rank[i] < 3 ) available = qtrue;
+			}
+			if ( !available || ms.force ) Mission_Page( MS_GUNS );
+		} else if ( ms.page != MS_GUNS || (ms.gear[0] && ms.gear[1] && ms.gear[2]) ) {
+			Mission_Commit();
+		}
+		return;
+	}
+	if ( id < 0 ) return;
+	if ( ms.page == MS_STYLE ) {
+		if ( id < 3 && Mission_CanLearn( id + SS_FAST ) ) {
+			ms.focus = id;
+			ms.style = id + SS_FAST;
+		}
+	} else if ( ms.page == MS_SABER ) {
+		if ( id < 3 ) {
+			ms.focus = ms.form = id;
+			if ( ms.form == MS_STAFF && ms.hilt[0] > 5 ) ms.hilt[0] = 1;
+		} else if ( id >= MS_PREV_FIELD ) Mission_Adjust( id - MS_PREV_FIELD, -1 );
+		else Mission_Adjust( id, 1 );
+	} else if ( ms.page == MS_MAP && id < ms.count ) {
+		ms.map = id;
+		Mission_Page( MS_BRIEF );
+	} else if ( ms.page == MS_FORCE && id < 8 ) {
+		ms.focus = id;
+		if ( ms.rank[id] < 3 ) ms.force = ms.force == id + 1 ? 0 : id + 1;
+	} else if ( ms.page == MS_GUNS && id < 11 ) {
+		int w = id + 1;
+		ms.focus = id;
+		if ( id >= 8 ) ms.gear[2] = ms.gear[2] == w ? 0 : w;
+		else if ( ms.gear[0] == w ) {
+			ms.gear[0] = ms.gear[1];
+			ms.gear[1] = 0;
+		} else if ( ms.gear[1] == w ) ms.gear[1] = 0;
+		else if ( !ms.gear[0] ) ms.gear[0] = w;
+		else ms.gear[1] = w;
+	}
+}
+
+static int Mission_Hit( void ) {
+	for ( int i = 0; i < ms.numButtons; ++i ) {
+		const missionButton_t *b = &ms.buttons[i];
+		if ( ms.mx >= b->x && ms.my >= b->y && ms.mx < b->x + b->w && ms.my < b->y + b->h ) return b->id;
+	}
+	return -1;
+}
+
+qboolean CG_MissionMouse( int x, int y ) {
+	if ( !ms.open || !ms.captured ) return qfalse;
+	if ( !x && !y ) return qtrue;
+	ms.mx = Com_Clampi( 0, 639, ms.mx + x );
+	ms.my = Com_Clampi( 0, 479, ms.my + y );
+	ms.mouse = qtrue;
+	ms.hover = Mission_Hit();
+	if ( ms.hover >= 0 && ms.hover < MS_BACK ) ms.focus = ms.hover;
+	return qtrue;
+}
+
+qboolean CG_MissionKey( int key, qboolean down ) {
+	if ( !ms.open || !ms.captured ) return qfalse;
+	if ( !down || (key & K_CHAR_FLAG) ) return qtrue;
+	if ( key == A_MOUSE1 ) {
+		Mission_Act( Mission_Hit() );
+		return qtrue;
+	}
+	ms.mouse = qfalse;
+	ms.hover = -1;
+	if ( ms.page == MS_SABER && ms.focus >= 3 && (key == A_CURSOR_LEFT || key == A_CURSOR_RIGHT) ) {
+		Mission_Adjust( ms.focus, key == A_CURSOR_RIGHT ? 1 : -1 );
+		return qtrue;
+	}
+	const int count = ms.page == MS_SABER ? Mission_FieldCount() : ms.page == MS_STYLE ? 3 : ms.page == MS_MAP ? ms.count : ms.page == MS_FORCE ? 8 : ms.page == MS_GUNS ? 11 : 1;
+	int step = 0;
+	switch ( key ) {
+	case A_CURSOR_DOWN: step = ms.page == MS_GUNS ? 4 : 1; break;
+	case A_CURSOR_UP: step = ms.page == MS_GUNS ? -4 : -1; break;
+	case A_TAB: case A_MWHEELDOWN: step = 1; break;
+	case A_MWHEELUP: step = -1; break;
+	case A_CURSOR_LEFT: step = ms.page == MS_FORCE ? -4 : -1; break;
+	case A_CURSOR_RIGHT: step = ms.page == MS_FORCE ? 4 : 1; break;
+	case A_ESCAPE: case A_MOUSE2: case A_BACKSPACE: Mission_Act( MS_BACK ); break;
+	case A_ENTER: case A_KP_ENTER: Mission_Act( MS_NEXT ); break;
+	case A_SPACE: Mission_Act( ms.page == MS_BRIEF ? MS_NEXT : ms.focus ); break;
+	default:
+		if ( key >= A_1 && key <= A_9 ) Mission_Act( key - A_1 );
+		break;
+	}
+	if ( step ) {
+		do {
+			ms.focus = (ms.focus + count + step) % count;
+		} while ( ms.page == MS_STYLE && !Mission_CanLearn( ms.focus + SS_FAST ) );
+		if ( ms.page == MS_STYLE ) ms.style = ms.focus + SS_FAST;
+	}
+	return qtrue;
+}
+
+// Bindable equivalents for controllers and keyboard-only clients.
+void CG_MissionNav_f( void ) {
+	char arg[32];
+	if ( !ms.open || !ms.captured ) return;
+	trap->Cmd_Argv( 1, arg, sizeof( arg ) );
+	if ( !Q_stricmp( arg, "back" ) ) CG_MissionKey( A_BACKSPACE, qtrue );
+	else if ( !Q_stricmp( arg, "next" ) ) CG_MissionKey( A_ENTER, qtrue );
+	else if ( !Q_stricmp( arg, "left" ) ) CG_MissionKey( A_CURSOR_LEFT, qtrue );
+	else if ( !Q_stricmp( arg, "right" ) ) CG_MissionKey( A_CURSOR_RIGHT, qtrue );
+	else if ( !Q_stricmp( arg, "up" ) ) CG_MissionKey( A_MWHEELUP, qtrue );
+	else if ( !Q_stricmp( arg, "down" ) ) CG_MissionKey( A_MWHEELDOWN, qtrue );
+	else if ( !Q_stricmp( arg, "select" ) ) CG_MissionKey( A_SPACE, qtrue );
+	else if ( atoi( arg ) >= 1 && atoi( arg ) <= 11 ) Mission_Act( atoi( arg ) - 1 );
+}
+
+static const vec4_t msWhite = { 0.95f, 0.97f, 1, 1 };
+static const vec4_t msBlue = { 0.44f, 0.82f, 1, 1 };
+static const vec4_t msGold = { 1, 0.85f, 0.28f, 1 };
+static const vec4_t msMuted = { 0.62f, 0.66f, 0.85f, 1 };
+static const vec4_t msFocus = { 0.26f, 0.48f, 1, 0.38f };
+static const vec4_t msShade = { 0, 0, 0.09f, 0.72f };
+
+static void Mission_Pic( int x, int y, int w, int h, const char *name ) {
+	qhandle_t pic = trap->R_RegisterShaderNoMip( name );
+	if ( pic ) CG_DrawPic( x, y, w, h, pic );
+}
+
+static void Mission_Text( int x, int y, int width, float scale, const float *color, const char *text, qboolean center ) {
+	const int font = cgDC.Assets.qhMediumFont;
+	int len = trap->R_Font_StrLenPixels( text, font, scale );
+	if ( len > width ) {
+		scale *= (float)width / len;
+		len = width;
+	}
+	if ( center ) x += (width - len) / 2;
+	trap->R_Font_DrawString( x, y, text, color, font, -1, scale );
+}
+
+static void Mission_String( const char *key, const char *fallback, char *out, int size ) {
+	out[0] = 0;
+	if ( !trap->SE_GetStringTextString( key, out, size ) || !out[0] ) {
+		Q_strncpyz( out, fallback, size );
+	}
+}
+
+static void Mission_Title( int i, char *text, int size ) {
+	if ( ms.tier & (1 << i) ) {
+		Mission_String( va( "MENUS_%s_TITLE", ms.maps[i] ), ms.maps[i], text, size );
+	} else {
+		Q_strncpyz( text, ms.guns ? ms.maps[i] : "Return to the Academy", size );
+	}
+}
+
+// Wrap by rendered width. Shrink long translated briefings to fit the panel.
+static void Mission_Paragraph( int x, int y, int w, int h, const char *text ) {
+	const int font = cgDC.Assets.qhMediumFont;
+	char lines[32][512];
+	int rows = 0, lineHeight = 0;
+	float scale = 0.69f;
+	for ( int attempt = 0; attempt < 10; ++attempt, scale -= 0.035f ) {
+		const char *s = text;
+		rows = 0;
+		lineHeight = trap->R_Font_HeightPixels( font, scale ) + 1;
+		while ( *s && rows < ARRAY_LEN( lines ) ) {
+			const char *start = s, *space = NULL;
+			char *line = lines[rows++];
+			while ( *s && *s != '\n' && s - start < 505 ) {
+				int bytes = 1;
+				qboolean punctuation;
+				trap->R_AnyLanguage_ReadCharFromString( s, &bytes, &punctuation );
+				if ( bytes <= 0 ) bytes = 1;
+				if ( *s == ' ' ) space = s;
+				s += bytes;
+				memcpy( line, start, s - start );
+				line[s-start] = 0;
+				if ( trap->R_Font_StrLenPixels( line, font, scale ) > w ) {
+					if ( space && space > start ) s = space;
+					else if ( s - start > bytes ) s -= bytes;
+					break;
+				}
+			}
+			memcpy( line, start, s - start );
+			line[s-start] = 0;
+			while ( *s == ' ' || *s == '\r' || *s == '\n' ) ++s;
+		}
+		if ( (rows * lineHeight <= h && !*s) || attempt == 9 ) break;
+	}
+	for ( int i = 0; i < rows && (i + 1) * lineHeight <= h; ++i )
+		Mission_Text( x, y + i * lineHeight, w, scale, msWhite, lines[i], qfalse );
+}
+
+static qboolean Mission_Button( int id, int x, int y, int w, int h ) {
+	if ( ms.numButtons >= ARRAY_LEN( ms.buttons ) ) return qfalse;
+	missionButton_t *b = &ms.buttons[ms.numButtons++];
+	b->id = id; b->x = x; b->y = y; b->w = w; b->h = h;
+	const qboolean focus = id == ms.hover || (id < MS_BACK && id == ms.focus);
+	if ( focus ) CG_FillRect( x, y, w, h, msFocus );
+	return focus;
+}
+
+static void Mission_Nav( int id, int x, int y, int w, const char *label ) {
+	qboolean active = Mission_Button( id, x, y, w, 22 );
+	Mission_Text( x+4, y+1, w-8, 0.68f, active || id == MS_NEXT ? msGold : msWhite, label, qtrue );
+}
+
+static void Mission_Map( void ) {
+	char title[192], briefing[4096];
+	const qboolean list = ms.page == MS_MAP;
+	const int i = list ? ms.focus : ms.map;
+	const char *map = ms.maps[i];
+	Mission_Title( i, title, sizeof( title ) );
+	Mission_Pic( 0, 0, 640, 480, "gfx/menus/mission_back" );
+	Mission_Pic( 20, 20, 600, 256, "gfx/menus/star_field" );
+	Mission_Pic( 20, 310, 351, 150, "gfx/menus/mission_bottomleft_grid" );
+	CG_FillRect( 20, 310, 351, 150, msShade );
+	Mission_Pic( 395, 315, 174, 116, va( "levelshots/%s", map ) );
+	if ( list ) {
+		Mission_Pic( 62, 20, 516, 256, "gfx/menus/mission_galaxy" );
+		// Two Tatooine assignments share a marker. Keep both list entries.
+		for ( int pass = 0; pass <= 1; ++pass ) {
+			for ( int k = 0; k < ms.count; ++k ) {
+				int w = Mission_World( k );
+				if ( w < 0 || (k == i) != pass ) continue;
+				int size = pass ? 28 : 19;
+				Mission_Pic( msWorlds[w].x-size/2, msWorlds[w].y-size/2, size, size,
+					pass ? "gfx/menus/mission_loc_but_on" : "gfx/menus/mission_loc_but_off" );
+			}
+		}
+		Mission_Text( 32, 29, 240, 0.8f, msBlue, "GALACTIC MAP", qfalse );
+		Mission_Text( 34, 313, 315, 0.72f, msBlue, "MISSIONS", qfalse );
+		const int spacing = ms.count > 5 ? 20 : 23;
+		for ( int k = 0; k < ms.count; ++k ) {
+			char name[192];
+			int y = 335 + spacing * k;
+			Mission_Title( k, name, sizeof( name ) );
+			qboolean focus = Mission_Button( k, 36, y, 331, spacing );
+			Mission_Text( 44, y+1, 18, 0.65f, msBlue, va( "%d", k+1 ), qfalse );
+			Mission_Text( 64, y+1, 296, 0.66f, focus ? msGold : msWhite, name, qfalse );
+		}
+		if ( ms.training ) Mission_Nav( MS_BACK, 36, 445, 92, "<   BACK" );
+		Mission_Nav( MS_NEXT, 400, 440, 176, "BRIEFING   >" );
+	} else {
+		Mission_Text( 32, 29, 562, 0.85f, msGold, title, qfalse );
+		Mission_String( va( "BRIEFINGS_%s", map ), "Continue your training at the Jedi Academy.", briefing, sizeof( briefing ) );
+		CG_FillRect( 30, 63, 374, 201, msShade );
+		Mission_Paragraph( 40, 71, 354, 188, briefing );
+		Mission_Text( 38, 321, 314, 0.7f, msBlue, "MISSION BRIEFING", qfalse );
+		Mission_Text( 38, 353, 316, 0.69f, msWhite, title, qfalse );
+		Mission_Text( 38, 387, 314, 0.57f, msMuted, Mission_Tier() ? "Allocate a Force point after accepting" : "Continue the story", qfalse );
+		if ( ms.locked < 0 ) Mission_Nav( MS_BACK, 44, 427, 93, "<   BACK" );
+		Mission_Nav( MS_NEXT, 400, 440, 176, "ACCEPT   >" );
+	}
+	for ( int w = 0; w < ARRAY_LEN( msWorlds ); ++w ) {
+		if ( Q_stricmp( msWorlds[w].map, map ) ) continue;
+		int h = list ? 115 : 188;
+		int width = (int)(h * cgs.widthRatioCoef);
+		Mission_Pic( (list ? 538 : 510) - width/2, (list ? 140 : 160)-h/2, width, h,
+			va( "gfx/menus/planets/%s", msWorlds[w].planet ) );
+		break;
+	}
+	if ( list ) {
+		CG_FillRect( 144, 243, 352, 26, msShade );
+		Mission_Text( 153, 246, 334, 0.74f, msGold, title, qtrue );
+	}
+}
+
+static void Mission_Footer( qboolean back, const char *action ) {
+	if ( back ) Mission_Nav( MS_BACK, 36, 449, 92, "<   BACK" );
+	Mission_Text( 132, 453, 358, 0.52f, msMuted, "Arrows to browse     Space to select     Enter to continue", qtrue );
+	if ( action ) Mission_Nav( MS_NEXT, 490, 449, 112, action );
+}
+
+extern void CG_DoSaber( vec3_t origin, vec3_t dir, float length, float lengthMax, float radius,
+	saber_colors_t color, int rfx, qboolean doLight, int cnum, int bnum );
+
+// Render the actual hilt and both staff emitters. Place the camera relative
+// to the blade bolt so the different model pivots do not shift the preview.
+static void Mission_Preview( int hand, int x, int y, int w, int h ) {
+	const qboolean staff = ms.form == MS_STAFF ? qtrue : qfalse;
+	const char *base = va( "saber_%s%d", staff ? "dual_" : "", ms.hilt[hand] );
+	char path[MAX_QPATH];
+	Com_sprintf( path, sizeof( path ), "models/weapons2/%s/%s.glm", base, base );
+	if ( Q_stricmp( path, ms.preview[hand].path ) ) {
+		if ( ms.preview[hand].model ) trap->G2API_CleanGhoul2Models( &ms.preview[hand].model );
+		Q_strncpyz( ms.preview[hand].path, path, sizeof( ms.preview[hand].path ) );
+		trap->G2API_InitGhoul2Model( &ms.preview[hand].model, path, 0, 0, 0, 0, 0 );
+		if ( ms.preview[hand].model ) {
+			for ( int i = 0; i <= (int)staff; ++i ) {
+				ms.preview[hand].bolt[i] = trap->G2API_AddBolt( ms.preview[hand].model, 0, va( "*blade%d", i + 1 ) );
+			}
+		}
+	}
+	void *model = ms.preview[hand].model;
+	if ( !model ) return;
+	vec3_t pos[2], dir[2], center;
+	for ( int i = 0; i <= (int)staff; ++i ) {
+		mdxaBone_t bolt;
+		if ( ms.preview[hand].bolt[i] < 0 || !trap->G2API_GetBoltMatrix( model, 0, ms.preview[hand].bolt[i],
+			&bolt, vec3_origin, vec3_origin, cg.time, NULL, vec3_origin ) ) return;
+		BG_GiveMeVectorFromMatrix( &bolt, ORIGIN, pos[i] );
+		BG_GiveMeVectorFromMatrix( &bolt, NEGATIVE_Y, dir[i] );
+		if ( !VectorNormalize( dir[i] ) ) return;
+	}
+	refdef_t rd = { 0 };
+	refEntity_t ent = { 0 };
+	rd.rdflags = RDF_NOWORLDMODEL;
+	rd.time = cg.time;
+	// The 2D canvas uses virtual units. RenderScene expects pixels. The
+	// legacy screen scale fields truncate fractional viewport ratios.
+	rd.x = x * cgs.glconfig.vidWidth / SCREEN_WIDTH;
+	rd.y = y * cgs.glconfig.vidHeight / SCREEN_HEIGHT;
+	rd.width = w * cgs.glconfig.vidWidth / SCREEN_WIDTH;
+	rd.height = h * cgs.glconfig.vidHeight / SCREEN_HEIGHT;
+	if ( !rd.width || !rd.height ) return;
+	rd.fov_x = 32;
+	rd.fov_y = 2 * RAD2DEG( atanf( tanf( DEG2RAD(16.0f) ) * rd.height / rd.width ) );
+	const float length = staff ? 30.0f : 34.0f;
+	if ( staff ) {
+		VectorAdd( pos[0], pos[1], center );
+		VectorScale( center, 0.5f, center );
+	} else VectorMA( pos[0], 10.0f, dir[0], center );
+	VectorScale( dir[0], -1, rd.viewaxis[1] );
+	vec3_t perpendicular;
+	PerpendicularVector( perpendicular, rd.viewaxis[1] );
+	RotatePointAroundVector( rd.viewaxis[0], rd.viewaxis[1], perpendicular, cg.time * 0.017f );
+	CrossProduct( rd.viewaxis[0], rd.viewaxis[1], rd.viewaxis[2] );
+	VectorMA( center, staff ? -167.0f : -102.0f, rd.viewaxis[0], rd.vieworg );
+	AxisClear( ent.axis );
+	ent.ghoul2 = model;
+	ent.radius = 40;
+	ent.renderfx = RF_NOSHADOW;
+	trap->R_ClearScene();
+	trap->R_AddRefEntityToScene( &ent );
+	for ( int i = 0; i <= (int)staff; ++i ) {
+		CG_DoSaber( pos[i], dir[i], length, length, 1.7f, (saber_colors_t)ms.blade[hand], 0, qfalse, cg.clientNum, hand );
+	}
+	trap->R_RenderScene( &rd );
+	trap->R_SetColor( NULL );
+}
+
+static void Mission_Style( void ) {
+	static const char *names[] = { "Fast", "Medium", "Strong" };
+	static const char *keys[] = { "MENUS_COMBATSTYLEFAST", "MENUS_COMBATSTYLEMEDIUM", "MENUS_COMBATSTYLEHEAVY" };
+	static const char *description[] = {
+		"Short, quick attacks. Close the distance and keep your opponent under pressure.",
+		"Balanced reach and speed. Combine attacks and defense as the fight changes.",
+		"Long, powerful swings. Time your attack carefully and allow room to recover."
+	};
+	char title[128], label[128];
+	Mission_Pic( 0, 0, 640, 480, "gfx/menus/sabermenu_back" );
+	Mission_String( "MENUS_CHOOSE_SABER_STYLE", "Choose a lightsaber style", title, sizeof( title ) );
+	CG_FillRect( 30, 30, 580, 398, msShade );
+	Mission_Text( 50, 49, 540, 0.97f, msGold, title, qtrue );
+	Mission_Text( 50, 90, 540, 0.62f, msMuted, "Learn an additional style for your single lightsaber", qtrue );
+	for ( int i = 0; i < 3; ++i ) {
+		const int x = 52 + i * 182;
+		const qboolean allowed = Mission_CanLearn( i + SS_FAST );
+		const qboolean selected = ms.style == i + SS_FAST;
+		CG_FillRect( x, 124, 172, 95, selected ? msFocus : msShade );
+		if ( allowed ) Mission_Button( i, x, 124, 172, 95 );
+		Mission_String( keys[i], names[i], label, sizeof( label ) );
+		Mission_Text( x+7, 138, 158, 0.87f, selected ? msGold : allowed ? msWhite : msMuted, label, qtrue );
+		Mission_Text( x+7, 183, 158, 0.53f, selected ? msGold : msMuted,
+			selected ? "SELECTED" : allowed ? "AVAILABLE" : "LEARNED", qtrue );
+	}
+	Mission_Paragraph( 70, 281, 500, 94, description[ms.style - SS_FAST] );
+	Mission_Text( 55, 379, 530, 0.55f, msBlue, "Use Saber Attack Cycle in combat to switch between learned styles.", qtrue );
+	Mission_Footer( ms.training == 2, "MISSIONS   >" );
+}
+
+static void Mission_Saber( void ) {
+	static const char *forms[] = { "Single", "Dual", "Staff" };
+	static const char *colors[] = { "", "Orange", "Yellow", "Green", "Blue", "Purple" };
+	const qboolean dual = ms.form == MS_DUAL;
+	Mission_Pic( 0, 0, 640, 480, "gfx/menus/sabermenu_back" );
+	CG_FillRect( 30, 20, 580, 414, msShade );
+	Mission_Text( 50, 26, 540, 0.93f, msGold, "Construct your lightsaber", qtrue );
+	for ( int i = 0; i < 3; ++i ) {
+		const int x = 51 + i * 183;
+		CG_FillRect( x, 68, 172, 35, ms.form == i ? msFocus : msShade );
+		Mission_Button( i, x, 68, 172, 35 );
+		Mission_Text( x+5, 73, 162, 0.73f, ms.form == i ? msGold : msWhite, forms[i], qtrue );
+	}
+	for ( int hand = 0; hand <= (int)dual; ++hand ) {
+		const int y = 110 + hand * 140;
+		char name[128];
+		Mission_String( va( "MENUS_%s_HILT%d", ms.form == MS_STAFF ? "STAFF" : "SINGLE", ms.hilt[hand] ),
+			va( "Hilt %d", ms.hilt[hand] ), name, sizeof( name ) );
+		CG_FillRect( 49, y, 542, 114, msShade );
+		Mission_Text( 64, y+5, 193, 0.53f, msBlue, dual ? (hand ? "LEFT HAND" : "RIGHT HAND") : "HILT AND BLADE", qfalse );
+		for ( int row = 0; row < 2; ++row ) {
+			const int id = 3 + hand * 2 + row, by = y + 27 + row * 39;
+			Mission_Button( MS_PREV_FIELD + id, 63, by, 29, 34 );
+			Mission_Button( id, 92, by, 167, 34 );
+			const float *ink = ms.focus == id || ms.hover == MS_PREV_FIELD + id ? msGold : msWhite;
+			Mission_Text( 65, by+3, 25, 0.76f, ink, "<", qtrue );
+			Mission_Text( 93, by+4, 136, 0.68f, ink, row ? colors[ms.blade[hand]] : name, qtrue );
+			Mission_Text( 230, by+3, 27, 0.76f, ink, ">", qtrue );
+		}
+		Mission_Preview( hand, 267, y + 2, 312, 110 );
+	}
+	if ( !dual ) Mission_Text( 55, 317, 530, 0.65f, msWhite, ms.form == MS_STAFF ?
+		"Fight with a double-bladed lightsaber." : "Keep a single blade and learn another fighting style.", qtrue );
+	Mission_Text( 50, 385, 540, 0.56f, msMuted, "Left and right change the highlighted hilt or blade color.", qtrue );
+	Mission_Footer( qfalse, ms.form == MS_SINGLE ? "STYLE   >" : "MISSIONS   >" );
+}
+
+static void Mission_Force( void ) {
+	char text[2048];
+	const int f = ms.focus;
+	qboolean available = qfalse;
+	Mission_Pic( 0, 0, 640, 480, "gfx/menus/forcemenu_back" );
+	Mission_Text( 21, 33, 146, 0.7f, msBlue, "LIGHT SIDE", qtrue );
+	Mission_Text( 472, 33, 146, 0.7f, msWhite, "DARK SIDE", qtrue );
+	for ( int i = 0; i < 8; ++i ) {
+		const int x = i < 4 ? 21 : 472, y = 59 + 48 * (i%4);
+		const qboolean chosen = ms.force == i+1;
+		if ( ms.rank[i] < 3 ) available = qtrue;
+		Mission_Button( i, x, y, 146, 45 );
+		Mission_Pic( x+5, y+6, 26, 34, va( "gfx/mp/NEW_f_icon_%s", msForce[i].icon ) );
+		Mission_Text( x+39, y+5, 103, 0.69f, chosen ? msGold : msWhite, msForce[i].label, qfalse );
+		for ( int k = 0; k < 3; ++k )
+			CG_FillRect( x+40+29*k, y+30, 24, 5, k < ms.rank[i] ? msBlue : chosen && k == ms.rank[i] ? msGold : msShade );
+	}
+	Mission_Text( 185, 42, 270, 0.83f, msBlue, "FORCE POWERS", qtrue );
+	Mission_Pic( 281, 77, 78, 100, va( "gfx/mp/NEW_f_icon_%s", msForce[f].icon ) );
+	Mission_Text( 184, 187, 272, 0.85f, msGold, msForce[f].label, qtrue );
+	Mission_Text( 184, 218, 272, 0.62f, msWhite, ms.rank[f] == 3 ? "Maximum rank" :
+		va( "Level %d   >   Level %d", ms.rank[f], ms.rank[f]+1 ), qtrue );
+	Mission_Text( 36, 282, 560, 0.78f, msGold, ms.force ? va( "Force point assigned to %s", msForce[ms.force-1].label ) :
+		available ? "Allocate one Force point" : "All powers mastered", qfalse );
+	Mission_String( va( "SP_INGAME_FORCE_%s_LVL%d_DESC", msForce[f].key, Q_min( 3, ms.rank[f]+1 ) ),
+		msForce[f].label, text, sizeof( text ) );
+	Mission_Paragraph( 36, 312, 565, ms.reply[0] ? 53 : 98, text );
+	if ( ms.reply[0] ) {
+		CG_FillRect( 36, 368, 565, 1, msFocus );
+		Mission_Paragraph( 36, 375, 565, 43, ms.reply );
+	}
+	Mission_Footer( qtrue, (ms.force || !available) ? "WEAPONS   >" : NULL );
+}
+
+static void Mission_GearIcon( int i, int x, int y, int w, int h ) {
+	Mission_Pic( x, y, w, h, va( "gfx/hud/w_icon_%s", msGear[i].icon ) );
+}
+
+static void Mission_Guns( void ) {
+	char text[2048];
+	const int f = ms.focus;
+	Mission_Pic( 0, 0, 640, 480, "gfx/menus/weaponmenu_back" );
+	Mission_Text( 20, 30, 90, 0.59f, msBlue, "EQUIPPED", qtrue );
+	Mission_Pic( 40, 56, 49, 48, "gfx/hud/w_icon_lightsaber" );
+	Mission_Pic( 40, 111, 49, 48, "gfx/hud/w_icon_blaster_pistol" );
+	Mission_Text( 502, 30, 116, 0.59f, msBlue, "SELECTED", qtrue );
+	for ( int k = 0; k < 3; ++k ) {
+		if ( ms.gear[k] ) Mission_GearIcon( ms.gear[k]-1, 542, 52+40*k, 37, 37 );
+		else CG_DrawRect( 545, 56+40*k, 30, 29, 1, msMuted );
+	}
+	Mission_Text( 133, 28, 346, 0.82f, msGold, msGear[f].label, qtrue );
+	Mission_String( va( "SP_INGAME_%s_DESC", msGear[f].key ), msGear[f].label, text, sizeof( text ) );
+	Mission_Paragraph( 139, 62, 337, 107, text );
+	Mission_Text( 24, 183, 592, 0.61f, msBlue, "CHOOSE TWO WEAPONS", qtrue );
+	Mission_Text( 24, 359, 592, 0.61f, msBlue, "CHOOSE ONE EXPLOSIVE", qtrue );
+	for ( int i = 0; i < 11; ++i ) {
+		const int x = i < 8 ? 26 + 148 * (i%4) : 26 + 197 * (i-8);
+		const int y = i < 8 ? 206 + 72 * (i/4) : 380;
+		const int w = i < 8 ? 144 : 193, h = i < 8 ? 69 : 37;
+		const qboolean picked = ms.gear[0] == i+1 || ms.gear[1] == i+1 || ms.gear[2] == i+1;
+		Mission_Button( i, x, y, w, h );
+		if ( picked ) CG_DrawRect( x, y, w, h, 1, msGold );
+		Mission_GearIcon( i, x+(i < 8 ? 49 : 8), y+2, i < 8 ? 45 : 32, i < 8 ? 45 : 32 );
+		Mission_Text( x+(i < 8 ? 5 : 42), y+(i < 8 ? 46 : 10), i < 8 ? 134 : 145,
+			0.62f, picked ? msGold : msWhite, msGear[i].label, qtrue );
+	}
+	Mission_Footer( !ms.guns, ms.gear[0] && ms.gear[1] && ms.gear[2] ? "BEGIN   >" : NULL );
+}
+
+qboolean CG_MissionMenuDraw( void ) {
+	if ( cgs.gametype != GT_SINGLE_PLAYER ) return qfalse;
+	CG_CampaignUIParse();
+	if ( !ms.open ) return qfalse;
+	if ( !cg.snap || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR || cg.demoPlayback ) {
+		if ( ms.captured ) {
+			trap->Key_SetCatcher( trap->Key_GetCatcher() & ~KEYCATCH_CGAME );
+			ms.captured = qfalse;
+		}
+		return qfalse;
+	}
+	int keys = trap->Key_GetCatcher();
+	if ( !(keys & KEYCATCH_CGAME) ) trap->Key_SetCatcher( keys | KEYCATCH_CGAME );
+	ms.captured = qtrue;
+	ms.numButtons = 0;
+	trap->R_SetColor( NULL );
+	if ( ms.page == MS_STYLE ) Mission_Style();
+	else if ( ms.page == MS_SABER ) Mission_Saber();
+	else if ( ms.page == MS_FORCE ) Mission_Force();
+	else if ( ms.page == MS_GUNS ) Mission_Guns();
+	else if ( ms.page == MS_READY ) {
+		Mission_Pic( 0, 0, 640, 480, "gfx/menus/star_field" );
+		Mission_Text( 32, 205, 576, 0.89f, msGold, "Waiting for the other players", qtrue );
+	} else Mission_Map();
+	if ( ms.goTime > cg.time ) {
+		CG_FillRect( 514, 0, 126, 20, msShade );
+		Mission_Text( 515, 1, 122, 0.62f, msWhite, va( "Launch in %ds", (ms.goTime - cg.time + 999)/1000 ), qtrue );
+	}
+	if ( ms.mouse ) Mission_Pic( ms.mx-2, ms.my-2, 20, 24, "gfx/menus/cursor1" );
+	return qtrue;
 }

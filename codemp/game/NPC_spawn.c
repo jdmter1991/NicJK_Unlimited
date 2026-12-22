@@ -247,7 +247,10 @@ extern void NPC_Saboteur_Precache( void );
 extern void Howler_ClearTimers( gentity_t *self );
 void NPC_SetMiscDefaultData( gentity_t *ent )
 {
-	if ( ent->spawnflags & SFB_CINEMATIC )
+	// JA defaults player doubles to cinematic control. The stock player.npc
+	// supplies only the class and model, without a team or a spawner flag.
+	if ( (ent->spawnflags & SFB_CINEMATIC) ||
+		(level.gametype == GT_SINGLE_PLAYER && ent->client->NPC_class == CLASS_PLAYER) )
 	{//if a cinematic guy, default us to wait bState
 		ent->NPC->behaviorState = BS_CINEMATIC;
 	}
@@ -416,7 +419,17 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
 		ent->NPC->scriptFlags |= SCF_DONT_FIRE;//so he uses only force powers
 	}
 	//==================
-//	if ( ent->client->ps.saber[0].type != SABER_NONE )
+// SP initializes blades even if the actor starts with a different
+	// weapon. Giving it a hilt later does not ignite the blade.
+	if ( level.gametype == GT_SINGLE_PLAYER )
+	{
+		ent->client->ps.saberHolstered = 2;
+		for ( int i = 0; i < MAX_SABERS; i++ )
+		{
+			BG_SI_Deactivate( &ent->client->saber[i] );
+			BG_SI_SetLength( &ent->client->saber[i], 0 );
+		}
+	}
 	if (ent->client->ps.weapon == WP_SABER) //rwwFIXMEFIXME: is this going to work?
 	{//if I'm equipped with a saber, initialize it (them)
 	//	ent->client->ps.SaberDeactivate();
@@ -824,6 +837,11 @@ int NPC_WeaponsForTeam( team_t team, int spawnflags, const char *NPC_type )
 		if ( Q_strncmp( "jedi", NPC_type, 4 ) == 0 || Q_stricmp( "luke", NPC_type ) == 0 )
 			return ( 1 << WP_SABER);
 
+		if ( level.gametype == GT_SINGLE_PLAYER &&
+			( !Q_stricmpn( "prisoner", NPC_type, 8 ) || !Q_stricmpn( "elder", NPC_type, 5 ) ) )
+		{
+			return WP_NONE;
+		}
 		if ( Q_strncmp( "prisoner", NPC_type, 8 ) == 0 )
 		{
 			return WP_NONE;
@@ -1217,15 +1235,28 @@ void NPC_Begin (gentity_t *ent)
 	SetClientViewAngle( ent, spawn_angles );
 	client->renderInfo.lookTarget = ENTITYNUM_NONE;
 
+	if ( level.gametype == GT_SINGLE_PLAYER && client->NPC_class == CLASS_PLAYER )
+	{
+		// SP player doubles use a 32-unit hull. A narrower MP hull can
+		// miss the edge supporting a scripted pose (T2_Rancor).
+		ent->r.mins[0] = ent->r.mins[1] = -16;
+		ent->r.maxs[0] = ent->r.maxs[1] = 16;
+	}
+
 	if(!(ent->spawnflags & 64))
 	{
 		G_KillBox( ent );
 		trap->LinkEntity ((sharedEntity_t *)ent);
 	}
 
-	// don't allow full run speed for a bit
-	client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
-	client->ps.pm_time = 100;
+	// MP splits the initial movement into short steps. The spawn
+	// knockback timer would turn gravity into downhill motion before
+	// a cinematic double receives its first scripted command.
+	if ( level.gametype != GT_SINGLE_PLAYER || client->NPC_class != CLASS_PLAYER )
+	{
+		client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+		client->ps.pm_time = 100;
+	}
 
 	client->respawnTime = level.time;
 	client->inactivityTime = level.time + g_inactivity.value * 1000;
@@ -1268,6 +1299,10 @@ void NPC_Begin (gentity_t *ent)
 
 //==Final NPC initialization
 	ent->pain  = NPC_PainFunc( ent ); //painF_NPC_Pain;
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->message ) {
+		G_SoundIndex( "sound/weapons/key_pkup.wav" );
+		NPC_SetSurfaceOnOff( ent, "l_arm_key", 0 );
+	}
 	ent->touch = NPC_TouchFunc( ent ); //touchF_NPC_Touch;
 //	ent->NPC->side = 1;
 
@@ -1306,13 +1341,21 @@ void NPC_Begin (gentity_t *ent)
 	if ( !(ent->spawnflags & SFB_STARTINSOLID) )
 	{//Not okay to start in solid
 		G_CheckInSolid( ent, qtrue );
+		// SP G_SetOrigin also updates the client. Keep the resolved
+		// placement through the first ClientThink instead of starting
+		// movement from the original point inside the floor.
+		if ( level.gametype == GT_SINGLE_PLAYER && client->NPC_class == CLASS_PLAYER )
+		{
+			VectorCopy( ent->r.currentOrigin, client->ps.origin );
+			VectorCopy( ent->r.currentOrigin, ent->s.origin );
+		}
 	}
 	VectorClear( ent->NPC->lastClearOrigin );
 
 	//Run a script if you have one assigned to you
 	if ( G_ActivateBehavior( ent, BSET_SPAWN ) )
 	{
-		trap->ICARUS_MaintainTaskManager(ent->s.number);
+		G_MaintainIcarus( ent->s.number );
 	}
 
 	VectorCopy( ent->r.currentOrigin, ent->client->renderInfo.eyePoint );
@@ -1627,7 +1670,9 @@ gentity_t *NPC_Spawn_Do( gentity_t *ent )
 	}
 
 	// If this is a vehicle we need to see what kind it is so we properlly allocate it.
-	if ( Q_stricmp( ent->classname, "NPC_Vehicle" ) == 0 )
+	const qboolean campaignWalker = level.gametype == GT_SINGLE_PLAYER &&
+		!Q_stricmp( ent->classname, "misc_atst_drivable" );
+	if ( campaignWalker || Q_stricmp( ent->classname, "NPC_Vehicle" ) == 0 )
 	{
 		// Get the vehicle entry index.
 		int iVehIndex = BG_VehicleGetIndex( ent->NPC_type );
@@ -1680,6 +1725,17 @@ gentity_t *NPC_Spawn_Do( gentity_t *ent )
 		// Setup the vehicle.
 		newent->m_pVehicle->m_pParentEntity = (bgEntity_t *)newent;
 		newent->m_pVehicle->m_pVehicleInfo->Initialize( newent->m_pVehicle );
+		if ( campaignWalker ) {
+			// Use a per-instance SP hull. Other walkers share the MP .veh definition.
+			const int hull = ent->health > 0 ? ent->health : 800;
+			newent->genericValue15 = 1; // SP walker hatch, checked in TryUse
+			newent->m_pVehicle->m_iArmor = hull;
+			newent->client->pers.maxHealth = newent->client->ps.stats[STAT_MAX_HEALTH] = hull;
+			newent->NPC->stats.health = newent->health = newent->client->ps.stats[STAT_HEALTH] = hull;
+			newent->flags |= FL_SHIELDED;
+			if ( developer.integer ) Com_Printf( "CAMPWALKER spawn=%d hull=%d origin=%.0f,%.0f,%.0f yaw=%.0f\n",
+				newent->s.number, hull, ent->s.origin[0], ent->s.origin[1], ent->s.origin[2], ent->s.angles[YAW] );
+		}
 
 		//cache all the assets
 		newent->m_pVehicle->m_pVehicleInfo->RegisterAssets( newent->m_pVehicle );
@@ -2396,6 +2452,20 @@ void SP_NPC_Vehicle( gentity_t *self)
 //Characters
 
 //STAR WARS NPCs============================================================================
+// SP maps place an empty walker directly. Use the existing networked pilot,
+// boarding and vehicle weapon code, with the original placement and health.
+void SP_misc_atst_drivable( gentity_t *self ) {
+	if ( level.gametype != GT_SINGLE_PLAYER ) {
+		G_FreeEntity( self );
+		return;
+	}
+	self->NPC_type = "atst_vehicle";
+	self->NPC_targetname = self->targetname;
+	self->targetname = NULL;
+	self->NPC_target = self->target;
+	SP_NPC_Vehicle( self );
+}
+
 /*QUAKED NPC_spawner (1 0 0) (-16 -16 -24) (16 16 32) x x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
 
 CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
@@ -2476,8 +2546,19 @@ NOTSOLID - Starts not solid
 STARTINSOLID - Don't try to fix if spawn in solid
 SHY - Spawner is shy
 */
+extern qboolean G_CampaignIsOutcast( void );
+void SP_NPC_Player( gentity_t *self );
+
 void SP_NPC_Kyle( gentity_t *self)
 {
+	// Outcast authored its player doubles as NPC_Kyle. Preserve their
+	// target names, spawn flags and scripts while using the selected
+	// player loadout. Academy's Kyle remains a separate character.
+	if ( level.gametype == GT_SINGLE_PLAYER && G_CampaignIsOutcast() )
+	{
+		SP_NPC_Player( self );
+		return;
+	}
 	self->NPC_type = "Kyle";
 
 	WP_SetSaberModel( NULL, CLASS_KYLE );
@@ -3076,7 +3157,8 @@ void SP_NPC_Jedi( gentity_t *self)
 	SP_NPC_spawner( self );
 }
 
-/*QUAKED NPC_Prisoner(1 0 0) (-16 -16 -24) (16 16 40) x x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+/*QUAKED NPC_Prisoner(1 0 0) (-16 -16 -24) (16 16 40) ELDER x x x DROPTOFLOOR CINEMATIC NOTSOLID STARTINSOLID SHY
+ELDER - Use an elder prisoner in the SP campaign when NPC_type is unset
 DROPTOFLOOR - NPC can be in air, but will spawn on the closest floor surface below it
 CINEMATIC - Will spawn with no default AI (BS_CINEMATIC)
 NOTSOLID - Starts not solid
@@ -3087,7 +3169,11 @@ void SP_NPC_Prisoner( gentity_t *self)
 {
 	if(!self->NPC_type)
 	{
-		if ( Q_irand( 0, 1 ) )
+		if ( level.gametype == GT_SINGLE_PLAYER && ( self->spawnflags & 1 ) )
+		{
+			self->NPC_type = Q_irand( 0, 1 ) ? "elder" : "elder2";
+		}
+		else if ( Q_irand( 0, 1 ) )
 		{
 			self->NPC_type = "Prisoner";
 		}
@@ -3942,8 +4028,9 @@ Remote Droid - the floating round droid used by Obi Wan to train Luke about the 
 */
 void SP_NPC_Droid_Remote( gentity_t *self)
 {
-	self->NPC_type = "remote";
-
+	// The stock MP remote is a neutral seeker. SP scripts require the
+	// training remote with CLASS_REMOTE, hostile team and a lower.md3.
+	self->NPC_type = level.gametype == GT_SINGLE_PLAYER ? "remote_sp" : "remote";
 	SP_NPC_spawner( self );
 
 	NPC_Remote_Precache();

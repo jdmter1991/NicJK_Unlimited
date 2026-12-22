@@ -413,6 +413,7 @@ typedef struct namedAnim_s {
 } namedAnim_t;
 
 typedef struct bgLoadedAnim_s {
+	qboolean		campaignHumanoid;	// stock or verified bone-compatible humanoid table
 	char			filename[MAX_QPATH];
 	animation_t		*anims;
 	namedAnim_t		*named;		// NicJK: its named animations (numNamed of them), anims[ANIM_NAMED_FIRST + k]
@@ -2047,6 +2048,14 @@ void	BG_PlayerStateToEntityStateExtraPolate( playerState_t *ps, entityState_t *s
 qboolean	BG_PlayerTouchesItem( playerState_t *ps, entityState_t *item, int atTime );
 
 void	BG_InitAnimsets(void);
+void	BG_LoadCampaignAnimations( const char *map );
+// bolt2 on a living campaign actor uses the 11-bit entity field.
+#define CAMPAIGN_HAND_MODEL 0x400
+#define CAMPAIGN_HAND_LEFT  0x200
+#define CAMPAIGN_HAND_INDEX 0x1ff
+qboolean BG_CinematicAnim( int animIndex, int anim );
+const animation_t *BG_CampaignFaceTable( int animIndex, int legsAnim );
+void BG_CopyCampaignAnimations( animation_t *anims );
 void	BG_ClearAnimsets(void);
 int		BG_ParseAnimationFile(const char *filename, animation_t *animSet, qboolean isHumanoid);
 #ifndef _GAME

@@ -1212,8 +1212,91 @@ void NPC_BSNoClip ( void )
 	NPC_UpdateAngles( qtrue, qtrue );
 }
 
+// JA's BS_WANDER chooses a neighbour of the nearest node, sometimes walking
+// or pausing. The MP version expects a tempGoal already seeded by BS_SEARCH.
+// Direct spawn behaviours have no such goal, and the graph can still be building.
+static void NPC_CampaignWander( void )
+{
+	gentity_t *self = NPCS.NPC;
+	gNPC_t *info = NPCS.NPCInfo;
+	gentity_t *goal = info->tempGoal;
+
+	if ( (info->scriptFlags & SCF_LOOK_FOR_ENEMIES) && self->client->enemyTeam != NPCTEAM_NEUTRAL )
+	{
+		NPC_CheckEnemy( qtrue, qfalse, qtrue );
+		if ( self->enemy )
+		{
+			if ( info->tempBehavior == BS_WANDER )
+				info->tempBehavior = BS_DEFAULT;
+			else
+				info->behaviorState = BS_DEFAULT;
+			return;
+		}
+	}
+
+	if ( goal && info->goalEntity == goal && info->investigateDebounceTime )
+	{
+		if ( !NAV_HitNavGoal( self->r.currentOrigin, self->r.mins, self->r.maxs,
+			goal->r.currentOrigin, info->goalRadius, qfalse ) )
+		{
+			if ( info->aiFlags & NPCAI_WALKING )
+				NPCS.ucmd.buttons |= BUTTON_WALKING;
+			if ( NPC_MoveToGoal( qtrue ) && !(info->aiFlags & NPCAI_BLOCKED) )
+				info->blockedDebounceTime = 0;
+			else if ( !info->blockedDebounceTime )
+				info->blockedDebounceTime = level.time;
+			if ( (!info->blockedDebounceTime || level.time - info->blockedDebounceTime < 1000)
+				&& level.time < info->investigateDebounceTime + 1000 )
+			{
+				NPC_UpdateAngles( qtrue, qtrue );
+				return;
+			}
+			info->investigateDebounceTime = 0; // blocked, or no progress
+		}
+		info->goalEntity = NULL;
+	}
+
+	if ( goal && info->investigateDebounceTime <= level.time )
+	{
+		int node = NAV_FindClosestWaypointForEnt( self, WAYPOINT_NONE );
+		int edges = node == WAYPOINT_NONE ? 0 : trap->Nav_GetNodeNumEdges( node );
+		vec3_t dest;
+
+		info->blockedDebounceTime = 0;
+		info->aiFlags &= ~(NPCAI_OFF_PATH | NPCAI_WALKING);
+		if ( d_npcai.integer > 1 )
+			Com_Printf( "CAMPWANDER t=%d ent=%d node=%d edges=%d pos=%.1f,%.1f,%.1f\n",
+				level.time, self->s.number, node, edges, self->r.currentOrigin[0], self->r.currentOrigin[1], self->r.currentOrigin[2] );
+		info->investigateDebounceTime = level.time + 1000; // retry an unavailable graph
+		if ( edges > 0 && Q_irand( 0, 10 ) < 9 )
+		{
+			int next = trap->Nav_GetNodeEdge( node, Q_irand( 0, edges - 1 ) );
+			if ( trap->Nav_GetNodePosition( next, dest ) )
+			{
+				if ( !Q_irand( 0, 1 ) )
+					info->aiFlags |= NPCAI_WALKING;
+				info->investigateDebounceTime = level.time + Q_irand( 3000, 10000 );
+				NPC_SetMoveGoal( self, dest, 16 | NAVGOAL_USE_RADIUS, qtrue, -1, NULL );
+				goal->waypoint = next;
+			}
+		}
+		else if ( edges > 0 )
+		{
+			info->investigateDebounceTime = level.time + Q_irand( 2000, 10000 );
+			NPC_SetAnim( self, SETANIM_BOTH, Q_irand( 0, 1 ) ? BOTH_GUARD_IDLE1 : BOTH_GUARD_LOOKAROUND1, SETANIM_FLAG_NORMAL );
+		}
+	}
+	NPC_UpdateAngles( qtrue, qtrue );
+}
+
 void NPC_BSWander (void)
-{//FIXME: don't actually go all the way to the next waypoint, just move in fits and jerks...?
+{
+	if ( level.gametype == GT_SINGLE_PLAYER )
+	{
+		NPC_CampaignWander();
+		return;
+	}
+
 	if ( !NPCS.NPCInfo->investigateDebounceTime )
 	{//Starting out
 		float	minGoalReachedDistSquared = 64;//32*32;

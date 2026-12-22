@@ -1100,6 +1100,7 @@ void CG_KillCEntityG2(int entNum)
 	int j;
 	clientInfo_t *ci = NULL;
 	centity_t *cent = &cg_entities[entNum];
+	memset( &cent->campaignFace, 0, sizeof( cent->campaignFace ) );
 
 	if (entNum < MAX_CLIENTS)
 	{
@@ -1875,6 +1876,7 @@ static serverCommand_t	commands[] = {
 	{ "nfr",				CG_NewForceRank_f },
 	{ "njkcredits",			CG_CampaignCredits_f },	// NicJK campaign: SP's end credits (cg_campaignui.c)
 	{ "njkdissolve",		CG_CampaignDissolve_f },	// NicJK campaign: SP's end screen dissolve (cg_campaignui.c)
+	{ "njkface",			CG_CampaignFace_f },
 	{ "njkvid",				CG_CampaignVideo_f },	// NicJK campaign: SP's in-game video (cg_camera.c)
 	{ "print",				CG_Print_f },
 	{ "rcg",				CG_RestoreClientGhoul_f },

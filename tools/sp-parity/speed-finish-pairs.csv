@@ -1,0 +1,2 @@
+"Map","SP outcome","NicJK outcome","Verified same exit","Exit","SP camera commands","NicJK camera commands","First camera mismatch","Peak camera delta ms","SP voice commands","NicJK voice commands","First voice mismatch","Peak voice delta ms","SP enable to exit ms","NicJK enable to exit ms","Actors with different animation requests"
+"yavin1b","exit-trigger","exit-trigger","true","academy1","192","192","","19100","41","39","9","","318200","332650",""

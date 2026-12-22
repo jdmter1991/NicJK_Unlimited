@@ -312,6 +312,15 @@ void SP_info_camp (gentity_t *self);
 void SP_path_corner (gentity_t *self);
 
 void SP_misc_teleporter_dest (gentity_t *self);
+void SP_trigger_visible( gentity_t *ent );
+void SP_CampaignRack( gentity_t *ent );
+void SP_misc_trip_mine( gentity_t *ent );
+void SP_CampaignDevice( gentity_t *ent );
+void SP_rail_track( gentity_t *ent );
+void SP_rail_lane( gentity_t *ent );
+void SP_rail_mover( gentity_t *ent );
+void SP_misc_camera( gentity_t *ent );
+void SP_misc_security_panel( gentity_t *ent );
 void SP_misc_model(gentity_t *ent);
 void SP_misc_model_static(gentity_t *ent);
 void SP_misc_model_breakable( gentity_t *ent ) ;
@@ -333,6 +342,7 @@ void SP_misc_model_shield_power_converter( gentity_t *ent );
 void SP_misc_model_ammo_power_converter( gentity_t *ent );
 void SP_misc_model_health_power_converter( gentity_t *ent );
 
+void SP_fx_target_beam( gentity_t *ent );
 void SP_fx_runner( gentity_t *ent );
 
 void SP_target_screenshake(gentity_t *ent);
@@ -352,6 +362,7 @@ void SP_misc_cubemap( gentity_t *ent );
 
 void SP_NPC_spawner( gentity_t *self );
 
+void SP_misc_atst_drivable( gentity_t *self );
 void SP_NPC_Vehicle( gentity_t *self);
 
 void SP_NPC_Kyle( gentity_t *self );
@@ -462,6 +473,9 @@ void SP_team_CTF_blueplayer( gentity_t *ent );
 void SP_team_CTF_redspawn( gentity_t *ent );
 void SP_team_CTF_bluespawn( gentity_t *ent );
 
+void SP_misc_panel_turret( gentity_t *ent );
+void SP_misc_sentry_turret( gentity_t *ent );
+void SP_misc_ion_cannon( gentity_t *ent );
 void SP_misc_turret( gentity_t *ent );
 void SP_misc_turretG2( gentity_t *base );
 
@@ -536,6 +550,7 @@ void SP_gametype_item ( gentity_t* ent )
 	}
 }
 
+void SP_emplaced_eweb( gentity_t *self );
 void SP_emplaced_gun( gentity_t *ent );
 
 spawn_t	spawns[] = {
@@ -543,6 +558,7 @@ spawn_t	spawns[] = {
 	{ "df_trigger_finish",				qfalse,			SP_trigger_timer_stop },//JAPRO TIMERS
 	{ "df_trigger_start",				qfalse,			SP_trigger_timer_start },//JAPRO TIMERS
 
+	{ "emplaced_eweb",					qfalse,	SP_emplaced_eweb },
 	{ "emplaced_gun",					qfalse,			SP_emplaced_gun },
 	{ "func_bobbing",					qfalse,			SP_func_bobbing },
 	{ "func_breakable",					qfalse,			SP_func_breakable },
@@ -563,6 +579,7 @@ spawn_t	spawns[] = {
 	{ "fx_runner",						qfalse,			SP_fx_runner },
 	{ "fx_snow",						qtrue,			SP_CreateSnow },
 	{ "fx_spacedust",					qtrue,			SP_CreateSpaceDust },
+	{ "fx_target_beam",					qfalse,	SP_fx_target_beam },
 	{ "fx_wind",						qfalse,			SP_CreateWind },
 	{ "gametype_item",					qfalse,			SP_gametype_item },
 	{ "info_camp",						qtrue,			SP_info_camp },
@@ -587,27 +604,39 @@ spawn_t	spawns[] = {
 	{ "item_botroam",					qtrue,		SP_item_botroam },
 	{ "light",							qfalse,		SP_light },
 	{ "misc_ammo_floor_unit",			qfalse,		SP_misc_ammo_floor_unit },
+	{ "misc_atst_drivable",				qtrue,	SP_misc_atst_drivable },
 	{ "misc_bsp",						qfalse,	SP_misc_bsp },
+	{ "misc_camera",					qfalse,	SP_misc_camera },
 	{ "misc_cubemap",					qfalse,	SP_misc_cubemap },
-	{ "misc_exploding_crate",	qtrue,	SP_misc_exploding_crate },	// NicJK campaign
+	// These damageable solids call LinkEntity and need normal world slots.
+	{ "misc_exploding_crate",	qfalse,	SP_misc_exploding_crate },	// NicJK campaign
 	{ "misc_faller",					qfalse,	SP_misc_faller },
 	{ "misc_G2model",					qfalse,	SP_misc_G2model },
-	{ "misc_gas_tank",	qtrue,	SP_misc_gas_tank },	// NicJK campaign
+	{ "misc_gas_tank",	qfalse,	SP_misc_gas_tank },	// NicJK campaign
 	{ "misc_holocron",					qfalse,	SP_misc_holocron },
+	{ "misc_ion_cannon",				qfalse,	SP_misc_ion_cannon },
 	{ "misc_maglock",					qfalse,	SP_misc_maglock },
 	{ "misc_model",						qfalse,	SP_misc_model },
 	{ "misc_model_ammo_power_converter",qfalse,	SP_misc_model_ammo_power_converter },
+	{ "misc_model_ammo_rack",			qfalse,	SP_CampaignRack },
+	{ "misc_model_beacon",				qfalse,	SP_CampaignDevice },
+	{ "misc_model_bomb_planted",		qfalse,	SP_CampaignDevice },
 	{ "misc_model_breakable",			qfalse,	SP_misc_model_breakable },
+	{ "misc_model_gun_rack",			qfalse,	SP_CampaignRack },
 	{ "misc_model_health_power_converter",qfalse,	SP_misc_model_health_power_converter },
 	{ "misc_model_shield_power_converter",qfalse,	SP_misc_model_shield_power_converter },
 	{ "misc_model_static",				qtrue,	SP_misc_model_static },
+	{ "misc_panel_turret",				qfalse,	SP_misc_panel_turret },
 	{ "misc_portal_camera",				qfalse,	SP_misc_portal_camera },
 	{ "misc_portal_surface",			qfalse,	SP_misc_portal_surface },
+	{ "misc_security_panel",			qfalse,	SP_misc_security_panel },
+	{ "misc_sentry_turret",				qfalse,	SP_misc_sentry_turret },
 	{ "misc_shield_floor_unit",			qfalse,	SP_misc_shield_floor_unit },
 	{ "misc_siege_item",				qfalse,	SP_misc_siege_item },
 	{ "misc_skyportal",					qfalse,	SP_misc_skyportal },
 	{ "misc_skyportal_orient",			qfalse,	SP_misc_skyportal_orient },
 	{ "misc_teleporter_dest",			qtrue,	SP_misc_teleporter_dest },
+	{ "misc_trip_mine",					qfalse,	SP_misc_trip_mine },
 	{ "misc_turret",					qfalse,	SP_misc_turret },
 	{ "misc_turretG2",					qfalse,	SP_misc_turretG2 },
 	{ "misc_weapon_shooter",			qfalse,	SP_misc_weapon_shooter },
@@ -701,6 +730,9 @@ spawn_t	spawns[] = {
 	{ "npc_weequay",					qtrue,	SP_NPC_Weequay },
 	{ "path_corner",					qtrue,	SP_path_corner },
 	{ "point_combat",					qtrue,	SP_point_combat },
+	{ "rail_lane",						qfalse,	SP_rail_lane },
+	{ "rail_mover",						qfalse,	SP_rail_mover },
+	{ "rail_track",						qfalse,	SP_rail_track },
 	{ "ref_tag",						qtrue,	SP_reference_tag },
 	{ "ref_tag_huge",					qtrue,	SP_reference_tag },
 	{ "shooter_blaster",				qfalse,	SP_shooter_blaster },
@@ -746,7 +778,7 @@ spawn_t	spawns[] = {
 	{ "trigger_KOTH",					qfalse,	SP_trigger_KOTH},//JAPRO KOTH
 
 	{ "trigger_lightningstrike",		qfalse,	SP_trigger_lightningstrike },
-	{ "trigger_location",				qtrue,	SP_trigger_location },	// NicJK campaign: SP's named areas (SET_LOCATION)
+	{ "trigger_location",				qfalse,	SP_trigger_location },	// NicJK campaign: SP's named areas (SET_LOCATION)
 	{ "trigger_multiple",				qfalse,	SP_trigger_multiple },
 
 	{ "trigger_newpush",				qfalse,	SP_trigger_newpush },
@@ -756,6 +788,7 @@ spawn_t	spawns[] = {
 	{ "trigger_shipboundary",			qfalse,	SP_trigger_shipboundary },
 	{ "trigger_space",					qfalse,	SP_trigger_space },
 	{ "trigger_teleport",				qfalse,	SP_trigger_teleport },
+	{ "trigger_visible",				qfalse,	SP_trigger_visible },
 	{ "waypoint",						qtrue,	SP_waypoint },
 	{ "waypoint_navgoal",				qtrue,	SP_waypoint_navgoal },
 	{ "waypoint_navgoal_1",				qtrue,	SP_waypoint_navgoal_1 },
@@ -1594,6 +1627,15 @@ void SP_worldspawn( void )
 	G_SpawnString( "enableBreath", "0", &text );
 
 	G_SpawnString( "soundSet", "default", &text );
+	// Outcast's Starpad worldspawn omits the prefix used by the local
+	// triggers and both games' sound/sound.txt. Resolve it before precache.
+	if ( level.gametype == GT_SINGLE_PLAYER && !Q_stricmp( text, "padinterior" ) ) {
+		char map[MAX_QPATH];
+		trap->Cvar_VariableStringBuffer( "mapname", map, sizeof( map ) );
+		if ( !Q_stricmp( map, "ns_starpad" ) ) {
+			text = "ns_padinterior";
+		}
+	}
 	trap->SetConfigstring( CS_GLOBAL_AMBIENT_SET, text );
 
 	g_entities[ENTITYNUM_WORLD].s.number = ENTITYNUM_WORLD;

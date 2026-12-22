@@ -556,54 +556,12 @@ void NPC_Touch(gentity_t *self, gentity_t *other, trace_t *trace)
 	SaveNPCGlobals();
 	SetNPCGlobals( self );
 
-	if ( self->message && self->health <= 0 )
-	{//I am dead and carrying a key
-		//if ( other && player && player->health > 0 && other == player )
-		if (other && other->client && other->s.number < MAX_CLIENTS)
-		{//player touched me
-			/*
-			char *text;
-			qboolean	keyTaken;
-			//give him my key
-			if ( Q_stricmp( "goodie", self->message ) == 0 )
-			{//a goodie key
-				if ( (keyTaken = INV_GoodieKeyGive( other )) == qtrue )
-				{
-					text = "cp @SP_INGAME_TOOK_IMPERIAL_GOODIE_KEY";
-					G_AddEvent( other, EV_ITEM_PICKUP, (FindItemForInventory( INV_GOODIE_KEY )-bg_itemlist) );
-				}
-				else
-				{
-					text = "cp @SP_INGAME_CANT_CARRY_GOODIE_KEY";
-				}
-			}
-			else
-			{//a named security key
-				if ( (keyTaken = INV_SecurityKeyGive( player, self->message )) == qtrue )
-				{
-					text = "cp @SP_INGAME_TOOK_IMPERIAL_SECURITY_KEY";
-					G_AddEvent( other, EV_ITEM_PICKUP, (FindItemForInventory( INV_SECURITY_KEY )-bg_itemlist) );
-				}
-				else
-				{
-					text = "cp @SP_INGAME_CANT_CARRY_SECURITY_KEY";
-				}
-			}
-			*/
-			//rwwFIXMEFIXME: support for goodie/security keys?
-			/*
-			if ( keyTaken )
-			{//remove my key
-				NPC_SetSurfaceOnOff( self, "l_arm_key", 0x00000002 );
-				self->message = NULL;
-				//FIXME: temp pickup sound
-				G_Sound( player, G_SoundIndex( "sound/weapons/key_pkup.wav" ) );
-				//FIXME: need some event to pass to cgame for sound/graphic/message?
-			}
-			//FIXME: temp message
-			trap->SendServerCommand( NULL, text );
-			*/
-		}
+	if ( self->message && self->health <= 0 && other && other->s.number < level.maxclients
+		&& G_CampaignSecurityKey( other, self->message, qtrue ) )
+	{
+		NPC_SetSurfaceOnOff( self, "l_arm_key", 0x00000002 );
+		self->message = NULL;
+		self->r.contents &= ~CONTENTS_TRIGGER;
 	}
 
 	if ( other->client )

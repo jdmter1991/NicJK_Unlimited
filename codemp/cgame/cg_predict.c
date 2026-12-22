@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // It also handles local physics interaction, like fragments bouncing off walls
 
 #include "cg_local.h"
+#include "../game/bg_campaign.h"
 
 animation_t *CG_AnimRemapPmove( int entNum, int animIndex );
 
@@ -85,6 +86,10 @@ void CG_BuildSolidList( void ) {
 
 	for ( i = 0 ; i < snap->numEntities ; i++ ) {
 		cent = &cg_entities[ snap->entities[ i ].number ];
+		// The renderer needs SOLID_BMODEL to pick an inline model. Rail scenery
+		// has no server collision, so it must also stay out of client traces.
+		if ( cgs.gametype == GT_SINGLE_PLAYER && snap->entities[i].eType == ET_MOVER &&
+			snap->entities[i].generic1 == CAMP_RAIL ) continue;
 		ent = &cent->currentState;
 
 		if ( ent->eType == ET_ITEM || ent->eType == ET_PUSH_TRIGGER || ent->eType == ET_TELEPORT_TRIGGER ) {
@@ -1069,7 +1074,7 @@ void CG_PredictPlayerState( void ) {
 	}
 
 	// demo playback just copies the moves
-	if ( cg.demoPlayback || (cg.snap->ps.pm_flags & PMF_FOLLOW) ) {
+	if ( cg.demoPlayback || (cg.snap->ps.pm_flags & PMF_FOLLOW) || CG_CampaignCameraOn() ) {
 		CG_InterpolatePlayerState( qfalse );
 		if (CG_Piloting(cg.predictedPlayerState.m_iVehicleNum))
 		{

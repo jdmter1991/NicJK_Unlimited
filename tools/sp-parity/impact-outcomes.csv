@@ -1,0 +1,5 @@
+"Run","Engine","Profile verified","Stop","Reason","Return ms","Observed ms","Damage events","Deaths","Attackers","First hit ms","First death by ms"
+"hitstock","sp","true","route-end","","149200","38350","36","3","granshooter, human_merc","7650","15250"
+"hitstock","nic","true","route-end","","147300","38350","0","0","","",""
+"pitchstock","nic","true","death","","147300","33800","26","2","granshooter, human_merc","11775","21900"
+"pitchmd","nic","true","death","","147300","28200","22","2","human_merc, granshooter","8575","16300"

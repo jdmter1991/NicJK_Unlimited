@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_local.h"
 #include "ghoul2/G2.h"
 #include "bg_saga.h"
+#include "bg_local.h"
 #include "bg_animremap.h"
 
 // g_client.c -- client functions that don't happen every frame
@@ -1939,13 +1940,7 @@ void SetupGameGhoul2Model(gentity_t *ent, char *modelname, char *skinName)
 			!strstr(GLAName, "players/_humanoid/") /*&&
 			!strstr(GLAName, "players/rockettrooper/")*/)
 		{ //it doesn't use humanoid anims.
-			char *slash = Q_strrchr( GLAName, '/' );
-			if ( slash )
-			{
-				strcpy(slash, "/animation.cfg");
-
-				ent->localAnimIndex = BG_ParseAnimationFile(GLAName, NULL, qfalse);
-			}
+			ent->localAnimIndex = BG_ModelAnimSet( GLAName, level.gametype == GT_SINGLE_PLAYER );
 		}
 		else
 		{ //humanoid index.
@@ -2892,8 +2887,10 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 	// only set the saber name on the first connect.
 	//	it will be read from userinfo on ClientSpawn and stored in client->pers.saber1/2
 	if (!VALIDSTRING(client->pers.saber1) || !VALIDSTRING(client->pers.saber2)) {
-		G_SetSaber(ent, 0, Info_ValueForKey(userinfo, "saber1"), qfalse);
-		G_SetSaber(ent, 1, Info_ValueForKey(userinfo, "saber2"), qfalse);
+		for ( int hand = 0; hand < MAX_SABERS; ++hand ) {
+			const char *hilt = G_CampaignHilt( clientNum, hand );
+			G_SetSaber( ent, hand, hilt ? (char *)hilt : Info_ValueForKey( userinfo, hand ? "saber2" : "saber1" ), qfalse );
+		}
 	}
 
 	//Don't even do this in tribes mode?  We only do this on client spawn
@@ -2938,6 +2935,11 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 	// colors
 	Q_strncpyz(color1, Info_ValueForKey(userinfo, "color1"), sizeof(color1));
 	Q_strncpyz(color2, Info_ValueForKey(userinfo, "color2"), sizeof(color2));
+	if ( level.gametype == GT_SINGLE_PLAYER ) {
+		const int primary = G_CampaignBladeColor( clientNum, 0 ), secondary = G_CampaignBladeColor( clientNum, 1 );
+		if ( primary ) Com_sprintf( color1, sizeof( color1 ), "%d", primary );
+		if ( secondary ) Com_sprintf( color2, sizeof( color2 ), "%d", secondary );
+	}
 	Q_strncpyz(cp_sbRGB1, Info_ValueForKey(userinfo, "cp_sbRGB1"), sizeof(cp_sbRGB1));//rgbsabers
 	Q_strncpyz(cp_sbRGB2, Info_ValueForKey(userinfo, "cp_sbRGB2"), sizeof(cp_sbRGB2));//rgbsabers
 
@@ -3293,6 +3295,15 @@ void ClientBegin( int clientNum, qboolean allowTeamReset ) {
 	int			spawnCount;
 
 	ent = g_entities + clientNum;
+
+	// An engine reconnect comes through with allowTeamReset. Queued and
+	// manually added bots begin with qfalse, after all slots are known.
+	if ( level.gametype == GT_SINGLE_PLAYER && allowTeamReset &&
+		(ent->r.svFlags & SVF_BOT) && ent->client && ent->client->pers.connected == CON_CONNECTING )
+	{
+		G_AddBotToSpawnQueue( clientNum, 1 );
+		return;
+	}
 
 	if ((ent->r.svFlags & SVF_BOT) && level.gametype >= GT_TEAM)
 	{
@@ -3727,7 +3738,7 @@ void G_UpdateClientAnims(gentity_t *self, float animSpeedScale)
 			lastFrame = remapAnims[legsAnim].firstFrame + remapAnims[legsAnim].numFrames;
 		}
 
-		aFlags |= BONE_ANIM_BLEND; //since client defaults to blend. Not sure if this will make much difference if any on server position, but it's here just for the sake of matching them.
+		aFlags |= BG_CinematicAnim( self->localAnimIndex, legsAnim ) ? BONE_ANIM_CINEMATIC : BONE_ANIM_BLEND;
 
 		trap->G2API_SetBoneAnim(self->ghoul2, 0, "model_root", firstFrame, lastFrame, aFlags, lAnimSpeedScale, level.time, -1, 150);
 		self->client->legsAnimExecute = legsAnim;
@@ -4283,7 +4294,8 @@ void ClientSpawn(gentity_t *ent) {
 	for ( i=0; i<MAX_SABERS; i++ )
 	{
 		saber = (i&1) ? ent->client->pers.saber2 : ent->client->pers.saber1;
-		value = Info_ValueForKey( userinfo, va( "saber%i", i+1 ) );
+		const char *hilt = G_CampaignHilt( index, i );
+		value = hilt ? (char *)hilt : Info_ValueForKey( userinfo, va( "saber%i", i+1 ) );
 		if ( saber && value &&
 			(Q_stricmp( value, saber ) || !saber[0] || !ent->client->saber[0].model[0]) )
 		{ //doesn't match up (or our saber is BS), we want to try setting it
@@ -4309,7 +4321,7 @@ void ClientSpawn(gentity_t *ent) {
 			saber = (i&1) ? ent->client->pers.saber2 : ent->client->pers.saber1;
 			key = va( "saber%d", i+1 );
 			value = Info_ValueForKey( userinfo, key );
-			if ( Q_stricmp( value, saber ) )
+			if ( !G_CampaignHilt( index, i ) && Q_stricmp( value, saber ) )
 			{// they don't match up, force the user info
 				Info_SetValueForKey( userinfo, key, saber );
 				trap->SetUserinfo( ent->s.number, userinfo );
@@ -5116,6 +5128,15 @@ void ClientSpawn(gentity_t *ent) {
 	trap->GetUserinfo(ent - g_entities, userinfo, sizeof(userinfo));
 	G_ApplyPlayerModelScale(ent, Info_ValueForKey(userinfo, "model"), qtrue);
 
+	if ( level.gametype == GT_SINGLE_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime )
+	{
+		// SP starts at the selected origin. Only co-op neighbours use a
+		// floor search, after the final model collision box is available.
+		client->ps.groundEntityNum = ENTITYNUM_NONE;
+		G_CampaignPlacePlayer( ent );
+		VectorClear( client->ps.velocity );
+	}
+
 	if (!level.intermissiontime) {
 		if (ent->client->sess.sessionTeam != TEAM_SPECTATOR) {
 			G_KillBox(ent);
@@ -5129,7 +5150,12 @@ void ClientSpawn(gentity_t *ent) {
 
 			client->ps.torsoTimer = client->ps.legsTimer = 0;
 
-			if (client->ps.weapon == WP_SABER)
+			if (level.gametype == GT_SINGLE_PLAYER)
+			{
+				client->ps.legsAnim = client->ps.torsoAnim = BOTH_STAND2;
+				client->ps.saberHolstered = 2;
+			}
+			else if (client->ps.weapon == WP_SABER)
 			{
 				G_SetAnim(ent, NULL, SETANIM_BOTH, BOTH_STAND1TO2, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_HOLDLESS, 0);
 			}
@@ -5138,17 +5164,17 @@ void ClientSpawn(gentity_t *ent) {
 				G_SetAnim(ent, NULL, SETANIM_TORSO, TORSO_RAISEWEAP1, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_HOLDLESS, 0);
 				client->ps.legsAnim = WeaponReadyAnim[client->ps.weapon];
 			}
-			client->ps.weaponstate = WEAPON_RAISING;
+			client->ps.weaponstate = level.gametype == GT_SINGLE_PLAYER ? WEAPON_READY : WEAPON_RAISING;
 			client->ps.weaponTime = client->ps.torsoTimer;
 
-			if (g_spawnInvulnerability.integer && !ent->client->sess.raceMode)
+			if (level.gametype != GT_SINGLE_PLAYER && g_spawnInvulnerability.integer && !ent->client->sess.raceMode)
 			{
 				ent->client->ps.eFlags |= EF_INVULNERABLE;
 				ent->client->invulnerableTimer = level.time + g_spawnInvulnerability.integer;
 			}
 
-			// fire the targets of the spawn point (NicJK campaign: once per map, as in SP)
-			if ( level.gametype != GT_SINGLE_PLAYER || G_CampaignShouldFireSpawnTargets( spawnPoint ) )
+			// Campaign targets need the initialized script player below.
+			if ( level.gametype != GT_SINGLE_PLAYER )
 				G_UseTargets(spawnPoint, ent);
 
 			// positively link the client, even if the command times are weird
@@ -5202,7 +5228,14 @@ void ClientSpawn(gentity_t *ent) {
 
 	client->ps.commandTime = level.time - 100;
 	ent->client->pers.cmd.serverTime = level.time;
-	ClientThink( ent-g_entities, NULL );
+	if ( level.gametype == GT_SINGLE_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime )
+	{
+		usercmd_t cmd = client->pers.cmd;
+		cmd.weapon = client->ps.weapon;
+		ClientThink( ent-g_entities, &cmd );
+	}
+	else
+		ClientThink( ent-g_entities, NULL );
 
 	// run the presend to set anything else, follow spectators wait
 	// until all clients have been reconnected after map_restart
@@ -5212,9 +5245,28 @@ void ClientSpawn(gentity_t *ent) {
 	// clear entity state values
 	BG_PlayerStateToEntityState( &client->ps, &ent->s, qtrue );
 
+	if ( level.gametype == GT_SINGLE_PLAYER && developer.integer )
+		trap->Print("Campaign initial state %d: start %.1f %.1f %.1f yaw %.1f, actual %.1f %.1f %.1f angles %.1f %.1f %.1f ground %d velocity %.1f\n",
+			index,spawn_origin[0],spawn_origin[1],spawn_origin[2],spawn_angles[YAW],
+			client->ps.origin[0],client->ps.origin[1],client->ps.origin[2],client->ps.viewangles[0],client->ps.viewangles[1],client->ps.viewangles[2],
+			client->ps.groundEntityNum, VectorLength(client->ps.velocity));
+
 	//rww - make sure client has a valid icarus instance
 	trap->ICARUS_FreeEnt( (sharedEntity_t *)ent );
 	trap->ICARUS_InitEnt( (sharedEntity_t *)ent );
+
+	// SP fires the start after the first command. Running an activator
+	// script earlier loses its tasks when ICARUS_FreeEnt resets the client.
+	if ( level.gametype == GT_SINGLE_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime )
+	{
+		G_CampaignUpdateScriptPlayer();
+		if ( spawnPoint && G_CampaignShouldFireSpawnTargets( spawnPoint ) )
+		{
+			G_UseTargets( spawnPoint, ent );
+			if ( spawnPoint->target2 )
+				G_UseTargets2( spawnPoint, ent, spawnPoint->target2 );
+		}
+	}
 }
 
 /*
@@ -5370,11 +5422,16 @@ void ClientDisconnect( int clientNum ) {
 	if ( ent->client->ewebIndex )
 	{
 		gentity_t *eweb = &g_entities[ent->client->ewebIndex];
-
-		ent->client->ps.emplacedIndex = 0;
-		ent->client->ewebIndex = 0;
-		ent->client->ewebHealth = 0;
-		G_FreeEntity( eweb );
+		if ( level.gametype == GT_SINGLE_PLAYER && eweb->inuse && eweb->classname &&
+			!Q_stricmp( eweb->classname, "emplaced_eweb" ) ) {
+			extern void EWebDisattach( gentity_t *owner, gentity_t *eweb );
+			EWebDisattach( ent, eweb );
+		} else {
+			ent->client->ps.emplacedIndex = 0;
+			ent->client->ewebIndex = 0;
+			ent->client->ewebHealth = 0;
+			G_FreeEntity( eweb );
+		}
 	}
 
 	// stop any following clients

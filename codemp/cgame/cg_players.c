@@ -23,6 +23,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 // cg_players.c -- handle the media and animation for player entities
 #include "cg_local.h"
+#include "game/bg_campaign.h"
 #include "ghoul2/G2.h"
 #include "game/bg_saga.h"
 #include "game/bg_animremap.h"
@@ -847,9 +848,7 @@ static void CG_ColorFromInt( int val, vec3_t color ) {
 //load anim info
 int CG_G2SkelForModel(void *g2)
 {
-	int animIndex = -1;
 	char GLAName[MAX_QPATH];
-	char *slash;
 
 	GLAName[0] = 0;
 	trap->G2API_GetGLAName(g2, 0, GLAName);
@@ -859,14 +858,7 @@ int CG_G2SkelForModel(void *g2)
 	if (cg_permodelanims.integer && BG_AnimRemap_OwnSkeleton(GLAName))
 		return 0;
 
-	slash = Q_strrchr( GLAName, '/' );
-	if ( slash )
-	{
-		strcpy(slash, "/animation.cfg");
-
-		animIndex = BG_ParseAnimationFile(GLAName, NULL, qfalse);
-	}
-	return animIndex;
+	return BG_ModelAnimSet( GLAName, cgs.gametype == GT_SINGLE_PLAYER );
 }
 
 //get the appropriate anim events file index
@@ -3754,9 +3746,11 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 		trap->Error( ERR_DROP, "Bad animation number: %i", newAnimation );
 	}
 
-	anim = (animation_t *)&CG_AnimRemapVisual( cent->currentState.number, cent->localAnimIndex, ci )[ newAnimation ];
+	const qboolean sceneClip = BG_CinematicAnim( cent->localAnimIndex, newAnimation );
+	if ( sceneClip ) anim = &bgAllAnims[0].anims[newAnimation];
+	else anim = (animation_t *)&CG_AnimRemapVisual( cent->currentState.number, cent->localAnimIndex, ci )[ newAnimation ];
 
-	if ( cent->localAnimIndex > 1 && cent->currentState.number >= 0 && cent->currentState.number < MAX_CLIENTS
+	if ( !sceneClip && cent->localAnimIndex > 1 && cent->currentState.number >= 0 && cent->currentState.number < MAX_CLIENTS
 		&& cg_animVariants.integer )
 	{	// NicJK: one of its variations in its place (the server's pick; the predicted player picks the same itself),
 		// fitted to its length - the game plays the animation itself, this is only what is shown
@@ -3840,6 +3834,7 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 	if (cent->ghoul2)
 	{
 		qboolean resumeFrame = qfalse;
+		float cinematicStart = -1;
 		float beginFrame = -1;	// NicJK: the frame it is on as it is (an int dropped the part between frames: a hitch)
 		int firstFrame;
 		int lastFrame;
@@ -3933,6 +3928,25 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 			blendTime = 0;
 		}
 
+		if ( sceneClip )
+		{
+			// SP starts ICARUS clips on its previous client clock. A continuing
+			// actor is about one 50 ms SP tick into the clip by the time the
+			// snapshot is drawn. Ghoul2 speeds are expressed in frames per tick.
+			// Keep the opening pose, resumes, reverse and short clips intact.
+			if ( !resumeFrame && cent->currentState.eType == ET_NPC && CG_CampaignCameraOn() &&
+				cent->campaignFace.eyeModel == cent->ghoul2 && cent->campaignFace.eyeTime > 0 &&
+				cg.time >= cent->campaignFace.eyeTime && cg.time - cent->campaignFace.eyeTime < 100 &&
+				animSpeed > 0 && firstFrame + animSpeed < lastFrame - 1 )
+			{
+				cinematicStart = firstFrame + animSpeed;
+			}
+			// The root selects the animation bank for the whole instance.
+			flags &= ~BONE_ANIM_BLEND;
+			if ( !torsoOnly )
+				flags |= BONE_ANIM_CINEMATIC;
+		}
+
 		//vehicles may have torso etc but we only want to animate the root bone
 		if ( cent->currentState.NPC_class == CLASS_VEHICLE )
 		{
@@ -3952,7 +3966,9 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 			//even if resuming, also be sure to check if we are running the same frame on the legs. If so, we want to use their frame no matter what.
 			trap->G2API_GetBoneFrame(cent->ghoul2, "model_root", cg.time, &GBAcFrame, NULL, 0);
 
-			if ((cent->currentState.torsoAnim) == (cent->currentState.legsAnim) && GBAcFrame >= anim->firstFrame && GBAcFrame <= (anim->firstFrame + anim->numFrames))
+			if ( cent->currentState.torsoAnim == cent->currentState.legsAnim &&
+				( !sceneClip || ci->legsAnim == newAnimation ) &&
+				GBAcFrame >= anim->firstFrame && GBAcFrame <= anim->firstFrame + anim->numFrames )
 			{ //if the legs are already running this anim, pick up on the exact same frame to avoid the "wobbly spine" problem.
 				beginFrame = GBAcFrame;
 			}
@@ -3962,6 +3978,8 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 				beginFrame = -1;
 			}
 
+			if ( beginFrame < 0 && cinematicStart >= 0 )
+				beginFrame = cinematicStart;
 			trap->G2API_SetBoneAnim(cent->ghoul2, 0, BG_TorsoBone(cent->localAnimIndex), firstFrame, lastFrame, flags, animSpeed,cg.time, beginFrame, blendTime);	// NicJK: its upper body's bone
 
 			// Update the torso frame with the new animation
@@ -3986,7 +4004,12 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 				beginFrame = -1;
 			}
 
-			if (cent->currentState.torsoAnim == cent->currentState.legsAnim &&
+			// The torso still has the outgoing frame here. Its number can also
+			// be valid in a different GLA (e.g. STAND6 inside Vjun3 CIN_4).
+			// Start a scripted take at its own first frame, even on a restart.
+			// A genuine speed change already saved the root frame above.
+			if ( !sceneClip && !BG_CinematicAnim( cent->localAnimIndex, oldAnim ) &&
+				cent->currentState.torsoAnim == cent->currentState.legsAnim &&
 				(ci->legsAnim != newAnimation || oldSpeed != animSpeed))
 			{ //alright, we are starting an anim on the legs, and that same anim is already playing on the toro, so pick up the frame.
 				float GBAcFrame = 0;
@@ -4000,6 +4023,8 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 				}
 			}
 
+			if ( beginFrame < 0 && cinematicStart >= 0 )
+				beginFrame = cinematicStart;
 			trap->G2API_SetBoneAnim(cent->ghoul2, 0, "model_root", firstFrame, lastFrame, flags, animSpeed, cg.time, beginFrame, blendTime);
 
 			if (ci)
@@ -4831,6 +4856,30 @@ static void CG_PlayerAnimation( centity_t *cent, int *legsOld, int *legs, float 
 		*torsoOld = cent->pe.torso.oldFrame;
 		*torso = cent->pe.torso.frame;
 		*torsoBackLerp = cent->pe.torso.backlerp;
+		// Dev trace: compare received animation IDs with actual Ghoul2 playback.
+		if ( cg_debugAnim.integer == -2 && cgs.gametype == GT_SINGLE_PLAYER && cent->currentState.eType == ET_NPC && cent->ghoul2 )
+		{
+			static int next[MAX_GENTITIES], legsSeen[MAX_GENTITIES], torsoSeen[MAX_GENTITIES];
+			int n = cent->currentState.number;
+			// A 9-frame cinematic insert at 20 fps can fall entirely between
+			// periodic samples. Trace every track change as well.
+			if ( next[n] <= cg.time || next[n] > cg.time + 500 ||
+				legsSeen[n] != cent->currentState.legsAnim || torsoSeen[n] != cent->currentState.torsoAnim )
+			{
+				int a, b, f;
+				float speed, root = -1, upper = -1;
+				legsSeen[n] = cent->currentState.legsAnim;
+				torsoSeen[n] = cent->currentState.torsoAnim;
+				next[n] = cg.time + ( CG_CampaignCameraOn() ? 100 : 500 );
+				trap->G2API_GetBoneAnim(cent->ghoul2, "model_root", cg.time, &root, &a, &b, &f, &speed, cgs.gameModels, 0);
+				trap->G2API_GetBoneAnim(cent->ghoul2, BG_TorsoBone(cent->localAnimIndex), cg.time, &upper, &a, &b, &f, &speed, cgs.gameModels, 0);
+				Com_Printf("CAMPFRAME %d %d %s %.1f %s %.1f pos=%.1f,%.1f,%.1f yaw=%.1f wp=%d slots=%d%d morelight=%d\n", cg.time, n,
+					GetStringForID(animTable, cent->currentState.legsAnim), root,
+					GetStringForID(animTable, cent->currentState.torsoAnim), upper, cent->lerpOrigin[0], cent->lerpOrigin[1], cent->lerpOrigin[2], cent->lerpAngles[YAW], cent->currentState.weapon,
+					trap->G2API_HasGhoul2ModelOnIndex( &cent->ghoul2, 1 ), trap->G2API_HasGhoul2ModelOnIndex( &cent->ghoul2, 2 ),
+					cent->currentState.userInt1 );
+			}
+		}
 	}
 }
 
@@ -5491,8 +5540,9 @@ static void CG_G2SetHeadBlink( centity_t *cent, qboolean bStart )
 
 	if (bStart)
 	{
-		desiredAngles[YAW] = -50;
-		if ( Q_flrand(0.0f, 1.0f) > 0.95f )
+		desiredAngles[YAW] = cgs.gametype == GT_SINGLE_PLAYER ? -38 : -50;
+		if ( (cgs.gametype != GT_SINGLE_PLAYER || (!CG_CampaignCameraOn() && !cent->campaignFace.closedUntil)) &&
+			Q_flrand(0.0f, 1.0f) > 0.95f )
 		{
 			bWink = qtrue;
 			blendTime /=3;
@@ -5518,10 +5568,25 @@ static void CG_G2SetHeadBlink( centity_t *cent, qboolean bStart )
 CG_G2SetHeadAnims
 -------------------------
 */
+static qboolean CG_CampaignHumanoid( const centity_t *cent )
+{
+	const int idx = cent->localAnimIndex;
+	return cgs.gametype == GT_SINGLE_PLAYER && idx >= 0 && idx < bgNumAllAnims &&
+		bgAllAnims[idx].campaignHumanoid;
+}
+
+qboolean CG_CampaignActor( const centity_t *cent )
+{
+	return CG_CampaignHumanoid( cent ) && ( CG_CampaignCameraOn() ||
+		BG_CinematicAnim( cent->localAnimIndex, cent->currentState.legsAnim ) );
+}
+
 static void CG_G2SetHeadAnim( centity_t *cent, int anim )
 {
 	const int blendTime = 50;
-	const animation_t *animations = bgAllAnims[cent->localAnimIndex].anims;
+	const animation_t *animations = BG_CampaignFaceTable( cent->localAnimIndex, cent->currentState.legsAnim );
+	if ( animations[anim].numFrames <= 0 || !animations[anim].frameLerp )
+		return;
 	int	animFlags = BONE_ANIM_OVERRIDE ;//| BONE_ANIM_BLEND;
 	// animSpeed is 1.0 if the frameLerp (ms/frame) is 50 (20 fps).
 //	float		timeScaleMod = (cg_timescale.value&&gent&&gent->s.clientNum==0&&!player_locked&&!MatrixMode&&gent->client->ps.forcePowersActive&(1<<FP_SPEED))?(1.0/cg_timescale.value):1.0;
@@ -5530,10 +5595,6 @@ static void CG_G2SetHeadAnim( centity_t *cent, int anim )
 	int	firstFrame;
 	int	lastFrame;
 
-	if (animations[anim].numFrames <= 0)
-	{
-		return;
-	}
 	if (anim == FACE_DEAD)
 	{
 		animFlags |= BONE_ANIM_OVERRIDE_FREEZE;
@@ -5643,14 +5704,132 @@ static void CG_BreathPuffs( centity_t *cent, vec3_t angles, vec3_t origin )
 	}
 }
 
+// Keep cues on the entity. A scripted double can speak independently of
+// the player and a command may precede the first snapshot of a new NPC.
+void CG_CampaignFace_f( void )
+{
+	if ( cgs.gametype != GT_SINGLE_PLAYER || trap->Cmd_Argc() != 5 )
+		return;
+
+	const int n = atoi( CG_Argv( 1 ) );
+	const int eyes = atoi( CG_Argv( 2 ) );
+	const int anim = atoi( CG_Argv( 3 ) );
+	const int end = atoi( CG_Argv( 4 ) );
+	if ( n < 0 || n >= ENTITYNUM_WORLD || eyes < CAMP_EYES_KEEP || eyes > CAMP_EYES_TIMED ||
+		anim < CAMP_FACE_NORMAL || anim > FACE_FROWN )
+		return;
+
+	centity_t *cent = &cg_entities[n];
+	if ( eyes != CAMP_EYES_KEEP )
+	{
+		cent->campaignFace.closedUntil = eyes == CAMP_EYES_CLOSE ? -1 : eyes == CAMP_EYES_TIMED ? end : 0;
+		cent->campaignFace.blinkAt = cg.time + Q_irand( 3000, 5000 );
+	}
+	if ( anim != CAMP_FACE_KEEP )
+	{
+		cent->campaignFace.expression = anim == CAMP_FACE_NORMAL ? FACE_TALK0 : anim;
+		cent->campaignFace.expressionUntil = anim == CAMP_FACE_NORMAL ? 0 : end;
+		cent->campaignFace.idleAt = cg.time + Q_irand( 6000, 10000 );
+	}
+	if ( cg_debugAnim.integer == -2 )
+		Com_Printf( "CAMPFACECUE %d actor=%d eyes=%d anim=%d end=%d\n", cg.time, n, eyes, anim, end );
+}
+
+static void CG_CampaignBlink( centity_t *cent )
+{
+	if ( !cent->campaignFace.blinkAt )
+		cent->campaignFace.blinkAt = cg.time + Q_irand( 4000, 8000 );
+
+	int until = cent->campaignFace.closedUntil;
+	if ( until > 0 && until <= cg.time )
+	{
+		cent->campaignFace.closedUntil = until = 0;
+		cent->campaignFace.blinkAt = cg.time + Q_irand( 4000, 8000 );
+	}
+
+	qboolean close = until != 0;
+	if ( !close && cg.time >= cent->campaignFace.blinkAt )
+	{
+		close = qtrue;
+		// Natural blinks can wink outside a cutscene. A forced close never does.
+		CG_G2SetHeadBlink( cent, qtrue );
+		cent->campaignFace.closedUntil = cg.time + 300;
+	}
+	else if ( close != cent->campaignFace.closed )
+		CG_G2SetHeadBlink( cent, close );
+
+	if ( close != cent->campaignFace.closed && cg_debugAnim.integer == -2 )
+		Com_Printf( "CAMPEYES %d actor=%d closed=%d\n", cg.time, cent->currentState.number, close );
+	cent->campaignFace.closed = close;
+}
+
+static qboolean CG_CampaignHeadAnim( centity_t *cent )
+{
+	const int n = cent->currentState.number;
+	const int voice = trap->S_GetVoiceVolume( n );
+	int anim = -1;
+	if ( cent->currentState.eFlags & EF_DEAD )
+		anim = FACE_DEAD;
+	else
+	{
+		CG_CampaignBlink( cent );
+		if ( voice == -1 || (voice >= 1 && voice <= 4) )
+		{
+			// A quiet sample in an active voice channel is different from
+			// no voice channel. SP explicitly closes the mouth on that sample.
+			anim = voice == -1 ? FACE_TALK0 : FACE_TALK1 + voice - 1;
+			cent->campaignFace.expressionUntil = 0;
+			cent->campaignFace.idleAt = cg.time + Q_irand( 2000, 7000 );
+		}
+		else if ( cent->campaignFace.expressionUntil > cg.time )
+			anim = cent->campaignFace.expression;
+		else if ( !cent->campaignFace.idleAt || cent->campaignFace.expressionUntil )
+		{
+			cent->campaignFace.expressionUntil = 0;
+			cent->campaignFace.idleAt = cg.time + Q_irand( 7000, 10000 );
+		}
+		else if ( cg.time >= cent->campaignFace.idleAt )
+		{
+			cent->campaignFace.expression = anim = FACE_ALERT + Q_irand( 0, 2 );
+			cent->campaignFace.expressionUntil = cg.time + 2000;
+		}
+	}
+
+	if ( anim >= 0 )
+		CG_G2SetHeadAnim( cent, anim );
+	if ( cg_debugAnim.integer == -2 && (cent->campaignFace.traceVoice != voice ||
+		cent->campaignFace.traceAnim != anim + 1) )
+	{
+		if ( voice > 0 )
+			Com_Printf( "CAMPVOICE %d actor=%d volume=%d\n", cg.time, n, voice );
+		if ( anim >= 0 )
+		{
+			int start = -1, end = -1, flags = 0;
+			float frame = -1, speed = 0;
+			const qboolean read = trap->G2API_GetBoneAnim( cent->ghoul2, "face", cg.time,
+				&frame, &start, &end, &flags, &speed, cgs.gameModels, 0 );
+			Com_Printf( "CAMPFACE %d actor=%d voice=%d anim=%s read=%d first=%d end=%d frame=%.2f speed=%.3f\n",
+				cg.time, n, voice, BG_AnimNameOf( cent->localAnimIndex, anim ), read, start, end, frame, speed );
+		}
+		else
+			Com_Printf( "CAMPFACEIDLE %d actor=%d\n", cg.time, n );
+		cent->campaignFace.traceVoice = voice;
+		cent->campaignFace.traceAnim = anim + 1;
+	}
+	return anim >= 0;
+}
+
 qboolean CG_G2PlayerHeadAnims( centity_t *cent )
 {
 	clientInfo_t *ci = NULL;
 	int anim = -1;
 	int voiceVolume = 0;
 
-	if(cent->localAnimIndex > 1)
-	{ //only do this for humanoids
+	if ( CG_CampaignHumanoid( cent ) )
+		return cent->noFace ? qfalse : CG_CampaignHeadAnim( cent );
+
+	if ( cent->localAnimIndex > 1 )
+	{
 		return qfalse;
 	}
 
@@ -5776,6 +5955,144 @@ qboolean CG_G2PlayerHeadAnims( centity_t *cent )
 }
 
 extern int cgFPLSState;
+// SP stores the animated eye point and facing from the last rendered pose.
+// Seated clips can move a head a long way from its entity origin.
+static void CG_CampaignSampleEyes( centity_t *cent, const vec3_t angles, clientInfo_t *ci )
+{
+	mdxaBone_t matrix;
+	vec3_t forward;
+	if ( !cent->ghoul2 )
+		return;
+	if ( cent->campaignFace.eyeModel != cent->ghoul2 )
+	{
+		cent->campaignFace.eyeModel = cent->ghoul2;
+		cent->campaignFace.traceFeetReady = qfalse;
+		cent->campaignFace.eyeBolt = trap->G2API_AddBolt( cent->ghoul2, 0, "*head_eyes" );
+		cent->campaignFace.eyeTime = 0;
+	}
+	if ( cent->campaignFace.eyeBolt < 0 ||
+		!trap->G2API_GetBoltMatrix( cent->ghoul2, 0, cent->campaignFace.eyeBolt, &matrix, angles,
+			cent->lerpOrigin, cg.time, cgs.gameModels, cent->modelScale ) )
+		return;
+
+	BG_GiveMeVectorFromMatrix( &matrix, ORIGIN, cent->campaignFace.eyePoint );
+	// MP's GetBoltMatrix rotates the first two axes for legacy users:
+	// its +X column is the -Y column read by SP at *head_eyes.
+	BG_GiveMeVectorFromMatrix( &matrix, POSITIVE_X, forward );
+	vectoangles( forward, cent->campaignFace.eyeAngles );
+	cent->campaignFace.eyeTime = cg.time;
+
+	if ( cg_debugAnim.integer == -2 && cent->currentState.eType == ET_NPC && ci &&
+		(cent->campaignFace.nextPoseTrace <= cg.time || cent->campaignFace.nextPoseTrace > cg.time + 100) )
+	{
+		vec3_t hand = { 0 };
+		cent->campaignFace.nextPoseTrace = cg.time + 100;
+		if ( CG_CampaignCameraOn() && BG_CinematicAnim( cent->localAnimIndex, cent->currentState.legsAnim ) )
+		{
+			// Foot bolts are animation markers, not soles. Sample the floor at
+			// each animated foot, which can move far from a stationary hull.
+			if ( !cent->campaignFace.traceFeetReady )
+			{
+				cent->campaignFace.traceFeet[0] = trap->G2API_AddBolt( cent->ghoul2, 0, "*l_leg_foot" );
+				cent->campaignFace.traceFeet[1] = trap->G2API_AddBolt( cent->ghoul2, 0, "*r_leg_foot" );
+				cent->campaignFace.traceFeetReady = qtrue;
+			}
+			for ( int i = 0; i < 2; i++ )
+			{
+				const int bolt = cent->campaignFace.traceFeet[i];
+				if ( bolt < 0 || !trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt, &matrix,
+					angles, cent->lerpOrigin, cg.time, cgs.gameModels, cent->modelScale ) )
+					continue;
+				trace_t tr;
+				vec3_t start, end;
+				BG_GiveMeVectorFromMatrix( &matrix, ORIGIN, start );
+				VectorCopy( start, end );
+				start[2] += 16;
+				end[2] -= 64;
+				CG_Trace( &tr, start, NULL, NULL, end, cent->currentState.number, MASK_SOLID );
+				if ( !tr.startsolid && tr.fraction < 1 )
+					Com_Printf( "CAMPFEET %d actor=%d side=%c root=%.2f mark=%.2f hull=%.2f bolt=%.2f floor=%.2f\n",
+						cg.time, cent->currentState.number, i ? 'R' : 'L', cent->lerpOrigin[2],
+						cent->currentState.origin[2], cent->currentState.pos.trBase[2], start[2] - 16, tr.endpos[2] );
+			}
+		}
+		if ( ci->bolt_rhand >= 0 && trap->G2API_GetBoltMatrix( cent->ghoul2, 0, ci->bolt_rhand, &matrix,
+			angles, cent->lerpOrigin, cg.time, cgs.gameModels, cent->modelScale ) )
+			BG_GiveMeVectorFromMatrix( &matrix, ORIGIN, hand );
+		const float *eye = cent->campaignFace.eyePoint;
+		Com_Printf( "CAMPPOSE %d %d eyes=%.2f,%.2f,%.2f yaw=%.2f pitch=%.2f hand=%.2f,%.2f,%.2f\n",
+			cg.time, cent->currentState.number, eye[0], eye[1], eye[2],
+			AngleNormalize180( cent->campaignFace.eyeAngles[YAW] ),
+			AngleNormalize180( cent->campaignFace.eyeAngles[PITCH] ), hand[0], hand[1], hand[2] );
+	}
+}
+
+static qboolean CG_CampaignHasEyes( const centity_t *cent )
+{
+	return cent->currentValid && cent->campaignFace.eyeTime > 0 &&
+		cent->campaignFace.eyeTime <= cg.time && cg.time - cent->campaignFace.eyeTime < 250 &&
+		cent->ghoul2 && cent->ghoul2 == cent->campaignFace.eyeModel;
+}
+
+static void CG_CampaignLook( centity_t *cent, clientInfo_t *ci, vec3_t lookAngles )
+{
+	const int target = cent->currentState.lookTarget;
+	const int voice = trap->S_GetVoiceVolume( cent->currentState.number );
+	const int rise = voice - cent->campaignFace.lastVolume;
+	cent->campaignFace.lastVolume = voice;
+	VectorCopy( cent->lerpAngles, lookAngles );
+
+	// On the first draw the authored origin may be far from the animated head.
+	// Let the pose supply an eye transform before steering a cinematic double.
+	if ( cent->currentState.eType == ET_NPC && !CG_CampaignHasEyes( cent ) &&
+		(cent->campaignFace.eyeModel != cent->ghoul2 || cent->campaignFace.eyeBolt >= 0) )
+	{
+		cent->pe.legs.yawAngle = cent->lerpAngles[YAW];
+		VectorClear( ci->lastHeadAngles );
+		ci->lookTime = 0;
+		return;
+	}
+	if ( cent->currentState.hasLookTarget && (unsigned)target < ENTITYNUM_WORLD &&
+		target != cent->currentState.number && cg_entities[target].currentValid )
+	{
+		const centity_t *other = &cg_entities[target];
+		const qboolean eyes = CG_CampaignHasEyes( cent );
+		const float *from = eyes ? cent->campaignFace.eyePoint : cent->lerpOrigin;
+		const float *to = CG_CampaignHasEyes( other ) ? other->campaignFace.eyePoint : other->lerpOrigin;
+		vec3_t dir, aim, delta;
+		VectorSubtract( to, from, dir );
+		if ( VectorLengthSquared( dir ) > 0.001f )
+		{
+			vectoangles( dir, aim );
+			// BG_G2PlayerAngles subtracts body angles. Supply the angular
+			// error relative to the animated eyes in that coordinate system.
+			AnglesSubtract( aim, eyes ? cent->campaignFace.eyeAngles : cent->lerpAngles, delta );
+			VectorAdd( cent->lerpAngles, delta, lookAngles );
+			ci->lookTime = cg.time + 1000;
+		}
+	}
+
+	// Match SP's speech emphasis, with a bounded step after a stalled frame.
+	if ( !voice )
+		VectorClear( cent->campaignFace.targetBob );
+	else if ( rise > 2 )
+	{
+		for ( int i = 0; i < 3; ++i )
+			cent->campaignFace.targetBob[i] = Com_Clamp( -7, 7,
+				cent->campaignFace.targetBob[i] + Q_flrand( -rise, rise ) );
+	}
+	if ( voice || VectorLengthSquared( cent->campaignFace.bob ) >= 1.0f )
+	{
+		const float step = Com_Clamp( 0, 1, cg.frametime / 150.0f );
+		for ( int i = 0; i < 3; ++i )
+		{
+			cent->campaignFace.bob[i] += (cent->campaignFace.targetBob[i] - cent->campaignFace.bob[i]) * step;
+			lookAngles[i] = AngleNormalize180( lookAngles[i] + cent->campaignFace.bob[i] );
+		}
+		ci->lookTime = cg.time + 1000;
+	}
+}
+
 static void CG_G2PlayerAngles( centity_t *cent, matrix3_t legs, vec3_t legsAngles)
 {
 	clientInfo_t *ci;
@@ -5812,19 +6129,28 @@ static void CG_G2PlayerAngles( centity_t *cent, matrix3_t legs, vec3_t legsAngle
 	}
 
 	//rww - Quite possibly the most arguments for a function ever.
-	if (cent->localAnimIndex <= 1)
-	{ //don't do these things on non-humanoids
+	const qboolean sceneActor = CG_CampaignActor( cent );
+	if ( cent->localAnimIndex <= 1 || sceneActor )
+	{
 		vec3_t lookAngles;
 		entityState_t *emplaced = NULL;
 
-		if (cent->currentState.hasLookTarget && cg_headTurn.integer &&
-			cent->currentState.torsoAnim != BOTH_STAND1IDLE1 && cent->currentState.torsoAnim != BOTH_STAND2IDLE1 && cent->currentState.torsoAnim != BOTH_STAND2IDLE2 &&
-			cent->currentState.torsoAnim != BOTH_STAND3IDLE1 && cent->currentState.torsoAnim != BOTH_STAND5IDLE1 && cent->currentState.torsoAnim != BOTH_STAND9IDLE1 && //don't turn head while in idle animation
-			!(cg.snap->ps.duelInProgress && cent->currentState.clientNum == cg.snap->ps.clientNum && cent->currentState.lookTarget != cg.snap->ps.duelIndex)) //don't turn our head towards other people while we're dueling
+		// ICARUS SET_LOOK_TARGET drives the scene even if ambient head turns are disabled.
+		const int torso = cent->currentState.torsoAnim;
+		const qboolean idle = torso == BOTH_STAND1IDLE1 || torso == BOTH_STAND2IDLE1 ||
+			torso == BOTH_STAND2IDLE2 || torso == BOTH_STAND3IDLE1 ||
+			torso == BOTH_STAND5IDLE1 || torso == BOTH_STAND9IDLE1;
+		const qboolean hasTarget = cent->currentState.hasLookTarget &&
+			(unsigned)cent->currentState.lookTarget < MAX_GENTITIES;
+		if ( sceneActor )
+			CG_CampaignLook( cent, ci, lookAngles );
+		else if ( hasTarget && cg_headTurn.integer && !idle &&
+			!( cg.snap->ps.duelInProgress && cent->currentState.clientNum == cg.snap->ps.clientNum &&
+			   cent->currentState.lookTarget != cg.snap->ps.duelIndex ) )
 		{
 			VectorSubtract(cg_entities[cent->currentState.lookTarget].lerpOrigin, cent->lerpOrigin, lookAngles);
 			vectoangles(lookAngles, lookAngles);
-			ci->lookTime = cg.time + (cg_headTurn.integer * 1000);
+			ci->lookTime = cg.time + cg_headTurn.integer * 1000;
 		}
 		else
 		{
@@ -5845,8 +6171,8 @@ static void CG_G2PlayerAngles( centity_t *cent, matrix3_t legs, vec3_t legsAngle
 			}
 		}
 
-	    if (!(cgFPLSState && cent->currentState.clientNum == cg.predictedPlayerState.clientNum))
-		    lookAngles[PITCH] = 0;
+	    if ( !sceneActor && !(cgFPLSState && cent->currentState.clientNum == cg.predictedPlayerState.clientNum) )
+			lookAngles[PITCH] = 0;
 
 		if (cent->currentState.otherEntityNum2)
 		{
@@ -5858,6 +6184,19 @@ static void CG_G2PlayerAngles( centity_t *cent, matrix3_t legs, vec3_t legsAngle
 			&cent->pe.legs.yawing, &cent->pe.torso.yawAngle, &cent->pe.torso.pitchAngle, &cent->pe.legs.yawAngle,
 			cg.frametime, cent->turAngles, cent->modelScale, ci->legsAnim, ci->torsoAnim, &ci->corrTime,
 			lookAngles, ci->lastHeadAngles, ci->lookTime, emplaced, &ci->superSmoothTime);
+
+		if ( sceneActor && cg_debugAnim.integer == -2 && cent->currentState.eType == ET_NPC )
+		{
+			static int nextLook[MAX_GENTITIES];
+			const int n = cent->currentState.number;
+			if ( nextLook[n] <= cg.time || nextLook[n] > cg.time + 250 )
+			{
+				nextLook[n] = cg.time + 250;
+				Com_Printf( "CAMPLOOK %d %d target=%d yaw=%.1f pitch=%.1f\n", cg.time, n,
+					cent->currentState.hasLookTarget ? (int)cent->currentState.lookTarget : -1,
+					ci->lastHeadAngles[YAW], ci->lastHeadAngles[PITCH] );
+			}
+		}
 
 		if (cent->currentState.heldByClient && cent->currentState.heldByClient <= MAX_CLIENTS)
 		{ //then put our arm in this client's hand
@@ -6202,7 +6541,7 @@ static void CG_PlayerSprites( centity_t *cent ) {
 	{
 		CG_PlayerFloatSprite( cent, cgs.media.vchatShader );
 	}
-	else if ( cent->currentState.eType != ET_NPC && //don't draw talk balloons on NPCs
+	else if ( cgs.gametype != GT_SINGLE_PLAYER && cent->currentState.eType != ET_NPC &&
 		(cent->currentState.eFlags & EF_TALK) )
 	{
 		CG_PlayerFloatSprite( cent, cgs.media.balloonShader );
@@ -6307,7 +6646,8 @@ static qboolean CG_PlayerShadow( centity_t *cent, float *shadowPlane ) {
 	// add the mark as a temporary, so it goes directly to the renderer
 	// without taking a spot in the cg_marks array
 	if ( cent->currentState.NPC_class == CLASS_REMOTE
-		|| cent->currentState.NPC_class == CLASS_SEEKER )
+		|| cent->currentState.NPC_class == CLASS_SEEKER
+		|| cent->currentState.NPC_class == CLASS_MOUSE )
 	{
 		radius = 8.0f;
 	}
@@ -13304,13 +13644,7 @@ void CG_CacheG2AnimInfo(char *modelName)
 
 		Q_strncpyz(originalModelName, useModel, sizeof( originalModelName ) );
 
-		slash = Q_strrchr( GLAName, '/' );
-		if ( slash )
-		{
-			strcpy(slash, "/animation.cfg" );
-
-			animIndex = BG_ParseAnimationFile(GLAName, NULL, qfalse);
-		}
+		animIndex = BG_ModelAnimSet( GLAName, cgs.gametype == GT_SINGLE_PLAYER );
 
 		if (animIndex != -1)
 		{
@@ -13581,13 +13915,7 @@ void CG_G2AnimEntModelLoad(centity_t *cent)
 				!strstr(GLAName, "players/_humanoid/") /*&&
 				!strstr(GLAName, "players/rockettrooper/")*/)
 			{ //it doesn't use humanoid anims.
-				slash = Q_strrchr( GLAName, '/' );
-				if ( slash )
-				{
-					strcpy(slash, "/animation.cfg");
-
-					cent->localAnimIndex = BG_ParseAnimationFile(GLAName, NULL, qfalse);
-				}
+				cent->localAnimIndex = BG_ModelAnimSet( GLAName, cgs.gametype == GT_SINGLE_PLAYER );
 				//NicJK: a held weapon hangs on the first bolt, a second one on the next (a droid's blaster from SWTOR)
 				if ( trap->G2API_AddBolt( cent->ghoul2, 0, "*r_hand" ) != -1 )
 				{
@@ -13834,12 +14162,61 @@ qboolean CG_VehicleAttachDroidUnit( centity_t *droidCent, refEntity_t *legs )
 	return qfalse;
 }
 
+// Keep the normal NPC snapshot, sound and event handling for rigid SP droids.
+// The server accepts only a single-frame lower.md3 with no torso or head.
+static qboolean CG_CampaignRigidNPC( const entityState_t *s )
+{
+	return cgs.gametype == GT_SINGLE_PLAYER && s->eType == ET_NPC && !s->modelGhoul2 &&
+		s->modelindex > 0 && s->modelindex < MAX_MODELS &&
+		COM_CompareExtension( CG_ConfigString( CS_MODELS + s->modelindex ), ".md3" );
+}
+
+static void CG_DrawRigidNPC( centity_t *cent )
+{
+	const entityState_t *s = &cent->currentState;
+	refEntity_t ent = { 0 };
+	vec3_t angles;
+
+	ent.hModel = cgs.gameModels[s->modelindex];
+	if ( !ent.hModel || (s->eFlags & EF_NODRAW) )
+		return;
+
+	VectorCopy( cent->lerpOrigin, ent.origin );
+	VectorCopy( ent.origin, ent.oldorigin );
+	VectorCopy( cent->lerpAngles, angles );
+	if ( s->NPC_class == CLASS_MOUSE )
+		angles[PITCH] = 0; // the chassis follows the floor, not the look target
+	AnglesToAxis( angles, ent.axis );
+	if ( s->iModelScale && s->iModelScale != 100 )
+	{
+		int i;
+		for ( i = 0; i < 3; ++i )
+			VectorScale( ent.axis[i], s->iModelScale / 100.0f, ent.axis[i] );
+		ent.nonNormalizedAxes = qtrue;
+	}
+	cent->pe.legs.yawAngle = angles[YAW];
+	if ( CG_PlayerShadow( cent, &ent.shadowPlane ) && cg_shadows.integer == 3 )
+		ent.renderfx |= RF_SHADOW_PLANE;
+	trap->R_AddRefEntityToScene( &ent );
+
+	if ( cg_debugAnim.integer == -2 && cg.time / 500 != cg.oldTime / 500 )
+		Com_Printf( "CAMPMD3 t=%d ent=%d model=%s pos=%.1f,%.1f,%.1f yaw=%.1f loop=%d\n",
+			cg.time, s->number, CG_ConfigString( CS_MODELS + s->modelindex ),
+			ent.origin[0], ent.origin[1], ent.origin[2], angles[YAW], s->loopSound );
+}
+
 void CG_G2Animated( centity_t *cent )
 {
 #ifdef SMOOTH_G2ANIM_LERPANGLES
 	float angSmoothFactor = 0.7f;
 #endif
 
+
+	if ( CG_CampaignRigidNPC( &cent->currentState ) )
+	{
+		CG_DrawRigidNPC( cent );
+		return;
+	}
 
 	if (!cent->ghoul2)
 	{ //Initialize this g2 anim ent, then return (will start rendering next frame)
@@ -13912,12 +14289,17 @@ void CG_G2Animated( centity_t *cent )
 	}
 
 #ifdef SMOOTH_G2ANIM_LERPANGLES
-	if ((cent->lerpAngles[YAW] > 0 && cent->smoothYaw < 0) ||
-		(cent->lerpAngles[YAW] < 0 && cent->smoothYaw > 0))
-	{ //keep it from snapping around on the threshold
-		cent->smoothYaw = -cent->smoothYaw;
+	// A camera actor already has interpolated snapshot angles. Applying the MP
+	// filter here turns it from zero on entry and distorts turns across 180.
+	if ( cent->currentState.eType != ET_NPC || !CG_CampaignActor( cent ) )
+	{
+		if ((cent->lerpAngles[YAW] > 0 && cent->smoothYaw < 0) ||
+			(cent->lerpAngles[YAW] < 0 && cent->smoothYaw > 0))
+		{ //keep it from snapping around on the threshold
+			cent->smoothYaw = -cent->smoothYaw;
+		}
+		cent->lerpAngles[YAW] = cent->smoothYaw+(cent->lerpAngles[YAW]-cent->smoothYaw)*angSmoothFactor;
 	}
-	cent->lerpAngles[YAW] = cent->smoothYaw+(cent->lerpAngles[YAW]-cent->smoothYaw)*angSmoothFactor;
 	cent->smoothYaw = cent->lerpAngles[YAW];
 #endif
 
@@ -14701,6 +15083,10 @@ float CG_RadiusForCent( centity_t *cent )
 			cent->m_pVehicle->m_pVehicleInfo->g2radius)
 		{ //has override
 			return cent->m_pVehicle->m_pVehicleInfo->g2radius;
+		}
+		else if ( cgs.gametype == GT_SINGLE_PLAYER && (cent->currentState.time2 & CAMPAIGN_RADIUS_MASK) )
+		{
+			return CAMPAIGN_RADIUS_HIGH( cent->currentState.time2 ) | cent->currentState.g2radius;
 		}
 		else if ( cent->currentState.g2radius )
 		{
@@ -15648,6 +16034,47 @@ static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, cons
 	}
 }
 
+// Mirror SP's separate cinematicModel. The weapon slots (1 and 2) and
+// jetpack (3) change independently. Attach through the real hand bolt.
+static void CG_CampaignHandModel( centity_t *cent )
+{
+	const int slot = 4;
+	const int state = cent->currentState.bolt2;
+	const int wanted = (state & CAMPAIGN_HAND_MODEL) && !(cent->currentState.eFlags & EF_DEAD) ? state : 0;
+	const int model = wanted & CAMPAIGN_HAND_INDEX;
+	const char *path;
+	void *prop = NULL;
+	int bolt;
+
+	if ( !cent->ghoul2 || (!wanted && !cent->campaignHandModel) )
+		return;
+	if ( trap->G2API_HasGhoul2ModelOnIndex( &cent->ghoul2, slot ) )
+	{
+		if ( wanted == cent->campaignHandModel )
+			return;
+		trap->G2API_RemoveGhoul2Model( &cent->ghoul2, slot );
+	}
+	cent->campaignHandModel = 0;
+	if ( !model || model >= MAX_MODELS )
+		return;
+	path = CG_ConfigString( CS_MODELS + model );
+	if ( !path || !path[0] )
+		return;
+	bolt = trap->G2API_AddBolt( cent->ghoul2, 0, (wanted & CAMPAIGN_HAND_LEFT) ? "*l_hand" : "*r_hand" );
+	if ( bolt >= 0 && trap->G2API_InitGhoul2Model( &prop, path, 0, 0, 0, 0, 0 ) >= 0 )
+	{
+		trap->G2API_SetBoltInfo( prop, 0, bolt );
+		trap->G2API_CopySpecificGhoul2Model( prop, 0, cent->ghoul2, slot );
+		cent->campaignHandModel = wanted;
+		if ( cg_debugAnim.integer == -2 )
+			Com_Printf( "CAMPPROP %d actor=%d hand=%s model=%s attached=%d\n", cg.time,
+				cent->currentState.number, (wanted & CAMPAIGN_HAND_LEFT) ? "left" : "right", path,
+				trap->G2API_HasGhoul2ModelOnIndex( &cent->ghoul2, slot ) );
+	}
+	if ( prop )
+		trap->G2API_CleanGhoul2Models( &prop );
+}
+
 void CG_Player( centity_t *cent ) {
 	clientInfo_t	*ci;
 	refEntity_t		legs;
@@ -15670,6 +16097,12 @@ void CG_Player( centity_t *cent ) {
 	qboolean		g2HasWeapon = qfalse;
 	qboolean		drawPlayerSaber = qfalse;
 	qboolean		checkDroidShields = qfalse;
+
+	// SP's camera owns the scene. The live clients are parked by the
+	// server while NPC_Player doubles perform the script. Test entity
+	// type, since a double can share the player's model and client info.
+	if ( cent->currentState.eType == ET_PLAYER && CG_CampaignCameraOn() )
+		return;
 
 	if (cgPlayerSectOn) cgpLast = CG_ProfNowUs();
 
@@ -15700,6 +16133,8 @@ void CG_Player( centity_t *cent ) {
 		}
 	}
 
+	// Keep the interpolated, physics-settled origin for cinematic doubles
+	// too. The script's spawn mark may still be above the walkable floor.
 	if (cent->currentState.iModelScale)
 	{ //if the server says we have a custom scale then set it now.
 		cent->modelScale[0] = cent->modelScale[1] = cent->modelScale[2] = cent->currentState.iModelScale/100.0f;
@@ -15845,7 +16280,7 @@ void CG_Player( centity_t *cent ) {
 		if (cent->npcClient->ghoul2Model != cent->ghoul2 && cent->ghoul2)
 		{
 			cent->npcClient->ghoul2Model = cent->ghoul2;
-			if (cent->localAnimIndex <= 1)
+			if ( cent->localAnimIndex <= 1 || CG_CampaignHumanoid( cent ) )
 			{
 				cent->npcClient->bolt_rhand = trap->G2API_AddBolt(cent->npcClient->ghoul2Model, 0, "*r_hand");
 				cent->npcClient->bolt_lhand = trap->G2API_AddBolt(cent->npcClient->ghoul2Model, 0, "*l_hand");
@@ -16098,6 +16533,20 @@ void CG_Player( centity_t *cent ) {
 	}
 
 	g2HasWeapon = trap->G2API_HasGhoul2ModelOnIndex(&(cent->ghoul2), 1);
+
+	// WP_NONE has no G2 instance to copy. A scripted actor cloned from
+	// a player can already have both weapon models even with a NULL
+	// weapon cache. Detach those slots when ICARUS unequips the actor.
+	if ( cgs.gametype == GT_SINGLE_PLAYER && cent->currentState.eType == ET_NPC &&
+		cent->currentState.weapon == WP_NONE && cent->currentState.NPC_class != CLASS_VEHICLE &&
+		!(cent->currentState.eFlags & EF_DEAD) && ( CG_CampaignCameraOn() || BG_CinematicAnim( cent->localAnimIndex, cent->currentState.legsAnim ) ) )
+	{
+		if ( trap->G2API_HasGhoul2ModelOnIndex( &cent->ghoul2, 2 ) )
+			trap->G2API_RemoveGhoul2Model( &cent->ghoul2, 2 );
+		if ( g2HasWeapon )
+			trap->G2API_RemoveGhoul2Model( &cent->ghoul2, 1 );
+		g2HasWeapon = qfalse;
+	}
 
 	if (!g2HasWeapon)
 	{ //force a redup of the weapon instance onto the client instance
@@ -16640,6 +17089,9 @@ void CG_Player( centity_t *cent ) {
 
 	VectorCopy( cent->lerpOrigin, legs.lightingOrigin );
 	legs.shadowPlane = shadowPlane;
+	// Q3_SetMoreLight mirrors SCF_MORELIGHT into NPC entityState.userInt1.
+	if ( cgs.gametype == GT_SINGLE_PLAYER && cent->currentState.eType == ET_NPC && cent->currentState.userInt1 )
+		renderfx |= RF_MORELIGHT;
 	legs.renderfx = renderfx;
 	if (cg_shadows.integer == 2 && (renderfx & RF_THIRD_PERSON))
 	{ //can see own shadow
@@ -16648,7 +17100,11 @@ void CG_Player( centity_t *cent ) {
 	VectorCopy (legs.origin, legs.oldorigin);	// don't positionally lerp at all
 
 	//hack to fix bugged player animations
-	if (cent->currentState.eType != ET_NPC && (cent->currentState.weapon != WP_SABER || cent->currentState.saberInFlight))
+	const qboolean sceneHumanoid = CG_CampaignActor( cent );
+	if ( sceneHumanoid && cent->localAnimIndex > 1 )
+		CG_PoseBeginScene( cent );
+
+	if (!sceneHumanoid && cent->currentState.eType != ET_NPC && (cent->currentState.weapon != WP_SABER || cent->currentState.saberInFlight))
 	{
 		if (cent->currentState.torsoAnim == BOTH_RUN2 || cent->currentState.torsoAnim == BOTH_RUN_DUAL)
 			cent->currentState.torsoAnim = BOTH_RUN1;
@@ -16716,7 +17172,7 @@ void CG_Player( centity_t *cent ) {
 		}
 	}
 
-	if (cg_stylePlayer.integer & JAPRO_STYLE_ALTERNATEPOSE)
+	if (!sceneHumanoid && (cg_stylePlayer.integer & JAPRO_STYLE_ALTERNATEPOSE))
 	{ //jk2 standing animation, do this only with saber off & not in a slope anim
 		if (cent->currentState.weapon == WP_SABER && !BG_InSlopeAnim(cent->currentState.legsAnim)) {
 			if (cent->currentState.saberHolstered == 2 || cent->currentState.saberInFlight) {
@@ -16737,7 +17193,8 @@ void CG_Player( centity_t *cent ) {
 	CGP_MARK(0);
 	CG_G2PlayerAngles( cent, legs.axis, rootAngles );
 	CGP_MARK(1);
-	CG_G2PlayerHeadAnims( cent );
+	if ( !CG_CampaignHumanoid( cent ) )
+		CG_G2PlayerHeadAnims( cent );
 	CGP_MARK(2);
 
 	if ( (cent->currentState.eFlags2&EF2_HELD_BY_MONSTER)
@@ -17102,6 +17559,10 @@ skipTrail:
 	CG_PlayerAnimation( cent, &legs.oldframe, &legs.frame, &legs.backlerp,
 		 &torso.oldframe, &torso.frame, &torso.backlerp );
 	CGP_MARK(4);
+	// A change of GLA on model_root clears the old bank's bone overrides.
+	// Bind the face after that switch, including the first frame of a take.
+	if ( CG_CampaignHumanoid( cent ) )
+		CG_G2PlayerHeadAnims( cent );
 	if ( cent->localAnimIndex > 1 && !cent->noLumbar && cent->currentState.torsoAnim == cent->currentState.legsAnim
 		&& Q_stricmp( BG_TorsoBone( cent->localAnimIndex ), "lower_lumbar" ) )
 	{	// NicJK: its upper body plays what its legs play - in step with them, frame for frame (its own upper-body
@@ -17125,6 +17586,11 @@ skipTrail:
 			}
 		}
 	}
+	if ( sceneHumanoid )
+		CG_CampaignSampleEyes( cent, rootAngles, ci );
+	// The SP path already turned the head and spine toward SET_LOOK_TARGET.
+	// Applying the custom pose layer here would turn the actor a second time.
+	if ( !sceneHumanoid || cent->localAnimIndex <= 1 )
 	{	// NicJK: look-at, additive layers, physics bones (on its own skeleton) - turned as it is drawn: (0, yaw, 0)
 		vec3_t poseAngles;
 		VectorSet( poseAngles, 0, CG_PoseLegsYaw( cent ), 0 );
@@ -18248,8 +18714,40 @@ stillDoSaber:
 
 	if (cent->currentState.weapon == WP_SABER)
 	{
+		if ( cgs.gametype == GT_SINGLE_PLAYER && cg_debugAnim.integer == -2 &&
+			(cent->currentState.eType == ET_NPC || cent->currentState.number == cg.clientNum) &&
+			cg.time / 500 != cg.oldTime / 500 )
+		{
+			Com_Printf( "CAMPHILT %d actor=%d primary=%s model=%s secondary=%s attached=%d\n",
+				cg.time, cent->currentState.number, ci->saber[0].name, ci->saber[0].model,
+				ci->saber[1].model[0] ? ci->saber[1].name : "none",
+				trap->G2API_HasGhoul2ModelOnIndex( &cent->ghoul2, 1 ) );
+		}
+		// The MP holster state cannot represent a secondary-only blade.
+		// Respect scripted per-blade commands while still using the normal
+		// extension/retraction, sound, bolt and trail paths.
+		if ( cent->currentState.eType == ET_NPC && CG_CampaignCameraOn() &&
+			(cent->currentState.time2 & CAMPAIGN_SCRIPT_BLADES) &&
+			!(cent->currentState.eFlags & EF_DEAD) && !cent->currentState.saberInFlight )
+		{
+			for ( int s = 0; s < MAX_SABERS; s++ )
+				for ( int b = 0; b < ci->saber[s].numBlades; b++ )
+					BG_SI_SetDesiredLength( &ci->saber[s], (cent->currentState.time2 & CAMPAIGN_BLADE_BIT(s,b)) ? -1 : 0, b );
+		}
 		BG_SI_SetLengthGradual(&ci->saber[0], cg.time);
 		BG_SI_SetLengthGradual(&ci->saber[1], cg.time);
+		if ( cg_debugAnim.integer == -2 && CG_CampaignCameraOn() && cent->currentState.eType == ET_NPC )
+		{
+			static int next[MAX_GENTITIES];
+			const int n = cent->currentState.number;
+			if ( cg.time >= next[n] || next[n] - cg.time > 250 )
+			{
+				next[n] = cg.time + 250;
+				Com_Printf( "CAMPBLADE %d actor=%d state=%d lengths=%.1f,%.1f,%.1f radius=%.0f\n", cg.time, n,
+					cent->currentState.saberHolstered, ci->saber[0].blade[0].length,
+					ci->saber[0].blade[1].length, ci->saber[1].blade[0].length, CG_RadiusForCent( cent ) );
+			}
+		}
 	}
 
 	if ( cent->currentState.weapon == WP_SABER && !cent->currentState.saberInFlight )
@@ -18385,6 +18883,8 @@ stillDoSaber:
 		}
 	}
 
+	if ( cgs.gametype == GT_SINGLE_PLAYER )
+		CG_CampaignHandModel( cent );
 	CG_DrawWeaponSwitchHolsters( cent, ci, &legs );
 
 	if (drawPlayerSaber)
@@ -19417,6 +19917,11 @@ void CG_ResetPlayerEntity( centity_t *cent )
 		//already set.
 		cent->npcLocalSurfOff = 0;
 		cent->npcLocalSurfOn = 0;
+		if ( CG_CampaignRigidNPC( &cent->currentState ) )
+		{
+			CG_HandleNPCSounds( cent );
+			return; // no skeleton, bolts or humanoid lerp frames
+		}
 		CG_UpdateNPCBoneAvailability( cent );
 	}
 	else

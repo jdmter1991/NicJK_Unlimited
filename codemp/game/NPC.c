@@ -135,7 +135,7 @@ void NPC_RemoveBody( gentity_t *self )
 
 	if ( self->NPC->nextBStateThink <= level.time )
 	{
-		trap->ICARUS_MaintainTaskManager(self->s.number);
+		G_MaintainIcarus( self->s.number );
 	}
 	self->NPC->nextBStateThink = level.time + FRAMETIME;
 
@@ -907,7 +907,11 @@ void NPC_KeepCurrentFacing(void)
 		NPCS.ucmd.angles[YAW] = ANGLE2SHORT( NPCS.client->ps.viewangles[YAW] ) - NPCS.client->ps.delta_angles[YAW];
 	}
 
-	if(!NPCS.ucmd.angles[PITCH])
+	// A level shot can encode as zero. Preserve it when the campaign
+	// rifleman is aiming at an enemy, including on the replayed command.
+	if ( !NPCS.ucmd.angles[PITCH] && !(level.gametype == GT_SINGLE_PLAYER
+		&& NPCS.NPC->enemy && NPCS.client->ps.weapon == WP_BLASTER
+		&& ANGLE2SHORT( NPCS.NPCInfo->desiredPitch ) == NPCS.client->ps.delta_angles[PITCH]) )
 	{
 		NPCS.ucmd.angles[PITCH] = ANGLE2SHORT( NPCS.client->ps.viewangles[PITCH] ) - NPCS.client->ps.delta_angles[PITCH];
 	}
@@ -1894,7 +1898,12 @@ static void NPC_SmartSense( gentity_t *self )
 	int i, best = -1;
 	float bestD = 0;
 
+	// This extra MP perception pass runs before NPC_ExecuteBState.
+	// Like NPC_FindEnemy, respect ICARUS ownership. G_SetEnemy would
+	// otherwise ignite an idle actor's saber even during a scripted wait.
 	if ( !g_npcSmart.integer || !self->NPC || self->enemy || self->health <= 0
+		|| (level.gametype == GT_SINGLE_PLAYER && ((self->r.svFlags & SVF_IGNORE_ENEMIES) ||
+			self->NPC->behaviorState == BS_CINEMATIC || self->NPC->tempBehavior == BS_CINEMATIC))
 		|| !( self->NPC->scriptFlags & SCF_LOOK_FOR_ENEMIES )
 		|| self->s.NPC_class == CLASS_VEHICLE || self->s.NPC_class == CLASS_CREATURE || !TIMER_Done( self, "smartSense" ) )
 	{
@@ -1972,7 +1981,7 @@ void NPC_Think ( gentity_t *self)//, int msec )
 		DeadThink();
 		if ( NPCS.NPCInfo->nextBStateThink <= level.time )
 		{
-			trap->ICARUS_MaintainTaskManager(self->s.number);
+			G_MaintainIcarus( self->s.number );
 		}
 		VectorCopy(self->r.currentOrigin, self->client->ps.origin);
 		return;
@@ -2020,7 +2029,7 @@ void NPC_Think ( gentity_t *self)//, int msec )
 		if (self->client->ps.m_iVehicleNum)
 		{//we don't think on our own
 			//well, run scripts, though...
-			trap->ICARUS_MaintainTaskManager(self->s.number);
+			G_MaintainIcarus( self->s.number );
 			return;
 		}
 		else
@@ -2085,6 +2094,10 @@ void NPC_Think ( gentity_t *self)//, int msec )
 			//FIXME: firing angles (no aim offset) or regular angles?
 			NPC_UpdateAngles(qtrue, qtrue);
 			memcpy( &NPCS.ucmd, &NPCS.NPCInfo->last_ucmd, sizeof( usercmd_t ) );
+			// last_ucmd is saved before NPC_KeepCurrentFacing. Replay
+			// the same defaults on the intermediate movement command.
+			if ( level.gametype == GT_SINGLE_PLAYER )
+				NPC_KeepCurrentFacing();
 			ClientThink(NPCS.NPC->s.number, &NPCS.ucmd);
 		}
 		else
@@ -2094,7 +2107,7 @@ void NPC_Think ( gentity_t *self)//, int msec )
 		//VectorCopy(self->s.origin, self->s.origin2 );
 	}
 	//must update icarus *every* frame because of certain animation completions in the pmove stuff that can leave a 50ms gap between ICARUS animation commands
-	trap->ICARUS_MaintainTaskManager(self->s.number);
+	G_MaintainIcarus( self->s.number );
 	VectorCopy(self->r.currentOrigin, self->client->ps.origin);
 }
 

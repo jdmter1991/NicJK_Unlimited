@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // cg_ents.c -- present snapshot entities, happens every single frame
 
 #include "cg_local.h"
+#include "game/bg_campaign.h"
 /*
 Ghoul2 Insert Start
 */
@@ -985,6 +986,45 @@ void CG_G2ServerBoneAngles(centity_t *cent);
 
 extern qboolean BG_GetRootSurfNameWithVariant( void *ghoul2, const char *rootSurfName, char *returnSurfName, int returnSize );
 
+// The SP effect scheduler patches the two line endpoints at runtime.
+// MP exposes FX_AddLine directly. Submit one core and glow per server pulse.
+static void CG_CampaignBeam( centity_t *cent ) {
+	entityState_t *s = &cent->currentState;
+	vec3_t white = { 1, 1, 1 }, red = { 1, 0.06f, 0.06f };
+	if ( (s->eFlags & EF_NODRAW) || cent->muzzleFlashTime == s->time || cg.time - s->time > 200 ) {
+		return;
+	}
+	cent->muzzleFlashTime = s->time;
+	qhandle_t line = trap->R_RegisterShader( "gfx/effects/redLine" );
+	trap->FX_AddLine( cent->lerpOrigin, s->origin2, 0.8f, 0.5f, 0, 1, 1, 0, white, white, 0, 80, line, 0 );
+	trap->FX_AddLine( cent->lerpOrigin, s->origin2, 7.5f, 6, 0, 0.2f, 0.1f, 0, red, red, 0, 80, line, 0 );
+	if ( s->emplacedOwner > 0 && s->emplacedOwner < MAX_FX && cgs.gameEffects[s->emplacedOwner] ) {
+		trap->FX_PlayEffectID( cgs.gameEffects[s->emplacedOwner], s->origin2, s->angles2, -1, -1, qfalse );
+	}
+}
+
+// SP resets the shader clock on every draw while the script disables
+// animation. Clearing the bit resumes the ordinary world clock.
+static void CG_CampaignShaderTime( const entityState_t *state, refEntity_t *ent )
+{
+	if ( cgs.gametype != GT_SINGLE_PLAYER )
+		return;
+
+	if ( state->userInt2 )
+		ent->shaderTime = cg.time * 0.001f;
+
+	if ( cg_debugAnim.integer == -2 && state->number >= 0 && state->number < MAX_GENTITIES )
+	{
+		static byte wasDisabled[MAX_GENTITIES];
+		if ( wasDisabled[state->number] != state->userInt2 )
+		{
+			Com_Printf( "CAMPSHADER %d entity=%d model=%d disabled=%d offset=%.3f\n",
+				cg.time, state->number, state->modelindex, state->userInt2, ent->shaderTime );
+			wasDisabled[state->number] = state->userInt2;
+		}
+	}
+}
+
 static void CG_General( centity_t *cent ) {
 	refEntity_t			ent;
 	entityState_t		*s1;
@@ -1140,6 +1180,19 @@ static void CG_General( centity_t *cent ) {
 		CG_G2ServerBoneAngles(cent);
 	}
 
+	if ( cgs.gametype == GT_SINGLE_PLAYER && cent->ghoul2 && cent->currentState.eType == ET_GENERAL &&
+		cent->currentState.generic1 == CAMP_SENTRY ) {
+		// Follow the server barrel, including the time spent turning towards a new target.
+		vec3_t pitch = { -cent->currentState.angles2[PITCH], 0, 0 };
+		vec3_t yaw = { 0, 0, cent->currentState.angles2[YAW] - cent->lerpAngles[YAW] };
+		trap->G2API_SetBoneAngles( cent->ghoul2, 0, "bone_barrel", pitch, BONE_ANGLES_POSTMULT,
+			POSITIVE_Y, POSITIVE_Z, NEGATIVE_X, NULL, 0, cg.time );
+		trap->G2API_SetBoneAngles( cent->ghoul2, 0, "bone_gback", pitch, BONE_ANGLES_POSTMULT,
+			POSITIVE_Y, POSITIVE_Z, NEGATIVE_X, NULL, 0, cg.time );
+		trap->G2API_SetBoneAngles( cent->ghoul2, 0, "bone_hinge", yaw, BONE_ANGLES_POSTMULT,
+			POSITIVE_Y, POSITIVE_Z, POSITIVE_X, NULL, 0, cg.time );
+	}
+
 	if ((cent->currentState.eFlags & EF_G2ANIMATING) && cent->ghoul2)
 	{ //mini-animation routine for general objects that want to play quick ghoul2 anims
 		//obviously lacks much of the functionality contained in player/npc animation.
@@ -1149,8 +1202,13 @@ static void CG_General( centity_t *cent ) {
 			cent->currentState.legsAnim != cent->pe.legs.animationNumber ||
 			cent->currentState.torsoFlip != cent->pe.torso.lastFlip)
 		{
+			float rate = 1.0f;
+			if ( cgs.gametype == GT_SINGLE_PLAYER && cent->currentState.eType == ET_GENERAL ) {
+				if ( cent->currentState.generic1 == CAMP_ION_CANNON ) rate = 0.6f;
+				if ( cent->currentState.generic1 == CAMP_SENTRY ) rate = 0.8f;
+			}
 			trap->G2API_SetBoneAnim(cent->ghoul2, 0, "model_root", cent->currentState.torsoAnim,
-				cent->currentState.legsAnim, (BONE_ANIM_OVERRIDE_FREEZE|BONE_ANIM_BLEND), 1.0f, cg.time, -1, 100);
+				cent->currentState.legsAnim, (BONE_ANIM_OVERRIDE_FREEZE|BONE_ANIM_BLEND), rate, cg.time, -1, 100);
 
 			cent->pe.torso.animationNumber = cent->currentState.torsoAnim;
 			cent->pe.legs.animationNumber = cent->currentState.legsAnim;
@@ -1505,6 +1563,8 @@ static void CG_General( centity_t *cent ) {
 		return;
 	}
 
+	CG_CampaignShaderTime( s1, &ent );
+
 	// set frame
 	if ( s1->eFlags & EF_SHADER_ANIM )
 	{
@@ -1830,6 +1890,16 @@ Ghoul2 Insert End
 	if (cent->currentState.modelGhoul2 || cg_noFX.integer <= 3)
 		trap->R_AddRefEntityToScene (&ent);
 
+	if ( cgs.gametype == GT_SINGLE_PLAYER && s1->eType == ET_GENERAL && s1->generic1 == CAMP_FORCE_VISIBLE &&
+		(cg.snap->ps.fd.forcePowersActive & (1 << FP_SEE)) ) {
+		refEntity_t shell = ent;
+		shell.renderfx |= RF_MINLIGHT | RF_NODEPTH;
+		shell.customShader = cgs.media.sightShell;
+		shell.shaderRGBA[0] = shell.shaderRGBA[1] = shell.shaderRGBA[3] = 255;
+		shell.shaderRGBA[2] = 0;
+		trap->R_AddRefEntityToScene( &shell );
+	}
+
 	if (cent->bolt3 == 999)
 	{ //this is an in-flight saber being rendered manually
 		vec3_t org;
@@ -2080,6 +2150,8 @@ CG_Item
 ==================
 */
 static void CG_Item( centity_t *cent ) {
+	// Dropped item type 2 sits in an authored SP rack at its actual transform.
+	const qboolean onRack = cgs.gametype == GT_SINGLE_PLAYER && cent->currentState.modelindex2 == CAMP_RACK_ITEM;
 	refEntity_t		ent;
 	entityState_t	*es;
 	gitem_t			*item;
@@ -2317,7 +2389,7 @@ Ghoul2 Insert End
 			cent->lerpOrigin[2] += 8;	// an extra height boost
 		}
 	}
-	else
+	else if ( !onRack )
 	{
 		wi = &cg_weapons[item->giTag];
 
@@ -2424,7 +2496,7 @@ Ghoul2 Insert End
 	}
 
 	// increase the size of the weapons when they are presented as items
-	if ( item->giType == IT_WEAPON ) {
+	if ( !onRack && item->giType == IT_WEAPON ) {
 		VectorScale( ent.axis[0], 1.5, ent.axis[0] );
 		VectorScale( ent.axis[1], 1.5, ent.axis[1] );
 		VectorScale( ent.axis[2], 1.5, ent.axis[2] );
@@ -3438,6 +3510,7 @@ Ghoul2 Insert End
 		ent.hModel = cgs.gameModels[s1->modelindex];
 	}
 
+	CG_CampaignShaderTime( s1, &ent );
 	if ( s1->eFlags & EF_SHADER_ANIM )
 	{
 		ent.renderfx|=RF_SETANIMINDEX;
@@ -3926,7 +3999,13 @@ Ghoul2 Insert End
 	case ET_TERRAIN:
 		break;
 	case ET_GENERAL:
-		CG_General( cent );
+		if ( (cent->currentState.generic1 == CAMP_MONITOR || cent->currentState.generic1 == CAMP_PANEL) &&
+			CG_CampaignViewing( cent->currentState.number ) ) break;
+		if ( cgs.gametype == GT_SINGLE_PLAYER && cent->currentState.generic1 == CAMP_TARGET_BEAM ) {
+			CG_CampaignBeam( cent );
+		} else {
+			CG_General( cent );
+		}
 		break;
 	case ET_PLAYER:
 		CG_PlayerProfiled( cent );

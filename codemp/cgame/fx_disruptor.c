@@ -32,6 +32,17 @@ FX_DisruptorMainShot
 */
 static vec3_t WHITE={1.0f,1.0f,1.0f};
 
+// JA SP, FX_Disruptor.cpp. The beam line and the hand particles are
+// separate components of the same effect.
+void FX_KothosBeam( vec3_t start, vec3_t end )
+{
+	vec3_t gold = { 0.8f, 0.7f, 0.0f };
+	trap->FX_AddLine( start, end, 0.1f, 10.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+		WHITE, WHITE, 0.0f, 175, trap->R_RegisterShader( "gfx/misc/dr1" ), FX_SIZE_LINEAR | FX_ALPHA_LINEAR );
+	trap->FX_AddLine( start, end, 0.1f, 7.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+		gold, gold, 0.0f, 150, trap->R_RegisterShader( "gfx/misc/whiteline2" ), FX_SIZE_LINEAR | FX_ALPHA_LINEAR );
+}
+
 void FX_DisruptorMainShot( vec3_t start, vec3_t end )
 {
 //	vec3_t	dir;

@@ -316,6 +316,8 @@ qboolean Board( Vehicle_t *pVeh, bgEntity_t *pEnt )
 		if ( !pVeh->m_pPilot )
 		{ //become the pilot, if there isn't one now
 			pVeh->m_pVehicleInfo->SetPilot( pVeh, (bgEntity_t *)ent );
+			if ( level.gametype == GT_SINGLE_PLAYER && developer.integer && pVeh->m_pVehicleInfo->type == VH_WALKER )
+				Com_Printf( "CAMPWALKER board=%d user=%d hull=%d\n", parent->s.number, ent->s.number, parent->health );
 		}
 		// If we're not yet full...
 		else if ( pVeh->m_iNumPassengers < pVeh->m_pVehicleInfo->maxPassengers )
@@ -716,6 +718,8 @@ getItOutOfMe:
 	{
 		int j = 0;
 
+		if ( level.gametype == GT_SINGLE_PLAYER && developer.integer && pVeh->m_pVehicleInfo->type == VH_WALKER )
+			Com_Printf( "CAMPWALKER exit=%d user=%d hull=%d\n", parent->s.number, ent->s.number, parent->health );
 		pVeh->m_pPilot = NULL;
 		parent->r.ownerNum = ENTITYNUM_NONE;
 		parent->s.owner = parent->r.ownerNum; //for prediction

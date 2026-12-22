@@ -441,8 +441,11 @@ void G_SetEnemy( gentity_t *self, gentity_t *enemy )
 
 	if ( self->enemy == NULL )
 	{
-		//TEMP HACK: turn on our saber
-		if ( self->health > 0 )
+		// An MP auto-draw on first contact would override an explicit
+		// script cue, even for an enemy assigned by the script itself.
+		if ( self->health > 0 && !(level.gametype == GT_SINGLE_PLAYER && self->NPC &&
+			((self->r.svFlags & SVF_IGNORE_ENEMIES) || self->NPC->behaviorState == BS_CINEMATIC ||
+				self->NPC->tempBehavior == BS_CINEMATIC)) )
 		{
 			G_ForceSaberOn(self);
 		}

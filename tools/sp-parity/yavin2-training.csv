@@ -1,0 +1,35 @@
+Attempt,Engine,Map,Event,Script time
+racejump,sp,yavin2,"use( ""remote1"" )",81700
+racejump,sp,yavin2,"set( ""SET_NAVGOAL"", ""remote1_run"" )",81800
+racejump,sp,yavin2,"set( ""numDeadRemotes"", ""+1"" )",90000
+racejump,sp,yavin2,"use( ""remote2"" )",90000
+racejump,sp,yavin2,"set( ""SET_NAVGOAL"", ""remote2_run"" )",90100
+racejump,sp,yavin2,"set( ""numDeadRemotes"", ""+1"" )",101350
+racejump,sp,yavin2,"use( ""remote3"" )",101350
+racejump,sp,yavin2,"set( ""SET_NAVGOAL"", ""remote3_run"" )",101450
+racejump,sp,yavin2,"set( ""numDeadRemotes"", ""+1"" )",103950
+racejump,sp,yavin2,"use( ""remote4"" )",103950
+racejump,sp,yavin2,"set( ""SET_NAVGOAL"", ""remote4_run"" )",104050
+racejump,sp,yavin2,"set( ""numDeadRemotes"", ""+1"" )",107200
+racejump,sp,yavin2,"use( ""remote5"" )",107200
+racejump,sp,yavin2,"set( ""SET_NAVGOAL"", ""remote5_run"" )",107300
+racejump,sp,yavin2,"set( ""numDeadRemotes"", ""+1"" )",113200
+racejump,sp,yavin2,"use( ""run_afterremotes"" )",116300
+racejump,sp,yavin2,"use( ""pit_door"" )",139800
+racedeath,nic,yavin2,"use( ""remote1"" )",72375
+racedeath,nic,yavin2,"set( ""SET_NAVGOAL"", ""remote1_run"" )",72475
+racedeath,nic,yavin2,"set( ""numDeadRemotes"", ""+1"" )",84575
+racedeath,nic,yavin2,"use( ""remote2"" )",84575
+racedeath,nic,yavin2,"set( ""SET_NAVGOAL"", ""remote2_run"" )",84675
+racedeath,nic,yavin2,"set( ""numDeadRemotes"", ""+1"" )",97825
+racedeath,nic,yavin2,"use( ""remote3"" )",97825
+racedeath,nic,yavin2,"set( ""SET_NAVGOAL"", ""remote3_run"" )",97925
+racedeath,nic,yavin2,"set( ""numDeadRemotes"", ""+1"" )",107075
+racedeath,nic,yavin2,"use( ""remote4"" )",107075
+racedeath,nic,yavin2,"set( ""SET_NAVGOAL"", ""remote4_run"" )",107175
+racedeath,nic,yavin2,"set( ""numDeadRemotes"", ""+1"" )",112575
+racedeath,nic,yavin2,"use( ""remote5"" )",112575
+racedeath,nic,yavin2,"set( ""SET_NAVGOAL"", ""remote5_run"" )",112675
+racedeath,nic,yavin2,"set( ""numDeadRemotes"", ""+1"" )",116225
+racedeath,nic,yavin2,"use( ""run_afterremotes"" )",119325
+racedeath,nic,yavin2,"use( ""pit_door"" )",142750

@@ -22,6 +22,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 //b_goal.cpp
 #include "b_local.h"
+#include "g_nav.h"
 #include "icarus/Q3_Interface.h"
 
 extern qboolean FlyingCreature( gentity_t *ent );
@@ -249,6 +250,23 @@ qboolean ReachedGoal( gentity_t *goal )
 		}
 	}
 */
+	if ( level.gametype == GT_SINGLE_PLAYER && g_inCamera &&
+		goal == NPCS.NPCInfo->tempGoal && (goal->flags & FL_NAVGOAL) )
+	{
+		// SP STEER::Reached accepts the point inside the actor bounds
+		// or a center inside the goal radius. Expanding the bounds by
+		// that radius as well ends short cinematic walks too early.
+		const float radius = (float)(NPCS.NPCInfo->goalRadius & ~NAVGOAL_USE_RADIUS);
+		const float *point = goal->r.currentOrigin;
+		if ( DistanceSquared( NPCS.NPC->r.currentOrigin, point ) < radius * radius )
+			return qtrue;
+		for ( int i = 0; i < 3; i++ )
+		{
+			if ( point[i] <= NPCS.NPC->r.absmin[i] || point[i] >= NPCS.NPC->r.absmax[i] )
+				return qfalse;
+		}
+		return qtrue;
+	}
 	return NAV_HitNavGoal( NPCS.NPC->r.currentOrigin, NPCS.NPC->r.mins, NPCS.NPC->r.maxs, goal->r.currentOrigin, NPCS.NPCInfo->goalRadius, FlyingCreature( NPCS.NPC ) );
 }
 

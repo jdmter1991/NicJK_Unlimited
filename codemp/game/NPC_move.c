@@ -256,9 +256,46 @@ NPC_GetMoveDirectionAltRoute
 */
 extern int	NAVNEW_MoveToGoal( gentity_t *self, navInfo_t *info );
 extern qboolean NAVNEW_AvoidCollision( gentity_t *self, gentity_t *goal, navInfo_t *info, qboolean setBlockedInfo, int blockedMovesLimit );
+// SP STEER::SafeToGoTo only tries a direct trace inside 400 units.
+// Follow the current clear segment until the intermediate point is
+// reached. A stale, blocked or receding node falls back to normal routing.
+static qboolean NPC_ContinueCinematicPath( gentity_t *self, navInfo_t *info )
+{
+	vec3_t node, delta;
+	trace_t trace;
+	navInfo_t segment;
+	float reach;
+
+	if ( info->distance < 400.0f || !NPC_CinematicPointMove( self ) ||
+		self->waypoint == WAYPOINT_NONE || self->noWaypointTime <= level.time ||
+		self->NPC->goalEntity->waypoint == WAYPOINT_NONE || self->waypoint == self->NPC->goalEntity->waypoint )
+		return qfalse;
+
+	trap->Nav_GetNodePosition( self->waypoint, node );
+	reach = fmaxf( 3.0f * fminf( self->r.maxs[0], 20.0f ), 0.4f * trap->Nav_GetNodeRadius( self->waypoint ) );
+	VectorSubtract( node, self->r.currentOrigin, delta );
+	if ( fabsf( delta[2] ) >= 60.0f || DistanceSquared( node, self->NPC->goalEntity->r.currentOrigin ) >= info->distance * info->distance )
+		return qfalse;
+	delta[2] = 0.0f;
+	if ( VectorLengthSquared( delta ) <= reach * reach ||
+		!NAV_CheckAhead( self, node, &trace, (self->clipmask & ~CONTENTS_BODY) | CONTENTS_BOTCLIP ) )
+		return qfalse;
+
+	segment = *info;
+	VectorNormalize( delta );
+	VectorCopy( delta, segment.direction );
+	VectorCopy( delta, segment.pathDirection );
+	if ( !NAVNEW_AvoidCollision( self, self->NPC->goalEntity, &segment, qfalse, 5 ) )
+		return qfalse;
+	segment.flags |= NIF_MACRO_NAV;
+	*info = segment;
+	return qtrue;
+}
+
 qboolean NPC_GetMoveDirectionAltRoute( vec3_t out, float *distance, qboolean tryStraight )
 {
 	vec3_t		angles;
+	qboolean	clearPath;
 
 	NPCS.NPCInfo->aiFlags &= ~NPCAI_BLOCKED;
 
@@ -282,8 +319,32 @@ qboolean NPC_GetMoveDirectionAltRoute( vec3_t out, float *distance, qboolean try
 		return qtrue;
 	}
 
-	//Attempt a straight move to goal
-	if ( !tryStraight || NPC_ClearPathToGoal( frameNavInfo.direction, NPCS.NPCInfo->goalEntity ) == qfalse )
+	if ( tryStraight && NPC_ContinueCinematicPath( NPCS.NPC, &frameNavInfo ) )
+	{
+		VectorCopy( frameNavInfo.direction, out );
+		return qtrue;
+	}
+
+	clearPath = tryStraight && NPC_ClearPathToGoal( frameNavInfo.direction, NPCS.NPCInfo->goalEntity );
+
+	// SP SafeToGoTo stops taking direct shortcuts at 500 units. Try the
+	// waypoint route even across clear ground for a distant scripted mark.
+	// Keep the direct fallback for maps without a usable path.
+	if ( clearPath && frameNavInfo.distance >= 500.0f &&
+		NPC_CinematicPointMove( NPCS.NPC ) && trap->Nav_GetNumNodes() > 0 )
+	{
+		navInfo_t route = frameNavInfo;
+		if ( NAVNEW_MoveToGoal( NPCS.NPC, &route ) != WAYPOINT_NONE )
+		{
+			route.flags |= NIF_MACRO_NAV;
+			frameNavInfo = route;
+			VectorCopy( frameNavInfo.direction, out );
+			*distance = frameNavInfo.distance;
+			return qtrue;
+		}
+	}
+
+	if ( !clearPath )
 	{//blocked
 		//Can't get straight to goal, use macro nav
 		if ( NAVNEW_MoveToGoal( NPCS.NPC, &frameNavInfo ) == WAYPOINT_NONE )
@@ -389,6 +450,74 @@ void G_UcmdMoveForDir( gentity_t *self, usercmd_t *cmd, vec3_t dir )
 	*/
 }
 
+qboolean NPC_CinematicPointMove( const gentity_t *self )
+{
+	return level.gametype == GT_SINGLE_PLAYER && g_inCamera && self && self->NPC && self->client &&
+		self->s.eType == ET_NPC && self->s.NPC_class != CLASS_VEHICLE &&
+		self->NPC->behaviorState == BS_CINEMATIC && !self->NPC->combatMove &&
+		self->NPC->goalEntity && self->NPC->goalEntity == self->NPC->tempGoal &&
+		(self->NPC->goalEntity->flags & FL_NAVGOAL) && !(self->client->ps.eFlags2 & EF2_FLYING) &&
+		!(self->watertype & CONTENTS_LADDER) && self->client->ps.groundEntityNum != ENTITYNUM_NONE;
+}
+
+// OpenJK SP STEER::Activate, GoTo and Seek for a grounded cinematic actor
+// moving to a scripted point. Use the NPC data without the MP run multiplier.
+static float NPC_CampaignGoalSpeed( const gentity_t *ent, const usercmd_t *cmd, float *maxSpeed )
+{
+	const float slowDist = 4.0f * (ent->NPC->goalRadius & ~NAVGOAL_USE_RADIUS);
+	const qboolean walk = !(ent->NPC->scriptFlags & SCF_RUNNING) &&
+		((ent->NPC->scriptFlags & SCF_WALKING) || (ent->NPC->aiFlags & NPCAI_WALKING) ||
+		 (cmd->buttons & BUTTON_WALKING));
+	float speed = walk ? ent->NPC->stats.walkSpeed : ent->NPC->stats.runSpeed;
+	vec3_t delta;
+
+	*maxSpeed = speed;
+	VectorSubtract( ent->NPC->goalEntity->r.currentOrigin, ent->r.currentOrigin, delta );
+	if ( fabsf( delta[2] ) < 10.0f )
+		delta[2] = 0.0f;
+	if ( slowDist > 0.0f && VectorLengthSquared( delta ) < slowDist * slowDist )
+		speed *= VectorLength( delta ) / slowDist;
+	return speed;
+}
+
+// SP STEER::DeActivate constrains each change in velocity, then sends a
+// world-space direction to Pmove. Keep the existing collision-aware route.
+static void NPC_SteerCinematicPoint( gentity_t *self, usercmd_t *cmd, vec3_t dir )
+{
+	float maxSpeed;
+	const float desired = NPC_CampaignGoalSpeed( self, cmd, &maxSpeed );
+	vec3_t current, change;
+	float speed;
+
+	VectorCopy( self->client->ps.velocity, current );
+	current[2] = dir[2] = 0.0f;
+	VectorNormalize( dir );
+	VectorScale( dir, desired, change );
+	VectorSubtract( change, current, change );
+	if ( VectorLengthSquared( change ) > 150.0f * 150.0f )
+	{
+		VectorNormalize( change );
+		VectorScale( change, 150.0f, change );
+	}
+	VectorAdd( current, change, dir );
+	speed = VectorNormalize( dir );
+	if ( speed > maxSpeed )
+		speed = maxSpeed;
+	if ( speed < 10.0f )
+	{
+		speed = 0.0f;
+		VectorClear( dir );
+	}
+	self->NPC->desiredSpeed = (int)speed;
+	G_UcmdMoveForDir( self, cmd, dir );
+	if ( speed > 0.0f )
+	{
+		vectoangles( dir, self->NPC->lastPathAngles );
+		self->NPC->desiredPitch = 0;
+		self->NPC->desiredYaw = AngleNormalize360( self->NPC->lastPathAngles[YAW] );
+	}
+}
+
 /*
 -------------------------
 NPC_MoveToGoal
@@ -445,7 +574,11 @@ qboolean NPC_MoveToGoal( qboolean tryStraight )
 
 	//FIXME: still getting ping-ponging in certain cases... !!!  Nav/avoidance error?  WTF???!!!
 	//If in combat move, then move directly towards our goal
-	if ( NPC_CheckCombatMove() )
+	if ( NPC_CinematicPointMove( NPCS.NPC ) )
+	{
+		NPC_SteerCinematicPoint( NPCS.NPC, &NPCS.ucmd, dir );
+	}
+	else if ( NPC_CheckCombatMove() )
 	{//keep current facing
 		G_UcmdMoveForDir( NPCS.NPC, &NPCS.ucmd, dir );
 	}

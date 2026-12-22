@@ -140,16 +140,34 @@ qboolean CL_GetSnapshot( int snapshotNumber, snapshot_t *snapshot ) {
 		static int order[MAX_SNAPSHOT_ENTITIES];
 		static float dist[MAX_SNAPSHOT_ENTITIES];
 		const int total = count > MAX_SNAPSHOT_ENTITIES ? MAX_SNAPSHOT_ENTITIES : count;
+		// In campaign cinematics the player can be several rooms away
+		// from the shot. Preserve the active script camera and rank the
+		// rest around its position, without changing the snapshot ABI.
+		const float *focus = clSnap->ps.origin;
+		int camera = -1;
+		const char *cameraString = cl.gameState.stringData + cl.gameState.stringOffsets[CS_CAMPAIGN_CAMERA];
+		if ( cameraString[0] && atoi( Info_ValueForKey( cl.gameState.stringData +
+			cl.gameState.stringOffsets[CS_SERVERINFO], "g_gametype" ) ) == GT_SINGLE_PLAYER ) {
+			const int number = atoi( cameraString );
+			for ( i = 0; i < total; i++ ) {
+				const entityState_t *es = &cl.parseEntities[ ( clSnap->parseEntitiesNum + i ) & ( MAX_PARSE_ENTITIES - 1 ) ];
+				if ( es->number == number && es->eType == ET_INVISIBLE && ( es->generic1 & CAMF_ON ) ) {
+					camera = number;
+					focus = es->pos.trBase;
+					break;
+				}
+			}
+		}
 		for ( i = 0; i < total; i++ ) {
 			const entityState_t *es = &cl.parseEntities[ ( clSnap->parseEntitiesNum + i ) & ( MAX_PARSE_ENTITIES - 1 ) ];
 			vec3_t d;
-			VectorSubtract( es->pos.trBase, clSnap->ps.origin, d );
-			dist[i] = ( es->number < MAX_CLIENTS ) ? -1.0f : DotProduct( d, d );
+			VectorSubtract( es->pos.trBase, focus, d );
+			dist[i] = ( es->number < MAX_CLIENTS || es->number == camera ) ? -1.0f : DotProduct( d, d );
 			order[i] = i;
 		}
 		std::nth_element( order, order + MAX_ENTITIES_IN_SNAPSHOT, order + total, []( int a, int b ) { return dist[a] < dist[b]; } );
 		std::sort( order, order + MAX_ENTITIES_IN_SNAPSHOT );
-		Com_DPrintf( "CL_GetSnapshot: %i entities, kept the nearest %i\n", count, MAX_ENTITIES_IN_SNAPSHOT );
+		Com_DPrintf( "CL_GetSnapshot: %i entities, kept the nearest %i, camera %i\n", count, MAX_ENTITIES_IN_SNAPSHOT, camera );
 		snapshot->numEntities = MAX_ENTITIES_IN_SNAPSHOT;
 		for ( i = 0; i < MAX_ENTITIES_IN_SNAPSHOT; i++ ) {
 			memcpy( &snapshot->entities[i], &cl.parseEntities[ ( clSnap->parseEntitiesNum + order[i] ) & ( MAX_PARSE_ENTITIES - 1 ) ], sizeof( entityState_t ) );

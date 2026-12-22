@@ -22,6 +22,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "g_local.h"
+#include "bg_campaign.h"
 #include "ghoul2/G2.h"
 #include "qcommon/q_shared.h"
 
@@ -1476,6 +1477,27 @@ void ItemUse_UseDisp(gentity_t *ent, int type)
 //put the e-web away/remove it from the owner
 void EWebDisattach(gentity_t *owner, gentity_t *eweb)
 {
+	if ( level.gametype == GT_SINGLE_PLAYER && eweb->classname && !Q_stricmp( eweb->classname, "emplaced_eweb" ) ) {
+		if ( owner && owner->client && owner->client->ewebIndex == eweb->s.number ) {
+			gclient_t *cl = owner->client;
+			cl->ps.emplacedIndex = cl->ewebIndex = 0;
+			cl->ps.useDelay = level.time + 500;
+			if ( owner->health > 0 ) {
+				cl->ps.stats[STAT_WEAPONS] = eweb->genericValue11;
+				cl->ps.weapon = eweb->genericValue12;
+				cl->ps.saberHolstered = eweb->genericValue13;
+				cl->ps.weaponstate = WEAPON_READY;
+			}
+			if ( developer.integer ) Com_Printf( "CAMPWEB leave=%d user=%d mask=%d weapon=%d\n",
+				eweb->s.number, owner->s.number, cl->ps.stats[STAT_WEAPONS], cl->ps.weapon );
+		}
+		eweb->activator = NULL;
+		eweb->r.ownerNum = eweb->s.owner = ENTITYNUM_NONE;
+		eweb->nextthink = 0;
+		eweb->useDebounceTime = level.time + 500;
+		G_Sound( eweb, CHAN_AUTO, G_SoundIndex( "sound/weapons/eweb/eweb_dismount.mp3" ) );
+		return;
+	}
     owner->client->ewebIndex = 0;
 	owner->client->ps.emplacedIndex = 0;
 	if (owner->health > 0)
@@ -1753,6 +1775,41 @@ void EWebFire(gentity_t *owner, gentity_t *eweb)
 }
 
 //lock the owner into place relative to the cannon pos
+// Static map guns are placed on steps and irregular terrain. Use the SP
+// rear offset, step over nearby lips and settle onto the traced floor.
+static void Campaign_WebPosition( gentity_t *owner, gentity_t *gun ) {
+	mdxaBone_t matrix;
+	vec3_t pivot, forward, raised, dest, down;
+	trace_t tr;
+	float *org = owner->client->ps.origin;
+	if ( !trap->G2API_GetBoltMatrix( gun->ghoul2, 0, gun->genericValue14, &matrix,
+		gun->r.currentAngles, gun->r.currentOrigin, level.time, NULL, gun->modelScale ) ) return;
+	BG_GiveMeVectorFromMatrix( &matrix, ORIGIN, pivot );
+	vec3_t yaw = { 0, gun->s.angles[YAW] + gun->angle, 0 };
+	AngleVectors( yaw, forward, NULL, NULL );
+	VectorMA( pivot, -44, forward, dest );
+	VectorCopy( org, raised );
+	raised[2] += STEPSIZE;
+	JP_Trace( &tr, org, owner->r.mins, owner->r.maxs, raised, owner->s.number, MASK_PLAYERSOLID, qfalse, 0, 0 );
+	if ( tr.startsolid || tr.allsolid ) {
+		// If initially overlapping the mount, only accept a clear landing spot.
+		dest[2] = raised[2];
+		VectorCopy( dest, raised );
+	} else {
+		VectorCopy( tr.endpos, raised );
+		dest[2] = raised[2];
+	}
+	JP_Trace( &tr, raised, owner->r.mins, owner->r.maxs, dest, owner->s.number, MASK_PLAYERSOLID, qfalse, 0, 0 );
+	if ( tr.startsolid || tr.allsolid || tr.fraction < 1 ) return;
+	VectorCopy( dest, down );
+	down[2] -= STEPSIZE * 2;
+	JP_Trace( &tr, dest, owner->r.mins, owner->r.maxs, down, owner->s.number, MASK_PLAYERSOLID, qfalse, 0, 0 );
+	if ( tr.startsolid || tr.allsolid || tr.fraction == 1 || tr.plane.normal[2] < 0.7f ) return;
+	G_SetOrigin( owner, tr.endpos );
+	VectorCopy( tr.endpos, org );
+	trap->LinkEntity( (sharedEntity_t *)owner );
+}
+
 void EWebPositionUser(gentity_t *owner, gentity_t *eweb)
 {
 	mdxaBone_t boltMatrix;
@@ -1848,7 +1905,10 @@ void EWebUpdateBoneAngles(gentity_t *owner, gentity_t *eweb)
 	yAng[0] = eweb->angle;
 	EWeb_SetBoneAngles(eweb, "cannon_Yrot", yAng);
 
-	EWebPositionUser(owner, eweb);
+	if ( level.gametype == GT_SINGLE_PLAYER && eweb->classname && !Q_stricmp( eweb->classname, "emplaced_eweb" ) )
+		Campaign_WebPosition( owner, eweb );
+	else
+		EWebPositionUser(owner, eweb);
 	if (!owner->client->ewebIndex)
 	{ //was removed during position function
 		return;
@@ -1940,6 +2000,131 @@ void EWebThink(gentity_t *self)
 	G_RunExPhys(self, gravity, mass, bounce, qfalse, NULL, 0);
 
 	self->nextthink = level.time;
+}
+
+
+// Permanent SP emplacements share the portable E-Web's model and swivel.
+// Keep the map entity alive when the player leaves or dies.
+static void Campaign_WebDie( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int mod ) {
+	self->die = NULL;
+	self->takedamage = qfalse;
+	self->use = NULL;
+	self->r.svFlags &= ~SVF_PLAYER_USABLE;
+	if ( self->activator ) EWebDisattach( self->activator, self );
+	vec3_t up = { 0, 0, 1 };
+	G_PlayEffectID( G_EffectIndex( "emplaced/explode" ), self->r.currentOrigin, up );
+	if ( self->splashDamage && self->splashRadius )
+		G_RadiusDamage( self->r.currentOrigin, self, self->splashDamage, self->splashRadius, self, NULL, MOD_UNKNOWN );
+	if ( self->target ) G_UseTargets( self, attacker );
+	if ( self->inuse ) G_FreeEntity( self );
+}
+
+static void Campaign_WebThink( gentity_t *self ) {
+	gentity_t *user = self->activator;
+	if ( !user ) return;
+	gclient_t *cl = user->client;
+	if ( !user->inuse || !cl || user->health < 1 || cl->ewebIndex != self->s.number ||
+		cl->ps.emplacedIndex != self->s.number || (self->flags & FL_INACTIVE) ||
+		(user->s.number < MAX_CLIENTS && (cl->pers.connected != CON_CONNECTED || cl->sess.sessionTeam == TEAM_SPECTATOR)) ||
+		(((cl->pers.cmd.buttons & BUTTON_USE) || cl->pers.cmd.upmove > 0 || cl->pers.cmd.forwardmove < 0) &&
+			self->useDebounceTime < level.time) ) {
+		EWebDisattach( user, self );
+		return;
+	}
+	cl->ps.weapon = WP_EMPLACED_GUN;
+	EWebUpdateBoneAngles( user, self );
+	if ( DistanceSquared( user->r.currentOrigin, self->r.currentOrigin ) > 96 * 96 ) {
+		EWebDisattach( user, self );
+		return;
+	}
+	if ( self->activator != user ) return;
+	if ( (cl->pers.cmd.buttons & BUTTON_ATTACK) && self->count && level.time >= self->attackDebounceTime ) {
+		EWebFire( user, self );
+		EWeb_SetBoneAnim( self, 2, 4 );
+		if ( self->count > 0 ) --self->count;
+		self->genericValue3 = 1;
+		self->attackDebounceTime = level.time + (user->NPC ? self->delay : 100);
+		if ( developer.integer ) Com_Printf( "CAMPWEB fire=%d user=%d left=%d time=%d\n",
+			self->s.number, user->s.number, self->count, level.time );
+	} else if ( self->genericValue3 && level.time >= self->attackDebounceTime ) {
+		EWeb_SetBoneAnim( self, 0, 1 );
+		self->genericValue3 = 0;
+	}
+	self->nextthink = level.time + FRAMETIME;
+}
+
+static void Campaign_WebUse( gentity_t *self, gentity_t *other, gentity_t *user ) {
+	if ( !user || !user->client || user->health <= 0 || self->health <= 0 ||
+		self->activator || self->useDebounceTime > level.time || (self->flags & FL_INACTIVE) ) return;
+	gclient_t *cl = user->client;
+	if ( cl->ps.m_iVehicleNum || cl->ps.emplacedIndex || cl->ewebIndex || (cl->ps.pm_flags & PMF_DUCKED) ||
+		(user->s.number < MAX_CLIENTS && (cl->sess.sessionTeam == TEAM_SPECTATOR ||
+			fabsf( AngleSubtract( cl->ps.viewangles[YAW], self->s.angles[YAW] + self->angle ) ) > 41.41f)) ) return;
+	if ( DistanceSquared( user->r.currentOrigin, self->r.currentOrigin ) > 96 * 96 ) return;
+	self->activator = user;
+	self->s.owner = self->r.ownerNum = user->s.number;
+	self->genericValue11 = cl->ps.stats[STAT_WEAPONS];
+	self->genericValue12 = cl->ps.weapon;
+	self->genericValue13 = cl->ps.saberHolstered;
+	cl->ps.stats[STAT_WEAPONS] |= 1 << WP_EMPLACED_GUN;
+	cl->ps.weapon = WP_EMPLACED_GUN;
+	cl->ps.emplacedIndex = cl->ewebIndex = self->s.number;
+	self->useDebounceTime = level.time + 500;
+	self->nextthink = level.time + FRAMETIME;
+	G_Sound( self, CHAN_AUTO, G_SoundIndex( "sound/weapons/eweb/eweb_mount.mp3" ) );
+	if ( developer.integer ) Com_Printf( "CAMPWEB mount=%d user=%d mask=%d weapon=%d\n",
+		self->s.number, user->s.number, self->genericValue11, self->genericValue12 );
+	if ( !(self->spawnflags & 8) || user->s.number < MAX_CLIENTS ) G_ActivateBehavior( self, BSET_USE );
+}
+
+void SP_emplaced_eweb( gentity_t *self ) {
+	if ( level.gametype != GT_SINGLE_PLAYER ) {
+		G_FreeEntity( self );
+		return;
+	}
+	const char *model = "models/map_objects/hoth/eweb_model.glm";
+	self->s.eType = ET_GENERAL;
+	self->s.modelindex = G_ModelIndex( model );
+	self->s.modelGhoul2 = 1;
+	self->s.g2radius = 80;
+	self->s.owner = self->r.ownerNum = ENTITYNUM_NONE;
+	self->s.origin2[0] = 360;
+	trap->G2API_InitGhoul2Model( &self->ghoul2, model, 0, 0, 0, 0, 0 );
+	if ( !self->ghoul2 ||
+		(self->genericValue10 = trap->G2API_AddBolt( self->ghoul2, 0, "*cannonflash" )) < 0 ||
+		(self->genericValue9 = trap->G2API_AddBolt( self->ghoul2, 0, "cannon_Yrot" )) < 0 ||
+		(self->genericValue14 = trap->G2API_AddBolt( self->ghoul2, 0, "cannon_Xrot" )) < 0 ) {
+		Com_Printf( S_COLOR_YELLOW "Campaign: E-Web model or bolt missing\n" );
+		G_FreeEntity( self );
+		return;
+	}
+	EWeb_SetBoneAngles( self, "cannon_Yrot", vec3_origin );
+	EWeb_SetBoneAngles( self, "cannon_Xrot", vec3_origin );
+	EWeb_SetBoneAnim( self, 0, 1 );
+	G_SetOrigin( self, self->s.origin );
+	G_SetAngles( self, self->s.angles );
+	G_SpawnInt( "count", "999", &self->count );
+	G_SpawnInt( "health", "250", &self->health );
+	G_SpawnInt( "splashDamage", "40", &self->splashDamage );
+	G_SpawnInt( "splashRadius", "100", &self->splashRadius );
+	G_SpawnInt( "delay", "200", &self->delay );
+	G_SpawnFloat( "wait", "800", &self->wait );
+	self->maxHealth = self->health;
+	G_ScaleNetHealth( self );
+	if ( self->spawnflags & 1 ) self->flags |= FL_INACTIVE;
+	if ( self->spawnflags & 4 ) self->flags |= FL_GODMODE;
+	self->takedamage = qtrue;
+	self->r.contents = CONTENTS_BODY;
+	self->r.svFlags |= SVF_PLAYER_USABLE;
+	VectorSet( self->r.mins, -12, -12, -24 );
+	VectorSet( self->r.maxs, 12, 12, 24 );
+	self->use = Campaign_WebUse;
+	self->think = Campaign_WebThink;
+	self->die = Campaign_WebDie;
+	G_EffectIndex( "emplaced/explode" );
+	trap->LinkEntity( (sharedEntity_t *)self );
+	if ( developer.integer ) Com_Printf( "CAMPWEB spawn=%d name=%s health=%d flags=%d ammo=%d\n",
+		self->s.number, self->targetname ? self->targetname : "", self->health, self->spawnflags, self->count );
 }
 
 #define EWEB_HEALTH			200
@@ -2799,6 +2984,9 @@ void Touch_Item(gentity_t *ent, gentity_t *other, trace_t *trace) {
 	// dropped items will not respawn
 	if ( ent->flags & FL_DROPPED_ITEM ) {
 		ent->freeAfterEvent = qtrue;
+		if ( developer.integer && level.gametype == GT_SINGLE_PLAYER && ent->s.modelindex2 == CAMP_RACK_ITEM ) {
+			Com_Printf( "CAMPRACK item=%s count=%d client=%d\n", ent->classname, ent->count, other->s.number );
+		}
 	}
 
 	// picked up items still stay around, they just don't

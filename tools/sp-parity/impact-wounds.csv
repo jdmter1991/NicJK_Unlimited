@@ -1,0 +1,4 @@
+"Run","Engine","Time ms","HP","Damage","Remaining","Method","Attacker","Type","Inflictor"
+"hitstock","nic","37725","100","1100","-1000","2","366","rancor","NPC"
+"pitchstock","nic","32125","100","1100","-1000","2","366","rancor","NPC"
+"pitchmd","nic","26625","100","1100","-1000","2","366","rancor","NPC"

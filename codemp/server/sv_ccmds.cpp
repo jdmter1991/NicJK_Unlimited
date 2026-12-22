@@ -29,6 +29,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include <sstream>
 #include <ctime>
+#ifndef DEDICATED
+#include "game/bg_campaign_save.h"
+#endif
 
 #ifdef DEDICATED
 extern std::vector<std::unique_ptr<bufferedMessageContainer_t>> demoPreRecordBuffer[MAX_CLIENTS];
@@ -212,7 +215,10 @@ static void SV_Map_f( void ) {
 	cmd = Cmd_Argv(0);
 	if ( !Q_stricmpn( cmd, "devmap", 6 ) ) {
 		cheat = qtrue;
-		killBots = qtrue;
+		// Scripted campaign transfers preserve sv_cheats via devmap. They
+		// also carry the party by client slot, just like a normal map load.
+		killBots = sv_gametype->integer == GT_SINGLE_PLAYER &&
+			Cvar_VariableIntegerValue( "g_campaignTransition" ) ? qfalse : qtrue;
 	} else {
 		cheat = qfalse;
 		killBots = qfalse;
@@ -235,6 +241,13 @@ static void SV_Map_f( void ) {
 	if ( !Q_stricmp( cmd, "devmapall") ) {
 		eForceReload = eForceReload_ALL;
 	}
+
+	// A local campaign can continue directly from a devmap. The first
+	// systeminfo snapshot is built inside SV_SpawnServer, before the
+	// usual assignment below. Publish normal rules before that snapshot
+	// so the connected client cannot echo the old cheat flag back.
+	if ( !cheat && sv_gametype->integer == GT_SINGLE_PLAYER )
+		Cvar_Set( "sv_cheats", "0" );
 
 	// start up the map
 	SV_SpawnServer( mapname, killBots, eForceReload );
@@ -2296,6 +2309,198 @@ static void SV_WhitelistIP_f( void ) {
 
 //===========================================================
 
+#ifndef DEDICATED
+// Campaign mission entries belong to this host, not to an arbitrary
+// connection slot. These commands also work before the game VM starts.
+struct campaignEntry_t {
+	std::string map, spawn, tier, done, light, skill, state;
+};
+
+static bool SV_CampaignParseEntry( const std::string &text, campaignEntry_t &e ) {
+	std::istringstream input( text );
+	if ( text.size() >= MAX_STRING_CHARS || text.find( '\0' ) != std::string::npos ||
+		!std::getline( input, e.map, '|' ) || !std::getline( input, e.spawn, '|' ) ||
+		!std::getline( input, e.tier, '|' ) || !std::getline( input, e.done, '|' ) ||
+		!std::getline( input, e.light, '|' ) || !std::getline( input, e.skill, '|' ) ||
+		!std::getline( input, e.state, '|' ) || !input.eof() ) return false;
+
+	const std::string nameChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+	if ( e.map.empty() || e.map.size() + 10 > MAX_QPATH || e.map.front() == '/' ||
+		e.map.find_first_not_of( nameChars + "/" ) != std::string::npos ||
+		e.spawn.size() >= MAX_QPATH || e.spawn.find_first_not_of( nameChars ) != std::string::npos ||
+		e.done.find_first_not_of( nameChars + " " ) != std::string::npos ||
+		e.tier.empty() || e.tier.size() > 3 || e.tier.find_first_not_of( "0123456789" ) != std::string::npos ||
+		e.skill.size() != 1 || e.skill.find_first_not_of( "012" ) != std::string::npos ||
+		e.light.size() != 3 || e.light[0] < '0' || e.light[0] > '1' || e.light[1] != ' ' ||
+		e.light[2] < '0' || e.light[2] > '2' ) return false;
+
+	campaignLoadout_t l;
+	if ( !Campaign_Parse( e.state.c_str(), &l ) ||
+		l.armor < 0 || l.armor > 999 || l.weapons < 0 || l.weapons >= (1 << WP_NUM_PLAYER_WEAPONS) ||
+		l.weapon < 0 || l.weapon >= WP_NUM_PLAYER_WEAPONS ||
+		l.holdables < 0 || l.holdables >= (1 << HI_NUM_HOLDABLE) || l.holdable < 0 || l.holdable >= MAX_ITEMS ||
+		l.forceKnown < 0 || l.forceKnown >= (1 << NUM_FORCE_POWERS) ||
+		l.forcePower < 0 || l.forcePower > 999 ) return false;
+	for ( int n : l.ammo ) if ( n < -1 || n > 32767 ) return false;
+	for ( int n : l.forceLevel ) if ( n < 0 || n > FORCE_LEVEL_3 ) return false;
+	return true;
+}
+
+// Write the older copy only. An interrupted write or a damaged file
+// leaves the last validated entry available. The checksum covers the
+// generation as well as the payload. Storage is independent of PK3s.
+struct campaignSlot_t {
+	int generation = 0;
+	int bank = -1;
+	bool damaged = false;
+	campaignEntry_t entry;
+};
+
+static std::string SV_CampaignPath( const std::string &slot, int bank ) {
+	return "campaign/" + slot + ( bank ? ".b.njk" : ".a.njk" );
+}
+
+static campaignSlot_t SV_CampaignRead( const std::string &slot ) {
+	campaignSlot_t result;
+	for ( int bank = 0; bank < 2; ++bank ) {
+		const std::string path = SV_CampaignPath( slot, bank );
+		FILE *file = fopen( FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ),
+			FS_GetCurrentGameDir(), path.c_str() ), "rb" );
+		if ( !file ) continue;
+		char data[12 + MAX_STRING_CHARS];
+		const size_t len = fread( data, 1, sizeof( data ), file );
+		const bool error = ferror( file ) != 0;
+		fclose( file );
+		if ( error || len <= 12 || len == sizeof( data ) || memcmp( data, "NJK1", 4 ) ) {
+			result.damaged = true;
+			continue;
+		}
+		int version, checksum;
+		memcpy( &version, data + 4, 4 );
+		memcpy( &checksum, data + len - 4, 4 );
+		const int generation = LittleLong( version );
+		campaignEntry_t entry;
+		if ( generation <= 0 || (uint32_t)LittleLong( checksum ) != Com_BlockChecksum( data, (int)len - 4 ) ||
+			!SV_CampaignParseEntry( std::string( data + 8, len - 12 ), entry ) ) {
+			result.damaged = true;
+			continue;
+		}
+		if ( generation > result.generation ) {
+			result.generation = generation;
+			result.bank = bank;
+			result.entry = entry;
+		}
+	}
+	return result;
+}
+
+static std::string SV_CampaignSlotArg() {
+	const std::string slot = Cmd_Argc() == 1 ? "auto" : Cmd_Argv( 1 );
+	if ( Cmd_Argc() <= 2 && (slot == "auto" || (slot.size() == 1 && slot[0] >= '1' && slot[0] <= '9')) )
+		return slot;
+	Com_Printf( "Usage: %s [auto|1-9]\n", Cmd_Argv( 0 ) );
+	return "";
+}
+
+static void SV_CampaignSaves_f() {
+	int count = 0;
+	for ( int i = 0; i <= 9; ++i ) {
+		const std::string name = i ? std::to_string( i ) : "auto";
+		const campaignSlot_t s = SV_CampaignRead( name );
+		if ( s.bank >= 0 ) {
+			Com_Printf( "Campaign slot %s: %s (mission start, tier %s)%s\n", name.c_str(), s.entry.map.c_str(),
+				s.entry.tier.c_str(), s.damaged ? " - one damaged copy" : "" );
+			++count;
+		} else if ( s.damaged ) Com_Printf( "Campaign slot %s: damaged or incompatible\n", name.c_str() );
+	}
+	if ( !count ) Com_Printf( "Campaign: no saved mission starts\n" );
+}
+
+static void SV_CampaignSave_f() {
+	const std::string slot = SV_CampaignSlotArg();
+	if ( slot.empty() ) return;
+	const std::string text = Cvar_VariableString( "g_campaignEntry" );
+	campaignEntry_t e;
+	if ( !com_sv_running->integer || sv_gametype->integer != GT_SINGLE_PLAYER ||
+		!SV_CampaignParseEntry( text, e ) || Q_stricmp( e.map.c_str(), Cvar_VariableString( "mapname" ) ) ) {
+		Com_Printf( "Campaign: no valid local mission entry to save\n" );
+		return;
+	}
+	const campaignSlot_t last = SV_CampaignRead( slot );
+	if ( last.generation == 0x7fffffff ) {
+		Com_Printf( "Campaign: slot full, choose another slot\n" );
+		return;
+	}
+	const int next = last.generation + 1;
+	const int generation = LittleLong( next );
+	std::string data = "NJK1";
+	data.append( (const char *)&generation, 4 );
+	data += text;
+	const int checksum = LittleLong( (int)Com_BlockChecksum( data.data(), (int)data.size() ) );
+	data.append( (const char *)&checksum, 4 );
+	const std::string path = SV_CampaignPath( slot, last.bank == 0 ? 1 : 0 );
+	const fileHandle_t file = FS_FOpenFileWrite( path.c_str() );
+	int written = 0;
+	if ( file ) {
+		written = FS_Write( data.data(), (int)data.size(), file );
+		FS_FCloseFile( file );
+	}
+	if ( written != (int)data.size() || SV_CampaignRead( slot ).generation != next ) {
+		Com_Printf( "Campaign: could not write slot %s\n", slot.c_str() );
+		return;
+	}
+	Com_Printf( "Campaign: saved %s mission start in slot %s\n", e.map.c_str(), slot.c_str() );
+}
+
+static void SV_CampaignContinue_f() {
+	const std::string slot = SV_CampaignSlotArg();
+	if ( slot.empty() ) return;
+	const campaignSlot_t s = SV_CampaignRead( slot );
+	if ( s.bank < 0 ) {
+		Com_Printf( "Campaign: slot %s is %s\n", slot.c_str(), s.damaged ? "damaged or incompatible" : "empty" );
+		return;
+	}
+	const campaignEntry_t &e = s.entry;
+	if ( com_sv_running->integer ) {
+		if ( sv_gametype->integer != GT_SINGLE_PLAYER ) {
+			Com_Printf( "Campaign: leave the multiplayer match before continuing\n" );
+			return;
+		}
+		for ( int i = 0; i < sv_maxclients->integer; ++i ) {
+			const client_t &c = svs.clients[i];
+			if ( c.state >= CS_CONNECTED && c.netchan.remoteAddress.type != NA_BOT &&
+				( i != 0 || c.netchan.remoteAddress.type != NA_LOOPBACK ) ) {
+				Com_Printf( "Campaign: return to the main menu before loading a solo entry\n" );
+				return;
+			}
+		}
+	}
+	fileHandle_t file = 0;
+	FS_FOpenFileReadLarge( ("maps/" + e.map + ".bsp").c_str(), &file );
+	if ( !file ) {
+		Com_Printf( "Campaign: map %s is unavailable\n", e.map.c_str() );
+		return;
+	}
+	FS_FCloseFile( file );
+	// Only the fixed set of fields above is restored. Never execute a
+	// saved command, inherit cheat mode, or transfer an absent guest's gear.
+	Cvar_Set( "g_gametype", va( "%i", GT_SINGLE_PLAYER ) );
+	Cvar_Set( "g_npcspskill", e.skill.c_str() );
+	Cvar_Set( "g_campaignTransition", "1" );
+	Cvar_Set( "g_campaignAutoSavePending", "" );
+	Cvar_Set( "g_campaignSpawnTarget", e.spawn.c_str() );
+	Cvar_Set( "g_campaignLightSide", e.light.c_str() );
+	Cvar_Set( "tier_storyinfo", e.tier.c_str() );
+	Cvar_Set( "tiers_complete", e.done.c_str() );
+	Cvar_Set( "g_campaignPlayerModel", Cvar_VariableString( "model" ) );
+	for ( int i = 0; i < MAX_CLIENTS; ++i )
+		Cvar_Set( va( "g_campaignSave%i", i ), i == 0 ? e.state.c_str() : "" );
+	Com_Printf( "Campaign: continuing %s from slot %s%s\n", e.map.c_str(), slot.c_str(),
+		s.damaged ? " (using intact copy)" : "" );
+	Cmd_ExecuteString( ("map " + e.map).c_str() );
+}
+#endif
+
 /*
 ==================
 SV_CompleteMapName
@@ -2333,6 +2538,12 @@ void SV_AddOperatorCommands( void ) {
 	Cmd_AddCommand ("map_restart", SV_MapRestart_f, "Restart the current map" );
 	Cmd_AddCommand ("sectorlist", SV_SectorList_f);
 	Cmd_AddCommand ("map", SV_Map_f, "Load a new map with cheats disabled" );
+#ifndef DEDICATED
+	Cvar_Get( "g_campaignEntry", "", CVAR_TEMP | CVAR_ROM );
+	Cmd_AddCommand( "campaign_save", SV_CampaignSave_f, "Save this mission's starting state [auto|1-9]" );
+	Cmd_AddCommand( "campaign_continue", SV_CampaignContinue_f, "Load a saved campaign mission start [auto|1-9]" );
+	Cmd_AddCommand( "campaign_saves", SV_CampaignSaves_f, "List saved campaign mission starts" );
+#endif
 	Cmd_SetCommandCompletionFunc( "map", SV_CompleteMapName );
 	Cmd_AddCommand ("devmap", SV_Map_f, "Load a new map with cheats enabled" );
 	Cmd_SetCommandCompletionFunc( "devmap", SV_CompleteMapName );

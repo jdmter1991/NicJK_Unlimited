@@ -23,6 +23,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "g_local.h"
+#include "g_nav.h"
 #include "bg_saga.h"
 #include "g_unlagged.h"
 #include "bg_animremap.h"
@@ -3000,6 +3001,7 @@ void G_CheckMovingLoopingSounds( gentity_t *ent, usercmd_t *ucmd )
 {
 	if ( ent->client )
 	{
+		qboolean droidLoop = qtrue;
 		if ( (ent->NPC&&!VectorCompare( vec3_origin, ent->client->ps.moveDir ))//moving using moveDir
 			|| ucmd->forwardmove || ucmd->rightmove//moving using ucmds
 			|| (ucmd->upmove&&FlyingCreature( ent ))//flier using ucmds to move
@@ -3021,7 +3023,9 @@ void G_CheckMovingLoopingSounds( gentity_t *ent, usercmd_t *ucmd )
 				break;
 			case CLASS_PROBE:
 				ent->s.loopSound = G_SoundIndex( "sound/chars/probe/misc/probedroidloop" );
+				break;
 			default:
+				droidLoop = qfalse;
 				break;
 			}
 		}
@@ -3033,7 +3037,13 @@ void G_CheckMovingLoopingSounds( gentity_t *ent, usercmd_t *ucmd )
 			{
 				ent->s.loopSound = 0;
 			}
+			else
+				droidLoop = qfalse;
 		}
+		// In the MP host BG_PlayerStateToEntityState publishes ps.loopSound.
+		// Only the movement droids above own that field here.
+		if ( droidLoop && ent->NPC && level.gametype == GT_SINGLE_PLAYER )
+			ent->client->ps.loopSound = ent->health > 0 ? ent->s.loopSound : 0;
 	}
 }
 
@@ -3730,7 +3740,19 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 
 	if ( !isNPC && level.gametype == GT_SINGLE_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR )
 	{	// NicJK campaign: frozen while the script camera is on; use skips the cinematic (g_camera.c)
-		G_CampaignCameraClientThink( ent, ucmd );
+		if ( G_CampaignMenuActive() ) {
+			client->lastUpdateFrame = level.framenum;
+			client->ps.commandTime = level.time;
+			return;
+		}
+		if ( G_CampaignCameraClientThink( ent, ucmd ) )
+		{	// SP returns here. Running Pmove after clearing velocity applied
+			// one small gravity step per command to the parked player.
+			client->lastUpdateFrame = level.framenum;
+			client->ps.commandTime = level.time;
+			ent->r.contents = 0;
+			return;
+		}
 	}
 	if ( !isNPC )
 	{	// NicJK campaign: SP's script overrides of the command - player locks, locked weapons, forced moves and powers
@@ -4209,6 +4231,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 			{//Not leaning
 				qboolean Flying = (ucmd->upmove && (ent->client->ps.eFlags2&EF2_FLYING));//ent->client->moveType == MT_FLYSWIM);
 				qboolean Climbing = (ucmd->upmove && ent->watertype&CONTENTS_LADDER );
+				qboolean steering = qfalse;
 
 				//client->ps.friction = 6;
 
@@ -4216,28 +4239,30 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 				{
 					//if ( ent->NPC->behaviorState != BS_FORMATION )
 					{//In - Formation NPCs set thier desiredSpeed themselves
-						if ( ucmd->buttons & BUTTON_WALKING )
+						if ( !controlledByPlayer && !Flying && !Climbing && NPC_CinematicPointMove( ent ) &&
+							!VectorCompare( client->ps.moveDir, vec3_origin ) )
 						{
-							ent->NPC->desiredSpeed = NPC_GetWalkSpeed( ent );//ent->NPC->stats.walkSpeed;
+							// Keep STEER's command between AI decisions, including watch-target turns.
+							steering = qtrue;
+							ent->NPC->currentSpeed = ent->NPC->desiredSpeed;
 						}
-						else//running
+						else
 						{
-							ent->NPC->desiredSpeed = NPC_GetRunSpeed( ent );//ent->NPC->stats.runSpeed;
-						}
-
-						if ( ent->NPC->currentSpeed >= 80 && !controlledByPlayer )
-						{//At higher speeds, need to slow down close to stuff
-							//Slow down as you approach your goal
-							if ( ent->NPC->distToGoal < SLOWDOWN_DIST && !(ent->NPC->aiFlags&NPCAI_NO_SLOWDOWN) )//128
-							{
-								if ( ent->NPC->desiredSpeed > MIN_NPC_SPEED )
+							ent->NPC->desiredSpeed = (ucmd->buttons & BUTTON_WALKING) ? NPC_GetWalkSpeed( ent ) : NPC_GetRunSpeed( ent );
+							if ( ent->NPC->currentSpeed >= 80 && !controlledByPlayer )
+							{//At higher speeds, need to slow down close to stuff
+								//Slow down as you approach your goal
+								if ( ent->NPC->distToGoal < SLOWDOWN_DIST && !(ent->NPC->aiFlags&NPCAI_NO_SLOWDOWN) )//128
 								{
-									float slowdownSpeed = ((float)ent->NPC->desiredSpeed) * ent->NPC->distToGoal / SLOWDOWN_DIST;
+									if ( ent->NPC->desiredSpeed > MIN_NPC_SPEED )
+									{
+										float slowdownSpeed = ((float)ent->NPC->desiredSpeed) * ent->NPC->distToGoal / SLOWDOWN_DIST;
 
-									ent->NPC->desiredSpeed = ceil(slowdownSpeed);
-									if ( ent->NPC->desiredSpeed < MIN_NPC_SPEED )
-									{//don't slow down too much
-										ent->NPC->desiredSpeed = MIN_NPC_SPEED;
+										ent->NPC->desiredSpeed = ceil(slowdownSpeed);
+										if ( ent->NPC->desiredSpeed < MIN_NPC_SPEED )
+										{//don't slow down too much
+											ent->NPC->desiredSpeed = MIN_NPC_SPEED;
+										}
 									}
 								}
 							}
@@ -4294,7 +4319,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 				//	}
 				//	else
 					//rwwFIXMEFIXME: do this and also check for all real client
-					if (1)
+					if ( !steering )
 					{
 						//Slow down on turns - don't orbit!!!
 						float turndelta = 0;
@@ -4335,8 +4360,12 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 				ent->client->ps.groundEntityNum );
 		}
 
-		if (ucmd->buttons & BUTTON_WALKING)
-		{ //sort of a hack I guess since MP handles walking differently from SP (has some proxy cheat prevention methods)
+		// In SP the NPC has already selected its authored walk speed.
+		// Capping its directional input here scales that speed a second time.
+		if ( (ucmd->buttons & BUTTON_WALKING) &&
+			!(level.gametype == GT_SINGLE_PLAYER && ent->s.eType == ET_NPC &&
+			  ent->s.NPC_class != CLASS_VEHICLE) )
+		{
 			/*
 			if (ent->client->ps.speed > 64)
 			{
@@ -4985,6 +5014,11 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 	if ( pmove.ps->pm_type == PM_DEAD ) {
 		pmove.tracemask = MASK_PLAYERSOLID & ~CONTENTS_BODY;
 	}
+	else if ( level.gametype == GT_SINGLE_PLAYER && ent->NPC && ent->s.eType == ET_NPC ) {
+		// SP passes each actor's own mask to Pmove. A non-solid double
+		// must be able to settle through the actor sharing its mark.
+		pmove.tracemask = ent->clipmask;
+	}
 	else if ( ent->r.svFlags & SVF_BOT ) {
 		pmove.tracemask = MASK_PLAYERSOLID | CONTENTS_MONSTERCLIP;
 	}
@@ -5001,7 +5035,8 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 
 	pmove.pmove_fixed = pmove_fixed.integer | client->pers.pmoveFixed;
 	pmove.pmove_msec = pmove_msec.integer;
-	pmove.pmove_float = pmove_float.integer;
+	// OpenJK SP keeps fractional velocity between NPC movement steps.
+	pmove.pmove_float = NPC_CinematicPointMove( ent ) ? 2 : pmove_float.integer;
 
 	pmove.animations = G_AnimRemap_Pmove(ent); // NicJK per-model-anims-config.cfg: base table unless the model has "timing" lines
 
@@ -5279,9 +5314,44 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 	{
 		const int oldLegs = ent->client->ps.legsAnim, oldTorso = ent->client->ps.torsoAnim;
 		const int oldLF = ent->client->ps.legsFlip, oldTF = ent->client->ps.torsoFlip;
+		// NPC movement can run between Jedi decisions. Suppress residual
+		// pushes through the get-up, retaining gravity until landing.
+		if ( (oldLegs == BOTH_FORCEHEAL_START || oldLegs == BOTH_FORCEHEAL_STOP) && Rosh_InHealPose( ent ) ) {
+			pmove.cmd.buttons = 0;
+			for ( int axis = PITCH; axis <= YAW; ++axis )
+				pmove.cmd.angles[axis] = ANGLE2SHORT( pmove.ps->viewangles[axis] ) - pmove.ps->delta_angles[axis];
+			pmove.cmd.forwardmove = pmove.cmd.rightmove = pmove.cmd.upmove = 0;
+			VectorClear( pmove.ps->moveDir );
+			pmove.ps->velocity[0] = pmove.ps->velocity[1] = 0;
+			if ( pmove.ps->groundEntityNum != ENTITYNUM_NONE || pmove.ps->velocity[2] > 0 )
+				pmove.ps->velocity[2] = 0;
+		}
+		// SP handles a stale NPC command in one move capped at 200 ms. MP
+		// subdivides up to a second, which can expire a new ICARUS pose
+		// before the client has a chance to play the end of the animation.
+		if ( level.gametype == GT_SINGLE_PLAYER && ent->s.eType == ET_NPC &&
+			pmove.cmd.serverTime - pmove.ps->commandTime > 200 &&
+			( BG_CinematicAnim( ent->localAnimIndex, pmove.ps->legsAnim ) ||
+			  BG_CinematicAnim( ent->localAnimIndex, pmove.ps->torsoAnim ) ) )
+		{
+			pmove.ps->commandTime = pmove.cmd.serverTime - 200;
+		}
 		GPZ_PUSH( GPZ_PMOVE );
 		Pmove (&pmove);
 		GPZ_POP();
+		if ( level.gametype == GT_SINGLE_PLAYER && developer.integer && ent->genericValue15 == 1 &&
+			ent->m_pVehicle && ent->m_pVehicle->m_pPilot && ent->m_pVehicle->m_pVehicleInfo->type == VH_WALKER &&
+			ent->genericValue14 <= level.time ) {
+			const Vehicle_t *walker = ent->m_pVehicle;
+			ent->genericValue14 = level.time + 500;
+			Com_Printf( "CAMPWALKER drive=%d user=%d raw=%d talk=%d input=%d speed=%.1f origin=%.0f,%.0f,%.0f ground=%d boarding=%d time=%d\n",
+				ent->s.number, walker->m_pPilot->s.number,
+				(int)g_entities[walker->m_pPilot->s.number].client->pers.cmd.forwardmove,
+				!!(g_entities[walker->m_pPilot->s.number].client->pers.cmd.buttons & BUTTON_TALK),
+				(int)walker->m_ucmd.forwardmove,
+				(float)pmove.ps->speed, pmove.ps->origin[0], pmove.ps->origin[1], pmove.ps->origin[2],
+				pmove.ps->groundEntityNum, walker->m_iBoarding, level.time );
+		}
 		// NicJK: an animation begun by this command - its variation is picked from this command's time (the
 		// predicting client sees the same command and picks the same)
 		BG_AnimVariantTimes( ent->client->animVarStart, oldLegs, oldTorso, ent->client->ps.legsAnim, ent->client->ps.torsoAnim,
@@ -5662,6 +5732,21 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 	if ( ent->client->ps.eventSequence != oldEventSequence ) {
 		ent->eventTime = level.time;
 	}
+	// ICARUS writes renderInfo. Publish it for every campaign humanoid before
+	// the snapshot, independently of saber pre-block and its stock-only test.
+	// Creatures and monster grabs manage these fields themselves.
+	if ( isNPC && level.gametype == GT_SINGLE_PLAYER &&
+		(unsigned)ent->localAnimIndex < MAX_ANIM_FILES && bgAllAnims[ent->localAnimIndex].campaignHumanoid &&
+		!(ent->client->ps.eFlags2 & EF2_HELD_BY_MONSTER) )
+	{
+		const int target = ent->client->renderInfo.lookTarget;
+		const int until = ent->client->renderInfo.lookTargetClearTime;
+		const qboolean valid = (unsigned)target < ENTITYNUM_WORLD && g_entities[target].inuse &&
+			( !until || until >= level.time );
+		ent->client->ps.hasLookTarget = valid;
+		ent->client->ps.lookTarget = valid ? target : 0;
+	}
+
 	if (g_smoothClients.integer == 2) {//base: send each player moving on from their last command, for clients that extrapolate
 		BG_PlayerStateToEntityStateExtraPolate( &ent->client->ps, &ent->s, ent->client->ps.commandTime, qfalse );
 		//rww - 12-03-02 - Don't snap the origin of players! It screws prediction all up.

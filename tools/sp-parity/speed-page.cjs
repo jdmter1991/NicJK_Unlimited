@@ -1,0 +1,25 @@
+const fs=require('node:fs'),path=require('node:path');
+const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+function page(rows,out,note=''){
+ const same=rows.filter(x=>x.both),count=f=>same.reduce((n,x)=>n+x[f][0],0);
+ const crash=rows.flatMap(r=>r.codes.filter(Boolean)).length;
+ const badge=s=>'<span class="pill '+(s==='exit-trigger'?'ok':s==='client-exit'?'bad':'')+'">'+esc(({'exit-trigger':'Exit','client-exit':'Client exit','blocked':'Blocked','route-end':'Route ended','death':'Died','scene-stalled':'Scene stalled','input-timeout':'No input','load-timeout':'Load timeout'})[s]||s)+'</span>';
+ function delta(x,prop,key){
+  const [a,b]=x[prop],d=x[key];
+  if(a==null||b==null||a+b===0)return '—';
+  return '<b>'+a+' / '+b+'</b><small>'+(d===null?'Inspect trace':d+' ms')+'</small>';
+ }
+ const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NicJK · Campaign run</title><style>'+
+ 'body{background:#101820;color:#f0f3f5;font:16px/1.5 Segoe UI,Arial,sans-serif;margin:0}main{max-width:1160px;margin:auto;padding:35px 5%}h1{font-size:clamp(28px,4vw,47px);letter-spacing:-.03em;line-height:1.13;margin:.3em 0}h2{font-size:21px;margin:26px 0 7px}.k{letter-spacing:.18em;font-weight:700;color:#77decc;font-size:12px}p{max-width:90ch;color:#c1cedc}section{display:flex;flex-wrap:wrap;gap:12px}article{background:#192733;border-top:2px solid #6f9ab9;border-radius:4px;padding:14px 18px;flex:1;min-width:145px}strong{font-size:31px;display:block}small{display:block;color:#a6bacb;font-size:13px}.table{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid #31434f;vertical-align:middle}th{background:#20313c;color:#c7deef}tr:hover{background:#1b2b36}.pill{white-space:nowrap;display:inline-block;background:#463724;color:#ffdca0;border-radius:5px;padding:4px 8px;font-size:13px}.ok{background:#143f3c;color:#88e8d1}.bad{background:#552c30;color:#ffbabb}button{border:1px solid #506e82;background:#192733;color:white;margin:6px 6px 12px 0;padding:8px 13px;border-radius:5px;cursor:pointer}button[aria-pressed=true]{color:#102328;background:#84dece}code{color:#d5e8fd}tr[hidden]{display:none}</style><main>'+
+ '<div class="k">JEDI ACADEMY &nbsp; / &nbsp; NICJK &nbsp; / &nbsp; GAMEPLAY QA</div><h1>Campaign speedrun</h1><p>Each map starts separately in a visible client. The player follows waypoints using movement, aim, jump, attack and Use. A shared exit requires both game scripts to fire the same level-change target with the requested profile and clocks verified.</p><section>'+
+ [['Matching exits',same.length+' / '+rows.length],['Other maps',rows.length-same.length],['Abnormal exit codes',crash],['Camera commands per engine on shared exits',count('cameras')],['Voice cues per engine on shared exits',count('voices')]].map(([k,v])=>'<article><strong>'+v+'</strong><small>'+k+'</small></article>').join('')+
+ '</section>'+note+'<h2>Run ledger</h2><p>Command counts show SP first and NicJK second. Times show the largest absolute difference from first camera enable for identical sequences. A matching prefix on an unfinished route covers only the observed portion. The animation column counts actors with different scripted requests. Ambient choices can vary.</p>'+
+ [['all','All maps'],['done','Matching exits'],['open','Incomplete'],['crash','Abnormal codes']].map(([k,s])=>'<button type="button" aria-pressed="'+(k==='all')+'" data-filter="'+k+'">'+s+'</button>').join('')+
+ '<div class="table"><table><thead><tr><th>Map</th><th>OpenJK SP</th><th>NicJK</th><th>Camera</th><th>Voice</th><th>Animation</th><th>Destination</th></tr></thead><tbody>'+
+ rows.map(x=>'<tr data-state="'+(x.both?'done':'open')+(x.codes.some(Boolean)?' crash':'')+'"><td><code>'+esc(x.map)+'</code></td><td>'+badge(x.sp)+'<small>'+esc(x.codes[0])+'</small></td><td>'+badge(x.nic)+'<small>'+esc(x.codes[1])+'</small></td><td>'+delta(x,'cameras','camMs')+'</td><td>'+delta(x,'voices','voiceMs')+'</td><td>'+(x.actorDifferences.length?'<details><summary>'+x.actorDifferences.length+' actors</summary>'+x.actorDifferences.map(a=>'<small>'+esc(a)+'</small>').join('')+'</details>':'—')+'</td><td>'+esc(x.exit||'—')+'</td></tr>').join('')+
+ '</tbody></table></div><p>Blocked means the input route stopped progressing. Route ended means the last waypoint was processed without a verified level change. A death is a gameplay result. None of these establishes an engine defect. See the accompanying CSV files for events and coordinates.</p></main>'+
+ '<script>for(const b of document.querySelectorAll("button"))b.onclick=()=>{for(const t of document.querySelectorAll("button"))t.setAttribute("aria-pressed",t===b);for(const r of document.querySelectorAll("tbody tr"))r.hidden=b.dataset.filter!=="all"&&!r.dataset.state.split(" ").includes(b.dataset.filter)}</script></html>';
+ fs.writeFileSync(out,html);
+}
+module.exports=page;
+if(require.main===module)page(JSON.parse(fs.readFileSync(path.join(process.argv[2],'compare.json'))),process.argv[3]);

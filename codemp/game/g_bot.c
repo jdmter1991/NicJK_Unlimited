@@ -28,7 +28,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define BOT_BEGIN_DELAY_BASE		2000
 #define BOT_BEGIN_DELAY_INCREMENT	1500
 
-#define BOT_SPAWN_QUEUE_DEPTH	16
+#define BOT_SPAWN_QUEUE_DEPTH	MAX_CLIENTS
 
 static struct botSpawnQueue_s {
 	int		clientNum;
@@ -779,6 +779,18 @@ void G_CheckBotSpawn( void ) {
 
 	G_CheckMinimumPlayers();
 
+	// SV_SpawnServer reconnects bots immediately. Wait for a human to
+	// own the SP start and its ICARUS targets while the new map loads.
+	// A bot-only server has no pending human and proceeds normally.
+	if ( level.gametype == GT_SINGLE_PLAYER && G_CampaignScriptPlayer() < 0 ) {
+		for ( n = 0; n < level.maxclients; ++n ) {
+			if ( level.clients[n].pers.connected == CON_CONNECTING &&
+				!(g_entities[n].r.svFlags & SVF_BOT) &&
+				level.clients[n].sess.sessionTeam != TEAM_SPECTATOR )
+				return;
+		}
+	}
+
 	for( n = 0; n < BOT_SPAWN_QUEUE_DEPTH; n++ ) {
 		if( !botSpawnQueue[n].spawnTime ) {
 			continue;
@@ -800,10 +812,10 @@ void G_CheckBotSpawn( void ) {
 
 /*
 ===============
-AddBotToSpawnQueue
+G_AddBotToSpawnQueue
 ===============
 */
-static void AddBotToSpawnQueue( int clientNum, int delay ) {
+void G_AddBotToSpawnQueue( int clientNum, int delay ) {
 	int		n;
 
 	for( n = 0; n < BOT_SPAWN_QUEUE_DEPTH; n++ ) {
@@ -1120,7 +1132,7 @@ static void G_AddBot( const char *name, float skill, const char *team, int delay
 			return;
 		}
 
-		AddBotToSpawnQueue( clientNum, delay );
+		G_AddBotToSpawnQueue( clientNum, delay );
 	}
 }
 

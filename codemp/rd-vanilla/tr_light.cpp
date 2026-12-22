@@ -340,12 +340,13 @@ void R_SetupEntityLighting( const trRefdef_t *refdef, trRefEntity_t *ent ) {
 		VectorCopy( tr.sunDirection, ent->lightDir );
 	}
 
-	// bonus items and view weapons have a fixed minimum add
-	if ( 1 /* ent->e.renderfx & RF_MINLIGHT */ ) {
-		// give everything a minimum light add
-		ent->ambientLight[0] += tr.identityLight * 32;
-		ent->ambientLight[1] += tr.identityLight * 32;
-		ent->ambientLight[2] += tr.identityLight * 32;
+	// SP SET_MORELIGHT raises the neutral ambient contribution. RF_MINLIGHT
+	// retains its separate MP item tint below.
+	{
+		const float ambient = tr.identityLight * ((ent->e.renderfx & RF_MORELIGHT) ? 96.0f : 32.0f);
+		ent->ambientLight[0] += ambient;
+		ent->ambientLight[1] += ambient;
+		ent->ambientLight[2] += ambient;
 	}
 
 	if (ent->e.renderfx & RF_MINLIGHT)

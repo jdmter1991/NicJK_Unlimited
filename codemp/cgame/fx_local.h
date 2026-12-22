@@ -47,6 +47,7 @@ void FX_BlasterWeaponHitWall( vec3_t origin, vec3_t normal );
 void FX_BlasterWeaponHitPlayer( vec3_t origin, vec3_t normal, qboolean humanoid );
 
 // Disruptor
+void FX_KothosBeam( vec3_t start, vec3_t end );
 void FX_DisruptorMainShot( vec3_t start, vec3_t end );
 void FX_DisruptorAltShot( vec3_t start, vec3_t end, qboolean fullCharge );
 void FX_DisruptorAltMiss( vec3_t origin, vec3_t normal );

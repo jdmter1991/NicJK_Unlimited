@@ -22,6 +22,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "g_local.h"
+#include "bg_campaign.h"
+#include "ghoul2/G2.h"
 #include "qcommon/q_shared.h"
 
 void G_SetEnemy( gentity_t *self, gentity_t *enemy );
@@ -888,4 +890,263 @@ qboolean turret_base_spawn_top( gentity_t *base )
 
 	trap->LinkEntity( (sharedEntity_t *)top );
 	return qtrue;
+}
+
+// Campaign map defenses. The SP ion cannon and sentry both use a Ghoul2
+// muzzle. Map sentries have no deployer, carry their own ammunition and
+// compare NPC allegiances instead of the owner's multiplayer team.
+static qboolean Campaign_DefenseModel( gentity_t *self, const char *path, int marker, int scale, int radius ) {
+	if ( level.gametype != GT_SINGLE_PLAYER ) {
+		G_FreeEntity( self );
+		return qfalse;
+	}
+	G_SetOrigin( self, self->s.origin );
+	G_SetAngles( self, self->s.angles );
+	self->s.eType = ET_GENERAL;
+	self->s.generic1 = marker;
+	self->s.modelindex = G_ModelIndex( path );
+	self->s.g2radius = radius;
+	self->s.modelGhoul2 = 1;
+	self->s.iModelScale = scale;
+	VectorSet( self->modelScale, scale * 0.01f, scale * 0.01f, scale * 0.01f );
+	trap->G2API_InitGhoul2Model( &self->ghoul2, path, 0, 0, 0, 0, 0 );
+	if ( !self->ghoul2 || (self->genericValue11 = trap->G2API_AddBolt( self->ghoul2, 0, "*flash02" )) < 0 ) {
+		Com_Printf( S_COLOR_YELLOW "Campaign: missing turret muzzle on %s\n", path );
+		G_FreeEntity( self );
+		return qfalse;
+	}
+	self->takedamage = qtrue;
+	return qtrue;
+}
+
+static qboolean Campaign_DefenseMuzzle( gentity_t *self, vec3_t org, vec3_t forward ) {
+	mdxaBone_t matrix;
+	if ( !trap->G2API_GetBoltMatrix( self->ghoul2, 0, self->genericValue11, &matrix,
+		self->r.currentAngles, self->r.currentOrigin, level.time, NULL, self->modelScale ) ) return qfalse;
+	BG_GiveMeVectorFromMatrix( &matrix, ORIGIN, org );
+	// GetBoltMatrix in MP rotates the first two basis vectors. SP's positive
+	// Y is the negative X column here, including barrel motion and recoil.
+	BG_GiveMeVectorFromMatrix( &matrix, NEGATIVE_X, forward );
+	return VectorNormalize( forward ) > 0;
+}
+
+static void Campaign_DefenseAnim( gentity_t *self, int end, float rate ) {
+	self->s.eFlags |= EF_G2ANIMATING;
+	self->s.torsoAnim = 0;
+	self->s.legsAnim = end;
+	self->s.torsoFlip = !self->s.torsoFlip;
+	trap->G2API_SetBoneAnim( self->ghoul2, 0, "model_root", 0, end, BONE_ANIM_OVERRIDE_FREEZE,
+		rate, level.time, -1, 0 );
+}
+
+static void Campaign_DefenseDie( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int mod ) {
+	qboolean ion = self->s.generic1 == CAMP_ION_CANNON;
+	vec3_t origin, up = { 0, 0, 1 };
+	self->die = NULL;
+	self->use = NULL;
+	self->think = NULL;
+	self->nextthink = 0;
+	self->takedamage = qfalse;
+	self->health = self->s.loopSound = self->r.contents = 0;
+	self->s.eFlags &= ~EF_G2ANIMATING;
+	self->s.weapon = WP_NONE;
+	VectorCopy( self->r.currentOrigin, origin );
+	origin[2] += ion ? 20 : 10;
+	G_PlayEffectID( G_EffectIndex( ion ? "env/ion_cannon_explosion" : "turret/explode" ), origin, up );
+	if ( developer.integer ) Com_Printf( "CAMPDEFENSE destroyed=%s id=%d\n", self->classname, self->s.number );
+	if ( self->splashDamage > 0 && self->splashRadius > 0 )
+		G_RadiusDamage( self->r.currentOrigin, attacker, self->splashDamage, self->splashRadius, attacker, NULL, MOD_UNKNOWN );
+	if ( ion ) {
+		G_KillG2Queue( self->s.number );
+		trap->G2API_RemoveGhoul2Model( &self->ghoul2, 0 );
+		self->s.modelGhoul2 = 0;
+		self->s.modelindex = G_ModelIndex( "models/map_objects/imp_mine/ion_cannon_damage.md3" );
+		trap->LinkEntity( (sharedEntity_t *)self );
+	}
+	if ( self->target ) G_UseTargets( self, attacker );
+	if ( !ion && self->inuse ) G_FreeEntity( self );
+}
+
+static void Campaign_DefenseUse( gentity_t *self, gentity_t *other, gentity_t *activator ) {
+	self->spawnflags ^= 1;
+	self->nextthink = (self->spawnflags & 1) ? 0 : level.time + FRAMETIME;
+	if ( developer.integer ) Com_Printf( "CAMPDEFENSE toggle=%s id=%d active=%d\n",
+		self->classname, self->s.number, !(self->spawnflags & 1) );
+}
+
+static int Campaign_IonTime( gentity_t *self, float delay ) {
+	int interval = (int)(delay + Q_flrand( -1, 1 ) * self->random);
+	return level.time + Q_max( FRAMETIME, interval );
+}
+
+static void Campaign_IonThink( gentity_t *self ) {
+	if ( self->spawnflags & 2 ) {
+		if ( !self->count ) {
+			self->nextthink = Campaign_IonTime( self, self->delay );
+			self->count = Q_irand( 0, 5 );
+			return;
+		}
+		--self->count;
+	}
+	vec3_t org, dir;
+	self->nextthink = Campaign_IonTime( self, self->wait );
+	if ( Campaign_DefenseMuzzle( self, org, dir ) ) {
+		G_PlayEffectID( self->genericValue13, org, dir );
+		Campaign_DefenseAnim( self, 8, 0.6f );
+		if ( developer.integer ) Com_Printf( "CAMPDEFENSE ion=%d time=%d left=%d muzzle=%.0f,%.0f,%.0f dir=%.2f,%.2f,%.2f\n",
+			self->s.number, level.time, self->count, org[0], org[1], org[2], dir[0], dir[1], dir[2] );
+		if ( self->target2 ) G_UseTargets2( self, self, self->target2 );
+	}
+}
+
+void SP_misc_ion_cannon( gentity_t *self ) {
+	if ( !Campaign_DefenseModel( self, "models/map_objects/imp_mine/ion_cannon.glm", CAMP_ION_CANNON, 200, 320 ) ) return;
+	G_ModelIndex( "models/map_objects/imp_mine/ion_cannon_damage.md3" );
+	G_EffectIndex( "env/ion_cannon_explosion" );
+	self->genericValue13 = G_EffectIndex( "env/ion_cannon" );
+	self->wait = self->wait ? Q_max( 500, self->wait ) : 1500;
+	if ( !self->random ) self->random = 400;
+	G_SpawnInt( "delay", "6000", &self->delay );
+	self->delay = self->delay ? Q_max( 1000, self->delay ) : 6000;
+	self->flags |= FL_DMG_BY_HEAVY_WEAP_ONLY;
+	if ( self->spawnflags & 4 ) self->flags |= FL_SHIELDED;
+	G_SpawnInt( "health", "2000", &self->health );
+	self->think = Campaign_IonThink;
+	self->die = Campaign_DefenseDie;
+	self->use = Campaign_DefenseUse;
+	if ( self->spawnflags & 2 ) self->count = Q_irand( 0, 5 );
+	if ( !(self->spawnflags & 1) ) self->nextthink = Campaign_IonTime( self, self->wait );
+	self->r.contents = CONTENTS_BODY;
+	VectorSet( self->r.mins, -141, -148, 0 );
+	VectorSet( self->r.maxs, 142, 135, 245 );
+	trap->LinkEntity( (sharedEntity_t *)self );
+	if ( developer.integer ) Com_Printf( "CAMPDEFENSE cannon=%d flags=%d wait=%d delay=%d health=%d\n",
+		self->s.number, self->spawnflags, (int)self->wait, self->delay, self->health );
+}
+
+static qboolean Campaign_SentrySees( gentity_t *self, gentity_t *target, vec3_t muzzle ) {
+	trace_t trace;
+	vec3_t eye;
+	if ( !target || !target->inuse || !target->client || !target->takedamage || target->health <= 0 ||
+		(target->flags & FL_NOTARGET) || target->client->playerTeam == self->genericValue12 ||
+		(target->s.number < MAX_CLIENTS && target->client->sess.sessionTeam == TEAM_SPECTATOR) ||
+		!trap->InPVS( muzzle, target->r.currentOrigin ) ) return qfalse;
+	VectorCopy( target->r.currentOrigin, eye );
+	eye[2] += target->client->ps.viewheight - 15;
+	JP_Trace( &trace, muzzle, NULL, NULL, eye, self->s.number, MASK_SHOT, qfalse, 0, 0 );
+	return !trace.startsolid && !trace.allsolid && (trace.entityNum == target->s.number || trace.fraction == 1);
+}
+
+static void Campaign_SentryAcquire( gentity_t *self, vec3_t muzzle ) {
+	gentity_t *list[MAX_GENTITIES];
+	int count = G_RadiusList( muzzle, self->radius, self, qtrue, list );
+	float best = self->radius * self->radius;
+	for ( int i = 0; i < count; ++i ) {
+		float d = DistanceSquared( list[i]->r.currentOrigin, self->r.currentOrigin );
+		if ( d < best && Campaign_SentrySees( self, list[i], muzzle ) ) {
+			self->enemy = list[i];
+			best = d;
+		}
+	}
+	if ( !self->enemy ) return;
+	G_Sound( self, CHAN_BODY, G_SoundIndex( "sound/chars/turret/startup.wav" ) );
+	self->attackDebounceTime = level.time + Q_irand( 900, 1100 );
+	self->bounceCount = level.time + 600;
+	if ( developer.integer ) Com_Printf( "CAMPDEFENSE acquire=%d target=%d team=%d ignore=%d distance=%.0f\n",
+		self->s.number, self->enemy->s.number, self->enemy->client->playerTeam, self->genericValue12, sqrtf( best ) );
+	if ( self->target2 ) G_UseTargets2( self, self, self->target2 );
+}
+
+static void Campaign_SentryAim( gentity_t *self ) {
+	vec3_t desired, pitch = { 0 }, yaw = { 0 };
+	if ( self->enemy && self->enemy->client ) {
+		vec3_t delta;
+		VectorSubtract( self->enemy->r.currentOrigin, self->r.currentOrigin, delta );
+		delta[2] += self->enemy->client->ps.viewheight - 40;
+		vectoangles( delta, desired );
+		self->s.angles2[YAW] += Com_Clamp( -10, 10, AngleSubtract( desired[YAW], self->s.angles2[YAW] ) );
+		self->s.angles2[PITCH] += Com_Clamp( -4, 4, AngleSubtract( desired[PITCH], self->s.angles2[PITCH] ) );
+	} else {
+		self->s.angles2[YAW] -= 2.0f * sinf( level.time * 0.0001f + self->count );
+	}
+	self->s.angles2[YAW] = AngleNormalize360( self->s.angles2[YAW] );
+	pitch[0] = -self->s.angles2[PITCH];
+	yaw[2] = self->s.angles2[YAW] - self->r.currentAngles[YAW];
+	trap->G2API_SetBoneAngles( self->ghoul2, 0, "bone_barrel", pitch, BONE_ANGLES_POSTMULT,
+		POSITIVE_Y, POSITIVE_Z, NEGATIVE_X, NULL, 0, level.time );
+	trap->G2API_SetBoneAngles( self->ghoul2, 0, "bone_gback", pitch, BONE_ANGLES_POSTMULT,
+		POSITIVE_Y, POSITIVE_Z, NEGATIVE_X, NULL, 0, level.time );
+	trap->G2API_SetBoneAngles( self->ghoul2, 0, "bone_hinge", yaw, BONE_ANGLES_POSTMULT,
+		POSITIVE_Y, POSITIVE_Z, POSITIVE_X, NULL, 0, level.time );
+}
+
+static void Campaign_SentryThink( gentity_t *self ) {
+	if ( !self->count || (self->spawnflags & 1) ) return;
+	if ( !(self->s.eFlags & EF_G2ANIMATING) ) {
+		Campaign_DefenseAnim( self, 11, 0.8f );
+		self->nextthink = level.time + 1200;
+		return;
+	}
+	self->nextthink = level.time + FRAMETIME;
+	vec3_t org, dir;
+	if ( !Campaign_DefenseMuzzle( self, org, dir ) ) return;
+	if ( self->enemy ) {
+		if ( Campaign_SentrySees( self, self->enemy, org ) ) {
+			self->bounceCount = level.time + Q_irand( 500, 650 );
+		} else if ( self->bounceCount < level.time || !self->enemy->inuse || !self->enemy->client ||
+			self->enemy->health <= 0 || self->enemy->client->playerTeam == self->genericValue12 ) {
+			self->enemy = NULL;
+			self->aimDebounceTime = level.time + 5000;
+			G_Sound( self, CHAN_BODY, G_SoundIndex( "sound/chars/turret/shutdown.wav" ) );
+		}
+	}
+	if ( !self->enemy && self->aimDebounceTime <= level.time ) Campaign_SentryAcquire( self, org );
+	if ( !self->inuse || (self->spawnflags & 1) ) return;
+	Campaign_SentryAim( self );
+	if ( !self->enemy || self->attackDebounceTime >= level.time || Q_flrand( 0, 1 ) <= 0.3f ||
+		!Campaign_DefenseMuzzle( self, org, dir ) ) return;
+	if ( self->count > 0 && !--self->count ) {
+		self->nextthink = 0;
+		G_Sound( self, CHAN_BODY, G_SoundIndex( "sound/chars/turret/shutdown.wav" ) );
+		return;
+	}
+	G_PlayEffectID( self->genericValue13, org, dir );
+	gentity_t *bolt = CreateMissileNew( org, dir, 900, 10000, self, qfalse, qfalse, qfalse );
+	bolt->classname = "turret_proj";
+	bolt->s.weapon = WP_TURRET;
+	bolt->damage = 2;
+	bolt->dflags = DAMAGE_NO_KNOCKBACK;
+	bolt->methodOfDeath = MOD_SENTRY;
+	bolt->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+	VectorSet( bolt->r.mins, -1, -1, -1 );
+	VectorSet( bolt->r.maxs, 1, 1, 1 );
+	if ( developer.integer ) Com_Printf( "CAMPDEFENSE shot=%d target=%d left=%d muzzle=%.0f,%.0f,%.0f dir=%.2f,%.2f,%.2f\n",
+		self->s.number, self->enemy->s.number, self->count, org[0], org[1], org[2], dir[0], dir[1], dir[2] );
+}
+
+void SP_misc_sentry_turret( gentity_t *self ) {
+	if ( !Campaign_DefenseModel( self, "models/items/psgun.glm", CAMP_SENTRY, 100, 30 ) ) return;
+	self->genericValue12 = NPCTEAM_NEUTRAL;
+	if ( self->team && !Q_stricmp( self->team, "enemy" ) ) self->genericValue12 = NPCTEAM_ENEMY;
+	if ( self->team && !Q_stricmp( self->team, "player" ) ) self->genericValue12 = NPCTEAM_PLAYER;
+	self->team = NULL;
+	self->s.angles2[YAW] = self->r.currentAngles[YAW];
+	if ( self->radius <= 0 ) self->radius = 512;
+	if ( !self->health ) self->health = 50;
+	if ( !self->count ) self->count = 150;
+	self->s.weapon = WP_TURRET;
+	self->s.shouldtarget = qtrue;
+	self->s.owner = ENTITYNUM_NONE;
+	self->genericValue13 = G_EffectIndex( "turret/muzzle_flash" );
+	G_EffectIndex( "turret/explode" );
+	self->think = Campaign_SentryThink;
+	self->die = Campaign_DefenseDie;
+	self->use = Campaign_DefenseUse;
+	if ( !(self->spawnflags & 1) ) self->nextthink = level.time + 1000;
+	self->r.contents = CONTENTS_SHOTCLIP | CONTENTS_CORPSE;
+	VectorSet( self->r.mins, -8, -8, 0 );
+	VectorSet( self->r.maxs, 8, 8, 18 );
+	trap->LinkEntity( (sharedEntity_t *)self );
+	if ( developer.integer ) Com_Printf( "CAMPDEFENSE sentry=%d team=%d radius=%.0f count=%d health=%d\n",
+		self->s.number, self->genericValue12, (double)self->radius, self->count, self->health );
 }

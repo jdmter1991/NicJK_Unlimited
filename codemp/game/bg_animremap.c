@@ -303,6 +303,32 @@ static int AR_ReadAnimationCfg( const char *path, animation_t *table ) {
 	return found;
 }
 
+// NPCs and custom player models also load animation.cfg directly, without
+// a per-model remap. A map's BOTH_CIN slots belong to the script even when
+// the private table lacks them or defines unrelated clips under those IDs.
+int BG_ModelAnimSet( const char *gla, qboolean campaign ) {
+	char name[MAX_QPATH], cfg[MAX_QPATH];
+	Q_strncpyz( cfg, gla, sizeof( cfg ) );
+	char *slash = strrchr( cfg, '/' );
+	if ( !slash || slash - cfg + sizeof( "/animation.cfg" ) > sizeof( cfg ) ) return -1;
+	strcpy( slash, "/animation.cfg" );
+	int slot = BG_ParseAnimationFile( cfg, NULL, qfalse );
+	if ( !campaign || slot <= 0 || slot >= bgNumAllAnims || bgAllAnims[slot].campaignHumanoid ) return slot;
+
+	// Use a real bone-index comparison, not a model name or folder prefix.
+	AR_NormalizeGLA( gla, name, sizeof( name ) );
+	static byte ref[AR_GLA_MAXSKEL], test[AR_GLA_MAXSKEL];
+	int refEnd, testEnd;
+	const int count = AR_ReadGLASkeleton( "models/players/_humanoid/_humanoid.gla", ref, sizeof( ref ), &refEnd );
+	const int bones = AR_ReadGLASkeleton( va( "%s.gla", name ), test, sizeof( test ), &testEnd );
+	if ( count > 0 && bones == count && AR_SameSkeleton( ref, refEnd, test, testEnd, count ) ) {
+		bgAllAnims[slot].campaignHumanoid = qtrue;
+		BG_CopyCampaignAnimations( bgAllAnims[slot].anims );
+		Com_Printf( "Campaign: humanoid animation set %d uses scene clips (%s)\n", slot, name );
+	}
+	return slot;
+}
+
 static arSkel_t *AR_FindSkel( const char *glaIn ) {
 	static byte humanoidSkel[AR_GLA_MAXSKEL], skel[AR_GLA_MAXSKEL];
 	char gla[MAX_QPATH], folderCfg[MAX_QPATH];
@@ -353,6 +379,9 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 		Com_Printf( S_COLOR_YELLOW "AnimRemap: %s.gla has no readable %s; the model is replaced as usual\n", gla, folderCfg );
 		return NULL;
 	}
+	// Remapped humanoids bypass BG_ParseAnimationFile. Install the map's
+	// real cinematic rows before applying the fallback for missing moves.
+	BG_CopyCampaignAnimations( s->table );
 	// animations this game knows that the file lacks: the model's standing idle
 	// (named in the console when the humanoid table says this game uses them)
 	for ( i = 0; i < MAX_ANIMATIONS; i++ ) {
@@ -370,6 +399,7 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 	if ( bgNumAllAnims < MAX_ANIM_FILES ) {
 		s->slot = bgNumAllAnims++;
 		bgAllAnims[s->slot].anims = s->table;
+		bgAllAnims[s->slot].campaignHumanoid = qtrue;
 		Q_strncpyz( bgAllAnims[s->slot].filename, folderCfg, sizeof( bgAllAnims[s->slot].filename ) );
 	}
 	s->ok = qtrue;

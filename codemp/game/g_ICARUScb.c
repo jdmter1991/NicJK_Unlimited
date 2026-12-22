@@ -491,12 +491,51 @@ bg_panimate.cpp) - without this a script waiting on a voice line or an animation
 */
 static int icarusVoiceDoneTime[MAX_ENTITIESTOTAL];	// (logical entities too: script runners play lines)
 
-// the length of a sound file in ms (WAV: data size / byte rate; MP3: file size / bitrate of the first frame) - the
-// server has no sound system, so it reads the file itself
-static int G_SoundFileLengthMs( const char *name ) {
-	static const int mp3Bitrates[2][16] = {	// MPEG-1 layer III, MPEG-2/2.5 layer III, kbit/s
+// Dialogue is variable-rate Layer III. Raven's Xing headers can report zero
+// frames. Walk complete frames, and use the mono PCM byte count written by
+// the game's encoder when it agrees to within one frame of decoder padding.
+static int G_VoiceMp3Ms( const byte *data, int len ) {
+	static const int rates[] = { 44100, 48000, 32000 };
+	static const int bitrates[2][16] = {
 		{ 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 },
 		{ 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0 } };
+	int i = 0, hz = 0, samples = 0, pcm = 0;
+	if ( len >= 128 && !memcmp( data + len - 128, "TAG", 3 ) ) {
+		const byte *album = data + len - 128 + 63;
+		if ( !memcmp( album, "#UNCOMP ", 8 ) ) {
+			for ( int j = 8; j < 17 && album[j] >= '0' && album[j] <= '9'; ++j )
+				pcm = pcm * 10 + album[j] - '0';
+		}
+		len -= 128;
+	}
+	if ( len >= 10 && !memcmp( data, "ID3", 3 ) ) {
+		i = 10 + ( ( data[6] & 127 ) << 21 | ( data[7] & 127 ) << 14 |
+		           ( data[8] & 127 ) << 7 | ( data[9] & 127 ) );
+	}
+	while ( i <= len - 4 ) {
+		const int version = ( data[i+1] >> 3 ) & 3;
+		const int rate = ( data[i+2] >> 2 ) & 3;
+		const int kbps = bitrates[version == 3 ? 0 : 1][data[i+2] >> 4];
+		if ( data[i] != 0xff || ( data[i+1] & 0xe6 ) != 0xe2 || version == 1 || rate == 3 || !kbps ) {
+			if ( samples ) break;
+			++i;
+			continue;
+		}
+		const int frameHz = rates[rate] >> ( version == 3 ? 0 : version == 2 ? 1 : 2 );
+		const int bytes = ( version == 3 ? 144000 : 72000 ) * kbps / frameHz + ( ( data[i+2] >> 1 ) & 1 );
+		if ( bytes > len - i || ( hz && frameHz != hz ) ) break;
+		hz = frameHz;
+		samples += version == 3 ? 1152 : 576;
+		i += bytes;
+	}
+	if ( !hz ) return 0;
+	if ( pcm > 0 && !( pcm & 1 ) && abs( pcm / 2 - samples ) <= 1152 )
+		samples = pcm / 2;
+	return (int)( samples * 1000.0 / hz + 0.5 );
+}
+
+// Server-side ICARUS has no mixer. Limit temporary storage to a voice clip.
+static int G_SoundFileLengthMs( const char *name ) {
 	char path[MAX_QPATH];
 	fileHandle_t f;
 	byte head[4096];
@@ -504,27 +543,20 @@ static int G_SoundFileLengthMs( const char *name ) {
 
 	Com_sprintf( path, sizeof( path ), "%s.mp3", name );
 	len = trap->FS_Open( path, &f, FS_READ );
-	if ( f && len > 0 ) {
-		got = len < (int)sizeof( head ) ? len : (int)sizeof( head );
-		trap->FS_Read( head, got, f );
-		trap->FS_Close( f );
-		i = 0;
-		if ( got >= 10 && head[0] == 'I' && head[1] == 'D' && head[2] == '3' ) {
-			// skip the ID3v2 tag
-			const int tag = 10 + ( ( head[6] & 0x7f ) << 21 | ( head[7] & 0x7f ) << 14 | ( head[8] & 0x7f ) << 7 | ( head[9] & 0x7f ) );
-			len -= tag;
-			i = tag < got ? tag : got;
-		}
-		for ( ; i + 4 <= got; i++ ) {
-			if ( head[i] == 0xff && ( head[i + 1] & 0xe0 ) == 0xe0 ) {
-				const int mpeg1 = ( head[i + 1] & 0x18 ) == 0x18;
-				const int kbps = mp3Bitrates[mpeg1 ? 0 : 1][( head[i + 2] >> 4 ) & 15];
-				if ( kbps ) {
-					return (int)( (double)( len - i ) * 8.0 / kbps );	// bytes * 8 / (kbit/s) = ms
-				}
+	if ( f ) {
+		int ms = 0;
+		if ( len > 0 && len <= 4 * 1024 * 1024 ) {
+			byte *data = (byte *)calloc( len, 1 );
+			if ( data ) {
+				// The legacy syscall wrapper returns zero even after a successful read.
+				const int bytes = trap->FS_Read( data, len, f );
+				if ( bytes == 0 || bytes == len )
+					ms = G_VoiceMp3Ms( data, len );
+				free( data );
 			}
 		}
-		return 0;
+		trap->FS_Close( f );
+		if ( ms ) return ms;
 	}
 	Com_sprintf( path, sizeof( path ), "%s.wav", name );
 	len = trap->FS_Open( path, &f, FS_READ );
@@ -591,6 +623,7 @@ void G_ICARUS_CheckTasksCompleted( gentity_t *ent ) {
 
 int Q3_PlaySound( int taskID, int entID, const char *name, const char *channel )
 {
+	int voiceMs = -1;
 	gentity_t		*ent = &g_entities[entID];
 	char			finalName[MAX_QPATH];
 	soundChannel_t	voice_chan = CHAN_VOICE; // set a default so the compiler doesn't bitch
@@ -621,12 +654,12 @@ int Q3_PlaySound( int taskID, int entID, const char *name, const char *channel )
 	}
 	else if ( Q_stricmp( channel, "CHAN_VOICE_ATTEN" ) == 0 )
 	{
-		voice_chan = CHAN_AUTO;//CHAN_VOICE_ATTEN;
+		voice_chan = level.gametype == GT_SINGLE_PLAYER ? CHAN_VOICE_ATTEN : CHAN_AUTO;
 		type_voice = qtrue;
 	}
 	else if ( Q_stricmp( channel, "CHAN_VOICE_GLOBAL" ) == 0 ) // this should broadcast to everyone, put only casue animation on G_SoundOnEnt...
 	{
-		voice_chan = CHAN_AUTO;//CHAN_VOICE_GLOBAL;
+		voice_chan = level.gametype == GT_SINGLE_PLAYER ? CHAN_VOICE_GLOBAL : CHAN_AUTO;
 		type_voice = qtrue;
 		bBroadcast = qtrue;
 	}
@@ -636,7 +669,7 @@ int Q3_PlaySound( int taskID, int entID, const char *name, const char *channel )
 	if ( level.gametype == GT_SINGLE_PLAYER && !G_CampaignSkippingCinematic()
 		&& ( type_voice || !Q_stricmpn( finalName, "SOUND/CHARS/", 12 ) ) )
 	{
-		const int	ms = G_SoundFileLengthMs( finalName );
+		const int ms = voiceMs = G_SoundFileLengthMs( finalName );
 		const int	flags = ( g_inCamera ? 1 : 0 ) | ( ( ent->NPC && ( ent->NPC->scriptFlags & SCF_USE_SUBTITLES ) ) ? 2 : 0 );
 		const float	range = !Q_stricmp( channel, "CHAN_VOICE_ATTEN" ) ? 350.0f : 1200.0f;
 		int			i;
@@ -707,13 +740,24 @@ int Q3_PlaySound( int taskID, int entID, const char *name, const char *channel )
 		else
 		{
 			//This the voice channel
-			G_Sound( ent, voice_chan, G_SoundIndex((char *) finalName) );
+			// Voice amplitude is keyed by the speaker, not by a temporary
+			// sound event. Preserve ICARUS completion and caption timing.
+			if ( level.gametype == GT_SINGLE_PLAYER )
+				G_EntitySound( ent, voice_chan, G_SoundIndex( finalName ) );
+			else
+				G_Sound( ent, voice_chan, G_SoundIndex((char *) finalName) );
 		}
 		//Remember we're waiting for this
 		trap->ICARUS_TaskIDSet( (sharedEntity_t *)ent, TID_CHAN_VOICE, taskID );
 		{//NicJK: when the line ends (G_ICARUS_CheckTasksCompleted); unknown length: half a second
-			const int ms = G_SoundFileLengthMs( finalName );
-			icarusVoiceDoneTime[ent->s.number] = level.time + ( ms > 0 ? ms : 500 );
+			if ( voiceMs < 0 )
+				voiceMs = G_SoundFileLengthMs( finalName );
+			// SP sees mixer completion one script tick after the rounded
+			// clip duration. The next actor may consume a signal one tick
+			// later still. ICARUS scheduling already accounts for that.
+			if ( level.gametype == GT_SINGLE_PLAYER && voiceMs > 0 )
+				voiceMs = ( ( voiceMs + 49 ) / 50 + ( g_inCamera ? 1 : 2 ) ) * 50;
+			icarusVoiceDoneTime[ent->s.number] = level.time + ( voiceMs > 0 ? voiceMs : 500 );
 		}
 
 		return qfalse;
@@ -765,8 +809,10 @@ void Q3_Play( int taskID, int entID, const char *type, const char *name )
 			// These need to be initialised up front...
 			//VectorCopy( ent->r.currentOrigin, ent->pos1 );
 			//VectorCopy( ent->r.currentAngles, ent->pos2 );
-			VectorCopy( ent->r.currentOrigin, ent->s.origin2 );
-			VectorCopy( ent->r.currentAngles, ent->s.angles2 );
+			// Player snapshots use angles2[YAW] for movementDir (0..7).
+			// Keep the full loop transform outside replicated state.
+			VectorCopy( ent->r.currentOrigin, ent->roffStartOrigin );
+			VectorCopy( ent->r.currentAngles, ent->roffStartAngles );
 
 			trap->LinkEntity( (sharedEntity_t *)ent );
 
@@ -1209,6 +1255,8 @@ Q3_Use
 Uses an entity
 ============
 */
+extern void G_ScriptUseTargets( gentity_t *ent, const char *target );
+
 void Q3_Use( int entID, const char *target )
 {
 	gentity_t	*ent  = &g_entities[entID];
@@ -1225,7 +1273,7 @@ void Q3_Use( int entID, const char *target )
 		return;
 	}
 
-	G_UseTargets2(ent, ent, target);
+	G_ScriptUseTargets( ent, target );
 }
 
 /*
@@ -1930,8 +1978,7 @@ int Q3_GetFloat( int entID, int type, const char *name, float *value )
 		*value = 0;
 		break;
 	case SET_DISABLE_SHADER_ANIM:	//## %t="BOOL_TYPES" # Shaders won't animate
-		G_DebugPrint( WL_WARNING, "Q3_GetFloat: SET_DISABLE_SHADER_ANIM: campaign cgame step pending\n" );
-		return 0;
+		*value = ent->s.userInt2 ? 1 : 0;
 		break;
 	case SET_SHADER_ANIM:	//## %t="BOOL_TYPES" # Shader will be under frame control
 		*value = (ent->s.eFlags & EF_SHADER_ANIM) ? 1 : 0;
@@ -2038,6 +2085,8 @@ int Q3_GetVector( int entID, int type, const char *name, vec3_t value )
 	return 1;
 }
 
+static char *G_GetLocationForEnt( gentity_t *ent );
+
 /*
 ============
 Q3_GetString
@@ -2102,8 +2151,12 @@ int Q3_GetString( int entID, int type, const char *name, char **value )
 		break;
 
 	case SET_LOCATION:
-		return 0;
-		break;
+		// Script conditions read the current volume, independent of any
+		// pending SET_LOCATION task. SP fails the get outside named areas.
+		if ( level.gametype != GT_SINGLE_PLAYER || !value )
+			return 0;
+		*value = G_GetLocationForEnt( ent );
+		return *value && **value;
 
 	//# #sep Scripts and other file paths
 	case SET_SPAWNSCRIPT://## %s="NULL" !!"W:\game\base\scripts\!!#*.txt" # Script to run when spawned //0 - do not change these, these are equal to BSET_SPAWN, etc
@@ -2214,10 +2267,11 @@ int Q3_GetString( int entID, int type, const char *name, char **value )
 	case SET_WATCHTARGET://## %s="NULL" # Set angles toward ent by targetname
 		return 0;
 		break;
-	case SET_VIEWENTITY:
-		G_DebugPrint( WL_WARNING, "Q3_GetString: SET_VIEWENTITY not implemented\n" );
-		return 0;
-		break;
+	case SET_VIEWENTITY: {
+		gentity_t *source = G_CampaignViewSource( entID );
+		*value = source ? source->targetname : NULL;
+		return *value != NULL;
+	}
 	case SET_CAPTIONTEXTCOLOR:	//## %s=""  # Color of text RED:WHITE:BLUE: YELLOW
 		G_DebugPrint( WL_WARNING, "Q3_GetString: SET_CAPTIONTEXTCOLOR not implemented\n" );
 		return 0;
@@ -2365,6 +2419,8 @@ static void Q3_SetOrigin( int entID, vec3_t origin )
 
 	if(ent->client)
 	{
+		if ( level.gametype == GT_SINGLE_PLAYER && ent->NPC )
+			VectorCopy( origin, ent->s.origin );
 		VectorCopy(origin, ent->client->ps.origin);
 		VectorCopy(origin, ent->r.currentOrigin);
 		ent->client->ps.origin[2] += 1;
@@ -2445,6 +2501,7 @@ Q3_SetAngles
 Sets the angles of an entity directly
 =============
 */
+static void Q3_SetDYaw( int entID, float data );
 static void Q3_SetAngles( int entID, vec3_t angles )
 {
 	gentity_t	*ent = &g_entities[entID];
@@ -2459,10 +2516,19 @@ static void Q3_SetAngles( int entID, vec3_t angles )
 	if (ent->client)
 	{
 		SetClientViewAngle( ent, angles );
+		// SP also changes the AI heading. Otherwise the next NPC update
+		// turns a teleported actor back to its previous mark.
+		if ( level.gametype == GT_SINGLE_PLAYER && ent->NPC )
+			Q3_SetDYaw( entID, angles[YAW] );
 	}
 	else
 	{
 		VectorCopy( angles, ent->s.angles );
+		if ( level.gametype == GT_SINGLE_PLAYER )
+		{
+			VectorCopy( angles, ent->s.apos.trBase );
+			VectorCopy( angles, ent->r.currentAngles );
+		}
 	}
 	trap->LinkEntity( (sharedEntity_t *)ent );
 }
@@ -2775,6 +2841,19 @@ static void SetLowerAnim( int entID, int animID)
 	}
 
 	G_SetAnim(ent,NULL,SETANIM_LEGS,animID,SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD|SETANIM_FLAG_OVERRIDE,0);
+	// ICARUS can run after this NPC's last movement update. Publish the
+	// accepted cinematic track in this snapshot, as SP does on assignment.
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->s.eType == ET_NPC &&
+		BG_CinematicAnim( ent->localAnimIndex, animID ) && ent->client->ps.legsAnim == animID )
+	{
+		// SP holds from the first frame to the last. A later script hold overrides this.
+		const animation_t *pose = &bgAllAnims[ent->localAnimIndex].anims[animID];
+		if ( pose->numFrames > 1 )
+			ent->client->ps.legsTimer = (pose->numFrames - 1) * abs( pose->frameLerp );
+		ent->s.legsAnim = animID;
+		ent->s.legsFlip = ent->client->ps.legsFlip;
+		ent->s.time &= ~0xffff; // clear only the previous named leg animation
+	}
 }
 
 /*
@@ -2803,6 +2882,17 @@ static void SetUpperAnim ( int entID, int animID)
 	}
 
 	G_SetAnim(ent,NULL,SETANIM_TORSO,animID,SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD|SETANIM_FLAG_OVERRIDE,0);
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->s.eType == ET_NPC &&
+		BG_CinematicAnim( ent->localAnimIndex, animID ) && ent->client->ps.torsoAnim == animID )
+	{
+		// SP holds from the first frame to the last. A later script hold overrides this.
+		const animation_t *pose = &bgAllAnims[ent->localAnimIndex].anims[animID];
+		if ( pose->numFrames > 1 )
+			ent->client->ps.torsoTimer = (pose->numFrames - 1) * abs( pose->frameLerp );
+		ent->s.torsoAnim = animID;
+		ent->s.torsoFlip = ent->client->ps.torsoFlip;
+		ent->s.time &= 0xffff; // leave a separate leg track intact
+	}
 }
 
 /*
@@ -2812,11 +2902,80 @@ Q3_SetAnimUpper
 Sets the upper animation of an entity
 =============
 */
+extern qboolean G_CampaignIsOutcast( void );
+
+// The Academy rig omits Outcast's numbered talk gestures. A successful
+// ICARUS task on a missing clip can leave the prior infinite hold in place.
+// Keep native clips when present. Otherwise use a talking pose and keep
+// the Outcast clip's (frames - 1) * 50 ms timing, at least one tick.
+static int Q3_CampaignAnim( int entID, const char *name, int *duration )
+{
+	static const struct { const char *name; int ms; } gestures[] = {
+		{ "BOTH_TALKGESTURE1", 3000 },
+		{ "BOTH_TALKGESTURE10", 1900 },
+		{ "BOTH_TALKGESTURE11START", 1600 },
+		{ "BOTH_TALKGESTURE11STOP", 750 },
+		{ "BOTH_TALKGESTURE12", 8400 },
+		{ "BOTH_TALKGESTURE13", 5950 },
+		{ "BOTH_TALKGESTURE13START", 900 },
+		{ "BOTH_TALKGESTURE13STOP", 950 },
+		{ "BOTH_TALKGESTURE14", 2900 },
+		{ "BOTH_TALKGESTURE15", 5450 },
+		{ "BOTH_TALKGESTURE15START", 700 },
+		{ "BOTH_TALKGESTURE15STOP", 450 },
+		{ "BOTH_TALKGESTURE16", 2650 },
+		{ "BOTH_TALKGESTURE17", 2500 },
+		{ "BOTH_TALKGESTURE18", 8000 },
+		{ "BOTH_TALKGESTURE19START", 2200 },
+		{ "BOTH_TALKGESTURE19STOP", 1150 },
+		{ "BOTH_TALKGESTURE2", 1900 },
+		{ "BOTH_TALKGESTURE20START", 1500 },
+		{ "BOTH_TALKGESTURE21", 900 },
+		{ "BOTH_TALKGESTURE22", 1600 },
+		{ "BOTH_TALKGESTURE23", 3350 },
+		{ "BOTH_TALKGESTURE3", 2350 },
+		{ "BOTH_TALKGESTURE4", 8000 },
+		{ "BOTH_TALKGESTURE4START", 1000 },
+		{ "BOTH_TALKGESTURE4STOP", 1000 },
+		{ "BOTH_TALKGESTURE5START", 1200 },
+		{ "BOTH_TALKGESTURE5", 50 },
+		{ "BOTH_TALKGESTURE6START", 2000 },
+		{ "BOTH_TALKGESTURE6STOP", 600 },
+		{ "BOTH_TALKGESTURE6", 50 },
+		{ "BOTH_TALKGESTURE7", 1550 },
+		{ "BOTH_TALKGESTURE7START", 1400 },
+		{ "BOTH_TALKGESTURE8START", 2200 },
+		{ "BOTH_TALKGESTURE8", 50 },
+		{ "BOTH_TALKGESTURE9", 2100 },
+	};
+	const gentity_t *ent = &g_entities[entID];
+	const int anim = GetIDForString( animTable, name );
+	unsigned int i;
+
+	*duration = 0;
+	if ( level.gametype != GT_SINGLE_PLAYER || !ent->client ||
+		Q_stricmpn( name, "BOTH_TALKGESTURE", sizeof( "BOTH_TALKGESTURE" ) - 1 ) || !G_CampaignIsOutcast() ||
+		( anim >= 0 && BG_HasAnimation( ent->localAnimIndex, anim ) ) )
+		return anim;
+
+	for ( i = 0; i < ARRAY_LEN( gestures ); ++i )
+	{
+		if ( !Q_stricmp( name, gestures[i].name ) )
+		{
+			const int clip = gestures[i].ms < 1800 ? BOTH_STAND1_TALK1 : BOTH_TALK1;
+			if ( !BG_HasAnimation( ent->localAnimIndex, clip ) )
+				return -1;
+			*duration = gestures[i].ms;
+			return clip;
+		}
+	}
+	return anim;
+}
+
 static qboolean Q3_SetAnimUpper( int entID, const char *anim_name )
 {
-	int			animID = 0;
-
-	animID = GetIDForString( animTable, anim_name );
+	int duration;
+	int animID = Q3_CampaignAnim( entID, anim_name, &duration );
 
 	if( animID == -1 )
 	{
@@ -2832,6 +2991,8 @@ static qboolean Q3_SetAnimUpper( int entID, const char *anim_name )
 	*/
 
 	SetUpperAnim( entID, animID );
+	if ( duration && g_entities[entID].client->ps.torsoAnim == animID )
+		g_entities[entID].client->ps.torsoTimer = duration;
 	return qtrue;
 }
 
@@ -2844,11 +3005,8 @@ Sets the lower animation of an entity
 */
 static qboolean Q3_SetAnimLower( int entID, const char *anim_name )
 {
-	int			animID = 0;
-
-	//FIXME: Setting duck anim does not actually duck!
-
-	animID = GetIDForString( animTable, anim_name );
+	int duration;
+	int animID = Q3_CampaignAnim( entID, anim_name, &duration );
 
 	if( animID == -1 )
 	{
@@ -2864,6 +3022,8 @@ static qboolean Q3_SetAnimLower( int entID, const char *anim_name )
 	*/
 
 	SetLowerAnim( entID, animID );
+	if ( duration && g_entities[entID].client->ps.legsAnim == animID )
+		g_entities[entID].client->ps.legsTimer = duration;
 	return qtrue;
 }
 
@@ -3065,6 +3225,18 @@ static qboolean Q3_SetBState( int entID, const char *bs_name )
 		{//need to rise up out of the floor after noclipping
 			ent->r.currentOrigin[2] += 0.125;
 			G_SetOrigin( ent, ent->r.currentOrigin );
+		}
+		// After camera release an explicit return to AI ends the map
+		// performance. MP's positive stand-in for an indefinite SP hold
+		// otherwise keeps the walking and ready paths locked in that bank.
+		if ( level.gametype == GT_SINGLE_PLAYER && ent->client && !G_CampaignInCamera() &&
+			ent->NPC->behaviorState == BS_CINEMATIC && bSID == BS_DEFAULT )
+		{
+			playerState_t *ps = &ent->client->ps;
+			if ( BG_CinematicAnim( ent->localAnimIndex, ps->legsAnim ) )
+				ps->legsTimer = 0;
+			if ( BG_CinematicAnim( ent->localAnimIndex, ps->torsoAnim ) )
+				ps->torsoTimer = 0;
 		}
 		ent->NPC->behaviorState = bSID;
 		if ( bSID == BS_DEFAULT )
@@ -3761,7 +3933,13 @@ Q3_SetViewEntity
 */
 void Q3_SetViewEntity(int entID, const char *name)
 {
-	G_DebugPrint( WL_WARNING, "Q3_SetViewEntity currently unsupported in MP, ask if you need it.\n");
+	if ( level.gametype != GT_SINGLE_PLAYER || entID < 0 || entID >= level.maxclients ) return;
+	if ( !VALIDSTRING( name ) || !Q_stricmp( name, "NULL" ) || !Q_stricmp( name, "none" ) ) {
+		G_CampaignSetView( entID, NULL );
+	} else {
+		gentity_t *source = G_Find( NULL, FOFS( targetname ), name );
+		if ( source && source->s.number < ENTITYNUM_WORLD ) G_CampaignSetView( entID, source );
+	}
 }
 
 /*
@@ -3778,6 +3956,11 @@ static void Q3_SetWeapon (int entID, const char *wp_name)
 {
 	gentity_t	*ent  = &g_entities[entID];
 	int		wp = GetIDForString( WPTable, wp_name );
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->client && !Q_stricmp( wp_name, "drop" ) )
+	{
+		TossClientWeapon( ent, vec3_origin, 0 );
+		wp = WP_NONE;
+	}
 
 	if ( wp < 0 || wp >= WP_NUM_WEAPONS || !ent->client )
 	{//NicJK: an unknown weapon or no client: keep what it has (was a crash)
@@ -3787,6 +3970,28 @@ static void Q3_SetWeapon (int entID, const char *wp_name)
 	if ( ( entID < MAX_CLIENTS || level.gametype != GT_SINGLE_PLAYER ) && wp >= WP_NUM_PLAYER_WEAPONS )
 	{//NicJK campaign: SP's NPC-only weapons (WP_SCEPTER, WP_TUSKEN_STAFF, ...) are never a player's
 		G_DebugPrint( WL_WARNING, "Q3_SetWeapon: %s is an NPC-only weapon, not for a player\n", wp_name );
+		return;
+	}
+	if ( level.gametype == GT_SINGLE_PLAYER )
+	{
+		playerState_t *ps = &ent->client->ps;
+		// SP G_SetWeapon distinguishes an empty hand from lost inventory.
+		if ( ent->NPC )
+		{
+			ent->NPC->aiFlags &= ~NPCAI_MATCHPLAYERWEAPON;
+			if ( wp != WP_NONE )
+				ps->stats[STAT_WEAPONS] = (1 << wp);
+			ChangeWeapon( ent, wp );
+		}
+		else if ( wp != WP_NONE )
+			ps->stats[STAT_WEAPONS] |= (1 << wp);
+		// SP initializes blade data when a script supplies the first
+		// saber. MP also needs its owner entity for the primary blade.
+		// A thrown or disarmed saber already has a stored entity.
+		if ( wp == WP_SABER && !ps->saberEntityNum && !ent->client->saberStoredIndex )
+			WP_SaberInitBladeData( ent );
+		ps->weapon = ent->s.weapon = ent->client->pers.cmd.weapon = wp;
+		ps->weaponstate = WEAPON_READY;
 		return;
 	}
 	ent->client->ps.stats[STAT_WEAPONS] = (1<<wp);
@@ -5519,8 +5724,13 @@ Q3_SetMoreLight
 ============
 */
 static void Q3_SetMoreLight( int entID, qboolean add )
-{// NicJK campaign: SP's Q3_SetMoreLight (the flag; SP's cgame gives such NPCs a minimum light - MP's cgame does not yet)
+{
+	gentity_t *ent = &g_entities[entID];
 	Q3_SetScriptFlag( entID, SCF_MORELIGHT, add, "Q3_SetMoreLight" );
+	// Campaign NPCs use the existing one-bit entityState field. Keep it
+	// in snapshots so clients joining mid-scene also receive the setting.
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->NPC )
+		ent->s.userInt1 = (ent->NPC->scriptFlags & SCF_MORELIGHT) != 0;
 }
 
 /*
@@ -5675,6 +5885,8 @@ void SolidifyOwner( gentity_t *self )
 	}
 	else
 	{
+		if ( level.gametype == GT_SINGLE_PLAYER && owner->NPC )
+			owner->clipmask |= CONTENTS_BODY;
 		trap->ICARUS_TaskIDComplete( (sharedEntity_t *)owner, TID_RESIZE );
 	}
 }
@@ -5725,6 +5937,8 @@ static qboolean Q3_SetSolid( int entID, qboolean solid)
 		{
 			ent->r.contents = CONTENTS_CORPSE;
 		}
+		if ( level.gametype == GT_SINGLE_PLAYER && ent->NPC )
+			ent->clipmask &= ~CONTENTS_BODY;
 	}
 	return qtrue;
 }
@@ -5870,52 +6084,22 @@ static void Q3_CameraGroupTag( char *camGTag )
 	G_CampaignCameraGroupTag( camGTag );
 }
 
-/*
-============
-Q3_RemoveRHandModel
-============
-*/
-static void Q3_RemoveRHandModel( int entID, char *addModel)
+// SP stores one cinematicModel per actor, separate from both weapons.
+// Live actors have no corpse weapon. Encode the hand and configstring in
+// bolt2 so a late join, a PVS change or a skipped scene gets current state.
+static void Q3_SetHandModel( int entID, const char *path, qboolean left )
 {
-	// NicJK campaign: SP adds the model to the entity's own ghoul2 instance on its hand bolt; MP's clients draw their
-	// own ghoul2 instances (the server's is never seen), so this needs a cgame step
-	G_DebugPrint( WL_WARNING, "Q3_RemoveRHandModel: campaign cgame step pending\n" );
-}
+	gentity_t *ent = &g_entities[entID];
+	if ( level.gametype != GT_SINGLE_PLAYER || !ent->client || (ent->s.eFlags & EF_DEAD) )
+		return;
 
-/*
-============
-Q3_AddRHandModel
-============
-*/
-static void Q3_AddRHandModel( int entID, char *addModel)
-{
-	// NicJK campaign: SP adds the model to the entity's own ghoul2 instance on its hand bolt; MP's clients draw their
-	// own ghoul2 instances (the server's is never seen), so this needs a cgame step
-	G_DebugPrint( WL_WARNING, "Q3_AddRHandModel: campaign cgame step pending\n" );
-}
-
-/*
-============
-Q3_AddLHandModel
-============
-*/
-static void Q3_AddLHandModel( int entID, char *addModel)
-{
-	// NicJK campaign: SP adds the model to the entity's own ghoul2 instance on its hand bolt; MP's clients draw their
-	// own ghoul2 instances (the server's is never seen), so this needs a cgame step
-	G_DebugPrint( WL_WARNING, "Q3_AddLHandModel: campaign cgame step pending\n" );
-}
-
-/*
-============
-Q3_RemoveLHandModel
-============
-*/
-static void Q3_RemoveLHandModel( int entID, char *addModel)
-{
-	// NicJK campaign: SP adds the model to the entity's own ghoul2 instance on its hand bolt; MP's clients draw their
-	// own ghoul2 instances (the server's is never seen), so this needs a cgame step
-	G_DebugPrint( WL_WARNING, "Q3_RemoveLHandModel: campaign cgame step pending\n" );
+	ent->s.bolt2 = 0;
+	if ( path && path[0] && Q_stricmp( path, "NULL" ) )
+	{
+		int model = G_ModelIndex( path );
+		if ( model > 0 && model < MAX_MODELS )
+			ent->s.bolt2 = CAMPAIGN_HAND_MODEL | (left ? CAMPAIGN_HAND_LEFT : 0) | model;
+	}
 }
 
 /*
@@ -5973,9 +6157,33 @@ Q3_Face
 ?
 ============
 */
-static void Q3_Face( int entID,int expression, float holdtime)
-{// NicJK campaign: SP's facial animation timers live on the server's client; MP's cgame runs the faces by itself
-	G_DebugPrint( WL_WARNING, "Q3_Face: campaign cgame step pending\n" );
+static void Q3_Face( int entID, int expression, float holdtime )
+{
+	campaignEyes_t eyes = CAMP_EYES_KEEP;
+	int face = CAMP_FACE_KEEP;
+
+	if ( level.gametype != GT_SINGLE_PLAYER || entID < 0 || entID >= ENTITYNUM_WORLD ||
+		!g_entities[entID].inuse || !g_entities[entID].client )
+		return;
+
+	switch ( expression )
+	{
+	case SET_FACEEYESCLOSED: eyes = CAMP_EYES_CLOSE; break;
+	case SET_FACEEYESOPENED: eyes = CAMP_EYES_OPEN; break;
+	case SET_FACEBLINK:      eyes = CAMP_EYES_TIMED; break;
+	case SET_FACEAUX:        face = FACE_ALERT; break;
+	case SET_FACEBLINKFROWN: eyes = CAMP_EYES_TIMED; face = FACE_FROWN; break;
+	case SET_FACEFROWN:      face = FACE_FROWN; break;
+	case SET_FACESMILE:      eyes = CAMP_EYES_TIMED; face = FACE_SMILE; break;
+	case SET_FACEGLAD:       eyes = CAMP_EYES_CLOSE; face = FACE_TALK1; break;
+	case SET_FACEHAPPY:      eyes = CAMP_EYES_TIMED; face = FACE_TALK1; break;
+	case SET_FACESHOCKED:    eyes = CAMP_EYES_OPEN; face = FACE_TALK3; break;
+	case SET_FACENORMAL:     eyes = CAMP_EYES_OPEN; face = CAMP_FACE_NORMAL; break;
+	default: return;
+	}
+
+	const int ms = holdtime > 0 ? (int)(Com_Clamp( 0, 86400, holdtime ) * 1000.0f) : 0;
+	trap->SendServerCommand( -1, va( "njkface %d %d %d %d", entID, (int)eyes, face, level.time + ms ) );
 }
 
 /*
@@ -6293,8 +6501,11 @@ Q3_SetDisableShaderAnims
 ============
 */
 static void Q3_SetDisableShaderAnims( int entID, int disabled )
-{// NicJK campaign: SP's EF_DISABLE_SHADER_ANIM has no MP entity flag or cgame support yet
-	G_DebugPrint( WL_WARNING, "Q3_SetDisableShaderAnims: campaign cgame step pending\n" );
+{
+	// SP's EF_DISABLE_SHADER_ANIM. Keep this independent of EF_SHADER_ANIM
+	// (explicit frame selection). userInt2 already has one snapshot bit.
+	if ( level.gametype == GT_SINGLE_PLAYER )
+		g_entities[entID].s.userInt2 = disabled ? 1 : 0;
 }
 
 /*
@@ -6512,6 +6723,48 @@ Q3_SetSaberActive
   Argument		: qboolean shields
 ============
 */
+static qboolean Q3_SwitchToSaber( gentity_t *ent, const char *setName );
+
+// SP scripts set absolute blade states. A multiplayer toggle can be
+// refused by a weapon cooldown or invert a partially active staff.
+static int Q3_AvailableBlades( gentity_t *ent )
+{
+	int mask = 0;
+	for ( int s = 0; s < MAX_SABERS; s++ )
+	{
+		saberInfo_t *saber = &ent->client->saber[s];
+		if ( !saber->model[0] )
+			continue;
+		for ( int b = 0; b < saber->numBlades; b++ )
+			mask |= CAMPAIGN_BLADE_BIT(s,b);
+	}
+	return mask ? mask : 1;
+}
+
+static void Q3_SetCampaignBlades( gentity_t *ent, int mask, qboolean individual )
+{
+	playerState_t *ps = &ent->client->ps;
+	const int all = Q3_AvailableBlades( ent );
+	const int previous = ps->saberHolstered;
+	mask &= all;
+	ps->saberHolstered = !mask ? 2 : (mask == 1 && all != 1 ? 1 : 0);
+	if ( ent->NPC )
+		ps->holocronBits = (ps->holocronBits & ~CAMPAIGN_BLADE_MASK) |
+			(individual ? (CAMPAIGN_SCRIPT_BLADES | mask) : 0);
+	for ( int s = 0; s < MAX_SABERS; s++ )
+	{
+		saberInfo_t *saber = &ent->client->saber[s];
+		if ( !saber->model[0] )
+			continue;
+		for ( int b = 0; b < saber->numBlades; b++ )
+			BG_SI_BladeActivate( saber, b, (mask & CAMPAIGN_BLADE_BIT(s,b)) ? qtrue : qfalse );
+		if ( previous == 2 && mask && saber->soundOn )
+			G_Sound( ent, CHAN_WEAPON, saber->soundOn );
+		else if ( previous != 2 && !mask && saber->soundOff )
+			G_Sound( ent, CHAN_WEAPON, saber->soundOff );
+	}
+}
+
 static void Q3_SetSaberActive( int entID, qboolean active )
 {
 	gentity_t *ent = &g_entities[entID];
@@ -6525,6 +6778,17 @@ static void Q3_SetSaberActive( int entID, qboolean active )
 	{
 		G_DebugPrint( WL_WARNING, "Q3_SetSaberActive: %d is not a client\n", entID);
 		return;	// NicJK: was a NULL dereference
+	}
+
+	if ( level.gametype == GT_SINGLE_PLAYER )
+	{
+		// An off command after SET_WEAPON WP_NONE must not reattach
+		// the weapon model the script has just removed.
+		if ( !active && ent->client->ps.weapon == WP_NONE )
+			Q3_SetCampaignBlades( ent, 0, qfalse );
+		else if ( Q3_SwitchToSaber( ent, "Q3_SetSaberActive" ) )
+			Q3_SetCampaignBlades( ent, active ? Q3_AvailableBlades( ent ) : 0, qfalse );
+		return;
 	}
 
 	// NicJK (SP Q3_SetSaberActive): turning it on switches to the saber first; the old test was inverted (it turned an
@@ -6865,6 +7129,16 @@ static void Q3_SetRenderCullRadius( int entID, float float_data )
 	{
 		radius = 0;
 	}
+	if ( level.gametype == GT_SINGLE_PLAYER && self->NPC && self->client )
+	{
+		// Animated roots can move well outside the collision hull.
+		// Preserve the script's full radius, including exact multiples of 256.
+		playerState_t *ps = &self->client->ps;
+		if ( radius > 32767 )
+			radius = 32767;
+		ps->holocronBits = (ps->holocronBits & ~CAMPAIGN_RADIUS_MASK) | CAMPAIGN_RADIUS_BITS( radius );
+		radius &= 255;
+	}
 	else if ( radius > 255 )
 	{
 		radius = 255;
@@ -7053,6 +7327,9 @@ SP's Q3_SetSaberBladeActive: switch to the saber first
 */
 static qboolean Q3_SwitchToSaber( gentity_t *ent, const char *setName )
 {
+	if ( level.gametype == GT_SINGLE_PLAYER && !ent->client->ps.saberEntityNum && !ent->client->saberStoredIndex &&
+		(ent->client->ps.weapon == WP_SABER || (ent->client->ps.stats[STAT_WEAPONS] & (1 << WP_SABER))) )
+		WP_SaberInitBladeData( ent );
 	if ( ent->client->ps.weapon != WP_SABER )
 	{
 		if ( (ent->client->ps.stats[STAT_WEAPONS]&(1<<WP_SABER)) )
@@ -7107,6 +7384,17 @@ static void Q3_SetSaberBladeActive( int entID, int iSaber, int iBlade, qboolean 
 		|| iBlade < 0 || iBlade >= ent->client->saber[iSaber].numBlades )
 	{
 		G_DebugPrint( WL_WARNING, "Q3_SetSaberBladeActive: '%s' has no blade %d on saber %d\n", ent->targetname, iBlade, iSaber+1 );
+		return;
+	}
+
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->NPC )
+	{
+		playerState_t *ps = &ent->client->ps;
+		const int bit = CAMPAIGN_BLADE_BIT(iSaber,iBlade);
+		int mask = ps->saberHolstered == 2 ? 0 : ps->saberHolstered == 1 ? 1 : Q3_AvailableBlades( ent );
+		if ( ps->holocronBits & CAMPAIGN_SCRIPT_BLADES )
+			mask = ps->holocronBits & (CAMPAIGN_SCRIPT_BLADES - 1);
+		Q3_SetCampaignBlades( ent, bActive ? (mask | bit) : (mask & ~bit), qtrue );
 		return;
 	}
 
@@ -7182,6 +7470,8 @@ static void Q3_SetSaber( int entID, int saberNum, const char *saberName )
 	else
 	{
 		WP_SetSaber( entID, ent->client->saber, saberNum, saberName );
+		if ( level.gametype == GT_SINGLE_PLAYER && ent->NPC )
+			ent->client->ps.holocronBits &= ~CAMPAIGN_BLADE_MASK;
 		if ( saberNum == 0 )
 		{
 			ent->s.npcSaber1 = G_ModelIndex( va( "@%s", ent->client->saber[0].name ) );
@@ -7672,7 +7962,7 @@ void G_ICARUS_EntityFrame( gentity_t *ent )
 		return;
 	}
 
-	if ( !ent->client && (ent->scriptFrames & 1) )
+	if ( !ent->client && (ent->scriptFrames & 1) && G_CampaignScriptFrame() )
 	{
 		G_ICARUS_Animate( ent );
 	}
@@ -8222,9 +8512,7 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 
 	case SET_RAILCENTERTRACKLOCKED :
 	case SET_RAILCENTERTRACKUNLOCKED :
-		// NicJK campaign: SP's Rail_LockCenterOfTrack / Rail_UnLockCenterOfTrack - SP's rail tracks (g_rail.cpp) are not
-		// in MP
-		G_DebugPrint( WL_WARNING, "%s: SP's rail tracks are not ported (%s)\n", type_name, data );
+		G_RailLock( data, toSet == SET_RAILCENTERTRACKLOCKED ? qtrue : qfalse );
 		break;
 
 
@@ -8491,19 +8779,19 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		break;
 
 	case SET_ADDRHANDBOLT_MODEL:
-		Q3_AddRHandModel(entID, (char *)data);
+		Q3_SetHandModel( entID, data, qfalse );
 		break;
 
 	case SET_REMOVERHANDBOLT_MODEL:
-		Q3_RemoveRHandModel(entID, (char *)data);
+		Q3_SetHandModel( entID, NULL, qfalse );
 		break;
 
 	case SET_ADDLHANDBOLT_MODEL:
-		Q3_AddLHandModel(entID, (char *)data);
+		Q3_SetHandModel( entID, data, qtrue );
 		break;
 
 	case SET_REMOVELHANDBOLT_MODEL:
-		Q3_RemoveLHandModel(entID, (char *)data);
+		Q3_SetHandModel( entID, NULL, qtrue );
 		break;
 
 	case SET_FACEEYESCLOSED:
@@ -8927,12 +9215,12 @@ qboolean Q3_Set( int taskID, int entID, const char *type_name_shared, const char
 		// SP: Use( entID, data ) - uses the target named so (the vehicle's own preconditions still apply)
 		if ( data[0] )
 		{
-			G_UseTargets2( ent, ent, data );
+			G_ScriptUseTargets( ent, data );
 		}
 		break;
 
 	case SET_SECURITY_KEY:
-		G_DebugPrint( WL_WARNING, "SET_SECURITY_KEY: campaign UI step pending (%s)\n", data );
+		G_CampaignSecurityKey( ent, data, qfalse );
 		break;
 
 	case SET_SABER1_COLOR1:

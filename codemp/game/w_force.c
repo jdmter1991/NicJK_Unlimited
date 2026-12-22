@@ -357,6 +357,11 @@ void WP_InitForcePowers( gentity_t *ent ) {
 	//THE POWERS
 
 	if ( ent->s.eType != ET_NPC ) {
+		if ( developer.integer && ent->s.number < level.maxclients ) {
+			Com_Printf( "FORCERANK client=%d both=%d effective=%d side=%d heal=%d lightning=%d\n",
+				ent->s.number, g_forceBothSides.integer, G_ForceBothSides(), ent->client->ps.fd.forceSide,
+				ent->client->ps.fd.forcePowerLevel[FP_HEAL], ent->client->ps.fd.forcePowerLevel[FP_LIGHTNING] );
+		}
 		if ( HasSetSaberOnly() ) {
 			gentity_t *te = G_TempEntity( vec3_origin, EV_SET_FREE_SABER );
 			te->r.svFlags |= SVF_BROADCAST;

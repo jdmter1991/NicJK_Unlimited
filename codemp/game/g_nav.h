@@ -81,6 +81,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 	extern	int	 NAVDEBUG_curGoal;
 
 	void NAV_Shutdown( void );
+	void NAV_ClearStoredWaypoints( void );
 	void NAV_CalculatePaths( const char *filename, int checksum );
 	void NAV_CalculateSquadPaths( const char *filename, int checksum );
 
@@ -89,6 +90,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 	int NAV_GetNearestNode( gentity_t *self, int lastNode );
 	extern int NAV_TestBestNode( gentity_t *self, int startID, int endID, qboolean failEdge );
 
+	qboolean NPC_CinematicPointMove( const gentity_t *self );
 	qboolean NPC_GetMoveDirection( vec3_t out, float *distance );
 	void NPC_MoveToGoalExt( vec3_t point );
 	void NAV_FindPlayerWaypoint( int clNum );

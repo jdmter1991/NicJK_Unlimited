@@ -3382,6 +3382,8 @@ Ghoul2 Insert End
 	cgs.levelStartTime = atoi( s );
 
 	CG_ParseServerinfo();
+	if ( cgs.gametype == GT_SINGLE_PLAYER )
+		BG_LoadCampaignAnimations( cgs.rawmapname );
 
 	CG_InitWeaponDefs();	// NicJK: weapons as files (ext_data/weapons) and the server's list of them
 
@@ -3509,6 +3511,8 @@ Called before every level change or subsystem restart
 */
 void CG_Shutdown( void )
 {
+	CG_MissionClose();
+	CG_CampaignVideoStop();
 	BG_ClearAnimsets(); //free all dynamic allocations made through the engine
 
     CG_DestroyAllGhoul2();

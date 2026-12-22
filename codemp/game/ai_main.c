@@ -2090,6 +2090,8 @@ static void Bot_ForceGate(bot_state_t* bs, usercmd_t* ucmd) {
 
 // Use the powers on purpose where they pay. The saber stays the main weapon: nothing here starts
 // inside saber reach except a push that will knock the enemy down.
+static qboolean Bot_CampaignHostile( const gentity_t *e );
+
 static void Bot_ForceTactics(bot_state_t* bs) {
 	static int nextUse[MAX_CLIENTS];
 	gentity_t *me = &g_entities[bs->client];
@@ -2111,9 +2113,13 @@ static void Bot_ForceTactics(bot_state_t* bs) {
 			// of the pusher; within 60 degrees at push level 1) and the push level is at least his
 			// grip level. Otherwise Absorb ends it. Low skill takes longer to react.
 			gentity_t *g = NULL;
+			const qboolean campaign = level.gametype == GT_SINGLE_PLAYER;
+			const int end = campaign ? level.num_entities : MAX_CLIENTS;
 			int i;
-			for (i = 0; i < MAX_CLIENTS; i++) {
+			for (i = campaign ? MAX_CLIENTS : 0; i < end; i++) {
 				gentity_t *o = &g_entities[i];
+				if (campaign && (G_CampaignInCamera() || !Bot_CampaignHostile(o)))
+					continue;
 				if (i != c && o->inuse && o->client && o->health > 0 && (o->client->ps.fd.forcePowersActive & (1 << FP_GRIP))
 					&& o->client->ps.fd.forceGripEntityNum == c) {
 					g = o;
@@ -2714,10 +2720,10 @@ static void Bot_JK2Tactics(bot_state_t* bs, usercmd_t* ucmd) {
 		}
 
 		// ---- force: push to knock down, hit the fallen, heal ----
-		if (pushTime[c] && !(pushVictim[c] & 0x100) && level.time - pushTime[c] < 1200) {
-			gentity_t *v = &g_entities[pushVictim[c] & 0xff];
+		if (pushTime[c] && !(pushVictim[c] & MAX_GENTITIES) && level.time - pushTime[c] < 1200) {
+			gentity_t *v = &g_entities[pushVictim[c]];
 			if (v->client && v->client->ps.forceHandExtend == HANDEXTEND_KNOCKDOWN) {
-				pushVictim[c] |= 0x100;
+				pushVictim[c] |= MAX_GENTITIES;
 				botJ2Eval[J2E_PUSH_DOWN]++;
 			}
 		}
@@ -3133,6 +3139,7 @@ static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 	gclient_t *cl = me->client;
 	botJ2X_t *x = &j2x[bs->client];
 	gentity_t *en = bs->currentEnemy;
+	const int enemyBlockTime = en && (unsigned)en->s.number < MAX_CLIENTS ? jk2StatBlockTime[en->s.number] : -1000;
 	const playerState_t *ps, *ep;
 	vec3_t to, a, fw, rt;
 	float d, hd, dz, dot;
@@ -3230,7 +3237,7 @@ static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 		}
 	}
 	if (x->swOpen && jk2StatHitsDealt[bs->client] > x->hitsDealt) x->swHit = 1;
-	if (x->swOpen && jk2StatBlockTime[en->s.number] >= level.time - 120) x->swBlocked = 1;
+	if (x->swOpen && enemyBlockTime >= level.time - 120) x->swBlocked = 1;
 	if (x->swOpen && (!BG_SaberInAttack(m) || m != x->atkMoveSeen)) {
 		// the swing is over: how did it end?
 		J2X_TRACE("J2XSW %d t%d %s: move %d start %d min %d frames %d dot%% %d his move %d chain %d blade %d z %d\n", bs->client, level.time,
@@ -3260,20 +3267,20 @@ static void Bot_JK2X(bot_state_t* bs, usercmd_t* ucmd) {
 		if (hd > 120.0f) J2X_TRACE("J2XFAR %d t%d swing at %.0f: move %d prev state %d, his move %d, our vel %.0f, his vel %.0f, ground %d\n", bs->client, level.time, hd, m, x->state, em,
 			VectorLength(ps->velocity), VectorLength(ep->velocity), ps->groundEntityNum != ENTITYNUM_NONE);
 	}
-	if (x->swOpen && (jk2StatBlockTime[en->s.number] >= level.time - 60 || ps->saberBlocked == BLOCKED_ATK_BOUNCE)) x->swBlocked = 1;
+	if (x->swOpen && (enemyBlockTime >= level.time - 60 || ps->saberBlocked == BLOCKED_ATK_BOUNCE)) x->swBlocked = 1;
 	if (BG_SaberInAttack(m) && m != x->atkMoveSeen) {
 		x->atkMoveSeen = m;
 		x->atkBlockedNoted = 0;
 		x->ourAttacksOnHim++;
 	}
 	if (!x->atkBlockedNoted && x->atkTime && level.time - x->atkTime < 1500
-		&& (PM_SaberInBounce(m) || PM_SaberInDeflect(m) || jk2StatBlockTime[en->s.number] >= x->atkTime)) {
+		&& (PM_SaberInBounce(m) || PM_SaberInDeflect(m) || enemyBlockTime >= x->atkTime)) {
 		x->atkBlockedNoted = 1;
 		if (x->atkDir >= 0 && x->atkDir < 7) x->dirBlocked[x->atkDir] += 2;
 		x->enemyBlocksOfUs++;
 		botJ2XEval[J2X_ATTACK_BLOCKED]++;
 	}
-	if (x->ripTime && jk2StatBlockTime[en->s.number] > x->ripTime + 30 && level.time - x->ripTime < 900) {
+	if (x->ripTime && enemyBlockTime > x->ripTime + 30 && level.time - x->ripTime < 900) {
 		botJ2XEval[J2X_RIPOSTE_BLOCKED]++;
 		x->ripTime = 0;
 	}
@@ -6388,7 +6395,10 @@ static void BotAntiIdle(bot_state_t* bs) {
 	gclient_t *cl = g_entities[bs->client].client;
 	qboolean fighting, idle = qfalse;
 
+	// A script camera parks every player. Never count that time toward
+	// the navigation watchdog's stuck respawn.
 	if (!(bs->features & BOTF_NAV) || !cl || cl->ps.stats[STAT_HEALTH] <= 0 || cl->sess.sessionTeam == TEAM_SPECTATOR
+		|| (level.gametype == GT_SINGLE_PLAYER && G_CampaignInCamera())
 		|| cl->ps.pm_type == PM_DEAD || cl->ps.pm_type == PM_INTERMISSION) {
 		bs->idleCheckTime = bs->idleLongTime = bs->stuckEpisodeTime = 0;
 		bs->stuckKicks = 0;
@@ -6542,6 +6552,26 @@ static void BotContextualTaunts(bot_state_t* bs) {
 	}
 }
 
+// Co-op players share a team. NPCs use SP factions, have no client slot
+// and can change sides or become cinematic while a bot remembers them.
+static qboolean Bot_CampaignHostile( const gentity_t *e )
+{
+	if ( !e || !e->inuse || e->s.eType != ET_NPC || !e->NPC || !e->client ||
+		e->health <= 0 || !e->takedamage || !e->r.linked || !(e->r.contents & CONTENTS_BODY) ||
+		e->client->invincibleTime > level.time || Rosh_BeingHealed( e ) ||
+		(e->flags & (FL_GODMODE | FL_NOTARGET | FL_DONT_SHOOT)) ||
+		(e->s.eFlags & (EF_DEAD | EF_NODRAW)) || (e->r.svFlags & SVF_NOCLIENT) ||
+		e->NPC->behaviorState == BS_CINEMATIC || e->NPC->tempBehavior == BS_CINEMATIC )
+		return qfalse;
+
+	if ( e->client->playerTeam == NPCTEAM_ENEMY )
+		return qtrue;
+
+	// An unaffiliated creature becomes a threat when it attacks the party.
+	return e->client->playerTeam == NPCTEAM_FREE && e->enemy && e->enemy->inuse && e->enemy->client &&
+		(e->enemy->s.number < MAX_CLIENTS || e->enemy->client->playerTeam == NPCTEAM_PLAYER);
+}
+
 /*
 ==============
 BotAI
@@ -6581,6 +6611,15 @@ int BotAI(int client, float thinktime) {
 	if (!bs || !bs->inuse) {
 		BotAI_Print(PRT_FATAL, "BotAI: client %d is not setup\n", client);
 		return qfalse;
+	}
+
+	if ( level.gametype == GT_SINGLE_PLAYER && bs->currentEnemy &&
+		(G_CampaignInCamera() || !Bot_CampaignHostile( bs->currentEnemy )) )
+	{
+		bs->currentEnemy = NULL;
+		bs->frame_Enemy_Vis = 0;
+		bs->enemySeenTime = 0;
+		bs->doAttack = bs->doAltAttack = 0;
 	}
 
 	//retrieve the current client state
@@ -8066,6 +8105,9 @@ int BotTrace_Duck(bot_state_t* bs, vec3_t traceto)
 //check of the potential enemy is a valid one
 int PassStandardEnemyChecks(bot_state_t* bs, gentity_t* en)
 {
+	if ( level.gametype == GT_SINGLE_PLAYER )
+		return bs && !G_CampaignInCamera() && Bot_CampaignHostile( en );
+
 	if (!bs || !en)
 	{ //shouldn't happen
 		return 0;
@@ -8421,7 +8463,7 @@ int PassLovedOneCheck(bot_state_t* bs, gentity_t* ent)
 
 	i = 0;
 
-	if (!botstates[ent->s.number])
+	if (ent->s.number >= MAX_CLIENTS || !botstates[ent->s.number])
 	{ //not a bot
 		return 1;
 	}
@@ -8470,11 +8512,59 @@ qboolean G_ThereIsAMaster(void);
 // by applying every cheap rule first, sorting what is left by distance and tracing nearest
 // first: the first visible one is the result. A bot that already has an enemy only has to
 // consider clients more than 128 units nearer than that enemy, which is usually nobody.
+// Do not put NPC entity numbers into the player-only hearing or scan caches.
+// Both bot modes use the same faction and line-of-sight checks in campaign.
+static int Bot_CampaignScan( bot_state_t *bs )
+{
+	int i, best = -1;
+	float bestDist = 0;
+	if ( G_CampaignInCamera() )
+		return -1;
+
+	for ( i = MAX_CLIENTS; i < level.num_entities; ++i )
+	{
+		gentity_t *e = &g_entities[i];
+		float dist;
+		vec3_t dir, angles;
+
+		if ( !Bot_CampaignHostile( e ) || BotMindTricked( bs->client, i ) )
+			continue;
+		VectorSubtract( e->client->ps.origin, bs->eye, dir );
+		dist = VectorLength( dir );
+		if ( e == bs->currentEnemy )
+			dist -= 128.0f; // keep the current target unless another is much closer
+		if ( best != -1 && dist >= bestDist )
+			continue;
+		if ( e != bs->currentEnemy && dist > 256 && !g_newBotAI.integer &&
+			(!e->enemy || e->enemy->s.number >= MAX_CLIENTS) )
+		{
+			vectoangles( dir, angles );
+			if ( !InFieldOfVision( bs->viewangles, 90, angles ) )
+				continue;
+		}
+		if ( !BotPVSCheck( e->client->ps.origin, bs->eye ) ||
+			!OrgVisible( bs->eye, e->client->ps.origin, bs->client ) )
+			continue;
+		best = i;
+		bestDist = dist;
+	}
+
+	if ( best >= 0 && g_debugDamage.integer > 1 && bs->currentEnemy != &g_entities[best] )
+		Com_Printf( "CAMPBOT t=%d bot=%d mode=%d target=%d type=%s team=%d hp=%d\n",
+			level.time, bs->client, g_newBotAI.integer, best, g_entities[best].NPC_type,
+			g_entities[best].client->playerTeam, g_entities[best].health );
+
+	// StandardBotAI treats a returned entity as a change of target.
+	if ( !g_newBotAI.integer && best >= 0 && bs->currentEnemy == &g_entities[best] )
+		return -1;
+	return best;
+}
+
 static int ScanForEnemies_Body(bot_state_t* bs);
 int ScanForEnemies(bot_state_t* bs) {
 	int r;
 	BPZ_Push(BPZ_SCAN);
-	r = ScanForEnemies_Body(bs);
+	r = level.gametype == GT_SINGLE_PLAYER ? Bot_CampaignScan( bs ) : ScanForEnemies_Body(bs);
 	BPZ_Pop();
 	return r;
 }
@@ -21322,7 +21412,9 @@ void NewBotAI(bot_state_t* bs, float thinktime) //BOT START // Niksata Edit - FI
 	if (g_entities[bs->client].client->pers.amfreeze) //No AI if we are frozen
 		return;
 
-	if (g_newBotAITarget.integer < 0)
+	if ( level.gametype == GT_SINGLE_PLAYER )
+		closestID = Bot_CampaignScan( bs );
+	else if (g_newBotAITarget.integer < 0)
 		closestID = NewBotAI_ScanForEnemies(bs); //This has been modified to take health into account, and ignore FOV, mindtrick, etc, when newBotAI is being used.
 	else {
 		gclient_t* cl;
@@ -21367,7 +21459,7 @@ void NewBotAI(bot_state_t* bs, float thinktime) //BOT START // Niksata Edit - FI
 	}
 	else { //we can't see our closest enemy, use last attacker
 		const int attacker = g_entities[bs->client].client->ps.persistant[PERS_ATTACKER];
-		if (PassStandardEnemyChecks(bs, &g_entities[attacker])) {
+		if ((unsigned)attacker < MAX_GENTITIES && PassStandardEnemyChecks(bs, &g_entities[attacker])) {
 			bs->currentEnemy = &g_entities[attacker];
 
 			VectorCopy(bs->currentEnemy->client->ps.origin, headlevel);
@@ -21941,7 +22033,7 @@ void StandardBotAI(bot_state_t* bs, float thinktime)
 		bs->revengeHateLevel = 0;
 	}
 
-	if (bs->currentEnemy && bs->currentEnemy->client &&
+	if (bs->currentEnemy && bs->currentEnemy->client && bs->currentEnemy->s.number < MAX_CLIENTS &&
 		bs->currentEnemy->client->pers.connected != CON_CONNECTED && bs->currentEnemy->client->pers.connected != CON_CONNECTING)
 	{
 		bs->currentEnemy = NULL;
@@ -22110,7 +22202,7 @@ void StandardBotAI(bot_state_t* bs, float thinktime)
 		}
 	}
 
-	if (bot_honorableduelacceptance.integer) // Niksata Edit
+	if (bot_honorableduelacceptance.integer && level.gametype != GT_SINGLE_PLAYER)
 	{
 		if (bs->currentEnemy && bs->currentEnemy->client &&
 			bs->cur_ps.weapon == WP_SABER &&
@@ -23660,7 +23752,7 @@ static void BotMt_SenseOne(bot_state_t *bs, botMtSense_t *s, int mode) {
 			BotMt_Trace(s, ps->origin, NULL, NULL, bs->wpCurrent->origin, bs->client, MASK_SOLID);
 		}
 	}
-	if (mode & BOTMT_SCAN) {
+	if ((mode & BOTMT_SCAN) && level.gametype != GT_SINGLE_PLAYER) {
 		found = BotMt_PrefetchScan(bs, s, eye, viewangles, enemy);
 	}
 	if ((mode & BOTMT_VIS) && found != -2) {

@@ -268,6 +268,8 @@ qboolean G2API_OverrideServerWithClientData(CGhoul2Info_v& ghoul2, int modelInde
 	}
 
 	//Just copy over the essentials
+	if ( serverInstance->mCampaignGLA != clientInstance->mCampaignGLA )
+		return qfalse;
 	serverInstance->aHeader = clientInstance->aHeader;
 	serverInstance->animModel = clientInstance->animModel;
 	serverInstance->currentAnimModelSize = clientInstance->currentAnimModelSize;
@@ -878,6 +880,7 @@ int G2API_InitGhoul2Model(CGhoul2Info_v **ghoul2Ptr, const char *fileName, int m
 
 	strcpy(ghoul2[model].mFileName, fileName);
 	ghoul2[model].mModelindex = model;
+	ghoul2[model].mCampaignGLA = 0;
 	if (!G2_TestModelPointers(&ghoul2[model]))
 	{
 		ghoul2[model].mFileName[0]=0;
@@ -1300,6 +1303,9 @@ qboolean G2API_SetBoneAnimIndex(CGhoul2Info *ghlInfo, const int index, const int
 
 #define _PLEASE_SHUT_THE_HELL_UP
 
+#define CAMPAIGN_GLA_HEADER(m) ((m)->mdxa)
+#include "rd-common/g2_campaign.h"
+
 qboolean G2API_SetBoneAnim(CGhoul2Info_v &ghoul2, const int modelIndex, const char *boneName, const int AstartFrame, const int AendFrame, const int flags, const float animSpeed, const int currentTime, const float AsetFrame, const int blendTime)
 {
 	int endFrame=AendFrame;
@@ -1368,7 +1374,18 @@ qboolean G2API_SetBoneAnim(CGhoul2Info_v &ghoul2, const int modelIndex, const ch
 		{
 			// ensure we flush the cache
 			ghlInfo->mSkelFrameNum = 0;
- 			return G2_Set_Bone_Anim(ghlInfo, ghlInfo->mBlist, boneName, startFrame, endFrame, flags, animSpeed, currentTime, setFrame, blendTime);
+			int boneFlags = flags & ~BONE_ANIM_CINEMATIC;
+			if ( (ghlInfo->mCampaignGLA || (flags & BONE_ANIM_CINEMATIC)) && !Q_stricmp( boneName, "model_root" ) )
+			{
+				const bool cinematic = (flags & BONE_ANIM_CINEMATIC) != 0;
+				if ( cinematic != (ghlInfo->mCampaignGLA != 0) )
+				{
+					if ( !G2_SelectCampaignGLA( ghlInfo, cinematic ) )
+						return qfalse;
+					boneFlags &= ~BONE_ANIM_BLEND;
+				}
+			}
+			return G2_Set_Bone_Anim(ghlInfo, ghlInfo->mBlist, boneName, startFrame, endFrame, boneFlags, animSpeed, currentTime, setFrame, blendTime);
 		}
 	}
 	return qfalse;
@@ -2888,7 +2905,7 @@ qboolean G2_TestModelPointers(CGhoul2Info *ghlInfo) // returns true if the model
 					}
 				}
 				ghlInfo->currentModelSize=ghlInfo->currentModel->mdxm->ofsEnd;
-				ghlInfo->animModel = R_GetModelByHandle(ghlInfo->currentModel->mdxm->animIndex);
+				ghlInfo->animModel = R_GetModelByHandle(ghlInfo->mCampaignGLA ? ghlInfo->mCampaignGLA : ghlInfo->currentModel->mdxm->animIndex);
 				if (ghlInfo->animModel)
 				{
 					ghlInfo->aHeader =ghlInfo->animModel->mdxa;
@@ -2985,7 +3002,7 @@ qboolean G2_SetupModelPointers(CGhoul2Info *ghlInfo) // returns true if the mode
 				ghlInfo->currentModelSize=ghlInfo->currentModel->mdxm->ofsEnd;
 				G2ERROR(ghlInfo->currentModelSize,va("Zero sized Model? (glm) %s",ghlInfo->mFileName));
 
-				ghlInfo->animModel = R_GetModelByHandle(ghlInfo->currentModel->mdxm->animIndex);
+				ghlInfo->animModel = R_GetModelByHandle(ghlInfo->mCampaignGLA ? ghlInfo->mCampaignGLA : ghlInfo->currentModel->mdxm->animIndex);
 				G2ERROR(ghlInfo->animModel,va("NULL Model (gla) %s",ghlInfo->mFileName));
 				if (ghlInfo->animModel)
 				{

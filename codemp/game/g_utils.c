@@ -600,7 +600,7 @@ void GlobalUse(gentity_t *self, gentity_t *other, gentity_t *activator)
 	self->use(self, other, activator);
 }
 
-void G_UseTargets2( gentity_t *ent, gentity_t *activator, const char *string ) {
+static void G_DispatchTargets( gentity_t *ent, gentity_t *activator, const char *string, qboolean scriptUse ) {
 	gentity_t		*t;
 
 	if ( !ent ) {
@@ -617,9 +617,16 @@ void G_UseTargets2( gentity_t *ent, gentity_t *activator, const char *string ) {
 		return;
 	}
 
+	// ICARUS may explicitly activate its owner, or include it among
+	// same-name targets. Ordinary target chains retain the MP guard.
+	if ( scriptUse && !Q_stricmp( string, "self" ) ) {
+		GlobalUse( ent, ent, activator );
+		return;
+	}
+
 	t = NULL;
 	while ( (t = G_Find (t, FOFS(targetname), string)) != NULL ) {
-		if ( t == ent ) {
+		if ( t == ent && !scriptUse ) {
 			trap->Print ("WARNING: Entity used itself.\n");
 		} else {
 			if ( t->use ) {
@@ -632,6 +639,14 @@ void G_UseTargets2( gentity_t *ent, gentity_t *activator, const char *string ) {
 		}
 	}
 }
+void G_UseTargets2( gentity_t *ent, gentity_t *activator, const char *string ) {
+	G_DispatchTargets( ent, activator, string, qfalse );
+}
+
+void G_ScriptUseTargets( gentity_t *ent, const char *target ) {
+	G_DispatchTargets( ent, ent, target, level.gametype == GT_SINGLE_PLAYER );
+}
+
 /*
 ==============================
 G_UseTargets
@@ -1040,6 +1055,12 @@ void G_FreeEntity( gentity_t *ed ) {
 		return;
 	}
 
+	// A scripted breakable can destroy itself before its ROFF ends.
+	// Retire that motion before the server recycles the entity number.
+	if ( level.gametype == GT_SINGLE_PLAYER && ed->r.mIsRoffing ) {
+		trap->ROFF_Purge_Ent( ed->s.number );
+	}
+
 	//rww - this may seem a bit hackish, but unfortunately we have no access
 	//to anything ghoul2-related on the server and thus must send a message
 	//to let the client know he needs to clean up all the g2 stuff for this
@@ -1354,9 +1375,23 @@ void G_KillBox (gentity_t *ent) {
 			continue;
 		}
 
-		if ( level.gametype == GT_SINGLE_PLAYER && hit->s.number < MAX_CLIENTS && ent->s.number < MAX_CLIENTS )
-		{ //NicJK campaign: co-op players never telefrag each other (SP has one player)
-			continue;
+		if ( level.gametype == GT_SINGLE_PLAYER )
+		{
+			// SP's G_KillBox checks contents after the broad-phase query.
+			// Non-solid doubles can share a mark with a live cinematic NPC.
+			if ( ent->s.eType == ET_NPC )
+			{
+				if ( hit->client->ps.stats[STAT_HEALTH] <= 0 || !(hit->r.contents & CONTENTS_BODY) )
+					continue;
+			}
+			else
+			{
+				// Co-op players never telefrag each other. As in SP, only
+				// actors with overlapping contents can block a player spawn.
+				if ( (ent->s.number < MAX_CLIENTS && hit->s.number < MAX_CLIENTS) ||
+					!(hit->r.contents & ent->r.contents) )
+					continue;
+			}
 		}
 
 		// nail it
@@ -1641,6 +1676,8 @@ void G_EntitySound( gentity_t *ent, int channel, int soundIndex ) {
 	te->s.eventParm = soundIndex;
 	te->s.clientNum = ent->s.number;
 	te->s.trickedentindex = channel;
+	if ( level.gametype == GT_SINGLE_PLAYER && channel == CHAN_VOICE_GLOBAL )
+		te->r.svFlags |= SVF_BROADCAST;
 }
 
 //To make porting from SP easier.
@@ -1869,6 +1906,18 @@ void TryUse( gentity_t *ent )
 		}
 	}
 
+	// SP checks the ground entity, so a player standing on the hatch can
+	// board without aiming a use trace back down through their feet.
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->s.number < MAX_CLIENTS &&
+		ent->client->ps.groundEntityNum >= MAX_CLIENTS && ent->client->ps.groundEntityNum < ENTITYNUM_WORLD ) {
+		gentity_t *walker = &g_entities[ent->client->ps.groundEntityNum];
+		if ( walker->inuse && walker->genericValue15 == 1 && walker->m_pVehicle &&
+			walker->m_pVehicle->m_pVehicleInfo->type == VH_WALKER && !walker->m_pVehicle->m_pPilot ) {
+			walker->m_pVehicle->m_pVehicleInfo->Board( walker->m_pVehicle, (bgEntity_t *)ent );
+			return;
+		}
+	}
+
 	if (ent->client->jetPackOn)
 	{ //can't use anything else to jp is off
 		goto tryJetPack;
@@ -1957,6 +2006,9 @@ void TryUse( gentity_t *ent )
 		!ent->client->ps.zoomMode)
 	{ //if target is a vehicle then perform appropriate checks
 		Vehicle_t *pVeh = target->m_pVehicle;
+				if ( level.gametype == GT_SINGLE_PLAYER && target->genericValue15 == 1 &&
+					pVeh->m_pVehicleInfo && pVeh->m_pVehicleInfo->type == VH_WALKER &&
+					ent->client->ps.groundEntityNum != target->s.number ) return;
 
 		if (pVeh->m_pVehicleInfo)
 		{
@@ -2304,10 +2356,10 @@ void G_ROFF_NotetrackCallback( gentity_t *cent, const char *notetrack)
 	{
 		if (addlArg) //including an additional argument means reset to original position before loop
 		{
-			VectorCopy(cent->s.origin2, cent->s.pos.trBase);
-			VectorCopy(cent->s.origin2, cent->r.currentOrigin);
-			VectorCopy(cent->s.angles2, cent->s.apos.trBase);
-			VectorCopy(cent->s.angles2, cent->r.currentAngles);
+			VectorCopy(cent->roffStartOrigin, cent->s.pos.trBase);
+			VectorCopy(cent->roffStartOrigin, cent->r.currentOrigin);
+			VectorCopy(cent->roffStartAngles, cent->s.apos.trBase);
+			VectorCopy(cent->roffStartAngles, cent->r.currentAngles);
 		}
 
 		trap->ROFF_Play(cent->s.number, cent->roffid, qfalse);

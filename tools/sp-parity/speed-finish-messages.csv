@@ -1,0 +1,6 @@
+"Run","Engine","Map","Index","Kind","Abnormal process code","Message"
+"raceambush","sp","yavin1b","0","console","","Can't find scripts/yavin1/spawn_silent.IBI"
+"raceambush","sp","yavin1b","0","console","","WARNING: RunScript: Script was not found and could not be loaded!!! yavin1/spawn_silent"
+"raceambush","sp","yavin1b","0","console","","WARNING: 'cultist_01' : invalid affect() target"
+"racefinalnic","nic","yavin1b","0","console","","Can't find scripts/yavin1/spawn_silent.IBI"
+"racefinalnic","nic","yavin1b","0","console","","WARNING: 'cultist_01' : invalid affect() target"

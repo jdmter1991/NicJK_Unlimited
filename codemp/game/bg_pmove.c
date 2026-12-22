@@ -31,6 +31,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #ifdef _GAME
 	#include "g_local.h"
+	#include "g_nav.h"
 #elif _CGAME
 	#include "cgame/cg_local.h"
 #elif UI_BUILD
@@ -1737,6 +1738,14 @@ qboolean PM_ForceJumpingUp(void)
 	return qfalse;
 }
 
+// SP NPC_SetAnim and ICARUS own each held channel until its timer runs
+// out or an explicit animation replaces it. Passive movement transitions
+// and weapon idles are lower priority. Do not block physics or attacks.
+static qboolean PM_CampaignNPCHold( int timer )
+{
+	return pm->gametype == GT_SINGLE_PLAYER && pm->ps->clientNum >= MAX_CLIENTS && timer != 0;
+}
+
 static void PM_JumpForDir( void )
 {
 	int anim = BOTH_JUMP1;
@@ -1765,7 +1774,7 @@ static void PM_JumpForDir( void )
 		anim = BOTH_JUMP1;
 		pm->ps->pm_flags &= ~PMF_BACKWARDS_JUMP;
 	}
-	if(!BG_InDeathAnim(pm->ps->legsAnim))
+	if ( !BG_InDeathAnim(pm->ps->legsAnim) && !PM_CampaignNPCHold( pm->ps->legsTimer ) )
 	{
 		PM_SetAnim(SETANIM_LEGS,anim,SETANIM_FLAG_OVERRIDE);
 	}
@@ -6178,6 +6187,13 @@ PM_WalkMove
 
 ===================
 */
+static qboolean PM_CampaignWalker( void )
+{
+	return pm->gametype == GT_SINGLE_PLAYER && pm->ps->clientNum >= MAX_CLIENTS &&
+		pm_entSelf && pm_entSelf->s.eType == ET_NPC && pm_entSelf->s.NPC_class != CLASS_VEHICLE
+		? qtrue : qfalse;
+}
+
 static void PM_WalkMove( void ) {
 	int			i;
 	vec3_t		wishvel;
@@ -6276,6 +6292,18 @@ static void PM_WalkMove( void ) {
 	{//NPC
 		bgEntity_t *pEnt = pm_entSelf;
 
+#ifdef _GAME
+		// In SP the aim can follow another actor while the feet follow the route.
+		if ( PM_CampaignWalker() && NPC_CinematicPointMove( &g_entities[pm->ps->clientNum] ) &&
+			(fmove != 0.0f || smove != 0.0f) )
+		{
+			VectorCopy( pm->ps->moveDir, wishdir );
+			wishspeed = pm->ps->speed;
+			VectorScale( wishdir, wishspeed, wishvel );
+			npcMovement = qtrue;
+		}
+		else
+#endif
 		if (pEnt && pEnt->s.NPC_class == CLASS_VEHICLE)
 		{
 			// If The UCmds Were Set, But Never Converted Into A MoveDir, Then Make The WishDir From UCmds
@@ -6366,7 +6394,13 @@ static void PM_WalkMove( void ) {
 	}
 	else
 	{
-		accelerate = realaccelerate;
+		// SP's ground acceleration lets scripted walks at 55 units/s
+		// overcome stop-speed friction (100 * 6). MP's 10 * 55 does
+		// not, and reduces the actor to a single frame of acceleration.
+		if ( PM_CampaignWalker() )
+			accelerate = pm_sp_accelerate;
+		else
+			accelerate = realaccelerate;
 	}
 
 	if (moveStyle == MV_TRIBES && pm->cmd.buttons & BUTTON_DASH) { //Truly a terrible way to do this but let us use the old way of accel because it lets us change direction as we expect at speed, but past a point don't let us gain any magnitute of speed from it, just the turns
@@ -6423,6 +6457,13 @@ static void PM_WalkMove( void ) {
 				pm->ps->velocity[2] -= pm->ps->gravity * pml.frametime; //cap frametime here since its capped elsewhere? or uncap? or?
 	}
 
+
+	// A purely downward velocity has no tangent on a level floor.
+	// Renormalizing the overclip remainder would turn it into a bounce.
+	if ( pm->gametype == GT_SINGLE_PLAYER && pm->ps->clientNum >= MAX_CLIENTS &&
+		pm->ps->groundEntityNum != ENTITYNUM_NONE && pml.groundTrace.plane.normal[2] == 1.0f &&
+		!pm->ps->velocity[0] && !pm->ps->velocity[1] && pm->ps->velocity[2] < 0.0f )
+		pm->ps->velocity[2] = 0.0f;
 
 	vel = VectorLength(pm->ps->velocity);
 
@@ -6841,7 +6882,8 @@ static void PM_CrashLand(void) {
 		PM_SetAnim(SETANIM_BOTH, fjAnim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
 	}
 	// decide which landing animation to use
-	else if (!BG_InRoll(pm->ps, pm->ps->legsAnim) && pm->ps->inAirAnim && !pm->ps->m_iVehicleNum)
+	else if (!BG_InRoll(pm->ps, pm->ps->legsAnim) && pm->ps->inAirAnim && !pm->ps->m_iVehicleNum &&
+		!PM_CampaignNPCHold( pm->ps->legsTimer ))
 	{ //only play a land animation if we transitioned into an in-air animation while off the ground
 		if (!BG_SaberInSpecial(pm->ps->saberMove))
 		{
@@ -6854,7 +6896,10 @@ static void PM_CrashLand(void) {
 		}
 	}
 
-	if (pm->ps->weapon != WP_SABER && pm->ps->weapon != WP_MELEE && !PM_IsRocketTrooper())
+	// A newly spawned actor can already be performing a script on first
+	// ground contact. WP_NONE maps to TORSO_DROPWEAP1 in the MP table.
+	if (!PM_CampaignNPCHold( pm->ps->torsoTimer ) &&
+		pm->ps->weapon != WP_SABER && pm->ps->weapon != WP_MELEE && !PM_IsRocketTrooper())
 	{ //saber handles its own anims
 		//This will push us back into our weaponready stance from the land anim.
 		if (pm->ps->weapon == WP_DISRUPTOR && pm->ps->zoomMode == 1)
@@ -6879,7 +6924,7 @@ static void PM_CrashLand(void) {
 		(pm->ps->legsAnim) == BOTH_WALL_RUN_LEFT ||
 		(pm->ps->legsAnim) == BOTH_WALL_RUN_RIGHT)
 	{ //Only set the timer if we're in an anim that can be interrupted (this would not be, say, a flip)
-		if (!BG_InRoll(pm->ps, pm->ps->legsAnim) && pm->ps->inAirAnim)
+		if (!BG_InRoll(pm->ps, pm->ps->legsAnim) && pm->ps->inAirAnim && !PM_CampaignNPCHold( pm->ps->legsTimer ))
 		{
 			if (!BG_SaberInSpecial(pm->ps->saberMove) || pm->ps->weapon != WP_SABER)
 			{
@@ -7149,10 +7194,7 @@ static void PM_GroundTraceMissed( void ) {
 		point[2] -= 64;
 
 		pm->trace (&trace, pm->ps->origin, pm->mins, pm->maxs, point, pm->ps->clientNum, pm->tracemask);
-		if ( pm->ps->legsAnim == BOTH_FORCEHEAL_START && pm->ps->legsTimer > 0 )
-		{//NicJK campaign: a held healing kneel (Rosh while the Kothos twins heal him) stays, even a unit off the floor
-		}
-		else if ( trace.fraction == 1.0 || pm->ps->pm_type == PM_FLOAT ) {
+		if ( (trace.fraction == 1.0 || pm->ps->pm_type == PM_FLOAT) && !PM_CampaignNPCHold( pm->ps->legsTimer ) ) {
 			if ( pm->ps->velocity[2] <= 0 && !(pm->ps->pm_flags&PMF_JUMP_HELD))
 			{
 				//PM_SetAnim(SETANIM_LEGS,BOTH_INAIR1,SETANIM_FLAG_OVERRIDE);
@@ -7269,12 +7311,14 @@ static void PM_GroundTrace( void ) {
 			Com_Printf("%i:kickoff\n", c_pmove);
 		}
 		// go into jump animation
-		if ( pm->cmd.forwardmove >= 0 ) {
-			PM_ForceLegsAnim( BOTH_JUMP1 );
-			pm->ps->pm_flags &= ~PMF_BACKWARDS_JUMP;
-		} else {
-			PM_ForceLegsAnim( BOTH_JUMPBACK1 );
-			pm->ps->pm_flags |= PMF_BACKWARDS_JUMP;
+		if ( !PM_CampaignNPCHold( pm->ps->legsTimer ) ) {
+			if ( pm->cmd.forwardmove >= 0 ) {
+				PM_ForceLegsAnim( BOTH_JUMP1 );
+				pm->ps->pm_flags &= ~PMF_BACKWARDS_JUMP;
+			} else {
+				PM_ForceLegsAnim( BOTH_JUMPBACK1 );
+				pm->ps->pm_flags |= PMF_BACKWARDS_JUMP;
+			}
 		}
 
 		pm->ps->groundEntityNum = ENTITYNUM_NONE;
@@ -7389,6 +7433,13 @@ static void PM_GroundTrace( void ) {
 		}
 
 		PM_CrashLand();
+
+		// JA SP PM_GroundTrace consumes the vertical impact when no
+		// movement is requested. Otherwise WalkMove can renormalize an
+		// overclip residual to the full impact speed on the next step.
+		if ( pm->gametype == GT_SINGLE_PLAYER && !pm->cmd.forwardmove &&
+			!pm->cmd.rightmove && pm_flying != FLY_HOVER && pm->ps->velocity[2] <= 0 )
+			pm->ps->velocity[2] = 0;
 
 #ifdef _GAME
 		if (pm->ps->clientNum < MAX_CLIENTS &&
@@ -10421,6 +10472,19 @@ static qboolean PM_JAPlusSpecialJumpCanAttack( void )
 }
 #endif
 
+#ifdef _GAME
+static qboolean PM_CampaignUnarmedHumanoid( void )
+{
+	if ( pm->gametype != GT_SINGLE_PLAYER || pm->ps->clientNum < MAX_CLIENTS ||
+		pm->ps->weapon != WP_NONE || pm->cmd.weapon != WP_NONE || !pm_entSelf ||
+		pm->ps->m_iVehicleNum || pm_entSelf->s.NPC_class == CLASS_VEHICLE )
+		return qfalse;
+
+	const int idx = pm_entSelf->localAnimIndex;
+	return idx >= 0 && idx < bgNumAllAnims && bgAllAnims[idx].campaignHumanoid;
+}
+#endif
+
 static void PM_Weapon( void )
 {
 	int		addTime;
@@ -10430,6 +10494,18 @@ static void PM_Weapon( void )
 	qboolean vehicleRocketLock = qfalse;
 
 #ifdef _GAME
+	// SP selects an unarmed torso after locomotion has chosen the legs.
+	if ( PM_CampaignNPCHold( pm->ps->torsoTimer ) &&
+		(pm->ps->torsoAnim == BOTH_FORCEHEAL_START || pm->ps->torsoAnim == BOTH_FORCEHEAL_STOP) &&
+		Rosh_InHealPose( (gentity_t *)pm_entSelf ) )
+		return;
+	if ( PM_CampaignUnarmedHumanoid() )
+		return;
+	if ( PM_CampaignNPCHold( pm->ps->torsoTimer ) &&
+		((pm->ps->torsoAnim >= BOTH_CIN_1 && pm->ps->torsoAnim <= BOTH_CIN_50) ||
+		 (pm->ps->weapon == WP_NONE && pm->cmd.weapon == WP_NONE)) )
+		return;
+
 	if (pm->ps->clientNum >= MAX_CLIENTS &&
 		pm->ps->weapon == WP_NONE &&
 		pm->cmd.weapon == WP_NONE &&
@@ -10845,8 +10921,11 @@ if (pm->ps->duelInProgress)
 			PM_WeaponLightsaber();
 		killAfterItem = 1;
 	}
-	else if (pm->ps->weapon != WP_EMPLACED_GUN)
+	else if (pm->ps->weapon != WP_EMPLACED_GUN &&
+		!(pm->gametype == GT_SINGLE_PLAYER && pm->ps->clientNum >= MAX_CLIENTS))
 	{
+		// In SP the state of an NPC's blades is independent of which
+		// weapon is currently in its hand.
 		pm->ps->saberHolstered = 0;
 	}
 
@@ -11220,7 +11299,7 @@ if (pm->ps->duelInProgress)
 		PM_StartTorsoAnim( WeaponReadyAnim[pm->ps->weapon] );
 	}
 	else if (PM_CanSetWeaponAnims() &&
-		pm->ps->weapon == WP_MELEE)
+		!PM_CampaignNPCHold( pm->ps->torsoTimer ) && pm->ps->weapon == WP_MELEE)
 	{
 		if (pm->ps->weaponTime <= 0 &&
 			pm->ps->forceHandExtend == HANDEXTEND_NONE)
@@ -13529,7 +13608,15 @@ void BG_G2PlayerAngles(void *ghoul2, int motionBolt, entityState_t *cent, int ti
 	static float		dif;
 	static float		dest;
 	static float		speed; //, speed_dif, speed_desired;
-	static const float	lookSpeed = 1.5f;
+#ifdef _CGAME
+	const qboolean sceneActor = cent->eType == ET_NPC && (unsigned)cent->number < MAX_GENTITIES &&
+		CG_CampaignActor( &cg_entities[cent->number] );
+	// BG_UpdateLookAngles applies a factor of 0.1. SP uses 0.15 times the
+	// interpolation fraction between the two displayed snapshots.
+	const float lookSpeed = sceneActor ? 1.5f * Com_Clamp( 0, 1, cg.frameInterpolation ) : 1.5f;
+#else
+	const float lookSpeed = 1.5f;
+#endif
 #ifdef BONE_BASED_LEG_ANGLES
 	static float		legBoneYaw;
 #endif
@@ -13730,6 +13817,33 @@ void BG_G2PlayerAngles(void *ghoul2, int motionBolt, entityState_t *cent, int ti
 	{ //swing instantly on vehicles
 		*lYawAngle = legsAngles[YAW];
 	}
+#ifdef _CGAME
+	else if ( sceneActor && !cent->heldByClient && !emplaced )
+	{
+		// SP faces the walking direction up to 60 degrees from the scripted
+		// facing. The legs trail a pivot by at most ten degrees per draw.
+		const float facing = cent_lerpAngles[YAW];
+		const qboolean moving = cent->groundEntityNum != ENTITYNUM_NONE && (velocity[0] || velocity[1]);
+		const float limit = moving ? 5.0f : 10.0f;
+		float offset = 0;
+		if ( moving )
+		{
+			vectoangles( velocity, velAng );
+			offset = AngleSubtract( velAng[YAW], facing );
+			if ( fabsf( offset ) > 150 )
+				offset = 0;
+			offset = Com_Clamp( -60, 60, offset );
+			if ( dir == 3 || dir == 4 || dir == 5 )
+				offset = -offset;
+		}
+		const float delta = AngleSubtract( facing + offset, *lYawAngle );
+		const float step = delta * Com_Clamp( 0, 1, cg.frameInterpolation );
+		const float turn = *lYawAngle + Com_Clamp( -limit, limit, step );
+		const float yaw = facing + Com_Clamp( -60, 60, AngleSubtract( turn, facing ) );
+		*lYawing = AngleSubtract( yaw, *lYawAngle ) != 0;
+		*lYawAngle = AngleNormalize180( yaw );
+	}
+#endif
 	else
 	{
 		BG_SwingAngles( legsAngles[YAW], /*40*/0, 90, 0.65f, lYawAngle, lYawing, frametime );
@@ -15210,7 +15324,8 @@ void PmoveSingle (pmove_t *pmove) {
 
 	// make sure walking button is clear if they are running, to avoid
 	// proxy no-footsteps cheats
-	if ( abs( pm->cmd.forwardmove ) > 64 || abs( pm->cmd.rightmove ) > 64 ) {
+	if ( (abs( pm->cmd.forwardmove ) > 64 || abs( pm->cmd.rightmove ) > 64) &&
+		!PM_CampaignWalker() ) {
 		pm->cmd.buttons &= ~BUTTON_WALKING;
 	}
 
@@ -16362,6 +16477,14 @@ void PmoveSingle (pmove_t *pmove) {
 		// footstep events / legs animations
 		PM_Footsteps();
 	}
+
+#ifdef _GAME
+	// Respect independent upper-body holds. Once released, drop the scene
+	// bank on both channels in the same tick, including custom humanoids.
+	if ( PM_CampaignUnarmedHumanoid() && !pm->ps->torsoTimer &&
+		pm->ps->torsoAnim != pm->ps->legsAnim )
+		PM_SetAnim( SETANIM_TORSO, pm->ps->legsAnim, SETANIM_FLAG_NORMAL );
+#endif
 
 	PM_ManualBlockStance();	// NicJK: the Manual Block Button's stance
 

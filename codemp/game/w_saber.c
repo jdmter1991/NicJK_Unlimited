@@ -3654,6 +3654,14 @@ void WP_SaberDamageAdd( int trVictimEntityNum, vec3_t trDmgDir, vec3_t trDmgSpot
 	}
 }
 
+static qboolean SaberCampaignBrush( const gentity_t *self, const gentity_t *hit )
+{
+	return level.gametype == GT_SINGLE_PLAYER && self->s.number < MAX_CLIENTS &&
+		hit->inuse && hit->takedamage && !hit->client && hit->health > 0 &&
+		(hit->flags & FL_DMG_BY_SABER_ONLY) && hit->classname &&
+		!Q_stricmp( hit->classname, "func_breakable" );
+}
+
 void WP_SaberApplyDamage( gentity_t *self )
 {
 	int i;
@@ -3669,7 +3677,7 @@ void WP_SaberApplyDamage( gentity_t *self )
 		victim = &g_entities[victimEntityNum[i]];
 
 // nmckenzie: SABER_DAMAGE_WALLS
-		if ( !victim->client )
+		if ( !victim->client && !SaberCampaignBrush( self, victim ) )
 		{
 			totalDmg[i] *= g_saberWallDamageScale.value;
 		}
@@ -4318,6 +4326,24 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 		}
 
 		saberTraceDone = qtrue;
+	}
+
+	// SP accumulates blade travel through a brush before actor wound timers.
+	// An exiting sweep starts solid, so fraction alone can report zero travel.
+	if ( level.gametype == GT_SINGLE_PLAYER && tr.entityNum >= 0 &&
+		tr.entityNum < ENTITYNUM_WORLD && (tr.startsolid || tr.fraction < 1.0f) &&
+		SaberCampaignBrush( self, &g_entities[tr.entityNum] ) &&
+		!self->client->ps.saberInFlight )
+	{
+		const float inside = tr.allsolid ? 1.0f : tr.startsolid ? 0.5f : 1.0f - tr.fraction;
+		const int move = self->client->ps.saberMove;
+		const float rate = (BG_SaberInAttack( move ) || BG_SaberInTransitionAny( move )) ? 1.0f : 0.1f;
+		float length;
+		VectorSubtract( saberEnd, saberStart, dir );
+		length = VectorNormalize( dir );
+		WP_SaberDamageAdd( tr.entityNum, dir, tr.startsolid ? saberStart : tr.endpos,
+			(int)(length * inside * rate), qfalse, 0 );
+		return qfalse;
 	}
 
 	if ( self->client->ps.saberAttackWound < level.time

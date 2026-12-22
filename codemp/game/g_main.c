@@ -416,13 +416,19 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	G_CacheMapname( &mapname );
 	trap->Cvar_Register( &ckSum, "sv_mapChecksum", "", CVAR_ROM );
 
-	navCalculatePaths	= ( trap->Nav_Load( mapname.string, ckSum.integer ) == qfalse );
+	// Campaign graphs include linked script goals. Keep their caches separate
+	// from standard multiplayer graphs and older campaign saves.
+	NAV_ClearStoredWaypoints();
+	navCalculatePaths = ( trap->Nav_Load( level.gametype == GT_SINGLE_PLAYER ?
+		va( "%s_sp1", mapname.string ) : mapname.string, ckSum.integer ) == qfalse );
 
 	// parse the key/value pairs and spawn gentities
 	G_CampaignInit();	// NicJK campaign: the spawn target of this map load
 	G_CampaignCameraInit();	// NicJK campaign: the script camera
 	G_ICARUS_ClearPlayerLocks();	// NicJK campaign: no script player lock survives a level change
+	G_RailReset();
 	G_SpawnEntitiesFromString(qfalse);
+	G_RailInit();
 
 	//setup the warp functionality, and database stuff - japro
 	G_SpawnWarpLocationsFromCfg();
@@ -3369,7 +3375,7 @@ runicarus:
 		{
 			SetNPCGlobals( ent );
 		}
-		trap->ICARUS_MaintainTaskManager(ent->s.number);
+		G_MaintainIcarus( ent->s.number );
 		RestoreNPCGlobals();
 	}
 }
@@ -3407,7 +3413,8 @@ void NAV_CheckCalcPaths( void )
 		}
 		else
 #endif
-		if ( trap->Nav_Save( mapname.string, ckSum.integer ) == qfalse )
+		if ( trap->Nav_Save( level.gametype == GT_SINGLE_PLAYER ?
+			va( "%s_sp1", mapname.string ) : mapname.string, ckSum.integer ) == qfalse )
 		{
 			Com_Printf("Unable to save navigations data for map \"%s\" (checksum:%d)\n", mapname.string, ckSum.integer );
 		}
@@ -3833,6 +3840,11 @@ void G_RunFrame( int levelTime ) {
 	level.previousTime = level.time;
 	level.time = levelTime;
 	G_CampaignUpdateScriptPlayer();	// NicJK campaign: who the map scripts' "player" is
+	if ( G_CampaignMenuActive() ) {
+		// Keep the menu clock and reliable commands alive, but the completed
+		// world's scripts, combat and movers must not advance during selection.
+		return;
+	}
 	GProf_FrameBegin();
 
 	// g_fastJPTrace: a safety net for JP_HackScanEnd. Should an entity beyond the player slots have
@@ -4476,7 +4488,7 @@ void G_RunFrame( int levelTime ) {
 			}
 
 			GPZ_PUSH( GPZ_ICARUS );
-			trap->ICARUS_MaintainTaskManager(ent->s.number);
+			G_MaintainIcarus( ent->s.number );
 			GPZ_POP();
 
 			G_RunClient( ent );
@@ -4571,6 +4583,7 @@ void G_RunFrame( int levelTime ) {
 #ifdef _G_FRAME_PERFANAL
 	trap->PrecisionTimer_Start(&timer_ClientEndframe);
 #endif
+	G_RailFrame();
 	G_CampaignCameraFrame();	// NicJK campaign: the script camera (g_camera.c)
 
 	// perform final fixups on the players
@@ -4723,8 +4736,10 @@ static void G_ICARUS_Lerp2End( void ) {
 	Q3_Lerp2End( sharedMem->entID, sharedMem->taskID, sharedMem->duration );
 }
 static void G_ICARUS_Use( void ) {
-	T_G_ICARUS_USE *sharedMem = &gSharedBuffer.use;
-	Q3_Use( sharedMem->entID, sharedMem->target );
+	// A target can start another ICARUS command before G_Find reaches the
+	// remaining targets. Keep the name stable across nested engine calls.
+	const T_G_ICARUS_USE request = gSharedBuffer.use;
+	Q3_Use( request.entID, request.target );
 }
 static void G_ICARUS_Kill( void ) {
 	T_G_ICARUS_KILL *sharedMem = &gSharedBuffer.kill;

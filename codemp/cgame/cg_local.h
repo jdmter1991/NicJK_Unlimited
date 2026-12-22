@@ -547,6 +547,18 @@ typedef struct centity_s {
 
 	int				weapon;
 
+	int				campaignHandModel;	// script prop on G2 slot 4
+	struct {
+		int blinkAt, closedUntil;   // -1 holds the eyelids shut until an open command
+		int idleAt, expression, expressionUntil;
+		qboolean closed;
+		int traceAnim, traceVoice;
+		void *eyeModel;
+		int eyeBolt, eyeTime, lastVolume, nextPoseTrace;
+		int traceFeet[2];
+		qboolean traceFeetReady;
+		vec3_t eyePoint, eyeAngles, bob, targetBob;
+	} campaignFace;
 	void			*ghoul2weapon; //rww - pointer to ghoul2 instance of the current 3rd person weapon
 
 	float			radius;
@@ -2951,6 +2963,7 @@ void CG_CreateBBRefEnts(entityState_t *s1, vec3_t origin );
 void CG_InitG2Weapons(void);
 void CG_ShutDownG2Weapons(void);
 // NicJK pose layers (cg_pose.c)
+void CG_PoseBeginScene( centity_t *cent );
 void CG_PoseThink( centity_t *cent, const vec3_t rootAngles );
 void CG_PoseArmIK( centity_t *cent, const vec3_t rootAngles );
 void CG_PoseFlinch( centity_t *cent, int health );
@@ -3003,6 +3016,8 @@ extern cgameImport_t *trap;
 
 // cg_camera.c - NicJK campaign: the SP script camera
 qboolean	CG_CampaignCameraOn( void );
+qboolean	CG_CampaignActor( const centity_t *cent );
+qboolean	CG_CampaignViewing( int num );
 qboolean	CG_CampaignCameraView( void );
 void		CG_CampaignCameraShakeView( void );
 void		CG_CampaignCameraDraw2D( void );
@@ -3015,6 +3030,11 @@ qboolean	CG_CampaignVideoPlaying( void );
 qboolean	CG_CampaignVideoDraw( void );
 // cg_campaignui.c - NicJK campaign: SP's campaign screens (objectives, mission failed, scroll text, end credits)
 void		CG_CampaignUIInit( void );
+void		CG_MissionClose( void );
+qboolean	CG_MissionMenuDraw( void );
+qboolean	CG_MissionKey( int key, qboolean down );
+qboolean	CG_MissionMouse( int x, int y );
+void		CG_MissionNav_f( void );
 qboolean	CG_CampaignUIDraw( void );
 qboolean	CG_CampaignUIHUDShown( void );
 const float	*CG_CampaignUITextColor( int which, const float *color );	// which: campaignTextColor_t (bg_campaign.h)
@@ -3024,4 +3044,5 @@ void		CG_CampaignObjectives_f( void );
 void		CG_CampaignScrollText_f( void );
 void		CG_CampaignLCARSText_f( void );
 void		CG_CampaignCredits_f( void );
+void		CG_CampaignFace_f( void );
 void		CG_CampaignDissolve_f( void );

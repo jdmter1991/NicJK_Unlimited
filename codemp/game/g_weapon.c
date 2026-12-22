@@ -581,6 +581,43 @@ BLASTER
 ======================================================================
 */
 
+static void WP_TraceSetStart( gentity_t *ent, vec3_t start, vec3_t mins, vec3_t maxs );
+static int SPW_SkillDamage( gentity_t *ent, int easy, int normal, int hard, int player );
+
+// OpenJK SP wp_blaster_rifle.cpp. Players, map shooters and vehicle guns
+// use their own weapon handling. Only campaign NPCs use these weapon rules.
+static qboolean SPW_IsCampaignShooter( const gentity_t *ent )
+{
+	return level.gametype == GT_SINGLE_PLAYER && ent->NPC && ent->client
+		&& ent->client->NPC_class != CLASS_VEHICLE;
+}
+
+static int SPW_BlasterVelocity( const gentity_t *ent )
+{
+	if ( ent->client->NPC_class == CLASS_BOBAFETT )
+	{
+		return 2300;
+	}
+	return g_npcspskill.integer < 2 ? 1150 : 1610;
+}
+
+static void SPW_BlasterAim( const gentity_t *ent, qboolean altFire, vec3_t angs )
+{
+	float spread = altFire ? 1.5f : 0.5f;
+	if ( (ent->client->ps.fd.forcePowersActive & (1 << FP_SEE))
+		&& ent->client->ps.fd.forcePowerLevel[FP_SEE] >= FORCE_LEVEL_2 )
+	{
+		return;
+	}
+	if ( !altFire && (ent->client->NPC_class == CLASS_STORMTROOPER
+		|| ent->client->NPC_class == CLASS_SWAMPTROOPER) )
+	{
+		spread += (6 - ent->NPC->currentAim) * 0.25f;
+	}
+	angs[PITCH] += Q_flrand( -1.0f, 1.0f ) * spread;
+	angs[YAW] += Q_flrand( -1.0f, 1.0f ) * spread;
+}
+
 //---------------------------------------------------------
 void WP_FireBlasterMissile( gentity_t *ent, vec3_t start, vec3_t dir, qboolean altFire )
 //---------------------------------------------------------
@@ -589,7 +626,14 @@ void WP_FireBlasterMissile( gentity_t *ent, vec3_t start, vec3_t dir, qboolean a
 	int	damage		= BLASTER_DAMAGE;
 	gentity_t *missile;
 
-	if (ent->s.eType == ET_NPC)
+	const qboolean campaignNPC = SPW_IsCampaignShooter( ent );
+	if ( campaignNPC )
+	{
+		velocity = SPW_BlasterVelocity( ent );
+		damage = ent->client->NPC_class == CLASS_BOBAFETT ? 20 : SPW_SkillDamage( ent, 6, 12, 16, 20 );
+		WP_TraceSetStart( ent, start, vec3_origin, vec3_origin );
+	}
+	else if (ent->s.eType == ET_NPC)
 	{ //animent
 		if (JK2O_TWEAKWEAPONS & WT_TRIBES) {
 			velocity = 10440 * JK2O_PROJVELOCITYSCALE;//10440 but thats too fast?
@@ -605,7 +649,7 @@ void WP_FireBlasterMissile( gentity_t *ent, vec3_t start, vec3_t dir, qboolean a
 		velocity = 10440 * JK2O_PROJVELOCITYSCALE;//10440 but thats too fast?
 		damage = 6 * JK2O_WEAPONDAMAGESCALE;
 	}
-	missile = CreateMissileNew( start, dir, velocity, 10000, ent, altFire, qtrue, qtrue );
+	missile = CreateMissileNew( start, dir, velocity, 10000, ent, altFire, !campaignNPC, qtrue );
 
 	missile->classname = "blaster_proj";
 	missile->s.weapon = WP_BLASTER;
@@ -617,6 +661,10 @@ void WP_FireBlasterMissile( gentity_t *ent, vec3_t start, vec3_t dir, qboolean a
 
 	// we don't want it to bounce forever
 	missile->bounceCount = 8;
+	if ( campaignNPC )
+	{
+		return;
+	}
 
 	if (ent->client && !ent->client->sess.raceMode && (JK2O_TWEAKWEAPONS & WT_PROJECTILE_GRAVITY)) //JAPRO - Serverside - Give bullets gravity!
 		missile->s.pos.trType = TR_GRAVITY;
@@ -700,6 +748,14 @@ static void WP_FireBlaster( gentity_t *ent, qboolean altFire, int seed )
 	vec3_t  dir, angs;
 
 	vectoangles( forward, angs );
+
+	if ( SPW_IsCampaignShooter( ent ) )
+	{
+		SPW_BlasterAim( ent, altFire, angs );
+		AngleVectors( angs, dir, NULL, NULL );
+		WP_FireBlasterMissile( ent, muzzle, dir, altFire );
+		return;
+	}
 
 	if (ent && ent->client && JK2O_TWEAKWEAPONS & WT_TRIBES) { //Chaingun Overheat mechanic
 		if (ent->client->ps.jetpackFuel > 0) {
@@ -1640,9 +1696,72 @@ static void WP_BowcasterMainFire( gentity_t *ent, int seed )
 }
 
 //---------------------------------------------------------
+// SP bowcasters use the skill table for every NPC bolt, including charged
+// volleys. Only the alternate shot bounces. Keep the MP player path below.
+static void SPW_FireNPCBowcaster( gentity_t *ent, qboolean altFire )
+{
+	vec3_t start, angs, dir;
+	int i, count = 1;
+	const int damage = SPW_SkillDamage( ent, 12, 24, 36, 45 );
+
+	VectorCopy( muzzle, start );
+	WP_TraceSetStart( ent, start, vec3_origin, vec3_origin );
+	if ( !altFire )
+	{
+		count = ( level.time - ent->client->ps.weaponChargeTime ) / BOWCASTER_CHARGE_UNIT;
+		if ( count < 1 ) count = 1;
+		if ( count > 5 ) count = 5;
+		if ( !(count & 1) ) count--;
+	}
+
+	for ( i = 0; i < count; i++ )
+	{
+		gentity_t *missile;
+		float speed = 1300.0f;
+
+		if ( altFire )
+		{
+			VectorCopy( forward, dir );
+		}
+		else
+		{
+			speed *= 1.0f + Q_flrand( -1.0f, 1.0f ) * BOWCASTER_VEL_RANGE;
+			vectoangles( forward, angs );
+			if ( !(ent->client->ps.fd.forcePowersActive & (1 << FP_SEE))
+				|| ent->client->ps.fd.forcePowerLevel[FP_SEE] < FORCE_LEVEL_2 )
+			{
+				float spread = 0.5f + (6 - ent->NPC->currentAim) * 0.25f;
+				angs[PITCH] += Q_flrand( -1.0f, 1.0f ) * BOWCASTER_ALT_SPREAD * 0.2f;
+				angs[YAW] += (i + 0.5f) * BOWCASTER_ALT_SPREAD - count * 0.5f * BOWCASTER_ALT_SPREAD;
+				angs[PITCH] += Q_flrand( -1.0f, 1.0f ) * spread;
+				angs[YAW] += Q_flrand( -1.0f, 1.0f ) * spread;
+			}
+			AngleVectors( angs, dir, NULL, NULL );
+		}
+
+		missile = CreateMissileNew( start, dir, speed, 10000, ent, altFire, qfalse, qtrue );
+		missile->classname = altFire ? "bowcaster_alt_proj" : "bowcaster_proj";
+		missile->s.weapon = WP_BOWCASTER;
+		VectorSet( missile->r.maxs, BOWCASTER_SIZE, BOWCASTER_SIZE, BOWCASTER_SIZE );
+		VectorScale( missile->r.maxs, -1, missile->r.mins );
+		missile->damage = damage;
+		missile->dflags = DAMAGE_DEATH_KNOCKBACK;
+		missile->methodOfDeath = MOD_BOWCASTER;
+		missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+		if ( altFire ) missile->flags |= FL_BOUNCE;
+		missile->bounceCount = altFire ? 3 : 0;
+	}
+}
+
 static void WP_FireBowcaster( gentity_t *ent, qboolean altFire, int seed )
 //---------------------------------------------------------
 {
+	if ( SPW_IsCampaignShooter( ent ) )
+	{
+		SPW_FireNPCBowcaster( ent, altFire );
+		return;
+	}
+
 	if ( altFire )
 	{
 		if (JK2O_TWEAKWEAPONS & WT_TRIBES)
@@ -8222,9 +8341,9 @@ float NPC_ShotSpeed( gentity_t *self )
 	case WP_BRYAR_OLD:
 		return BRYAR_PISTOL_VEL;
 	case WP_BLASTER:
-		return BLASTER_VELOCITY;
+		return SPW_IsCampaignShooter( self ) ? SPW_BlasterVelocity( self ) : BLASTER_VELOCITY;
 	case WP_BOWCASTER:
-		return BOWCASTER_VELOCITY;
+		return SPW_IsCampaignShooter( self ) ? 1300 : BOWCASTER_VELOCITY;
 	case WP_REPEATER:
 		return REPEATER_VELOCITY;
 	case WP_DEMP2:

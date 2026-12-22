@@ -4096,7 +4096,11 @@ void Cmd_SaberAttackCycle_f(gentity_t* ent) // Niksata Edit
 		selectLevel = ent->client->ps.fd.saberAnimLevel;
 	}
 
-	if (level.gametype == GT_SIEGE &&
+	const int academyStyle = level.gametype == GT_SINGLE_PLAYER ? G_CampaignNextStyle( ent, selectLevel ) : SS_NONE;
+	if ( academyStyle ) {
+		selectLevel = academyStyle;
+	}
+	else if (level.gametype == GT_SIEGE &&
 		ent->client->siegeClass != -1 &&
 		bgSiegeClasses[ent->client->siegeClass].saberStance)
 	{ //we have a flag of useable stances so cycle through it instead
