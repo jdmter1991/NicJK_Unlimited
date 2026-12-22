@@ -1,0 +1,562 @@
+/*
+===========================================================================
+SWTORFX: the native runtime for SWTOR effects (.fxspec, .prt).
+
+This folder is the core. It reads the source formats and their compiled form, runs the effect graph and the particles,
+and hands out what to draw. It includes nothing of the engine, so the tests run it without a game.
+
+The same file must give the same graph here and in tools/swtorfx (Python): GraphToText is compared byte for byte.
+===========================================================================
+*/
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace swfx {
+
+typedef int64_t ticks_t;					// 100 ns steps, the source's own resolution
+static const ticks_t TICKS_PER_SECOND = 10000000;
+
+enum Kind {
+	K_MASTER, K_GROUP, K_EMITTER, K_ZAP, K_MODEL, K_PROJECTOR, K_LIGHT, K_SOUND3D, K_SOUND, K_TRANSFORMER, K_ARC,
+	K_ATTACHER, K_FOLLOWER, K_FADER, K_COUNT
+};
+
+enum Event {
+	EV_NEVER, EV_START, EV_STOP, EV_TIMEOUT, EV_TICK, EV_TARGET_ACHIEVED, EV_TARGETING_COMPLETE, EV_ARC_APEX, EV_ANIM_NOTE,
+	EV_COUNT
+};
+
+struct When {
+	Event				event;
+	ticks_t				delay;
+	std::vector<int>	nodes;				// whose event it is
+	When() : event( EV_NEVER ), delay( 0 ) {}
+};
+
+struct Ref {								// a field that names a place or another part
+	std::string			field;
+	std::string			word;				// "CASTER", "TARGET", ..., "-" when empty, "?" when unknown; "" when nodes are given
+	std::vector<int>	nodes;
+};
+
+typedef std::vector< std::pair<std::string, std::string> > Pairs;
+
+struct Node {
+	Kind				kind;
+	std::string			name;
+	std::vector<int>	owner;
+	When				start, stop;
+	ticks_t				timeout;
+	std::string			timer;
+	ticks_t				rate;
+	std::vector<Ref>	refs;
+	Pairs				params;				// "@name" -> the field it overrides; a plain name -> the value it must have
+	bool				paramsOff;			// the source switches the parameters off
+	Pairs				fields;				// fields that differ from the dictionary
+	std::vector<std::string> absent;
+	Pairs				unresolved;
+	Node() : kind( K_MASTER ), timeout( 0 ), timer( "NEVERFIRE" ), rate( 0 ), paramsOff( false ) {}
+
+	const char	*Value( const char *field ) const;		// as the source wrote it, NULL when it has no such field
+	const Ref	*FindRef( const char *field ) const;
+};
+
+struct Problem {
+	const char	*code;
+	int			node;
+	std::string	field, value;
+};
+
+struct Graph {
+	std::string	path, sha256;
+	size_t		size;
+	std::string	display, specKey, specName, nodeId;
+	std::string	doc;						// the artist's notes, mostly the parameters the effect takes
+	std::vector<Node> nodes;				// 0 is the master group
+	std::vector<Problem> problems;			// found while building; not part of the text
+	Graph() : size( 0 ) {}
+};
+
+const char *KindName( Kind k );
+const char *EventName( Event e );
+
+// The source .fxspec. False with a reason when it is not one, is damaged or is beyond the limits.
+bool GraphFromSource( const char *path, const void *data, size_t len, Graph &g, std::string &error );
+// The compiled .swfx text.
+void GraphToText( const Graph &g, std::string &out );
+bool GraphFromText( const char *data, size_t len, Graph &g, std::string &error );
+
+// h:mm:ss.fffffff. False when it is not a time.
+bool ParseTicks( const std::string &raw, ticks_t &out );
+
+std::string Sha256Hex( const void *data, size_t len );
+
+// ---------------------------------------------------------------- running an effect
+// Space: SWTOR's own units and axes (x, y up, z). The host converts at its border.
+struct Vec3 {
+	float x, y, z;
+	Vec3() : x( 0 ), y( 0 ), z( 0 ) {}
+	Vec3( float a, float b, float c ) : x( a ), y( b ), z( c ) {}
+};
+struct Frame {								// a place with a direction: p' = pos + p.x*ax + p.y*ay + p.z*az
+	Vec3 pos, ax, ay, az;
+	Frame() : ax( 1, 0, 0 ), ay( 0, 1, 0 ), az( 0, 0, 1 ) {}
+	Vec3 Point( const Vec3 &p ) const;
+	Frame Child( const Vec3 &offset, const Vec3 &degrees ) const;
+};
+bool ParseVec3( const char *raw, Vec3 &out );	// "(1,2,3)" and the sloppy forms the files have
+char CurveOf( const char *name );				// "SMOOTH" and so on, as Ease wants it
+float Ease( char curve, float x );
+Vec3 TurnedSize( const Vec3 &size, const Vec3 &degrees );	// a scale along the axes of something that is turned inside it
+
+class Host {								// what an effect asks its surroundings
+public:
+	virtual ~Host() {}
+	// The caster's or the target's bone; an empty name means the entity itself. False when there is no such entity.
+	virtual bool Place( bool target, const char *bone, Frame &out ) = 0;
+	virtual void PartStarted( int /*node*/ ) {}
+	virtual void PartStopped( int /*node*/ ) {}
+	virtual void PartPlaced( int /*node*/ ) {}			// after PartStarted, when all events of that moment are done: its place and size are final
+};
+
+enum TraceWhat { TR_START, TR_STOP, TR_EVENT, TR_REFUSED };
+struct TraceEntry {
+	ticks_t		at;
+	int			node;
+	TraceWhat	what;
+	Event		event;
+};
+
+/*
+One running effect. Rules, with what they rest on (counts over all 23,158 effects are in docs/swtorfx.md):
+- An event reaches every part that names its sender, whatever the state of the part's own group.
+- A stop does nothing to a part that is not running; it does not cancel a start that is still waiting.
+- At the same moment stops come before starts.
+- _fxTimeOut raises ONFXTIMEOUT and ends the master group. It ends another group when nothing listens to it and it is not the
+  editor's default of 10 s, which scenery that stays for good also has (inferred).
+- A ONESHOT group stops after its _fxFireRate when that is not 0; a TICKER group raises ONFXTICK every _fxFireRate.
+- A mover raises ONTARGETACHIEVED and then ONTARGETINGCOMPLETE when it is within its tolerance of the target.
+- A transformer changes the place, turn or scale of another part in that part's own space, or moves it between two places of the world.
+  With _trReverse every second pass runs back. What it has done stays when it ends.
+- A part takes over the scale of what it hangs on.
+Time inside Advance is exact, so the events do not depend on the frame rate while the places stand still.
+*/
+class Effect {
+public:
+	Effect( const Graph &graph, Host &host );
+
+	void SetParam( const std::string &name, const std::string &value );		// before Start
+	void Start();
+	void Stop();
+	void Advance( ticks_t dt );
+
+	bool Done() const { return done; }
+	bool Overrun() const { return overrun; }			// the effect sent itself more events than allowed and was ended
+	ticks_t Now() const { return now; }
+	bool Running( int node ) const { return parts[node].running; }
+	const Frame &Where( int node ) const { return parts[node].frame; }
+	const Vec3 &Size( int node ) const { return parts[node].size; }			// its scale, with that of what it hangs on
+	float Fade( int node ) const { return parts[node].fade; }				// what the faders have done to it
+	bool Target( int node, Frame &out ) const { return Resolve( node, g.nodes[node].FindRef( "_fxTargetName" ), "_fxTargetBoneName", out ); }
+	ticks_t Since( int node ) const { return parts[node].started; }
+	const Graph &GetGraph() const { return g; }
+
+	std::vector<TraceEntry> *trace;
+
+private:
+	enum What { W_STOP, W_START, W_TIMEOUT, W_TICK, W_SPENT, W_APEX, W_ARRIVED };
+	struct Pending {
+		ticks_t		at;
+		uint64_t	order;
+		int			node;
+		What		what;
+		uint32_t	run;					// timers belong to one run of a part
+	};
+	struct Later { bool operator()( const Pending &a, const Pending &b ) const; };
+	struct Part {
+		bool		running, moving, flown;	// flown: it has reached its target and stays with it
+		uint32_t	placed;					// the round in which its place was last worked out
+		uint32_t	run;
+		ticks_t		started;
+		Frame		frame;
+		float		speed, tolerance;
+		Vec3		legFrom, legTo;			// a straight piece of a mover's way; positions are taken from its start, not added up
+		ticks_t		legStart;
+		bool		leg;
+		std::vector<int> onStart, onStop;	// who listens, for starting and for stopping
+		Vec3		offset, turn, scale;	// its own, in the space of what it hangs on; transformers change them
+		Frame		base;					// what it hangs on, or where it began
+		Vec3		size, baseSize;
+		float		fade;
+		int			hang;					// the attacher that holds it now instead of its own field, or -1
+		const Ref	*attach, *from, *target;	// its own fields, looked up once
+		float		influence;				// how much the scale of what it hangs on moves it
+		bool		facing, fresh;			// fresh: started at this very moment, its place may still be put right
+		bool		pinned;					// a transformer or an arc gives its place in the world
+		Vec3		pin;
+		Part() : running( false ), moving( false ), flown( false ), placed( 0 ), run( 0 ), started( 0 ), speed( 0 ), tolerance( 0 ), legStart( 0 ), leg( false ),
+			scale( 1, 1, 1 ), size( 1, 1, 1 ), baseSize( 1, 1, 1 ), fade( 1 ), hang( -1 ), attach( NULL ), from( NULL ), target( NULL ), influence( 1 ), facing( false ), fresh( false ), pinned( false ) {}
+	};
+	struct Change {							// a transformer, an arc or a fader at work
+		int			node, asset;
+		ticks_t		length;
+		int			passes;
+		bool		back;					// every second pass runs backwards
+		struct Channel {
+			char	mode;					// 0: none, 'o': adds an offset, 'a': goes from one value to another
+			Vec3	from, to, added;
+			char	there[3], home[3];		// the curves of the three axes, forwards and backwards
+		} channel[4];						// place, turn, scale, fade
+		bool		world, tangent;			// between two places of the world; turned along the way
+		Vec3		start;
+		float		arc;
+	};
+
+	const Graph			&g;
+	Host				&host;
+	std::vector<Part>	parts;
+	std::vector<Pending> queue;				// a heap
+	std::vector< std::pair<std::string, std::string> > params;
+	std::vector<int>	movers;
+	std::vector<Change>	changes;
+	ticks_t				now;
+	uint64_t			order;
+	bool				done, overrun, ending, unsettled;
+	uint32_t			round;
+
+	void Push( ticks_t at, int node, What what );
+	void Fire( int node, Event e );
+	void StartPart( int node );
+	void StopPart( int node );
+	void End();
+	bool Allowed( const Node &n ) const;
+	bool Resolve( int node, const Ref *r, const char *boneField, Frame &out, Vec3 *size = NULL ) const;
+	bool MoverTarget( int node, Vec3 &out ) const;
+	bool Leg( int node );
+	void Place( int node, bool first );
+	void Hang( int node, bool keep );
+	void Begin( int node );
+	bool Apply( Change &c );
+	void Update();
+	void PlaceAll();
+	void Settle();
+	void PlaceTree( int node, int depth );
+	int Pick( int node, const Ref &r ) const;
+	void Move();
+	void Note( int node, TraceWhat what, Event e );
+
+	Effect( const Effect & );
+	Effect &operator=( const Effect & );
+};
+
+// ---------------------------------------------------------------- values and particle definitions
+class Random {								// small and repeatable; every particle and every field has its own number
+public:
+	explicit Random( uint32_t seed ) : s( seed * 2654435761u + 0x9E3779B9u ) {}
+	uint32_t Next() {
+		s += 0x9E3779B9u;
+		uint32_t z = s;
+		z = ( z ^ z >> 16 ) * 0x85EBCA6Bu;
+		z = ( z ^ z >> 13 ) * 0xC2B2AE35u;
+		return z ^ z >> 16;
+	}
+	float Unit() { return ( Next() >> 8 ) * ( 1.0f / 16777216.0f ); }		// 0 <= x < 1
+	float Gauss();
+private:
+	uint32_t s;
+};
+
+struct Range {								// a number, or <low,high,spread,centre>
+	float	v[4];
+	bool	random;
+	Range() : random( false ) { v[0] = v[1] = v[2] = v[3] = 0; }
+	float Pick( Random &r ) const;
+};
+
+class Value {								// a number, vector, colour or curve of a .prt or .fxspec
+public:
+	Value() : count( 0 ), end( 'O' ), seconds( 0 ), curve( false ), nested( false ), random( false ) {}
+	bool Parse( const char *raw, std::string *error );		// an empty text is allowed and leaves the value unset
+	bool Set() const { return curve ? !keys.empty() : count > 0; }
+	bool Moves() const { return curve; }
+	bool HasRandom() const { return random; }
+	// n numbers at this age. The same seed gives the same random picks at every age. False when the value is not set.
+	bool Eval( float age, float life, uint32_t seed, float *out, int n ) const;
+	float Num( float age, float life, uint32_t seed, float otherwise ) const;
+
+private:
+	struct Key {
+		float	t;
+		char	mode;						// how to get from this key to the next: L I S O H T
+		int		at;							// index into parts or, for a curve of curves, into inner
+	};
+	int					count;				// how many numbers a part has: 1, 3 or 4
+	std::vector<Range>	parts;
+	std::vector<Key>	keys;
+	std::vector<Value>	inner;
+	char				end;				// O once, L loop, P back and forth
+	float				seconds;			// the curve's own length; 0 = the life of the particle
+	bool				curve, nested, random;
+
+	struct Reader;
+	bool ReadPart( Reader &r, int depth );
+	bool ReadCurve( Reader &r, int depth );
+	bool At( float x, uint32_t seed, float *out, int n ) const;
+	float Time( float age, float life ) const;
+	void PartAt( int at, uint32_t seed, float *out, int n ) const;
+};
+
+enum PrtType { PT_EMITTER, PT_BILLBOARD, PT_MODEL, PT_EFFECT, PT_DUMMY };
+enum Shape { SH_POINT, SH_BOX, SH_CYLINDER, SH_ELLIPSOID, SH_SPRAY, SH_CAPSULE };
+enum Facing { FA_CAMERA, FA_FIXED, FA_FLAT, FA_X, FA_Y, FA_Z, FA_FLIGHT };
+enum Blend { BL_ZERO, BL_ONE, BL_SRCCOLOR, BL_INVSRCCOLOR, BL_SRCALPHA, BL_INVSRCALPHA, BL_DESTALPHA, BL_INVDESTALPHA, BL_DESTCOLOR, BL_INVDESTCOLOR };
+enum Bloom { BM_NONE, BM_LOW, BM_MEDIUM, BM_HIGH, BM_FULLBASE_MEDIUM, BM_GLOWONLY };
+
+struct Prt {								// one .prt file
+	std::string	path;
+	PrtType		type;
+	std::string	emit, texture, model, effect;		// canonical paths
+	// emitter
+	Value		life, frequency, velocity, radius, box, ellipsoid, capsule, height, posRadius, negRadius, shell, spray;
+	int			number, maxActive;
+	float		perMeter, updates;			// updates: how often per second, for frequency 0
+	Shape		shape;
+	bool		linked, subFrame, runUp, momentum, alignNormal;
+	Value		rotation2d, rotation3d;		// degrees at birth
+	// particle
+	Value		trajectory, motion, drag, buoyancy, spin2d, spin3d;
+	Value		size, scaleX, scaleY, pivotU, pivotV, scale3d, uniform3d, color, hue;
+	bool		resize, rescale, useHue, twoSided, ignoreFog, sort, trail, soft;
+	Facing		facing;
+	Blend		src, dst;
+	Bloom		bloom;
+	int			across, down, startFrame, direction;
+	int			sheet;						// which quarters of a 2x2 sheet it may show, or 0: bits count down the left column, then the right one
+	Vec3		trailEdge[2][2];			// two edge points of the ribbon and of a second one, in the particle's own directions
+	float		trailColor[4][4];			// the old end at both edges, then the new end
+	float		trailSeconds, trailStep;	// how long a piece of it lasts; the least time between two pieces
+	Value		trailTint, trailLength;		// over the life of the particle: a colour for all of it, a factor for its length
+	float		trailMost;					// the largest factor
+	int			trails;						// 0, 1 or 2 ribbons
+	std::string	trailMaterial;
+	float		frameSeconds, depthBias, blur, nearDist, farDist, nearFade, farFade, softDepth, softSharp;
+	std::string	material;					// see MaterialKey; empty when it draws nothing itself
+	int			id;							// its place in the library; free for the host to hang its material on
+	std::vector<std::string> problems;
+	Prt();
+	bool Parse( const char *text, size_t len, std::string &error );
+};
+
+// The archives' spelling of a path: lower case, one leading slash, no "/resources". Empty when it could leave them.
+std::string CanonicalPath( const std::string &raw );
+std::string ParticlePath( const std::string &raw );
+std::string EffectPath( const std::string &raw );
+std::string TexturePath( const std::string &raw );
+
+// The archives know a file only by this hash of its path (Bob Jenkins' lookup3), so installed files are named by it as well.
+uint64_t PathKey( const std::string &canonical );
+std::string KeyText( uint64_t key );						// 16 hexadecimal digits
+
+// The name of the texture that has its hue ramp baked in: 16 digits. tools/swtorfx/pack.py makes the same names.
+std::string MaterialKey( const std::string &texture, const std::string &hue, Blend src, Blend dst, bool glow, bool twoSided );
+struct Node;
+std::string ZapMaterial( const Node &n );					// of a lightning part
+
+class Files {
+public:
+	virtual ~Files() {}
+	virtual bool Read( const std::string &path, std::string &out ) = 0;		// a canonical path
+};
+
+class Library {								// every definition is read once; missing ones are remembered
+public:
+	explicit Library( Files &f );
+	~Library();
+	const Prt *Particle( const std::string &raw );			// NULL when missing or damaged
+	const Graph *Spec( const std::string &raw );
+	const std::vector<Prt *> &Particles() const { return prts; }
+	std::vector<std::string> problems;
+private:
+	Files					&files;
+	std::vector<Prt *>		prts;
+	std::vector<Graph *>	graphs;
+	struct Names;
+	Names					*names;
+	Library( const Library & );
+	Library &operator=( const Library & );
+};
+
+// ---------------------------------------------------------------- what to draw
+struct Sprite {
+	const Prt	*def;
+	Vec3		pos;
+	Vec3		right, up;					// unit directions, for sprites that do not face the camera
+	Vec3		axis;						// the axis it turns about, or its flight direction
+	Facing		facing;
+	float		width, height, roll;		// whole width and height; roll in radians
+	float		pivotU, pivotV;
+	float		color[4];
+	int			cell0, cell1;				// flipbook cells, row by row, and how far cell1 has faded in
+	float		blend;
+	int			order;
+};
+
+struct Mesh {								// a model: a part of the effect or a particle
+	const Prt	*def;						// NULL for a part
+	const char	*model;						// as the source names it
+	Frame		at;
+	float		scale[3], color[4];
+	int			order;
+};
+
+// What a model looks like (swfx_model.cpp).
+struct Model {
+	enum { RAMP = 17, GRID = 32 };
+	struct Layer {							// one texture, drawn over the ones before it
+		std::string	material;				// its shader; empty = it only dims others
+		int			uv;						// which coordinates it uses
+		int			mask;					// the layer whose alpha dims this one, -1 = none
+		bool		keep;					// shows where the mask is (else where it is not)
+		float		tile[2], offset[2], pivot[2], angle, turn, scroll[2];		// radians and seconds
+		std::vector<unsigned char> grid;
+		float At( float u, float v ) const;
+	};
+	struct Motion {							// where a layer's texture is at a moment
+		float m[6];
+		Motion( const Layer &l, double seconds );
+		void Of( const float *uv, float *out ) const { out[0] = uv[0] * m[0] + uv[1] * m[1] + m[2]; out[1] = uv[0] * m[3] + uv[1] * m[4] + m[5]; }
+	};
+	struct Surface {
+		bool	lit, two, light;			// takes the map's light; seen from behind; is light itself, so it fades by its colour
+		float	hue[2][4], ramp[RAMP];
+		std::vector<float>			pos, normal, uv[3];		// SWTOR's axes and units
+		std::vector<unsigned short>	tris;
+		std::vector<Layer>			layers;
+		void Color( float facing, float rgba[4] ) const;
+	};
+	std::vector<Surface> surfaces;
+	static bool Read( const std::string &data, Model &out, std::string &error );
+};
+
+struct Strip {								// a lightning arc
+	int			node;
+	std::string	material;
+	Bloom		bloom;
+	bool		alphaBlend;
+	int			cell, cells;				// the column of an animated texture; the arc runs along the picture's height
+	struct Point {
+		Vec3	pos;
+		float	width, along, color[4];		// along: the place on the picture's height, repeating
+		float	rampStart, rampRange;		// where on the hue ramp black and white fall
+	};
+	std::vector<Point> points;
+};
+
+struct Ribbon {								// what a particle leaves behind; the picture's left side is its old end
+	const Prt	*def;
+	struct Point {
+		Vec3	a, b;						// the two edges: top and bottom of the picture
+		float	s, colorA[4], colorB[4];
+	};
+	std::vector<Point> points;				// from the particle backwards
+	int			order;
+};
+struct Lamp {
+	Vec3	pos;
+	float	color[3], range;
+};
+
+struct DrawList {
+	std::vector<Sprite>	sprites;
+	std::vector<Strip>	strips;
+	std::vector<Mesh>	meshes;
+	std::vector<Ribbon>	ribbons;
+	std::vector<Lamp>	lamps;
+	void Clear() { sprites.clear(); strips.clear(); ribbons.clear(); meshes.clear(); lamps.clear(); }
+};
+
+/*
+Numbers the files do not give. None is measured in the game yet; they are here so that a test can change them.
+gravity: 9.8 m/s2 at 10 m per unit. dragRate: speed is lost as exp( -drag * dragRate * t ).
+*/
+struct Tuning {
+	float	gravity, dragRate, metersPerUnit;
+	Tuning() : gravity( 0.98f ), dragRate( 10 ), metersPerUnit( 10 ) {}
+};
+
+struct Limits {
+	int		particles, emitters, effects;
+	Limits() : particles( 4096 ), emitters( 512 ), effects( 32 ) {}
+};
+
+// An effect with everything it shows: particles, lightning, lights and the effects that it starts itself.
+struct Noise {								// a sound part: what the packages call an event, not a file
+	uint32_t	id;
+	const char	*events;					// "Play_x" or "Play_x,Stop_x": with a second one it is cut when the part stops
+	Vec3		pos;
+	float		age;						// seconds since it began
+	bool		fresh, on;					// fresh: not reported before; on: not stopped yet
+	int			node;
+	ticks_t		begin;
+};
+
+class Instance : private Host {
+public:
+	Instance( const Graph &graph, Library &lib, Host &outer, uint32_t seed, int depth = 0 );
+	~Instance();
+	Effect &Run() { return effect; }
+	void Start();
+	void Stop() { effect.Stop(); }
+	void Kill();							// at once, with all its particles
+	void Advance( ticks_t dt );
+	void Draw( DrawList &out ) const;
+	void Sounds( std::vector<Noise> &out );	// those that play and those that began since the last call; adds to out
+	bool Done() const;						// ended, and nothing of it is left to see
+	int Particles() const;
+	int Dropped() const { return dropped; }
+	Tuning		tuning;
+	Limits		limits;
+
+private:
+	struct Bit;
+	struct Child;
+	struct Source;
+	struct Arc;
+	struct Shown;
+	Library				&lib;
+	Host				&outer;
+	uint32_t			seed, births;
+	int					depth, dropped;
+	Effect				effect;
+	std::vector<Source *> sources;
+	std::vector<Arc *>	arcs;
+	std::vector<Shown *> models;
+	std::vector<Child *> children;
+	std::vector<Noise>	noises;
+	uint32_t			noiseCount;
+	ticks_t				last;
+
+	bool Place( bool target, const char *bone, Frame &out ) { return outer.Place( target, bone, out ); }
+	void PartStarted( int node );
+	void PartStopped( int node );
+	void PartPlaced( int node );
+	Source *AddSource( int node, const Prt *def, const Frame &at, ticks_t when, int level );
+	void Begin( Source &s );
+	void SizeUp( Source &s ) const;
+	bool Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &speed );
+	void Step( Source &s, ticks_t from, ticks_t to );
+	void Live( Source &s, ticks_t to );
+	void DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &out ) const;
+	bool Over( const Source &s ) const;
+	void Rebuild( Arc &a );
+	void DrawArc( const Arc &a, DrawList &out ) const;
+	Instance( const Instance & );
+	Instance &operator=( const Instance & );
+};
+
+} // namespace swfx
