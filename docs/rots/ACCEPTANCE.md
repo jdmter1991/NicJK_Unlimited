@@ -4,7 +4,7 @@ Status **in the game** (PASS, FAIL, BLOCKED, NOT RUN, or PARTLY with what was se
 says what `tests/rots/duel.c` showed: the same rules and the same data as in the game, but without the engine. It is no
 substitute for a game test. "Original" is the comparison with the original program.
 
-Last change: 22 December 2026, 22:33.
+Last change: 22 December 2026, 23:05. `tests/rots/pairs.py` holds the times of the original's recordings.
 
 | # | Mechanic | In the game | Test program | Original | Evidence, remarks |
 |---|---|---|---|---|---|
@@ -21,18 +21,18 @@ Last change: 22 December 2026, 22:33.
 | 11 | Defensive hopping | NOT RUN | works | NOT RUN | block + direction + jump: `Dodge_*`, 99 to 125 units |
 | 12 | Blaster defense | NOT RUN | works | NOT RUN | `duel shots`: 12 cases of 60 runs for each class |
 | 13 | Perfect deflection | NOT RUN | works | NOT RUN | `duel shots`; also the super deflection |
-| 14 | Offensive shunts | NOT RUN | works | NOT RUN | kicks did no damage in the original although their row says 70 |
-| 15 | Trap shunts | NOT RUN | works | NOT RUN | |
+| 14 | Offensive shunts | NOT RUN | works | NOT RUN | a shunt lasts 43 ticks and leads the victim past the holder as recorded (62, 33, 61 units); the kick after it does 70 |
+| 15 | Trap shunts | NOT RUN | works | times agree | `pairs.py`: blow of 70 after 75 ticks, fall after 78 |
 | 16 | Counter shunts | NOT RUN | works | NOT RUN | |
 | 17 | Dodge and evasive movement | NOT RUN | works | NOT RUN | the same moves, and the dodge after a shunt |
 | 18 | Saber contact | NOT RUN | works | NOT RUN | |
 | 19 | Saber clashes | NOT RUN | not looked at | NOT RUN | |
 | 20 | Saber-lock initiation | NOT RUN | works | NOT RUN | |
-| 21 | Saber-lock struggle | NOT RUN | works | NOT RUN | whoever presses more pushes; turning back goes over to the other side (corrected on 22 December) |
-| 22 | Saber-lock resolution | NOT RUN | works | NOT RUN | the winner's two follow-ups, damage 40 + 40 + 40 + 80 in Versus |
+| 21 | Saber-lock struggle | NOT RUN | works | times agree | `pairs.py`: 60 ticks lock, 82 for one full way; whoever presses more pushes; turning back goes over to the other side (corrected on 22 December) |
+| 22 | Saber-lock resolution | NOT RUN | works | times agree | the winner's two follow-ups, damage 40 + 40 + 40 + 80 in Versus |
 | 23 | Cinematic blocking | NOT RUN | works | NOT RUN | a lunge into a held block: `Block2_React_SpinLeft` |
 | 24 | Choreographed exchanges | NOT RUN | not looked at | NOT RUN | |
-| 25 | Paired combat sequences | NOT RUN | grip works | NOT RUN | |
+| 25 | Paired combat sequences | NOT RUN | works | places agree | the held fighter stands where the partner track of his clip says, 0.1 units from the recording |
 | 26 | Critical lunge | NOT RUN | works | NOT RUN | |
 | 27 | Get-up attacks | NOT RUN | works | NOT RUN | fast while getting up: `SFO_Low_Right_Glide_GU` |
 | 28 | Hit detection | NOT RUN | works | NOT RUN | one hit for each victim, blade and swing |

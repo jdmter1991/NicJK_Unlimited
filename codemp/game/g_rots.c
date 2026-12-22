@@ -31,6 +31,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #define TRAIL_FRAMES		16
 #define TRAIL_MSEC			200		// how far back the others are taken to where a player saw them
+#define STRUCK_KEPT			4
 
 void WP_SaberAddG2Model( gentity_t *saberent, const char *saberModel, qhandle_t saberSkin );	// w_saber.c
 
@@ -43,9 +44,12 @@ typedef struct rotsFighter_s {
 	const rotsBody_t	*body;
 	qboolean			on;			// this life is fought by the ROTS rules
 	int					shownHealth;	// ent->health as it was written last; another value there is somebody else's doing
-	int					struckBy;		// the last blow of another combat system
-	int					struckTime;
-	qboolean			struckBlocked;
+	struct {						// the last blows of other combat systems
+		int				by;
+		int				time;
+		qboolean		blockable;
+		qboolean		blocked;
+	}					struck[STRUCK_KEPT];
 	qboolean			saberShown;		// the clients see the saber in the air
 	int					balls[ROTS_MAX_SPAWNED];	// entities that show a blast on its way, 0 = none
 } rotsFighter_t;
@@ -97,16 +101,13 @@ static rotsData_t *Data_Read( void )
 	return data;
 }
 
+// g_rotsCombat counts when a map starts: fighters in the middle of a life cannot lose their rules.
 static const rotsData_t *G_RotsData( void )
 {
-	if ( !g_rotsCombat.integer )
-	{
-		return NULL;
-	}
 	if ( !rotsDataTried )
 	{
 		rotsDataTried = qtrue;
-		rotsData = Data_Read();
+		rotsData = g_rotsCombat.integer ? Data_Read() : NULL;
 	}
 	return rotsData;
 }
@@ -114,7 +115,7 @@ static const rotsData_t *G_RotsData( void )
 // The numbers that go to every client (njkx). 0 = there are no such fighters here.
 int G_RotsRules( void )
 {
-	return G_RotsData() ? 1 | ( 100 << 1 ) | ( g_friendlyFire.integer ? ROTS_RULE_FRIENDLY_FIRE : 0 ) : 0;
+	return G_RotsData() ? 1 | ( 100 << 1 ) | ( g_friendlyFire.value ? ROTS_RULE_FRIENDLY_FIRE : 0 ) : 0;
 }
 
 // Tells a client whether its file is the same.
@@ -263,6 +264,7 @@ void G_RotsBeforeSpawn( gentity_t *ent, char *userinfo )
 	char				before[MAX_QPATH];
 	int					i;
 
+	G_RotsUserinfo( ent, userinfo );		// a map has been restarted: the rules may be on or off since then
 	Q_strncpyz( before, ent->client->pers.rotsModel, sizeof( before ) );
 	ent->client->pers.rotsModel[0] = 0;
 	if ( before[0] && Q_stricmp( before, G_ClientModel( ent, userinfo ) ) )
@@ -270,6 +272,10 @@ void G_RotsBeforeSpawn( gentity_t *ent, char *userinfo )
 		ClientUserinfoChanged( ent->s.number );
 	}
 	body = G_RotsBody( ent );
+	if ( !body && fighters[ent->s.number] && fighters[ent->s.number]->on )
+	{
+		ent->client->ps.fd.forceDoInit = 1;		// back to the Force powers the player has chosen
+	}
 	for ( i = 0; body && body->numHilts && i < MAX_SABERS; i++ )
 	{
 		Info_SetValueForKey( userinfo, va( "saber%d", i + 1 ), i < body->numHilts ? body->hilts[i] : "none" );
@@ -293,7 +299,7 @@ THE OTHERS, AS A FIGHTER SEES THEM
 ===============================================================================
 */
 
-static int	fighting[MAX_CLIENTS];		// who fights by these rules, as of the last server frame
+static int	fighting[MAX_GENTITIES];	// who fights by these rules, as of the last server frame
 static int	numFighting;
 
 static rotsFighter_t *Fighter( const gentity_t *ent )
@@ -365,6 +371,20 @@ static qboolean G_IsBody( const gentity_t *ent )
 			&& ent->client->sess.sessionTeam != TEAM_SPECTATOR && ent->client->tempSpectate < level.time ) ) );
 }
 
+static qboolean Is_ThereAMaster( void )
+{
+	int	i;
+
+	for ( i = 0; i < MAX_CLIENTS; i++ )
+	{
+		if ( g_entities[i].inuse && g_entities[i].client && g_entities[i].client->ps.isJediMaster )
+		{
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
 // May one hurt the other by the modes of the game: duels, teams, protection after a spawn?
 qboolean G_RotsMayHurt( const gentity_t *attacker, const gentity_t *target )
 {
@@ -382,16 +402,22 @@ qboolean G_RotsMayHurt( const gentity_t *attacker, const gentity_t *target )
 	{
 		return qfalse;
 	}
-	if ( ( other->eFlags & EF_INVULNERABLE ) || target->client->noclip || target->client->sess.raceMode )
+	if ( ( other->eFlags & EF_INVULNERABLE ) || target->client->noclip || target->client->sess.raceMode
+		|| target->client->invincibleTime > level.time )
 	{
 		return qfalse;
 	}
-	return (qboolean)( g_friendlyFire.integer || !OnSameTeam( (gentity_t *)attacker, (gentity_t *)target ) );
+	if ( level.gametype == GT_JEDIMASTER && !g_friendlyFire.value && !ps->isJediMaster && !other->isJediMaster && Is_ThereAMaster() )
+	{
+		return qfalse;
+	}
+	return (qboolean)( g_friendlyFire.value != 0.0f || !OnSameTeam( (gentity_t *)attacker, (gentity_t *)target ) );
 }
 
 static qboolean Env_Other( void *user, int entity, rotsOther_t *out )
 {
 	const rotsWorld_t	*world = (const rotsWorld_t *)user;
+	const rotsFighter_t	*asks = fighters[world->entity];
 	const gentity_t		*ent;
 	const rotsFighter_t	*fighter;
 	rotsTrail_t			place;
@@ -401,7 +427,8 @@ static qboolean Env_Other( void *user, int entity, rotsOther_t *out )
 		return qfalse;
 	}
 	ent = &g_entities[entity];
-	if ( ( g_entities[world->entity].r.svFlags & SVF_BOT )
+	// himself and the partner of a paired move: where they are now
+	if ( ( g_entities[world->entity].r.svFlags & SVF_BOT ) || entity == world->entity || ( asks && asks->fight.sim.partner == entity )
 		|| !Trail_At( entity, Com_Clampi( level.time - TRAIL_MSEC, level.time, world->time ), &place ) )
 	{
 		VectorCopy( ent->client->ps.origin, place.origin );
@@ -428,6 +455,10 @@ static qboolean Env_Other( void *user, int entity, rotsOther_t *out )
 		out->radius = fighter->fight.sim.bodyRadius * cls->scale * ROTS_UNIT;
 		out->height = fighter->fight.sim.bodyHeight * cls->scale * ROTS_UNIT;
 		out->airborne = fighter->fight.sim.airborne;
+		if ( entity == world->entity )
+		{
+			out->yaw = fighter->fight.sim.yaw;		// entityState_t gets it later
+		}
 	}
 	return qtrue;
 }
@@ -478,6 +509,16 @@ A LIFE
 ===============================================================================
 */
 
+static rotsRulesEnv_t Rules_Env( void );
+
+static void Env_Asked( void *user, int entity )
+{
+	const rotsRulesEnv_t	rules = Rules_Env();
+
+	(void)user;
+	BG_RotsPairOrders( rotsData, &rules, &fighters[entity]->fight );
+}
+
 static void World_Trace( trace_t *results, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int passEntityNum, int contentMask )
 {
 	trap->Trace( results, start, mins, maxs, end, passEntityNum, contentMask, qfalse, 0, 10 );
@@ -496,6 +537,7 @@ static rotsFighter_t *Fighter_Make( gentity_t *ent )
 		return NULL;
 	}
 	memset( fighter, 0, sizeof( *fighter ) );
+	BG_RotsClearMover( &fighter->mover );
 	fighter->world.trace = World_Trace;
 	fighter->world.entity = ent->s.number;
 	fighter->world.mask = MASK_PLAYERSOLID;
@@ -508,6 +550,7 @@ static rotsFighter_t *Fighter_Make( gentity_t *ent )
 	fighter->env.others = Env_Others;
 	fighter->env.print = Env_Print;
 	fighter->env.rules = ROTSX_SERVER;
+	fighter->env.asked = Env_Asked;
 	fighter->pm.data = rotsData;
 	fighter->pm.sim = &fighter->fight.sim;
 	fighter->pm.mover = &fighter->mover;
@@ -554,30 +597,46 @@ static void G_RotsWriteHealth( gentity_t *ent, rotsFighter_t *fighter )
 	ent->health = ent->client->ps.stats[STAT_HEALTH] = fighter->shownHealth = health;
 }
 
-// The end of ClientSpawn and of NPC_Begin: from here on the player is a ROTS fighter, or none any more.
 static void Ball_Remove( const gentity_t *ent, rotsFighter_t *fighter, int index );
 
+// A life ends: whom he held is free, who held him has empty hands, and nothing he sent out stays behind.
+static void Life_End( gentity_t *ent )
+{
+	rotsFighter_t	*fighter = fighters[ent->s.number];
+	int				i;
+
+	if ( !fighter || !fighter->on )
+	{
+		return;
+	}
+	if ( rotsData )
+	{
+		const rotsRulesEnv_t	rules = Rules_Env();
+
+		BG_RotsFightLeave( rotsData, &rules, &fighter->fight );
+	}
+	for ( i = 0; i < ROTS_MAX_SPAWNED; i++ )
+	{
+		Ball_Remove( ent, fighter, i );
+	}
+	fighter->on = qfalse;
+}
+
+// The end of ClientSpawn and of NPC_Begin: from here on the player is a ROTS fighter, or none any more.
 void G_RotsSpawn( gentity_t *ent )
 {
 	const rotsBody_t	*body = ent->client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime ? G_RotsBody( ent ) : NULL;
 	rotsFighter_t		*fighter;
-	int					cls, i;
+	int					cls;
 
 	Trail_Forget( ent->s.number );
-	if ( fighters[ent->s.number] )
-	{
-		fighters[ent->s.number]->on = qfalse;
-	}
+	Life_End( ent );
 	fighter = body ? Fighter_Make( ent ) : NULL;
 	if ( fighter )
 	{
 		cls = BG_RotsClassByName( rotsData, body->className );
 		fighter->body = body;
 		fighter->saberShown = qfalse;		// ClientSpawn has made the saber anew
-		for ( i = 0; i < ROTS_MAX_SPAWNED; i++ )
-		{
-			Ball_Remove( ent, fighter, i );		// BG_RotsFightInit forgets the blasts
-		}
 		Spawn_Equip( ent, &rotsData->classes[cls] );
 		VectorClear( ent->client->ps.velocity );
 		BG_RotsSpawn( rotsData, &fighter->fight.sim, &fighter->env, cls, ent->s.number, ent->client->ps.viewangles[YAW],
@@ -628,12 +687,10 @@ void G_RotsSetFlag( gentity_t *ent )
 	}
 }
 
+// A player leaves, or an NPC is taken out of the game (G_FreeEntity).
 void G_RotsDisconnect( int clientNum )
 {
-	if ( fighters[clientNum] )
-	{
-		fighters[clientNum]->on = qfalse;
-	}
+	Life_End( &g_entities[clientNum] );
 	Trail_Forget( clientNum );
 }
 
@@ -738,6 +795,7 @@ bg_rots_rules.c decides; here is what it asks and what a decision does to the pl
 
 #define WAIT_TICKS			12		// so long a fight waits for the commands of a slow connection
 #define ONE_SWING			300		// msec: the blades of Jedi Academy touch many times in one swing
+#define SCRIPT_CUTS			100.0f	// damage: a paired move that takes so much at once does it with the blade
 
 static qboolean		rulesHit;		// G_Damage is called from here: the number is final
 
@@ -792,9 +850,13 @@ static void Hit_Show( const rotsHit_t *hit, const gentity_t *attacker, gentity_t
 	{
 		return;
 	}
-	if ( hit->damageType == 0 )
+	if ( hit->damageType == 0 && hit->row != ROTS_NONE )		// a fist or a foot; what a script takes has its own sounds
 	{
 		G_Sound( target, CHAN_AUTO, G_SoundIndex( va( "sound/weapons/melee/punch%d.mp3", Q_irand( 1, 4 ) ) ) );
+		return;
+	}
+	if ( hit->damageType == 0 && hit->damage < SCRIPT_CUTS )
+	{
 		return;
 	}
 	te = G_TempEntity( point, EV_SABER_HIT );
@@ -806,7 +868,7 @@ static void Hit_Show( const rotsHit_t *hit, const gentity_t *attacker, gentity_t
 	}
 	te->s.otherEntityNum = target->s.number;
 	te->s.otherEntityNum2 = attacker->s.number;
-	if ( fighter && !Q_stricmp( ROTS_STRING( G_RotsData(), G_RotsData()->classes[fighter->fight.sim.cls].name ), "Grievous" ) )
+	if ( fighter && !Q_stricmp( ROTS_STRING( rotsData, rotsData->classes[fighter->fight.sim.cls].name ), "Grievous" ) )
 	{
 		te->s.eventParm = 0;		// sparks: he does not bleed
 	}
@@ -825,7 +887,8 @@ static void Rules_Hit( void *user, const rotsHit_t *hit )
 	rotsFighter_t	*fighter = Fighter( target );
 	rotsSim_t		*sim;
 	vec3_t			point;
-	int				take;
+	float			before;
+	int				take, health;
 
 	if ( !fighter || target->health <= 0 )
 	{
@@ -838,6 +901,8 @@ static void Rules_Hit( void *user, const rotsHit_t *hit )
 	}
 	sim = &fighter->fight.sim;
 	Inbox_Health( target, fighter );
+	before = sim->health;
+	health = target->health;
 	sim->health = Q_max( 0.0f, sim->health - hit->damage );
 	take = fighter->shownHealth - (int)ceilf( sim->health * 0.1f );
 	if ( take > 0 )
@@ -847,6 +912,11 @@ static void Rules_Hit( void *user, const rotsHit_t *hit )
 		G_Damage( target, attacker, attacker, NULL, point, take,
 			DAMAGE_NO_ARMOR | DAMAGE_NO_KNOCKBACK | DAMAGE_NO_PROTECTION | DAMAGE_NO_SELF_PROTECTION | DAMAGE_NO_HIT_LOC, Hit_Means( hit ) );
 		rulesHit = qfalse;
+		if ( target->health == health )
+		{	// a mode of the game protects him
+			sim->health = before;
+			return;
+		}
 	}
 	if ( target->health > 0 )
 	{
@@ -881,7 +951,7 @@ static qboolean Rules_HitOther( void *user, const rotsHit_t *hit )
 	vec3_t		point, dir;
 	int			damage;
 
-	if ( !target->inuse || !target->client || target->health <= 0 )
+	if ( !target->inuse || !target->client || target->health <= 0 || !G_RotsMayHurt( attacker, target ) )
 	{
 		return qfalse;
 	}
@@ -1032,14 +1102,25 @@ static qboolean Struck( gentity_t *target, int attacker, const vec3_t from, int 
 {
 	const rotsRulesEnv_t	rules = Rules_Env();
 	rotsFighter_t			*fighter = Fighter( target );
+	int						oldest = 0, i;
 
-	if ( fighter->struckBy != attacker || level.time - fighter->struckTime > ONE_SWING || level.time < fighter->struckTime )
+	for ( i = 0; i < STRUCK_KEPT; i++ )
 	{
-		fighter->struckBy = attacker;
-		fighter->struckTime = level.time;
-		fighter->struckBlocked = BG_RotsStruck( rotsData, &rules, &fighter->fight, attacker, from, power, damage * 10.0f, blockable );
+		if ( fighter->struck[i].time && fighter->struck[i].by == attacker && fighter->struck[i].blockable == blockable
+			&& level.time >= fighter->struck[i].time && level.time - fighter->struck[i].time <= ONE_SWING )
+		{
+			return fighter->struck[i].blocked;
+		}
+		if ( fighter->struck[i].time < fighter->struck[oldest].time )
+		{
+			oldest = i;
+		}
 	}
-	return fighter->struckBlocked;
+	fighter->struck[oldest].by = attacker;
+	fighter->struck[oldest].time = level.time;
+	fighter->struck[oldest].blockable = blockable;
+	fighter->struck[oldest].blocked = BG_RotsStruck( rotsData, &rules, &fighter->fight, attacker, from, power, damage * 10.0f, blockable );
+	return fighter->struck[oldest].blocked;
 }
 
 /*
@@ -1140,6 +1221,10 @@ typedef enum {
 
 static shotKind_t Shot_Kind( const gentity_t *shot )
 {
+	if ( shot->methodOfDeath == MOD_UNKNOWN )
+	{	// a grappling hook, or only something to look at
+		return SHOT_NONE;
+	}
 	switch ( shot->s.weapon )
 	{
 	case WP_SABER:
@@ -1159,7 +1244,6 @@ static shotKind_t Shot_Kind( const gentity_t *shot )
 	}
 	switch ( shot->methodOfDeath )
 	{
-	case MOD_UNKNOWN:			// a grappling hook
 	case MOD_STUN_BATON:
 	case MOD_FLECHETTE_ALT_SPLASH:
 	case MOD_VEHICLE:
@@ -1280,11 +1364,11 @@ static void Rules_Run( void )
 {
 	const rotsRulesEnv_t	rules = Rules_Env();
 	const int64_t			now = BG_RotsTickAt( level.time );
-	int						all[MAX_CLIENTS];
+	int						all[MAX_GENTITIES];
 	int						count = 0, i;
 	int64_t					tick = now + ROTS_KEPT_TICKS;
 
-	for ( i = 0; i < level.num_entities && count < MAX_CLIENTS; i++ )
+	for ( i = 0; i < level.num_entities; i++ )
 	{
 		rotsFight_t	*fight = Rules_Fighter( NULL, i );
 
@@ -1299,7 +1383,7 @@ static void Rules_Run( void )
 	numFighting = count;
 	for ( ; count && tick <= now + ROTS_KEPT_TICKS; tick++ )
 	{
-		int			ready[MAX_CLIENTS];
+		int			ready[MAX_GENTITIES];
 		int			numReady = 0;
 		qboolean	waiting = qfalse;
 
@@ -1308,9 +1392,9 @@ static void Rules_Run( void )
 			const int			entity = all[tick & 1 ? i : count - 1 - i];
 			const rotsFight_t	*fight = &fighters[entity]->fight;
 
-			if ( fight->sim.tick < tick )
-			{
-				waiting = qtrue;
+			if ( fight->sim.tick <= tick )
+			{	// the tick that runs has no end yet; the dead may never get there
+				waiting = (qboolean)( waiting || g_entities[entity].health > 0 );
 			}
 			else if ( fight->done < tick )
 			{
@@ -1530,6 +1614,17 @@ float G_RotsYaw( const gentity_t *ent )
 	return fighter ? fighter->fight.sim.yaw : ent->client->ps.viewangles[YAW];
 }
 
+// Who strikes gives up the protection he has had since he appeared, as with the weapons of Jedi Academy.
+static void Protection_End( gentity_t *ent, const rotsSim_t *sim )
+{
+	if ( BG_RotsHasFlag( sim, ROTSQ_ATTACK ) || BG_RotsHasFlag( sim, ROTSQ_FORCE_ATTACK ) )
+	{
+		ent->client->dangerTime = level.time;
+		ent->client->ps.eFlags &= ~EF_INVULNERABLE;
+		ent->client->invulnerableTimer = 0;
+	}
+}
+
 // The end of a server frame, after everybody has moved and before the snapshots go out.
 void G_RotsEndFrame( void )
 {
@@ -1558,6 +1653,7 @@ void G_RotsEndFrame( void )
 		if ( fighter && ( g_entities[i].client->ps.eFlags & EF_ROTS_COMBAT ) )
 		{
 			Show_Force( &g_entities[i], fighter );
+			Protection_End( &g_entities[i], &fighter->fight.sim );
 		}
 		// what the fighters healed themselves
 		if ( fighter && fighter->shownHealth > 0 && g_entities[i].health == fighter->shownHealth && fighter->fight.sim.health > 0.0f )
@@ -1616,9 +1712,9 @@ static void List_Fighters( void )
 // Starts a sequence for a player, to look at it. Needs cheats.
 static void Play_Sequence( int entity, const char *name )
 {
-	rotsFighter_t	*fighter = entity >= 0 && entity < MAX_CLIENTS ? fighters[entity] : NULL;
+	rotsFighter_t	*fighter = entity >= 0 && entity < MAX_GENTITIES ? fighters[entity] : NULL;
 	const int		number = BG_RotsNameByText( rotsData, name );
-	rotsLink_t		link = { 0 };
+	rotsRulesEnv_t	rules;
 	int				slot;
 
 	if ( !sv_cheats.integer )
@@ -1632,11 +1728,8 @@ static void Play_Sequence( int entity, const char *name )
 		return;
 	}
 	slot = BG_RotsSlotByName( rotsData, fighter->fight.sim.cls, number );
-	link.slot = (uint16_t)slot;
-	link.kind = ROTSLINK_REACTION;
-	link.blend = link.start = ROTS_BY_DEFAULT;
-	link.target = -1;
-	if ( slot < 0 || !BG_RotsStart( rotsData, &fighter->fight.sim, &fighter->env, NULL, &link ) )
+	rules = Rules_Env();
+	if ( slot < 0 || !BG_RotsFightStart( rotsData, &rules, &fighter->fight, slot, fighter->fight.sim.target ) )
 	{
 		trap->Print( "This class cannot play %s.\n", name );
 	}

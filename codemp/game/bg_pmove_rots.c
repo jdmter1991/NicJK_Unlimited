@@ -282,6 +282,12 @@ static void Rots_ReadMouse( rotsMover_t *mover, const playerState_t *ps, const u
 	mover->circled = 0;
 }
 
+void BG_RotsClearMover( rotsMover_t *mover )
+{
+	memset( mover, 0, sizeof( *mover ) );
+	memset( mover->seen, 255, sizeof( mover->seen ) );		// the mouse has not moved for long
+}
+
 // The pad of the running tick. Uses up what was pressed since the last one.
 static void Rots_ReadPad( rotsMover_t *mover, const playerState_t *ps, const usercmd_t *cmd, rotsPad_t *pad )
 {
@@ -760,8 +766,8 @@ static void Rots_ReadForeignVelocity( void )
 	{
 		return;
 	}
-	if ( foreign[2] > ROTS_FOREIGN_UP
-		|| foreign[0] * foreign[0] + foreign[1] * foreign[1] > ROTS_FOREIGN_SIDE * ROTS_FOREIGN_SIDE )
+	if ( foreign[2] > ROTS_FOREIGN_UP		// who stands on the ground is only shoved: friction would end a throw at once
+		|| ( !pml.walking && foreign[0] * foreign[0] + foreign[1] * foreign[1] > ROTS_FOREIGN_SIDE * ROTS_FOREIGN_SIDE ) )
 	{
 		VectorScale( foreign, perUnit, rots->sim->velocity );
 		rots->sim->airborne = 1;
@@ -780,7 +786,7 @@ static void Rots_ReadForeignVelocity( void )
 }
 
 // A body that flies or staggers into a wall. Hips and head are asked apart, as the rules of the classes do.
-static void Rots_HitWall( const vec3_t wall )
+static void Rots_HitWall( const vec3_t wall, rotsTick_t *record )
 {
 	const rotsPm_t		*rots = pm->rots;
 	const rotsClass_t	*cls = &rots->data->classes[rots->sim->cls];
@@ -802,7 +808,7 @@ static void Rots_HitWall( const vec3_t wall )
 	low = BG_RotsBlocked( rots->env->user, start, end );
 	start[2] = end[2] = pm->ps->origin[2] + MINS_Z + height * 0.95f;
 	high = BG_RotsBlocked( rots->env->user, start, end );
-	BG_RotsWall( rots->data, rots->sim, rots->env, NULL, AngleSubtract( vectoyaw( into ), rots->sim->yaw ), speed, low, high );
+	BG_RotsWall( rots->data, rots->sim, rots->env, record, AngleSubtract( vectoyaw( into ), rots->sim->yaw ), speed, low, high );
 }
 
 /*
@@ -917,6 +923,32 @@ static void Rots_Land( playerState_t *ps )
 	}
 }
 
+// Who is held in a paired move stands where the move wants it, not where his own way would lead. On the ground he stays on it.
+static void Rots_FollowHolder( const rotsPm_t *rots, const vec3_t floor, float perSecond )
+{
+	rotsSim_t	*sim = rots->sim;
+	rotsMover_t	*mover = rots->mover;
+	rotsOther_t	holder;
+	vec3_t		place;
+	float		yaw;
+
+	if ( sim->partner < 0 || sim->leads || !rots->env->other( rots->env->user, sim->partner, &holder )
+		|| !BG_RotsPairPlace( rots->data, sim, &holder, place, &yaw ) )
+	{
+		return;
+	}
+	sim->yaw = yaw;
+	VectorClear( sim->velocity );
+	VectorSubtract( place, floor, mover->velocity );
+	mover->collides = 0;
+	mover->flying = (uint8_t)( !pml.walking || fabsf( mover->velocity[2] ) > ROTS_CLIMB || fabsf( holder.origin[2] - place[2] ) > 2.0f );
+	if ( !mover->flying )
+	{
+		mover->velocity[2] = 0.0f;
+	}
+	VectorScale( mover->velocity, perSecond, mover->velocity );
+}
+
 // One tick: ends the last one where the fighter has come to, asks for the next, and spreads its way over the time it has.
 static void Rots_RunTick( const usercmd_t *cmd, int64_t tick, qboolean blocked, const vec3_t wall )
 {
@@ -936,7 +968,7 @@ static void Rots_RunTick( const usercmd_t *cmd, int64_t tick, qboolean blocked, 
 	BG_RotsEndTick( rots->data, sim, floor, (qboolean)( pml.walking || pm->waterlevel >= 2 ), record );
 	if ( blocked )
 	{
-		Rots_HitWall( wall );
+		Rots_HitWall( wall, record );
 	}
 
 	sim->tick = tick - 1;		// the time may have been set anew from outside
@@ -951,6 +983,7 @@ static void Rots_RunTick( const usercmd_t *cmd, int64_t tick, qboolean blocked, 
 	}
 	rots->mover->collides = move.collides;
 	rots->mover->flying = move.flying;
+	Rots_FollowHolder( rots, floor, perSecond );
 }
 
 static void Rots_ClearLeftovers( playerState_t *ps, const usercmd_t *cmd )

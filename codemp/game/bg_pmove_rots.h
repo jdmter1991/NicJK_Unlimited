@@ -59,6 +59,8 @@ typedef struct rotsMover_s {
 	float		aim[2];			// where the mouse has pointed since the target key went down
 } rotsMover_t;
 
+void BG_RotsClearMover( rotsMover_t *mover );
+
 typedef struct rotsPm_s {		// pmove_t.rots
 	const rotsData_t	*data;
 	rotsSim_t			*sim;

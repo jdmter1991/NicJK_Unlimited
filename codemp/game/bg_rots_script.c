@@ -284,8 +284,9 @@ static uint32_t Category_Of( const rotsData_t *data, const rotsSim_t *sim ) {
 ==================
 Target_Answer
 
-0x174F20: may this attack go to somebody. "home": is he also so near that the attack turns and draws the fighter to him.
-A player's attack may go to a target that is too far away, a bot's may not. extra: more range for the second look.
+0x174F20: may this attack go to somebody. "home": are they also so near that the attack turns and draws the fighter to them.
+A bot's attack may go to a target that is too far away, a player's may not. extra: more range for the second look, which asks for
+no least distance either.
 ==================
 */
 static qboolean Target_Answer( rotsRun_t *run, const rotsRow_t *row, int target, float extra, qboolean *home ) {
@@ -305,9 +306,9 @@ static qboolean Target_Answer( rotsRun_t *run, const rotsRow_t *row, int target,
 	}
 	distance = Way_To( self.origin, other.origin );
 	height = ( other.origin[2] - self.origin[2] ) / ROTS_UNIT;
-	*home = (qboolean)( distance >= row->range[0] && ( row->range[1] < 0 || distance <= row->range[1] + extra )
+	*home = (qboolean)( distance >= ( extra > 0.0f ? 0 : row->range[0] ) && ( row->range[1] < 0 || distance <= row->range[1] + extra )
 		&& height >= ( anyHeight ? LOWEST_TARGET : row->height[0] ) && height <= ( anyHeight ? HIGHEST_TARGET : row->height[1] ) );
-	return (qboolean)( *home || !run->sim->ai );
+	return (qboolean)( *home || run->sim->ai );
 }
 
 qboolean BG_RotsTargetFits( rotsRun_t *run, const rotsRow_t *row, int target ) {
@@ -1803,6 +1804,7 @@ SCRIPT( Set_Force ) {				// 0x177AE0: points, most
 SCRIPT( Set_Max_Force ) {
 	(void)result;
 	run->sim->forceMax = args[0].f;
+	run->sim->force = Q_min( run->sim->force, run->sim->forceMax );		// as the next tick would
 }
 
 SCRIPT( Add_Rating ) {				// 0x2BBEE0: a gain starts the clock anew after which the rating falls

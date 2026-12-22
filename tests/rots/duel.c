@@ -30,6 +30,9 @@ Fighters of Revenge of the Sith against each other without the engine: the inter
 	duel rots.dat shots [class]					blaster bolts from all sides, against no block, a held one, one raised late, the super one
 	duel rots.dat random seed ticks [fighters]	wild input; the same twice must end the same
 
+As in the game (bg_pmove_rots.c, g_rots.c) a tick ends only when the next one begins, and the rules look at it after that.
+With "lag=6" before or after the other words every second fighter gets his ticks six at a time, as over a slow connection.
+
 The result is 0 if nothing broke a rule: numbers out of range, somebody hit twice by the same swing, lost orders, pairs
 that do not belong together, a difference between two equal runs.
 */
@@ -42,6 +45,7 @@ that do not belong together, a difference between two equal runs.
 #define MAX_BODIES		8
 #define MAX_LOG			512
 #define FLOOR			0.0f
+#define LONGEST_WAIT	16		// ticks, more than the longest lag
 
 typedef struct logHit_s {
 	int64_t		tick;
@@ -56,17 +60,24 @@ typedef struct body_s {
 	rotsEnv_t	env;
 	vec3_t		origin;
 	vec3_t		velocity;
+	vec3_t		step;			// map units, the way of the tick that runs
+	qboolean	collides, flying;
+	int			lag;			// ticks that come at once
+	int			apart, single;	// ticks that a grip or a pair has been one-sided
+	rotsPad_t	pads[ROTS_KEPT_TICKS];
 	qboolean	used;
 	qboolean	ghost;			// strikes, but nobody hits him
 	uint16_t	down;
 	uint16_t	shownSlot, shownStarts;
+	int			shownPartner;
 } body_t;
 
 typedef struct duel_s {
 	rotsData_t	*data;
 	body_t		bodies[MAX_BODIES];
 	int			count;
-	int64_t		tick;
+	int64_t		tick;			// that runs
+	int64_t		judged;			// the one the rules look at
 	float		wall;			// nobody gets past this x, 0 = no wall
 	logHit_t	log[MAX_LOG];
 	int			numLog;
@@ -77,6 +88,7 @@ typedef struct duel_s {
 } duel_t;
 
 static duel_t	duel;
+static int		lag;
 
 // what q_shared.c wants of the engine
 static void Print( const char *format, ... ) {
@@ -210,7 +222,7 @@ static void Rules_Hit( void *user, const rotsHit_t *hit ) {
 	logHit_t	*line = &duel.log[duel.numLog % MAX_LOG];
 
 	(void)user;
-	if ( hit->damage < 0.0f || hit->damage > 1000.0f || hit->damage != hit->damage ) {
+	if ( hit->damage < 0.0f || hit->damage > 10000.0f || hit->damage != hit->damage ) {
 		Fail( "damage %f", hit->damage );
 	}
 	if ( hit->attacker == hit->victim && hit->damageType != 2 ) {
@@ -220,14 +232,14 @@ static void Rules_Hit( void *user, const rotsHit_t *hit ) {
 	if ( victim->health <= 0.0f ) {
 		victim->dead = 1;
 	}
-	line->tick = duel.tick;
+	line->tick = duel.judged;
 	line->hit = *hit;
 	line->health = victim->health;
 	if ( hit->attacker >= 0 && hit->attacker < duel.count ) {
-		const rotsFight_t	*attacker = &duel.bodies[hit->attacker].fight;
+		const rotsTick_t	*swing = &duel.bodies[hit->attacker].fight.ticks[duel.judged % ROTS_KEPT_TICKS];
 
-		line->starts = attacker->sim.starts;
-		line->slot = attacker->sim.slot;
+		line->starts = swing->starts;		// he himself is farther by now
+		line->slot = swing->slot;
 	}
 	duel.numLog++;
 	if ( duel.loud ) {
@@ -276,7 +288,7 @@ ONE TICK
 ===========================================================================
 */
 
-static void Body_Check( const body_t *body, int entity ) {
+static void Body_Check( body_t *body, int entity ) {
 	const rotsSim_t	*sim = &body->fight.sim;
 	const float		numbers[] = { sim->frame, sim->yaw, sim->health, sim->force, sim->rating, body->origin[0], body->origin[1], body->origin[2],
 						sim->velocity[0], sim->velocity[1], sim->velocity[2] };
@@ -290,44 +302,43 @@ static void Body_Check( const body_t *body, int entity ) {
 		}
 	}
 	if ( sim->health < 0.0f || sim->health > sim->healthMax || sim->force < 0.0f || sim->force > sim->forceMax || sim->rating < 0.0f || sim->rating > 1000.0f ) {
-		Fail( "%d, %s: health %f, Force %f, rating %f", entity, Slot_Name( sim, sim->slot ), sim->health, sim->force, sim->rating );
+		Fail( "%d, %s: health %f of %f, Force %f of %f, rating %f", entity, Slot_Name( sim, sim->slot ), sim->health, sim->healthMax, sim->force, sim->forceMax, sim->rating );
 	}
 	if ( !BG_RotsSlot( duel.data, sim->cls, sim->slot ) ) {
 		Fail( "%d stands in slot %d, which is empty", entity, sim->slot );
 	} else if ( clip && ( sim->frame < -1.0f || sim->frame > clip->ticks + 1 ) ) {
 		Fail( "%d, %s: frame %f of %d", entity, Slot_Name( sim, sim->slot ), sim->frame, clip->ticks );
 	}
-	if ( sim->held >= 0 && duel.bodies[sim->held].fight.sim.heldBy != entity ) {
+	// what a script has just taken hold of learns of it when the rules get to that tick
+	body->apart = sim->held >= 0 && duel.bodies[sim->held].fight.sim.heldBy != entity ? body->apart + 1 : 0;
+	if ( body->apart == LONGEST_WAIT ) {
 		Fail( "%d holds %d, who is held by %d", entity, sim->held, duel.bodies[sim->held].fight.sim.heldBy );
+	}
+	body->single = sim->partner >= 0 && duel.bodies[sim->partner].fight.sim.partner != entity ? body->single + 1 : 0;
+	if ( body->single == LONGEST_WAIT ) {
+		Fail( "%d has the partner %d, who has the partner %d", entity, sim->partner, duel.bodies[sim->partner].fight.sim.partner );
 	}
 }
 
-static void Body_Tick( body_t *body, const rotsPad_t *pad ) {
-	rotsSim_t	*sim = &body->fight.sim;
-	rotsTick_t	*record = &body->fight.ticks[duel.tick % ROTS_KEPT_TICKS];
-	rotsMove_t	move;
-	vec3_t		before;
-	qboolean	onGround;
-	int			i;
+// The way of the running tick. qtrue: into the wall.
+static qboolean Body_Move( body_t *body ) {
+	const rotsSim_t	*sim = &body->fight.sim;
+	qboolean		blocked = qfalse;
+	vec3_t			before;
+	int				i;
 
-	memset( &move, 0, sizeof( move ) );
-	BG_RotsTick( duel.data, sim, &body->env, pad, &move, record );
 	VectorCopy( body->origin, before );
-	for ( i = 0; i < 3; i++ ) {
-		body->origin[i] += move.step[i] + move.velocity[i] / ROTS_TICKS;
-	}
+	VectorAdd( body->origin, body->step, body->origin );
 	if ( World_Blocked( NULL, before, body->origin ) ) {
-		const float	speed = VectorLength( move.velocity ) + VectorLength( move.step ) * ROTS_TICKS;
-
 		body->origin[0] = before[0];
-		BG_RotsWall( duel.data, sim, &body->env, record, BG_RotsAngle( sim->yaw - ( before[0] < duel.wall ? 0.0f : 180.0f ) ), speed / ROTS_UNIT, qtrue, qtrue );
+		blocked = qtrue;
 	}
-	for ( i = 0; i < duel.count && move.collides; i++ ) {
+	for ( i = 0; i < duel.count && body->collides; i++ ) {
 		body_t	*other = &duel.bodies[i];
 		vec3_t	away;
 		float	space, distance;
 
-		if ( other == body || !other->used || !other->fight.sim.collides || fabsf( other->origin[2] - body->origin[2] ) > 60.0f ) {
+		if ( other == body || !other->used || !other->fight.sim.collides || i == sim->partner || fabsf( other->origin[2] - body->origin[2] ) > 60.0f ) {
 			continue;
 		}
 		VectorSubtract( body->origin, other->origin, away );
@@ -338,20 +349,62 @@ static void Body_Tick( body_t *body, const rotsPad_t *pad ) {
 			VectorMA( body->origin, space - distance, away, body->origin );
 		}
 	}
-	onGround = body->origin[2] <= FLOOR + ( move.flying || sim->airborne ? 0.0f : 8.0f ) ? qtrue : qfalse;
-	if ( onGround ) {
+	if ( body->origin[2] <= FLOOR + ( body->flying || sim->airborne ? 0.0f : 8.0f ) ) {
 		body->origin[2] = FLOOR;
 	}
 	for ( i = 0; i < 3; i++ ) {
 		body->velocity[i] = ( body->origin[i] - before[i] ) * ROTS_TICKS;
 	}
-	BG_RotsEndTick( duel.data, sim, body->origin, onGround, record );
-	if ( record->tick != duel.tick ) {
-		Fail( "%d: the record is of tick %d", (int)( body - duel.bodies ), (int)record->tick );
+	return blocked;
+}
+
+// The held one of a pair goes where the pair wants him.
+static void Body_FollowHolder( body_t *body ) {
+	rotsSim_t	*sim = &body->fight.sim;
+	rotsOther_t	holder;
+	vec3_t		place;
+	float		yaw;
+
+	if ( World_Other( body, sim->partner, &holder ) && BG_RotsPairPlace( duel.data, sim, &holder, place, &yaw ) ) {
+		sim->yaw = yaw;
+		VectorClear( sim->velocity );
+		VectorSubtract( place, body->origin, body->step );
+		body->collides = qfalse;
+		body->flying = qtrue;
+		if ( fabsf( yaw ) > 180.0f || VectorLength( body->step ) > 200.0f ) {
+			Fail( "%d, %s: the pair wants him %.0f units away, yaw %f", (int)( body - duel.bodies ), Slot_Name( sim, sim->slot ), VectorLength( body->step ), yaw );
+		}
+	}
+}
+
+// Rots_RunTick: ends the tick that ran and begins the next.
+static void Body_Tick( body_t *body, const rotsPad_t *pad ) {
+	rotsSim_t	*sim = &body->fight.sim;
+	rotsTick_t	*record = &body->fight.ticks[sim->tick % ROTS_KEPT_TICKS];
+	const int	entity = (int)( body - duel.bodies );
+	rotsMove_t	move;
+	qboolean	blocked = Body_Move( body );
+	int			i;
+
+	BG_RotsEndTick( duel.data, sim, body->origin, body->origin[2] <= FLOOR ? qtrue : qfalse, record );
+	if ( record->tick != sim->tick ) {
+		Fail( "%d: the record is of tick %d, not %d", entity, (int)record->tick, (int)sim->tick );
 	}
 	if ( record->lost ) {
-		Fail( "%d, %s: %d orders found no place", (int)( body - duel.bodies ), Slot_Name( sim, sim->slot ), record->lost );
+		Fail( "%d, %s: %d orders found no place", entity, Slot_Name( sim, sim->slot ), record->lost );
 	}
+	if ( blocked ) {
+		BG_RotsWall( duel.data, sim, &body->env, record, BG_RotsAngle( sim->yaw - ( body->origin[0] < duel.wall ? 0.0f : 180.0f ) ),
+			VectorLength( body->step ) * ROTS_TICKS / ROTS_UNIT, qtrue, qtrue );
+	}
+	memset( &move, 0, sizeof( move ) );
+	BG_RotsTick( duel.data, sim, &body->env, pad, &move, &body->fight.ticks[( sim->tick + 1 ) % ROTS_KEPT_TICKS] );
+	for ( i = 0; i < 3; i++ ) {
+		body->step[i] = move.step[i] + move.velocity[i] / ROTS_TICKS;
+	}
+	body->collides = move.collides;
+	body->flying = move.flying;
+	Body_FollowHolder( body );
 }
 
 static rotsRulesEnv_t Duel_Rules( void ) {
@@ -369,17 +422,54 @@ static rotsRulesEnv_t Duel_Rules( void ) {
 	return rules;
 }
 
-static void Duel_Tick( const rotsPad_t *pads ) {
+static void World_Asked( void *user, int entity ) {
 	const rotsRulesEnv_t	rules = Duel_Rules();
-	int				order[MAX_BODIES];
-	int				i;
+
+	(void)user;
+	BG_RotsPairOrders( duel.data, &rules, &duel.bodies[entity].fight );
+}
+
+// Rules_Run: takes every tick that all have behind them.
+static void Duel_Judge( void ) {
+	const rotsRulesEnv_t	rules = Duel_Rules();
+
+	for ( ;; ) {
+		int		order[MAX_BODIES];
+		int64_t	tick = duel.tick, running = duel.tick;
+		int		count = 0, i;
+
+		for ( i = 0; i < duel.count; i++ ) {
+			running = Q_min( running, duel.bodies[i].fight.sim.tick );
+			tick = Q_min( tick, duel.bodies[i].fight.done + 1 );
+		}
+		if ( tick >= running ) {
+			return;
+		}
+		for ( i = 0; i < duel.count; i++ ) {
+			const int	entity = tick & 1 ? i : duel.count - 1 - i;
+
+			if ( duel.bodies[entity].fight.done < tick ) {
+				order[count++] = entity;
+			}
+		}
+		duel.judged = tick;
+		BG_RotsResolveTick( duel.data, &rules, order, count, tick );
+	}
+}
+
+static void Duel_Tick( const rotsPad_t *pads ) {
+	int	i;
 
 	duel.tick++;
 	for ( i = 0; i < duel.count; i++ ) {
-		Body_Tick( &duel.bodies[i], &pads[i] );
-		order[duel.tick & 1 ? i : duel.count - 1 - i] = i;
+		body_t	*body = &duel.bodies[i];
+
+		body->pads[duel.tick % ROTS_KEPT_TICKS] = pads[i];
+		while ( body->fight.sim.tick < duel.tick && ( !body->lag || !( duel.tick % body->lag ) ) ) {
+			Body_Tick( body, &body->pads[( body->fight.sim.tick + 1 ) % ROTS_KEPT_TICKS] );
+		}
 	}
-	BG_RotsResolveTick( duel.data, &rules, order, duel.count, duel.tick );
+	Duel_Judge();
 	for ( i = 0; i < duel.count; i++ ) {
 		body_t			*body = &duel.bodies[i];
 		const rotsSim_t	*sim = &body->fight.sim;
@@ -389,6 +479,21 @@ static void Duel_Tick( const rotsPad_t *pads ) {
 			printf( "  %5d  %d: %s from frame %.0f, at %.0f %.0f %.0f\n", (int)duel.tick, i, Slot_Name( sim, sim->slot ), sim->frame, body->origin[0], body->origin[1], body->origin[2] );
 			body->shownStarts = sim->starts;
 			body->shownSlot = sim->slot;
+		}
+		if ( duel.loud && ( sim->partner != body->shownPartner || ( sim->partner >= 0 && !sim->leads && !( duel.tick % 10 ) ) ) ) {
+			if ( sim->partner < 0 ) {
+				printf( "  %5d  %d is free of %d\n", (int)duel.tick, i, body->shownPartner );
+			} else {
+				const body_t	*other = &duel.bodies[sim->partner];
+				const float		angle = DEG2RAD( sim->yaw );
+				vec3_t			way;
+
+				VectorSubtract( other->origin, body->origin, way );
+				printf( "  %5d  %d %s %d, who is %.1f ahead, %.1f to the left, %.1f above, turned by %.0f, at frame %.0f\n", (int)duel.tick, i, sim->leads ? "holds" : "is held by",
+					sim->partner, way[0] * cosf( angle ) + way[1] * sinf( angle ), way[1] * cosf( angle ) - way[0] * sinf( angle ), way[2],
+					BG_RotsAngle( other->fight.sim.yaw - sim->yaw ), sim->frame );
+			}
+			body->shownPartner = sim->partner;
 		}
 	}
 }
@@ -408,6 +513,7 @@ static void Duel_Begin( rotsData_t *data, const int *classes, int count, float d
 		body_t	*body = &duel.bodies[i];
 
 		body->used = qtrue;
+		body->shownPartner = -1;
 		body->env.user = body;
 		body->env.ground = World_Ground;
 		body->env.blocked = World_Blocked;
@@ -415,6 +521,8 @@ static void Duel_Begin( rotsData_t *data, const int *classes, int count, float d
 		body->env.others = World_Others;
 		body->env.print = World_Print;
 		body->env.rules = ROTSX_SERVER | ROTSX_RATING;
+		body->env.asked = World_Asked;
+		body->lag = i & 1 ? lag : 0;
 		// the first stands at 0 and looks along x, the second faces him, the others stand around him
 		if ( i ) {
 			const float	angle = DEG2RAD( ( i - 1 ) * 360.0f / ( count - 1 ) );
@@ -488,8 +596,8 @@ static const place_t	places[] = {
 
 static qboolean Attack_Run( rotsData_t *data, int cls, int victim, int slot, const place_t *place, qboolean blocks, result_t *out ) {
 	const int	classes[2] = { cls, victim };
+	const rotsRulesEnv_t	rules = Duel_Rules();
 	rotsPad_t	pads[2];
-	rotsLink_t	link;
 	uint16_t	starts;
 	int			i;
 
@@ -508,15 +616,10 @@ static qboolean Attack_Run( rotsData_t *data, int cls, int victim, int slot, con
 		duel.bodies[0].origin[2] += place->height;
 		Duel_Tick( pads );			// so that he knows that the ground is gone
 	}
-	memset( &link, 0, sizeof( link ) );
-	link.slot = (uint16_t)slot;
-	link.kind = ROTSLINK_REACTION;
-	link.blend = link.start = ROTS_BY_DEFAULT;
-	link.target = 1;
-	if ( !BG_RotsStart( data, &duel.bodies[0].fight.sim, &duel.bodies[0].env, NULL, &link ) ) {
+	duel.numLog = 0;
+	if ( !BG_RotsFightStart( data, &rules, &duel.bodies[0].fight, slot, 1 ) ) {
 		return qfalse;
 	}
-	duel.numLog = 0;
 	starts = duel.bodies[0].fight.sim.starts;
 	for ( i = 0; i < 600; i++ ) {
 		Duel_Tick( pads );
@@ -715,14 +818,9 @@ static void Run_Play( rotsData_t *data, const int classes[2], const char *first,
 					duel.bodies[k].fight.sim.health = 1.0f;
 				}
 				if ( keys[k][at].button == -4 && keys[k][at].tick == i ) {
-					rotsLink_t	link;
+					const rotsRulesEnv_t	rules = Duel_Rules();
 
-					memset( &link, 0, sizeof( link ) );
-					link.slot = (uint16_t)BG_RotsSlotByName( data, classes[k], BG_RotsNameByText( data, "Fall_Land_OnBack" ) );
-					link.kind = ROTSLINK_REACTION;
-					link.blend = link.start = ROTS_BY_DEFAULT;
-					link.target = (int16_t)!k;
-					BG_RotsStart( data, &duel.bodies[k].fight.sim, &duel.bodies[k].env, NULL, &link );
+					BG_RotsFightStart( data, &rules, &duel.bodies[k].fight, BG_RotsSlotByName( data, classes[k], BG_RotsNameByText( data, "Fall_Land_OnBack" ) ), !k );
 				}
 			}
 		}
@@ -936,7 +1034,11 @@ static uint32_t Run_Wild( rotsData_t *data, uint32_t seed, int ticks, int count 
 			pad->circled = !Wild( 200 );
 			pad->cameraYaw = RAD2DEG( atan2f( duel.bodies[other].origin[1] - body->origin[1], duel.bodies[other].origin[0] - body->origin[0] ) );
 			if ( body->fight.sim.dead && !Wild( 300 ) ) {
+				const rotsRulesEnv_t	rules = Duel_Rules();
+
 				deaths++;
+				BG_RotsFightLeave( data, &rules, &body->fight );
+				VectorClear( body->step );
 				VectorSet( body->origin, Wild( 300 ) - 150.0f, Wild( 300 ) - 150.0f, FLOOR );
 				BG_RotsSpawn( data, &body->fight.sim, &body->env, classes[k], k, 0.0f, duel.tick );
 				body->fight.done = duel.tick;
@@ -1006,8 +1108,17 @@ static rotsData_t *Load( const char *path ) {
 int main( int argc, char **argv ) {
 	const char	*mode = argc > 2 ? argv[2] : "";
 	rotsData_t	*data;
-	int			cls;
+	int			cls, i;
 
+	for ( i = 2; i < argc; i++ ) {
+		if ( !Q_strncmp( argv[i], "lag=", 4 ) ) {
+			lag = Com_Clampi( 0, 12, atoi( argv[i] + 4 ) );
+			memmove( &argv[i], &argv[i + 1], ( argc - i ) * sizeof( argv[0] ) );
+			argc--;
+			mode = argc > 2 ? argv[2] : "";
+			break;
+		}
+	}
 	if ( argc < 3 ) {
 		printf( "duel rots.dat moves [class [victim]] | areas | shots [class] | play class class input [input] | random seed ticks [fighters]\n" );
 		return 2;

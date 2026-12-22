@@ -6008,6 +6008,10 @@ void WP_SaberStartMissileBlockCheck_GProfBody( gentity_t *self, usercmd_t *ucmd 
 	{ // JK2 1.02 saber system: JK2 has no missile pre-block, missiles are blocked when they touch (g_missile.c)
 		return;
 	}
+	if ( BG_IsRots( &self->client->ps ) )
+	{ // a Revenge of the Sith fighter: G_RotsShotFlies
+		return;
+	}
 	trace_t		trace;
 	vec3_t		traceTo, entDir;
 	float		dot1, dot2;

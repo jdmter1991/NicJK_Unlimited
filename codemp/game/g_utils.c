@@ -1070,6 +1070,8 @@ void G_FreeEntity( gentity_t *ed ) {
 	{ //this "client" structure is one of our dynamically allocated ones, so free the memory
 		int saberEntNum = -1;
 		int i = 0;
+
+		G_RotsDisconnect( ed->s.number );	// NicJK: a Revenge of the Sith fighter lets go of the others
 		if (ed->client->ps.saberEntityNum)
 		{
 			saberEntNum = ed->client->ps.saberEntityNum;

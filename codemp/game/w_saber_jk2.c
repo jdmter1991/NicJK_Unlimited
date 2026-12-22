@@ -1208,6 +1208,10 @@ void G_JK2SaberCheckSingle( gentity_t *ent )
 	{
 		return;
 	}
+	if ( BG_IsRots( &client->ps ) || G_RotsBody( ent ) )
+	{ // a Revenge of the Sith fighter carries the sabers of his body
+		return;
+	}
 
 	if ( client->saber[1].model[0] || !G_JK2SingleSaberOK( &client->saber[0] ) )
 	{

@@ -1133,6 +1133,9 @@ typedef struct rotsEnv_s {
 	void		( *print )( void *user, const char *text );
 
 	int			rules;					// ROTSX_*
+
+	// the tick of a fighter is over and it has given orders: BG_RotsPairOrders. NULL = nobody carries them out here
+	void		( *asked )( void *user, int entity );
 } rotsEnv_t;
 
 #define ROTSX_RATING			0x01		// the combat rating counts
@@ -1237,6 +1240,7 @@ typedef struct rotsRun_s {
 	uint8_t				starting;	// inside a start or leave pass: links go to the queue
 	uint8_t				repeated;	// the same whole frame is asked again: see rotsNative_t.fresh
 	uint8_t				silent;		// rebuild: no orders, no Force spent
+	uint8_t				settles;	// and yet the state may change
 	uint8_t				failed;		// broken data; the run stops
 	uint8_t				targetsKnown;
 	uint8_t				numTargets;
@@ -1484,13 +1488,15 @@ qboolean	BG_RotsWall( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *e
 void		BG_RotsRootDelta( const rotsData_t *data, int clip, float from, float to, vec3_t delta, float *yaw );
 // Capsule or partner of a clip at a frame, game units, axes of the character. qfalse = no such track there.
 qboolean	BG_RotsTrackAt( const rotsData_t *data, int clip, rotsTrackKind_t kind, int index, float frame, vec3_t a, vec3_t b, float *radius );
+// Where the victim of a pair stands and looks: his clip tells where its partner is. qfalse = he moves by himself.
+qboolean	BG_RotsPairPlace( const rotsData_t *data, const rotsSim_t *victim, const rotsOther_t *leader, vec3_t floor, float *yaw );
 
 // The network. words = &ps->ammo[ROTS_WIRE_FIRST].
 void		BG_RotsPack( const rotsData_t *data, const rotsSim_t *sim, int words[ROTS_WIRE_WORDS] );
 rotsCompare_t	BG_RotsCompare( const rotsData_t *data, const rotsSim_t *mine, const int words[ROTS_WIRE_WORDS] );
 void		BG_RotsCorrect( const rotsData_t *data, rotsSim_t *sim, const int words[ROTS_WIRE_WORDS] );
 // Makes a state from the packed values alone: enters the slot, runs its ticks silently, then writes the packed values
-// over it. sim comes in with class, entity, health, target and tracker of the newest known state.
+// over it. sim comes in as the newest known state that is not later than these values.
 qboolean	BG_RotsRebuild( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, const int words[ROTS_WIRE_WORDS], int64_t tick );
 
 // bg_rots_force.c: the powers of the Force, own part. Arguments without the script's own instance and class.
@@ -1617,9 +1623,14 @@ typedef struct rotsFight_s {	// what the server knows beside rotsSim_t
 	rotsForce_t	force;
 	uint8_t		shot;						// rotsShot_t of the shot the scripts are asked about now
 	uint8_t		shotComes;					// it is still on its way
+	int16_t		struckBy;					// who made him react, -1 = nobody; a new sequence that is no reaction ends it (0x1582EF)
+	uint8_t		secondHand;					// it was somebody's flying body: his own hurts nobody (0x15A524)
+	int64_t		pairTick;					// when it was formed; the sequences of the pair may still be to come
 } rotsFight_t;
 
 void		BG_RotsFightInit( rotsFight_t *fight );		// after BG_RotsSpawn: nobody is held, pushed or stunned
+void		BG_RotsFightLeave( const rotsData_t *data, const struct rotsRulesEnv_s *env, rotsFight_t *fight );	// before he is gone: lets go of all
+qboolean	BG_RotsFightStart( const rotsData_t *data, const struct rotsRulesEnv_s *env, rotsFight_t *fight, int slot, int target );
 float		BG_RotsSaberSpeed( const rotsForce_t *force );	// of the thrown saber, map units a second
 
 typedef struct rotsHit_s {
@@ -1667,6 +1678,8 @@ extern const int				rotsNumOrderFuncs;
 void		BG_RotsResolveTick( const rotsData_t *data, const rotsRulesEnv_t *env, const int *entities, int count, int64_t tick );
 // Carries out what the scripts of one tick asked for: pairs, objects, damage, Force, variables of the partner.
 void		BG_RotsRunOrders( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight, const rotsTick_t *tick );
+// for rotsEnv_t.asked: carries out at once what forms, ends and plays the pairs, and takes it out of the record
+void		BG_RotsPairOrders( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight );
 // Do two capsules meet on their way from the tick before to this one.
 qboolean	BG_RotsSweep( const rotsVolume_t *before, const rotsVolume_t *now, const rotsTick_t *victimBefore, const rotsTick_t *victimNow, vec3_t point );
 uint32_t	BG_RotsLocation( const rotsTick_t *victim, const vec3_t attackerOrigin, qboolean blocking );

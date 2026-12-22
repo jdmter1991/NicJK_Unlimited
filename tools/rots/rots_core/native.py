@@ -6,10 +6,11 @@ bone differs between bodies (Dooku's head, Vader's skirt) the rig holds a copy o
 In a rig every animation stands on the spot and looks forward. The way over the ground and the turns of the whole
 character are left out; the combat code moves the player with them.
 
-  models/players/rots_rig_human/  rots_rig_human.gla, animation.cfg, clips.txt  (the rig)
+  models/players/rots_rig_human/  rots_rig_human.gla, animation.cfg, clips.txt, behavior.beh  (the rig)
   models/players/rots_dooku/      model.glm, skins, textures, behavior.beh, rots.cfg, sounds.cfg
   models/weapons2/rots_dooku/     saber_w.glm, texture
-  ext_data/sabers/rots.sab, shaders/rots.shader, gfx/rots/shine_*.png
+  ext_data/npcs/rots_dooku.npc    the character as an NPC, enemy or friend
+  ext_data/sabers/, shaders/, gfx/rots/shine_*.png
 """
 import os
 
@@ -479,6 +480,10 @@ def saber_entry(name, title, hilt, colour, blades):
 
 
 # --------------------------------------------------------------------------------------------------------------- export
+# Beside a model it says that the skeleton is its own; the engine reads the upper body from the one beside animation.cfg.
+BEHAVIOR = '// NicJK: this model keeps its own skeleton\ninherit default\nmask upperbody spine1_g\n'
+
+
 def body_files(body, made):
     """Small text files of a player model."""
     info = BODIES[body]
@@ -486,11 +491,26 @@ def body_files(body, made):
                      for bone, number in zip(made.skeletons[body].names, made.numbers[body]) if made.names[number] != bone)
     hilts = [hilt_name(hilt) + '_' + colour for hilt, colour in info.hilts]
     return {
-        'behavior.beh': '// NicJK: this model keeps its own skeleton\ninherit default\nmask upperbody spine1_g\n',
+        'behavior.beh': BEHAVIOR,
         'sounds.cfg': '%s\n%s\n' % (info.voice, 'f' if body == 'serra' else 'm'),
         'rots.cfg': '// NicJK: a fighter of "Revenge of the Sith"\nname "%s"\nclass %s\nhilts %s\nstandin %s\n%s' % (
             info.title, info.rules, ' '.join(hilts), info.stand_in, copies),
     }
+
+
+def npc_file(body):
+    """The character as an NPC: an enemy of the players, and with "_ally" a friend. Health and Force come from the rules."""
+    info = BODIES[body]
+    sabers = [hilt_name(hilt) + '_' + colour for hilt, colour in info.hilts[:2]]
+    entries = []
+    for ending, team, enemy, kind in (('', 'TEAM_ENEMY', 'TEAM_PLAYER', 'CLASS_REBORN'), ('_ally', 'TEAM_PLAYER', 'TEAM_ENEMY', 'CLASS_JEDI')):
+        lines = ['playerModel\trots_' + body, 'fullName\t"%s"' % info.title, 'weapon\t\tWP_SABER']
+        lines += ['saber%s\t\t%s' % ('2' if i else '', name) for i, name in enumerate(sabers)]
+        lines += ['rank\t\tcaptain', 'playerTeam\t' + team, 'enemyTeam\t' + enemy, 'class\t\t' + kind, 'health\t\t100',
+                  'hfov\t\t160', 'vfov\t\t160', 'yawSpeed\t120', 'walkSpeed\t55', 'runSpeed\t200'] + [
+                  '%s\t%s' % (key, info.voice) for key in ('snd\t', 'sndcombat', 'sndjedi')]
+        entries.append('rots_%s%s\n{\n\t%s\n}\n' % (body, ending, '\n\t'.join(lines)))
+    return '// written by tools/rots of NicJK: npc spawn rots_%s\n\n%s' % (body, '\n'.join(entries))
 
 
 def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print, with_rigs=True):
@@ -515,6 +535,7 @@ def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print
             write('%s/%s.gla' % (folder, rig.name), data)
             write(folder + '/animation.cfg', animation_cfg(rig, clips, step).encode())
             write(folder + '/clips.txt', clips_txt(clips, step).encode())
+            write(folder + '/behavior.beh', BEHAVIOR.encode())
             report.append('%s: %d bones, %d clips, %d frames, %.1f MB' % (rig.name, len(made.names), len(clips), len(skeleton.packed), len(data) / 1e6))
         for body in mine:
             materials = Materials(game)
@@ -527,6 +548,7 @@ def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print
                 write('%smodel_%s.skin' % (folder, name), text.encode())
             for name, text in body_files(body, made).items():
                 write(folder + name, text.encode())
+            write('ext_data/npcs/rots_%s.npc' % body, npc_file(body).encode())
             portrait = stx.png(materials.picture('interfc\\hud_b\\hud_face_%s.stx' % PORTRAITS.get(body, 'anakin01')))
             for name in skins:
                 write('%sicon_%s.png' % (folder, name), portrait)

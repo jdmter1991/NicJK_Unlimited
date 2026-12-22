@@ -1285,6 +1285,32 @@ qboolean BG_RotsTrackAt( const rotsData_t *data, int clip, rotsTrackKind_t kind,
 }
 
 /*
+==================
+BG_RotsPairPlace
+
+0x15E890, "Grapple Defend": the clip of the victim has a track of its own that says where the attacker is, seen from him.
+The recordings follow it to a tenth of a unit, from the first tick of the pair on.
+==================
+*/
+qboolean BG_RotsPairPlace( const rotsData_t *data, const rotsSim_t *victim, const rotsOther_t *leader, vec3_t floor, float *yaw ) {
+	const rotsClip_t	*clip = BG_RotsClip( data, victim->cls, victim->slot );
+	const float			scale = data->classes[victim->cls].scale * ROTS_UNIT;
+	vec3_t				at, turn;
+	float				radius, angle;
+
+	if ( victim->partner < 0 || victim->leads || !leader->sim || leader->sim->partner != victim->entity || !clip
+		|| !BG_RotsTrackAt( data, (int)( clip - data->clips ), ROTSTRACK_PARTNER, 0, Q_max( victim->frame, 0.0f ), at, turn, &radius ) ) {
+		return qfalse;
+	}
+	*yaw = BG_RotsAngle( leader->sim->yaw - turn[0] );
+	angle = DEG2RAD( *yaw );
+	floor[0] = leader->origin[0] - ( at[0] * cosf( angle ) - at[1] * sinf( angle ) ) * scale;
+	floor[1] = leader->origin[1] - ( at[0] * sinf( angle ) + at[1] * cosf( angle ) ) * scale;
+	floor[2] = leader->origin[2] - at[2] * scale;
+	return qtrue;
+}
+
+/*
 ===========================================================================
 THE PLAY LIST
 
@@ -1757,7 +1783,7 @@ static int First_Frame_Asked( const rotsPlayer_t *player, int blend, int start )
 // 0x49D2A0. The order counts: both passes can see what the other half has already done.
 static qboolean Start_Sequence( rotsRun_t *run, const rotsLink_t *link ) {
 	rotsSim_t		*sim = run->sim;
-	const uint16_t	slot = BG_RotsSubstitute( run, link->slot );
+	const uint16_t	slot = run->silent ? link->slot : BG_RotsSubstitute( run, link->slot );
 	const rotsSeq_t	*old = BG_RotsSeq( run->data, sim->cls, sim->slot );
 	const uint8_t	starting = run->starting, repeated = run->repeated;
 	int				blend = link->blend > 0 ? link->blend : 0;
@@ -1871,7 +1897,7 @@ void BG_RotsChooseState( rotsRun_t *run, qboolean again ) {
 	const int	lowest = run->data->classes[run->sim->cls].numStates - 1;
 	int			state;
 
-	if ( lowest < 0 || run->silent ) {
+	if ( lowest < 0 || ( run->silent && !run->settles ) ) {
 		return;
 	}
 	for ( state = 0; state < lowest; state++ ) {
@@ -1881,7 +1907,7 @@ void BG_RotsChooseState( rotsRun_t *run, qboolean again ) {
 	}
 	if ( state != run->sim->state ) {
 		Change_State( run, state, qtrue );
-	} else if ( again ) {
+	} else if ( again && !run->silent ) {
 		BG_RotsRunState( run, ROTSS_ENTER );
 	}
 }
@@ -2396,6 +2422,9 @@ void BG_RotsTick( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, 
 	Velocity_Step( &run );
 	sim->recovery -= sim->recovery > 0;
 	Move_Result( &run );
+	if ( record && record->numOrders && env->asked ) {
+		env->asked( env->user, sim->entity );
+	}
 }
 
 /*
@@ -2499,8 +2528,8 @@ static void Clear_Sim( const rotsData_t *data, rotsSim_t *sim, int cls, int enti
 	sim->bodyRadius = info->bodyRadius;
 	sim->bodyHeight = info->bodyHeight;
 	sim->health = sim->healthMax = info->health;
-	sim->force = info->force;
 	sim->forceMax = info->forceMax;
+	sim->force = Q_min( info->force, info->forceMax );		// Grievous has none
 	sim->bladesOut = (uint8_t)( ( 1 << info->blades ) - 1 );
 	sim->target = sim->chosenTarget = sim->partner = sim->held = sim->heldBy = sim->homing.target = -1;
 	sim->input.sinceCircle = 255;
@@ -2667,6 +2696,11 @@ static void Place_Frame( rotsPlayer_t *player, float frame, int blendLeft ) {
 	sim->lastFrame = blendLeft > 0 ? ROTS_NO_FRAME : (int16_t)sim->cursor;
 }
 
+// The network rounds it; what rounds to the same stays as it is.
+static float Exact_Force( const rotsSim_t *sim, const rotsWire_t *wire ) {
+	return wire->force == (uint16_t)( sim->force + 0.5f ) ? sim->force : wire->force;
+}
+
 static void Write_Wire( rotsRun_t *run, const rotsWire_t *wire ) {
 	rotsSim_t		*sim = run->sim;
 	rotsPlayer_t	player;
@@ -2676,7 +2710,7 @@ static void Write_Wire( rotsRun_t *run, const rotsWire_t *wire ) {
 		Place_Frame( &player, wire->frame, wire->blendLeft );
 	}
 	sim->ticks = wire->ticks;
-	sim->force = wire->force;
+	sim->force = Exact_Force( sim, wire );
 	sim->rating = wire->rating * 1000.0f / ROTS_RATING_STEPS;
 	if ( BG_RotsPackYaw( sim->yaw ) != wire->yaw ) {
 		sim->yaw = BG_RotsAngle( wire->yaw * ( 360.0f / 65536.0f ) );
@@ -2693,90 +2727,320 @@ void BG_RotsCorrect( const rotsData_t *data, rotsSim_t *sim, const int words[ROT
 	Write_Wire( &run, &wire );
 }
 
-static qboolean Step_Has( rotsPlayer_t *player, int number, int frame ) {
-	int	first, last;
+/*
+The state anew. What the packed values leave out comes from the newest state that is known:
+	of the same start, not later than the values: it goes on, only the code of the frames since then runs
+	of the same start, but later: the sequence starts again and runs its code up to the frame
+	of another start: so too, and the start frame, the length of the blend and the state are guessed
+*/
+typedef struct known_s {
+	rotsSim_t	sim;			// the newest state
+	qboolean	same;			// the same start has made both
+	int			gone;			// ticks since then, less than 0 = it is of a later tick
+	int			start;			// frame
+	int			blend;
+	qboolean	early;			// a state starts its sequence before the play list runs in the same tick, everything else after it
+} known_t;
 
-	Step_Ends( player, Step_Of( player, number ), &first, &last );
-	return (qboolean)( ( frame - first ) * ( frame - last ) <= 0 );
+static void Read_Known( const rotsData_t *data, const rotsSim_t *sim, const rotsWire_t *wire, int64_t tick, known_t *known ) {
+	const rotsSeq_t	*seq = BG_RotsSeq( data, sim->cls, wire->slot );
+
+	known->sim = *sim;
+	known->same = (qboolean)( sim->slot == wire->slot && ( sim->starts & 1 ) == wire->restart );
+	known->gone = (int)( tick - sim->tick );
+	known->early = (qboolean)( seq && !Flags_Have( seq->flags, ROTSQ_ATTACK ) );
+	if ( known->same ) {
+		known->start = sim->startFrame;
+		known->blend = sim->blend;
+	} else if ( wire->blendLeft > 0 ) {
+		known->start = (int)wire->frame;
+		known->blend = wire->blendLeft + wire->ticks + known->early;
+	} else {
+		known->start = 0;
+		known->blend = Q_min( wire->ticks + known->early, 2 );		// nearly every link blends, and much code waits for frame -1
+	}
 }
 
-// The code of the frames between the start and the present one, so that windows, blades and switches are right again.
-// start: where the sequence began, 0 = nobody knows
-static void Repeat_Code( rotsPlayer_t *player, int start, int step, int frame ) {
-	rotsRun_t	*run = player->run;
-	rotsSim_t	*sim = run->sim;
-	qboolean	begun = (qboolean)( start <= 0 );
-	int			number, at;
+// The newest state is of the very same moment: only switches differ.
+static qboolean Same_Moment( const known_t *known, const rotsWire_t *wire ) {
+	const rotsSim_t	*old = &known->sim;
 
-	for ( number = Next_Step( player, -1 ); number >= 0 && !Step_Has( player, number, start ); number = Next_Step( player, number ) ) {
+	return (qboolean)( known->same && old->ticks == wire->ticks
+		&& BG_RotsPackFrame( old->blendLeft > 0 ? old->cursor : old->frame, old->blendLeft ) == BG_RotsPackFrame( wire->frame, wire->blendLeft ) );
+}
+
+static void Write_Switches( const rotsData_t *data, rotsSim_t *sim, const rotsWire_t *wire ) {
+	sim->partner = wire->partner;
+	sim->airborne = wire->airborne;
+	sim->critical = wire->critical;
+	sim->varLength = wire->varLength;
+	sim->force = Exact_Force( sim, wire );
+	sim->forceAtStart = wire->forceAtStart;
+	BG_RotsSetVarInt( data, sim, ROTSR_HELD, wire->held );
+	BG_RotsSetVarInt( data, sim, ROTSR_CHARGED, wire->charged );
+}
+
+// The code of the ticks in which the clip has waited, until "left" of them are to come.
+static void Repeat_Wait( rotsPlayer_t *player, int left ) {
+	while ( player->run->sim->blendLeft > left ) {
+		player->run->sim->tick++;
+		Windows_Step( player->run->sim );
+		Wait_Step( player );
 	}
-	begun = (qboolean)( begun || number < 0 || number > step );
+}
 
-	for ( number = Next_Step( player, -1 ); number >= 0; number = Next_Step( player, number ) ) {
-		rotsStride_t	stride;
-		int				last;
+// The code of the frames from one to another, each with its step, so that windows, blades and switches are right again.
+static void Repeat_Code( rotsPlayer_t *player, int step, int frame, int lastStep, int lastFrame ) {
+	rotsRun_t		*run = player->run;
+	rotsStride_t	stride;
+	int				last;
 
-		Stride_Of( player, number, &stride );
-		last = number == step ? frame : stride.last;
-		for ( at = stride.first; ( last - at ) * stride.way >= 0; at += stride.way ) {
-			begun = (qboolean)( begun || at == start );
-			if ( !begun ) {
-				continue;
-			}
-			BG_RotsSetVarInt( run->data, sim, ROTSR_FRAME, at );
+	for ( ; step >= 0; step = Next_Step( player, step ) ) {
+		Stride_Of( player, step, &stride );
+		last = step == lastStep ? lastFrame : stride.last;
+		for ( ; ( last - frame ) * stride.way >= 0; frame += stride.way ) {
+			Windows_Step( run->sim );
+			BG_RotsSetVarInt( run->data, run->sim, ROTSR_FRAME, frame );
 			Run_Pass( run, player->seq->pass[ROTSP_FRAMES], ROTSP_FRAMES );
-			Run_Pass( run, Step_Of( player, number )->block, ROTSP_COUNT + number );
+			Run_Pass( run, Step_Of( player, step )->block, ROTSP_COUNT + step );
 		}
-		if ( number == step ) {
+		if ( step == lastStep ) {
 			return;
 		}
+		frame = stride.next;
 	}
+}
+
+// The same from the beginning of the list.
+static void Repeat_List( rotsPlayer_t *player, int lastStep, int lastFrame ) {
+	const int		first = Next_Step( player, -1 );
+	rotsStride_t	stride;
+
+	Stride_Of( player, first, &stride );
+	Repeat_Code( player, first, stride.first, lastStep, lastFrame );
+}
+
+static qboolean Lies_Before( rotsPlayer_t *player, int step, int frame, int otherStep, int otherFrame ) {
+	rotsStride_t	stride;
+
+	Stride_Of( player, step, &stride );
+	return (qboolean)( step < otherStep || ( step == otherStep && ( otherFrame - frame ) * stride.way > 0 ) );
+}
+
+static void Go_On( rotsPlayer_t *player, const known_t *known, const rotsWire_t *wire ) {
+	const rotsSim_t	*old = &known->sim;
+	rotsSim_t		*sim = player->run->sim;
+	const qboolean	again = (qboolean)( wire->ticks < Q_min( old->ticks + known->gone, ROTS_WIRE_TICKS ) );	// the list has begun anew since then
+	int				next = (int)old->cursor, last = old->step, frame;
+	rotsStride_t	stride;
+
+	Repeat_Wait( player, wire->blendLeft );
+	Place_Frame( player, wire->frame, wire->blendLeft );
+	frame = (int)sim->cursor;
+	if ( wire->blendLeft > 0 ) {
+		return;
+	}
+	if ( old->lastFrame == ROTS_NO_FRAME && wire->ticks <= old->blend && frame == next ) {
+		sim->lastFrame = ROTS_NO_FRAME;		// not one frame has been asked yet
+		return;
+	}
+	Stride_Of( player, old->step, &stride );
+	next += old->lastFrame == next ? stride.way : 0;
+	if ( again ) {
+		while ( Next_Step( player, last ) >= 0 ) {
+			last = Next_Step( player, last );
+		}
+		Stride_Of( player, last, &stride );
+		Repeat_Code( player, old->step, next, last, stride.last );
+		Repeat_List( player, sim->step, frame );
+		sim->loops++;
+	} else if ( !Lies_Before( player, sim->step, frame, old->step, next ) ) {
+		Repeat_Code( player, old->step, next, sim->step, frame );
+	}
+}
+
+// Where a sequence of which only the number of its ticks is known has started: at the beginning, or so much before the present
+// frame, as no frame lasts longer than a tick.
+static void Likely_Start( rotsPlayer_t *player, int ticks, int *step, int *frame ) {
+	const rotsSim_t	*sim = player->run->sim;
+	const int		most = (int)( ticks * Q_max( sim->speed * sim->playSpeed, 1.0f ) );
+	rotsStride_t	stride;
+
+	Stride_Of( player, sim->step, &stride );
+	if ( ticks < ROTS_WIRE_TICKS && ( (int)sim->cursor - stride.first ) * stride.way > most ) {
+		*step = sim->step;
+		*frame = (int)sim->cursor - most * stride.way;
+		return;
+	}
+	*step = Next_Step( player, -1 );
+	Stride_Of( player, *step, &stride );
+	*frame = stride.first;
+}
+
+static qboolean Start_Again( rotsRun_t *run, rotsPlayer_t *player, const known_t *known, const rotsWire_t *wire, int64_t tick ) {
+	rotsSim_t	*sim = run->sim;
+	rotsLink_t	link;
+	int			step, frame;
+
+	memset( &link, 0, sizeof( link ) );
+	link.slot = wire->slot;
+	link.target = -1;
+	link.blend = (int16_t)known->blend;
+	link.start = (int16_t)known->start;
+	if ( known->same ) {
+		link.speed = sim->playSpeed;
+		sim->slot = ROTS_NONE;				// it has not ended: no leave pass
+	}
+	sim->nextBlend = sim->nextStart = -1;
+	sim->tick = tick - wire->ticks;			// so that the start pass draws the same random numbers
+	sim->force = Q_max( sim->force, wire->forceAtStart * 500.0f );		// and finds what it has paid since
+	if ( !Start_Sequence( run, &link ) || !Player_Begin( player, run ) || Next_Step( player, -1 ) < 0 ) {
+		return qfalse;
+	}
+	step = sim->step;
+	frame = (int)sim->cursor;
+	Repeat_Wait( player, wire->blendLeft );
+	Place_Frame( player, wire->frame, wire->blendLeft );
+	if ( known->same ? wire->ticks <= known->blend && sim->frame == frame : wire->ticks + known->early == 0 ) {
+		sim->lastFrame = ROTS_NO_FRAME;		// not one frame has been asked yet
+	} else if ( wire->blendLeft <= 0 ) {
+		if ( !known->same ) {
+			Likely_Start( player, wire->ticks, &step, &frame );
+		}
+		if ( Lies_Before( player, sim->step, (int)sim->cursor, step, frame ) ) {
+			Repeat_List( player, sim->step, (int)sim->cursor );
+		} else {
+			Repeat_Code( player, step, frame, sim->step, (int)sim->cursor );
+		}
+	}
+	sim->loops = 1;
+	return qtrue;
+}
+
+// What the code of the sequence does not say, or says only once.
+static void Keep_Known( rotsSim_t *sim, const rotsSim_t *old ) {
+	sim->rootBefore[0] = old->rootBefore[0];
+	sim->rootBefore[1] = old->rootBefore[1];
+	sim->homing = old->homing;
+	sim->wantYaw = old->wantYaw;
+	sim->turnRate = old->turnRate;
+	sim->turnSide = old->turnSide;
+	VectorCopy( old->slide, sim->slide );
+	sim->slidePower = old->slidePower;
+	sim->slideTicks = old->slideTicks;
+	sim->slideDone = old->slideDone;
+	sim->lastSlot = old->lastSlot;
+	sim->held = old->held;
+	sim->heldTicks = old->heldTicks;
+	if ( BG_RotsHasFlag( sim, ROTSQ_FALLING ) ) {
+		sim->gravity = old->gravity;		// of the state
+	}
+	if ( old->loops > ( old->startFrame > 0 ) ) {		// nobody can tell how often the code of a loop has run
+		sim->loops = old->loops;
+		sim->speed = old->speed;			// so too: the stick sets it
+		memcpy( sim->vars, old->vars, sizeof( sim->vars ) );
+	}
+}
+
+// The rest of the turn and of the way toward the target.
+static void Homing_Later( rotsRun_t *run, int gone ) {
+	rotsHoming_t	*homing = &run->sim->homing;
+	rotsOther_t		self, other;
+
+	if ( !gone || homing->target < 0 ) {
+		return;
+	}
+	if ( homing->left < homing->ticks || homing->ticks > gone ) {		// else the script orders it anew in every tick
+		homing->left = (int16_t)( homing->left - gone );
+	}
+	if ( homing->left <= 0 || !BG_RotsSelf( run, &self ) || !BG_RotsOther( run, homing->target, &other ) ) {
+		homing->target = -1;
+	} else if ( homing->turn != 0.0f ) {
+		homing->bearing = Bearing( self.origin, other.origin );
+		homing->turn = BG_RotsAngle( homing->bearing + homing->offset - run->sim->yaw );
+	}
+}
+
+// The network has the velocity of the whole body. In the air it is the script's and that of the clip.
+static void Velocity_Later( rotsRun_t *run ) {
+	rotsSim_t		*sim = run->sim;
+	const float		scale = run->data->classes[sim->cls].scale * ROTS_TICKS;
+	rotsOther_t		self;
+	vec3_t			way, step;
+	float			turn;
+
+	sim->launched = 0;
+	if ( !sim->airborne ) {
+		if ( !sim->ownFriction ) {
+			VectorClear( sim->velocity );
+		}
+		return;
+	}
+	if ( !BG_RotsSelf( run, &self ) ) {
+		return;
+	}
+	VectorScale( self.velocity, 1.0f / ROTS_UNIT, sim->velocity );
+	if ( sim->rootMoves && sim->blendLeft <= 0 && sim->clip != ROTS_NONE ) {
+		BG_RotsRootDelta( run->data, sim->clip, Q_max( sim->frame - sim->speed, 0.0f ), sim->frame, way, &turn );
+		Turned( way[0] * scale, way[1] * scale, sim->yaw, &step[0], &step[1] );
+		sim->velocity[0] -= step[0];
+		sim->velocity[1] -= step[1];
+	}
+}
+
+static void Moves_Later( rotsRun_t *run, const known_t *known ) {
+	rotsSim_t	*sim = run->sim;
+	const int	gone = known->same ? known->gone : 0;
+
+	sim->clipTicks = (int16_t)( known->same ? Q_max( known->sim.clipTicks + gone, 0 ) : sim->ticks + 1 );
+	Homing_Later( run, gone );
+	if ( sim->slideTicks ) {
+		sim->slideDone = (int16_t)Q_max( sim->slideDone + gone, 0 );
+		if ( sim->slideDone >= sim->slideTicks ) {
+			sim->slideTicks = sim->slideDone = 0;
+		}
+	}
+	Velocity_Later( run );
 }
 
 qboolean BG_RotsRebuild( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, const int words[ROTS_WIRE_WORDS], int64_t tick ) {
 	static const rotsPad_t	idle = { 0 };
 	rotsWire_t				wire;
-	rotsLink_t				link;
 	rotsRun_t				run;
 	rotsPlayer_t			player;
-	int16_t					start;
+	known_t					known;
 
 	BG_RotsUnpackWire( words, &wire );
-	start = sim->slot == wire.slot && ( sim->starts & 1 ) == wire.restart ? sim->startFrame : 0;
+	Read_Known( data, sim, &wire, tick, &known );
 	Run_Begin( &run, data, sim, env, NULL );
 	run.pad = &idle;
 	run.silent = 1;
-	sim->tick = tick;
-	sim->partner = wire.partner;
-	sim->airborne = wire.airborne;
-	sim->critical = wire.critical;
-	sim->varLength = wire.varLength;
-	sim->force = wire.force;
-	sim->nextBlend = sim->nextStart = -1;
-	sim->numQueued = 0;
-	memset( &link, 0, sizeof( link ) );
-	link.slot = wire.slot;
-	link.target = -1;
-	link.blend = wire.blendLeft;
-	link.start = (int16_t)wire.frame;
-	if ( !Start_Sequence( &run, &link ) || sim->slot != wire.slot || !Player_Begin( &player, &run ) || Next_Step( &player, -1 ) < 0 ) {
+	Write_Switches( data, sim, &wire );
+	if ( Same_Moment( &known, &wire ) ) {
+		Write_Wire( &run, &wire );
+		sim->tick = tick;
+		return qtrue;
+	}
+	if ( known.same && known.gone >= 0 && Player_Begin( &player, &run ) && Next_Step( &player, -1 ) >= 0 ) {
+		Go_On( &player, &known, &wire );
+	} else if ( !Start_Again( &run, &player, &known, &wire, tick ) ) {
+		*sim = known.sim;
 		return qfalse;
+	} else if ( known.same ) {
+		VectorCopy( known.sim.velocity, sim->velocity );
+		Keep_Known( sim, &known.sim );
+	} else {
+		VectorCopy( known.sim.velocity, sim->velocity );
 	}
-	Place_Frame( &player, wire.frame, wire.blendLeft );
-	if ( wire.blendLeft <= 0 ) {
-		const float	force = sim->force;
-		const int	step = sim->step, frame = (int)sim->cursor;
-
-		Repeat_Code( &player, start, step, frame );
-		sim->startFrame = start;
-		sim->force = force;
-	}
+	sim->tick = tick;
 	Write_Wire( &run, &wire );
+	Write_Switches( data, sim, &wire );
+	Moves_Later( &run, &known );
 	sim->starts = ( sim->starts & ~1 ) | wire.restart;
-	sim->forceAtStart = wire.forceAtStart;
-	sim->loops = 1;
-	BG_RotsSetVarInt( data, sim, ROTSR_HELD, wire.held );
-	BG_RotsSetVarInt( data, sim, ROTSR_CHARGED, wire.charged );
+	if ( !known.same ) {
+		run.settles = 1;
+		Run_Handler( &run, ROTSH_RULES );		// which state has started it
+	}
 	sim->numQueued = 0;
 	return qtrue;
 }

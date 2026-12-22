@@ -4286,6 +4286,17 @@ void ClientSpawn(gentity_t *ent) {
 
 	//first we want the userinfo so we can see if we should update this client's saber -rww
 	trap->GetUserinfo( index, userinfo, sizeof( userinfo ) );
+
+	// NicJK: was further down; the body and the sabers of a Revenge of the Sith fighter depend on it
+	if (g_raceMode.integer == 1 && level.gametype == GT_FFA)
+		client->sess.raceMode = qtrue;
+	else if (g_raceMode.integer && (level.gametype == GT_TEAM || level.gametype == GT_CTF) && client->sess.sessionTeam == TEAM_FREE)
+		client->sess.raceMode = qtrue;
+	if (client->sess.sessionTeam != TEAM_FREE && client->sess.sessionTeam != TEAM_SPECTATOR)
+		client->sess.raceMode = qfalse;
+	else if (!g_raceMode.integer)
+		client->sess.raceMode = qfalse;
+
 	G_RotsBeforeSpawn( ent, userinfo );
 
 	for ( i=0; i<MAX_SABERS; i++ )
@@ -4603,15 +4614,6 @@ void ClientSpawn(gentity_t *ent) {
 	ent->waterlevel = 0;
 	ent->watertype = 0;
 	ent->flags = 0;
-
-	if (g_raceMode.integer == 1 && level.gametype == GT_FFA)
-		client->sess.raceMode = qtrue;
-	else if (g_raceMode.integer && (level.gametype == GT_TEAM || level.gametype == GT_CTF) && client->sess.sessionTeam == TEAM_FREE)
-		client->sess.raceMode = qtrue;
-	if (client->sess.sessionTeam != TEAM_FREE && client->sess.sessionTeam != TEAM_SPECTATOR)
-		client->sess.raceMode = qfalse;
-	else if (!g_raceMode.integer)
-		client->sess.raceMode = qfalse;
 
 	if (client->sess.raceMode)
 		client->ps.stats[STAT_RACEMODE] = 1;
