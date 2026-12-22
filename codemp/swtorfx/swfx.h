@@ -285,6 +285,7 @@ public:
 	bool Set() const { return curve ? !keys.empty() : count > 0; }
 	bool Moves() const { return curve; }
 	bool HasRandom() const { return random; }
+	bool Repeats() const { return curve && end != 'O'; }	// begins again, or runs back, after its end
 	// n numbers at this age. The same seed gives the same random picks at every age. False when the value is not set.
 	bool Eval( float age, float life, uint32_t seed, float *out, int n ) const;
 	float Num( float age, float life, uint32_t seed, float otherwise ) const;
@@ -399,7 +400,7 @@ struct Sprite {
 	Vec3		axis;						// the axis it turns about, or its flight direction
 	Facing		facing;
 	float		width, height, roll;		// whole width and height; roll in radians
-	float		pivotU, pivotV;
+	float		pivotU, pivotV;				// how far the middle is moved, in whole widths and heights
 	float		color[4];
 	int			cell0, cell1;				// flipbook cells, row by row, and how far cell1 has faded in
 	float		blend;
@@ -556,6 +557,8 @@ private:
 	void DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &out ) const;
 	bool Over( const Source &s ) const;
 	void Rebuild( Arc &a );
+	void Lengthen( Arc &a );
+	static int Inner( const Arc &a, float len );
 	void DrawArc( const Arc &a, DrawList &out ) const;
 	Instance( const Instance & );
 	Instance &operator=( const Instance & );

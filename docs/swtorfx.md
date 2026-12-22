@@ -108,7 +108,13 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
 - The strength of gravity and drag; `Trajectory` as a speed and `Motion` as an offset.
 - A `LifeSpan` of 0 or nothing means that an emitter runs until it is stopped.
 - `_fxTimeOut` ends a group only when nothing listens to it and it is not the editor's default of 10 seconds.
-- The shape of lightning between its control points.
+- The shape of lightning between its control points. An arc to something that flies away gets more of them as it grows.
+- `_fxEnvelopeLength` is the length after which a curve over an arc's length begins again, when that curve repeats. One that runs once is
+  stretched over the whole arc.
+- `Size2D` counts from the middle of a picture to its edge, and so do `UPivotOffset` and `VPivotOffset`: -1 stands a picture on its lower edge.
+  SWTOR's shockwaves "10m", "20m" and "40m" (`standard_aoe_dust_impact_*`) have rings with sizes of 0.6, 1.25 and 2.3. Only as half widths do
+  these rings (at 0.65 to 0.75 of the picture) come near those lengths and go round the dust that the same effects scatter over 0.75, 1.5
+  and 3 units.
 - A ribbon goes on fading for `TrailDecay` seconds after its particle has died.
 - A part takes over the scale of what it hangs on, as far as `_fxOffsetScaleInfluence` and `_fxParticleScaleInfluence` let it. Particles that
   do not hang on their emitter keep the scale from their birth.
@@ -117,6 +123,12 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
   blended ones often do.
 - A sound with a `Stop_` event is cut when its part stops. The original fades it out.
 - A random order of sounds is mixed once and is the same at every repeat. Distance curves are JA's.
+
+## Compared with SWTOR's own pictures
+
+The Dark Force Blast (`cine_vfx_dark_force_blast`) was compared with the cutscene in which Valkorion kills Marr. The hand, the way down to the
+target's feet, the colours, the time of flight and the light on the ground agree. It needs the engine's glow to come close
+(`r_DynamicGlow 1` with `r_fbo 1`); the glow is off by default. SWTOR's trail of fire is denser than ours.
 
 ## Not done yet
 

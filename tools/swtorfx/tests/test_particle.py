@@ -2,6 +2,7 @@
 
 The core's part runs when SWFX_TOOL names its test program (codemp/swtorfx/swfx_tool.cpp).
 """
+import math
 import io, json, os, pathlib, struct, subprocess, sys, tempfile, unittest, zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
@@ -86,7 +87,7 @@ class Draw(unittest.TestCase):
         s = self.draw(self.one(), dict(EmitFrequency="999"), dict(LifeSpan="1", Size2D="[0:0:L][1:2:L]O", ResizeEachUpdate="true", RowSize="4", ColumnSize="2",
                       StartFrame="7", FrameMoveDirection="-1", AnimationSpeed="0.1", DiffuseColor="[0:#1,1,1,1:L][1:#1,1,1,0:L]O"), "step=0.05")
         a = s[0.55][0]
-        self.assertAlmostEqual(a["w"], 1.1, places=2)
+        self.assertAlmostEqual(a["w"], 2.2, places=2)                                                    # Size2D goes from the middle to the edge
         self.assertAlmostEqual(a["a"], 0.45, places=2)
         self.assertEqual(a["cell"], "2>1")
 
@@ -198,7 +199,7 @@ class Moves(unittest.TestCase):
 
     def test_scale_is_passed_on(self):
         grow = {"_fxTransformerList": [self.change(asset="d", _trIgnoreScale="false", _trStartScale="(1,1,1)", _trTargetScale="(3,3,3)")]}
-        for more, wide, high in (({}, 3, 3), ({"_fxOffsetScaleInfluence": "0"}, 3, 1), ({"_fxParticleScaleInfluence": "0"}, 1, 3), ({"_fxScale": "(2,2,2)"}, 6, 3)):
+        for more, wide, high in (({}, 6, 3), ({"_fxOffsetScaleInfluence": "0"}, 6, 1), ({"_fxParticleScaleInfluence": "0"}, 2, 3), ({"_fxScale": "(2,2,2)"}, 12, 3)):
             f = self.frames([item("d", _fxResourceName=DUMMY, _fxAttachTo="CASTER"), self.part(_fxAttachTo="d", _fxAttachPosition="(0,1,0)", **more)], grow)
             s, = f[1.0]["sprites"]
             self.assertEqual((round(s[9], 3), round(s[5][1], 3)), (wide, high), more)
@@ -216,6 +217,33 @@ class Moves(unittest.TestCase):
         f = self.frames([self.part(), self.part("top", start="ONTRANSFORMARCAPEX", of="arc", sof="M"), self.part("end", start="ONTARGETACHIEVED", of="arc", sof="M")], arc)
         self.assertEqual([self.place({"sprites": f[t]["sprites"][:1]}) for t in (0.1, 0.2, 0.4)], [[0, 0.375, 0.5], [0, 0.5, 1], [0, 0, 2]])
         self.assertEqual([len(f[t]["sprites"]) for t in (0.1, 0.25, 0.45)], [1, 2, 3])
+
+    def test_pivot(self):
+        # -1 stands on the lower edge, as the strikes of SWTOR's Dark Force Blast do in its cutscene: half a height up, not a whole one
+        for value, moved in (("-1", -0.5), ("1", 0.5), ("0.5", 0.25), ("0", 0)):
+            s, = self.frames([self.part()], None, None, dict(VPivotOffset=value))[0.1]["sprites"]
+            self.assertEqual(round(s[13], 4), moved, value)
+
+    def test_an_arc_to_something_that_flies_away_gets_its_bends_as_it_grows(self):
+        # built when both ends were in one place; without new control points it stayed a straight line
+        fly = item("d", _fxResourceName=DUMMY, _fxAttachTo="NOTHING", _fxStartLoc="CASTER", _fxTargetName="TARGET", _fxSpeed="2", _fxTolerance="0")
+        zap = item("z", _fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="d", _fxEnvelopeShape="[0:0:L][0.5:1:L][1:0:L]O", _fxEnvelopeMinRadius="0.2",
+                   _fxEnvelopeMaxRadius="0.2", _fxCPointSpacing="0.25", _fxTessellationDist="0.05", _fxCPointRecreateTime="10", _fxCPointTension="1")
+        for step in ("step=0.05", "step=0.01"):
+            f = self.frames([fly], {"_fxLightningList": [zap]}, None, None, step)
+            points = f[0.8]["strips"][0][-1]
+            self.assertGreater(max(math.hypot(p[0], p[1]) for p in points), 0.1, step)
+
+    def test_envelope_length(self):
+        # a shape that repeats has a length of its own; one that runs once is stretched over the whole arc
+        far = {}
+        for end in "OL":
+            zap = item("z", _fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="TARGET", _fxEnvelopeShape="[0:0:L][0.5:1:L][1:0:L]" + end, _fxEnvelopeLength="1",
+                       _fxEnvelopeMinRadius="0.1", _fxEnvelopeMaxRadius="0.1", _fxCPointSpacing="0.1", _fxTessellationDist="0.05", _fxEnvelopeDepthAmt="0", _fxCPointRecreateTime="10", _fxCPointTension="1")
+            points = self.frames([], {"_fxLightningList": [zap]})[0.2]["strips"][0][-1]
+            far[end] = max(math.hypot(p[0], p[1]) for p in points if abs(p[2] - 1) < 0.03)
+        self.assertGreater(far["O"], 0.05)
+        self.assertLess(far["L"], 0.03)
 
     def test_lightning_over_time(self):
         # the ramp's start is a curve with its own time: the whole arc is dark at first, then all of it is bright. Its ends are where the bones are

@@ -118,13 +118,16 @@ struct Instance::Arc {
 	float		age, sinceBuild, rebuild;
 	uint32_t	seed, builds;
 	float		minWidth, maxWidth, uv, tension;
-	std::vector<Vec3> offsets;					// control points: place along (0 to 1) in x of ts, offset across in the arc's own directions
-	std::vector<float> ts;
+	float		gap;							// between two control points
+	std::vector<Vec3> rolls;					// what chance gave each control point: angle, how far out, how far along. The first two are the ends
+	Random		dice = Random( 0 );				// for the next one: an arc that grows gets more of them
 	Value		shape, widthAmt, heightAmt, depthAmt, spacing, recreate, rise, spin, profile, randomWidth, scroll, lengthColor, rampStart, rampRange, dynamicColor;
-	float		minRadius, maxRadius, tessellation, tile, frameSeconds;
+	float		minRadius, maxRadius, period, tessellation, tile, frameSeconds;
 	bool		animated, randomUV, alphaBlend;
 	std::string	material;
 	Bloom		bloom;
+	// Where on a curve over its length a point is. One that runs once is stretched over all of it, one that repeats has a length of its own.
+	float Place( const Value &v, float t, float len ) const { return v.Repeats() && period > 0 ? t * len / period : t; }
 };
 
 static float FieldNum( const Node &n, const char *field, float otherwise ) {
@@ -287,6 +290,7 @@ void Instance::PartStarted( int node ) {
 		for ( size_t i = 0; i < sizeof( values ) / sizeof( values[0] ); i++ ) values[i].v->Parse( n.Value( values[i].field ), NULL );
 		a->minRadius = FieldNum( n, "_fxEnvelopeMinRadius", 0 );
 		a->maxRadius = FieldNum( n, "_fxEnvelopeMaxRadius", 0 );
+		a->period = FieldNum( n, "_fxEnvelopeLength", 2 );
 		a->minWidth = FieldNum( n, "_fxLightningMinWidth", 0.05f );
 		a->maxWidth = FieldNum( n, "_fxLightningMaxWidth", 0.05f );
 		a->tessellation = FieldNum( n, "_fxTessellationDist", 0.1f );
@@ -679,6 +683,7 @@ void Instance::Advance( ticks_t dt ) {
 		a.sinceBuild += d;
 		a.uv += a.scroll.Num( a.age, 1, Mix( a.seed, 5 ), 0 ) * d;
 		if ( a.rebuild > 0 && a.sinceBuild >= a.rebuild ) Rebuild( a );
+		else Lengthen( a );
 		i++;
 	}
 	for ( size_t i = 0; i < models.size(); ) {
@@ -713,32 +718,36 @@ std::string ZapMaterial( const Node &n ) {
 
 // New control points: every _fxCPointSpacing along the arc, thrown aside inside the envelope.
 void Instance::Rebuild( Arc &a ) {
+	a.dice = Random( Mix( a.seed, ++a.builds ) );
+	a.gap = a.spacing.Num( 0, 1, a.dice.Next(), 0.5f );
+	if ( a.gap < 0.01f ) a.gap = 0.01f;
+	a.rolls.clear();
+	Lengthen( a );
+	a.sinceBuild = 0;
+	a.rebuild = a.recreate.Num( 0, 1, a.dice.Next(), 0 );
+}
+
+// An arc to something that flies away begins with no length at all, so it gets its bends as it grows.
+void Instance::Lengthen( Arc &a ) {
 	Frame from = effect.Where( a.node ), to = from;
 	effect.Target( a.node, to );
-	Random		r( Mix( a.seed, ++a.builds ) );
-	const float	len = Len( Sub( to.pos, from.pos ) );
-
-	a.ts.clear();
-	a.offsets.clear();
-	float gap = a.spacing.Num( 0, 1, r.Next(), 0.5f );
-	if ( gap < 0.01f ) gap = 0.01f;
-	const float wide = a.widthAmt.Num( a.age, 1, a.seed, 1 ), high = a.heightAmt.Num( a.age, 1, a.seed, 1 ), deep = a.depthAmt.Num( a.age, 1, a.seed, 1 );
-	int count = (int)( len / gap );
-	if ( count > MAX_CONTROL ) count = MAX_CONTROL;
-	for ( int i = 0; i <= count + 1; i++ ) {
-		const float t = (float)i / ( count + 1 ), k = a.shape.Num( t, 1, a.seed, 0 ) * ( a.minRadius + ( a.maxRadius - a.minRadius ) * r.Unit() );
-		const float ang = r.Unit() * 6.28318530718f;
-		a.ts.push_back( t );
-		a.offsets.push_back( Vec3( cosf( ang ) * k * wide, sinf( ang ) * k * high, ( r.Unit() * 2 - 1 ) * k * deep ) );
+	const size_t need = (size_t)Inner( a, Len( Sub( to.pos, from.pos ) ) ) + 2;
+	while ( a.rolls.size() < need ) {
+		const float ang = a.dice.Unit() * 6.28318530718f, out = a.dice.Unit();
+		a.rolls.push_back( Vec3( ang, out, a.dice.Unit() * 2 - 1 ) );
 	}
-	a.sinceBuild = 0;
-	a.rebuild = a.recreate.Num( 0, 1, r.Next(), 0 );
+}
+
+// How many control points there are between the two ends of an arc of this length.
+int Instance::Inner( const Arc &a, float len ) {
+	const float n = len / a.gap;
+	return n > MAX_CONTROL ? MAX_CONTROL : (int)n;
 }
 
 void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 	const Node	&n = effect.GetGraph().nodes[a.node];
 	Frame		from = effect.Where( a.node ), to;
-	if ( !effect.Target( a.node, to ) || a.offsets.size() < 2 ) {
+	if ( !effect.Target( a.node, to ) || a.rolls.size() < 2 ) {
 		return;
 	}
 	const Vec3	way = Sub( to.pos, from.pos ), dir = Unit( way, Vec3( 0, 0, 1 ) );
@@ -749,11 +758,15 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 	const Vec3	side = Unit( Cross( fabsf( dir.y ) > 0.99f ? Vec3( 1, 0, 0 ) : Vec3( 0, 1, 0 ), dir ), Vec3( 1, 0, 0 ) ), up = Cross( dir, side );
 	const float	turn = a.spin.Num( a.sinceBuild, 1, Mix( a.seed, a.builds + 9 ), 0 ) * RAD * a.sinceBuild, c = cosf( turn ), s = sinf( turn );
 	const float	rise = a.rise.Num( a.sinceBuild, 1, Mix( a.seed, a.builds + 11 ), 0 ) * a.sinceBuild;
-	std::vector<Vec3> cp( a.offsets.size() );
+	const float wide = a.widthAmt.Num( a.age, 1, a.seed, 1 ), high = a.heightAmt.Num( a.age, 1, a.seed, 1 ), deep = a.depthAmt.Num( a.age, 1, a.seed, 1 );
+	std::vector<Vec3> cp( std::min( a.rolls.size(), (size_t)Inner( a, len ) + 2 ) );
 
 	for ( size_t i = 0; i < cp.size(); i++ ) {
-		const Vec3 &o = a.offsets[i];
-		const float t = a.ts[i], ends = i == 0 || i + 1 == cp.size() ? 0.0f : 1.0f;
+		const bool	tail = i + 1 == cp.size();
+		const Vec3	&roll = a.rolls[tail ? 1 : i ? i + 1 : 0];
+		const float	t = (float)i / ( cp.size() - 1 ), ends = i == 0 || tail ? 0.0f : 1.0f;
+		const float	k = a.shape.Num( a.Place( a.shape, t, len ), 1, a.seed, 0 ) * ( a.minRadius + ( a.maxRadius - a.minRadius ) * roll.y );
+		const Vec3	o( cosf( roll.x ) * k * wide, sinf( roll.x ) * k * high, roll.z * k * deep );
 		cp[i] = Add( Add( from.pos, Mul( way, t ) ), Add( Add( Mul( side, o.x * c - o.y * s ), Mul( up, o.x * s + o.y * c ) ), Mul( dir, o.z * ends ) ) );
 		cp[i].y += rise * ends;
 	}
@@ -793,7 +806,7 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 		const Vec3 m1 = Mul( Sub( p2, p0 ), w ), m2 = Mul( Sub( p3, p1 ), w );
 		Strip::Point p;
 		p.pos = Add( Add( Mul( p1, 2 * f3 - 3 * f2 + 1 ), Mul( m1, f3 - 2 * f2 + f ) ), Add( Mul( p2, -2 * f3 + 3 * f2 ), Mul( m2, f3 - f2 ) ) );
-		p.width = base * a.profile.Num( t, 1, a.seed, 1 ) * ( 1 + a.randomWidth.Num( 0, 1, Mix( a.seed, a.builds * 131u + i ), 0 ) * ( r.Unit() * 2 - 1 ) );
+		p.width = base * a.profile.Num( a.Place( a.profile, t, len ), 1, a.seed, 1 ) * ( 1 + a.randomWidth.Num( 0, 1, Mix( a.seed, a.builds * 131u + i ), 0 ) * ( r.Unit() * 2 - 1 ) );
 		p.along = a.uv + t * len / ( a.tile > 0.001f ? a.tile : 0.001f );
 		p.color[0] = p.color[1] = p.color[2] = p.color[3] = 1;
 		a.lengthColor.Eval( t, 1, a.seed, p.color, 4 );
@@ -846,7 +859,7 @@ void Instance::Draw( DrawList &out ) const {
 			}
 			Sprite p;
 			const float sizeAge = w->resize ? age : 0, scaleAge = w->rescale ? age : 0;
-			const float size = w->size.Num( sizeAge, b.life, Mix( b.seed, F_SIZE ), 1 );
+			const float size = 2 * w->size.Num( sizeAge, b.life, Mix( b.seed, F_SIZE ), 1 );	// the file counts from the middle to the edge
 			float wide = along.x, high = along.y;						// one that turns about an axis has its height along it
 			if ( w->facing == FA_FLAT ) high = along.z;
 			else if ( w->facing == FA_X ) { high = along.x; wide = ( along.y + along.z ) / 2; }
@@ -860,8 +873,8 @@ void Instance::Draw( DrawList &out ) const {
 			p.pos = pos;
 			p.facing = w->facing;
 			p.roll = b.roll;
-			p.pivotU = w->pivotU.Num( age, b.life, Mix( b.seed, F_PU ), 0 );
-			p.pivotV = w->pivotV.Num( age, b.life, Mix( b.seed, F_PV ), 0 );
+			p.pivotU = 0.5f * w->pivotU.Num( age, b.life, Mix( b.seed, F_PU ), 0 );		// also from the middle to the edge
+			p.pivotV = 0.5f * w->pivotV.Num( age, b.life, Mix( b.seed, F_PV ), 0 );
 			memcpy( p.color, color, sizeof( color ) );
 			const Frame f = base.Child( Vec3(), b.turn );
 			p.right = f.ax;
