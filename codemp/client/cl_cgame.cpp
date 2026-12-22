@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "botlib/botlib.h"
 #include "FXExport.h"
 #include "FxUtil.h"
+#include "cl_swtorfx.h"
 #include "qcommon/RoffSystem.h"
 #include "qcommon/stringed_ingame.h"
 #include "ghoul2/G2_gore.h"
@@ -718,6 +719,7 @@ void CL_ShutdownCGame( void ) {
 
 	CL_UnbindCGame();
 	FX_SetRefDef( NULL );
+	CL_SwtorFx_Shutdown();
 
 	if (cl_logChat->integer) {
 		if (cls.log.started) CL_LogPrintf(cls.log.file, "End log\n----------------------------------------------------------------\n\n");

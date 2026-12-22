@@ -2700,6 +2700,17 @@ qboolean NPC_ParseParms( const char *NPCName, gentity_t *NPC )
 				continue;
 			}
 
+			// NicJK: an expanded Force power it uses, "<id> [weight]", up to four (g_expandedforcepowers)
+			if ( !Q_stricmp( token, "expandedForce" ) )
+			{
+				if ( COM_ParseString( &p, &value ) )
+				{
+					continue;
+				}
+				ExpForce_NPCKey( NPC, value );
+				continue;
+			}
+
 			//force regen rate - default is 100ms
 			if ( !Q_stricmp( token, "forceRegenRate" ) )
 			{

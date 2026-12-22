@@ -339,6 +339,23 @@ XCVAR_DEF( g_campaignSpawnTarget,			"",				NULL,				CVAR_TEMP                   
 XCVAR_DEF( g_campaignPlayerModel,			"",				NULL,				CVAR_TEMP                   ,					qfalse )	// NicJK campaign: the previous level's player model, for its "player" NPCs
 XCVAR_DEF( g_campaignLightSide,				"",				NULL,				CVAR_TEMP                   ,					qfalse )	// SP's cross-level LIGHTSIDE_OBJ ("display status")
 XCVAR_DEF( g_manualBlock,					"0",			NULL,				0                           ,					qtrue )	// experimental: off unless the host turns it on (never saved)
+// NicJK: the expanded Force powers (ext_data/forceabilities), beside the game's own. 0 = off, nothing changes at all. Off works
+// at once; on, the mode and the profile are read when a map starts, or with the command "expforce reload"
+XCVAR_DEF( g_expandedforcepowers,			"0",			NULL,				CVAR_ARCHIVE                ,					qtrue )
+XCVAR_DEF( g_expandedforcepowers_mode,		"0",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// 0 Jedi Academy's balance, 1 closer to the source, 2 the profile's own values
+XCVAR_DEF( g_expandedforcepowers_profile,	"default",		NULL,				CVAR_ARCHIVE                ,					qfalse )
+XCVAR_DEF( g_expandedforcepowers_bots,		"1",			NULL,				CVAR_ARCHIVE                ,					qfalse )
+XCVAR_DEF( g_expandedforcepowers_npcs,		"1",			NULL,				CVAR_ARCHIVE                ,					qfalse )
+XCVAR_DEF( g_expandedforcepowers_alignment,	"1",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// dark powers for the dark side, light ones for the light side
+XCVAR_DEF( g_expandedforcepowers_classrestrictions,	"0",	NULL,				CVAR_ARCHIVE                ,					qfalse )
+XCVAR_DEF( g_expandedforcepowers_bossabilities,	"0",		NULL,				CVAR_ARCHIVE                ,					qfalse )	// players may use those of bosses
+XCVAR_DEF( g_expandedforcepowers_globalCooldown,	"0",	NULL,				CVAR_ARCHIVE                ,					qfalse )	// ms after any of them until the next
+XCVAR_DEF( g_expandedforcepowers_friendlyfire,	"0",		NULL,				CVAR_ARCHIVE                ,					qfalse )	// with g_friendlyFire only
+XCVAR_DEF( g_expandedforcepowers_damageScale,	"1.0",		NULL,				CVAR_ARCHIVE                ,					qfalse )
+XCVAR_DEF( g_expandedforcepowers_healingScale,	"1.0",		NULL,				CVAR_ARCHIVE                ,					qfalse )
+XCVAR_DEF( g_expandedforcepowers_costScale,	"1.0",			NULL,				CVAR_ARCHIVE                ,					qfalse )
+XCVAR_DEF( g_expandedforcepowers_cooldownScale,	"1.0",		NULL,				CVAR_ARCHIVE                ,					qfalse )
+XCVAR_DEF( g_expandedforcepowers_rangeScale,	"1.0",		NULL,				CVAR_ARCHIVE                ,					qfalse )
 // JK2 1.02 saber system (off = JKA saber, unchanged). Ported from mvsdk's 1.02 code paths. In the
 // server info so clients predict it. While on: single saber only.
 XCVAR_DEF( g_jk2_102sabersystem,			"0",			NULL,				CVAR_ARCHIVE|CVAR_SERVERINFO,					qtrue )

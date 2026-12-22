@@ -1,0 +1,133 @@
+// NicJK: Dark Blast, as three separate things (g_expandedforcepowers 1). See force_lightning.ability for src, calc and nicjk.
+//   dark_blast_npc						what Valkorion's boss fight does; for NPCs only
+//   dark_blast_playable				for players, off until a profile or an admin grants it
+//   dark_blast_cinematic_projectile	the projectile of the cutscenes, to look at: no damage, no cost, no user
+// Each has a visual of its own, so changing one never changes another.
+
+ability dark_blast_npc
+{
+	name			"Dark Blast"
+	source			"abl.exp.seasons.01.ep_12.bosses.group01.valkorion.dark_blast" 16141076070064623904
+	provenance		"abl.exp.seasons.02.ep_09.boss.valkorion.dark_blast 16141089712103995665 is the same with a cooldown of 15 s"
+	visual			dark_blast_npc
+
+	kind			projectile
+	target			enemy
+	power			lightning
+	side			dark
+	users			"npc"
+	boss			1
+	wheel			special
+
+	cast_ms			465		src:16141022238831002205	// the moment of the animation where it leaves the hand
+	recovery_ms		602		calc	// the rest of the animation, 1.067 s long
+	cooldown_ms		6000	src
+	range			2790	calc	// 9.0 units
+	speed			2170	calc	// 7 units per second
+	homing			1		src		// it always arrives where its target is
+	arc				180		nicjk
+	aim				60		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	damage			25		nicjk
+
+	mode 1
+	{
+		damage		5		calc	// up to 0.05 of a standard health; the part with its coefficient 1.5 needs the server's formula
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast_ms	465
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		40
+	bot_min			200
+}
+
+visual dark_blast_npc
+{
+	// it flies from the caster's hand to the target by itself, and has an impact of its own; "impact" is the second one, for a hit
+	moves			self
+	projectile		"worlddesign/exp/seasons/01/ep_06/valkorian_dark_blast"
+	impact			"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_blast_impact"
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+}
+
+ability dark_blast_playable
+{
+	name			"Dark Blast"
+	source			"abl.exp.seasons.01.emperors_power.vaklorian_dark_blast" 16141108083293710493
+	provenance		"the player's borrowed power of the same name; cooldown, range and speed from its record"
+	visual			dark_blast_playable
+
+	kind			projectile
+	target			aim				// without a target at the crosshair it flies straight on
+	power			lightning
+	side			dark
+	users			"player bot"
+	needs_grant		1
+	wheel			damage
+
+	cast_ms			465		calc	// as Valkorion's: the two appearances differ in their sounds
+	recovery_ms		602		calc
+	cooldown_ms		6000	src
+	range			930		calc	// 3.0 units
+	speed			2170	calc
+	homing			1		src
+	arc				180		nicjk
+	aim				20		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			30		nicjk
+	damage			35		nicjk
+
+	mode 1
+	{
+		cost		0		nicjk	// its record names none
+		damage		15		calc	// 0.13 to 0.17 of a standard health, without the part with its coefficient 1.5
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast_ms	465
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		45
+	bot_min			160
+}
+
+visual dark_blast_playable
+{
+	moves			self
+	projectile		"worlddesign/exp/seasons/01/ep_06/valkorian_dark_blast"
+	impact			"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_blast_impact"
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+}
+
+ability dark_blast_cinematic_projectile
+{
+	name			"Dark Blast (cinematic projectile)"
+	provenance		"DarkForceBlastProjectile.fxspec: not in the installed archives; it equals si_ball_lightning_projectile_01 but for four values"
+	visual			dark_blast_cinematic_projectile
+
+	kind			cinematic
+	wheel			special
+	range			2790	nicjk
+	speed			2170	nicjk	// the effect has no motion of its own; the speed of the two above
+}
+
+visual dark_blast_cinematic_projectile
+{
+	moves			host			// it stands still by itself: the client carries it along the path
+	projectile		"DarkForceBlastProjectile"
+	fallback		projectile "concussion/shot"
+}

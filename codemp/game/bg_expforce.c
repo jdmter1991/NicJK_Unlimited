@@ -1,0 +1,1558 @@
+/*
+bg_expforce.c - NicJK: the expanded Force powers (g_expandedforcepowers): the registry (ext_data/forceabilities/*.ability), the
+server's numbers for its powers, and the timing, cooldown and cost rules. The rules themselves run in g_expforce.c.
+
+A file holds any number of these blocks:
+	ability <id> { ... }		what a power does
+	visual <name> { ... }		what a client shows for it; a power names its visual, two powers never have to share one
+	profile <name> { ... }		which powers a server offers
+	cosmetic <name> { ... }		other visuals for powers of the game itself (cg_swtorForceVisuals)
+A number that counts for the rules is followed by where it comes from: src (as in the named source record), calc (worked out from it)
+or nicjk (ours). docs/features/EXPANDED_FORCE_POWERS.md lists the keys.
+*/
+#include "bg_expforce.h"
+#if defined(_GAME) || defined(_CGAME)
+	#include "bg_public.h"
+	#include "bg_local.h"
+	#ifdef _GAME
+		#include "g_local.h"
+	#else
+		#include "cgame/cg_local.h"
+	#endif
+#endif
+#include <stddef.h>
+
+expForceDef_t		bgExpForce[MAX_EXPFORCE];
+int					bgNumExpForce;
+expForceVisual_t	bgExpForceVisuals[MAX_EXPFORCE_VISUALS];
+int					bgNumExpForceVisuals;
+expForceProfile_t	bgExpForceProfiles[MAX_EXPFORCE_PROFILES];
+int					bgNumExpForceProfiles;
+int					bgExpForceErrors, bgExpForceWarnings;
+
+typedef struct expForceSet_s {
+	char	ability[EXPFORCE_ID], key[24], value[EXPFORCE_ID];
+	int		mode, profile;			// one of them, the other is -1
+	int		line;
+	char	file[32];
+} expForceSet_t;
+
+typedef struct expForceCosmeticSet_s {
+	char	name[EXPFORCE_ID], visual[EFC_NUM][EXPFORCE_ID];
+} expForceCosmeticSet_t;
+
+static expForceSet_t			sets[MAX_EXPFORCE_SETS];
+static int						numSets;
+static expForceCosmeticSet_t	cosmetics[8];
+static int						numCosmetics;
+static int						netIndex[MAX_EXPFORCE + 1];		// number -> definition, -1 unknown here
+static char						netNames[MAX_EXPFORCE + 1][EXPFORCE_ID];
+static int						numNet;
+
+const char *const bgExpForceKindNames[] = { "instant", "cast", "channel", "projectile", "cinematic", NULL };
+const char *const bgExpForceTargetNames[] = { "enemy", "aim", "self", "ally", NULL };
+const char *const bgExpForceMoveNames[] = { "free", "stop", NULL };
+const char *const bgExpForceWheelNames[] = { "damage", "control", "defense", "movement", "support", "special", NULL };
+const char *const bgExpForceSlotNames[] = { "caster", "projectile", "impact", "target", "end", NULL };
+const char *const bgExpForceClassNames[] = { "knight", "consular", "trooper", "smuggler", "warrior", "inquisitor", "hunter", "agent", NULL };
+const char *const bgExpForceUserNames[] = { "player", "bot", "npc", NULL };
+static const char *const sideNames[] = { "neutral", "light", "dark", NULL };	// FORCE_LIGHTSIDE, FORCE_DARKSIDE
+static const char *const beamNames[] = { "none", "lightning", "drain", NULL };
+static const char *const cosmeticNames[] = { "lightning", "drain", NULL };
+static const char *const powerNames[] = { "heal", "jump", "speed", "push", "pull", "telepathy", "grip", "lightning", "rage", "protect",
+	"absorb", "teamheal", "teamforce", "drain", "seeing", NULL };		// FP_HEAL to FP_SEE
+
+typedef enum { FT_INT, FT_FLOAT, FT_STRING, FT_NAME, FT_BITS } fieldType_t;
+#define FF_RULE		1			// a number of the rules: says where it comes from
+#define FF_FIXED	2			// what the power is; modes and profiles cannot change it
+
+typedef struct field_s {
+	const char			*key;
+	fieldType_t			type;
+	size_t				ofs;
+	float				min, max;		// a string: max = its size
+	const char *const	*names;
+	int					flags;
+} field_t;
+
+#define OFS( x )	offsetof( expForceDef_t, x )
+#define STR( x )	0, (float)sizeof( ( (expForceDef_t *)0 )->x ), NULL
+static const field_t fields[] = {
+	{ "name",				FT_STRING,	OFS( name ),		STR( name ),		FF_FIXED },
+	{ "provenance",			FT_STRING,	OFS( provenance ),	STR( provenance ),	FF_FIXED },
+	{ "visual",				FT_STRING,	OFS( visual ),		STR( visual ),		0 },
+	{ "icon",				FT_STRING,	OFS( icon ),		STR( icon ),		0 },
+	{ "kind",				FT_NAME,	OFS( kind ),		0, 0, bgExpForceKindNames,		FF_FIXED },
+	{ "target",				FT_NAME,	OFS( target ),		0, 0, bgExpForceTargetNames,	0 },
+	{ "power",				FT_NAME,	OFS( power ),		0, 0, powerNames,				FF_FIXED },
+	{ "side",				FT_NAME,	OFS( side ),		0, 0, sideNames,				0 },
+	{ "class",				FT_BITS,	OFS( classes ),		0, 0, bgExpForceClassNames,		0 },
+	{ "users",				FT_BITS,	OFS( users ),		0, 0, bgExpForceUserNames,		0 },
+	{ "wheel",				FT_NAME,	OFS( wheel ),		0, 0, bgExpForceWheelNames,		0 },
+	{ "boss",				FT_INT,		OFS( boss ),		0, 1, NULL,			0 },
+	{ "needs_grant",		FT_INT,		OFS( needsGrant ),	0, 1, NULL,			0 },
+	{ "move",				FT_NAME,	OFS( move ),		0, 0, bgExpForceMoveNames,		FF_RULE },
+	{ "homing",				FT_INT,		OFS( homing ),		0, 1, NULL,			FF_RULE },
+	{ "saber_block",		FT_INT,		OFS( saberBlock ),	0, 1, NULL,			FF_RULE },
+	{ "max_targets",		FT_INT,		OFS( maxTargets ),	1, 32, NULL,		FF_RULE },
+	{ "break_hit",			FT_INT,		OFS( breakHit ),	0, 1000, NULL,		FF_RULE },
+	{ "cast_ms",			FT_INT,		OFS( castMs ),		0, 60000, NULL,		FF_RULE },
+	{ "channel_ms",			FT_INT,		OFS( channelMs ),	0, 60000, NULL,		FF_RULE },
+	{ "tick_ms",			FT_INT,		OFS( tickMs ),		100, 60000, NULL,	FF_RULE },
+	{ "first_tick_ms",		FT_INT,		OFS( firstTickMs ),	0, 60000, NULL,		FF_RULE },
+	{ "recovery_ms",		FT_INT,		OFS( recoveryMs ),	0, 10000, NULL,		FF_RULE },
+	{ "cooldown_ms",		FT_INT,		OFS( cooldownMs ),	0, 3600000, NULL,	FF_RULE },
+	{ "global_ms",			FT_INT,		OFS( globalMs ),	0, 60000, NULL,		FF_RULE },
+	{ "cost",				FT_INT,		OFS( costStart ),	0, 1000, NULL,		FF_RULE },
+	{ "cost_tick",			FT_INT,		OFS( costTick ),	0, 1000, NULL,		FF_RULE },
+	{ "damage",				FT_INT,		OFS( damage ),		0, 10000, NULL,		FF_RULE },
+	{ "damage_tick",		FT_INT,		OFS( damageTick ),	0, 10000, NULL,		FF_RULE },
+	{ "heal",				FT_INT,		OFS( heal ),		0, 10000, NULL,		FF_RULE },
+	{ "heal_tick",			FT_INT,		OFS( healTick ),	0, 10000, NULL,		FF_RULE },
+	{ "range",				FT_FLOAT,	OFS( range ),		0, 16384, NULL,		FF_RULE },
+	{ "arc",				FT_FLOAT,	OFS( arc ),			1, 360, NULL,		FF_RULE },
+	{ "aim",				FT_FLOAT,	OFS( aim ),			1, 360, NULL,		FF_RULE },
+	{ "radius",				FT_FLOAT,	OFS( radius ),		0, 4096, NULL,		FF_RULE },
+	{ "speed",				FT_FLOAT,	OFS( speed ),		0, 20000, NULL,		FF_RULE },
+	{ "anim_cast",			FT_STRING,	OFS( animCast ),	STR( animCast ),	0 },
+	{ "anim_cast_ms",		FT_INT,		OFS( animCastMs ),	0, 60000, NULL,		0 },
+	{ "anim_loop",			FT_STRING,	OFS( animLoop ),	STR( animLoop ),	0 },
+	{ "anim_release",		FT_STRING,	OFS( animRelease ),	STR( animRelease ),	0 },
+	{ "sound_start",		FT_STRING,	OFS( soundStart ),	STR( soundStart ),	0 },
+	{ "sound_hit",			FT_STRING,	OFS( soundHit ),	STR( soundHit ),	0 },
+	{ "bot_weight",			FT_INT,		OFS( botWeight ),	0, 100, NULL,		0 },
+	{ "bot_min",			FT_INT,		OFS( botMin ),		0, 16384, NULL,		0 },
+};
+#define NUM_FIELDS	( (int)ARRAY_LEN( fields ) )
+
+/*
+	reading
+*/
+typedef struct parser_s {
+	const char	*file, *p;
+	int			line, tokLine;		// where the reader is, where the last token began
+	int			errors;
+	qboolean	quoted, eof;
+	char		tok[256];
+} parser_t;
+
+static void ParseMsg( parser_t *ps, qboolean error, const char *fmt, ... )
+{
+	char	text[512];
+	va_list	args;
+
+	va_start( args, fmt );
+	Q_vsnprintf( text, sizeof( text ), fmt, args );
+	va_end( args );
+	text[sizeof( text ) - 1] = 0;
+	if ( error )
+	{
+		ps->errors++;
+		bgExpForceErrors++;
+	}
+	else
+	{
+		bgExpForceWarnings++;
+	}
+	Com_Printf( S_COLOR_YELLOW "%s:%d: %s%s\n", ps->file, ps->tokLine, error ? "" : "warning: ", text );
+}
+
+/* the next token; on the same line only, if wanted (then "" at its end or before a brace) */
+static const char *Token( parser_t *ps, qboolean cross )
+{
+	int len = 0;
+
+	ps->tok[0] = 0;
+	ps->quoted = qfalse;
+	while ( 1 )
+	{
+		if ( *ps->p == '\n' )
+		{
+			if ( !cross )
+			{
+				ps->tokLine = ps->line;
+				return ps->tok;
+			}
+			ps->line++;
+			ps->p++;
+		}
+		else if ( ps->p[0] == '/' && ps->p[1] == '/' )
+		{
+			while ( *ps->p && *ps->p != '\n' )
+			{
+				ps->p++;
+			}
+		}
+		else if ( ps->p[0] == '/' && ps->p[1] == '*' )
+		{
+			ps->tokLine = ps->line;
+			for ( ps->p += 2; *ps->p && !( ps->p[0] == '*' && ps->p[1] == '/' ); ps->p++ )
+			{
+				if ( *ps->p == '\n' )
+				{
+					ps->line++;
+				}
+			}
+			if ( !*ps->p )
+			{
+				ParseMsg( ps, qtrue, "a comment does not end" );
+				ps->eof = qtrue;
+				return ps->tok;
+			}
+			ps->p += 2;
+		}
+		else if ( *ps->p && (unsigned char)*ps->p <= ' ' )
+		{
+			ps->p++;
+		}
+		else
+		{
+			break;
+		}
+	}
+	ps->tokLine = ps->line;
+	if ( !*ps->p )
+	{
+		ps->eof = qtrue;
+		return ps->tok;
+	}
+	if ( *ps->p == '{' || *ps->p == '}' )
+	{
+		if ( !cross )
+		{
+			return ps->tok;
+		}
+		ps->tok[0] = *ps->p++;
+		ps->tok[1] = 0;
+		return ps->tok;
+	}
+	if ( *ps->p == '"' )
+	{
+		ps->quoted = qtrue;
+		ps->p++;
+	}
+	while ( *ps->p && *ps->p != '\n' )
+	{
+		if ( ps->quoted ? *ps->p == '"' : ( (unsigned char)*ps->p <= ' ' || *ps->p == '{' || *ps->p == '}' || *ps->p == '"'
+			|| ( ps->p[0] == '/' && ( ps->p[1] == '/' || ps->p[1] == '*' ) ) ) )
+		{
+			break;
+		}
+		if ( len < (int)sizeof( ps->tok ) - 1 && *ps->p != '\r' )
+		{
+			ps->tok[len] = *ps->p;
+		}
+		len++;
+		ps->p++;
+	}
+	ps->tok[len < (int)sizeof( ps->tok ) ? len : (int)sizeof( ps->tok ) - 1] = 0;
+	if ( len >= (int)sizeof( ps->tok ) )
+	{
+		ParseMsg( ps, qtrue, "a word of %d characters, %d is the most", len, (int)sizeof( ps->tok ) - 1 );
+	}
+	if ( ps->quoted )
+	{
+		if ( *ps->p == '"' )
+		{
+			ps->p++;
+		}
+		else
+		{
+			ParseMsg( ps, qtrue, "a quote does not end on its line" );
+		}
+	}
+	return ps->tok;
+}
+
+/* over the rest of a line, up to a brace */
+static void SkipLine( parser_t *ps )
+{
+	const int errors = ps->errors, all = bgExpForceErrors;
+
+	do
+	{
+		Token( ps, qfalse );
+	} while ( ps->tok[0] || ps->quoted );
+	ps->errors = errors;
+	bgExpForceErrors = all;
+}
+
+/* the rest of a line must be empty */
+static void EndLine( parser_t *ps )
+{
+	const char *tok = Token( ps, qfalse );
+
+	if ( tok[0] )
+	{
+		ParseMsg( ps, qtrue, "'%s' is too much on this line", tok );
+		SkipLine( ps );
+	}
+}
+
+/* to the end of the open block */
+static void SkipBlock( parser_t *ps )
+{
+	int depth = 1;
+
+	while ( !ps->eof )
+	{
+		const char *tok = Token( ps, qtrue );
+		if ( ps->quoted )
+		{
+			continue;
+		}
+		if ( tok[0] == '{' )
+		{
+			depth++;
+		}
+		else if ( tok[0] == '}' && --depth <= 0 )
+		{
+			return;
+		}
+	}
+}
+
+/* the rest of a wrong line, and the block that belongs to it */
+static void SkipHead( parser_t *ps )
+{
+	parser_t	before;
+	int			errors;
+
+	SkipLine( ps );
+	before = *ps;
+	if ( Token( ps, qtrue )[0] == '{' && !ps->quoted )
+	{
+		SkipBlock( ps );
+		return;
+	}
+	errors = ps->errors;
+	*ps = before;
+	ps->errors = errors;
+}
+
+static qboolean ParseNumber( const char *text, double *out )
+{
+	char		*end;
+	const char	*c;
+	int			digits = 0;
+
+	for ( c = text; *c; c++ )
+	{	// (strtod also takes "nan", "inf" and hexadecimal)
+		if ( *c >= '0' && *c <= '9' )
+		{
+			digits++;
+		}
+		else if ( *c != '.' && !( c == text && ( *c == '-' || *c == '+' ) ) )
+		{
+			return qfalse;
+		}
+	}
+	if ( !digits || digits > 15 )
+	{
+		return qfalse;
+	}
+	*out = strtod( text, &end );
+	return *end ? qfalse : qtrue;
+}
+
+static int NameIndex( const char *const *names, const char *name )
+{
+	int i;
+
+	for ( i = 0; names[i]; i++ )
+	{
+		if ( !Q_stricmp( names[i], name ) )
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+/* words separated by spaces */
+static const char *NextWord( const char **list, char *word, int size )
+{
+	const char	*p = *list;
+	int			len = 0;
+
+	while ( *p && (unsigned char)*p <= ' ' )
+	{
+		p++;
+	}
+	while ( *p && (unsigned char)*p > ' ' )
+	{
+		if ( len < size - 1 )
+		{
+			word[len++] = *p;
+		}
+		p++;
+	}
+	word[len] = 0;
+	*list = p;
+	return word;
+}
+
+static int NameBits( const char *const *names, const char *list, char *bad, int badSize )
+{
+	int		bits = 0;
+	char	word[EXPFORCE_ID];
+
+	while ( *NextWord( &list, word, sizeof( word ) ) )
+	{
+		const int i = NameIndex( names, word );
+		if ( !Q_stricmp( word, "all" ) || !Q_stricmp( word, "any" ) || !Q_stricmp( word, "none" ) )
+		{	// (no class at all: open to everybody)
+			bits = !Q_stricmp( word, "all" ) ? 0x7fffffff : 0;
+			continue;
+		}
+		if ( i < 0 )
+		{
+			Q_strncpyz( bad, word, badSize );
+			return -1;
+		}
+		bits |= 1 << i;
+	}
+	return bits;
+}
+
+int BG_ExpForce_Classes( const char *names )
+{
+	char bad[EXPFORCE_ID];
+
+	return NameBits( bgExpForceClassNames, names, bad, sizeof( bad ) );
+}
+
+static qboolean GoodId( const char *id )
+{
+	const char *c;
+
+	for ( c = id; *c; c++ )
+	{
+		if ( !( ( *c >= 'a' && *c <= 'z' ) || ( *c >= '0' && *c <= '9' ) || *c == '_' ) )
+		{
+			return qfalse;
+		}
+	}
+	return ( c != id && c - id < EXPFORCE_ID ) ? qtrue : qfalse;
+}
+
+static const field_t *FindField( const char *key )
+{
+	int i;
+
+	for ( i = 0; i < NUM_FIELDS; i++ )
+	{
+		if ( !Q_stricmp( fields[i].key, key ) )
+		{
+			return &fields[i];
+		}
+	}
+	return NULL;
+}
+
+/* a value as text into a definition; what is wrong with it, or NULL */
+static const char *SetField( expForceDef_t *def, const field_t *f, const char *value )
+{
+	static char	err[160];
+	byte		*at = (byte *)def + f->ofs;
+	double		n;
+	int			i;
+	char		bad[EXPFORCE_ID];
+
+	if ( !value[0] )
+	{
+		Com_sprintf( err, sizeof( err ), "%s has no value", f->key );
+		return err;
+	}
+	switch ( f->type )
+	{
+	case FT_STRING:
+		if ( strlen( value ) >= (size_t)f->max )
+		{
+			Com_sprintf( err, sizeof( err ), "%s has %d characters, %d is the most", f->key, (int)strlen( value ), (int)f->max - 1 );
+			return err;
+		}
+		Q_strncpyz( (char *)at, value, (int)f->max );
+		return NULL;
+	case FT_NAME:
+		i = NameIndex( f->names, value );
+		if ( i < 0 )
+		{
+			Com_sprintf( err, sizeof( err ), "%s cannot be '%s'", f->key, value );
+			return err;
+		}
+		*(int *)at = i;
+		return NULL;
+	case FT_BITS:
+		i = NameBits( f->names, value, bad, sizeof( bad ) );
+		if ( i < 0 )
+		{
+			Com_sprintf( err, sizeof( err ), "%s cannot be '%s'", f->key, bad );
+			return err;
+		}
+		*(int *)at = i;
+		return NULL;
+	default:
+		if ( !ParseNumber( value, &n ) || ( f->type == FT_INT && n != floor( n ) ) )
+		{
+			Com_sprintf( err, sizeof( err ), "%s needs %s number, not '%s'", f->key, f->type == FT_INT ? "a whole" : "a", value );
+			return err;
+		}
+		if ( n < f->min || n > f->max )
+		{
+			Com_sprintf( err, sizeof( err ), "%s is %s, it must be from %g to %g", f->key, value, f->min, f->max );
+			return err;
+		}
+		if ( f->type == FT_INT )
+		{
+			*(int *)at = (int)n;
+		}
+		else
+		{
+			*(float *)at = (float)n;
+		}
+		return NULL;
+	}
+}
+
+/* do its values fit together */
+static void CheckAbility( parser_t *ps, const expForceDef_t *d )
+{
+	if ( !d->name[0] )
+	{
+		ParseMsg( ps, qtrue, "%s has no name", d->id );
+	}
+	if ( d->kind < 0 )
+	{
+		ParseMsg( ps, qtrue, "%s has no kind", d->id );
+		return;
+	}
+	if ( d->kind == EFK_CINEMATIC )
+	{
+		if ( d->costStart || d->costTick || d->damage || d->damageTick || d->heal || d->healTick || d->cooldownMs )
+		{
+			ParseMsg( ps, qtrue, "%s is cinematic: it cannot have a cost, a cooldown, damage or healing", d->id );
+		}
+		if ( d->speed <= 0 )
+		{
+			ParseMsg( ps, qtrue, "%s has no speed", d->id );
+		}
+		return;
+	}
+	if ( !d->users )
+	{
+		ParseMsg( ps, qtrue, "%s has no users", d->id );
+	}
+	if ( d->power < 0 )
+	{
+		ParseMsg( ps, qtrue, "%s has no power: whose rules does it follow (duels, absorb, forbidden powers)", d->id );
+	}
+	if ( d->target != EFT_SELF && d->range <= 0 )
+	{
+		ParseMsg( ps, qtrue, "%s has no range", d->id );
+	}
+	if ( d->kind == EFK_CHANNEL )
+	{
+		if ( d->channelMs <= 0 || d->tickMs <= 0 || d->firstTickMs > d->channelMs )
+		{
+			ParseMsg( ps, qtrue, "%s is a channel: it needs channel_ms and tick_ms, and its first tick inside them", d->id );
+		}
+		else if ( BG_ExpForce_NumTicks( d ) > MAX_EXPFORCE_TICKS )
+		{
+			ParseMsg( ps, qtrue, "%s has %d ticks, %d is the most", d->id, BG_ExpForce_NumTicks( d ), MAX_EXPFORCE_TICKS );
+		}
+		if ( d->damage || d->heal )
+		{
+			ParseMsg( ps, qtrue, "%s is a channel: it needs damage_tick and heal_tick", d->id );
+		}
+	}
+	else if ( d->channelMs || d->damageTick || d->healTick || d->costTick )
+	{
+		ParseMsg( ps, qtrue, "%s is no channel, it cannot have channel_ms, damage_tick, heal_tick or cost_tick", d->id );
+	}
+	if ( d->kind == EFK_PROJECTILE && d->speed <= 0 )
+	{
+		ParseMsg( ps, qtrue, "%s has no speed", d->id );
+	}
+	if ( d->kind == EFK_CAST && !d->castMs )
+	{
+		ParseMsg( ps, qtrue, "%s has no cast_ms", d->id );
+	}
+	if ( ( d->target == EFT_ENEMY || d->target == EFT_AIM ) ? ( d->heal || d->healTick ) : ( d->damage || d->damageTick ) )
+	{
+		ParseMsg( ps, qtrue, "%s would hurt a friend or heal an enemy", d->id );
+	}
+}
+
+static qboolean IsMark( const char *tok )
+{
+	return ( !Q_stricmp( tok, "src" ) || !Q_stricmpn( tok, "src:", 4 ) || !Q_stricmp( tok, "calc" ) || !Q_stricmp( tok, "nicjk" ) )
+		? qtrue : qfalse;
+}
+
+/* a value of a mode or a profile, for later */
+static void AddSet( parser_t *ps, const char *ability, const char *key, const char *value, int mode, int profile )
+{
+	expForceSet_t	*s;
+	const field_t	*f = FindField( key );
+
+	if ( !f || ( f->flags & FF_FIXED ) )
+	{
+		ParseMsg( ps, qtrue, f ? "%s cannot be changed" : "unknown key '%s'", key );
+		return;
+	}
+	if ( strlen( value ) >= sizeof( s->value ) )
+	{
+		ParseMsg( ps, qtrue, "the value of %s is too long", key );
+		return;
+	}
+	if ( numSets >= MAX_EXPFORCE_SETS )
+	{
+		ParseMsg( ps, qtrue, "more than %d changed values", MAX_EXPFORCE_SETS );
+		return;
+	}
+	s = &sets[numSets++];
+	Q_strncpyz( s->ability, ability, sizeof( s->ability ) );
+	Q_strncpyz( s->key, key, sizeof( s->key ) );
+	Q_strncpyz( s->value, value, sizeof( s->value ) );
+	Q_strncpyz( s->file, ps->file, sizeof( s->file ) );
+	s->line = ps->tokLine;
+	s->mode = mode;
+	s->profile = profile;
+}
+
+/* key value [mark], the key is read already */
+static void ParseField( parser_t *ps, expForceDef_t *def, const char *key, int mode )
+{
+	const field_t	*f = FindField( key );
+	char			value[256];
+	const char		*err, *tok;
+
+	if ( !f )
+	{
+		ParseMsg( ps, qtrue, "unknown key '%s'", key );
+		SkipLine( ps );
+		return;
+	}
+	Q_strncpyz( value, Token( ps, qfalse ), sizeof( value ) );
+	if ( mode >= 0 )
+	{
+		expForceDef_t test = *def;
+		err = SetField( &test, f, value );
+		if ( !err )
+		{
+			AddSet( ps, def->id, key, value, mode, -1 );
+		}
+	}
+	else
+	{
+		err = SetField( def, f, value );
+	}
+	if ( err )
+	{
+		ParseMsg( ps, qtrue, "%s", err );
+		SkipLine( ps );
+		return;
+	}
+	if ( f->flags & FF_RULE )
+	{
+		tok = Token( ps, qfalse );
+		if ( !IsMark( tok ) )
+		{
+			ParseMsg( ps, qtrue, "%s does not say where it comes from (src, src:<record>, calc or nicjk)", key );
+			SkipLine( ps );
+			return;
+		}
+		if ( mode < 0 )
+		{
+			def->marks[!Q_stricmpn( tok, "src", 3 ) ? 0 : !Q_stricmp( tok, "calc" ) ? 1 : 2]++;
+		}
+	}
+	EndLine( ps );
+}
+
+static void ParseAbility( parser_t *ps, const char *id )
+{
+	static expForceDef_t	d;
+	const int				firstSet = numSets, line = ps->tokLine;
+	const int				errors = ps->errors;
+
+	memset( &d, 0, sizeof( d ) );
+	Q_strncpyz( d.id, id, sizeof( d.id ) );
+	Q_strncpyz( d.file, ps->file, sizeof( d.file ) );
+	d.line = line;
+	d.kind = -1;
+	d.power = -1;
+	d.arc = 360;
+	d.aim = 30;
+	d.maxTargets = 1;
+	d.anims[0] = d.anims[1] = d.anims[2] = -1;
+	d.wheel = EFW_DAMAGE;
+	if ( BG_ExpForce_Find( id ) >= 0 )
+	{
+		ParseMsg( ps, qtrue, "a second ability %s (the first: %s:%d)", id, bgExpForce[BG_ExpForce_Find( id )].file,
+			bgExpForce[BG_ExpForce_Find( id )].line );
+	}
+	while ( 1 )
+	{
+		char key[256];
+
+		Q_strncpyz( key, Token( ps, qtrue ), sizeof( key ) );
+		if ( ps->eof )
+		{
+			ParseMsg( ps, qtrue, "the file ends inside the ability %s of line %d", id, line );
+			break;
+		}
+		if ( key[0] == '}' )
+		{
+			break;
+		}
+		if ( !Q_stricmp( key, "source" ) )
+		{
+			const char *tok = Token( ps, qfalse );
+			if ( !tok[0] || strlen( tok ) >= sizeof( d.source ) )
+			{
+				ParseMsg( ps, qtrue, "source needs a record name of up to %d characters, and its number", (int)sizeof( d.source ) - 1 );
+				SkipLine( ps );
+				continue;
+			}
+			Q_strncpyz( d.source, tok, sizeof( d.source ) );
+			tok = Token( ps, qfalse );
+			if ( strlen( tok ) >= sizeof( d.sourceId ) || strspn( tok, "0123456789" ) != strlen( tok ) )
+			{
+				ParseMsg( ps, qtrue, "'%s' is no record number", tok );
+				SkipLine( ps );
+				continue;
+			}
+			Q_strncpyz( d.sourceId, tok, sizeof( d.sourceId ) );
+			EndLine( ps );
+		}
+		else if ( !Q_stricmp( key, "mode" ) )
+		{
+			const int mode = atoi( Token( ps, qfalse ) );
+			if ( mode != 1 && mode != 2 )
+			{
+				ParseMsg( ps, qtrue, "mode is followed by 1 or 2 and its values in { }" );
+				SkipLine( ps );
+				continue;
+			}
+			if ( Token( ps, qtrue )[0] != '{' )
+			{
+				ParseMsg( ps, qtrue, "'{' expected after mode %d", mode );
+				continue;
+			}
+			while ( 1 )
+			{
+				Q_strncpyz( key, Token( ps, qtrue ), sizeof( key ) );
+				if ( ps->eof || key[0] == '}' )
+				{
+					break;		// (at the end of the file the loop outside says so)
+				}
+				ParseField( ps, &d, key, mode );
+			}
+		}
+		else if ( key[0] == '{' )
+		{
+			ParseMsg( ps, qtrue, "'{' is not expected here" );
+			SkipBlock( ps );
+		}
+		else
+		{
+			ParseField( ps, &d, key, -1 );
+		}
+	}
+	if ( ps->errors == errors )
+	{
+		ps->tokLine = line;
+		CheckAbility( ps, &d );
+	}
+	if ( ps->errors == errors && bgNumExpForce >= MAX_EXPFORCE )
+	{
+		ParseMsg( ps, qtrue, "more than %d abilities", MAX_EXPFORCE );
+	}
+	if ( ps->errors != errors )
+	{
+		numSets = firstSet;
+		Com_Printf( S_COLOR_YELLOW "%s:%d: ability %s is left out\n", ps->file, line, id );
+		return;
+	}
+	bgExpForce[bgNumExpForce++] = d;
+}
+
+/* <slot> "effect" [delay], fallback <slot> "effect", beam <name>, moves self|host */
+static void ParseVisual( parser_t *ps, const char *name )
+{
+	static expForceVisual_t	v;
+	const int				line = ps->tokLine, errors = ps->errors;
+
+	memset( &v, 0, sizeof( v ) );
+	Q_strncpyz( v.name, name, sizeof( v.name ) );
+	Q_strncpyz( v.file, ps->file, sizeof( v.file ) );
+	v.line = line;
+	if ( BG_ExpForce_Visual( name ) )
+	{
+		ParseMsg( ps, qtrue, "a second visual %s", name );
+	}
+	while ( 1 )
+	{
+		char		key[256];
+		const char	*tok;
+		int			slot;
+		qboolean	fallback;
+
+		Q_strncpyz( key, Token( ps, qtrue ), sizeof( key ) );
+		if ( ps->eof )
+		{
+			ParseMsg( ps, qtrue, "the file ends inside the visual %s of line %d", name, line );
+			break;
+		}
+		if ( key[0] == '}' )
+		{
+			break;
+		}
+		if ( !Q_stricmp( key, "beam" ) || !Q_stricmp( key, "moves" ) )
+		{
+			const qboolean	beam = !Q_stricmp( key, "beam" ) ? qtrue : qfalse;
+			static const char *const moveNames[] = { "self", "host", NULL };
+			const int		i = NameIndex( beam ? beamNames : moveNames, Token( ps, qfalse ) );
+			if ( i < 0 )
+			{
+				ParseMsg( ps, qtrue, "%s cannot be '%s'", key, ps->tok );
+				SkipLine( ps );
+				continue;
+			}
+			*( beam ? &v.beam : &v.hostMoves ) = i;
+			EndLine( ps );
+			continue;
+		}
+		fallback = !Q_stricmp( key, "fallback" ) ? qtrue : qfalse;
+		slot = NameIndex( bgExpForceSlotNames, fallback ? Token( ps, qfalse ) : key );
+		if ( slot < 0 )
+		{
+			ParseMsg( ps, qtrue, fallback ? "fallback is followed by a place, '%s' is none" : "unknown key '%s'", fallback ? ps->tok : key );
+			SkipLine( ps );
+			continue;
+		}
+		tok = Token( ps, qfalse );
+		if ( !tok[0] || strlen( tok ) >= ( fallback ? sizeof( v.fallback[0] ) : sizeof( v.fx[0] ) ) )
+		{
+			ParseMsg( ps, qtrue, tok[0] ? "the name of the effect is too long" : "the name of the effect is missing" );
+			SkipLine( ps );
+			continue;
+		}
+		if ( fallback )
+		{
+			Q_strncpyz( v.fallback[slot], tok, sizeof( v.fallback[slot] ) );
+		}
+		else
+		{
+			Q_strncpyz( v.fx[slot], tok, sizeof( v.fx[slot] ) );
+			tok = Token( ps, qfalse );
+			if ( tok[0] )
+			{
+				double n;
+				if ( !ParseNumber( tok, &n ) || n < 0 || n > 60000 )
+				{
+					ParseMsg( ps, qtrue, "the delay '%s' is no number from 0 to 60000", tok );
+					SkipLine( ps );
+					continue;
+				}
+				v.delay[slot] = (int)n;
+			}
+		}
+		EndLine( ps );
+	}
+	if ( ps->errors == errors && bgNumExpForceVisuals >= MAX_EXPFORCE_VISUALS )
+	{
+		ParseMsg( ps, qtrue, "more than %d visuals", MAX_EXPFORCE_VISUALS );
+	}
+	if ( ps->errors != errors )
+	{
+		Com_Printf( S_COLOR_YELLOW "%s:%d: visual %s is left out\n", ps->file, line, name );
+		return;
+	}
+	bgExpForceVisuals[bgNumExpForceVisuals++] = v;
+}
+
+/* allow, deny, grant "ids"; set <ability> <key> <value> [mark] (a profile's own values count in mode 2 only) */
+static void ParseProfile( parser_t *ps, const char *name )
+{
+	static expForceProfile_t	pr;
+	const int					firstSet = numSets, line = ps->tokLine, errors = ps->errors;
+
+	memset( &pr, 0, sizeof( pr ) );
+	Q_strncpyz( pr.name, name, sizeof( pr.name ) );
+	Q_strncpyz( pr.file, ps->file, sizeof( pr.file ) );
+	pr.line = line;
+	if ( BG_ExpForce_Profile( name ) )
+	{
+		ParseMsg( ps, qtrue, "a second profile %s", name );
+	}
+	while ( 1 )
+	{
+		char	key[256], ability[256], field[256];
+		char	*list = NULL;
+		int		size = 0;
+
+		Q_strncpyz( key, Token( ps, qtrue ), sizeof( key ) );
+		if ( ps->eof )
+		{
+			ParseMsg( ps, qtrue, "the file ends inside the profile %s of line %d", name, line );
+			break;
+		}
+		if ( key[0] == '}' )
+		{
+			break;
+		}
+		if ( !Q_stricmp( key, "allow" ) )		{ list = pr.allow;	size = sizeof( pr.allow ); }
+		else if ( !Q_stricmp( key, "deny" ) )	{ list = pr.deny;	size = sizeof( pr.deny ); }
+		else if ( !Q_stricmp( key, "grant" ) )	{ list = pr.grant;	size = sizeof( pr.grant ); }
+		if ( list )
+		{	// (several lines add up)
+			const char *tok = Token( ps, qfalse );
+			if ( !tok[0] || (int)( strlen( list ) + strlen( tok ) + 2 ) > size )
+			{
+				ParseMsg( ps, qtrue, tok[0] ? "the list %s is too long" : "%s has no value", key );
+				SkipLine( ps );
+				continue;
+			}
+			if ( list[0] )
+			{
+				Q_strcat( list, size, " " );
+			}
+			Q_strcat( list, size, tok );
+			EndLine( ps );
+			continue;
+		}
+		if ( Q_stricmp( key, "set" ) )
+		{
+			ParseMsg( ps, qtrue, "unknown key '%s'", key );
+			SkipLine( ps );
+			continue;
+		}
+		Q_strncpyz( ability, Token( ps, qfalse ), sizeof( ability ) );
+		Q_strncpyz( field, Token( ps, qfalse ), sizeof( field ) );
+		Token( ps, qfalse );
+		if ( !GoodId( ability ) || !field[0] || !ps->tok[0] )
+		{
+			ParseMsg( ps, qtrue, "set needs an ability, a key and a value" );
+			SkipLine( ps );
+			continue;
+		}
+		AddSet( ps, ability, field, ps->tok, -1, bgNumExpForceProfiles );
+		if ( !IsMark( Token( ps, qfalse ) ) && ps->tok[0] )
+		{
+			ParseMsg( ps, qtrue, "'%s' is too much on this line", ps->tok );
+		}
+		SkipLine( ps );
+	}
+	if ( ps->errors == errors && bgNumExpForceProfiles >= MAX_EXPFORCE_PROFILES )
+	{
+		ParseMsg( ps, qtrue, "more than %d profiles", MAX_EXPFORCE_PROFILES );
+	}
+	if ( ps->errors != errors )
+	{
+		numSets = firstSet;
+		Com_Printf( S_COLOR_YELLOW "%s:%d: profile %s is left out\n", ps->file, line, name );
+		return;
+	}
+	bgExpForceProfiles[bgNumExpForceProfiles++] = pr;
+}
+
+/* <power of the game> "visual" */
+static void ParseCosmetic( parser_t *ps, const char *name )
+{
+	expForceCosmeticSet_t	c;
+	const int				line = ps->tokLine, errors = ps->errors;
+
+	memset( &c, 0, sizeof( c ) );
+	Q_strncpyz( c.name, name, sizeof( c.name ) );
+	while ( 1 )
+	{
+		char	key[256];
+		int		power;
+
+		Q_strncpyz( key, Token( ps, qtrue ), sizeof( key ) );
+		if ( ps->eof )
+		{
+			ParseMsg( ps, qtrue, "the file ends inside the cosmetic %s of line %d", name, line );
+			break;
+		}
+		if ( key[0] == '}' )
+		{
+			break;
+		}
+		power = NameIndex( cosmeticNames, key );
+		if ( power < 0 || !GoodId( Token( ps, qfalse ) ) )
+		{
+			ParseMsg( ps, qtrue, power < 0 ? "%s cannot have other visuals" : "the visual of %s is missing", key );
+			SkipLine( ps );
+			continue;
+		}
+		Q_strncpyz( c.visual[power], ps->tok, sizeof( c.visual[power] ) );
+		EndLine( ps );
+	}
+	if ( ps->errors == errors && numCosmetics >= (int)ARRAY_LEN( cosmetics ) )
+	{
+		ParseMsg( ps, qtrue, "more than %d cosmetics", (int)ARRAY_LEN( cosmetics ) );
+	}
+	if ( ps->errors == errors )
+	{
+		cosmetics[numCosmetics++] = c;
+	}
+}
+
+void BG_ExpForce_Clear( void )
+{
+	bgNumExpForce = bgNumExpForceVisuals = bgNumExpForceProfiles = 0;
+	numSets = numCosmetics = numNet = 0;
+	bgExpForceErrors = bgExpForceWarnings = 0;
+}
+
+int BG_ExpForce_ParseText( const char *text, const char *file )
+{
+	static const struct {
+		const char	*name;
+		void		( *parse )( parser_t *ps, const char *name );
+	} blocks[] = {
+		{ "ability", ParseAbility },
+		{ "visual", ParseVisual },
+		{ "profile", ParseProfile },
+		{ "cosmetic", ParseCosmetic },
+	};
+	parser_t	ps, before;
+	char		type[256], name[256];
+	int			i;
+
+	memset( &ps, 0, sizeof( ps ) );
+	ps.file = file;
+	ps.p = text;
+	ps.line = ps.tokLine = 1;
+	if ( !Q_strncmp( text, "\xEF\xBB\xBF", 3 ) )
+	{
+		ps.p += 3;
+	}
+	while ( 1 )
+	{
+		Q_strncpyz( type, Token( &ps, qtrue ), sizeof( type ) );
+		if ( ps.eof )
+		{
+			break;
+		}
+		for ( i = 0; i < (int)ARRAY_LEN( blocks ); i++ )
+		{
+			if ( !Q_stricmp( blocks[i].name, type ) )
+			{
+				break;
+			}
+		}
+		if ( i == (int)ARRAY_LEN( blocks ) )
+		{
+			ParseMsg( &ps, qtrue, "ability, visual, profile or cosmetic expected, not '%s'", type );
+			if ( type[0] == '{' )
+			{
+				SkipBlock( &ps );
+			}
+			else if ( type[0] != '}' )
+			{
+				SkipHead( &ps );
+			}
+			continue;
+		}
+		Q_strncpyz( name, Token( &ps, qfalse ), sizeof( name ) );
+		if ( !GoodId( name ) )
+		{
+			ParseMsg( &ps, qtrue, "'%s' is no id for this %s (a to z, 0 to 9 and _, up to %d characters)", name, type, EXPFORCE_ID - 1 );
+			SkipHead( &ps );
+			continue;
+		}
+		before = ps;
+		if ( Token( &ps, qtrue )[0] != '{' || ps.quoted )
+		{
+			ps = before;
+			ParseMsg( &ps, qtrue, "'{' expected after %s %s", type, name );
+			SkipHead( &ps );
+			continue;
+		}
+		ps.tokLine = before.tokLine;
+		blocks[i].parse( &ps, name );
+	}
+	return ps.errors;
+}
+
+/*
+	the registry
+*/
+int BG_ExpForce_Find( const char *id )
+{
+	int i;
+
+	for ( i = 0; i < bgNumExpForce; i++ )
+	{
+		if ( !Q_stricmp( bgExpForce[i].id, id ) )
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+const expForceVisual_t *BG_ExpForce_Visual( const char *name )
+{
+	int i;
+
+	for ( i = 0; i < bgNumExpForceVisuals; i++ )
+	{
+		if ( !Q_stricmp( bgExpForceVisuals[i].name, name ) )
+		{
+			return &bgExpForceVisuals[i];
+		}
+	}
+	return NULL;
+}
+
+const expForceProfile_t *BG_ExpForce_Profile( const char *name )
+{
+	int i;
+
+	for ( i = 0; i < bgNumExpForceProfiles; i++ )
+	{
+		if ( !Q_stricmp( bgExpForceProfiles[i].name, name ) )
+		{
+			return &bgExpForceProfiles[i];
+		}
+	}
+	return NULL;
+}
+
+const char *BG_ExpForce_Cosmetic( const char *set, int power )
+{
+	int i;
+
+	for ( i = 0; i < numCosmetics && power >= 0 && power < EFC_NUM; i++ )
+	{
+		if ( !Q_stricmp( cosmetics[i].name, set ) )
+		{
+			return cosmetics[i].visual[power];
+		}
+	}
+	return "";
+}
+
+qboolean BG_ExpForce_InList( const char *list, const char *id )
+{
+	char word[EXPFORCE_ID + 1];
+
+	while ( *NextWord( &list, word, sizeof( word ) ) )
+	{
+		const int len = (int)strlen( word );
+		if ( word[len - 1] == '*' ? !Q_stricmpn( word, id, len - 1 ) : !Q_stricmp( word, id ) )
+		{
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+qboolean BG_ExpForce_Activate( int mode, const char *profile )
+{
+	const expForceProfile_t	*pr = BG_ExpForce_Profile( profile );
+	int						i, pass;
+
+	for ( pass = 0; pass < 2; pass++ )
+	{	// the mode's values, then the profile's
+		for ( i = 0; i < numSets; i++ )
+		{
+			const expForceSet_t	*s = &sets[i];
+			const int			d = BG_ExpForce_Find( s->ability );
+			const char			*err;
+
+			if ( pass ? ( mode != 2 || !pr || s->profile != pr - bgExpForceProfiles ) : s->mode != mode || s->profile >= 0 )
+			{
+				continue;
+			}
+			err = d < 0 ? "unknown ability" : SetField( &bgExpForce[d], FindField( s->key ), s->value );
+			if ( err )
+			{
+				Com_Printf( S_COLOR_YELLOW "%s:%d: %s: %s\n", s->file, s->line, s->ability, err );
+				bgExpForceErrors++;
+			}
+		}
+	}
+	for ( i = 0; i < bgNumExpForce; i++ )
+	{
+		parser_t ps;
+
+		memset( &ps, 0, sizeof( ps ) );
+		ps.file = bgExpForce[i].file;
+		ps.tokLine = bgExpForce[i].line;
+		CheckAbility( &ps, &bgExpForce[i] );
+		bgExpForce[i].bad = ps.errors;		// (a changed value that does not fit the rest: nobody gets it)
+		if ( bgExpForce[i].visual[0] && !BG_ExpForce_Visual( bgExpForce[i].visual ) )
+		{
+			ParseMsg( &ps, qfalse, "%s: there is no visual %s", bgExpForce[i].id, bgExpForce[i].visual );
+		}
+	}
+	return pr ? qtrue : qfalse;
+}
+
+static void HashText( unsigned int *hash, const char *text )
+{
+	for ( ; *text; text++ )
+	{
+		*hash = ( *hash ^ (byte)*text ) * 16777619u;
+	}
+	*hash = ( *hash ^ 0xffu ) * 16777619u;
+}
+
+unsigned int BG_ExpForce_Hash( void )
+{
+	unsigned int	hash = 2166136261u;
+	int				n, i;
+
+	for ( n = 1; n <= numNet; n++ )
+	{
+		const expForceDef_t *d = BG_ExpForce_Net( n );
+
+		HashText( &hash, netNames[n] );
+		for ( i = 0; d && i < NUM_FIELDS; i++ )
+		{
+			if ( fields[i].type == FT_FLOAT )
+			{
+				HashText( &hash, va( "%g", *(const float *)( (const byte *)d + fields[i].ofs ) ) );
+			}
+			else if ( fields[i].type != FT_STRING )
+			{
+				HashText( &hash, va( "%d", *(const int *)( (const byte *)d + fields[i].ofs ) ) );
+			}
+		}
+	}
+	return hash;
+}
+
+/* a definition line by line, as a file would have it */
+const char *BG_ExpForce_Describe( const expForceDef_t *def, int line )
+{
+	static char	out[320];
+	int			i;
+
+	if ( line == 0 )
+	{
+		Com_sprintf( out, sizeof( out ), "ability %s (%s:%d) - source %s %s; values: %d source, %d calculated, %d ours", def->id, def->file,
+			def->line, def->source[0] ? def->source : "none", def->sourceId, def->marks[0], def->marks[1], def->marks[2] );
+		return out;
+	}
+	for ( i = 0; i < NUM_FIELDS; i++ )
+	{
+		const byte	*at = (const byte *)def + fields[i].ofs;
+		int			k, n;
+
+		if ( fields[i].type == FT_STRING ? !*(const char *)at : fields[i].type == FT_FLOAT ? !*(const float *)at
+			: ( !*(const int *)at && fields[i].type != FT_NAME ) || ( fields[i].type == FT_NAME && *(const int *)at < 0 ) )
+		{
+			continue;
+		}
+		if ( --line )
+		{
+			continue;
+		}
+		n = *(const int *)at;
+		switch ( fields[i].type )
+		{
+		case FT_STRING:
+			Com_sprintf( out, sizeof( out ), "  %-14s \"%s\"", fields[i].key, (const char *)at );
+			break;
+		case FT_FLOAT:
+			Com_sprintf( out, sizeof( out ), "  %-14s %g", fields[i].key, *(const float *)at );
+			break;
+		case FT_INT:
+			Com_sprintf( out, sizeof( out ), "  %-14s %d", fields[i].key, n );
+			break;
+		case FT_NAME:
+			Com_sprintf( out, sizeof( out ), "  %-14s %s", fields[i].key, fields[i].names[n] );
+			break;
+		case FT_BITS:
+			Com_sprintf( out, sizeof( out ), "  %-14s", fields[i].key );
+			for ( k = 0; fields[i].names[k]; k++ )
+			{
+				if ( n & ( 1 << k ) )
+				{
+					Q_strcat( out, sizeof( out ), " " );
+					Q_strcat( out, sizeof( out ), fields[i].names[k] );
+				}
+			}
+			break;
+		}
+		return out;
+	}
+	return "";
+}
+
+/*
+	the server's numbers
+*/
+void BG_ExpForce_MakeList( const expForceProfile_t *profile )
+{
+	int i, part = 0, len = 0;
+
+	numNet = 0;
+	for ( i = 0; i < bgNumExpForce; i++ )
+	{
+		const expForceDef_t	*d = &bgExpForce[i];
+		const int			n = (int)strlen( d->id ) + 1;
+
+		if ( !profile || d->bad || !BG_ExpForce_InList( profile->allow, d->id ) || BG_ExpForce_InList( profile->deny, d->id ) )
+		{
+			continue;
+		}
+		if ( len + n >= EXPFORCE_NAMES )
+		{
+			len = 0;
+			if ( ++part == 3 )
+			{
+				Com_Printf( S_COLOR_YELLOW "the names of the abilities fill their config strings: %s and those after it are left out\n", d->id );
+				break;
+			}
+		}
+		len += n;
+		numNet++;
+		netIndex[numNet] = i;
+		Q_strncpyz( netNames[numNet], d->id, sizeof( netNames[numNet] ) );
+	}
+}
+
+/* (cut where BG_ExpForce_MakeList counted) */
+void BG_ExpForce_ListString( int part, char *out, int size )
+{
+	int n, at = 0, len = 0;
+
+	out[0] = 0;
+	for ( n = 1; n <= numNet; n++ )
+	{
+		const int l = (int)strlen( netNames[n] ) + 1;
+
+		if ( len + l >= EXPFORCE_NAMES )
+		{
+			len = 0;
+			at++;
+		}
+		len += l;
+		if ( at == part )
+		{
+			if ( out[0] )
+			{
+				Q_strcat( out, size, " " );
+			}
+			Q_strcat( out, size, netNames[n] );
+		}
+	}
+}
+
+int BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part2 )
+{
+	const char	*parts[3];
+	int			i, unknown = 0;
+	char		word[EXPFORCE_ID];
+
+	parts[0] = part0;
+	parts[1] = part1;
+	parts[2] = part2;
+	numNet = 0;
+	for ( i = 0; i < 3; i++ )
+	{
+		while ( numNet < MAX_EXPFORCE && *NextWord( &parts[i], word, sizeof( word ) ) )
+		{
+			numNet++;
+			netIndex[numNet] = BG_ExpForce_Find( word );
+			Q_strncpyz( netNames[numNet], word, sizeof( netNames[numNet] ) );
+			if ( netIndex[numNet] < 0 )
+			{
+				unknown++;
+			}
+		}
+	}
+	return unknown;
+}
+
+int BG_ExpForce_Count( void )
+{
+	return numNet;
+}
+
+expForceDef_t *BG_ExpForce_Net( int net )
+{
+	return ( net < 1 || net > numNet || netIndex[net] < 0 || netIndex[net] >= bgNumExpForce ) ? NULL : &bgExpForce[netIndex[net]];
+}
+
+const char *BG_ExpForce_NetName( int net )
+{
+	return ( net < 1 || net > numNet ) ? "" : netNames[net];
+}
+
+int BG_ExpForce_NetByName( const char *id )
+{
+	int n;
+
+	for ( n = 1; n <= numNet; n++ )
+	{
+		if ( !Q_stricmp( netNames[n], id ) )
+		{
+			return n;
+		}
+	}
+	return 0;
+}
+
+/*
+	ticks, cooldowns and costs
+*/
+int BG_ExpForce_NumTicks( const expForceDef_t *def )
+{
+	if ( def->kind != EFK_CHANNEL || def->tickMs <= 0 || def->channelMs < def->firstTickMs )
+	{
+		return 0;
+	}
+	return 1 + ( def->channelMs - def->firstTickMs ) / def->tickMs;
+}
+
+void BG_ExpForce_StartClock( expForceClock_t *clock, const expForceDef_t *def, int now )
+{
+	clock->now = now;
+	clock->next = now + def->firstTickMs;
+	clock->left = BG_ExpForce_NumTicks( def );
+	clock->tickMs = def->tickMs;
+}
+
+/* A frame may be longer than a tick, then two are due. After a stall the ticks it swallowed are lost: they never come in one burst */
+int BG_ExpForce_RunClock( expForceClock_t *clock, int now )
+{
+	int ticks = 0;
+
+	if ( now < clock->now )
+	{	// the time was set back
+		clock->next -= clock->now - now;
+	}
+	clock->now = now;
+	while ( clock->left > 0 && clock->next <= now && ticks < 2 && ( !ticks || now - clock->next < clock->tickMs ) )
+	{
+		ticks++;
+		clock->left--;
+		clock->next += clock->tickMs;
+	}
+	if ( clock->left > 0 && clock->next <= now )
+	{
+		const int lost = ( now - clock->next ) / clock->tickMs + 1;
+		clock->next += lost * clock->tickMs;
+		clock->left = lost < clock->left ? clock->left - lost : 0;
+	}
+	return ticks;
+}
+
+static int TimeLeft( int start, int ms, int now )
+{
+	const int gone = now - start;
+	return ( gone < 0 || gone >= ms ) ? 0 : ms - gone;		// (gone < 0: the level's time started again)
+}
+
+void BG_ExpForce_SetCooldown( expForceCooldowns_t *cd, int net, int now, int ms )
+{
+	int i, best = 0, bestLeft = 0x7fffffff;
+
+	for ( i = 0; i < EXPFORCE_COOLDOWNS; i++ )
+	{
+		const int left = cd->item[i].net == net ? -1 : TimeLeft( cd->item[i].start, cd->item[i].ms, now );
+		if ( left < bestLeft )
+		{
+			best = i;
+			bestLeft = left;
+		}
+	}
+	cd->item[best].net = net;
+	cd->item[best].start = now;
+	cd->item[best].ms = ms > 0 ? ms : 0;
+}
+
+void BG_ExpForce_SetGlobal( expForceCooldowns_t *cd, int now, int ms )
+{
+	cd->globalStart = now;
+	cd->globalMs = ms > 0 ? ms : 0;
+}
+
+int BG_ExpForce_CooldownLeft( const expForceCooldowns_t *cd, int net, int now )
+{
+	int i, left = TimeLeft( cd->globalStart, cd->globalMs, now );
+
+	for ( i = 0; i < EXPFORCE_COOLDOWNS; i++ )
+	{
+		if ( cd->item[i].net == net )
+		{
+			const int own = TimeLeft( cd->item[i].start, cd->item[i].ms, now );
+			return own > left ? own : left;
+		}
+	}
+	return left;
+}
+
+int BG_ExpForce_Scale( int value, float scale )
+{
+	double v;
+
+	if ( value <= 0 || !( scale > 0.0f ) )
+	{
+		return 0;
+	}
+	v = floor( (double)value * scale + 0.5 );
+	return v < 1.0 ? 1 : v > 3600000.0 ? 3600000 : (int)v;
+}
+
+int BG_ExpForce_StartCost( const expForceDef_t *def, float scale )
+{
+	return BG_ExpForce_Scale( def->costStart, scale ) + ( def->firstTickMs ? 0 : BG_ExpForce_Scale( def->costTick, scale ) );
+}
+
+#if defined(_GAME) || defined(_CGAME)
+static char fileText[MAX_EXPFORCE_FILE];
+
+/* every file, in the file list's order */
+void BG_ExpForce_LoadFiles( void )
+{
+	char	list[8192], *name;
+	int		n, i;
+
+	BG_ExpForce_Clear();
+	n = trap->FS_GetFileList( EXPFORCE_DIR, EXPFORCE_EXT, list, sizeof( list ) );
+	name = list;
+	for ( i = 0; i < n; i++, name += strlen( name ) + 1 )
+	{
+		fileHandle_t	f = 0;
+		int				len;
+
+		if ( !name[0] )
+		{
+			continue;
+		}
+		len = trap->FS_Open( va( EXPFORCE_DIR "/%s", name ), &f, FS_READ );
+		if ( !f )
+		{
+			continue;
+		}
+		if ( len <= 0 || len >= (int)sizeof( fileText ) )
+		{
+			Com_Printf( S_COLOR_YELLOW EXPFORCE_DIR "/%s: %d bytes, %d is the most\n", name, len, (int)sizeof( fileText ) - 1 );
+			bgExpForceErrors++;
+			trap->FS_Close( f );
+			continue;
+		}
+		trap->FS_Read( fileText, len, f );
+		fileText[len] = 0;
+		trap->FS_Close( f );
+		if ( (int)strlen( fileText ) != len )
+		{
+			Com_Printf( S_COLOR_YELLOW EXPFORCE_DIR "/%s is no text file\n", name );
+			bgExpForceErrors++;
+			continue;
+		}
+		BG_ExpForce_ParseText( fileText, name );
+	}
+}
+#endif

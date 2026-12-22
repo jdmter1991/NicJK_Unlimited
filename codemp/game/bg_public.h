@@ -158,7 +158,11 @@ Ghoul2 Insert End
 #define CS_TERRAINS				(CS_LIGHT_STYLES + (MAX_LIGHT_STYLES*3))
 #define CS_BSP_MODELS			(CS_TERRAINS + MAX_TERRAINS)
 
-#define CS_MAX					(CS_BSP_MODELS + MAX_SUB_BSP)
+// NicJK: the expanded Force powers of this server (g_expandedforcepowers; empty when off): its settings, then the names in three parts
+#define CS_NICJK_EXPFORCE		(CS_BSP_MODELS + MAX_SUB_BSP)
+#define MAX_NICJK_EXPFORCE		4
+
+#define CS_MAX					(CS_NICJK_EXPFORCE + MAX_NICJK_EXPFORCE)
 
 #if (CS_MAX) > MAX_CONFIGSTRINGS
 #error overflow: (CS_MAX) > MAX_CONFIGSTRINGS
@@ -656,6 +660,7 @@ extern int bgForcePowerCost[NUM_FORCE_POWERS][NUM_FORCE_POWER_LEVELS];
 // TaystJK cgame capabilities advertised to the game through userinfo.
 // Third-party cgame forks MUST use their own userinfo cvar and bit namespace.
 #define TAYSTJK_CGFLAG_SCORE_DEATHS         (1<<0)
+#define TAYSTJK_CGFLAG_EXPFORCE             (1<<2)	// NicJK: draws the expanded Force powers; only sent to a server that has them on
 
 #define _SPPHYSICS 1
 #define _COOP 1

@@ -6118,6 +6118,7 @@ qboolean G_SpecialRollGetup(gentity_t *self)
 
 void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd );
 void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd ) {
+	ExpForce_Tick( self );
 	if ( g_spForces.integer >= 2 && self->client )
 	{//Jedi Tornado, the held one's side
 		G_JediTornadoThink( self );

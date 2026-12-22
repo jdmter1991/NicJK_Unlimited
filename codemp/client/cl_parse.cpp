@@ -527,6 +527,7 @@ void CL_ParseGamestate( msg_t *msg ) {
 
 	// wipe local client state
 	CL_ClearState();
+	ExpForce_ReleaseInput();
 
 	// a gamestate always marks a server command sequence
 	clc.serverCommandSequence = MSG_ReadLong( msg );

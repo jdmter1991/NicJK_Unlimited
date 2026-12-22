@@ -1,0 +1,172 @@
+/*
+cl_expforce.cpp - NicJK: the keys of the expanded Force powers (g_expandedforcepowers).
+
+	bind mouse4 "+expandedforce swtor_force_lightning"		for as long as the key is down
+	bind F2 "useforcepower dark_blast_playable"				once
+
+The names stand in the server's config strings; its number for the power goes into bits 18 to 27 of the command's buttons
+(BUTTON_XFORCE_...), next to the aim of the same moment. The server decides about everything else.
+*/
+#include "client.h"
+
+static struct {
+	int			net;			// 0 = nothing
+	int			key;			// the key to watch, 0 = none (typed, or from a script)
+	qboolean	hold;			// +expandedforce, not useforcepower
+	qboolean	down;
+	qboolean	waiting;		// no command has it yet: a short press counts too
+	qboolean	parity;
+} xf;
+
+static const char *ServerString( int index )
+{
+	const int ofs = cl.gameState.stringOffsets[index];
+	return ofs ? cl.gameState.stringData + ofs : "";
+}
+
+/* the names in the order of their numbers, from 1. With id: the number of that one, 0 = none */
+static int Names( const char *id )
+{
+	int number = 0;
+
+	for ( int part = 1; part < MAX_NICJK_EXPFORCE; part++ )
+	{
+		const char *p = ServerString( CS_NICJK_EXPFORCE + part );
+		while ( *p )
+		{
+			const int len = (int)strcspn( p, " " );
+			if ( len > 0 )
+			{
+				number++;
+				if ( !id )
+				{
+					Com_Printf( "%3d %.*s\n", number, len, p );
+				}
+				else if ( !Q_stricmpn( id, p, len ) && !id[len] )
+				{
+					return number;
+				}
+			}
+			p += len;
+			while ( *p == ' ' )
+			{
+				p++;
+			}
+		}
+	}
+	return id ? 0 : number;
+}
+
+static void Press( const char *id, qboolean hold, int key )
+{
+	int net;
+
+	if ( ServerString( CS_NICJK_EXPFORCE )[0] != '1' )
+	{
+		Com_Printf( "This server has no expanded Force powers\n" );
+		return;
+	}
+	if ( !clc.serverUcmd32 || !clc.userinfoUcmd32 )
+	{
+		Com_Printf( "This connection cannot carry the expanded Force powers\n" );
+		return;
+	}
+	if ( !id[0] )
+	{
+		Names( NULL );
+		return;
+	}
+	net = Names( id );
+	if ( !net )
+	{
+		Com_Printf( "This server has no Force power \"%s\"\n", id );
+		return;
+	}
+	xf.net = net;
+	xf.key = key > 0 && key < MAX_KEYS ? key : 0;
+	xf.hold = xf.down = hold;
+	xf.waiting = qtrue;
+	xf.parity = xf.parity ? qfalse : qtrue;
+}
+
+static void UseForcePower_f( void )
+{
+	Press( Cmd_Argv( 1 ), qfalse, 0 );
+}
+
+/* a binding adds the key's number and the time */
+static void ExpandedForceDown_f( void )
+{
+	const int key = atoi( Cmd_Argv( 2 ) );
+
+	if ( xf.net && xf.down && xf.key && xf.key == key )
+	{
+		return;		// repeating key
+	}
+	Press( Cmd_Argv( 1 ), qtrue, key );
+}
+
+static void ExpandedForceUp_f( void )
+{
+	const char *id = Cmd_Argv( 1 );
+
+	if ( !id[0] || Names( id ) == xf.net )
+	{
+		xf.down = qfalse;
+	}
+}
+
+static const cmdList_t xforceCmds[] =
+{
+	{ "useforcepower", "Use an expanded Force power of this server once; without a name: list them", UseForcePower_f, NULL },
+	{ "+expandedforce", "Use an expanded Force power for as long as the key is held", ExpandedForceDown_f, NULL },
+	{ "-expandedforce", NULL, ExpandedForceUp_f, NULL },
+	{ NULL, NULL, NULL, NULL }
+};
+
+void ExpForce_InitInput( void )
+{
+	Cmd_AddCommandList( xforceCmds );
+}
+
+void ExpForce_ShutdownInput( void )
+{
+	Cmd_RemoveCommandList( xforceCmds );
+}
+
+void ExpForce_ReleaseInput( void )
+{
+	xf.net = 0;
+	xf.down = xf.waiting = qfalse;
+}
+
+/* the last thing in CL_CmdButtons */
+void ExpForce_AddButtons( usercmd_t *cmd )
+{
+	if ( !xf.net )
+	{
+		return;
+	}
+	if ( xf.key && !kg.keys[keynames[xf.key].upper].down )
+	{
+		xf.down = qfalse;
+	}
+	if ( !clc.serverUcmd32 || !clc.userinfoUcmd32 || !cl.snap.valid || cl.snap.ps.stats[STAT_HEALTH] <= 0
+		|| cl.snap.ps.pm_type == PM_SPECTATOR || ( cl.snap.ps.pm_flags & PMF_FOLLOW ) )
+	{
+		ExpForce_ReleaseInput();
+		return;
+	}
+	if ( xf.hold && ( Key_GetCatcher() || com_unfocused->integer || com_minimized->integer ) )
+	{	// the key may go up where the game does not hear it
+		ExpForce_ReleaseInput();
+		return;
+	}
+	if ( !xf.down && !xf.waiting )
+	{
+		xf.net = 0;
+		return;
+	}
+	cmd->buttons |= ( xf.hold ? BUTTON_XFORCE_HELD : 0 ) | ( xf.net << BUTTON_XFORCE_SHIFT ) | ( xf.parity ? BUTTON_XFORCE_PRESS : 0 );
+	xf.waiting = qfalse;
+}

@@ -32,11 +32,13 @@ if(WIN32)
 endif(WIN32)
 set(MPGameDefines ${MPSharedDefines} "_GAME" )
 set(MPGameGameFiles
+	"${MPDir}/game/ai_expforce.c"
 	"${MPDir}/game/ai_main.c"
 	"${MPDir}/game/ai_util.c"
 	"${MPDir}/game/ai_wpnav.c"
 	"${MPDir}/game/AnimalNPC.c"
 	"${MPDir}/game/bg_behavior.c"
+	"${MPDir}/game/bg_expforce.c"
 	"${MPDir}/game/bg_weapondefs.c"
 	"${MPDir}/game/bg_animremap.c"
 	"${MPDir}/game/bg_g2_utils.c"
@@ -62,6 +64,7 @@ set(MPGameGameFiles
 	"${MPDir}/game/g_cmds.c"
 	"${MPDir}/game/g_combat.c"
 	"${MPDir}/game/g_cvar.c"
+	"${MPDir}/game/g_expforce.c"
 	"${MPDir}/game/g_exphysics.c"
 	"${MPDir}/game/g_ICARUScb.c"
 	"${MPDir}/game/g_items.c"
@@ -144,6 +147,7 @@ set(MPGameGameFiles
 	"${MPDir}/game/anims.h"
 	"${MPDir}/game/b_local.h"
 	"${MPDir}/game/b_public.h"
+	"${MPDir}/game/bg_expforce.h"
 	"${MPDir}/game/bg_local.h"
 	"${MPDir}/game/bg_public.h"
 	"${MPDir}/game/bg_saga.h"

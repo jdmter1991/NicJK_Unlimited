@@ -29,6 +29,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "game/bg_animremap.h"
 #include "game/bg_saga.h"
 #include "ui/ui_shared.h"
+#include "cg_swtorfx.h"
 
 /*
 =================
@@ -2475,7 +2476,12 @@ static consoleCommand_t	commands[] = {
 	{ "briefing",					CG_SiegeBriefing_f },
 	{ "clientlist",					CG_ClientList_f },
 	{ "forcenext",					CG_NextForcePower_f },
+	{ "fx_swtor_runner",			CG_SwtorFxRunner_f },
 	{ "forceprev",					CG_PrevForcePower_f },
+	{ "expandedforcenext",			CG_NextExpandedForce_f },	// NicJK: the expanded Force powers (g_expandedforcepowers)
+	{ "expandedforceprev",			CG_PrevExpandedForce_f },
+	{ "+expandedforceselected",		CG_ExpandedForceDown_f },
+	{ "-expandedforceselected",		CG_ExpandedForceUp_f },
 	{ "invnext",					CG_NextInventory_f },
 	{ "invprev",					CG_PrevInventory_f },
 	{ "invfree",					CG_InvUseAvailable },

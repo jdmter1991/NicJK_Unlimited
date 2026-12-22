@@ -1626,6 +1626,35 @@ void S_MuteSound(int entityNum, int entchannel)
 	ch->rightvol = 0;
 }
 
+// Moves the sound that was started (or last moved) to exactly this place, or ends it when there is no new place.
+void S_MoveSound( sfxHandle_t sfxHandle, const vec3_t from, const vec3_t to )
+{
+	if ( !s_soundStarted || sfxHandle <= 0 || sfxHandle >= s_numSfx ) {
+		return;
+	}
+	for ( int i = 0; i < MAX_CHANNELS; i++ ) {
+		channel_t *ch = &s_channels[i];
+		if ( ch->thesfx != &s_knownSfx[sfxHandle] || !ch->fixed_origin || ch->loopSound || !VectorCompare( ch->origin, from ) ) {
+			continue;
+		}
+		if ( to ) {
+			VectorCopy( to, ch->origin );
+			return;
+		}
+#ifdef USE_OPENAL
+		if ( s_UseOpenAL ) {
+			alSourceStop( ch->alSource );
+			alSourcei( ch->alSource, AL_BUFFER, 0 );
+			ch->bPlaying = false;
+			ch->thesfx = NULL;
+			return;
+		}
+#endif
+		Channel_Clear( ch );
+		return;
+	}
+}
+
 /*
 ====================
 S_StartSound

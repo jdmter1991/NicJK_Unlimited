@@ -7507,7 +7507,7 @@ void G_ICARUS_ScriptUcmd( gentity_t *ent, usercmd_t *ucmd )
 		if ( player_weapons_locked )
 		{//no weapon change, and (as SP's comment says) no force powers either
 			ucmd->weapon = client->ps.weapon;
-			ucmd->buttons &= ~(BUTTON_FORCEPOWER|BUTTON_FORCEGRIP|BUTTON_FORCE_LIGHTNING|BUTTON_FORCE_DRAIN);
+			ucmd->buttons &= ~(BUTTON_FORCEPOWER|BUTTON_FORCEGRIP|BUTTON_FORCE_LIGHTNING|BUTTON_FORCE_DRAIN|BUTTON_XFORCE_MASK);
 		}
 	}
 

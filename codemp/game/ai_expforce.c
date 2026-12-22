@@ -1,0 +1,192 @@
+// ai_expforce.c - NicJK: when bots and NPCs use the expanded Force powers (g_expandedforcepowers). They only decide: a bot presses the
+// same buttons as a player, an NPC asks ExpForce_Cast, and the rules, the costs and the cooldowns are the same for all.
+#include "g_local.h"
+#include "botlib/botlib.h"
+#include "botlib/be_aas.h"
+#include "botlib/be_ea.h"
+#include "botlib/be_ai_char.h"
+#include "botlib/be_ai_chat.h"
+#include "botlib/be_ai_gen.h"
+#include "botlib/be_ai_goal.h"
+#include "botlib/be_ai_move.h"
+#include "botlib/be_ai_weap.h"
+#include "ai_main.h"
+
+// "<id> [weight]" - the weight is the chance in percent of each time it thinks about it
+void ExpForce_NPCKey( gentity_t *npc, const char *value )
+{
+	char	id[EXPFORCE_ID] = {0};
+	int		weight = 0, net;
+
+	if ( !ExpForce_On() )
+	{
+		return;
+	}
+	sscanf( value, "%47s %d", id, &weight );
+	net = BG_ExpForce_NetByName( id );
+	if ( !net )
+	{
+		Com_Printf( S_COLOR_YELLOW "expandedForce %s of an NPC: this server does not offer it\n", id );
+		return;
+	}
+	ExpForce_NPCGive( npc, net, weight > 0 ? weight : BG_ExpForce_Net( net )->botWeight );
+}
+
+qboolean ExpForce_NPCThink( gentity_t *npc, float enemyDist )
+{
+	int					nets[MAX_EXPFORCE_NPC], weights[MAX_EXPFORCE_NPC], n, i;
+	const expForceDef_t	*d;
+
+	if ( !ExpForce_On() || !npc || !npc->client )
+	{
+		return qfalse;
+	}
+	d = ExpForce_Casting( npc );
+	if ( d )
+	{
+		return d->move == EFM_STOP ? qtrue : qfalse;
+	}
+	n = ExpForce_NPCPowers( npc, nets, weights );
+	if ( !n || !npc->enemy || !npc->enemy->client || npc->enemy->health <= 0 || !TIMER_Done( npc, "expandedForce" ) )
+	{
+		return qfalse;
+	}
+	TIMER_Set( npc, "expandedForce", Q_irand( 500, 1200 ) );
+	i = Q_irand( 0, n - 1 );
+	d = BG_ExpForce_Net( nets[i] );
+	if ( !d || Q_irand( 1, 100 ) > weights[i] || enemyDist < d->botMin || ExpForce_Refuse( npc, nets[i] )
+		|| ExpForce_Cast( npc, nets[i], qfalse, d->target == EFT_ENEMY || d->target == EFT_AIM ? npc->enemy : NULL ) )
+	{
+		return qfalse;
+	}
+	TIMER_Set( npc, "expandedForce", d->castMs + d->channelMs + Q_irand( 1500, 3500 ) );
+	return d->move == EFM_STOP ? qtrue : qfalse;
+}
+
+typedef struct botExpForce_s {
+	int			net;				// the key it holds, 0 = none
+	int			since, until, next;
+	qboolean	parity;
+} botExpForce_t;
+static botExpForce_t	plans[MAX_CLIENTS];
+
+/* is it worth it now: 0 = no */
+static float Bot_ExpandedForceValue( bot_state_t *bs, gentity_t *self, int net )
+{
+	const expForceDef_t	*d = BG_ExpForce_Net( net );
+	const playerState_t	*ps = &self->client->ps;
+	gentity_t			*enemy = bs->currentEnemy;
+	const int			max = Q_max( ps->stats[STAT_MAX_HEALTH], 1 );
+	int					cost;
+	float				value;
+
+	if ( !d || !d->botWeight || !( d->users & EFU_BOT ) || ExpForce_Refuse( self, net ) )
+	{
+		return 0;
+	}
+	value = d->botWeight;
+	if ( d->target == EFT_SELF || d->target == EFT_ALLY )
+	{
+		return self->health * 100 < max * 60 ? value : 0;
+	}
+	if ( bs->frame_Enemy_Len < d->botMin )
+	{	// in reach of his saber the hands are needed for something else
+		return 0;
+	}
+	if ( ( enemy->client->ps.fd.forcePowersActive & ( 1 << FP_ABSORB ) )
+		|| ( d->saberBlock && JK2O_LIGHTNINGBLOCK && enemy->client->ps.weapon == WP_SABER && enemy->client->ps.saberBlocking
+		&& enemy->client->ps.fd.forcePower >= g_lightningBlockCost.integer ) )
+	{
+		value *= 0.2f;
+	}
+	cost = BG_ExpForce_Scale( d->costStart, g_expandedforcepowers_costScale.value )
+		+ BG_ExpForce_Scale( d->costTick, g_expandedforcepowers_costScale.value ) * BG_ExpForce_NumTicks( d );
+	if ( ps->fd.forcePower < cost + 20 )
+	{	// not down to the last drop: the rest is for pushing and jumping
+		value *= 0.3f;
+	}
+	if ( self->health * 100 < max * 30 && d->kind == EFK_CHANNEL )
+	{
+		value *= 0.5f;
+	}
+	return value * flrand( 0.5f, 1.0f );
+}
+
+void Bot_ExpandedForce( bot_state_t *bs )
+{
+	botExpForce_t	*plan = &plans[bs->client];
+	gentity_t		*self = &g_entities[bs->client], *enemy = bs->currentEnemy;
+	int				net, best = 0;
+	float			bestValue = 0;
+	vec3_t			forward, dir;
+
+	if ( !ExpForce_On() || !g_expandedforcepowers_bots.integer || !self->client || self->health <= 0 )
+	{
+		plan->net = 0;
+		return;
+	}
+	if ( plan->net )
+	{
+		if ( level.time > plan->until || level.time < plan->since || !enemy || enemy->health <= 0
+			|| ( level.time > plan->since + 250 && !ExpForce_Casting( self ) ) )
+		{
+			plan->net = 0;
+		}
+		return;
+	}
+	if ( level.time < plan->next )
+	{
+		return;
+	}
+	plan->next = level.time + Q_irand( 350, 650 );
+	if ( !enemy || !enemy->client || enemy->health <= 0 || !bs->frame_Enemy_Vis || self->client->ps.weaponTime > 0
+		|| self->client->ps.forceHandExtend != HANDEXTEND_NONE || bs->seqType || bs->seqPrepUntil > level.time )
+	{
+		return;
+	}
+	for ( net = 1; net <= BG_ExpForce_Count(); net++ )
+	{
+		const float value = Bot_ExpandedForceValue( bs, self, net );
+		if ( value > bestValue )
+		{
+			best = net;
+			bestValue = value;
+		}
+	}
+	if ( !best || Q_irand( 1, 100 ) > bestValue )
+	{
+		return;
+	}
+	if ( BG_ExpForce_Net( best )->target == EFT_ENEMY || BG_ExpForce_Net( best )->target == EFT_AIM )
+	{	// it goes where he looks, as with a player
+		VectorSubtract( enemy->client->ps.origin, self->client->ps.origin, dir );
+		VectorNormalize( dir );
+		AngleVectors( self->client->ps.viewangles, forward, NULL, NULL );
+		if ( DotProduct( forward, dir ) < cosf( DEG2RAD( BG_ExpForce_Net( best )->aim ) ) || !ExpForce_Reaches( self, best, enemy ) )
+		{
+			return;
+		}
+	}
+	plan->net = best;
+	plan->since = level.time;
+	plan->until = level.time + BG_ExpForce_Net( best )->castMs + BG_ExpForce_Net( best )->channelMs + 300;
+	plan->parity = plan->parity ? qfalse : qtrue;
+	plan->next = plan->until + Q_irand( 500, 2000 );
+}
+
+void Bot_ExpandedForceCmd( bot_state_t *bs, usercmd_t *cmd )
+{
+	const botExpForce_t	*plan = &plans[bs->client];
+	const expForceDef_t	*d;
+
+	if ( !plan->net || !ExpForce_On() )
+	{
+		return;
+	}
+	d = BG_ExpForce_Net( plan->net );
+	cmd->buttons |= BUTTON_XFORCE_HELD | ( plan->net << BUTTON_XFORCE_SHIFT ) | ( plan->parity ? BUTTON_XFORCE_PRESS : 0 );
+	if ( d && d->move == EFM_STOP )
+	{
+		cmd->forwardmove = cmd->rightmove = cmd->upmove = 0;
+	}
+}

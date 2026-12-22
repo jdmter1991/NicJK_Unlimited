@@ -3921,6 +3921,11 @@ Ghoul2 Insert End
 		break;
 
 	case ET_INVISIBLE:
+		if ( cent->currentState.modelindex2 == EXPFORCE_CARRIER && cent->currentState.number >= MAX_CLIENTS )
+		{
+			CG_ExpForceCarrier( cent );
+		}
+		break;
 	case ET_PUSH_TRIGGER:
 	case ET_TELEPORT_TRIGGER:
 	case ET_TERRAIN:

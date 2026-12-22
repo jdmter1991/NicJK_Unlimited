@@ -5657,6 +5657,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 			break;
 		}
 	}
+	ExpForce_ClientCmd( ent, &pmove.cmd );
 
 	// save results of pmove
 	if ( ent->client->ps.eventSequence != oldEventSequence ) {

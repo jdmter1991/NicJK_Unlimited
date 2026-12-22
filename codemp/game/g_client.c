@@ -2573,6 +2573,8 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 	if (!atoi(s))	client->pers.predictItemPickup = qfalse;
 	else				client->pers.predictItemPickup = qtrue;
 
+	ExpForce_Userinfo( clientNum, userinfo );
+
 	//JAPRO - Serverside - Get Clients Mod version, if any - Start
 	s = Info_ValueForKey(userinfo, "cjp_client");
 	if (!strcmp(s, "1.4JAPRO")) {
@@ -3371,6 +3373,7 @@ void ClientBegin( int clientNum, qboolean allowTeamReset ) {
 	// world to the new position
 	flags = client->ps.eFlags;
 	spawnCount = client->ps.persistant[PERS_SPAWN_COUNT];
+	ExpForce_ClientBegin( ent );
 
 	i = 0;
 
@@ -4466,6 +4469,7 @@ void ClientSpawn(gentity_t *ent) {
 	for ( i=0; i<HL_MAX; i++ )
 		ent->locationDamage[i] = 0;
 
+	ExpForce_Cancel( ent, qfalse );
 	memset( client, 0, sizeof( *client ) ); // bk FIXME: Com_Memset?
 	client->bodyGrabIndex = ENTITYNUM_NONE;
 
@@ -5289,6 +5293,7 @@ void ClientDisconnect( int clientNum ) {
 		return;
 	}
 
+	ExpForce_ClientGone( ent );
 	G_CampaignClientDisconnect( clientNum );	// NicJK campaign: the slot's carried state goes with the player
 
 //JAPRO - Serverside - Stop those pesky reconnect whores - Start

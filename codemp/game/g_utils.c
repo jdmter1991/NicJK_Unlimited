@@ -1029,6 +1029,7 @@ void G_FreeEntity( gentity_t *ed ) {
 #endif
 		return;
 	}
+	ExpForce_EntityFreed( ed );
 
 	if (!ed->isLogical)
 	{

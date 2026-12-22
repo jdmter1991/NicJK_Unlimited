@@ -35,6 +35,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "cl_cgameapi.h"
 #include "cl_uiapi.h"
 #include "cl_lan.h"
+#include "cl_swtorfx.h"
 #include "snd_local.h"
 #include "sys/sys_loadlib.h"
 
@@ -3654,6 +3655,8 @@ void CL_Init( void ) {
 		cls.discordInitialized = qtrue;
 	}
 #endif
+
+	CL_SwtorFx_Init();
 
 //	Com_Printf( "----- Client Initialization Complete -----\n" );
 }

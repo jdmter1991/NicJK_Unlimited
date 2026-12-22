@@ -2181,6 +2181,10 @@ static void Jedi_CombatDistance( int enemy_dist )
 		TIMER_Set( NPCS.NPC, "draining", -level.time );
 		TIMER_Set( NPCS.NPC, "attackDelay", Q_irand( 0, 1000 ) );
 	}
+	if ( ExpForce_NPCThink( NPCS.NPC, enemy_dist ) )
+	{//busy with an expanded Force power
+		return;
+	}
 
 	if ( NPCS.NPC->client->NPC_class == CLASS_BOBAFETT )
 	{

@@ -1,0 +1,416 @@
+// Native SWTOR effects on JA figures, see cg_swtorfx.h. The engine asks for SWTOR bones by name; here they are found on the JA skeleton.
+#include "cg_local.h"
+#include "cg_swtorfx.h"
+
+#define SWFX_BONES		64
+#define SWFX_LOST_TIME	500		// ms that an entity may be missing from the snapshots before its effects stop
+#define SWFX_SPEED		2170.0f	// 7 SWTOR units per second, the speed of the game's own Dark Blast missile
+
+typedef struct swfxBone_s {
+	const char	*name, *bone;				// SWTOR's and JA's
+	vec3_t		offset;						// in the JA bone's own frame, in JA units
+	matrix3_t	axis;						// SWTOR's x, y and z in that frame
+} swfxBone_t;
+
+// Worked out from the base poses of the eight SWTOR body types fitted to the JA skeleton.
+static const swfxBone_t swfxBones[] = {
+	{ "VFX_Aim01", "thoracic", { -2.56f, -0.01f, -4.88f }, { { 0.998f, 0.000f, 0.062f }, { 0.062f, 0.000f, -0.998f }, { 0.000f, 1.000f, 0.000f } } },
+	{ "head", "cranium", { -0.71f, 0.00f, 0.95f }, { { 0.991f, -0.017f, -0.136f }, { -0.017f, -1.000f, 0.000f }, { -0.136f, 0.002f, -0.991f } } },
+	{ "vfx_chest", "thoracic", { -0.76f, -0.01f, 0.20f }, { { 0.998f, 0.000f, 0.062f }, { 0.062f, 0.000f, -0.998f }, { 0.000f, 1.000f, 0.000f } } },
+	{ "leftweapon", "lhand", { 2.19f, 1.79f, 0.26f }, { { 0.206f, -0.923f, 0.325f }, { 0.945f, 0.274f, 0.178f }, { -0.254f, 0.270f, 0.929f } } },
+	{ "vfx_hand_right", "rhand", { 1.72f, 0.03f, 0.50f }, { { 0.968f, -0.169f, 0.186f }, { 0.200f, 0.072f, -0.977f }, { 0.152f, 0.983f, 0.103f } } },
+	{ "rightweapon", "rhand", { 2.31f, -1.56f, 0.50f }, { { -0.147f, -0.984f, -0.104f }, { 0.968f, -0.164f, 0.189f }, { -0.203f, -0.073f, 0.976f } } },
+	{ "vfx_hand_left", "lhand", { 1.70f, 0.21f, 0.58f }, { { 0.943f, 0.279f, 0.179f }, { -0.256f, 0.268f, 0.929f }, { 0.211f, -0.922f, 0.324f } } },
+	{ "vfx_elbow_left", "lradius", { 0.09f, -0.08f, 0.04f }, { { 1.000f, 0.005f, 0.008f }, { 0.007f, -0.947f, -0.321f }, { 0.005f, 0.321f, -0.947f } } },
+	{ "vfx_head", "cranium", { 1.67f, -0.05f, -0.77f }, { { 0.991f, -0.017f, -0.136f }, { -0.017f, -1.000f, 0.000f }, { -0.136f, 0.002f, -0.991f } } },
+	{ "rightwrist", "rhand", { 0.03f, 0.01f, 0.17f }, { { 0.969f, -0.167f, 0.183f }, { 0.197f, 0.072f, -0.978f }, { 0.151f, 0.983f, 0.103f } } },
+	{ "leftwrist", "lhand", { 0.03f, 0.02f, 0.20f }, { { 0.944f, 0.279f, 0.179f }, { -0.255f, 0.268f, 0.929f }, { 0.211f, -0.922f, 0.324f } } },
+	{ "vfx_shoulder_left", "lhumerus", { 0.75f, 0.55f, 0.47f }, { { 0.998f, -0.050f, -0.032f }, { -0.053f, -0.994f, -0.096f }, { -0.027f, 0.098f, -0.995f } } },
+	{ "vfx_shoulder_right", "rhumerus", { 0.76f, -0.54f, 0.49f }, { { 0.998f, 0.050f, -0.034f }, { 0.053f, -0.995f, 0.085f }, { -0.029f, -0.087f, -0.996f } } },
+	{ "fc_eye_right", "cranium", { 1.28f, -1.00f, -2.32f }, { { 1.000f, -0.017f, 0.000f }, { -0.017f, -1.000f, 0.000f }, { 0.000f, 0.000f, -1.000f } } },
+	{ "vfx_elbow_right", "rradius", { 0.30f, 0.07f, 0.10f }, { { 1.000f, -0.005f, 0.011f }, { -0.006f, -0.996f, 0.090f }, { 0.011f, -0.090f, -0.996f } } },
+	{ "vfx_knee_right", "rtibia", { 0.02f, 0.06f, 0.22f }, { { 1.000f, 0.005f, -0.006f }, { 0.004f, -1.000f, -0.002f }, { -0.007f, 0.002f, -1.000f } } },
+	{ "vfx_knee_left", "ltibia", { 0.01f, 0.04f, 0.14f }, { { 1.000f, 0.000f, 0.003f }, { 0.000f, -1.000f, 0.003f }, { 0.003f, -0.003f, -1.000f } } },
+	{ "vfx_neck", "cervical", { -0.16f, -0.01f, 1.30f }, { { 0.994f, 0.000f, -0.111f }, { 0.000f, -1.000f, 0.000f }, { -0.111f, 0.000f, -0.994f } } },
+	{ "vfx_hip_right", "rfemurYZ", { -2.92f, -0.22f, -0.66f }, { { 0.999f, 0.015f, 0.050f }, { 0.015f, -1.000f, -0.003f }, { 0.050f, 0.003f, -0.999f } } },
+	{ "vfx_hip_left", "lfemurYZ", { -2.96f, 0.26f, -0.78f }, { { 0.999f, -0.012f, 0.052f }, { -0.012f, -1.000f, 0.003f }, { 0.052f, -0.004f, -0.999f } } },
+	{ "fc_eye_left", "cranium", { 1.32f, 0.94f, -2.32f }, { { 1.000f, -0.017f, 0.000f }, { -0.017f, -1.000f, 0.000f }, { 0.000f, 0.000f, -1.000f } } },
+	{ "vfx_foot_right", "rtalus", { 3.14f, 0.17f, 0.46f }, { { 0.997f, 0.014f, 0.073f }, { 0.015f, -1.000f, -0.022f }, { 0.073f, 0.023f, -0.997f } } },
+	{ "vfx_foot_left", "ltalus", { 2.94f, -0.02f, 0.79f }, { { 0.998f, -0.012f, 0.068f }, { -0.014f, -0.999f, 0.032f }, { 0.068f, -0.033f, -0.997f } } },
+	{ "nameplate", "pelvis", { 23.53f, -0.01f, 0.08f }, { { 0.000f, 0.000f, -1.000f }, { 0.000f, -1.000f, 0.000f }, { -1.000f, 0.000f, 0.000f } } },
+	{ "vfx_jetpack_heel_right", "rtalus", { -0.46f, 0.20f, -2.79f }, { { 0.812f, -0.001f, 0.584f }, { 0.584f, 0.011f, -0.812f }, { -0.005f, 1.000f, 0.009f } } },
+	{ "camera", "pelvis", { 23.53f, -0.01f, 0.08f }, { { 0.000f, 0.000f, -1.000f }, { 0.000f, -1.000f, 0.000f }, { -1.000f, 0.000f, 0.000f } } },
+	{ "vfx_tail", "pelvis", { 3.93f, -0.01f, 3.86f }, { { 1.000f, 0.000f, 0.000f }, { 0.000f, 0.000f, -1.000f }, { 0.000f, 1.000f, 0.000f } } },
+	{ "vfx_jetpack_heel_left", "ltalus", { -0.05f, -0.01f, -2.90f }, { { 0.819f, 0.006f, 0.573f }, { 0.573f, -0.051f, -0.818f }, { 0.024f, 0.999f, -0.046f } } },
+	{ "vfx_jetpack_back", "thoracic", { -0.44f, -0.01f, 4.34f }, { { 0.000f, -1.000f, 0.000f }, { 1.000f, 0.000f, 0.000f }, { 0.000f, 0.000f, 1.000f } } },
+	{ "socket_pistol_right", "rfemurYZ", { -0.30f, -3.88f, -2.80f }, { { 0.055f, 0.997f, -0.056f }, { 0.998f, -0.056f, -0.012f }, { -0.016f, -0.055f, -0.998f } } },
+	{ "vfx_belt_back_left", "pelvis", { 6.04f, 3.04f, 2.84f }, { { 0.000f, 0.882f, -0.472f }, { 1.000f, 0.000f, 0.000f }, { 0.000f, -0.472f, -0.882f } } },
+	{ "socket_saber_right", "pelvis", { 0.53f, 6.65f, 0.46f }, { { -0.154f, -0.988f, -0.006f }, { -0.053f, 0.014f, -0.999f }, { 0.987f, -0.154f, -0.054f } } },
+	{ "socket_pistol_left", "lfemurYZ", { -0.33f, 3.61f, -2.78f }, { { -0.061f, 0.996f, -0.064f }, { 0.998f, 0.059f, -0.024f }, { -0.020f, -0.065f, -0.998f } } },
+	{ "socket_weapon_back_right", "thoracic", { 10.51f, -4.05f, 4.88f }, { { -0.001f, 0.001f, -1.000f }, { 0.008f, 1.000f, 0.000f }, { 1.000f, -0.008f, -0.001f } } },
+	{ "socket_weapon_back_left", "thoracic", { 5.79f, 8.00f, 5.12f }, { { 0.001f, -0.042f, -0.999f }, { -1.000f, 0.000f, -0.001f }, { 0.000f, 0.999f, -0.042f } } },
+};
+
+// Bones without a place of their own above. NULL is the ground point. Which bone comes closest is a choice, not SWTOR data.
+static const char *swfxLike[][2] = {
+	{ "FxRoot", NULL }, { "root", NULL }, { "vfx_groundbone", NULL }, { "master", NULL },
+	{ "righthand", "rightwrist" }, { "lefthand", "leftwrist" }, { "chest", "vfx_chest" }, { "chest1", "vfx_chest" }, { "chest2", "vfx_chest" },
+	{ "leftelbow", "vfx_elbow_left" }, { "rightelbow", "vfx_elbow_right" }, { "leftshoulder", "vfx_shoulder_left" }, { "rightshoulder", "vfx_shoulder_right" },
+	{ "leftknee", "vfx_knee_left" }, { "rightknee", "vfx_knee_right" }, { "lefthip", "vfx_hip_left" }, { "righthip", "vfx_hip_right" },
+	{ "leftankle", "vfx_foot_left" }, { "rightankle", "vfx_foot_right" }, { "neck", "vfx_neck" },
+};
+
+typedef struct swfxSide_s {
+	qboolean		used;
+	swfxAnchor_t	at;
+	int				lost;						// when it was last seen
+	void			*ghoul2;					// what the bolts below belong to
+	short			row[SWFX_BONES], bolt[SWFX_BONES];	// row: -1 = the ground point, -2 = no such bone
+	int				known;
+} swfxSide_t;
+
+typedef struct swfxSlot_s {
+	int				inst, serial;
+	swfxSide_t		side[2];
+	qboolean		carried;					// the preview of a missile that has no way of its own
+	vec3_t			from, to;
+	int				start, arrive;
+} swfxSlot_t;
+
+static swfxSlot_t	swfxSlots[SWFX_MAX_ACTIVE];
+static int			swfxSerial;
+static struct { char name[64], path[MAX_QPATH * 2]; } swfxAlias[64];
+static int			swfxAliases = -1;
+
+static qboolean CG_SwtorFx_Engine( void ) {
+	static int	has = -1;
+	if ( has < 0 ) {
+		char buf[16];
+		trap->Cvar_VariableStringBuffer( "nicjk_cgext", buf, sizeof( buf ) );
+		has = atoi( buf ) >= 2;
+	}
+	return has ? qtrue : qfalse;
+}
+
+// ---------------------------------------------------------------- names
+static void CG_SwtorFx_ReadAliases( void ) {			// lines of "name path"
+	static char		text[16384];
+	fileHandle_t	f;
+	const char		*p = text;
+	int				len = trap->FS_Open( "ext_data/swtorfx.cfg", &f, FS_READ );
+
+	swfxAliases = 0;
+	if ( !f ) return;
+	if ( len >= (int)sizeof( text ) ) {
+		trap->Print( S_COLOR_YELLOW "ext_data/swtorfx.cfg is too long\n" );
+		len = sizeof( text ) - 1;
+	}
+	trap->FS_Read( text, len, f );
+	trap->FS_Close( f );
+	text[len] = 0;
+	COM_BeginParseSession( "ext_data/swtorfx.cfg" );
+	while ( swfxAliases < (int)ARRAY_LEN( swfxAlias ) ) {
+		const char *t = COM_ParseExt( &p, qtrue );
+		if ( !*t ) break;
+		Q_strncpyz( swfxAlias[swfxAliases].name, t, sizeof( swfxAlias[0].name ) );
+		t = COM_ParseExt( &p, qfalse );
+		if ( !*t ) {
+			trap->Print( S_COLOR_YELLOW "ext_data/swtorfx.cfg: %s has no path\n", swfxAlias[swfxAliases].name );
+			continue;
+		}
+		Q_strncpyz( swfxAlias[swfxAliases].path, t, sizeof( swfxAlias[0].path ) );
+		swfxAliases++;
+	}
+}
+
+int CG_SwtorFx_Register( const char *name ) {
+	int i;
+	if ( !CG_SwtorFx_Engine() || !name || !*name ) return 0;
+	if ( swfxAliases < 0 ) CG_SwtorFx_ReadAliases();
+	for ( i = 0; i < swfxAliases; i++ ) {
+		if ( !Q_stricmp( swfxAlias[i].name, name ) ) {
+			name = swfxAlias[i].path;
+			break;
+		}
+	}
+	return trap->ext.SWTORFX_Register( name );
+}
+
+// ---------------------------------------------------------------- places
+static int CG_SwtorFx_Row( const char *bone ) {
+	int i;
+	for ( i = 0; i < (int)ARRAY_LEN( swfxLike ); i++ ) {
+		if ( !Q_stricmp( swfxLike[i][0], bone ) ) {
+			if ( !swfxLike[i][1] ) return -1;
+			bone = swfxLike[i][1];
+			break;
+		}
+	}
+	for ( i = 0; i < (int)ARRAY_LEN( swfxBones ); i++ ) {
+		if ( !Q_stricmp( swfxBones[i].name, bone ) ) return i;
+	}
+	return -2;
+}
+
+static qboolean CG_SwtorFx_IsFigure( const centity_t *cent ) {
+	return ( cent->ghoul2 && ( cent->currentState.eType == ET_PLAYER || cent->currentState.eType == ET_NPC ) ) ? qtrue : qfalse;
+}
+
+// The ground point of an entity, or of a figure that would stand at a point. SWTOR figures have x to their left, y up and look along z.
+static void CG_SwtorFx_Ground( const swfxAnchor_t *a, vec3_t origin, matrix3_t axis ) {
+	const centity_t	*cent = a->entity >= 0 ? &cg_entities[a->entity] : NULL;
+	vec3_t			angles, look[3];
+
+	if ( !cent ) {
+		VectorCopy( a->origin, origin );
+		VectorCopy( a->angles, angles );
+	} else {
+		VectorCopy( cent->lerpOrigin, origin );
+		VectorCopy( cent->lerpAngles, angles );
+		if ( CG_SwtorFx_IsFigure( cent ) ) {
+			origin[2] += DEFAULT_MINS_2 * ( cent->modelScale[2] ? cent->modelScale[2] : 1.0f );
+			angles[PITCH] = angles[ROLL] = 0;
+		}
+	}
+	AnglesToAxis( angles, look );
+	VectorCopy( look[1], axis[0] );
+	VectorCopy( look[2], axis[1] );
+	VectorCopy( look[0], axis[2] );
+}
+
+static qboolean CG_SwtorFx_BoltPlace( centity_t *cent, int row, int bolt, vec3_t origin, matrix3_t axis ) {
+	const swfxBone_t	*b = &swfxBones[row];
+	mdxaBone_t			m;
+	vec3_t				c[3];
+	int					i, k;
+
+	if ( bolt < 0 || !trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt, &m, cent->turAngles, cent->lerpOrigin, cg.time, cgs.gameModels, cent->modelScale ) ) {
+		return qfalse;
+	}
+	for ( i = 0; i < 3; i++ ) {					// the function hands out the bone's columns turned
+		c[0][i] = m.matrix[i][1];
+		c[1][i] = -m.matrix[i][0];
+		c[2][i] = m.matrix[i][2];
+		origin[i] = m.matrix[i][3];
+	}
+	for ( k = 0; k < 3; k++ ) {
+		VectorMA( origin, b->offset[k] * ( cent->modelScale[k] ? cent->modelScale[k] : 1.0f ), c[k], origin );
+		for ( i = 0; i < 3; i++ ) axis[k][i] = c[0][i] * b->axis[k][0] + c[1][i] * b->axis[k][1] + c[2][i] * b->axis[k][2];
+	}
+	return qtrue;
+}
+
+qboolean CG_SwtorFx_Bone( int entity, const char *bone, vec3_t origin, matrix3_t axis ) {
+	centity_t	*cent;
+	int			row = CG_SwtorFx_Row( bone );
+
+	if ( entity < 0 || entity >= MAX_GENTITIES || row == -2 ) return qfalse;
+	cent = &cg_entities[entity];
+	if ( row == -1 ) {
+		swfxAnchor_t a;
+		memset( &a, 0, sizeof( a ) );
+		a.entity = entity;
+		CG_SwtorFx_Ground( &a, origin, axis );
+		return qtrue;
+	}
+	return CG_SwtorFx_IsFigure( cent ) ? CG_SwtorFx_BoltPlace( cent, row, trap->G2API_AddBolt( cent->ghoul2, 0, swfxBones[row].bone ), origin, axis ) : qfalse;
+}
+
+static void CG_SwtorFx_PlaceSide( swfxSlot_t *s, qboolean target ) {
+	swfxSide_t	*side = &s->side[target];
+	centity_t	*cent = side->at.entity >= 0 ? &cg_entities[side->at.entity] : NULL;
+	const char	*name;
+	vec3_t		origin;
+	matrix3_t	axis;
+	int			i;
+
+	CG_SwtorFx_Ground( &side->at, origin, axis );
+	trap->ext.SWTORFX_Place( s->inst, target, -1, origin, axis );
+	if ( !cent || !CG_SwtorFx_IsFigure( cent ) ) return;
+	if ( side->ghoul2 != cent->ghoul2 ) {		// a new model: the bolts are other ones
+		side->ghoul2 = cent->ghoul2;
+		side->known = 0;
+	}
+	for ( i = 0; i < SWFX_BONES && ( name = trap->ext.SWTORFX_Bone( s->inst, target, i ) ) != NULL; i++ ) {
+		if ( i >= side->known ) {
+			side->row[i] = CG_SwtorFx_Row( name );
+			side->bolt[i] = side->row[i] >= 0 ? trap->G2API_AddBolt( cent->ghoul2, 0, swfxBones[side->row[i]].bone ) : -1;
+			side->known = i + 1;
+		}
+		if ( side->row[i] >= 0 && CG_SwtorFx_BoltPlace( cent, side->row[i], side->bolt[i], origin, axis ) ) {
+			trap->ext.SWTORFX_Place( s->inst, target, i, origin, axis );
+		}
+	}
+}
+
+// ---------------------------------------------------------------- playing
+static swfxSlot_t *CG_SwtorFx_Slot( int handle ) {
+	swfxSlot_t *s;
+	if ( handle <= 0 ) return NULL;
+	s = &swfxSlots[( handle - 1 ) % SWFX_MAX_ACTIVE];
+	return s->inst && s->serial == handle ? s : NULL;
+}
+
+int CG_SwtorFx_Play( int fx, const swfxAnchor_t *caster, const swfxAnchor_t *target, int startTime, int seed ) {
+	swfxSlot_t	*s;
+	int			i;
+
+	if ( !fx || !caster || !CG_SwtorFx_Engine() || caster->entity >= MAX_GENTITIES || ( target && target->entity >= MAX_GENTITIES ) ) return 0;
+	for ( i = 0; i < SWFX_MAX_ACTIVE && swfxSlots[i].inst; i++ );
+	if ( i == SWFX_MAX_ACTIVE ) return 0;
+	s = &swfxSlots[i];
+	memset( s, 0, sizeof( *s ) );
+	s->inst = trap->ext.SWTORFX_Play( fx, startTime, seed );
+	if ( !s->inst ) return 0;
+	swfxSerial = ( swfxSerial + 1 ) & 0xFFFFF;
+	s->serial = swfxSerial * SWFX_MAX_ACTIVE + i + 1;
+	s->side[0].used = qtrue;
+	s->side[0].at = *caster;
+	s->side[0].lost = s->side[1].lost = cg.time;
+	if ( target ) {
+		s->side[1].used = qtrue;
+		s->side[1].at = *target;
+	}
+	return s->serial;
+}
+
+void CG_SwtorFx_Stop( int handle ) {
+	swfxSlot_t *s = CG_SwtorFx_Slot( handle );
+	if ( s ) trap->ext.SWTORFX_Stop( s->inst, qfalse );
+}
+
+void CG_SwtorFx_Kill( int handle ) {
+	swfxSlot_t *s = CG_SwtorFx_Slot( handle );
+	if ( s ) {
+		trap->ext.SWTORFX_Stop( s->inst, qtrue );
+		s->inst = 0;
+	}
+}
+
+qboolean CG_SwtorFx_Alive( int handle ) {
+	const swfxSlot_t *s = CG_SwtorFx_Slot( handle );
+	return s ? trap->ext.SWTORFX_Alive( s->inst ) : qfalse;
+}
+
+void CG_SwtorFx_Move( int handle, qboolean target, const swfxAnchor_t *to ) {
+	swfxSlot_t *s = CG_SwtorFx_Slot( handle );
+	if ( !s || !to || to->entity >= MAX_GENTITIES ) return;
+	s->side[target != qfalse].used = qtrue;
+	s->side[target != qfalse].at = *to;
+	s->side[target != qfalse].lost = cg.time;
+}
+
+void CG_SwtorFx_EntityGone( int entity ) {
+	int i, k;
+	for ( i = 0; i < SWFX_MAX_ACTIVE; i++ ) {
+		for ( k = 0; k < 2 && swfxSlots[i].inst; k++ ) {
+			if ( swfxSlots[i].side[k].used && swfxSlots[i].side[k].at.entity == entity ) trap->ext.SWTORFX_Stop( swfxSlots[i].inst, qfalse );
+		}
+	}
+}
+
+void CG_SwtorFx_Frame( void ) {
+	int i, k;
+	for ( i = 0; i < SWFX_MAX_ACTIVE; i++ ) {
+		swfxSlot_t *s = &swfxSlots[i];
+		if ( !s->inst ) continue;
+		if ( !trap->ext.SWTORFX_Alive( s->inst ) ) {
+			s->inst = 0;
+			continue;
+		}
+		if ( s->carried ) {
+			const float f = Com_Clamp( 0, 1, (float)( cg.time - s->start ) / ( s->arrive - s->start ) );
+			for ( k = 0; k < 3; k++ ) s->side[0].at.origin[k] = s->from[k] + f * ( s->to[k] - s->from[k] );
+			if ( f >= 1 ) trap->ext.SWTORFX_Stop( s->inst, qfalse );
+		}
+		for ( k = 0; k < 2; k++ ) {
+			swfxSide_t *side = &s->side[k];
+			if ( !side->used ) continue;
+			if ( side->at.entity >= 0 && side->at.entity != cg.snap->ps.clientNum && !cg_entities[side->at.entity].currentValid ) {
+				if ( cg.time - side->lost > SWFX_LOST_TIME ) trap->ext.SWTORFX_Stop( s->inst, qfalse );
+				continue;						// it stays where it was last seen
+			}
+			side->lost = cg.time;
+			CG_SwtorFx_PlaceSide( s, (qboolean)k );
+		}
+	}
+}
+
+void CG_SwtorFx_Reset( void ) {
+	int i;
+	for ( i = 0; i < SWFX_MAX_ACTIVE; i++ ) {
+		if ( swfxSlots[i].inst && CG_SwtorFx_Engine() ) trap->ext.SWTORFX_Stop( swfxSlots[i].inst, qtrue );
+	}
+	memset( swfxSlots, 0, sizeof( swfxSlots ) );
+	swfxAliases = -1;
+}
+
+// ---------------------------------------------------------------- the runner
+// fx_swtor_runner <effect> [self|point|carry] [speed]    fx_swtor_runner stop
+void CG_SwtorFxRunner_f( void ) {
+	static int		started[16], count;
+	swfxAnchor_t	caster, target;
+	trace_t			tr;
+	vec3_t			end, eye, ahead;
+	matrix3_t		axis;
+	char			name[MAX_QPATH * 2], cheats[8];
+	int				i, fx, handle, me = cg.snap ? cg.snap->ps.clientNum : 0;
+
+	Q_strncpyz( name, CG_Argv( 1 ), sizeof( name ) );
+	trap->Cvar_VariableStringBuffer( "sv_cheats", cheats, sizeof( cheats ) );
+	if ( !name[0] ) {
+		trap->Print( "usage: fx_swtor_runner <effect> [self|point|carry] [speed], fx_swtor_runner stop\n" );
+		return;
+	}
+	if ( !cg.snap || ( !atoi( cheats ) && !cg.demoPlayback ) ) {
+		trap->Print( "fx_swtor_runner needs a map with cheats, or a demo\n" );
+		return;
+	}
+	if ( !Q_stricmp( name, "stop" ) ) {
+		for ( i = 0; i < (int)ARRAY_LEN( started ); i++ ) {
+			if ( started[i] ) CG_SwtorFx_Stop( started[i] );
+			started[i] = 0;
+		}
+		return;
+	}
+	fx = CG_SwtorFx_Register( name );
+	if ( !fx ) {
+		trap->Print( "%s is not installed, or this engine has no SWTOR effects\n", name );
+		return;
+	}
+	Q_strncpyz( name, CG_Argv( 2 ), sizeof( name ) );
+	memset( &caster, 0, sizeof( caster ) );
+	caster.entity = me;
+	target = caster;
+	VectorCopy( cg.predictedPlayerState.origin, eye );			// along the player's own view, not the third person camera's
+	eye[2] += cg.predictedPlayerState.viewheight;
+	AngleVectors( cg.predictedPlayerState.viewangles, ahead, NULL, NULL );
+	VectorMA( eye, 4096, ahead, end );
+	CG_Trace( &tr, eye, NULL, NULL, end, me, CONTENTS_SOLID | CONTENTS_BODY );
+	target.entity = tr.entityNum < ENTITYNUM_WORLD && CG_SwtorFx_IsFigure( &cg_entities[tr.entityNum] ) ? tr.entityNum : -1;
+	VectorCopy( tr.endpos, target.origin );
+	target.angles[YAW] = cg.predictedPlayerState.viewangles[YAW] + 180;
+
+	if ( !Q_stricmp( name, "point" ) ) {
+		handle = CG_SwtorFx_Play( fx, &target, NULL, cg.time, cg.time );
+	} else if ( !Q_stricmp( name, "carry" ) ) {
+		float speed = atof( CG_Argv( 3 ) );
+		caster.entity = -1;
+		if ( !CG_SwtorFx_Bone( me, "vfx_hand_right", caster.origin, axis ) ) VectorCopy( eye, caster.origin );
+		VectorSubtract( target.origin, caster.origin, end );
+		vectoangles( end, caster.angles );
+		handle = CG_SwtorFx_Play( fx, &caster, &target, cg.time, cg.time );
+		if ( CG_SwtorFx_Slot( handle ) ) {
+			swfxSlot_t *s = CG_SwtorFx_Slot( handle );
+			s->carried = qtrue;
+			VectorCopy( caster.origin, s->from );
+			VectorCopy( target.origin, s->to );
+			s->start = cg.time;
+			s->arrive = cg.time + 1 + (int)( 1000 * VectorLength( end ) / ( speed > 0 ? speed : SWFX_SPEED ) );
+			trap->Print( "path supplied by the preview: %.0f units at %.0f units per second\n", VectorLength( end ), speed > 0 ? speed : SWFX_SPEED );
+		}
+	} else {
+		handle = CG_SwtorFx_Play( fx, &caster, &target, cg.time, cg.time );
+	}
+	if ( handle ) started[count++ % ARRAY_LEN( started )] = handle;
+}

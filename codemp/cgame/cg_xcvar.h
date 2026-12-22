@@ -230,6 +230,10 @@ XCVAR_DEF( cg_strafeTrailPlums,					"0",	NULL,					CVAR_ARCHIVE )
 XCVAR_DEF( cg_spotIconPlums,					"0",	NULL,					CVAR_ARCHIVE )
 
 XCVAR_DEF( cg_drainFX,							"1",	NULL,					CVAR_NONE ) // Niksata Edit
+// NicJK: the game's own lightning and drain drawn as SWTOR effects, where they are installed (a "cosmetic" block of ext_data/forceabilities).
+// 0 = as always, 1 = the set "default", 2 = the set "custom". Only the look
+XCVAR_DEF( cg_swtorForceVisuals,				"0",	NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_expandedForceHud,					"1",	NULL,					CVAR_ARCHIVE )	// the line of the expanded Force power chosen or in use, on servers with them
 XCVAR_DEF( cg_forceFxInterval,					"16",	NULL,					CVAR_ARCHIVE ) // min ms between force lightning/drain effect spawns per player, 0 = every frame
 //Make maxpackets userinfo maybe idk
 

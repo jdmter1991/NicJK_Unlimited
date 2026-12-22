@@ -1,0 +1,194 @@
+// NicJK: the expanded Force powers (g_expandedforcepowers) - their definitions (ext_data/forceabilities/*.ability), the server's
+// numbers for them, and the timing and cost rules. Used by the game and the cgame; bg_expforce.c compiles on its own as well.
+#pragma once
+
+#include "qcommon/q_shared.h"
+
+#define EXPFORCE_DIR			"ext_data/forceabilities"
+#define EXPFORCE_EXT			".ability"
+
+#define MAX_EXPFORCE			255			// numbers 1 to 255 on the network, 0 = none
+#define MAX_EXPFORCE_VISUALS	255
+#define MAX_EXPFORCE_PROFILES	32
+#define MAX_EXPFORCE_SETS		512			// values that a mode or a profile changes
+#define MAX_EXPFORCE_FILE		(128*1024)
+#define MAX_EXPFORCE_TICKS		64
+#define EXPFORCE_ID				48
+#define EXPFORCE_FX				128
+#define EXPFORCE_NAMES			900			// characters in one of the three config strings with the ids
+
+// The entity that shows a cast to the clients: ET_INVISIBLE with modelindex2 201; weapon = the power's number, modelindex = a number
+// that is new for each cast, clientNum = the caster and otherEntityNum2 = the target (ENTITYNUM_NONE = nobody), pos = when it began
+// (trTime), how long it takes and the path, apos = the aim (trBase) and a seed (trTime), eventParm = one of these
+#define EXPFORCE_CARRIER		201
+typedef enum {
+	EFS_NONE,
+	EFS_CAST,			// the wind-up
+	EFS_CHANNEL,
+	EFS_TRAVEL,			// from trBase to the target, or along trDelta without one, in trDuration
+	EFS_HIT,			// arrived, at trBase
+	EFS_GONE			// ended without a hit
+} expForceState_t;
+
+typedef enum {
+	EFK_INSTANT,		// the effect at once (or after "cast", the moment of the animation where it leaves the hand)
+	EFK_CAST,			// the effect after an activation time
+	EFK_CHANNEL,		// ticks while it lasts
+	EFK_PROJECTILE,		// leaves after "cast" and takes effect where it arrives
+	EFK_CINEMATIC,		// visuals only
+	EFK_NUM
+} expForceKind_t;
+
+typedef enum { EFT_ENEMY, EFT_AIM, EFT_SELF, EFT_ALLY, EFT_NUM } expForceTarget_t;
+typedef enum { EFM_FREE, EFM_STOP, EFM_NUM } expForceMove_t;	// may the caster walk; EFM_STOP: moving ends it
+typedef enum { EFW_DAMAGE, EFW_CONTROL, EFW_DEFENSE, EFW_MOVEMENT, EFW_SUPPORT, EFW_SPECIAL, EFW_NUM } expForceWheel_t;	// pages of the selector
+
+// where a visual hangs
+typedef enum { EFV_CASTER, EFV_PROJECTILE, EFV_IMPACT, EFV_TARGET, EFV_END, EFV_NUM } expForceSlot_t;
+
+#define EFU_PLAYER		1
+#define EFU_BOT			2
+#define EFU_NPC			4
+
+typedef enum { EFB_NONE, EFB_LIGHTNING, EFB_DRAIN, EFB_NUM } expForceBeam_t;	// the game's own beam (activeForcePass)
+typedef enum { EFC_LIGHTNING, EFC_DRAIN, EFC_NUM } expForceCosmetic_t;			// powers of the game that can wear other visuals
+
+typedef struct expForceDef_s {
+	char	id[EXPFORCE_ID], name[EXPFORCE_ID];
+	char	source[96], sourceId[24], provenance[192];
+	char	visual[EXPFORCE_ID], icon[MAX_QPATH];
+	int		kind, target, power, side, classes, users, wheel, boss, needsGrant, move, homing, saberBlock, maxTargets, breakHit;
+	int		castMs, channelMs, tickMs, firstTickMs, recoveryMs, cooldownMs, globalMs;
+	int		costStart, costTick, damage, damageTick, heal, healTick;
+	float	range, arc, aim, radius, speed;
+	char	animCast[EXPFORCE_ID], animLoop[EXPFORCE_ID], animRelease[EXPFORCE_ID];
+	int		animCastMs;
+	char	soundStart[MAX_QPATH], soundHit[MAX_QPATH];
+	int		botWeight, botMin;
+	int		bad;					// a mode or a profile gave it values that do not fit together
+	int		marks[3];				// how many values are the source's own, calculated from it, ours
+	int		anims[3];				// (the server) numbers of the animations, -1 none
+	char	file[32];
+	int		line;
+} expForceDef_t;
+
+typedef struct expForceVisual_s {
+	char	name[EXPFORCE_ID];
+	char	fx[EFV_NUM][EXPFORCE_FX], fallback[EFV_NUM][MAX_QPATH];
+	int		delay[EFV_NUM];
+	int		hostMoves;				// the projectile effect has no motion of its own: it is carried along the path
+	int		beam;
+	char	file[32];
+	int		line;
+} expForceVisual_t;
+
+typedef struct expForceProfile_s {
+	char	name[EXPFORCE_ID];
+	char	allow[512], deny[256], grant[256];		// ids, "name*" for several, "*" for all
+	char	file[32];
+	int		line;
+} expForceProfile_t;
+
+extern expForceDef_t		bgExpForce[MAX_EXPFORCE];
+extern int					bgNumExpForce;
+extern expForceVisual_t		bgExpForceVisuals[MAX_EXPFORCE_VISUALS];
+extern int					bgNumExpForceVisuals;
+extern expForceProfile_t	bgExpForceProfiles[MAX_EXPFORCE_PROFILES];
+extern int					bgNumExpForceProfiles;
+extern int					bgExpForceErrors, bgExpForceWarnings;	// of the last load
+
+extern const char *const	bgExpForceKindNames[EFK_NUM + 1];
+extern const char *const	bgExpForceTargetNames[EFT_NUM + 1];
+extern const char *const	bgExpForceMoveNames[EFM_NUM + 1];
+extern const char *const	bgExpForceWheelNames[EFW_NUM + 1];
+extern const char *const	bgExpForceSlotNames[EFV_NUM + 1];
+extern const char *const	bgExpForceClassNames[];
+extern const char *const	bgExpForceUserNames[];
+
+// the registry
+void						BG_ExpForce_Clear( void );
+int							BG_ExpForce_ParseText( const char *text, const char *file );	// how many errors
+qboolean					BG_ExpForce_Activate( int mode, const char *profile );			// after all files. qfalse: no such profile
+int							BG_ExpForce_Find( const char *id );								// index, or -1
+const expForceVisual_t *	BG_ExpForce_Visual( const char *name );
+const expForceProfile_t *	BG_ExpForce_Profile( const char *name );
+qboolean					BG_ExpForce_InList( const char *list, const char *id );
+const char *				BG_ExpForce_Cosmetic( const char *set, int power );				// "" = none
+int							BG_ExpForce_Classes( const char *names );						// bits, -1 = an unknown name
+unsigned int				BG_ExpForce_Hash( void );										// of what counts for the rules, in the server's order
+const char *				BG_ExpForce_Describe( const expForceDef_t *def, int line );		// for the console, "" after the last
+
+// the server's numbers
+void						BG_ExpForce_MakeList( const expForceProfile_t *profile );
+void						BG_ExpForce_ListString( int part, char *out, int size );		// part 0 to 2
+int							BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part2 );	// how many are unknown here
+int							BG_ExpForce_Count( void );
+expForceDef_t *				BG_ExpForce_Net( int net );										// NULL when unknown
+const char *				BG_ExpForce_NetName( int net );									// as the server says, "" = none
+int							BG_ExpForce_NetByName( const char *id );						// 0 = none
+
+// a channel's ticks
+typedef struct expForceClock_s {
+	int		now, next, left, tickMs;
+} expForceClock_t;
+
+int							BG_ExpForce_NumTicks( const expForceDef_t *def );
+void						BG_ExpForce_StartClock( expForceClock_t *clock, const expForceDef_t *def, int now );
+int							BG_ExpForce_RunClock( expForceClock_t *clock, int now );		// ticks to do now
+
+// cooldowns of one caster
+#define EXPFORCE_COOLDOWNS		16
+typedef struct expForceCooldowns_s {
+	struct {
+		int		net, start, ms;
+	} item[EXPFORCE_COOLDOWNS];
+	int		globalStart, globalMs;
+} expForceCooldowns_t;
+
+void						BG_ExpForce_SetCooldown( expForceCooldowns_t *cd, int net, int now, int ms );
+void						BG_ExpForce_SetGlobal( expForceCooldowns_t *cd, int now, int ms );
+int							BG_ExpForce_CooldownLeft( const expForceCooldowns_t *cd, int net, int now );
+
+int							BG_ExpForce_Scale( int value, float scale );					// a cost, a time or damage by a server's scale
+int							BG_ExpForce_StartCost( const expForceDef_t *def, float scale );	// what must be there to begin: the start and the first tick
+
+#if defined(_GAME) || defined(_CGAME)
+void						BG_ExpForce_LoadFiles( void );
+#endif
+
+#ifdef _GAME
+struct gentity_s;
+struct bot_state_s;
+
+// g_expforce.c - the casts. With g_expandedforcepowers 0 each of these returns at once
+void		ExpForce_Init( void );
+qboolean	ExpForce_On( void );
+void		ExpForce_RunFrame( void );
+void		ExpForce_CancelAll( void );
+void		ExpForce_Cancel( struct gentity_s *ent, qboolean flying );	// what it casts now; with flying also what is on its way
+void		ExpForce_ClientBegin( struct gentity_s *ent );
+void		ExpForce_ClientGone( struct gentity_s *ent );
+void		ExpForce_Userinfo( int clientNum, const char *userinfo );
+void		ExpForce_EntityFreed( struct gentity_s *ent );
+void		ExpForce_ClientCmd( struct gentity_s *ent, const usercmd_t *cmd );
+void		ExpForce_Tick( struct gentity_s *self );
+void		ExpForce_Cinematic( int net, const vec3_t from, const vec3_t to, struct gentity_s *target, float speed );
+void		Cmd_ExpForce_f( struct gentity_s *ent );
+void		Svcmd_ExpForce_f( void );
+void		SP_target_expandedforce( struct gentity_s *self );
+
+const char *ExpForce_Refuse( struct gentity_s *ent, int net );									// why not now, NULL = may. Without its target
+const char *ExpForce_Cast( struct gentity_s *ent, int net, qboolean held, struct gentity_s *target );	// target: NULL = where it looks. NULL = began
+qboolean	ExpForce_Reaches( struct gentity_s *ent, int net, struct gentity_s *target );		// range and line of sight
+expForceDef_t *ExpForce_Casting( const struct gentity_s *ent );									// NULL = nothing
+qboolean	ExpForce_Friends( struct gentity_s *a, struct gentity_s *b );
+#define MAX_EXPFORCE_NPC	4			// powers of one NPC
+void		ExpForce_NPCGive( struct gentity_s *npc, int net, int weight );
+int			ExpForce_NPCPowers( const struct gentity_s *npc, int *nets, int *weights );
+
+// ai_expforce.c - when bots and NPCs use them
+qboolean	ExpForce_NPCThink( struct gentity_s *npc, float enemyDist );	// qtrue: it is busy with one
+void		ExpForce_NPCKey( struct gentity_s *npc, const char *value );	// "expandedForce" in a .npc file
+void		Bot_ExpandedForce( struct bot_state_s *bs );
+void		Bot_ExpandedForceCmd( struct bot_state_s *bs, usercmd_t *cmd );
+#endif

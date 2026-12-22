@@ -718,6 +718,15 @@ typedef struct cgameImport_s {
 		float			(*R_Font_StrLenPixels)					( const char *text, const int iFontIndex, const float scale );
 		// NicJK engine only (cvar nicjk_cgext >= 1): a bone override matrix with translation, e.g. a hilt hung at a tag
 		qboolean		(*G2API_SetBoneAnglesMatrix)			( void *ghoul2, int modelIndex, const char *boneName, const mdxaBone_t *matrix, int flags, int blendTime, int currentTime );
+		// NicJK engine only (cvar nicjk_cgext >= 2): native SWTOR effects, client/cl_swtorfx.cpp. The engine runs and draws them; the cgame
+		// says where they are. Places are given in JA units; axis = where the SWTOR bone's own x, y and z point.
+		int				(*SWTORFX_Register)						( const char *name );			// an effect's path or alias; 0 = not installed
+		int				(*SWTORFX_Play)							( int fx, int startTime, int seed );	// an instance, 0 = none. Place it before the frame ends
+		void			(*SWTORFX_Stop)							( int inst, qboolean now );		// now: with everything that still flies
+		qboolean		(*SWTORFX_Alive)						( int inst );
+		const char *	(*SWTORFX_Bone)							( int inst, qboolean target, int index );	// the bones that it asks for; NULL after the last
+		void			(*SWTORFX_Place)						( int inst, qboolean target, int index, const vec3_t origin, const matrix3_t axis );	// index -1: the ground point
+		void			(*SWTORFX_Param)						( int inst, const char *name, const char *value );
 	} ext;
 } cgameImport_t;
 

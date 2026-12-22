@@ -31,6 +31,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "ui/menudef.h"
 #include "ghoul2/G2.h"
 #include "ui/ui_public.h"
+#include "cg_swtorfx.h"
 
 void BG_JK2SetTables( qboolean on ); // bg_pmove_jk2.c
 
@@ -252,9 +253,9 @@ void CG_ParseServerinfo( void ) {
 	cgs.taystJKinfo =  atoi(Info_ValueForKey(info, "taystJKinfo")); // taystjk feature flags
 	cgs.jk2_102sabersystem = atoi(Info_ValueForKey(info, "g_jk2_102sabersystem"));
 	{	// NicJK: the expanded game settings and the Manual Block Button, one key (G_UpdateExpandedInfo); missing values read 0
-		int v[9] = { 0 };
+		int v[11] = { 0 };
 		float grip = 0.0f;
-		sscanf( Info_ValueForKey( info, "njkx" ), "%d %d %d %d %d %d %f %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &grip, &v[7], &v[8] );
+		sscanf( Info_ValueForKey( info, "njkx" ), "%d %d %d %d %d %d %f %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &grip, &v[7], &v[8], &v[9], &v[10] );
 		cgs.exLedgeGrab = v[0];
 		cgs.exSPAttacks = v[1];
 		cgs.exAcrobaticAttacks = v[2];
@@ -264,6 +265,12 @@ void CG_ParseServerinfo( void ) {
 		cgs.exGripSpeedScale = grip;
 		cgs.exSaberNoForceDrain = v[7];
 		cgs.manualBlock = v[8];
+		if ( cgs.expForce != v[10] )
+		{
+			cgs.expForce = v[10];
+			CG_UpdateTaystJKCGFlags();
+			CG_ExpForceChanged();
+		}
 	}
 	cgs.jkajk2sabersystem = cgs.jk2_102sabersystem ? 0 : atoi(Info_ValueForKey(info, "g_jka_jk2_102sabersystem"));
 	BG_JK2SetTables( cgs.jk2_102sabersystem ? qtrue : qfalse ); // JK2 1.02 force costs and weapon rows
@@ -911,6 +918,8 @@ static void CG_ConfigStringModified( void ) {
 		CG_ParseServerinfo();
 	} else if ( num == CS_NICJK_WEAPONS ) {
 		CG_WeaponDefsConfigString();	// NicJK: the server's weapons of their own
+	} else if ( num >= CS_NICJK_EXPFORCE && num < CS_NICJK_EXPFORCE + MAX_NICJK_EXPFORCE ) {
+		CG_ExpForceChanged();			// NicJK: the server's expanded Force powers
 	} else if ( num == CS_WARMUP ) {
 		CG_ParseWarmup();
 	} else if ( num == CS_SCORES1 ) {
@@ -1248,6 +1257,8 @@ static void CG_MapRestart( void ) {
 
 	trap->R_ClearDecals ( );
 	//FIXME: trap->FX_Reset?
+	CG_SwtorFx_Reset();
+	CG_ExpForceReset();
 
 	CG_InitLocalEntities();
 #if _NEWTRAILS

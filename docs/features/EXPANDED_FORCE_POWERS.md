@@ -1,0 +1,125 @@
+# Expanded Force powers (`g_expandedforcepowers`)
+
+Force powers of other sources beside the game's own, each described by a text file. Off by default. With 0 nothing about the game, its
+network data or its controls changes.
+
+The first ones are Force Lightning and Dark Blast after Star Wars: The Old Republic. NicJK ships only its own text and numbers; the native
+effects come from the user's own installation (see `docs/swtorfx.md`). Without them the game's own effects are shown.
+
+## Server
+
+`exec nicjk_expandedforce.cfg` is a working example with every setting.
+
+| Setting | Default | |
+|---|---|---|
+| `g_expandedforcepowers` | 0 | 1 = on. 0 takes effect at once; 1 with the next map or `expforce reload` |
+| `g_expandedforcepowers_mode` | 0 | 0 = Jedi Academy's balance, 1 = closer to the source, 2 = also the values of the profile. Read as above |
+| `g_expandedforcepowers_profile` | default | which powers there are: `default`, `sorcerer`, `jedi`, `npc`, `cinematic`, `sandbox`, or your own. Read as above |
+| `g_expandedforcepowers_bots`, `_npcs` | 1 | bots and NPCs use them too |
+| `g_expandedforcepowers_alignment` | 1 | dark powers for the dark side only, light ones for the light side |
+| `g_expandedforcepowers_classrestrictions` | 0 | a power with `class` only for who has it (`expforce class`) |
+| `g_expandedforcepowers_bossabilities` | 0 | players may use powers marked `boss`. Never those whose `users` leave players out |
+| `g_expandedforcepowers_globalCooldown` | 0 | ms after any of them until the next one |
+| `g_expandedforcepowers_friendlyfire` | 0 | they hurt friends, if `g_friendlyFire` allows it too |
+| `g_expandedforcepowers_damageScale`, `_healingScale`, `_costScale`, `_cooldownScale`, `_rangeScale` | 1.0 | |
+
+A power belongs to one of the game's own (`power`) and stays inside its rules: what `g_forcePowerDisable`, a duel or Ysalamiri forbid,
+absorb and saber blocking all count. The strictest rule wins.
+
+| Command | |
+|---|---|
+| `expforce list` | the powers of this server. The only one that players may use without cheats |
+| `expforce inspect <power>` | every value and where it comes from |
+| `expforce casts` | what runs now |
+| `expforce give <who> <power>`, `take <who> <power>` | allow one that needs a grant, or forbid it |
+| `expforce class <who> <classes\|none>` | |
+| `expforce cast <who> <power> [at whom]`, `stop <who\|all>` | `cast` needs `sv_cheats` |
+| `expforce reload`, `expforce validate` | read the files again; check animations, visuals and effects |
+
+`<who>` is a number, a player's name, an NPC's targetname or `me`.
+
+## Player
+
+| | |
+|---|---|
+| `bind mouse4 "+expandedforce swtor_force_lightning"` | for as long as the key is held |
+| `bind F2 "useforcepower dark_blast_playable"` | once. Again while it lasts: stops it. Without a name: lists them |
+| `expandedforcenext`, `expandedforceprev`, `+expandedforceselected` | choose one, and use the chosen one |
+| `cg_expandedForceHud 0` | hides the line with its name, cooldown and cast bar |
+| `cg_swtorForceVisuals 1` | the game's own Lightning and Drain look like the powers in the `cosmetic default` block (2: `cosmetic custom`), on any server. Only the look; where no effect is installed they stay as they are |
+
+The server decides about everything; the client sends which power and whether the key is held, in bits 18 to 27 of the command's buttons.
+A server and a connection without the 32-bit buttons cannot carry them. Clients with another cgame see the pose, the sounds, the game's own
+beam and the impact.
+
+## Maps, scripts and NPCs
+
+`target_expandedforce`: `ability`, `target` (where to, or at whom), `target2` (who, or from where), `speed`. A trigger or a script's `use` starts
+it. With `dark_blast_cinematic_projectile` it only shows the projectile: no damage, no cost, no caster.
+
+An NPC gets a power in its `.npc` file, up to four, each with a weight: `expandedForce "dark_blast_npc 40"`. NPCs with the Jedi's behaviour
+choose them by themselves; for others use `target_expandedforce`.
+
+## Files
+
+`ext_data/forceabilities/*.ability`. Mistakes, also a second block with the same name, are printed with file and line, and that block is left
+out. At most 128 KB a file, 255 powers, 255 visuals, 32 profiles, 512 changed values.
+
+```
+ability <id> { ... }		what a power does. An id: a to z, 0 to 9 and _
+visual <name> { ... }		what clients show for it
+profile <name> { ... }		what a server offers
+cosmetic <name> { lightning <visual>  drain <visual> }
+```
+
+### ability
+
+Numbers of the rules are followed by their origin: `src` (as in the record named by `source`), `src:<number>` (another record), `calc` (worked out
+from it) or `nicjk` (ours). One without it is an error.
+
+| Key | |
+|---|---|
+| `name`, `provenance`, `source "<record>" <number>` | for people; `expforce inspect` prints them |
+| `kind` | `instant`, `cast`, `channel`, `projectile`, `cinematic` |
+| `target` | `enemy` (needs one), `aim` (without one, straight on), `self`, `ally` |
+| `power` | the power of the game whose rules it follows. Needed |
+| `side`, `class`, `users`, `boss`, `needs_grant` | who may use it. `users "player bot npc"` |
+| `cast_ms`, `channel_ms`, `tick_ms`, `first_tick_ms`, `recovery_ms` | times in ms |
+| `cooldown_ms`, `global_ms` | both count from the effect on: who is interrupted before it pays nothing |
+| `cost`, `cost_tick`, `damage`, `damage_tick`, `heal`, `heal_tick` | |
+| `range`, `radius`, `speed` | units, units per second |
+| `aim`, `arc` | how far from the crosshair a target may be when it is chosen, in degrees; the whole angle in which it must stay |
+| `max_targets`, `homing`, `saber_block`, `break_hit` | `break_hit`: a hit of at least this much interrupts it, 0 = none does |
+| `move` | `free`, or `stop`: a step interrupts it |
+| `anim_cast`, `anim_cast_ms`, `anim_loop`, `anim_release`, `sound_start`, `sound_hit` | animations of `animations.cfg` |
+| `visual`, `icon`, `wheel`, `bot_weight`, `bot_min` | `wheel`: `damage`, `control`, `defense`, `movement`, `support`, `special`. `bot_min`: bots keep this distance |
+| `mode 1 { ... }`, `mode 2 { ... }` | other values in that mode |
+
+### visual
+
+| Key | |
+|---|---|
+| `caster`, `projectile`, `impact`, `target`, `end` | a native effect: its path or a short name of `ext_data/swtorfx.cfg`, then a delay in ms if it has one |
+| `fallback <one of these> "<effect>"` | an effect of the game where the native one is not installed |
+| `moves` | `self`: the projectile effect flies by itself; `host`: the client carries it along |
+| `beam` | `lightning` or `drain`: the game's own beam, for clients without the native effect |
+
+### profile
+
+`allow "<ids>"`, `deny "<ids>"`, `grant "<ids>"`; an id may end in `*`. `set <power> <key> <value>` counts in mode 2 only, also for `visual`.
+The kind, the name and the `power` cannot be changed.
+
+## Where the numbers come from
+
+- Times, cooldowns, costs, ranges and speeds marked `src` or `calc` were read from the records of an installed client.
+- SWTOR measures distances in units of 10 m. One of them is 310 game units here; that is inferred from the sizes of the characters.
+- That Force Lightning hits four times (at 0, 1, 2 and 3 s) is inferred from its record, not measured.
+- The server's damage formula is not in the client. All damage is NicJK's own, or in mode 1 only the part of the record that is a share of a
+  standard health.
+- `DarkForceBlastProjectile` is not in the installed archives. The cinematic projectile needs it from a package made elsewhere; without it the
+  fallback is shown.
+
+## Not there yet
+
+SWTOR's own cast animations on the client (the powers use poses of the game), menus, favourites and loadouts, a choice of the class by the
+player, icons, `cg_swtorForceVisuals` for other powers than Lightning and Drain.

@@ -508,6 +508,7 @@ if(BuildMPEngine)
 		"${MPDir}/client/cl_cin.cpp"
 		"${MPDir}/client/cl_console.cpp"
 		"${MPDir}/client/cl_discordrpc.cpp"
+		"${MPDir}/client/cl_expforce.cpp"
 		"${MPDir}/client/cl_input.cpp"
 		"${MPDir}/client/cl_keys.cpp"
 		"${MPDir}/client/cl_lan.cpp"
@@ -516,6 +517,8 @@ if(BuildMPEngine)
 		"${MPDir}/client/cl_net_chan.cpp"
 		"${MPDir}/client/cl_parse.cpp"
 		"${MPDir}/client/cl_scrn.cpp"
+		"${MPDir}/client/cl_swtorfx.cpp"
+		"${MPDir}/client/cl_swtorfx.h"
 		"${MPDir}/client/cl_tc_vis.cpp"
 		"${MPDir}/client/cl_ui.cpp"
 		"${MPDir}/client/cl_uiapi.cpp"
@@ -543,6 +546,18 @@ if(BuildMPEngine)
 		"${MPDir}/client/snd_music.h"
 		)
 	source_group("client" FILES ${MPEngineClientFiles})
+
+	set(MPSwtorFxFiles
+		"${MPDir}/swtorfx/swfx.h"
+		"${MPDir}/swtorfx/swfx_fields.inc"
+		"${MPDir}/swtorfx/swfx_graph.cpp"
+		"${MPDir}/swtorfx/swfx_model.cpp"
+		"${MPDir}/swtorfx/swfx_particle.cpp"
+		"${MPDir}/swtorfx/swfx_run.cpp"
+		"${MPDir}/swtorfx/swfx_value.cpp"
+		)
+	source_group("swtorfx" FILES ${MPSwtorFxFiles})
+	set(MPEngineClientFiles ${MPEngineClientFiles} ${MPSwtorFxFiles})
 	set(MPEngineFiles ${MPEngineFiles} ${MPEngineClientFiles})
 
 	set(MPEngineRatlFiles

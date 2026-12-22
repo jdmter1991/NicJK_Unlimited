@@ -389,6 +389,9 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	// NicJK: weapons as files (ext_data/weapons)
 	G_InitWeaponDefs();
 
+	// NicJK: the expanded Force powers (g_expandedforcepowers)
+	ExpForce_Init();
+
 	NPC_InitGame();
 
 	TIMER_Clear();
@@ -1511,6 +1514,7 @@ void BeginIntermission( void ) {
 	if ( level.intermissiontime ) {
 		return;		// already active
 	}
+	ExpForce_CancelAll();
 
 	// if in tournament mode, change the wins / losses
 	if ( level.gametype == GT_DUEL || level.gametype == GT_POWERDUEL ) {
@@ -4551,6 +4555,8 @@ void G_RunFrame( int levelTime ) {
 #ifdef _G_FRAME_PERFANAL
 	iTimer_ItemRun = trap->PrecisionTimer_End(timer_ItemRun);
 #endif
+
+	ExpForce_RunFrame();
 
 	SiegeCheckTimers();
 

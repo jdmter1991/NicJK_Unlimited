@@ -29,6 +29,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "snd_ambient.h"
 #include "FXExport.h"
 #include "FxUtil.h"
+#include "cl_swtorfx.h"
 
 extern IHeapAllocator *G2VertSpaceClient;
 
@@ -1931,7 +1932,14 @@ void CL_BindCGame( void ) {
 
 		cgi.ext.R_Font_StrLenPixels				= re->ext.Font_StrLenPixels;
 		cgi.ext.G2API_SetBoneAnglesMatrix		= CL_G2API_SetBoneAnglesMatrix;
-		Cvar_Get( "nicjk_cgext", "1", CVAR_ROM ); // tells the cgame the ext calls above exist
+		cgi.ext.SWTORFX_Register				= CL_SwtorFx_Register;
+		cgi.ext.SWTORFX_Play					= CL_SwtorFx_Play;
+		cgi.ext.SWTORFX_Stop					= CL_SwtorFx_Stop;
+		cgi.ext.SWTORFX_Alive					= CL_SwtorFx_Alive;
+		cgi.ext.SWTORFX_Bone					= CL_SwtorFx_Bone;
+		cgi.ext.SWTORFX_Place					= CL_SwtorFx_Place;
+		cgi.ext.SWTORFX_Param					= CL_SwtorFx_Param;
+		Cvar_Get( "nicjk_cgext", "2", CVAR_ROM ); // tells the cgame the ext calls above exist
 
 		GetCGameAPI = (GetCGameAPI_t)cgvm->GetModuleAPI;
 		ret = GetCGameAPI( CGAME_API_VERSION, &cgi );

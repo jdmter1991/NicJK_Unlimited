@@ -1310,6 +1310,7 @@ void CL_CmdButtons( usercmd_t *cmd ) {
 	if ( kg.anykeydown && Key_GetCatcher( ) == 0 ) {
 		cmd->buttons |= BUTTON_ANY;
 	}
+	ExpForce_AddButtons( cmd );
 }
 
 
@@ -1867,6 +1868,7 @@ CL_InitInput
 */
 void CL_InitInput( void ) {
 	Cmd_AddCommandList( inputCmds );
+	ExpForce_InitInput();
 
 	cl_nodelta = Cvar_Get ("cl_nodelta", "0", 0);
 	cl_debugMove = Cvar_Get ("cl_debugMove", "0", 0);
@@ -1884,4 +1886,5 @@ CL_ShutdownInput
 */
 void CL_ShutdownInput( void ) {
 	Cmd_RemoveCommandList( inputCmds );
+	ExpForce_ShutdownInput();
 }

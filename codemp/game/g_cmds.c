@@ -825,6 +825,7 @@ static QINLINE void ResetSpecificPlayerTimers(gentity_t* ent, qboolean print) {
 void ResetPlayerTimers(gentity_t *ent, qboolean print)
 {
 	ResetSpecificPlayerTimers(ent, print);
+	ExpForce_Cancel( ent, qtrue );
 	ent->client->ps.fd.forcePower = 100; //Reset their force back to full i guess!
 	ent->client->ps.jetpackFuel = 100;
 
@@ -1499,6 +1500,7 @@ void SetTeam( gentity_t *ent, char *s, qboolean forcedToJoin ) {//JAPRO - Modifi
 	//
 	// execute the team change
 	//
+	ExpForce_Cancel( ent, qtrue );
 
 	//If it's siege then show the mission briefing for the team you just joined.
 //	if (level.gametype == GT_SIEGE && team != TEAM_SPECTATOR)
@@ -4295,6 +4297,8 @@ static void Cmd_EngageDuel_JK2(gentity_t *ent)
 
 			ent->client->ps.duelInProgress = qtrue;
 			challenged->client->ps.duelInProgress = qtrue;
+			ExpForce_Cancel( ent, qtrue );
+			ExpForce_Cancel( challenged, qtrue );
 			dueltypes[ent->client->ps.clientNum] = 0;
 			dueltypes[challenged->client->ps.clientNum] = 0;
 
@@ -4641,6 +4645,8 @@ void Cmd_EngageDuel_f(gentity_t *ent, int dueltype)//JAPRO - Serverside - Fullfo
 				WP_ForcePowerStop(ent, FP_SEE);
 			if (challenged->client->ps.fd.forcePowersActive & (1 << FP_SEE))
 				WP_ForcePowerStop(challenged, FP_SEE);
+			ExpForce_Cancel( ent, qtrue );
+			ExpForce_Cancel( challenged, qtrue );
 
 			if (dueltypes[challenged->client->ps.clientNum] > 2) { //1 ?
 				int weapon = dueltypes[challenged->client->ps.clientNum] - 2;
@@ -9274,6 +9280,7 @@ command_t commands[] = {
 	{ "duelteam",			Cmd_DuelTeam_f,				CMD_NOINTERMISSION },
 	{ "engage_fullforceduel",	Cmd_ForceDuel_f,		CMD_NOINTERMISSION },//JAPRO - Serverside - Fullforce Duels
 	{ "engage_gunduel",		Cmd_GunDuel_f,				CMD_NOINTERMISSION },//JAPRO - Serverside - Fullforce Duels
+	{ "expforce",			Cmd_ExpForce_f,				CMD_NOINTERMISSION },	// NicJK: the expanded Force powers; all but "list" need cheats
 
 	{ "flagRecord",			Cmd_InvalidateRace_f,		CMD_NOINTERMISSION },
 
