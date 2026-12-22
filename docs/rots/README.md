@@ -1,0 +1,34 @@
+# Revenge of the Sith fighters in NicJK (branch ROTS)
+
+This branch adds the characters of *Star Wars Episode III: Revenge of the Sith* (Xbox, 2005) to NicJK, in two ways that can be
+chosen for each character:
+
+* **ROTS-native**: the original skeleton, the original animations and the original movement and lightsaber combat.
+* **JA-native**: the same characters on Jedi Academy's skeleton with Jedi Academy's own combat.
+
+A separate tool will put Jedi Academy models on the original skeletons.
+
+**No file of the game is in this repository, and nothing extracted from one.** Everything is made on your own PC from your own
+copy of the game. The tools only read that copy, they never change it.
+
+## State (22 December 2026)
+
+| Part | State |
+|---|---|
+| Readers for the game's archives, meshes, animations and tables | done, tested against real data |
+| Export of 15 bodies with their hilts and 2,759 animations on the original skeletons | done, compared with the original's own skinning; not yet confirmed in the game |
+| Exact motion between two frames (`codemp/rd-common/g2_bonemix.h`) | written for all four renderers, measured; the Vulkan renderer and the dedicated server are built, the others not yet |
+| Original movement and combat | in work: moves are read, the player for them is not written yet |
+| JA-native characters, porting tool, menus, comparison with the original | not started |
+
+Nothing can be played yet. All other modes of NicJK behave as before.
+
+## Tools
+
+    python tools/rots/rots.py check  GAME              checks that all archives are complete and readable
+    python tools/rots/rots.py native GAME -o FOLDER    writes the bodies, hilts and animations for NicJK
+
+`GAME` is the folder with the files of the disc. Python 3.9 or newer and numpy are needed.
+
+    python -m unittest tests.test_formats              tests without the game (in tools/rots)
+    ROTS_GAME=... python -m unittest tests.test_game   tests with your own copy of it
