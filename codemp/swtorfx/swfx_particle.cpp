@@ -722,14 +722,14 @@ void Instance::Rebuild( Arc &a ) {
 	a.offsets.clear();
 	float gap = a.spacing.Num( 0, 1, r.Next(), 0.5f );
 	if ( gap < 0.01f ) gap = 0.01f;
+	const float wide = a.widthAmt.Num( a.age, 1, a.seed, 1 ), high = a.heightAmt.Num( a.age, 1, a.seed, 1 ), deep = a.depthAmt.Num( a.age, 1, a.seed, 1 );
 	int count = (int)( len / gap );
 	if ( count > MAX_CONTROL ) count = MAX_CONTROL;
 	for ( int i = 0; i <= count + 1; i++ ) {
 		const float t = (float)i / ( count + 1 ), k = a.shape.Num( t, 1, a.seed, 0 ) * ( a.minRadius + ( a.maxRadius - a.minRadius ) * r.Unit() );
 		const float ang = r.Unit() * 6.28318530718f;
 		a.ts.push_back( t );
-		a.offsets.push_back( Vec3( cosf( ang ) * k * a.widthAmt.Num( t, 1, a.seed, 1 ), sinf( ang ) * k * a.heightAmt.Num( t, 1, a.seed, 1 ),
-			( r.Unit() * 2 - 1 ) * k * a.depthAmt.Num( t, 1, a.seed, 1 ) ) );
+		a.offsets.push_back( Vec3( cosf( ang ) * k * wide, sinf( ang ) * k * high, ( r.Unit() * 2 - 1 ) * k * deep ) );
 	}
 	a.sinceBuild = 0;
 	a.rebuild = a.recreate.Num( 0, 1, r.Next(), 0 );
@@ -782,6 +782,7 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 	const float base = a.minWidth + ( a.maxWidth - a.minWidth ) * r.Unit();
 	float	dyn[4] = { 1, 1, 1, 1 };
 	a.dynamicColor.Eval( a.age, 1, a.seed, dyn, 4 );
+	const float start = a.rampStart.Num( a.age, 1, a.seed, 0 ), range = a.rampRange.Num( a.age, 1, a.seed, 1 );		// curves over time, not over the length
 
 	for ( int i = 0; i < points; i++ ) {
 		const float t = (float)i / ( points - 1 ), x = t * ( cp.size() - 1 );
@@ -797,8 +798,8 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 		p.color[0] = p.color[1] = p.color[2] = p.color[3] = 1;
 		a.lengthColor.Eval( t, 1, a.seed, p.color, 4 );
 		for ( int q = 0; q < 4; q++ ) p.color[q] *= dyn[q];
-		p.rampStart = a.rampStart.Num( t, 1, a.seed, 0 );
-		p.rampRange = a.rampRange.Num( t, 1, a.seed, 1 );
+		p.rampStart = start;
+		p.rampRange = range;
 		st.points.push_back( p );
 	}
 	out.strips.push_back( st );

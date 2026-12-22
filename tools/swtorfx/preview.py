@@ -112,7 +112,7 @@ def draw(pk: Package, frame: dict, axes: np.ndarray, center: np.ndarray, scale: 
             side /= max(np.linalg.norm(side), 1e-6)
             pts = np.stack([q[i, :3] - side * q[i, 3] / 2, q[i + 1, :3] - side * q[i + 1, 3] / 2, q[i + 1, :3] + side * q[i + 1, 3] / 2, q[i, :3] + side * q[i, 3] / 2])
             uv = np.array([(cell / cells, q[i, 4]), (cell / cells, q[i + 1, 4]), ((cell + 1) / cells, q[i + 1, 4]), ((cell + 1) / cells, q[i, 4])], np.float32)
-            quads.append((0, -float(q[i, :3] @ axes[2]), m, pts, uv, np.stack([q[i, 5:], q[i + 1, 5:], q[i + 1, 5:], q[i, 5:]])))
+            quads.append((0, -float(q[i, :3] @ axes[2]), m, pts, uv, np.stack([q[i, 5:9], q[i + 1, 5:9], q[i + 1, 5:9], q[i, 5:9]])))
     for m, order, points in frame["ribbons"]:
         q = np.array(points, np.float32)
         for i in range(len(q) - 1):

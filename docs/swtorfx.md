@@ -48,6 +48,7 @@ A package contains:
 |---|---|
 | `fx_swtor_runner <effect> [self\|point\|carry] [speed]` | plays an effect: from yourself to what the player looks at, at that point, or carried there. Needs cheats or a demo |
 | `fx_swtor_runner stop` | ends all that it started, the way the effects themselves end |
+| `fx_swtor_runner bones` | where the bones that they ask for are on the figure: units forwards, left and up from its ground point |
 | `swtorfx_list [text]` | the installed effects |
 | `swtorfx_info [effect]` | what plays now, or the parts of one effect |
 | `swtorfx_reload` | forgets what was loaded |
@@ -67,6 +68,15 @@ supplied by the preview, and the command says so. It is not the movement of the 
 One SWTOR unit is taken as 310 JA units. SWTOR has y up, and its figures look along z with x to their left. A point `(x, y, z)` there is
 `310 * (x, -z, y)` here.
 
+## Where an effect starts
+
+Each part names its own place: a bone of the caster or the target with an offset and a turn, another part, or the place where it began. Force
+Lightning's four beams start at the thumbs and index fingers of both hands and end at the target's `vfx_aim01`; Force Barrier is the caster's
+ground point, 0.125 units up. `cg_swtorfx.c` finds these bones on JA's skeleton with offsets measured from the base poses of SWTOR's eight body
+types. `bip01`, `root` and `FxRoot` lie at the ground point in SWTOR as well.
+
+A choice of ours, not SWTOR data: a figure has no bones of a weapon, so `fx_saber` is its weapon hand and `fx_clash` its `vfx_aim01`.
+
 ## What is known and what is assumed
 
 Read from the data or from the game's shaders:
@@ -76,6 +86,8 @@ Read from the data or from the game's shaders:
 - `RowSize` counts the flipbook's cells across and `ColumnSize` the rows. `AnimationSpeed` is the time of one cell.
 - An arc runs along the height of its texture, and the columns of a "4x1" texture are its animation. `_fxTextureTileDist` is a distance: over the
   7,739 arcs of the archive it grows with the arc's width.
+- The start and the range of a lightning's hue ramp and the width of its envelope are curves over time: 1,911 of 2,082 such starts have a time of
+  their own, while curves over the length hardly ever do. So a beam flickers as a whole and is bright right from the hand.
 - A ribbon (`DoTrail`) lies across its texture: the left side is the old end, and the two `TrailVertex` points are its edges in the
   particle's own directions. Colours 1 and 2 belong to the old end, 3 and 4 to the particle.
 - A 2x2 sheet is chosen from by `TextureNumber`: 1 top left, 2 bottom left, 4 top right, 8 bottom right; a sum means any of them. 0 is the

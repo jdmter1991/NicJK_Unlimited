@@ -49,15 +49,49 @@ static const swfxBone_t swfxBones[] = {
 	{ "socket_pistol_left", "lfemurYZ", { -0.33f, 3.61f, -2.78f }, { { -0.061f, 0.996f, -0.064f }, { 0.998f, 0.059f, -0.024f }, { -0.020f, -0.065f, -0.998f } } },
 	{ "socket_weapon_back_right", "thoracic", { 10.51f, -4.05f, 4.88f }, { { -0.001f, 0.001f, -1.000f }, { 0.008f, 1.000f, 0.000f }, { 1.000f, -0.008f, -0.001f } } },
 	{ "socket_weapon_back_left", "thoracic", { 5.79f, 8.00f, 5.12f }, { { 0.001f, -0.042f, -0.999f }, { -1.000f, 0.000f, -0.001f }, { 0.000f, 0.999f, -0.042f } } },
+	{ "LeftThumbFinger1", "l_d1_j1", { 0.75f, -0.03f, -0.07f }, { { 0.898f, -0.115f, -0.426f }, { 0.372f, 0.715f, 0.592f }, { 0.236f, -0.690f, 0.684f } } },
+	{ "RightThumbFinger1", "r_d1_j1", { 0.73f, 0.01f, -0.07f }, { { 0.888f, 0.180f, -0.424f }, { -0.435f, 0.632f, -0.642f }, { 0.152f, 0.754f, 0.639f } } },
+	{ "LeftIndexFinger1", "l_d2_j2", { 0.09f, 0.12f, 0.03f }, { { 0.981f, 0.012f, -0.192f }, { 0.191f, 0.051f, 0.980f }, { 0.022f, -0.999f, 0.048f } } },
+	{ "RightIndexFinger1", "r_d2_j2", { 0.10f, -0.11f, 0.04f }, { { 0.975f, -0.091f, -0.201f }, { -0.208f, -0.075f, -0.975f }, { 0.074f, 0.993f, -0.092f } } },
+	{ "LeftThumbFinger2", "l_d1_j2", { 0.31f, 0.06f, -0.42f }, { { 0.877f, -0.221f, -0.427f }, { 0.473f, 0.234f, 0.850f }, { -0.088f, -0.947f, 0.309f } } },
+	{ "RightThumbFinger2", "r_d1_j2", { 0.26f, -0.02f, -0.45f }, { { 0.854f, 0.231f, -0.466f }, { -0.499f, 0.113f, -0.859f }, { -0.146f, 0.966f, 0.212f } } },
+	{ "LeftIndexFinger", "l_d2_j1", { 0.23f, 0.10f, -0.04f }, { { 0.999f, 0.019f, 0.039f }, { -0.039f, 0.042f, 0.998f }, { 0.017f, -0.999f, 0.043f } } },
+	{ "RightIndexFinger", "r_d2_j1", { 0.24f, -0.06f, -0.02f }, { { 0.999f, -0.040f, 0.027f }, { 0.022f, -0.106f, -0.994f }, { 0.042f, 0.994f, -0.105f } } },
+	{ "LeftIndexFinger2", "l_d2_j2", { 0.89f, 0.14f, -0.12f }, { { 0.874f, -0.005f, -0.486f }, { 0.486f, 0.052f, 0.873f }, { 0.021f, -0.999f, 0.048f } } },
+	{ "RightIndexFinger2", "r_d2_j2", { 0.90f, -0.19f, -0.12f }, { { 0.862f, -0.110f, -0.494f }, { -0.501f, -0.043f, -0.865f }, { 0.074f, 0.993f, -0.093f } } },
+	{ "LeftMiddleFinger", "l_d4_j1", { 0.15f, -0.64f, 0.17f }, { { 0.999f, 0.038f, -0.033f }, { 0.033f, 0.004f, 0.999f }, { 0.038f, -0.999f, 0.003f } } },
+	{ "RightMiddleFinger", "r_d4_j1", { 0.26f, 0.63f, 0.12f }, { { 0.995f, -0.034f, -0.090f }, { -0.095f, -0.207f, -0.974f }, { 0.014f, 0.978f, -0.209f } } },
+	{ "LeftMiddleFinger1", "l_d4_j2", { 0.17f, -0.58f, 0.26f }, { { 0.977f, 0.064f, 0.206f }, { -0.208f, 0.029f, 0.978f }, { 0.057f, -0.997f, 0.042f } } },
+	{ "RightMiddleFinger1", "r_d4_j2", { 0.33f, 0.58f, 0.22f }, { { 0.979f, -0.133f, 0.155f }, { 0.132f, -0.166f, -0.977f }, { 0.156f, 0.977f, -0.145f } } },
+	{ "LeftMiddleFinger2", "l_d4_j2", { 1.01f, -0.52f, 0.44f }, { { 0.997f, 0.054f, -0.054f }, { 0.052f, 0.045f, 0.998f }, { 0.056f, -0.998f, 0.042f } } },
+	{ "RightMiddleFinger2", "r_d4_j2", { 1.16f, 0.46f, 0.35f }, { { 0.979f, -0.173f, -0.104f }, { -0.127f, -0.126f, -0.984f }, { 0.157f, 0.977f, -0.146f } } },
+	{ "LeftRingFinger2", "l_d4_j2", { 0.85f, 0.24f, 0.34f }, { { 0.970f, -0.040f, 0.239f }, { -0.230f, 0.159f, 0.960f }, { -0.076f, -0.986f, 0.145f } } },
+	{ "RightRingFinger2", "r_d4_j2", { 0.79f, -0.27f, 0.39f }, { { 0.979f, -0.038f, 0.198f }, { 0.197f, -0.019f, -0.980f }, { 0.041f, 0.999f, -0.011f } } },
+	{ "LeftPinkFinger1", "l_d4_j2", { 0.11f, 0.86f, -0.41f }, { { 0.909f, -0.191f, 0.371f }, { -0.318f, 0.258f, 0.912f }, { -0.270f, -0.947f, 0.174f } } },
+	{ "RightPinkFinger1", "r_d4_j2", { -0.01f, -0.90f, -0.37f }, { { 0.953f, 0.107f, 0.283f }, { 0.264f, 0.158f, -0.951f }, { -0.146f, 0.982f, 0.123f } } },
+	{ "LeftPinkFinger2", "l_d4_j2", { 0.79f, 0.71f, -0.13f }, { { 0.950f, -0.233f, 0.206f }, { -0.154f, 0.221f, 0.963f }, { -0.270f, -0.947f, 0.174f } } },
+	{ "RightPinkFinger2", "r_d4_j2", { 0.69f, -0.82f, -0.16f }, { { 0.985f, 0.132f, 0.112f }, { 0.094f, 0.137f, -0.986f }, { -0.146f, 0.982f, 0.123f } } },
+	{ "Pelvis", "pelvis", { 3.93f, -0.01f, -0.19f }, { { 1.000f, 0.000f, 0.000f }, { 0.000f, 0.000f, -1.000f }, { 0.000f, 1.000f, 0.000f } } },
+	{ "LowerBack", "lower_lumbar", { -0.59f, -0.01f, -0.19f }, { { 1.000f, 0.000f, 0.000f }, { 0.000f, 0.000f, -1.000f }, { 0.000f, 1.000f, 0.000f } } },
+	{ "LeftCollar", "lclavical", { 1.24f, -0.10f, 1.10f }, { { 0.973f, 0.194f, -0.123f }, { 0.192f, -0.981f, -0.029f }, { -0.126f, 0.004f, -0.992f } } },
+	{ "RightCollar", "rclavical", { 1.26f, 0.10f, 1.10f }, { { 0.973f, -0.194f, -0.123f }, { -0.192f, -0.981f, 0.029f }, { -0.126f, -0.004f, -0.992f } } },
+	{ "LeftUlna", "lradiusX", { -4.06f, -0.00f, 0.08f }, { { 1.000f, 0.000f, 0.017f }, { 0.005f, -0.947f, -0.322f }, { 0.016f, 0.322f, -0.947f } } },
+	{ "RightUlna", "rradiusX", { -4.07f, 0.07f, 0.10f }, { { 1.000f, -0.005f, 0.011f }, { -0.006f, -0.996f, 0.090f }, { 0.011f, -0.090f, -0.996f } } },
+	{ "LeftToe", "ltalus", { 4.93f, -0.08f, 0.81f }, { { 0.758f, 0.004f, 0.652f }, { -0.652f, 0.025f, 0.758f }, { -0.013f, -1.000f, 0.021f } } },
+	{ "RightToe", "rtalus", { 5.19f, 0.21f, 0.24f }, { { 0.755f, -0.004f, 0.655f }, { -0.655f, -0.029f, 0.755f }, { 0.016f, -1.000f, -0.025f } } },
 };
 
 // Bones without a place of their own above. NULL is the ground point. Which bone comes closest is a choice, not SWTOR data.
 static const char *swfxLike[][2] = {
-	{ "FxRoot", NULL }, { "root", NULL }, { "vfx_groundbone", NULL }, { "master", NULL },
+	{ "FxRoot", NULL }, { "root", NULL }, { "vfx_groundbone", NULL }, { "master", NULL }, { "bip01", NULL }, { "bip_01", NULL }, { "vfx_root", NULL }, { "grannyrootbone", NULL },
 	{ "righthand", "rightwrist" }, { "lefthand", "leftwrist" }, { "chest", "vfx_chest" }, { "chest1", "vfx_chest" }, { "chest2", "vfx_chest" },
 	{ "leftelbow", "vfx_elbow_left" }, { "rightelbow", "vfx_elbow_right" }, { "leftshoulder", "vfx_shoulder_left" }, { "rightshoulder", "vfx_shoulder_right" },
 	{ "leftknee", "vfx_knee_left" }, { "rightknee", "vfx_knee_right" }, { "lefthip", "vfx_hip_left" }, { "righthip", "vfx_hip_right" },
-	{ "leftankle", "vfx_foot_left" }, { "rightankle", "vfx_foot_right" }, { "neck", "vfx_neck" },
+	{ "leftankle", "vfx_foot_left" }, { "rightankle", "vfx_foot_right" }, { "neck", "vfx_neck" }, { "neck1", "vfx_neck" },
+	{ "rootspine", "pelvis" }, { "fx_chest", "vfx_chest" },
+	// points of weapons, when a figure is asked for them
+	{ "fx_saber", "rightweapon" }, { "fx_saber_01", "rightweapon" }, { "fx_saber01", "rightweapon" }, { "fx_saber_02", "leftweapon" }, { "fx_saber02", "leftweapon" },
+	{ "fx_clash", "vfx_aim01" },
 };
 
 typedef struct swfxSide_s {
@@ -346,7 +380,34 @@ void CG_SwtorFx_Reset( void ) {
 }
 
 // ---------------------------------------------------------------- the runner
-// fx_swtor_runner <effect> [self|point|carry] [speed]    fx_swtor_runner stop
+// Where the bones that an effect asks for are on its figures: units forwards, to the left and up from the ground point.
+static void CG_SwtorFx_TellBones( const swfxSlot_t *s ) {
+	const char	*name;
+	int			t, i;
+
+	for ( t = 0; t < 2; t++ ) {
+		const swfxSide_t	*side = &s->side[t];
+		centity_t			*cent = side->at.entity >= 0 ? &cg_entities[side->at.entity] : NULL;
+		vec3_t				ground, at, way;
+		matrix3_t			axis, turned;
+		if ( !cent || !CG_SwtorFx_IsFigure( cent ) ) continue;
+		CG_SwtorFx_Ground( &side->at, ground, axis );
+		for ( i = 0; i < side->known && ( name = trap->ext.SWTORFX_Bone( s->inst, t, i ) ) != NULL; i++ ) {
+			const int row = side->row[i];
+			if ( row < 0 ) {
+				trap->Print( "%s %s: %s\n", t ? "target" : "caster", name, row == -1 ? "the ground point" : S_COLOR_YELLOW "no such bone, so the ground point" );
+			} else if ( CG_SwtorFx_BoltPlace( cent, row, side->bolt[i], at, turned ) ) {
+				VectorSubtract( at, ground, way );
+				trap->Print( "%s %s: %.1f forwards, %.1f left, %.1f up (%s)\n", t ? "target" : "caster", name,
+					DotProduct( way, axis[2] ), DotProduct( way, axis[0] ), DotProduct( way, axis[1] ), swfxBones[row].bone );
+			} else {
+				trap->Print( S_COLOR_YELLOW "%s %s: this model has no %s\n", t ? "target" : "caster", name, swfxBones[row].bone );
+			}
+		}
+	}
+}
+
+// fx_swtor_runner <effect> [self|point|carry] [speed]    fx_swtor_runner stop    fx_swtor_runner bones
 void CG_SwtorFxRunner_f( void ) {
 	static int		started[16], count;
 	swfxAnchor_t	caster, target;
@@ -359,7 +420,7 @@ void CG_SwtorFxRunner_f( void ) {
 	Q_strncpyz( name, CG_Argv( 1 ), sizeof( name ) );
 	trap->Cvar_VariableStringBuffer( "sv_cheats", cheats, sizeof( cheats ) );
 	if ( !name[0] ) {
-		trap->Print( "usage: fx_swtor_runner <effect> [self|point|carry] [speed], fx_swtor_runner stop\n" );
+		trap->Print( "usage: fx_swtor_runner <effect> [self|point|carry] [speed], fx_swtor_runner stop, fx_swtor_runner bones\n" );
 		return;
 	}
 	if ( !cg.snap || ( !atoi( cheats ) && !cg.demoPlayback ) ) {
@@ -370,6 +431,13 @@ void CG_SwtorFxRunner_f( void ) {
 		for ( i = 0; i < (int)ARRAY_LEN( started ); i++ ) {
 			if ( started[i] ) CG_SwtorFx_Stop( started[i] );
 			started[i] = 0;
+		}
+		return;
+	}
+	if ( !Q_stricmp( name, "bones" ) ) {
+		for ( i = 0; i < (int)ARRAY_LEN( started ); i++ ) {
+			const swfxSlot_t *s = started[i] ? CG_SwtorFx_Slot( started[i] ) : NULL;
+			if ( s ) CG_SwtorFx_TellBones( s );
 		}
 		return;
 	}

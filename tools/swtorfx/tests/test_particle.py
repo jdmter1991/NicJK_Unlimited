@@ -217,6 +217,18 @@ class Moves(unittest.TestCase):
         self.assertEqual([self.place({"sprites": f[t]["sprites"][:1]}) for t in (0.1, 0.2, 0.4)], [[0, 0.375, 0.5], [0, 0.5, 1], [0, 0, 2]])
         self.assertEqual([len(f[t]["sprites"]) for t in (0.1, 0.25, 0.45)], [1, 2, 3])
 
+    def test_lightning_over_time(self):
+        # the ramp's start is a curve with its own time: the whole arc is dark at first, then all of it is bright. Its ends are where the bones are
+        zap = item("z", _fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="TARGET", _fxLightningLengthColorRampStart="[0:-1:S][0.5:0:S][1:0:L]O;1.0",
+                   _fxEnvelopeShape="[0:0:L][0.5:1:L][1:0:L]O", _fxEnvelopeMinRadius="0.1", _fxEnvelopeMaxRadius="0.1", _fxCPointSpacing="0.2", _fxTessellationDist="0.1",
+                   _fxEnvelopeWidthAmt="[0:0:S][0.5:1:S][1:1:L]O;1.0", _fxEnvelopeHeightAmt="0", _fxCPointRecreateTime="0.1")
+        f = self.frames([], {"_fxLightningList": [zap]})
+        for t, bright, ramp in ((0.2, 0, -0.648), (0.7, 1, 0)):
+            points = f[t]["strips"][0][-1]
+            self.assertEqual({round(p[9], 3) for p in points}, {ramp}, t)
+            self.assertEqual(([round(x, 3) for x in points[0][:3]], [round(x, 3) for x in points[-1][:3]]), ([0, 0, 0], [0, 0, 2]))
+            self.assertEqual(max(abs(p[0]) for p in points) > 0.05, bool(bright), t)
+
     def test_facing(self):
         f = self.frames([self.part(_fxAttachTo="TARGET", _fxFacing="true", _fxTargetName="CASTER")], None, None, dict(OrientationAxis="NONE"))
         s, = f[0.5]["sprites"]
