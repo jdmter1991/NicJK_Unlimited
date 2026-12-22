@@ -74,9 +74,9 @@ class Convert(unittest.TestCase):
         k = self.look(m, a=(102, 102, 102, 255), b=(153, 153, 153, 255), c=(255, 255, 255, 128), g=(255, 255, 255, 255))
         base, over = k.layers                                                   # layer 1 has one colour, so it is all in the base
         np.testing.assert_allclose(base.image[0, 0], [1, 1, 1, 1], atol=0.01)   # (0.4 * tint + 0.1) * 4, cut at 1
-        self.assertEqual((base.blend, base.uv, base.mask, base.keep, over.blend, over.uv, over.mask), (model.LIGHT, 0, 1, False, model.OVER_LIGHT, 2, -1))
-        self.assertAlmostEqual(over.grid[3, 3] / 255, 0.25, places=2)
-        self.assertEqual((base.move[8:], over.move[8:], k.hue), ((0.1, 0), (0, 1), [0.25, 0.25, 0.25, 1, 1, 0, 0, 0.5]))
+        self.assertEqual((base.blend, base.uv, base.masks, over.blend, over.uv, over.masks), (model.LIGHT, 0, ((1, model.HIDE),), model.OVER_LIGHT, 2, ()))
+        self.assertAlmostEqual(over.grid[3, 3, 3] / 255, 0.25, places=2)
+        self.assertEqual((base.move[8:], over.move[8:], base.hue), ((0.1, 0), (0, 1), [0.25, 0.25, 0.25, 1, 1, 0, 0, 0.5]))
         self.assertTrue(k.light and not k.lit)
 
     def test_what_is_only_brighter_is_added(self):
@@ -85,6 +85,47 @@ class Convert(unittest.TestCase):
         np.testing.assert_allclose(k.layers[0].image[0, 0, :3], [0.2] * 3, atol=0.01)
         np.testing.assert_allclose(k.layers[1].image[0, :, 0], [0, 0.25], atol=0.01)
         self.assertEqual((k.layers[1].uv, k.layers[1].blend), (1, model.LIGHT))
+
+    def vfx(self, alpha="Add", **kw):
+        pics = dict(a=(128, 128, 128, 255), b=(51, 102, 204, 128))
+        pics.update({k: kw.pop(k) for k in ("a", "b") if k in kw})
+        return self.look(mat("AnimatedVFX", alpha, DiffuseMap="a", AnimatedTexture1="b", **{"Layer2Enable": "True", **kw}), **pics)
+
+    def test_blend_modes_that_stand_still_are_put_together(self):
+        a, b, m = np.array([0.5] * 3), np.array([0.2, 0.4, 0.8]), 0.5
+        want = {0: a, 1: a * (1 - m) + b * m, 2: a + b, 3: np.clip(a - b, 0, 1), 4: a * b, 5: 2 * a * b, 6: b}
+        for mode, c in want.items():
+            k = self.vfx(LayerBlendModes=f"{mode},1,1,1")
+            layer, = k.layers
+            np.testing.assert_allclose(layer.image[0, 0, :3], np.clip(c, 0, 1), atol=0.01, err_msg=str(mode))
+        for mode, c in {1: 1, 4: m, 0: 1, 6: m}.items():                        # alpha apart from the colour
+            self.assertAlmostEqual(float(self.vfx("Full", LayerBlendModes=f"0,{mode},1,1").layers[0].image[0, 0, 3]), c, delta=0.01)
+
+    def test_layers_that_move_apart(self):
+        k = self.vfx(LayerBlendModes="5,1,1,1", Layer1Pan="0.25,0.5,1,2", Layer2Rot="0.5,0.5,90,0.5", Layer1Tile="1,2,3,4")
+        one, two = k.layers
+        self.assertEqual((one.masks, one.move, two.image), (((1, model.TINT),), (1, 2, 0.25, -0.5, 0.5, 0.5, 0, 0, 1, -2), None))
+        np.testing.assert_allclose(one.image[0, 0, :3], [1] * 3, atol=0.01)     # twice the product
+        np.testing.assert_allclose(two.move, (3, 4, 0, 0, 0.5, 0.5, math.pi / 2, math.pi, 0, 0))
+        np.testing.assert_allclose(two.grid[0, 0] / 255, [0.2, 0.4, 0.8, 0.5], atol=0.01)
+        k = self.vfx("Full", LayerBlendModes="2,4,1,1", Layer1Pan="0,0,1,0")
+        self.assertEqual([(l.blend, l.masks) for l in k.layers], [(model.OVER, ((1, model.ALPHA),)), (model.OVER_LIGHT, ((0, model.ALPHA),))])
+
+    def test_colour_of_the_edge(self):
+        kw = dict(Layer2Enable="False", FresnelEnable="True", FresnelParams="0,2,1,0", animFresnelHue0="0,0,0,1", animFresnelHue1="0.5,1,1,0.5")
+        k = self.vfx(FresnelBlendModes="4,1,0,0", **kw)
+        self.assertEqual((k.ramp[0], k.ramp[-1], round(k.ramp[16], 4), k.layers[0].hue), (1, 0, 0.25, [0, 0, 0, 1, 0.5, 1, 1, 1]))       # nothing from the front, all at the edge
+        base, edge = self.vfx(FresnelBlendModes="1,1,0,0", **kw).layers
+        self.assertEqual((base.hue, edge.hue, edge.blend), ([0, 0, 0, 1, 0.5, 0.5, 0.5, 1], [0, 0, 0, 1, 0.25, 0.5, 0.5, 1], model.LIGHT))
+        k = self.vfx("Full", FresnelBlendModes="0,4,0,0", **kw)
+        self.assertEqual(k.layers[0].hue, [1, 1, 1, 1, 1, 1, 1, 0.5])
+
+    def test_colour_changes_of_a_layer(self):
+        kw = dict(Layer2Enable="False", a=(255, 0, 0, 64))
+        for hsla, c in (("0.333333,1,1,1", [0, 1, 0]), ("0,0,1,1", [0.299] * 3), ("0,1,0.5,1", [0.5, 0, 0])):
+            np.testing.assert_allclose(self.vfx(Layer1HSLA=hsla, **kw).layers[0].image[0, 0, :3], c, atol=0.01)
+        k = self.vfx("Full", Layer1TintOnly="True", Layer1AlphaInvert="True", Layer1TintDistortionStrength="0,1,0,0", **kw)
+        np.testing.assert_allclose(k.layers[0].image[0, 0], [0, 1, 0, 0.75], atol=0.01)
 
     def test_kinds(self):
         for derived, alpha, blend, lit in (("Uber", "None", model.SOLID, True), ("Uber", "Test", model.TEST, True), ("EmissiveOnly", "Add", model.LIGHT, False), ("DiffuseFlat", "Full", model.OVER, True)):
@@ -119,12 +160,21 @@ class Engine(unittest.TestCase):
         out = r.stdout.decode().splitlines()[1]
         self.assertIn("4 vertices 2 triangles two-sided light | ", out)
         layer = out.split(" | ")[1].split()
-        self.assertEqual((layer[0], layer[1], layer[3]), (*s, "uv0", "1"))
+        self.assertEqual(layer[:3], [*s, "uv0", "mask1/1"])
         # a quarter turn of (0,0) about the middle, then a quarter of a second of scrolling
         np.testing.assert_allclose([float(x) for x in layer[4].split(",")], [1 + 0.1, 0 - 0.05], atol=1e-4)
-        np.testing.assert_allclose([float(x) for x in layer[6].split(",")], [0.75, 0.875, 1, 1], atol=0.01)     # 0.5^2 on the gradient
-        self.assertEqual(out.split(" | ")[2].split()[0], "uv2")                                                  # black: it has no texture of its own
+        np.testing.assert_allclose([float(x) for x in layer[8].split(",")], [0.75, 0.875, 1, 1], atol=0.01)     # 0.5^2 on the gradient
+        self.assertEqual(out.split(" | ")[2].split()[:2], ["-", "uv2"])                                                  # black: it has no texture of its own
         self.assertTrue(all(f"swtorfx/t/{x.split('swtorfx/t/')[1].split('.png')[0]}.png" in f for x in s.values()))
+
+    def test_core_and_packer_move_a_layer_alike(self):
+        kw = dict(Layer1Pan="0.25,0.5,0,0", Layer1Rot="0.5,0.25,30,0", Layer1Tile="3,2,1,1")
+        f, _, _ = self.files(mat("AnimatedVFX", DiffuseMap="/a", **kw), a=(255, 255, 255, 255))
+        d, = [v for k, v in f.items() if k.endswith(".swmdl")]
+        at = [float(x) for x in self.read(d).stdout.decode().splitlines()[1].split(" at ")[1].split()[0].split(",")]
+        ramp = np.dstack([np.arange(64.0)[None].repeat(64, 0) / 64, np.arange(64.0)[:, None].repeat(64, 1) / 64, np.zeros((64, 64)), np.ones((64, 64))])
+        got = model._sample(ramp, (3, 2, 0.25, -0.5, 0.5, 0.25, math.radians(30), 0, 0, 0), np.zeros((1, 1)), np.zeros((1, 1)))[0, 0, :2]
+        np.testing.assert_allclose((np.array(at) - got) % 1, [0.5 / 64] * 2, atol=1e-3)                          # a pixel's middle is half a pixel in
 
     def test_damaged_and_empty(self):
         f, _, _ = self.files(mat("Uber", "None", DiffuseMap="/a"), a=(255, 255, 255, 0))

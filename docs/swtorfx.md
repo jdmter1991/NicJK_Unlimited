@@ -1,7 +1,7 @@
 # Native SWTOR effects (SWTORFX)
 
 NicJK plays the effects of *Star Wars: The Old Republic* from their own definitions. An effect is not turned into a Jedi Academy `.efx`: its
-events, movers, emitters, particles and lightning run in the engine as the source describes them.
+events, movers, transformers, emitters, particles, lightning and models run in the engine as the source describes them.
 
 The repository holds code only. The effects come out of the user's own SWTOR installation, and packages made from it must not be published.
 
@@ -10,7 +10,7 @@ The repository holds code only. The effects come out of the user's own SWTOR ins
 | Where | What |
 |---|---|
 | `tools/swtorfx` | Reads the archives and the source formats, compiles effects, makes packages (Python) |
-| `codemp/swtorfx` | The core: graph, events, movers, particles, lightning. No engine headers (C++) |
+| `codemp/swtorfx` | The core: graph, events, movements, particles, lightning, models. No engine headers (C++) |
 | `codemp/client/cl_swtorfx.cpp` | The engine module: files, clock, units, drawing, console commands |
 | `codemp/cgame/cg_swtorfx.c` | Finds SWTOR bones on JA figures, attaches effects to entities, `fx_swtor_runner` |
 
@@ -34,7 +34,8 @@ A package contains:
 | `swtorfx/<key>.swfx` | a compiled effect. `<key>` is the hash of the path that the SWTOR archives use themselves |
 | `swtorfx/<key>.fxspec` | the same effect as the game has it, only with `--source` |
 | `swtorfx/<key>.prt` | a particle definition, unchanged |
-| `swtorfx/t/<image>.png` | a texture with the particle's hue ramp baked in |
+| `swtorfx/<key>.swmdl` | a model: its triangles and the layers of its materials |
+| `swtorfx/t/<image>.png` | a texture with the particle's hue ramp, or a layer of a model's material |
 | `swtorfx/<key>.snd` | a sound event: whether it goes on, and its files |
 | `swtorfx/s/*.wav` | its variants, or one seamless loop |
 | `shaders/swtorfx_<name>.shader` | one material per texture, ramp, blend mode and glow |
@@ -45,8 +46,8 @@ A package contains:
 
 | Command | |
 |---|---|
-| `fx_swtor_runner <effect> [self\|point\|carry] [speed]` | plays an effect: from yourself to what you look at, at that point, or carried there. Needs cheats or a demo |
-| `fx_swtor_runner stop` | ends it the way the effect itself ends |
+| `fx_swtor_runner <effect> [self\|point\|carry] [speed]` | plays an effect: from yourself to what the player looks at, at that point, or carried there. Needs cheats or a demo |
+| `fx_swtor_runner stop` | ends all that it started, the way the effects themselves end |
 | `swtorfx_list [text]` | the installed effects |
 | `swtorfx_info [effect]` | what plays now, or the parts of one effect |
 | `swtorfx_reload` | forgets what was loaded |
@@ -77,6 +78,14 @@ Read from the data or from the game's shaders:
   7,739 arcs of the archive it grows with the arc's width.
 - A ribbon (`DoTrail`) lies across its texture: the left side is the old end, and the two `TrailVertex` points are its edges in the
   particle's own directions. Colours 1 and 2 belong to the old end, 3 and 4 to the particle.
+- A 2x2 sheet is chosen from by `TextureNumber`: 1 top left, 2 bottom left, 4 top right, 8 bottom right; a sum means any of them. 0 is the
+  whole picture.
+- `AnimatedTintColor` and `TrailLengthModifier` colour and shorten a ribbon over the life of its particle.
+- A transformer moves, turns and scales a part in the space of what it hangs on: from start to target, or by an offset on top.
+  `_trRepeatCount` counts passes, every other one runs back with `_trReverse`, and what it did stays.
+- An attacher hangs a part on another one, on the caster or the target; on `NOTHING` it stays where it is at that moment.
+- A model's bounds, coordinates and materials. The formulas of the `AnimatedUV` and `AnimatedVFX` materials are in `tools/swtorfx/model.py`; they
+  come from the client's own shaders, with the table of its seven blend modes.
 - A sound event is a tree of sounds, containers and layers. Volumes, pitches, orders and cross-fades are taken from it.
 - A mover starts at `_fxStartLoc`, flies at `_fxSpeed` to `_fxTargetName` and reports the arrival.
 
@@ -88,7 +97,12 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
 - A `LifeSpan` of 0 or nothing means that an emitter runs until it is stopped.
 - `_fxTimeOut` ends a group only when nothing listens to it and it is not the editor's default of 10 seconds.
 - The shape of lightning between its control points.
-- A ribbon goes on fading for `TrailDecay` seconds after its particle has died; `TrailLengthModifier` is not used.
+- A ribbon goes on fading for `TrailDecay` seconds after its particle has died.
+- A part takes over the scale of what it hangs on, as far as `_fxOffsetScaleInfluence` and `_fxParticleScaleInfluence` let it. Particles that
+  do not hang on their emitter keep the scale from their birth.
+- The path of an arc is a parabola, with `_fxArcSize` as its height at half the way.
+- Additive models add their colour without regard to alpha: none of the 126 additive `AnimatedVFX` materials changes only its alpha, while
+  blended ones often do.
 - A sound with a `Stop_` event is cut when its part stops. The original fades it out.
 - A random order of sounds is mixed once and is the same at every repeat. Distance curves are JA's.
 
@@ -96,7 +110,9 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
 
 The engine names these when an effect uses them, and strict mode refuses the effect:
 
-- Models, projectors, transformers, attachers, followers, faders and arcs as parts of an effect.
+- Projectors and followers as parts of an effect.
+- Models: distortion, projections other than the coordinates of the model, more than 8,000 triangles. Layers that move apart multiply or hide
+  each other at the vertices instead of at each pixel. The packer names each case. Models with bones keep the pose they were saved in.
 - Soft particles, distortion, noise (`P(n)<...>`) and `~SINE` values.
 - Moving hue ramps of lightning: only their brightness follows.
 - `DepthBias`, `BlurFactor` and the fading by camera distance are read but not used.
@@ -112,7 +128,7 @@ python -m unittest discover -s tools/swtorfx/tests
 ```
 
 `SWTORFX_FIXTURE` names a private folder with the Dark Blast fixture; without it those tests are skipped. `swfx_tool` also compiles
-(`compile`), prints the events of an effect (`trace`) and what it would draw (`draw`).
+(`compile`), prints the events of an effect (`trace`), what it would draw (`draw`) and what a model file holds (`model`).
 
 `python -m swtorfx.preview <swfx_tool> <unpacked package> <effect> out.png times=0.1,0.5` draws those particles, ribbons and arcs without the game. It is a
-quick check of an effect's look, not of the engine.
+quick check of an effect's look, not of the engine. It leaves models out.

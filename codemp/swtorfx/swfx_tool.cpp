@@ -324,10 +324,13 @@ int main( int argc, char **argv ) {
 				printf( "  %d vertices %d triangles%s%s%s", (int)s.pos.size() / 3, (int)s.tris.size() / 3, s.lit ? " lit" : "", s.two ? " two-sided" : "", s.light ? " light" : "" );
 				for ( size_t k = 0; k < s.layers.size(); k++ ) {
 					const swfx::Model::Layer &l = s.layers[k];
-					float at[2], c[4];
+					float at[2], c[4], x = s.Slope( 0.5f );
 					swfx::Model::Motion( l, 0.25 ).Of( &s.uv[l.uv][0], at );
-					s.Color( 0.5f, c );
-					printf( " | %s uv%d mask %d %g,%g (%g) %g,%g,%g,%g", l.material.c_str(), l.uv, l.mask, at[0], at[1], l.At( at[0], at[1] ), c[0], c[1], c[2], c[3] );
+					l.At( at[0], at[1], c );
+					printf( " | %s uv%d", l.material.empty() ? "-" : l.material.c_str(), l.uv );
+					for ( size_t n = 0; n < l.masks.size(); n++ ) printf( " mask%d/%d", l.masks[n].layer, l.masks[n].how );
+					printf( " at %g,%g grid %g,%g,%g,%g hue", at[0], at[1], c[0], c[1], c[2], c[3] );
+					for ( int n = 0; n < 4; n++ ) printf( "%c%g", n ? ',' : ' ', l.hue[0][n] + ( l.hue[1][n] - l.hue[0][n] ) * x );
 				}
 				printf( "\n" );
 			}

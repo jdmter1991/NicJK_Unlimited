@@ -253,7 +253,7 @@ static void Precache( const swfx::Graph &g, int depth ) {
 		} else if ( n.kind == swfx::K_SOUND3D || n.kind == swfx::K_SOUND ) {
 			if ( res && *res ) SoundEvent( res );
 		} else if ( n.kind == swfx::K_MODEL ) {
-			if ( res && *res ) ShapeOf( res );
+			if ( res && *res ) ShapeOf( swfx::CanonicalPath( res ).c_str() );
 		} else if ( n.kind == swfx::K_PROJECTOR || n.kind == swfx::K_FOLLOWER ) {
 			Tell( va( "%s: %s parts are not drawn yet", g.path.c_str(), swfx::KindName( n.kind ) ) );
 		}
@@ -510,7 +510,7 @@ static inline swfx::Vec3 operator*( const swfx::Vec3 &a, float k ) { return swfx
 static inline float Dot( const swfx::Vec3 &a, const swfx::Vec3 &b ) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
 static std::vector<swfx::Vec3>	points;
-static std::vector<byte>		colors;						// four for each vertex of a surface
+static std::vector<float>		slopes, facing, shades;		// for each vertex of a surface; shades: the map's light, three each
 static std::vector<polyVert_t>	triangles;
 
 // The game's shader does this for each pixel; here it is done at the vertices, so that every renderer can show it.
@@ -533,38 +533,48 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 		}
 		const swfx::Vec3 sun = In( lightDir, 1 );
 		points.resize( n );
-		colors.resize( n * 4 );
-		std::vector<float> facing( n );
+		facing.resize( n );
+		slopes.resize( n );
+		if ( s.lit ) shades.resize( n * 3 );
 		for ( size_t v = 0; v < n; v++ ) {
 			const float *p = &s.pos[v * 3], *q = &s.normal[v * 3];
 			points[v] = m.at.pos + m.at.ax * ( p[0] * m.scale[0] ) + m.at.ay * ( p[1] * m.scale[1] ) + m.at.az * ( p[2] * m.scale[2] );
 			swfx::Vec3	normal = m.at.ax * q[0] + m.at.ay * q[1] + m.at.az * q[2], view = eye - points[v];
 			const float	far2 = Dot( view, view ), size = Dot( normal, normal );
 			facing[v] = far2 > 0 && size > 0 ? Dot( normal, view ) / sqrtf( far2 * size ) : 1;
-			float c[4];
-			s.Color( facing[v], c );
-			const float shine = s.lit && size > 0 ? Q_max( 0.0f, Dot( normal, sun ) / sqrtf( size ) ) : 0;
-			const float fade = s.light ? c[3] * m.color[3] : 1;
-			for ( int k = 0; k < 3; k++ ) colors[v * 4 + k] = Byte( c[k] * m.color[k] * fade * ( s.lit ? Q_min( 1.0f, ( ambient[k] + directed[k] * shine ) / 255 ) : 1 ) );
-			colors[v * 4 + 3] = Byte( c[3] * m.color[3] );
+			slopes[v] = s.Slope( facing[v] );
+			if ( !s.lit ) continue;
+			const float shine = size > 0 ? Q_max( 0.0f, Dot( normal, sun ) / sqrtf( size ) ) : 0;
+			for ( int k = 0; k < 3; k++ ) shades[v * 3 + k] = Q_min( 1.0f, ( ambient[k] + directed[k] * shine ) / 255 );
 		}
 		for ( size_t k = 0; k < s.layers.size(); k++ ) {
 			const swfx::Model::Layer &l = s.layers[k];
 			if ( !shape.shaders[i][k] ) continue;
-			const swfx::Model::Layer *mask = l.mask < 0 ? NULL : &s.layers[l.mask];
-			const swfx::Model::Motion move( l, seconds ), other( mask ? *mask : l, seconds );
+			const swfx::Model::Motion move( l, seconds );
+			std::vector<swfx::Model::Motion> others;
+			for ( size_t q = 0; q < l.masks.size(); q++ ) others.push_back( swfx::Model::Motion( s.layers[l.masks[q].layer], seconds ) );
 			verts.resize( n );
 			for ( size_t v = 0; v < n; v++ ) {
 				polyVert_t &o = verts[v];
 				Out( points[v], UNITS, o.xyz );
 				move.Of( &s.uv[l.uv][v * 2], o.st );
-				float part = 1, uv[2];
-				if ( mask ) {
-					other.Of( &s.uv[mask->uv][v * 2], uv );
-					part = mask->At( uv[0], uv[1] );
-					if ( !l.keep ) part = 1 - part;
+				float c[4], uv[2], g[4];
+				for ( int a = 0; a < 4; a++ ) c[a] = ( l.hue[0][a] + ( l.hue[1][a] - l.hue[0][a] ) * slopes[v] ) * m.color[a];
+				if ( s.lit ) for ( int a = 0; a < 3; a++ ) c[a] *= shades[v * 3 + a];
+				for ( size_t q = 0; q < l.masks.size(); q++ ) {
+					const swfx::Model::Layer &other = s.layers[l.masks[q].layer];
+					const int how = l.masks[q].how;
+					others[q].Of( &s.uv[other.uv][v * 2], uv );
+					other.At( uv[0], uv[1], g );
+					for ( int a = 0; a < 3; a++ ) {
+						if ( how & swfx::Model::M_HIDE ) c[a] *= 1 - g[3];
+						if ( how & swfx::Model::M_SHOW ) c[a] *= g[3];
+						if ( how & swfx::Model::M_TINT ) c[a] *= g[a];
+					}
+					if ( how & swfx::Model::M_ALPHA ) c[3] *= g[3];
 				}
-				for ( int c = 0; c < 4; c++ ) o.modulate[c] = (byte)( colors[v * 4 + c] * ( s.light || c == 3 ? part : 1 ) + 0.5f );
+				for ( int a = 0; a < 3; a++ ) o.modulate[a] = Byte( s.light ? c[a] * c[3] : c[a] );
+				o.modulate[3] = Byte( c[3] );
 			}
 			triangles.clear();
 			for ( size_t t = 0; t + 2 < s.tris.size(); t += 3 ) {

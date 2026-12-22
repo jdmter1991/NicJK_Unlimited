@@ -416,15 +416,17 @@ struct Mesh {								// a model: a part of the effect or a particle
 
 // What a model looks like (swfx_model.cpp).
 struct Model {
-	enum { RAMP = 17, GRID = 32 };
+	enum { RAMP = 33, GRID = 32 };
+	enum { M_HIDE = 1, M_SHOW = 2, M_TINT = 4, M_ALPHA = 8 };	// colour * (1 - a), colour * a, colour * colour, alpha * a
+	struct Mask { int layer, how; };
 	struct Layer {							// one texture, drawn over the ones before it
-		std::string	material;				// its shader; empty = it only dims others
+		std::string	material;				// its shader; empty = it only changes others
 		int			uv;						// which coordinates it uses
-		int			mask;					// the layer whose alpha dims this one, -1 = none
-		bool		keep;					// shows where the mask is (else where it is not)
+		std::vector<Mask> masks;			// what other layers do to this one
 		float		tile[2], offset[2], pivot[2], angle, turn, scroll[2];		// radians and seconds
-		std::vector<unsigned char> grid;
-		float At( float u, float v ) const;
+		float		hue[2][4];				// its colour from the front and from the side, by the ramp
+		std::vector<unsigned char> grid;	// a small picture of it, for the masks of others
+		void At( float u, float v, float rgba[4] ) const;
 	};
 	struct Motion {							// where a layer's texture is at a moment
 		float m[6];
@@ -433,11 +435,11 @@ struct Model {
 	};
 	struct Surface {
 		bool	lit, two, light;			// takes the map's light; seen from behind; is light itself, so it fades by its colour
-		float	hue[2][4], ramp[RAMP];
+		float	ramp[RAMP];				// by the cosine between the normal and the way to the eye
 		std::vector<float>			pos, normal, uv[3];		// SWTOR's axes and units
 		std::vector<unsigned short>	tris;
 		std::vector<Layer>			layers;
-		void Color( float facing, float rgba[4] ) const;
+		float Slope( float facing ) const;
 	};
 	std::vector<Surface> surfaces;
 	static bool Read( const std::string &data, Model &out, std::string &error );
