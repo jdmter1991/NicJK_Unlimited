@@ -475,7 +475,7 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 	softDepth = Float( t, "SoftParticle_MaxDepth", 0 );
 	softSharp = Float( t, "SoftParticle_Sharpness", 1 );
 	std::string ramp;
-	if ( type == PT_BILLBOARD && !texture.empty() ) {
+	if ( type == PT_BILLBOARD && !texture.empty() && ( src != BL_ZERO || dst != BL_ZERO ) ) {	// (zero and zero: it is there for its ribbon only)
 		ramp = useHue ? Get( t, "ParticleHueColors" ) : "";
 		while ( !ramp.empty() && strchr( " \t\r", ramp[ramp.size() - 1] ) ) ramp.erase( ramp.size() - 1 );
 		ramp.erase( 0, ramp.find_first_not_of( " \t" ) == std::string::npos ? 0 : ramp.find_first_not_of( " \t" ) );
@@ -505,7 +505,8 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 		}
 		if ( trailStep < trailSeconds * trailMost / 48 ) trailStep = trailSeconds * trailMost / 48;
 		const std::string picture = Get( t, "TrailTexture" ).empty() ? texture : TexturePath( Get( t, "TrailTexture" ) );
-		if ( trailSeconds > 0 && !picture.empty() ) trailMaterial = MaterialKey( picture, ramp, src, dst, bloom != BM_NONE, true );
+		// always added and without a ramp, whatever its particle does (inferred from all 845 of them: docs/swtorfx.md)
+		if ( trailSeconds > 0 && !picture.empty() ) trailMaterial = MaterialKey( picture, "", BL_SRCALPHA, BL_ONE, bloom != BM_NONE, true );
 		else trails = 0;
 	}
 	return true;

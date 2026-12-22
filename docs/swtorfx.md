@@ -90,6 +90,10 @@ Read from the data or from the game's shaders:
   their own, while curves over the length hardly ever do. So a beam flickers as a whole and is bright right from the hand.
 - A ribbon (`DoTrail`) lies across its texture: the left side is the old end, and the two `TrailVertex` points are its edges in the
   particle's own directions. Colours 1 and 2 belong to the old end, 3 and 4 to the particle.
+- A ribbon is always added (source alpha, one) and has no hue ramp, whatever its particle does. The archive's 845 ribbons fit no other rule:
+  66 of the 76 whose particle covers what is behind it have a picture on black without alpha, the four particles that blend with zero and
+  zero all carry a bright ribbon, 27 of the 283 that ignore the alpha have a picture that exists only in the alpha, and 31 of 256 ramps would
+  make a coloured bar.
 - A 2x2 sheet is chosen from by `TextureNumber`: 1 top left, 2 bottom left, 4 top right, 8 bottom right; a sum means any of them. 0 is the
   whole picture.
 - `AnimatedTintColor` and `TrailLengthModifier` colour and shorten a ribbon over the life of its particle.

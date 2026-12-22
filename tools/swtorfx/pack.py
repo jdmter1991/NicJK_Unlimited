@@ -78,20 +78,21 @@ def of_particle(p: prt.Prt) -> Optional[Material]:
     if not p.type.startswith("BILLBOARD") or not p.text("TextureName"):
         return None
     hue = p.text("ParticleHueColors") if _true(p.text("UseParticleHueing"), False) else ""
-    return Material(vpath.texture(p.text("TextureName")).path, hue, _blend(p.text("SourceBlend"), "SRCALPHA"), _blend(p.text("DestBlend"), "ONE"),
+    src, dst = _blend(p.text("SourceBlend"), "SRCALPHA"), _blend(p.text("DestBlend"), "ONE")
+    if (src, dst) == ("ZERO", "ZERO"):          # (only there for its ribbon)
+        return None
+    return Material(vpath.texture(p.text("TextureName")).path, hue, src, dst,
                     p.text("BloomMode") not in ("", "NONE"), _true(p.text("BackFace"), True))
 
 
 def of_ribbon(p: prt.Prt) -> Optional[Material]:
-    """What the particle leaves behind: its own blending and ramp on another texture."""
+    """What the particle leaves behind: another texture, always added and without the ramp, whatever the particle does (docs/swtorfx.md)."""
     if not p.type.startswith("BILLBOARD") or not _true(p.text("DoTrail"), False) or not _number(p.text("TrailDecay")) > 0:
         return None
     texture = p.text("TrailTexture") or p.text("TextureName")
     if not texture:
         return None
-    hue = p.text("ParticleHueColors") if _true(p.text("UseParticleHueing"), False) and p.text("TextureName") else ""
-    return Material(vpath.texture(texture).path, hue, _blend(p.text("SourceBlend"), "SRCALPHA"), _blend(p.text("DestBlend"), "ONE"),
-                    p.text("BloomMode") not in ("", "NONE"), True)
+    return Material(vpath.texture(texture).path, "", "SRCALPHA", "ONE", p.text("BloomMode") not in ("", "NONE"), True)
 
 
 def of_zap(n: graph.Node) -> Optional[Material]:
@@ -281,7 +282,8 @@ class Pack:
         out[f"swtorfx/{self.name}.index"] = "".join(f"{e['key']} {p}\n" for p, e in sorted(self.effects.items())).encode()
         out["ext_data/swtorfx.cfg"] = "".join(f'{a} "{p}"\n' for a, p in sorted(self.aliases.items())).encode()
         out[f"swtorfx/{self.name}.json"] = json.dumps({"format": 1, "source_build": build, "effects": self.effects, "aliases": self.aliases,
-            "materials": {k: m._asdict() for k, m in sorted(self.materials.items())}, "models": self.models, "notes": self.notes}, indent=1).encode()
+            "materials": {k: m._asdict() for k, m in sorted(self.materials.items())}, "models": self.models, "notes": self.notes,
+            "files": sorted(out)}, indent=1).encode()        # (who packs them again can tell whether one was lost on the way)
         return out
 
 

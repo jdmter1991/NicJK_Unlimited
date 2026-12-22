@@ -309,6 +309,7 @@ class Materials(unittest.TestCase):
     def test_same_names_in_the_core(self):
         cases = [("/a.prt", particle(BIT, **kw)) for kw in ({}, dict(UseParticleHueing="true", ParticleHueColors=" [0:#0,0,0,1:L][1:#1,0,0,1:L]O "),
                  dict(BloomMode="FULLBASE_MEDIUM", BackFace="false"), dict(DestBlend="D3DBLEND_INVSRCALPHA", TextureName="Art/FX/y.PSD"), dict(SourceBlend="D3DBLEND_ONE"), RIBBON,
+                 dict(RIBBON, DestBlend="D3DBLEND_INVSRCALPHA"), dict(RIBBON, SourceBlend="D3DBLEND_ONE"), dict(RIBBON, SourceBlend="D3DBLEND_ZERO", DestBlend="D3DBLEND_ZERO"),
                  dict(RIBBON, TrailTexture="", BackFace="false", UseParticleHueing="true", ParticleHueColors="[0:#0,0,0,1:L][1:#1,0,0,1:L]O"), dict(RIBBON, TrailDecay="0"))]
         zap = f"<f name='_fxLightningList'><e>{item('z', _fxTextureName='art/fx/texture/arc', _fxUseTextureHueing='true', _fxTextureHueRamp='#1,0,0,1', _fxUseAlphaBlend='true')}</e></f>"
         cases.append(("/z.fxspec", effect(top=zap)))
@@ -319,6 +320,16 @@ class Materials(unittest.TestCase):
             got, r = r[4:4 + n].decode().split(), r[4 + n:]
             m = [pack.of_particle(prt.Prt(d)), pack.of_ribbon(prt.Prt(d))] if name.endswith("prt") else [pack.of_zap(x) for x in graph.build(FxSpec(d)).nodes if x.kind == "zap"]
             self.assertEqual(got, ["%016x" % tor.key(name)] + [x.key for x in m if x])
+
+    def test_a_ribbon_is_always_added(self):
+        """The rocks of Telekinetic Throw cover what is behind them; their ribbon has a picture on black and no alpha."""
+        for kw in ({}, dict(DestBlend="D3DBLEND_INVSRCALPHA"), dict(SourceBlend="D3DBLEND_ONE"), dict(SourceBlend="D3DBLEND_ZERO", DestBlend="D3DBLEND_ZERO"),
+                   dict(UseParticleHueing="true", ParticleHueColors="[0:#0,0,0,1:L][1:#1,0,0,1:L]O")):
+            p = prt.Prt(particle(BIT, **dict(RIBBON, **kw)))
+            m = pack.of_ribbon(p)
+            self.assertEqual((m.hue, m.src, m.dst), ("", "SRCALPHA", "ONE"))
+            self.assertIn("blendFunc GL_SRC_ALPHA GL_ONE\n", pack.shader(m))
+            self.assertEqual(pack.of_particle(p) is None, kw.get("SourceBlend") == "D3DBLEND_ZERO")
 
     def test_ramp_is_baked_by_brightness(self):
         t, note = pack.ramp("[0:#0,0,0,1:L][0.5:#0,1,0,1:L][1:#1,1,1,1:L]O")
