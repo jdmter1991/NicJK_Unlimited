@@ -99,6 +99,13 @@ Read from the data or from the game's shaders:
 - A model's bounds, coordinates and materials. The formulas of the `AnimatedUV` and `AnimatedVFX` materials are in `tools/swtorfx/model.py`; they
   come from the client's own shaders, with the table of its seven blend modes.
 - A sound event is a tree of sounds, containers and layers. Volumes, pitches, orders and cross-fades are taken from it.
+- A projector (`FXPROJECTOR`) throws up to two pictures along its z axis onto what lies in its box: the map, the caster, the target, characters
+  around it or the effect's own models. `_fxScale` is the full width of the box. The picture fades within the last quarter to each side of it, and
+  with the angle between the surface and the axis (`_fxFalloffAngleStart`, `_fxFalloffAngleStop`) and between the surface and the eye (`_fxFresnelFacing`,
+  `_fxFresnelEdge`). Of its two turns only `_fxAttachRotation` counts. The two pictures are added, multiplied or laid over each other.
+- `CUBE` lays its picture on from three sides at once, weighted by the squares of the surface's normal, and fades where a surface looks towards the
+  middle of the box. `STATICCUBE` does the same in the figure's rest pose, so that the picture moves with the skin, and covers the body on all sides;
+  `STATICCUBE_PLANAR` has a flat second picture. `UVSPACE` lays it on like the figure's own pictures.
 - A mover starts at `_fxStartLoc`, flies at `_fxSpeed` to `_fxTargetName` and reports the arrival.
 
 Assumed, because the data does not settle it. These are values in `Tuning` or plain rules in `swfx_particle.cpp`:
@@ -117,6 +124,10 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
   SWTOR's shockwaves "10m", "20m" and "40m" (`standard_aoe_dust_impact_*`) have rings with sizes of 0.6, 1.25 and 2.3. Only as half widths do
   these rings (at 0.65 to 0.75 of the picture) come near those lengths and go round the dust that the same effects scatter over 0.75, 1.5
   and 3 units.
+- A projector falls on surfaces that face against its z axis, and one with a falloff of 90 degrees or more on all of those. How the client
+  blends the result is set while it runs and is not in the files: here the strength counts once, in the alpha.
+- The size of a `STATICCUBE` picture: once per half the box in the rest pose, as with the other shapes. The client's shader multiplies by a scale
+  whose value is set while it runs.
 - A ribbon goes on fading for `TrailDecay` seconds after its particle has died.
 - A part takes over the scale of what it hangs on, as far as `_fxOffsetScaleInfluence` and `_fxParticleScaleInfluence` let it. Particles that
   do not hang on their emitter keep the scale from their birth.
@@ -139,12 +150,22 @@ Barriers enclose the whole body there as well.
 
 The engine names these when an effect uses them, and strict mode refuses the effect:
 
-- Projectors and followers as parts of an effect.
+- Followers. No Force power has them: they belong to ships, squads and companions.
+- Projectors that shine on the effect's own models (23 parts in effects of Force users). `CYLINDER` (4 of them) is taken as a flat one.
 - Models: distortion, projections other than the coordinates of the model, more than 8,000 triangles. Layers that move apart multiply or hide
   each other at the vertices instead of at each pixel. The packer names each case. Models with bones keep the pose they were saved in.
 - Soft particles, distortion, noise (`P(n)<...>`) and `~SINE` values.
 - Moving hue ramps of lightning: only their brightness follows.
 - `DepthBias`, `BlurFactor` and the fading by camera distance are read but not used.
+
+How projectors are drawn: the engine cuts the map's surfaces out of the box, and for bodies it lets the renderer pose the figure once more on the
+processor and takes its triangles (the finest level of detail with up to 6,000). Both are lit at their vertices.
+
+- On the map only flat brush faces and patches take a picture, as with JA's own marks. Triangle meshes do with `r_marksOnTriangleMeshes 1`.
+- On bodies only the caster and the target are known: effects that shine on everybody around them reach just these two. A picture is as sharp as
+  the figure's triangles are small, and weapons and other models hung on the figure take none. One's own body has none in first person, vehicles never.
+- Two multiplied pictures: one is drawn, the other is looked up at the vertices in a copy of 32 by 32 cells.
+- A `UVSPACE` picture follows the coordinates of the JA figure, which are laid out in another way than those of SWTOR's bodies.
 
 All three renderers draw through the polygon interface, so effects are not sorted against glass or water.
 

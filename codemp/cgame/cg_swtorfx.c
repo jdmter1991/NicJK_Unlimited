@@ -116,15 +116,16 @@ static int			swfxSerial;
 static struct { char name[64], path[MAX_QPATH * 2]; } swfxAlias[64];
 static int			swfxAliases = -1;
 
-static qboolean CG_SwtorFx_Engine( void ) {
+static qboolean CG_SwtorFx_EngineHas( int level ) {
 	static int	has = -1;
 	if ( has < 0 ) {
 		char buf[16];
 		trap->Cvar_VariableStringBuffer( "nicjk_cgext", buf, sizeof( buf ) );
-		has = atoi( buf ) >= 2;
+		has = atoi( buf );
 	}
-	return has ? qtrue : qfalse;
+	return has >= level ? qtrue : qfalse;
 }
+static qboolean CG_SwtorFx_Engine( void ) { return CG_SwtorFx_EngineHas( 2 ); }
 
 // ---------------------------------------------------------------- names
 static void CG_SwtorFx_ReadAliases( void ) {			// lines of "name path"
@@ -274,6 +275,10 @@ static void CG_SwtorFx_PlaceSide( swfxSlot_t *s, qboolean target ) {
 		if ( side->row[i] >= 0 && CG_SwtorFx_BoltPlace( cent, side->row[i], side->bolt[i], origin, axis ) ) {
 			trap->ext.SWTORFX_Place( s->inst, target, i, origin, axis );
 		}
+	}
+	// some effects shine on the body itself; one's own is not seen in first person. A vehicle keeps its pose for hits at another level of detail
+	if ( CG_SwtorFx_EngineHas( 3 ) && cent->currentState.NPC_class != CLASS_VEHICLE && ( cg.renderingThirdPerson || side->at.entity != cg.predictedPlayerState.clientNum ) ) {
+		trap->ext.SWTORFX_Figure( s->inst, target, cent->ghoul2, cent->turAngles, cent->lerpOrigin, cent->modelScale, cg.time );
 	}
 }
 

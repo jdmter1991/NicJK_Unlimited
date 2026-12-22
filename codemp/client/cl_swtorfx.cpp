@@ -13,6 +13,9 @@
 #include "FxScheduler.h"
 #include "cl_swtorfx.h"
 #include "../swtorfx/swfx.h"
+#include "ghoul2/G2.h"
+#include "qcommon/MiniHeap.h"
+#include "rd-common/mdx_format.h"
 
 #include <algorithm>
 #include <map>
@@ -83,12 +86,16 @@ struct Voice {								// a sound that goes on, or that is cut when its part stop
 	vec3_t				at;
 };
 
+struct Figure;
 struct Playing : public swfx::Host {
 	~Playing() { for ( size_t i = 0; i < voices.size(); i++ ) if ( !voices[i].loop ) S_MoveSound( voices[i].sfx, voices[i].at, NULL ); }
 	std::vector<Voice>	voices;
 	int					fx, serial, time;			// time: the moment it has reached, in ms
 	bool				begun, stopped, stopSent;
 	Anchor				anchor[2];
+	Figure				*figure[2];							// valid when its time is that of the frame
+	bool				bodies[2];							// in the last frame it shone on the caster's or the target's body
+	Playing() : fx( 0 ), serial( 0 ), time( 0 ), begun( false ), stopped( false ), stopSent( false ) { figure[0] = figure[1] = NULL; bodies[0] = bodies[1] = false; }
 	std::unique_ptr<swfx::Instance> run;
 	std::vector<std::pair<std::string, std::string> > params;
 
@@ -138,6 +145,57 @@ struct Shape {
 	std::vector<std::vector<qhandle_t> > shaders;		// of each layer of each surface
 };
 
+struct Cutting {											// the pieces of the map inside a projector's box
+	swfx::Frame			at;
+	swfx::Vec3			reach;
+	bool				two;
+	int					used;								// the client frame that needed it last
+	std::vector<swfx::Spot> spots;
+	std::vector<int>	counts;
+};
+
+/*
+A figure's body, for effects that shine on it. The renderer has no call that hands out a posed body, but the one that looks for hits poses it
+into memory of the caller: so it is asked for a hit far outside with a heap that remembers what was written where. Which surface is which is
+found again by its texture coordinates, which are written along; the triangles come from the model's file.
+*/
+struct Body {
+	struct Surface { int verts, first; float st[4]; };		// first: of its vertices among all
+	int					lod;
+	std::vector<Surface> surfaces;							// in the order in which they are posed
+	std::vector<int>	tris, owner, weld;					// three vertices each; the surface of a triangle; vertices in one place share a number
+	int					places;
+	std::vector<swfx::Spot> rest;							// of every vertex: where it is in the pose of the file, in SWTOR's axes but the file's size
+	Body() : lod( 0 ), places( 0 ) {}
+};
+
+class PoseHeap : public IHeapAllocator {					// its blocks stay where they are: the figure keeps pointers to them
+public:
+	struct Piece { const float *data; int size; };
+	std::vector<Piece>	pieces;
+	PoseHeap() : next( 0 ) {}
+	void ResetHeap() { pieces.clear(); next = 0; }
+	char *MiniHeapAlloc( int size ) {
+		if ( next == blocks.size() ) blocks.push_back( std::vector<size_t>() );
+		std::vector<size_t> &b = blocks[next++];
+		if ( b.size() * sizeof( size_t ) < (size_t)size ) std::vector<size_t>( size / sizeof( size_t ) + 1 ).swap( b );
+		Piece p = { (const float *)&b[0], size };
+		pieces.push_back( p );
+		return (char *)&b[0];
+	}
+private:
+	std::vector< std::vector<size_t> > blocks;
+	size_t				next;
+};
+
+struct Figure {
+	PoseHeap			heap;
+	int					time, lod;							// when it stood like this
+	std::vector<swfx::Spot> spots;
+	std::vector<int>	tris;
+	Figure() : time( -1 ), lod( 0 ) {}
+};
+
 struct World {
 	GameFiles			files;
 	swfx::Library		lib;
@@ -146,6 +204,10 @@ struct World {
 	std::unique_ptr<Playing> playing[MAX_INSTANCES];
 	std::map<std::string, qhandle_t> materials;
 	std::vector<qhandle_t> ofPrt;							// by Prt::id; -1 = not asked yet
+	std::map<std::string, std::unique_ptr<swfx::Small> > smalls;	// by the name of the picture; NULL when there is none
+	std::map<std::string, Body> bodies;						// by the file of the model
+	std::map<const void *, std::unique_ptr<Figure> > figures;	// by their ghoul2
+	std::map<int, Cutting> cuts;							// by Shine::id
 	std::map<uint64_t, Shape> shapes;						// by the key of the model
 	std::map<std::string, Event> events;					// by "Play_x"
 	std::vector<swfx::Noise> noises;
@@ -154,6 +216,7 @@ struct World {
 	size_t				problems;							// of the library, already told
 	int					serial;
 	swfx::DrawList		list;
+	std::vector<Playing *> owners;							// of its shines
 	int					quads, dropped, particles, most, triangles;
 	World() : lib( files ), heard( -1 ), problems( 0 ), serial( 0 ), quads( 0 ), dropped( 0 ), particles( 0 ), most( 0 ), triangles( 0 ) {}
 };
@@ -170,12 +233,27 @@ static void TellProblems( void ) {
 	for ( ; world->problems < world->lib.problems.size(); world->problems++ ) Tell( world->lib.problems[world->problems] );
 }
 
-static qhandle_t Material( const std::string &key ) {
-	std::map<std::string, qhandle_t>::iterator it = world->materials.find( key );
+// kind: m for what stands in the air, d for what lies on a surface
+static qhandle_t Material( const std::string &key, char kind = 'm' ) {
+	const std::string name = std::string( "swtorfx/" ) + kind + "/" + key;
+	std::map<std::string, qhandle_t>::iterator it = world->materials.find( name );
 	if ( it != world->materials.end() ) return it->second;
-	const qhandle_t h = re->RegisterShader( ( "swtorfx/m/" + key ).c_str() );
-	if ( !h ) Tell( "no material swtorfx/m/" + key );
-	return world->materials[key] = h;
+	const qhandle_t h = re->RegisterShader( name.c_str() );
+	if ( !h ) Tell( "no material " + name );
+	return world->materials[name] = h;
+}
+
+static const swfx::Small *SmallOf( const std::string &image ) {
+	std::map<std::string, std::unique_ptr<swfx::Small> >::iterator it = world->smalls.find( image );
+	if ( it != world->smalls.end() ) return it->second.get();
+	std::unique_ptr<swfx::Small> &s = world->smalls[image];
+	std::string data;
+	s.reset( new swfx::Small );
+	if ( !world->files.Load( "swtorfx/g/" + image + ".grid", data ) || !s->Read( data ) ) {
+		Tell( "no small picture swtorfx/g/" + image );
+		s.reset();
+	}
+	return s.get();
 }
 
 static qhandle_t MaterialOf( const swfx::Prt *p ) {
@@ -254,7 +332,16 @@ static void Precache( const swfx::Graph &g, int depth ) {
 			if ( res && *res ) SoundEvent( res );
 		} else if ( n.kind == swfx::K_MODEL ) {
 			if ( res && *res ) ShapeOf( swfx::CanonicalPath( res ).c_str() );
-		} else if ( n.kind == swfx::K_PROJECTOR || n.kind == swfx::K_FOLLOWER ) {
+		} else if ( n.kind == swfx::K_PROJECTOR ) {
+			std::string texture[2], hue[2];
+			const char *type = n.Value( "_fxProjectionType" );
+			swfx::ProjectorLayers( n, texture, hue );
+			for ( int k = 0; k < 2; k++ ) {
+				if ( texture[k].empty() ) continue;
+				Material( swfx::MaterialKey( texture[k], hue[k], swfx::BL_SRCALPHA, type && !strcmp( type, "ALPHABLEND" ) ? swfx::BL_INVSRCALPHA : swfx::BL_ONE, false, true ), 'd' );
+				if ( !texture[!k].empty() ) SmallOf( swfx::ImageKey( texture[k], hue[k] ) );
+			}
+		} else if ( n.kind == swfx::K_FOLLOWER ) {
 			Tell( va( "%s: %s parts are not drawn yet", g.path.c_str(), swfx::KindName( n.kind ) ) );
 		}
 	}
@@ -358,6 +445,170 @@ void CL_SwtorFx_Place( int inst, qboolean target, int index, const vec3_t origin
 void CL_SwtorFx_Param( int inst, const char *name, const char *value ) {
 	Playing *p = Get( inst );
 	if ( p && name && value ) p->params.push_back( std::make_pair( std::string( name ), std::string( value ) ) );
+}
+
+static inline swfx::Vec3 operator+( const swfx::Vec3 &a, const swfx::Vec3 &b ) { return swfx::Vec3( a.x + b.x, a.y + b.y, a.z + b.z ); }
+static inline swfx::Vec3 operator-( const swfx::Vec3 &a, const swfx::Vec3 &b ) { return swfx::Vec3( a.x - b.x, a.y - b.y, a.z - b.z ); }
+static inline swfx::Vec3 operator*( const swfx::Vec3 &a, float k ) { return swfx::Vec3( a.x * k, a.y * k, a.z * k ); }
+static inline float Dot( const swfx::Vec3 &a, const swfx::Vec3 &b ) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+static const Body &BodyOf( const char *name ) {
+	std::map<std::string, Body>::iterator it = world->bodies.find( name );
+	if ( it != world->bodies.end() ) return it->second;
+	static const int	MOST = 6000;							// triangles
+	Body				&b = world->bodies[name];
+	std::string			data;
+	if ( !world->files.Load( name, data, 64 << 20 ) || data.size() < sizeof( mdxmHeader_t ) ) {
+		Tell( std::string( "cannot read the body of " ) + name );
+		return b;
+	}
+	const char			*base = data.data();
+	const size_t		len = data.size();
+	const mdxmHeader_t	*h = (const mdxmHeader_t *)base;
+	const int			*names = (const int *)( base + sizeof( mdxmHeader_t ) );
+	size_t				lodAt = h->ofsLODs;
+	std::vector<const mdxmSurface_t *> all;
+
+	if ( h->numSurfaces < 1 || h->numSurfaces > 1024 || h->numLODs < 1 ) return b;
+	for ( int lod = 0; lod < h->numLODs; lod++ ) {
+		int count = 0;
+		if ( lodAt + sizeof( mdxmLOD_t ) + h->numSurfaces * sizeof( int ) > len ) return b;
+		const int *offsets = (const int *)( base + lodAt + sizeof( mdxmLOD_t ) );
+		all.assign( h->numSurfaces, (const mdxmSurface_t *)NULL );
+		for ( int i = 0; i < h->numSurfaces; i++ ) {
+			const size_t at = (const char *)offsets - base + offsets[i];
+			if ( at + sizeof( mdxmSurface_t ) > len ) return b;
+			const mdxmSurface_t *s = (const mdxmSurface_t *)( base + at );
+			if ( s->numVerts < 0 || s->numTriangles < 0 || at + s->ofsVerts + (size_t)s->numVerts * ( sizeof( mdxmVertex_t ) + sizeof( mdxmVertexTexCoord_t ) ) > len ||
+				at + s->ofsTriangles + (size_t)s->numTriangles * sizeof( mdxmTriangle_t ) > len ) return b;
+			all[i] = s;
+			count += s->numTriangles;
+		}
+		b.lod = lod;
+		if ( count <= MOST ) break;
+		lodAt += ( (const mdxmLOD_t *)( base + lodAt ) )->ofsEnd;
+	}
+
+	std::vector<int>	waiting( 1, 0 );
+	std::vector<bool>	met( h->numSurfaces, false );
+	std::map<std::pair<float, std::pair<float, float> >, int> places;
+	int					first = 0;
+	while ( !waiting.empty() ) {									// from the root down, as the renderer walks
+		const int i = waiting.back();
+		waiting.pop_back();
+		if ( i < 0 || i >= h->numSurfaces || met[i] || (size_t)names[i] + sizeof( mdxmHeader_t ) + sizeof( mdxmSurfHierarchy_t ) > len ) continue;
+		met[i] = true;
+		const mdxmSurfHierarchy_t	*info = (const mdxmSurfHierarchy_t *)( (const char *)names + names[i] );
+		const mdxmSurface_t			*s = all[i];
+		const mdxmVertex_t			*v = (const mdxmVertex_t *)( (const char *)s + s->ofsVerts );
+		const mdxmVertexTexCoord_t	*uv = (const mdxmVertexTexCoord_t *)( v + s->numVerts );
+		const mdxmTriangle_t		*t = (const mdxmTriangle_t *)( (const char *)s + s->ofsTriangles );
+		if ( s->numVerts > 0 && !( info->flags & G2SURFACEFLAG_ISBOLT ) ) {
+			Body::Surface f = { s->numVerts, first, { uv[0].texCoords[0], uv[0].texCoords[1], uv[s->numVerts - 1].texCoords[0], uv[s->numVerts - 1].texCoords[1] } };
+			for ( int k = 0; k < s->numVerts; k++ ) {
+				const float *p = v[k].vertCoords;
+				b.weld.push_back( places.insert( std::make_pair( std::make_pair( p[0], std::make_pair( p[1], p[2] ) ), (int)places.size() ) ).first->second );
+				swfx::Spot x;									// a figure in its file has its left along x, z up, and looks against y
+				x.rest = swfx::Vec3( p[0], p[2], -p[1] );
+				x.restNormal = swfx::Vec3( v[k].normal[0], v[k].normal[2], -v[k].normal[1] );
+				x.st[0] = uv[k].texCoords[0];
+				x.st[1] = uv[k].texCoords[1];
+				b.rest.push_back( x );
+			}
+			for ( int k = 0; k < s->numTriangles; k++ ) {
+				const int *q = t[k].indexes;
+				if ( q[0] < 0 || q[1] < 0 || q[2] < 0 || q[0] >= s->numVerts || q[1] >= s->numVerts || q[2] >= s->numVerts ) continue;
+				for ( int c = 0; c < 3; c++ ) b.tris.push_back( first + q[c] );
+				b.owner.push_back( (int)b.surfaces.size() );
+			}
+			b.surfaces.push_back( f );
+			first += s->numVerts;
+		}
+		for ( int k = info->numChildren - 1; k >= 0; k-- ) {
+			if ( (const char *)&info->childIndexes[k + 1] <= base + len ) waiting.push_back( info->childIndexes[k] );
+		}
+	}
+	b.places = (int)places.size();
+	return b;
+}
+
+void CL_SwtorFx_Figure( int inst, qboolean target, void *ghoul2, const vec3_t angles, const vec3_t origin, const vec3_t scale, int time ) {
+	Playing *p = Get( inst );
+	if ( !p || !ghoul2 || !p->bodies[target != qfalse] || !cg_swtorFX->integer ) return;
+	CGhoul2Info_v		&g2 = *(CGhoul2Info_v *)ghoul2;
+	std::unique_ptr<Figure> &slot = world->figures[ghoul2];
+	if ( !slot ) slot.reset( new Figure );
+	Figure &f = *slot;
+	p->figure[target != qfalse] = &f;
+	if ( f.time == time ) return;								// another effect has it posed already
+	f.time = time;
+	f.spots.clear();
+	f.tris.clear();
+	const char *name = re->G2API_GetModelName( g2, 0 );
+	if ( !name || !*name ) return;
+	const Body &b = BodyOf( name );
+	if ( b.surfaces.empty() ) return;
+	f.lod = b.lod;
+
+	static G2Trace_t	hits;
+	vec3_t				from, to, size, axis[3];
+	for ( int i = 0; i < MAX_G2_COLLISIONS; i++ ) hits[i].mEntityNum = -1;
+	VectorCopy( origin, from );
+	from[2] += 16384;
+	VectorCopy( from, to );
+	to[2] += 1;
+	VectorCopy( scale, size );
+	re->G2API_CollisionDetect( hits, g2, angles, origin, time, ENTITYNUM_NONE, from, to, size, &f.heap, 0, b.lod, 0 );
+
+	std::vector<bool> shown( b.surfaces.size(), false );
+	AnglesToAxis( angles, axis );
+	f.spots = b.rest;
+	for ( size_t i = 0, k = 0; i < f.heap.pieces.size() && k < b.surfaces.size(); i++ ) {
+		const PoseHeap::Piece &q = f.heap.pieces[i];
+		size_t m = k;
+		for ( ; m < b.surfaces.size(); m++ ) {
+			const Body::Surface &s = b.surfaces[m];
+			const int last = ( s.verts - 1 ) * 5 + 3;
+			if ( q.size == s.verts * 20 && q.data[3] == s.st[0] && q.data[4] == s.st[1] && q.data[last] == s.st[2] && q.data[last + 1] == s.st[3] ) break;
+		}
+		if ( m == b.surfaces.size() ) continue;					// something else, or a surface that is only a bolt
+		for ( int v = 0; v < b.surfaces[m].verts; v++ ) {
+			const float *x = q.data + v * 5;
+			vec3_t at;
+			for ( int c = 0; c < 3; c++ ) at[c] = origin[c] + axis[0][c] * x[0] + axis[1][c] * x[1] + axis[2][c] * x[2];
+			f.spots[b.surfaces[m].first + v].p = In( at, 1 / UNITS );
+		}
+		shown[m] = true;
+		k = m + 1;
+	}
+	static std::vector<swfx::Vec3> sums;
+	sums.assign( b.places, swfx::Vec3() );
+	float edges = 0, kept = 0;									// how much larger it is than in its file
+	for ( size_t t = 0; t < b.owner.size(); t++ ) {
+		if ( !shown[b.owner[t]] ) continue;
+		const int			*q = &b.tris[t * 3];
+		const swfx::Vec3	&o = f.spots[q[0]].p, &u = f.spots[q[1]].p, &w = f.spots[q[2]].p;
+		const float			e[3] = { u.x - o.x, u.y - o.y, u.z - o.z }, g[3] = { w.x - o.x, w.y - o.y, w.z - o.z };
+		const swfx::Vec3	n( g[1] * e[2] - g[2] * e[1], g[2] * e[0] - g[0] * e[2], g[0] * e[1] - g[1] * e[0] );	// JA's triangles run clockwise
+		f.tris.insert( f.tris.end(), q, q + 3 );
+		if ( t % 16 == 0 ) {
+			const swfx::Vec3 r = b.rest[q[1]].rest - b.rest[q[0]].rest;
+			edges += sqrtf( e[0] * e[0] + e[1] * e[1] + e[2] * e[2] );
+			kept += sqrtf( Dot( r, r ) );
+		}
+		for ( int c = 0; c < 3; c++ ) {
+			swfx::Vec3 &a = sums[b.weld[q[c]]];
+			a = swfx::Vec3( a.x + n.x, a.y + n.y, a.z + n.z );
+		}
+	}
+	const float larger = kept > 0 ? edges / kept : 1 / UNITS;
+	for ( size_t v = 0; v < f.spots.size(); v++ ) {
+		const swfx::Vec3	&a = sums[b.weld[v]];
+		const float			l = sqrtf( a.x * a.x + a.y * a.y + a.z * a.z );
+		f.spots[v].normal = l > 0 ? swfx::Vec3( a.x / l, a.y / l, a.z / l ) : swfx::Vec3( 0, 1, 0 );
+		f.spots[v].rest = b.rest[v].rest * larger;
+	}
+	if ( f.tris.empty() ) Tell( std::string( "no body found for " ) + name );
 }
 
 // ---------------------------------------------------------------- drawing
@@ -504,10 +755,6 @@ static void DrawRibbon( const swfx::Ribbon &r, const refdef_t *rd ) {
 	}
 }
 
-static inline swfx::Vec3 operator+( const swfx::Vec3 &a, const swfx::Vec3 &b ) { return swfx::Vec3( a.x + b.x, a.y + b.y, a.z + b.z ); }
-static inline swfx::Vec3 operator-( const swfx::Vec3 &a, const swfx::Vec3 &b ) { return swfx::Vec3( a.x - b.x, a.y - b.y, a.z - b.z ); }
-static inline swfx::Vec3 operator*( const swfx::Vec3 &a, float k ) { return swfx::Vec3( a.x * k, a.y * k, a.z * k ); }
-static inline float Dot( const swfx::Vec3 &a, const swfx::Vec3 &b ) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
 static std::vector<swfx::Vec3>	points;
 static std::vector<float>		slopes, facing, shades;		// for each vertex of a surface; shades: the map's light, three each
@@ -592,6 +839,147 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 	}
 }
 
+// Finds what of the map lies in the box. The renderer only looks at a thin layer at a time and at a limited number of surfaces, so the box
+// is taken in tiles and slabs; faces steeper than 60 degrees are left out by it.
+static void CutMap( const swfx::Shine &s, Cutting &c ) {
+	static const float	SLAB = 20, TILE = 256;
+	static const int	MAX_POINTS = 4096, MAX_PIECES = 1024;
+	static vec3_t		points[MAX_POINTS];
+	static markFragment_t pieces[MAX_PIECES];
+	static swfx::Poly	in, part, cells;
+	vec3_t				middle, a, b, corner[4], dir, step;
+
+	c.at = s.at;
+	c.reach = s.reach;
+	c.two = s.two;
+	c.spots.clear();
+	c.counts.clear();
+	Out( s.at.pos, UNITS, middle );
+	for ( int side = 0; side < ( s.two ? 2 : 1 ); side++ ) {
+		const swfx::Vec3	up = side ? s.at.az * -1.0f : s.at.az;			// where the surfaces look that are wanted
+		const float			deep = Q_min( s.reach.z * UNITS, SLAB * 24 ), wide[2] = { s.reach.x * UNITS, s.reach.y * UNITS };
+		const int			slabs = (int)ceilf( deep / SLAB + 0.02f ), tiles[2] = { Com_Clampi( 1, 8, (int)ceilf( wide[0] * 2 / TILE ) ), Com_Clampi( 1, 8, (int)ceilf( wide[1] * 2 / TILE ) ) };
+		Out( s.at.ax, 1, a );
+		Out( up, -1, dir );
+		CrossProduct( a, dir, b );									// up x a is -( dir x a )
+		VectorScale( dir, SLAB, step );
+		for ( int k = 0; k < slabs; k++ ) {
+			const float level = ( 2 * k + 1 - slabs ) * SLAB + 0.37f;		// not on a round number, where floors are
+			for ( int t = 0; t < tiles[0] * tiles[1]; t++ ) {
+				const float x = wide[0] * ( ( t % tiles[0] ) * 2.0f / tiles[0] - 1 ), y = wide[1] * ( ( t / tiles[0] ) * 2.0f / tiles[1] - 1 );
+				for ( int q = 0; q < 4; q++ ) {
+					VectorMA( middle, x + ( q == 1 || q == 2 ? wide[0] * 2 / tiles[0] : 0 ), a, corner[q] );
+					VectorMA( corner[q], y + ( q > 1 ? wide[1] * 2 / tiles[1] : 0 ), b, corner[q] );
+					VectorMA( corner[q], level, dir, corner[q] );
+				}
+				const int n = re->MarkFragments( 4, corner, step, MAX_POINTS, points[0], MAX_PIECES, pieces );
+				const float at = DotProduct( corner[0], dir );
+				for ( int i = 0; i < n; i++ ) {
+					in.clear();
+					for ( int q = 0; q < pieces[i].numPoints; q++ ) in.push_back( In( points[pieces[i].firstPoint + q], 1 / UNITS ) );
+					const swfx::Vec3 down = up * -1.0f;
+					swfx::Chop( in, down, ( at - SLAB ) / UNITS, 1, part );
+					swfx::Chop( part, down, ( at + SLAB ) / UNITS, -1, in );
+					if ( in.size() < 3 ) continue;
+					swfx::Vec3 normal( 0, 0, 0 );
+					for ( size_t q = 2; q < in.size(); q++ ) {
+						const swfx::Vec3 e = in[q - 1] - in[0], f = in[q] - in[0];
+						normal = normal + swfx::Vec3( e.y * f.z - e.z * f.y, e.z * f.x - e.x * f.z, e.x * f.y - e.y * f.x );
+					}
+					const float size = sqrtf( Dot( normal, normal ) );
+					if ( !( size > 1e-9f ) ) continue;
+					normal = normal * ( ( Dot( normal, up ) < 0 ? -1 : 1 ) / size );
+					cells.clear();
+					s.Cut( &in[0], (int)in.size(), cells, c.counts );
+					for ( size_t q = 0; q < cells.size(); q++ ) c.spots.push_back( swfx::Spot( cells[q], normal, normal ) );
+				}
+			}
+		}
+	}
+}
+
+static bool Same( const swfx::Vec3 &a, const swfx::Vec3 &b, float most ) { return fabsf( a.x - b.x ) < most && fabsf( a.y - b.y ) < most && fabsf( a.z - b.z ) < most; }
+
+// Lays the pictures over pieces of a surface. corners: which points a piece has, or NULL when they follow each other. lift: in JA units.
+static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spot> &spots, const int *counts, const int *corners, size_t pieces, float lift ) {
+	enum { MOST = 12, BRIGHTEST = 4 };
+	static std::vector<polyVert_t> lit, piles[MOST + 1];
+	static std::vector<float>	colors;								// may be brighter than a vertex can be
+	static std::vector<char>	seen;
+	const swfx::Vec3			eye = In( rd->vieworg, 1 / UNITS );
+	const swfx::Small			*small[2] = { NULL, NULL };
+
+	if ( s.layers == 2 && s.join != 'a' ) for ( int k = 0; k < 2; k++ ) small[k] = SmallOf( s.layer[k].image );
+	for ( size_t i = 0; i < spots.size(); i++ ) {
+		const swfx::Vec3	view = eye - spots[i].p;
+		const float			size = sqrtf( Dot( view, view ) );
+		spots[i].toEye = size > 0 ? view * ( 1 / size ) : swfx::Vec3( 0, 1, 0 );
+	}
+	const int passes = s.Passes( small );
+	for ( int pass = 0; pass < passes; pass++ ) {
+		const qhandle_t	shader = Material( s.layer[s.Drawn( pass, small )].material, 'd' );
+		float			bright = 0;
+		if ( !shader ) continue;
+		lit.resize( spots.size() );
+		seen.resize( spots.size() );
+		colors.resize( spots.size() * 3 );
+		for ( size_t i = 0; i < spots.size(); i++ ) {
+			float rgba[4];
+			seen[i] = s.At( pass, small, spots[i], lit[i].st, rgba );
+			Out( spots[i].p + spots[i].normal * ( lift / UNITS ), UNITS, lit[i].xyz );
+			lit[i].modulate[3] = Byte( rgba[3] );
+			for ( int k = 0; k < 3; k++ ) colors[i * 3 + k] = rgba[k];
+			if ( seen[i] ) bright = Q_max( bright, Q_max( rgba[0], Q_max( rgba[1], rgba[2] ) ) );
+		}
+		const int times = s.additive ? Com_Clampi( 1, BRIGHTEST, (int)ceilf( bright - 0.01f ) ) : 1;
+		for ( size_t i = 0; i < spots.size(); i++ ) for ( int k = 0; k < 3; k++ ) lit[i].modulate[k] = Byte( colors[i * 3 + k] / times );
+		for ( int k = 3; k <= MOST; k++ ) piles[k].clear();
+		for ( size_t i = 0, first = 0; i < pieces; i++ ) {
+			const int	n = counts ? counts[i] : 3;
+			const size_t at = first;
+			bool		any = false;
+			first += n;
+			if ( n > MOST ) continue;
+			for ( int q = 0; q < n; q++ ) any |= seen[corners ? corners[at + q] : at + q] != 0;
+			if ( !any ) continue;
+			if ( corners ) {									// the far side of a body
+				const swfx::Vec3 &o = spots[corners[at]].p, e = spots[corners[at + 1]].p - o, g = spots[corners[at + 2]].p - o, v = eye - o;
+				if ( ( g.y * e.z - g.z * e.y ) * v.x + ( g.z * e.x - g.x * e.z ) * v.y + ( g.x * e.y - g.y * e.x ) * v.z <= 0 ) continue;
+			}
+			if ( world->triangles >= MAX_QUADS ) {
+				world->dropped++;
+				continue;
+			}
+			world->triangles += times;
+			for ( int q = 0; q < n; q++ ) piles[n].push_back( lit[corners ? corners[at + q] : at + q] );
+		}
+		for ( int t = 0; t < times; t++ ) {
+			for ( int k = 3; k <= MOST; k++ ) if ( !piles[k].empty() ) re->AddPolyToScene( shader, k, &piles[k][0], (int)( piles[k].size() / k ) );
+		}
+	}
+}
+
+static void DrawShine( const swfx::Shine &s, Playing &p, const refdef_t *rd ) {
+	const int now = theFxHelper.GetTime();
+	if ( s.onto & swfx::Shine::MODELS ) Tell( "projectors that shine on the effect's own models are not drawn yet" );
+	if ( rd->rdflags & RDF_NOWORLDMODEL ) return;
+	for ( int k = 0; k < 2; k++ ) {							// characters around them are not looked for: only these two are known
+		if ( !( s.onto & ( k ? swfx::Shine::TARGET | swfx::Shine::OTHERS : swfx::Shine::CASTER | swfx::Shine::OTHERS ) ) ) continue;
+		p.bodies[k] = true;
+		Figure *f = p.figure[k];
+		if ( !f || f->time != now || f->tris.empty() || ( k && f == p.figure[0] && ( s.onto & ( swfx::Shine::CASTER | swfx::Shine::OTHERS ) ) ) ) continue;
+		Lay( s, rd, f->spots, NULL, &f->tris[0], f->tris.size() / 3, f->lod ? 1.0f : 0.4f );	// a coarser body than the one that is seen dips into it
+	}
+	if ( !( s.onto & swfx::Shine::WORLD ) ) return;
+
+	Cutting &c = world->cuts[s.id];
+	if ( !c.used || c.two != s.two || !Same( c.at.pos, s.at.pos, 0.0005f ) || !Same( c.at.ax, s.at.ax, 0.002f ) || !Same( c.at.az, s.at.az, 0.002f ) || !Same( c.reach, s.reach, 0.0005f ) ) {
+		CutMap( s, c );
+	}
+	c.used = cls.framecount;
+	if ( !c.counts.empty() ) Lay( s, rd, c.spots, &c.counts[0], NULL, c.counts.size(), 0 );
+}
+
 // Loops have to be named in every frame; other sounds are started once, moved along, and cut when their part stops if the event says so.
 static void Hear( Playing &p ) {
 	static const vec3_t still = { 0, 0, 0 };
@@ -643,6 +1031,7 @@ void CL_SwtorFx_Render( void ) {
 	if ( !world || !rd ) return;
 	const int now = theFxHelper.GetTime();
 	world->list.Clear();
+	world->owners.clear();
 	world->particles = 0;
 
 	for ( int i = 0; i < MAX_INSTANCES; i++ ) {
@@ -675,6 +1064,8 @@ void CL_SwtorFx_Render( void ) {
 		world->particles += p->run->Particles();
 		if ( world->heard != cls.framecount ) Hear( *p );
 		p->run->Draw( world->list );
+		world->owners.resize( world->list.shines.size(), p );
+		p->bodies[0] = p->bodies[1] = false;
 	}
 	world->heard = cls.framecount;
 	TellProblems();
@@ -682,6 +1073,21 @@ void CL_SwtorFx_Render( void ) {
 	const swfx::DrawList &d = world->list;
 	quads.clear();
 	world->triangles = 0;
+	for ( size_t i = 0; i < d.shines.size(); i++ ) DrawShine( d.shines[i], *world->owners[i], rd );
+	for ( std::map<const void *, std::unique_ptr<Figure> >::iterator it = world->figures.begin(); it != world->figures.end(); ) {
+		if ( abs( now - it->second->time ) < 2000 ) {
+			++it;
+			continue;
+		}
+		for ( int i = 0; i < MAX_INSTANCES; i++ ) for ( int k = 0; k < 2; k++ ) {
+			if ( world->playing[i] && world->playing[i]->figure[k] == it->second.get() ) world->playing[i]->figure[k] = NULL;
+		}
+		world->figures.erase( it++ );
+	}
+	for ( std::map<int, Cutting>::iterator it = world->cuts.begin(); it != world->cuts.end(); ) {
+		if ( cls.framecount - it->second.used > 2 ) world->cuts.erase( it++ );
+		else ++it;
+	}
 	for ( size_t i = 0; i < d.meshes.size(); i++ ) DrawMesh( d.meshes[i], rd );
 	for ( size_t i = 0; i < d.sprites.size(); i++ ) DrawSprite( d.sprites[i], rd );
 	for ( size_t i = 0; i < d.strips.size(); i++ ) DrawStrip( d.strips[i], rd );

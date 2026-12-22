@@ -727,6 +727,8 @@ typedef struct cgameImport_s {
 		const char *	(*SWTORFX_Bone)							( int inst, qboolean target, int index );	// the bones that it asks for; NULL after the last
 		void			(*SWTORFX_Place)						( int inst, qboolean target, int index, const vec3_t origin, const matrix3_t axis );	// index -1: the ground point
 		void			(*SWTORFX_Param)						( int inst, const char *name, const char *value );
+		// NicJK engine only (cvar nicjk_cgext >= 3): the figure on that side as it stands now, for effects that shine on its body
+		void			(*SWTORFX_Figure)						( int inst, qboolean target, void *ghoul2, const vec3_t angles, const vec3_t origin, const vec3_t scale, int time );
 	} ext;
 } cgameImport_t;
 

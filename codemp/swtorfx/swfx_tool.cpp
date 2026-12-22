@@ -142,6 +142,21 @@ static void Json( const swfx::DrawList &d, double t ) {
 		const swfx::Lamp &l = d.lamps[i];
 		printf( "%s[%g,%g,%g,%g,%g,%g,%g]", i ? "," : "", l.pos.x, l.pos.y, l.pos.z, l.range, l.color[0], l.color[1], l.color[2] );
 	}
+	printf( "],\"shines\":[" );
+	for ( size_t i = 0; i < d.shines.size(); i++ ) {
+		const swfx::Shine &s = d.shines[i];
+		printf( "%s{\"onto\":%d,\"join\":\"%c\",\"additive\":%d,\"two\":%d,\"reach\":[%g,%g,%g],\"pos\":[%g,%g,%g],\"z\":[%g,%g,%g],\"layers\":[", i ? "," : "", s.onto, s.join,
+			s.additive, s.two, s.reach.x, s.reach.y, s.reach.z, s.at.pos.x, s.at.pos.y, s.at.pos.z, s.at.az.x, s.at.az.y, s.at.az.z );
+		for ( int k = 0; k < s.layers; k++ ) {
+			const swfx::Shine::Layer &l = s.layer[k];
+			const swfx::Vec3 up( 0, 1, 0 );
+			float uv[2], c[4];
+			l.At( swfx::Spot( l.at.pos, up, up ), 0, s.two, uv, c );				// in its middle, on level ground, seen from above
+			printf( "%s{\"shape\":\"%c\",\"image\":\"%s\",\"half\":[%g,%g,%g],\"x\":[%g,%g,%g],\"color\":[%g,%g,%g,%g],\"uv\":[%g,%g],\"middle\":%g}", k ? "," : "", l.shape, l.image.c_str(), l.half.x, l.half.y,
+				l.half.z, l.at.ax.x, l.at.ax.y, l.at.ax.z, l.color[0], l.color[1], l.color[2], l.color[3], uv[0], uv[1], c[3] );
+		}
+		printf( "]}" );
+	}
 	printf( "]}\n" );
 }
 
@@ -246,6 +261,10 @@ static std::string DrawOne( const swfx::Graph &g, swfx::Library &lib ) {
 			const float v[] = { m.at.pos.x, m.at.pos.y, m.at.pos.z, m.at.ax.x, m.at.ay.y, m.at.az.z, m.scale[0], m.scale[1], m.scale[2], m.color[0], m.color[1], m.color[2], m.color[3] };
 			for ( size_t k = 0; k < sizeof( v ) / sizeof( v[0] ); k++ ) wild += !Fine( v[k] );
 		}
+		for ( size_t i = 0; i < d.shines.size(); i++ ) {
+			const swfx::Shine &s = d.shines[i];
+			wild += !Fine( s.reach.x ) || !Fine( s.reach.y ) || !Fine( s.reach.z ) || !Fine( s.layer[0].color[0] ) || !Fine( s.layer[0].at.pos.x ) || !Fine( s.layer[0].start );
+		}
 		for ( size_t i = 0; i < d.lamps.size(); i++ ) wild += !Fine( d.lamps[i].pos.x ) || !Fine( d.lamps[i].range ) || !Fine( d.lamps[i].color[0] );
 	}
 	char line[256];
@@ -346,6 +365,46 @@ int main( int argc, char **argv ) {
 			if ( damage ) printf( "  %d of 3000 damaged copies were still readable\n", taken );
 		}
 		return bad ? 1 : 0;
+	}
+	if ( argc == 15 && !strcmp( argv[1], "spot" ) ) {			// spot <shape> <tile u v> <half x y z> <point x y z> <normal x y z> <falloff>: its places on the picture and their weights
+		float a[12];
+		for ( int i = 0; i < 12; i++ ) a[i] = (float)atof( argv[3 + i] );
+		swfx::Shine::Layer l;
+		l.shape = argv[2][0];
+		l.tile[0] = a[0];
+		l.tile[1] = a[1];
+		l.scroll[0] = l.scroll[1] = 0;
+		l.half = swfx::Vec3( a[2], a[3], a[4] );
+		for ( int i = 0; i < 4; i++ ) l.color[i] = 1;
+		l.start = a[11] > 0 ? 1.0f : -2.0f;
+		l.stop = a[11] > 0 ? 0.0f : -3.0f;
+		l.facing = l.edge = 1;
+		const swfx::Spot x( swfx::Vec3( a[5], a[6], a[7] ), swfx::Vec3( a[8], a[9], a[10] ), swfx::Vec3( 0, 1, 0 ) );
+		printf( "[" );
+		for ( int i = 0; i < l.Planes(); i++ ) {
+			float uv[2], c[4];
+			l.At( x, i, false, uv, c );
+			printf( "%s[%g,%g,%g]", i ? "," : "", uv[0], uv[1], c[3] );
+		}
+		printf( "]\n" );
+		return 0;
+	}
+	if ( argc >= 13 && !strcmp( argv[1], "cut" ) ) {			// cut <reach x> <reach y> <points>: a surface in the cells of a projector that looks down
+		swfx::Shine s;
+		std::vector<swfx::Vec3> in, out;
+		std::vector<int> counts;
+		s.at = swfx::Frame().Child( swfx::Vec3(), swfx::Vec3( -90, 0, 0 ) );
+		s.reach = swfx::Vec3( (float)atof( argv[2] ), (float)atof( argv[3] ), 1 );
+		for ( int i = 4; i + 2 < argc; i += 3 ) in.push_back( swfx::Vec3( (float)atof( argv[i] ), (float)atof( argv[i + 1] ), (float)atof( argv[i + 2] ) ) );
+		s.Cut( &in[0], (int)in.size(), out, counts );
+		printf( "[" );
+		for ( size_t i = 0, k = 0; i < counts.size(); i++ ) {
+			printf( "%s[", i ? "," : "" );
+			for ( int c = 0; c < counts[i]; c++, k++ ) printf( "%s[%g,%g,%g]", c ? "," : "", out[k].x, out[k].y, out[k].z );
+			printf( "]" );
+		}
+		printf( "]\n" );
+		return 0;
 	}
 	if ( argc == 2 && !strcmp( argv[1], "drawbulk" ) ) {		// in: path, source. Out: "=sprites strips meshes lamps points wild dropped frames done size ms", or "!error"
 		PipeFiles files;

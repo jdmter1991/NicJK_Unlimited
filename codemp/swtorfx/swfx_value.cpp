@@ -331,6 +331,8 @@ std::string MaterialKey( const std::string &texture, const std::string &hue, Ble
 	return KeyText( Lookup3( texture + "|" + hue + tail ) );
 }
 
+std::string ImageKey( const std::string &texture, const std::string &hue ) { return KeyText( Lookup3( texture + "|" + hue ) ); }
+
 // ---------------------------------------------------------------- .prt
 Prt::Prt() : type( PT_DUMMY ), number( 1 ), maxActive( 1000 ), perMeter( 0 ), updates( 30 ), shape( SH_POINT ), linked( false ), subFrame( false ),
 	runUp( false ), momentum( false ), alignNormal( false ), resize( false ), rescale( false ), useHue( false ), twoSided( true ), ignoreFog( false ),

@@ -112,6 +112,15 @@ struct Instance::Shown {						// a model that is a part of the effect
 	char		inCurve, outCurve;
 };
 
+struct Instance::Thrower {						// a projector
+	int			node;
+	bool		stopped;
+	ticks_t		begin, end;
+	Value		in, out;						// its fading, 0 to 1
+	Shine		shine;							// what does not change
+	struct Layer { Value color, power, turn, degrees, scale, place, facing, edge; float rate[2]; bool turns; } layer[2];
+};
+
 struct Instance::Arc {
 	int			node;
 	bool		stopped;
@@ -160,6 +169,8 @@ void Instance::Kill() {
 	for ( size_t i = 0; i < children.size(); i++ ) delete children[i];
 	for ( size_t i = 0; i < models.size(); i++ ) delete models[i];
 	models.clear();
+	for ( size_t i = 0; i < throwers.size(); i++ ) delete throwers[i];
+	throwers.clear();
 	sources.clear();
 	arcs.clear();
 	children.clear();
@@ -181,7 +192,7 @@ int Instance::Particles() const {
 }
 
 bool Instance::Done() const {
-	return effect.Done() && sources.empty() && arcs.empty() && models.empty() && children.empty();
+	return effect.Done() && sources.empty() && arcs.empty() && models.empty() && throwers.empty() && children.empty();
 }
 
 Instance::Source *Instance::AddSource( int node, const Prt *def, const Frame &at, ticks_t when, int level ) {
@@ -323,6 +334,12 @@ void Instance::PartStarted( int node ) {
 		m->inCurve = CurveOf( n.Value( "_fxFadeInCurve" ) );
 		m->outCurve = CurveOf( n.Value( "_fxFadeOutCurve" ) );
 		models.push_back( m );
+	} else if ( n.kind == K_PROJECTOR ) {
+		if ( (int)throwers.size() >= limits.emitters ) {
+			dropped++;
+			return;
+		}
+		throwers.push_back( NewThrower( node ) );
 	} else if ( ( n.kind == K_SOUND3D || n.kind == K_SOUND ) && res && *res ) {
 		Noise s;
 		s.id = Mix( seed, 0x50000000u + ++noiseCount );
@@ -333,6 +350,120 @@ void Instance::PartStarted( int node ) {
 		s.begin = effect.Now();
 		noises.push_back( s );
 	}
+}
+
+// The angles are those between the surface and the direction of the projector; 90 and more takes in all that faces it.
+static float Slope( const Node &n, const std::string &field, float otherwise ) {
+	const float a = FieldNum( n, field.c_str(), otherwise );
+	return cosf( std::max( 0.0f, std::min( a, 180.0f ) ) * 0.01745329252f );
+}
+
+bool ProjectorLayers( const Node &n, std::string texture[2], std::string hue[2] ) {
+	const char *shape = n.Value( "_fxProjectionShape" );
+	const bool two = shape && ( !strcmp( shape, "DUAL_PLANAR" ) || !strcmp( shape, "STATICCUBE_PLANAR" ) );
+	for ( int i = 0; i < 2; i++ ) {
+		const std::string tail = i ? "_layer1" : "";
+		const char *t = n.Value( ( "_fxProjectionTexture" + tail ).c_str() ), *h = n.Value( ( "_fxProjectorHueRamp" + tail ).c_str() );
+		texture[i] = i && !two ? "" : TexturePath( t ? t : "" );
+		hue[i] = h && FieldTrue( n, ( "_fxProjectorUseHueing" + tail ).c_str() ) ? h : "";
+	}
+	return !texture[0].empty() || !texture[1].empty();
+}
+
+Instance::Thrower *Instance::NewThrower( int node ) {
+	const Node	&n = effect.GetGraph().nodes[node];
+	Thrower		*t = new Thrower;
+	Shine		&s = t->shine;
+	std::string	texture[2], hue[2];
+	const char	*in = n.Value( "_fxHowToStart" ), *out = n.Value( "_fxHowToStop" ), *type = n.Value( "_fxProjectionType" ), *join = n.Value( "_fxBlendMode_layer1" ),
+				*two = n.Value( "_fxProjectTwoSided" ), *shape = n.Value( "_fxProjectionShape" ), *objects = n.Value( "_fxProjectOnObjects" );
+
+	t->node = node;
+	t->stopped = false;
+	t->begin = t->end = effect.Now();
+	if ( in && !strcmp( in, "FADEIN" ) ) t->in.Parse( n.Value( "_fxFadeIn" ), NULL );
+	if ( out && !strcmp( out, "FADEOUT" ) ) t->out.Parse( n.Value( "_fxFadeOut" ), NULL );
+	s.id = (int)( Mix( seed, 0x70000000u + node ) & 0x7FFFFFFF );
+	s.additive = !type || strcmp( type, "ALPHABLEND" );
+	s.join = join && !strcmp( join, "MULT" ) ? 'm' : join && !strcmp( join, "ALPHABLEND" ) ? 'b' : 'a';
+	s.two = !two || ( *two != 'f' && *two != 'F' );
+	s.order = (int)FieldNum( n, "_fxDrawOrder", 0 );
+	s.onto = 0;
+	if ( FieldTrue( n, "_fxProjectOnModelsInFxOnly" ) ) s.onto = Shine::MODELS;
+	else if ( !objects || ( *objects != 'f' && *objects != 'F' ) || FieldTrue( n, "_fxProjectOnHeightmaps" ) ) s.onto = Shine::WORLD;
+	if ( FieldTrue( n, "_fxProjectOnCaster" ) ) s.onto |= Shine::CASTER;
+	if ( FieldTrue( n, "_fxProjectOnTarget" ) ) s.onto |= Shine::TARGET;
+	if ( FieldTrue( n, "_fxProjectOnCharacters" ) ) s.onto |= Shine::OTHERS;
+	ProjectorLayers( n, texture, hue );
+	s.layers = 0;
+	for ( int i = 0; i < 2; i++ ) {
+		const std::string	tail = i ? "_layer1" : "";
+		if ( texture[i].empty() ) continue;
+		Shine::Layer	&l = s.layer[s.layers];
+		Thrower::Layer	&v = t->layer[s.layers++];
+		l.material = MaterialKey( texture[i], hue[i], BL_SRCALPHA, s.additive ? BL_ONE : BL_INVSRCALPHA, false, true );
+		l.image = ImageKey( texture[i], hue[i] );
+		l.shape = i || !shape ? 'p' : !strncmp( shape, "STATICCUBE", 10 ) ? 's' : !strcmp( shape, "CUBE" ) ? 'c' : !strcmp( shape, "UVSPACE" ) ? 'u' : 'p';
+		l.start = Slope( n, "_fxFalloffAngleStart" + tail, 20 );
+		l.stop = Slope( n, "_fxFalloffAngleStop" + tail, 60 );
+		v.facing.Parse( n.Value( ( "_fxFresnelFacing" + tail ).c_str() ), NULL );
+		v.edge.Parse( n.Value( ( "_fxFresnelEdge" + tail ).c_str() ), NULL );
+		l.tile[0] = FieldNum( n, ( "_fxUTileRate" + tail ).c_str(), 1 );
+		l.tile[1] = FieldNum( n, ( "_fxVTileRate" + tail ).c_str(), 1 );
+		v.rate[0] = FieldNum( n, ( "_fxUScrollRate" + tail ).c_str(), 0 );
+		v.rate[1] = FieldNum( n, ( "_fxVScrollRate" + tail ).c_str(), 0 );
+		v.color.Parse( n.Value( ( "_fxProjectionColor" + tail ).c_str() ), NULL );
+		v.power.Parse( n.Value( ( "_fxProjectionColorIntensity" + tail ).c_str() ), NULL );
+		v.turn.Parse( n.Value( ( "_fxAnimatedRotation" + tail ).c_str() ), NULL );
+		v.degrees.Parse( n.Value( ( "_fxAnimatedFullRotationDeg" + tail ).c_str() ), NULL );
+		v.scale.Parse( n.Value( ( "_fxAnimatedScale" + tail ).c_str() ), NULL );
+		v.place.Parse( n.Value( ( "_fxAnimatedPosition" + tail ).c_str() ), NULL );
+		v.turns = v.turn.Set() || v.degrees.Set();
+	}
+	return t;
+}
+
+void Instance::DrawThrower( const Thrower &t, DrawList &out ) const {
+	const Vec3	size = Mul( effect.Size( t.node ), 0.5f );
+	const float	age = Sec( last - t.begin );
+	float		fade = effect.Fade( t.node ), most[3] = { 0, 0, 0 };
+	bool		seen = false;
+	Shine		s = t.shine;
+
+	if ( !s.layers ) return;
+	fade *= t.in.Num( age, 1, seed, 1 );
+	if ( t.stopped ) fade *= t.out.Num( Sec( last - t.end ), 1, seed, 1 );
+	s.at = effect.Where( t.node );
+	for ( int i = 0; i < s.layers; i++ ) {
+		Shine::Layer			&l = s.layer[i];
+		const Thrower::Layer	&v = t.layer[i];
+		Vec3	turn, k( 1, 1, 1 ), move;
+		float	f[3];
+		Vec( v.degrees, age, 1, seed, turn );
+		turn.z += v.turn.Num( age, 1, seed, 0 ) * 57.29577951f;
+		if ( v.scale.Eval( age, 1, seed, f, 3 ) ) k = Vec3( f[0], f[1], f[2] );
+		Vec( v.place, age, 1, seed, move );
+		l.at = s.at.Child( Each( move, size ), turn );
+		l.half = Each( size, k );
+		l.half = Vec3( fabsf( l.half.x ), fabsf( l.half.y ), fabsf( l.half.z ) );
+		l.color[0] = l.color[1] = l.color[2] = l.color[3] = 1;
+		v.color.Eval( age, 1, seed, l.color, 4 );
+		const float power = v.power.Num( age, 1, seed, 1 );
+		l.facing = v.facing.Num( age, 1, seed, 1 );
+		l.edge = v.edge.Num( age, 1, seed, 1 );
+		for ( int c = 0; c < 3; c++ ) l.color[c] *= power;
+		if ( i == 0 || s.join != 'm' ) l.color[3] *= fade;
+		for ( int c = 0; c < 2; c++ ) l.scroll[c] = (float)fmod( (double)v.rate[c] * age, 1.0 );
+		const bool shows = l.color[3] > 0.002f && l.half.x > 0 && l.half.y > 0 && l.half.z > 0 && ( !s.additive || l.color[0] + l.color[1] + l.color[2] > 0.002f );
+		seen = i && s.join == 'm' ? seen && shows : seen || shows;
+		const float	across = v.turns ? sqrtf( l.half.x * l.half.x + l.half.y * l.half.y ) : 0, all = v.degrees.Set() ? Len( l.half ) : 0;
+		const Vec3	d = Sub( l.at.pos, s.at.pos );
+		most[0] = std::max( most[0], std::max( all, std::max( across, l.half.x ) ) + fabsf( Dot( d, s.at.ax ) ) );
+		most[1] = std::max( most[1], std::max( all, std::max( across, l.half.y ) ) + fabsf( Dot( d, s.at.ay ) ) );
+		most[2] = std::max( most[2], std::max( all, l.half.z ) + fabsf( Dot( d, s.at.az ) ) );
+	}
+	s.reach = Vec3( most[0], most[1], most[2] );
+	if ( seen && fade > 0 ) out.shines.push_back( s );
 }
 
 void Instance::PartStopped( int node ) {
@@ -357,6 +488,11 @@ void Instance::PartStopped( int node ) {
 		if ( models[i]->node != node || models[i]->stopped ) continue;
 		models[i]->stopped = true;
 		models[i]->end = effect.Now();
+	}
+	for ( size_t i = 0; i < throwers.size(); i++ ) {
+		if ( throwers[i]->node != node || throwers[i]->stopped ) continue;
+		throwers[i]->stopped = true;
+		throwers[i]->end = effect.Now();
 	}
 	for ( size_t i = 0; i < noises.size(); i++ ) {
 		if ( noises[i].node == node ) noises[i].on = false;
@@ -690,6 +826,12 @@ void Instance::Advance( ticks_t dt ) {
 			models.erase( models.begin() + i );
 		} else i++;
 	}
+	for ( size_t i = 0; i < throwers.size(); ) {
+		if ( throwers[i]->stopped && Sec( to - throwers[i]->end ) >= throwers[i]->out.Seconds() ) {
+			delete throwers[i];
+			throwers.erase( throwers.begin() + i );
+		} else i++;
+	}
 	for ( size_t i = 0; i < children.size(); ) {
 		if ( children[i]->end && children[i]->end <= to ) children[i]->run.Stop();
 		children[i]->run.Advance( dt );
@@ -939,6 +1081,7 @@ void Instance::Draw( DrawList &out ) const {
 		for ( int q = 0; q < 3; q++ ) l.color[q] = c[q] * power;
 		if ( power > 0 && l.range > 0 ) out.lamps.push_back( l );
 	}
+	for ( size_t i = 0; i < throwers.size(); i++ ) DrawThrower( *throwers[i], out );
 	for ( size_t i = 0; i < children.size(); i++ ) children[i]->run.Draw( out );
 }
 

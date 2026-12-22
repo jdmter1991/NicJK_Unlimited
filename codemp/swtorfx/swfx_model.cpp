@@ -108,13 +108,7 @@ Model::Motion::Motion( const Layer &l, double seconds ) {
 void Model::Layer::At( float u, float v, float rgba[4] ) const {
 	for ( int k = 0; k < 4; k++ ) rgba[k] = 1;
 	if ( grid.empty() ) return;
-	u = ( u - floorf( u ) ) * GRID - 0.5f;
-	v = ( v - floorf( v ) ) * GRID - 0.5f;
-	const int	x = (int)floorf( u ), y = (int)floorf( v );
-	const float	fx = u - x, fy = v - y;
-	const int	x0 = x & ( GRID - 1 ), x1 = ( x + 1 ) & ( GRID - 1 ), y0 = ( y & ( GRID - 1 ) ) * GRID, y1 = ( ( y + 1 ) & ( GRID - 1 ) ) * GRID;
-	const unsigned char *a = &grid[( y0 + x0 ) * 4], *b = &grid[( y0 + x1 ) * 4], *c = &grid[( y1 + x0 ) * 4], *d = &grid[( y1 + x1 ) * 4];
-	for ( int k = 0; k < 4; k++ ) rgba[k] = ( ( a[k] * ( 1 - fx ) + b[k] * fx ) * ( 1 - fy ) + ( c[k] * ( 1 - fx ) + d[k] * fx ) * fy ) / 255;
+	SmallAt( &grid[0], u, v, rgba );
 }
 
 // How far the colour has gone from the first to the second. facing = the cosine between the normal and the way to the eye.

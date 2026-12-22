@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import struct
 import sys
 import zipfile
 from typing import Dict, List, NamedTuple, Optional, Tuple
@@ -101,6 +102,28 @@ def of_zap(n: graph.Node) -> Optional[Material]:
                     "SRCALPHA", "INVSRCALPHA" if yes("_fxUseAlphaBlend") else "ONE", n.value("_fxBloomMode") != "NONE", True)
 
 
+def of_projector(n: graph.Node) -> List[Material]:
+    """One for each of its layers that has a picture; the second one counts only where the shape has two."""
+    out = []
+    for tail in ("", "_layer1") if n.value("_fxProjectionShape") in ("DUAL_PLANAR", "STATICCUBE_PLANAR") else ("",):
+        texture = (n.value("_fxProjectionTexture" + tail) or "").strip()
+        if texture:
+            hue = n.value("_fxProjectorHueRamp" + tail) if (n.value("_fxProjectorUseHueing" + tail) or "")[:1] in ("t", "T") else ""
+            out.append(Material(vpath.texture(texture).path, hue or "", "SRCALPHA", "INVSRCALPHA" if n.value("_fxProjectionType") == "ALPHABLEND" else "ONE",
+                                False, True))
+    return out
+
+
+def small(png: bytes) -> bytes:
+    """The picture in 32 x 32 colours, and how much that has cost it: the engine looks it up at corners where it multiplies two layers."""
+    im = Image.open(io.BytesIO(png)).convert("RGBA")
+    a = np.asarray(im).astype(np.float32) / 255
+    g = model._grid(a)
+    back = np.dstack([np.asarray(Image.fromarray(g[..., k]).resize(im.size, Image.BILINEAR)) for k in range(4)]).astype(np.float32) / 255
+    lost = float(np.abs(a[..., :3] * a[..., 3:] - back[..., :3] * back[..., 3:]).mean())
+    return b"SWG1" + struct.pack("<f", min(lost, 1.0)) + g.tobytes()
+
+
 def ramp(raw: str) -> Tuple[np.ndarray, str]:
     """256 colours by brightness, and a remark when the ramp could not be used as written."""
     v, note = values.parse(raw), ""
@@ -139,8 +162,8 @@ def bake(dds: bytes, hue: str) -> Tuple[bytes, str]:
     return out.getvalue(), note
 
 
-def shader(m: Material) -> str:
-    return (f"swtorfx/m/{m.key}\n{{\n\tcull\ttwosided\n\t{{\n\t\tmap swtorfx/t/{m.image}.png\n\t\tblendFunc {SRC[m.src]} {DST[m.dst]}\n"
+def shader(m: Material, decal: bool = False) -> str:
+    return (f"swtorfx/{'d' if decal else 'm'}/{m.key}\n{{\n\tcull\ttwosided\n{chr(9) + 'polygonOffset' + chr(10) if decal else ''}\t{{\n\t\tmap swtorfx/t/{m.image}.png\n\t\tblendFunc {SRC[m.src]} {DST[m.dst]}\n"
             f"\t\trgbGen vertex\n\t\talphaGen vertex\n{chr(9) * 2 + 'glow' + chr(10) if m.glow else ''}\t}}\n}}\n")
 
 
@@ -151,7 +174,8 @@ class Pack:
         self.effects: Dict[str, dict] = {}
         self.aliases: Dict[str, str] = {}
         self.materials: Dict[str, Material] = {}
-        self.shaders: Dict[str, str] = {}               # of models
+        self.shaders: Dict[str, str] = {}               # of models and projectors
+        self.decals: set = set()
         self.models: Dict[str, bool] = {}
         self.notes: List[str] = []
 
@@ -176,6 +200,14 @@ class Pack:
             if remark:
                 self.note(f"{where}: {remark}")
         self.materials[m.key] = m
+
+    def decal(self, m: Material, where: str):
+        self.material(m, where)
+        picture = self.files.get(f"swtorfx/t/{m.image}.png")
+        if picture and m.key not in self.decals:
+            self.files[f"swtorfx/g/{m.image}.grid"] = small(picture)
+            self.decals.add(m.key)
+            self.shaders["d/" + m.key] = shader(m, True)
 
     def model(self, name: str, where: str):
         if not name.strip():
@@ -234,6 +266,9 @@ class Pack:
                 for n in g.nodes:
                     if n.kind == "zap":
                         self.material(of_zap(n), f"{p}/{n.name}")
+                    elif n.kind == "projector":
+                        for m in of_projector(n):
+                            self.decal(m, f"{p}/{n.name}")
                     elif n.kind == "model":
                         self.model(n.value("_fxResourceName") or "", f"{p}/{n.name}")
                     elif n.kind in ("sound3d", "sound"):

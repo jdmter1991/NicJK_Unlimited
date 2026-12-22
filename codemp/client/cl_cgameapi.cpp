@@ -1939,7 +1939,8 @@ void CL_BindCGame( void ) {
 		cgi.ext.SWTORFX_Bone					= CL_SwtorFx_Bone;
 		cgi.ext.SWTORFX_Place					= CL_SwtorFx_Place;
 		cgi.ext.SWTORFX_Param					= CL_SwtorFx_Param;
-		Cvar_Get( "nicjk_cgext", "2", CVAR_ROM ); // tells the cgame the ext calls above exist
+		cgi.ext.SWTORFX_Figure					= CL_SwtorFx_Figure;
+		Cvar_Get( "nicjk_cgext", "3", CVAR_ROM ); // tells the cgame the ext calls above exist
 
 		GetCGameAPI = (GetCGameAPI_t)cgvm->GetModuleAPI;
 		ret = GetCGameAPI( CGAME_API_VERSION, &cgi );

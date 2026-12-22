@@ -553,6 +553,7 @@ if(BuildMPEngine)
 		"${MPDir}/swtorfx/swfx_graph.cpp"
 		"${MPDir}/swtorfx/swfx_model.cpp"
 		"${MPDir}/swtorfx/swfx_particle.cpp"
+		"${MPDir}/swtorfx/swfx_shine.cpp"
 		"${MPDir}/swtorfx/swfx_run.cpp"
 		"${MPDir}/swtorfx/swfx_value.cpp"
 		)

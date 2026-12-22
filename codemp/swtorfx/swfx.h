@@ -285,6 +285,7 @@ public:
 	bool Set() const { return curve ? !keys.empty() : count > 0; }
 	bool Moves() const { return curve; }
 	bool HasRandom() const { return random; }
+	float Seconds() const { return curve ? seconds : 0; }	// how long a curve with a length of its own runs
 	bool Repeats() const { return curve && end != 'O'; }	// begins again, or runs back, after its end
 	// n numbers at this age. The same seed gives the same random picks at every age. False when the value is not set.
 	bool Eval( float age, float life, uint32_t seed, float *out, int n ) const;
@@ -366,6 +367,8 @@ std::string KeyText( uint64_t key );						// 16 hexadecimal digits
 // The name of the texture that has its hue ramp baked in: 16 digits. tools/swtorfx/pack.py makes the same names.
 std::string MaterialKey( const std::string &texture, const std::string &hue, Blend src, Blend dst, bool glow, bool twoSided );
 struct Node;
+std::string ImageKey( const std::string &texture, const std::string &hue );
+bool ProjectorLayers( const Node &n, std::string texture[2], std::string hue[2] );	// "" for a layer it does not have
 std::string ZapMaterial( const Node &n );					// of a lightning part
 
 class Files {
@@ -474,13 +477,67 @@ struct Lamp {
 	float	color[3], range;
 };
 
+void SmallAt( const unsigned char *grid, float u, float v, float rgba[4] );
+
+typedef std::vector<Vec3> Poly;
+void Chop( const Poly &in, const Vec3 &axis, float at, float sign, Poly &out );
+
+struct Small {								// a picture made small, to be looked up at the corners of what is drawn
+	float			detail;					// 0 to 1: how much was lost by that
+	unsigned char	grid[Model::GRID * Model::GRID * 4];
+	bool Read( const std::string &data );
+};
+
+/*
+A projector at a moment: one or two pictures thrown along the z axis of a box onto what is inside it.
+The way the layers are worked out is that of the client's shader; what is not known is whether its blending uses the strength once
+or twice, here it is once.
+*/
+struct Spot {								// a point of a surface
+	Vec3	p, normal, toEye;
+	Vec3	rest, restNormal;				// on a figure in the pose its model is kept in; elsewhere the same as p and normal
+	float	st[2];							// where it is on the figure's own pictures
+	Spot() { st[0] = st[1] = 0; }
+	Spot( const Vec3 &at, const Vec3 &n, const Vec3 &eye ) : p( at ), normal( n ), toEye( eye ), rest( at ), restNormal( n ) { st[0] = st[1] = 0; }
+};
+
+struct Shine {
+	enum { CELLS = 16 };
+	enum { WORLD = 1, CASTER = 2, TARGET = 4, OTHERS = 8, MODELS = 16 };
+	struct Layer {
+		std::string	material, image;			// its shader; the name of its small picture
+		Frame		at;
+		Vec3		half;						// half the widths of its box
+		float		color[4], tile[2], scroll[2];
+		float		start, stop;				// cosines between which it fades on slopes
+		float		facing, edge;				// how strong it is seen from the front and from the side
+		// How the picture lies: 'p' along the z axis; 'c' from three sides at once, weighted by the normal; 's' the same on the figure at rest, so that
+		// it moves with the skin; 'u' as the figure's own pictures
+		char		shape;
+		int Planes() const { return shape == 'c' || shape == 's' ? 3 : 1; }
+		void At( const Spot &x, int plane, bool twoSided, float uv[2], float rgba[4] ) const;
+		void Look( const Small &small, const Spot &x, bool twoSided, float rgba[4] ) const;
+	} layer[2];
+	int		id, layers, onto, order;			// id: the same for one projector as long as it shines
+	char	join;								// how the second layer comes to the first: 'a' added, 'm' multiplied, 'b' over it
+	bool	additive, two;
+	Frame	at;									// a box that holds both layers however they turn inside it
+	Vec3	reach;
+
+	int Passes( const Small *const small[2] ) const;
+	int Drawn( int pass, const Small *const small[2], int *plane = NULL ) const;
+	bool At( int pass, const Small *const small[2], const Spot &x, float uv[2], float rgba[4] ) const;
+	void Cut( const Vec3 *points, int count, std::vector<Vec3> &out, std::vector<int> &counts ) const;
+};
+
 struct DrawList {
 	std::vector<Sprite>	sprites;
 	std::vector<Strip>	strips;
 	std::vector<Mesh>	meshes;
 	std::vector<Ribbon>	ribbons;
 	std::vector<Lamp>	lamps;
-	void Clear() { sprites.clear(); strips.clear(); ribbons.clear(); meshes.clear(); lamps.clear(); }
+	std::vector<Shine>	shines;
+	void Clear() { shines.clear(); sprites.clear(); strips.clear(); ribbons.clear(); meshes.clear(); lamps.clear(); }
 };
 
 /*
@@ -531,6 +588,7 @@ private:
 	struct Source;
 	struct Arc;
 	struct Shown;
+	struct Thrower;
 	Library				&lib;
 	Host				&outer;
 	uint32_t			seed, births;
@@ -539,6 +597,7 @@ private:
 	std::vector<Source *> sources;
 	std::vector<Arc *>	arcs;
 	std::vector<Shown *> models;
+	std::vector<Thrower *> throwers;
 	std::vector<Child *> children;
 	std::vector<Noise>	noises;
 	uint32_t			noiseCount;
@@ -558,6 +617,8 @@ private:
 	bool Over( const Source &s ) const;
 	void Rebuild( Arc &a );
 	void DrawArc( const Arc &a, DrawList &out ) const;
+	Thrower *NewThrower( int node );
+	void DrawThrower( const Thrower &t, DrawList &out ) const;
 	Instance( const Instance & );
 	Instance &operator=( const Instance & );
 };
