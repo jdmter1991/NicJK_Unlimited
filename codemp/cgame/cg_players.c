@@ -476,6 +476,30 @@ qboolean CG_OwnSkeletonPlayer( const char *modelName )
 	return BG_OwnSkeletonModel( modelName );
 }
 
+/*
+==================
+CG_OwnSkeletonBolts
+
+NicJK: a model on its own skeleton has none of the game's names for the bone that moves it and for its lower back: SWTOR's
+names, then those of "Revenge of the Sith". Bolts it has already are kept.
+==================
+*/
+static void CG_OwnSkeletonBolts( clientInfo_t *ci, void *ghoul2 )
+{
+	static const char *motion[] = { "Root", "model_root" };
+	static const char *lowerBack[] = { "LowerBack", "Pelvis", "Root", "spine1_g" };
+	int i;
+
+	for ( i = 0; i < (int)ARRAY_LEN( motion ) && ci->bolt_motion == -1; i++ )
+	{
+		ci->bolt_motion = trap->G2API_AddBolt( ghoul2, 0, motion[i] );
+	}
+	for ( i = 0; i < (int)ARRAY_LEN( lowerBack ) && ci->bolt_llumbar == -1; i++ )
+	{
+		ci->bolt_llumbar = trap->G2API_AddBolt( ghoul2, 0, lowerBack[i] );
+	}
+}
+
 static qboolean CG_RegisterClientModelname( clientInfo_t *ci, const char *modelName, const char *skinName, const char *teamName, int clientNum ) {
 	int handle;
 	char		afilename[MAX_QPATH];
@@ -721,17 +745,8 @@ retryModel:
 	ci->bolt_llumbar = trap->G2API_AddBolt(ci->ghoul2Model, 0, "lower_lumbar");
 
 	if (CG_OwnSkeletonPlayer(modelName))
-	{//NicJK: SWTOR's bones for these on a model on its own skeleton
-		if (ci->bolt_motion == -1)
-			ci->bolt_motion = trap->G2API_AddBolt(ci->ghoul2Model, 0, "Root");
-		if (ci->bolt_motion == -1)
-			ci->bolt_motion = trap->G2API_AddBolt(ci->ghoul2Model, 0, "model_root");
-		if (ci->bolt_llumbar == -1)
-			ci->bolt_llumbar = trap->G2API_AddBolt(ci->ghoul2Model, 0, "LowerBack");
-		if (ci->bolt_llumbar == -1)
-			ci->bolt_llumbar = trap->G2API_AddBolt(ci->ghoul2Model, 0, "Pelvis");
-		if (ci->bolt_llumbar == -1)
-			ci->bolt_llumbar = trap->G2API_AddBolt(ci->ghoul2Model, 0, "Root");
+	{
+		CG_OwnSkeletonBolts(ci, ci->ghoul2Model);
 	}
 
 	if (ci->bolt_rhand == -1 || ci->bolt_lhand == -1 || ci->bolt_head == -1 || ci->bolt_motion == -1 || ci->bolt_llumbar == -1)
@@ -13998,6 +14013,10 @@ void CG_ForceFPLSPlayerModel(centity_t *cent, clientInfo_t *ci)
 
 		//We need a lower lumbar bolt for footsteps
 		ci->bolt_llumbar = trap->G2API_AddBolt(ci->ghoul2Model, 0, "lower_lumbar");
+		if (CG_OwnSkeletonPlayer(ci->modelName))
+		{
+			CG_OwnSkeletonBolts(ci, ci->ghoul2Model);
+		}
 
 		CG_CopyG2WeaponInstance(cent, cent->currentState.weapon, ci->ghoul2Model);
 	}
