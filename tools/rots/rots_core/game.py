@@ -54,7 +54,10 @@ class Game:
             with os.fdopen(handle, 'w', encoding='utf8') as out:
                 json.dump({'version': INDEX_VERSION, 'stamp': stamp, 'problems': self.problems, 'index': index}, out,
                           separators=(',', ':'))
-            os.replace(temporary, path)
+            try:
+                os.replace(temporary, path)
+            except OSError:                            # another process reads or writes it: the next run stores it
+                os.remove(temporary)
         return index
 
     def _build_index(self, files):

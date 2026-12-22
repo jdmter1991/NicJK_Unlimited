@@ -1,1 +1,5 @@
 __pycache__/
+*.gla
+*.glm
+*.pk3
+rots.dat

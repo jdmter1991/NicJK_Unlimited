@@ -168,16 +168,16 @@ class Native(GameTest):
 
     # a test for each rig, so that they can run side by side
     def test_human(self):
-        self.compare('rots_human', 45)
+        self.compare('rots_rig_human', 45)
 
     def test_female(self):
-        self.compare('rots_female', 4)
+        self.compare('rots_rig_female', 4)
 
     def test_yoda(self):
-        self.compare('rots_yoda', 4)
+        self.compare('rots_rig_yoda', 4)
 
     def test_grievous(self):
-        self.compare('rots_grievous', 3)
+        self.compare('rots_rig_grievous', 3)
 
     def compare(self, rig_name, wanted):
         """Vertices and weapons of the exported files, posed by Jedi Academy's rules, against the original's own skinning."""

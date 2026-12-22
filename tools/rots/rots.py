@@ -28,6 +28,11 @@ def output_folder(game, folder):
     wanted, forbidden = (os.path.normcase(os.path.realpath(f)) + os.sep for f in (folder, game.folder))
     if wanted.startswith(forbidden):
         raise FormatError('%s lies inside the game folder, which is only read' % folder)
+    above = wanted
+    while above != os.path.dirname(above):
+        above = os.path.dirname(above)
+        if os.path.exists(os.path.join(above, '.git')):
+            raise FormatError('%s lies inside the source code of %s; files made from the game do not belong there' % (folder, above))
     os.makedirs(folder, exist_ok=True)
     return folder
 
@@ -123,7 +128,8 @@ def export_native(game, options):
     if unknown:
         raise FormatError('no body %s; there are %s' % (', '.join(unknown), ', '.join(native.BODIES)))
     only = (lambda clip: any(fnmatch.fnmatchcase(clip, pattern) for pattern in options.clip)) if options.clip else None
-    report = native.export(game, write, 60 // options.rate, options.body, only, None if options.no_lod else _levels_of_detail)
+    report = native.export(game, write, 60 // options.rate, options.body, only, None if options.no_lod else _levels_of_detail,
+                           with_rigs=not options.bodies_only)
     print('\n'.join(report) + '\n%.0f seconds, written to %s' % (time.time() - started, folder))
     return 0
 
@@ -153,6 +159,7 @@ def main(arguments=None):
     sub.add_argument('--clip', action='append', help='only clips with such a name, for example "anakin/*_nav_*"')
     sub.add_argument('--rate', type=int, choices=(30, 60), default=30, help='frames a second in the skeleton file')
     sub.add_argument('--no-lod', action='store_true', help='without lower levels of detail')
+    sub.add_argument('--bodies-only', action='store_true', help='leave the skeletons and their animations as they are')
     options = parser.parse_args(arguments)
     try:
         with Game(options.game, options.cache) as game:

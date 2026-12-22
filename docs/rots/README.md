@@ -16,19 +16,22 @@ copy of the game. The tools only read that copy, they never change it.
 | Part | State |
 |---|---|
 | Readers for the game's archives, meshes, animations and tables | done, tested against real data |
-| Export of 15 bodies with their hilts and 2,759 animations on the original skeletons | done, compared with the original's own skinning; not yet confirmed in the game |
+| Export of 15 bodies with their hilts and 2,759 animations on the original skeletons | done, compared with the original's own skinning; seen in the game with the right pose, textures and hilt (standing only) |
 | Exact motion between two frames (`codemp/rd-common/g2_bonemix.h`) | written for all four renderers, measured; the Vulkan renderer and the dedicated server are built, the others not yet |
-| Original movement and combat | in work: moves are read, the player for them is not written yet |
+| Original movement and combat | in work: the complete reader of the moves and the program part that plays them |
 | JA-native characters, porting tool, menus, comparison with the original | not started |
 
-Nothing can be played yet. All other modes of NicJK behave as before.
+The bodies can be chosen as player models (`rots_anakin`, `rots_yoda` ...), but they only borrow a few animations under Jedi Academy rules; their own combat is not
+there yet. All other modes of NicJK behave as before.
 
 ## Tools
 
     python tools/rots/rots.py check  GAME              checks that all archives are complete and readable
     python tools/rots/rots.py native GAME -o FOLDER    writes the bodies, hilts and animations for NicJK
 
-`GAME` is the folder with the files of the disc. Python 3.9 or newer and numpy are needed.
+    --bodies-only                                      with `native`: leaves the skeletons and animations as they are
+
+The tool refuses to write into the game's folder and into a folder of source code. `GAME` is the folder with the files of the disc. Python 3.9 or newer and numpy are needed.
 
     python -m unittest tests.test_formats              tests without the game (in tools/rots)
     ROTS_GAME=... python -m unittest tests.test_game   tests with your own copy of it

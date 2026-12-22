@@ -6,7 +6,7 @@ bone differs between bodies (Dooku's head, Vader's skirt) the rig holds a copy o
 In a rig every animation stands on the spot and looks forward. The way over the ground and the turns of the whole
 character are left out; the combat code moves the player with them.
 
-  models/players/rots_human/      rots_human.gla, animation.cfg, clips.txt      (the rig)
+  models/players/rots_rig_human/  rots_rig_human.gla, animation.cfg, clips.txt  (the rig)
   models/players/rots_dooku/      model.glm, skins, textures, behavior.beh, rots.cfg, sounds.cfg
   models/weapons2/rots_dooku/     saber_w.glm, texture
   ext_data/sabers/rots.sab, shaders/rots.shader, gfx/rots/shine_*.png
@@ -26,6 +26,7 @@ SAME_PLACE, SAME_TURN = 0.02, 0.0005      # bones that rest closer together than
 TOO_FAR = 400                  # a weapon this far from its hand (units of the game) is broken data
 WEAPONS = {RIGHT_HAND: ('weapon_R', 'wrist_R_g'), LEFT_HAND: ('weapon_L', 'wrist_L_g'),
            LOWER_RIGHT: ('weapon_B_R', 'wrist_B_R_g'), LOWER_LEFT: ('weapon_B_L', 'wrist_B_L_g')}
+MOST_FRAMES = 99999            # G2API_SetBoneAnim takes no higher frame
 TWO_SIDED = 0x20               # flag of a part of a mesh; every cape has it (inferred, not seen in the original's code)
 
 
@@ -33,7 +34,7 @@ class Rig:
     """bodies share the skeleton. grips: the clip from which a hand takes its hold where a clip says nothing."""
 
     def __init__(self, name, bodies, grips, stand_ins):
-        self.name, self.bodies, self.grips, self.stand_ins = 'rots_' + name, bodies, grips, stand_ins
+        self.name, self.bodies, self.grips, self.stand_ins = 'rots_rig_' + name, bodies, grips, stand_ins
 
 
 class Body:
@@ -42,6 +43,9 @@ class Body:
     def __init__(self, title, rules, hilts, voice, stand_in):
         self.title, self.rules, self.hilts, self.voice, self.stand_in = title, rules, hilts, voice, stand_in
 
+
+PORTRAITS = {'obi': 'obiwan01', 'obiold': 'oldobi01', 'obiduel': 'obiwan01', 'obicloak': 'obiwan01', 'dooku': 'dooku01', 'mace': 'mace01',
+             'cin': 'cin01', 'darthvader': 'vader01', 'serra': 'serra01', 'yoda': 'unlock_yoda01', 'grievous': 'grievous01'}
 
 BODIES = {
     'anakin': Body('Anakin Skywalker', 'Anakin', [('lsaberanakin', 'blue')], 'jaden_male', 'jedi_hm'),
@@ -257,6 +261,8 @@ def build_rig(game, rig, step=2, only=None, progress=lambda text: None):
         packed.append(made.frames(pose, face))
         clips.append(Clip(short(clip), first, len(ticks), animation.ticks))
         first += len(ticks)
+    if first > MOST_FRAMES:
+        raise FormatError('%s: %d frames; the engine plays %d at most' % (rig.name, first, MOST_FRAMES))
     path = '%s%s/%s' % (PLAYERS, rig.name, rig.name)
     flags = [ghoul2.TURN_AT_JOINT] * len(made.names)
     return ghoul2.SkeletonFile(path, made.names, made.parents, made.base(), np.concatenate(packed), flags=flags), clips, made
@@ -391,7 +397,8 @@ def _tags(made, body):
         elif slot == LEFT_HAND:
             out.append((name, _matrix(place('wrist_L_g')), number('wrist_L_g')))
     chest = 'spine3_g' if skeleton.index('spine3_g') >= 0 else 'spine2_g'
-    out += [('*chestg', _matrix(place(chest, forward=4 * size)), number(chest)),
+    out += [('lower_lumbar', _matrix(place('spine1_g')), number('spine1_g')),         # without it the game refuses a player model
+            ('*chestg', _matrix(place(chest, forward=4 * size)), number(chest)),
             ('*back', _matrix(place(chest, forward=-6 * size), (-1, 0, 0), (0, -1, 0)), number(chest)),
             ('*head_top', _matrix(place('head_g', up=8 * size)), number('head_g')),
             ('*head_eyes', _matrix(place('head_g', forward=4 * size, up=4 * size)), number('head_g'))]
@@ -472,21 +479,24 @@ def saber_entry(name, title, hilt, colour, blades):
 
 
 # --------------------------------------------------------------------------------------------------------------- export
-def body_files(body):
+def body_files(body, made):
     """Small text files of a player model."""
     info = BODIES[body]
+    copies = ''.join('bone %s %s\n' % (bone, made.names[number])        # bones of which this body has its own copy in the rig
+                     for bone, number in zip(made.skeletons[body].names, made.numbers[body]) if made.names[number] != bone)
     hilts = [hilt_name(hilt) + '_' + colour for hilt, colour in info.hilts]
     return {
         'behavior.beh': '// NicJK: this model keeps its own skeleton\ninherit default\nmask upperbody spine1_g\n',
         'sounds.cfg': '%s\n%s\n' % (info.voice, 'f' if body == 'serra' else 'm'),
-        'rots.cfg': '// NicJK: a fighter of "Revenge of the Sith"\nname "%s"\nclass %s\nhilts %s\nstandin %s\n' % (
-            info.title, info.rules, ' '.join(hilts), info.stand_in),
+        'rots.cfg': '// NicJK: a fighter of "Revenge of the Sith"\nname "%s"\nclass %s\nhilts %s\nstandin %s\n%s' % (
+            info.title, info.rules, ' '.join(hilts), info.stand_in, copies),
     }
 
 
-def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print):
+def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print, with_rigs=True):
     """write(path, bytes) gets every file. lod: makes the lower levels of detail of a .glm. Returns lines for a report.
-    Bodies and hilts have shader and saber files of their own, so that a part can be exported again alone."""
+    Bodies and hilts have shader and saber files of their own, so that a part can be exported again alone.
+    with_rigs=False leaves out the skeletons and their animations."""
     report = []
     wanted = [body for rig in RIGS for body in rig.bodies if bodies is None or body in bodies]
 
@@ -498,13 +508,14 @@ def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print
         mine = [body for body in rig.bodies if body in wanted]
         if not mine:
             continue
-        skeleton, clips, made = build_rig(game, rig, step, only, progress)
-        folder = PLAYERS + rig.name
-        data = skeleton.write()
-        write('%s/%s.gla' % (folder, rig.name), data)
-        write(folder + '/animation.cfg', animation_cfg(rig, clips, step).encode())
-        write(folder + '/clips.txt', clips_txt(clips, step).encode())
-        report.append('%s: %d bones, %d clips, %d frames, %.1f MB' % (rig.name, len(made.names), len(clips), len(skeleton.packed), len(data) / 1e6))
+        skeleton, clips, made = build_rig(game, rig, step, only if with_rigs else lambda clip: False, progress)
+        if with_rigs:
+            folder = PLAYERS + rig.name
+            data = skeleton.write()
+            write('%s/%s.gla' % (folder, rig.name), data)
+            write(folder + '/animation.cfg', animation_cfg(rig, clips, step).encode())
+            write(folder + '/clips.txt', clips_txt(clips, step).encode())
+            report.append('%s: %d bones, %d clips, %d frames, %.1f MB' % (rig.name, len(made.names), len(clips), len(skeleton.packed), len(data) / 1e6))
         for body in mine:
             materials = Materials(game)
             data, skins = build_body(game, body, rig.name, made, materials)
@@ -514,8 +525,11 @@ def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print
             write(folder + 'model.glm', data)
             for name, text in skins.items():
                 write('%smodel_%s.skin' % (folder, name), text.encode())
-            for name, text in body_files(body).items():
+            for name, text in body_files(body, made).items():
                 write(folder + name, text.encode())
+            portrait = stx.png(materials.picture('interfc\\hud_b\\hud_face_%s.stx' % PORTRAITS.get(body, 'anakin01')))
+            for name in skins:
+                write('%sicon_%s.png' % (folder, name), portrait)
             finish('rots_' + body, materials)
             report.append('  %s: %d surfaces, triangles %s' % (body, len(model.surfaces), ' / '.join(
                 str(sum(len(s.lods[level].triangles) for s in model.surfaces if not s.flags)) for level in range(len(model.surfaces[0].lods)))))
@@ -523,7 +537,7 @@ def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print
         materials, name = Materials(game), hilt_name(hilt)
         data, blades = build_hilt(game, hilt, materials)
         write('models/weapons2/%s/saber_w.glm' % name, data)
-        finish(name, materials)
+        finish(name.replace('rots_', 'rots_hilt_'), materials)
         entries = [saber_entry('%s_%s' % (name, colour), '%s (Episode III, %s)' % (hilt[6:].capitalize(), colour), hilt, colour, blades)
                    for colour in sorted({colour for info in BODIES.values() for other, colour in info.hilts if other == hilt})]
         write('ext_data/sabers/%s.sab' % name, '\n'.join(['// written by tools/rots of NicJK\n'] + entries).encode())

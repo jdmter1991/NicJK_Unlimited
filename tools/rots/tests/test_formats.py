@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -133,16 +134,34 @@ class Archive(unittest.TestCase):
     def test_command_line_never_writes_into_the_game(self):
         """On the made-up disc in the temporary folder, so that a mistake can do no harm."""
         before = sorted(os.path.join(d, f) for d, _, files in os.walk(self.root) for f in files)
-        out = os.path.join(self.temporary.name, 'out')
+        out, cache = os.path.join(self.temporary.name, 'out'), os.path.join(self.temporary.name, 'cache')
+
+        def run(*arguments):
+            return rots.main(['--cache', cache] + list(arguments))
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
             for folder in (self.root, os.path.join(self.root, 'new'), os.path.join(self.root.upper(), 'pak', '..', 'new')):
-                self.assertEqual(rots.main(['extract', self.root, '*', '-o', folder]), 2)
+                self.assertEqual(run('extract', self.root, '*', '-o', folder), 2)
                 self.assertIn('only read', errors.getvalue())
-            self.assertEqual(rots.main(['extract', self.root, '*.stx', '--png', '-o', out]), 0)
-            self.assertEqual(rots.main(['check', self.root]), 0)
-            self.assertEqual(rots.main(['show', self.root, 'no such thing']), 2)
+            self.assertEqual(run('extract', self.root, '*.stx', '--png', '-o', out), 0)
+            self.assertEqual(run('check', self.root), 0)
+            self.assertEqual(run('show', self.root, 'no such thing'), 2)
         self.assertEqual(sorted(os.path.join(d, f) for d, _, files in os.walk(self.root) for f in files), before)
         self.assertTrue(os.path.isfile(os.path.join(out, 'meshes', 'x', 'skin.png')))
+
+    def test_command_line_never_writes_into_source_code(self):
+        source = os.path.join(self.temporary.name, 'source')
+        os.makedirs(os.path.join(source, '.git'))
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(rots.main(['--cache', '', 'extract', self.root, '*', '-o', os.path.join(source, 'a', 'b')]), 2)
+        self.assertIn('source code', errors.getvalue())
+        self.assertEqual(os.listdir(source), ['.git'])
+
+    def test_index_in_use_by_another_process(self):
+        cache = os.path.join(self.temporary.name, 'cache')
+        with mock.patch('os.replace', side_effect=PermissionError):
+            with Game(self.temporary.name, cache) as game:
+                self.assertEqual(game.read('meshes\\x\\x.msh'), b'mesh')
+        self.assertEqual(os.listdir(cache), [])
 
 
 # --------------------------------------------------------------------------------------------------- meshes, animations
