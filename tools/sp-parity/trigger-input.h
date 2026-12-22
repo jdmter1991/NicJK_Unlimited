@@ -216,7 +216,26 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
    trace_t tr;
    VectorCopy(u->client->ps.origin,p);
    // Leave the droid a clear path to its first navigation goal.
-   if(nextHop&&level.time-nextHop>=3500){
+   if(nextHop&&level.time-nextHop>=2200&&level.time-nextHop<9200){
+    // The blocking cart is a Force-operated toggle. Aim east from R5
+    // and push only while the original cart is still under the reticle.
+    vec3_t eye,aim={1946,5436,405};
+    VectorCopy(ps->origin,eye);eye[2]+=ps->viewheight;
+    QA_TRACE(&tr,eye,NULL,NULL,aim,MASK_SHOT);
+    gentity_t *cart=tr.entityNum>=0&&tr.entityNum<ENTITYNUM_WORLD?&g_entities[tr.entityNum]:NULL;
+    cmd->angles[YAW]=ANGLE2SHORT(0)-ps->delta_angles[YAW];
+    cmd->angles[PITCH]=ANGLE2SHORT(7)-ps->delta_angles[PITCH];
+    cmd->forwardmove=0;
+    cmd->rightmove=0;
+    cmd->buttons=0;
+    if(cart&&cart->model&&!Q_stricmp(cart->model,"*71")&&elapsed%1500<50){
+     cmd->generic_cmd=GENCMD_FORCE_THROW;
+     QA_PRINT("QA_CART_PUSH %d %d\n",level.time,tr.entityNum);
+    }
+    if(elapsed%1000<50)QA_PRINT("QA_GATE %d %.1f %.1f %.1f\n",level.time,ps->origin[0],ps->origin[1],ps->origin[2]);
+    return 1;
+   }
+   if(nextHop&&level.time-nextHop>=9200){
     QA_TRACE(&tr,returnPos,low,high,returnPos,MASK_PLAYERSOLID);
     if(!tr.startsolid&&!tr.allsolid){
      angles[PITCH]=0;
@@ -258,7 +277,23 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
   if(!u->inuse||!u->NPC||!u->client||u->health<=0 )continue;
   const float *pos=u->client->ps.origin;
   if(id==730&&elapsed%1000<50&&u->targetname&&!Q_stricmp(u->targetname,"droid"))
-   QA_PRINT("QA_LIFT %d %.1f %.1f %.1f\n",level.time,pos[0],pos[1],pos[2]);
+   {
+    QA_PRINT("QA_LIFT %d %.1f %.1f %.1f\n",level.time,pos[0],pos[1],pos[2]);
+    trace_t tr;
+    vec3_t dst={2280,5440,392.1f};
+    gentity_t *goal=u->NPC->goalEntity;
+#ifdef SP_GAME
+    gi.trace(&tr,pos,u->mins,u->maxs,dst,i,u->clipmask,(EG2_Collision)0,0);
+#else
+    trap->Trace(&tr,pos,u->r.mins,u->r.maxs,dst,i,u->clipmask,qfalse,0,0);
+#endif
+    gentity_t *hit=tr.entityNum>=0&&tr.entityNum<ENTITYNUM_WORLD?&g_entities[tr.entityNum]:NULL;
+    if(hit)QA_PRINT("QA_HIT %d %d %s %d %s %s\n",level.time,hit->s.number,hit->model?hit->model:"-",hit->spawnflags,hit->target?hit->target:"-",hit->team?hit->team:"-");
+    QA_PRINT("QA_PATH %d %d %.0f %.0f %.0f %d %d %.0f %d %s %s %.2f %d %.0f %.0f %.0f\n",
+      level.time,goal?goal->s.number:-1,goal?goal->s.origin[0]:0,goal?goal->s.origin[1]:0,goal?goal->s.origin[2]:0,
+      (int)u->NPC->last_ucmd.forwardmove,(int)u->NPC->last_ucmd.rightmove,u->client->ps.viewangles[YAW],
+      tr.entityNum,hit&&hit->classname?hit->classname:"-",hit&&hit->targetname?hit->targetname:"-",tr.fraction,(int)tr.startsolid,tr.endpos[0],tr.endpos[1],tr.endpos[2]);
+   }
   // The escort must pass the Tusken guards on the lower cargo deck.
   int guard=id==730&&u->client->NPC_class==CLASS_TUSKEN&&pos[0]>1670&&pos[0]<2640&&pos[1]>4380&&pos[1]<5630&&fabsf(pos[2]-392)<75;
   if(!guard&&(!u->target||(Q_stricmp(u->target,group)&&(id!=556||Q_stricmp(u->target,"locked")))))continue;

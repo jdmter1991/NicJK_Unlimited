@@ -7,6 +7,13 @@ function entities(raw,key){
   if(/^\*\d+$/.test(e.model)){
    const off=Number(e.model.slice(1))*40;
    e.min=[0,4,8].map(i=>md.readFloatLE(off+i));e.max=[12,16,20].map(i=>md.readFloatLE(off+i));
+   // Inline brush bounds are model-relative. Translate to the authored
+   // spawn origin before deriving the center used by the route planner.
+   if(e.origin){
+    const origin=e.origin.trim().split(/\s+/).map(Number);
+    if(origin.length!==3||!origin.every(Number.isFinite))throw Error(key+' invalid brush origin '+id);
+    for(let i=0;i<3;i++){e.min[i]+=origin[i];e.max[i]+=origin[i];}
+   }
    e.pos=e.min.map((x,i)=>Math.round((x+e.max[i])/2));
   }
   return e;

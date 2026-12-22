@@ -28,7 +28,7 @@
 "27","t1_sour","t1_sour/intro_skip#58","alternate","","false","false","false","false","Unseen","","transition","4","false","false"
 "28","t1_surprise","t1_surprise/introcinematic#0","entry","","true","true","true","true","Within limits","","within","24","true","true"
 "29","t1_surprise","t1_surprise/tn_snip#0","target","334","true","true","true","true","Within limits","","within","24","true","true"
-"30","t1_surprise","t1_surprise/outroend#5","target","730","false","false","false","false","Unseen","","within","24","false","false"
+"30","t1_surprise","t1_surprise/outroend#5","target","730","true","true","true","true","Review","view difference","within","24","true","true"
 "31","hoth2","hoth2/intro1#12","entry","","true","true","true","true","Review","view difference","within","24","true","true"
 "32","hoth2","common/switch_once_doorcam#0","isolated","277","true","true","true","true","Review","view difference","within","24","true","true"
 "33","hoth3","hoth3/outro#0","target","1337","false","false","false","false","Unseen","","within","24","false","false"
