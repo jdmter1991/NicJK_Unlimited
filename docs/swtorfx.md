@@ -108,7 +108,9 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
 - The strength of gravity and drag; `Trajectory` as a speed and `Motion` as an offset.
 - A `LifeSpan` of 0 or nothing means that an emitter runs until it is stopped.
 - `_fxTimeOut` ends a group only when nothing listens to it and it is not the editor's default of 10 seconds.
-- The shape of lightning between its control points. An arc to something that flies away gets more of them as it grows.
+- The shape of lightning between its control points. They stand `_fxCPointSpacing` apart and travel towards the target with
+  `_fxCPointTravelDistPerSec`. An arc to something that flies away gets more of them as it grows. What `_fxCPointSimulationInfluence` does is
+  not known: it is 0 in about 1,950 of the 2,770 arcs whose points travel.
 - `_fxEnvelopeLength` is the length after which a curve over an arc's length begins again, when that curve repeats. One that runs once is
   stretched over the whole arc.
 - `Size2D` counts from the middle of a picture to its edge, and so do `UPivotOffset` and `VPivotOffset`: -1 stands a picture on its lower edge.
@@ -128,7 +130,10 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
 
 The Dark Force Blast (`cine_vfx_dark_force_blast`) was compared with the cutscene in which Valkorion kills Marr. The hand, the way down to the
 target's feet, the colours, the time of flight and the light on the ground agree. It needs the engine's glow to come close
-(`r_DynamicGlow 1` with `r_fbo 1`); the glow is off by default. SWTOR's trail of fire is denser than ours.
+(`r_DynamicGlow 1` with `r_fbo 1`); the glow is off by default. The white middle of our impact is about 1.5 figures in radius, SWTOR's about 1.1.
+
+A Sorcerer's lightning in play shows arcs as ours: together at the hand, up to about a metre apart on the way, some of them curling back.
+Barriers enclose the whole body there as well.
 
 ## Not done yet
 

@@ -234,6 +234,17 @@ class Moves(unittest.TestCase):
             points = f[0.8]["strips"][0][-1]
             self.assertGreater(max(math.hypot(p[0], p[1]) for p in points), 0.1, step)
 
+    def test_control_points_travel_along_the_arc(self):
+        zap = dict(_fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="TARGET", _fxEnvelopeShape="1", _fxEnvelopeMinRadius="0.2", _fxEnvelopeMaxRadius="0.2",
+                   _fxCPointSpacing="0.5", _fxTessellationDist="0.02", _fxEnvelopeDepthAmt="0", _fxCPointRecreateTime="10", _fxCPointTension="1")
+        for speed, way in (("0", 0), ("0.5", 0.25)):                                                    # the same bends, 0.5 s later
+            f = self.frames([], {"_fxLightningList": [item("z", _fxCPointTravelDistPerSec=speed, **zap)]})
+            a, b = (np.array([p[:3] for p in f[t]["strips"][0][-1]]) for t in (0.3, 0.8))
+            z = np.arange(0.55, 1.2, 0.02)
+            off = [np.interp(z, a[:, 2], a[:, k]) - np.interp(z + way, b[:, 2], b[:, k]) for k in (0, 1)]
+            self.assertGreater(np.ptp(a[:, 0]), 0.1)
+            self.assertLess(np.abs(off).max(), 0.02, speed)
+
     def test_envelope_length(self):
         # a shape that repeats has a length of its own; one that runs once is stretched over the whole arc
         far = {}

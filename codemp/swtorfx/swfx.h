@@ -557,8 +557,6 @@ private:
 	void DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &out ) const;
 	bool Over( const Source &s ) const;
 	void Rebuild( Arc &a );
-	void Lengthen( Arc &a );
-	static int Inner( const Arc &a, float len );
 	void DrawArc( const Arc &a, DrawList &out ) const;
 	Instance( const Instance & );
 	Instance &operator=( const Instance & );
