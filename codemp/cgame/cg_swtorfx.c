@@ -465,7 +465,9 @@ void CG_SwtorFxRunner_f( void ) {
 	target.angles[YAW] = cg.predictedPlayerState.viewangles[YAW] + 180;
 
 	if ( !Q_stricmp( name, "point" ) ) {
-		handle = CG_SwtorFx_Play( fx, &target, NULL, cg.time, cg.time );
+		handle = CG_SwtorFx_Play( fx, &target, &target, cg.time, cg.time );
+	} else if ( !Q_stricmp( name, "self" ) ) {
+		handle = CG_SwtorFx_Play( fx, &caster, &caster, cg.time, cg.time );
 	} else if ( !Q_stricmp( name, "carry" ) ) {
 		float speed = atof( CG_Argv( 3 ) );
 		caster.entity = -1;
