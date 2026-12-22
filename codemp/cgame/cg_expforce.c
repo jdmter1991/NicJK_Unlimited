@@ -41,7 +41,9 @@ static xfShown_t			shown[MAX_SHOWN];
 static xfCosmetic_t			cosmetic[MAX_COSMETIC];
 static int					frame;
 static qboolean				loaded, on, dirty;		// the files are read; the server has the powers on; look at both again
-static float				cooldownScale;
+static float				cooldownScale, costScale;
+static int					globalMs;				// after any power until the next one
+static char					rules[4][MAX_STRING_CHARS];	// what the powers were read from
 static expForceCooldowns_t	cooldowns;				// of the player this client looks through, as far as it can tell
 static int					cooldownsOf;
 static int					selected;				// 0 = none
@@ -79,18 +81,34 @@ static int Order( int net )
 static void Load( void )
 {
 	const char	*info = CG_ConfigString( CS_NICJK_EXPFORCE );
-	int			version = 0, mode = 0, count = 0;
+	int			version = 0, mode = 0, count = 0, i;
 	unsigned	hash = 0;
-	char		profile[EXPFORCE_ID] = "default";
+	char		profile[EXPFORCE_ID] = "default", now[4][MAX_STRING_CHARS];
 	float		rangeScale = 1;
+	qboolean	was = on;
 
 	dirty = qfalse;
 	on = qfalse;
-	cooldownScale = 1;
+	cooldownScale = costScale = 1;
+	globalMs = 0;
 	if ( cgs.expForce )
 	{
-		on = ( sscanf( info, "%d %x %d %47s %d %f %f", &version, &hash, &mode, profile, &count, &cooldownScale, &rangeScale ) >= 5 && version == 1 )
-			? qtrue : qfalse;
+		on = ( sscanf( info, "%d %x %d %47s %d %f %f %f %d", &version, &hash, &mode, profile, &count, &cooldownScale, &rangeScale, &costScale,
+			&globalMs ) >= 5 && version == 1 ) ? qtrue : qfalse;
+	}
+	Com_sprintf( now[0], sizeof( now[0] ), "%x %d %s %d", hash, mode, profile, count );
+	for ( i = 1; i < 4; i++ )
+	{
+		Q_strncpyz( now[i], on ? CG_ConfigString( CS_NICJK_EXPFORCE + i ) : "", sizeof( now[i] ) );
+	}
+	if ( on && was && loaded && !strcmp( now[0], rules[0] ) && !strcmp( now[1], rules[1] ) && !strcmp( now[2], rules[2] )
+		&& !strcmp( now[3], rules[3] ) )
+	{	// only a scale: nothing that is playing has to stop for that
+		return;
+	}
+	for ( i = 0; i < 4; i++ )
+	{
+		Q_strncpyz( rules[i], now[i], sizeof( rules[i] ) );
 	}
 	if ( !on && !cg_swtorForceVisuals.integer )
 	{
@@ -260,6 +278,7 @@ static void NewState( xfShown_t *s, const entityState_t *es )
 	{	// the cooldown runs from the effect on; the server's own count is what decides
 		s->counted = qtrue;
 		BG_ExpForce_SetCooldown( &cooldowns, s->net, s->time, BG_ExpForce_Scale( d->cooldownMs, cooldownScale ) );
+		BG_ExpForce_SetGlobal( &cooldowns, s->time, BG_ExpForce_Scale( Q_max( globalMs, d->globalMs ), cooldownScale ) );
 	}
 }
 

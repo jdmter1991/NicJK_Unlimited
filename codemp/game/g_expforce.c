@@ -63,6 +63,9 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 
 static qboolean					on;
 static int						mode;
+static int						scalesSeen;		// (how often the scales had been changed when the clients were told)
+static int						Scales( void );
+static void						SendRules( void );
 static const expForceProfile_t	*profile;
 static expCast_t				casts[MAX_CASTS];
 static expEnt_t					ents[MAX_GENTITIES];
@@ -1435,6 +1438,11 @@ void ExpForce_RunFrame( void )
 		TurnOff();
 		return;
 	}
+	if ( scalesSeen != Scales() )
+	{
+		scalesSeen = Scales();
+		SendRules();
+	}
 	for ( i = 0; i < MAX_CASTS; i++ )
 	{
 		expCast_t *c = &casts[i];
@@ -1542,6 +1550,20 @@ static int OwnNumber( const expForceDef_t *d, const char *name, int start, int m
 	return start == CS_SOUNDS ? G_SoundIndex( name ) : G_EffectIndex( name );
 }
 
+/* what the clients need for the numbers they show. A host may change the last four in the middle of a map */
+static int Scales( void )
+{
+	return g_expandedforcepowers_cooldownScale.modificationCount + g_expandedforcepowers_rangeScale.modificationCount
+		+ g_expandedforcepowers_costScale.modificationCount + g_expandedforcepowers_globalCooldown.modificationCount;
+}
+
+static void SendRules( void )
+{
+	trap->SetConfigstring( CS_NICJK_EXPFORCE, va( "1 %08x %d %s %d %g %g %g %d", BG_ExpForce_Hash(), mode, profile->name, BG_ExpForce_Count(),
+		g_expandedforcepowers_cooldownScale.value, g_expandedforcepowers_rangeScale.value, g_expandedforcepowers_costScale.value,
+		Q_max( g_expandedforcepowers_globalCooldown.integer, 0 ) ) );
+}
+
 void ExpForce_Init( void )
 {
 	int	i, net, sounds = MAX_OWN_SOUNDS, impacts = MAX_OWN_EFFECTS;
@@ -1586,8 +1608,8 @@ void ExpForce_Init( void )
 		beams[net] = v ? v->beam : EFB_NONE;
 	}
 	on = qtrue;
-	trap->SetConfigstring( CS_NICJK_EXPFORCE, va( "1 %08x %d %s %d %g %g", BG_ExpForce_Hash(), mode, profile->name, BG_ExpForce_Count(),
-		g_expandedforcepowers_cooldownScale.value, g_expandedforcepowers_rangeScale.value ) );
+	scalesSeen = Scales();
+	SendRules();
 	for ( i = 0; i < 3; i++ )
 	{
 		BG_ExpForce_ListString( i, list, sizeof( list ) );
