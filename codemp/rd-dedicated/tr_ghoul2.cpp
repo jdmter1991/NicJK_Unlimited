@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "qcommon/matcomp.h"
 #include "qcommon/qcommon.h"
 #include "ghoul2/G2.h"
+#include "rd-common/g2_bonemix.h"
 #include "ghoul2/g2_local.h"
 #ifdef _G2_GORE
 #include "ghoul2/G2_gore.h"
@@ -1725,6 +1726,8 @@ void G2_TransformBoneIndex (int child,CBoneCache &BC,int boneListIndex)
 
 	// decide where the transformed bone is going
 
+	const mdxaSkel_t *atJoint = G2_TurnsAtJoint(BC.header, child);	// NicJK: mixed about its joint
+
 	// are we blending with another frame of anim?
 	if (TB.blendMode)
 	{
@@ -1736,6 +1739,11 @@ void G2_TransformBoneIndex (int child,CBoneCache &BC,int boneListIndex)
 		UnCompressBone(tbone[3].matrix, child, BC.header, TB.blendFrame);
 		UnCompressBone(tbone[4].matrix, child, BC.header, TB.blendOldFrame);
 
+		if (atJoint)
+		{
+			G2_MixAtJoint(&tbone[5], &tbone[3], &tbone[4], backlerp, atJoint);
+		}
+		else
 		for ( j = 0 ; j < 12 ; j++ )
 		{
   			((float *)&tbone[5])[j] = (backlerp * ((float *)&tbone[3])[j])
@@ -1755,6 +1763,11 @@ void G2_TransformBoneIndex (int child,CBoneCache &BC,int boneListIndex)
 		if (TB.blendMode)
 		{
 			float blendFrontlerp = 1.0 - TB.blendLerp;
+			if (atJoint)
+			{
+				G2_MixAtJoint(&tbone[2], &tbone[5], &tbone[2], TB.blendLerp, atJoint);
+			}
+			else
 	  		for ( j = 0 ; j < 12 ; j++ )
 			{
   				((float *)&tbone[2])[j] = (TB.blendLerp * ((float *)&tbone[2])[j])
@@ -1776,6 +1789,11 @@ void G2_TransformBoneIndex (int child,CBoneCache &BC,int boneListIndex)
 		UnCompressBone(tbone[0].matrix, child, BC.header, TB.newFrame);
 		UnCompressBone(tbone[1].matrix, child, BC.header, TB.currentFrame);
 
+		if (atJoint)
+		{
+			G2_MixAtJoint(&tbone[2], &tbone[1], &tbone[0], TB.backlerp, atJoint);
+		}
+		else
 		for ( j = 0 ; j < 12 ; j++ )
 		{
   			((float *)&tbone[2])[j] = (TB.backlerp * ((float *)&tbone[0])[j])
@@ -1786,6 +1804,11 @@ void G2_TransformBoneIndex (int child,CBoneCache &BC,int boneListIndex)
 		if (TB.blendMode)
 		{
 			float blendFrontlerp = 1.0 - TB.blendLerp;
+			if (atJoint)
+			{
+				G2_MixAtJoint(&tbone[2], &tbone[5], &tbone[2], TB.blendLerp, atJoint);
+			}
+			else
 	  		for ( j = 0 ; j < 12 ; j++ )
 			{
   				((float *)&tbone[2])[j] = (TB.blendLerp * ((float *)&tbone[2])[j])

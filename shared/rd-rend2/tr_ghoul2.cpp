@@ -5,6 +5,7 @@
 #include "ghoul2/G2.h"
 #ifndef REND2_SP
 #include "ghoul2/g2_local.h"
+#include "rd-common/g2_bonemix.h"
 #endif // !REND2_SP
 #ifdef _G2_GORE
 #include "G2_gore_r2.h"
@@ -1728,6 +1729,9 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 
 	// lerp this bone - use the temp space on the ref entity to put the bone
 	// transforms into
+#ifndef REND2_SP
+	const mdxaSkel_t *atJoint = G2_TurnsAtJoint(BC.header, child);	// NicJK: mixed about its joint
+#endif
   	if ( !TB.backlerp )
   	{
 		UnCompressBone(currentBone.matrix, child, BC.header, TB.currentFrame);
@@ -1738,7 +1742,12 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 		mdxaBone_t currentFrameBone;
 		UnCompressBone(newFrameBone.matrix, child, BC.header, TB.newFrame);
 		UnCompressBone(currentFrameBone.matrix, child, BC.header, TB.currentFrame);
-		Mat3x4_Lerp(&currentBone, &newFrameBone, &currentFrameBone, TB.backlerp);
+#ifndef REND2_SP
+		if ( atJoint )
+			G2_MixAtJoint(&currentBone, &currentFrameBone, &newFrameBone, TB.backlerp, atJoint);
+		else
+#endif
+			Mat3x4_Lerp(&currentBone, &newFrameBone, &currentFrameBone, TB.backlerp);
 	}
 
 	// are we blending with another frame of anim?
@@ -1752,8 +1761,18 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 
 		const float backlerp = TB.blendFrame - (int)TB.blendFrame;
 		mdxaBone_t lerpFrameBone;
-		Mat3x4_Lerp(&lerpFrameBone, &blendFrameBone, &blendOldFrameBone, backlerp);
-		Mat3x4_Lerp(&currentBone, &currentBone, &lerpFrameBone, TB.blendLerp);
+#ifndef REND2_SP
+		if ( atJoint )
+		{
+			G2_MixAtJoint(&lerpFrameBone, &blendFrameBone, &blendOldFrameBone, backlerp, atJoint);
+			G2_MixAtJoint(&currentBone, &lerpFrameBone, &currentBone, TB.blendLerp, atJoint);
+		}
+		else
+#endif
+		{
+			Mat3x4_Lerp(&lerpFrameBone, &blendFrameBone, &blendOldFrameBone, backlerp);
+			Mat3x4_Lerp(&currentBone, &currentBone, &lerpFrameBone, TB.blendLerp);
+		}
 	}
 
 	if ( !child )
