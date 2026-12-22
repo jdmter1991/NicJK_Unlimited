@@ -825,7 +825,7 @@ static QINLINE void ResetSpecificPlayerTimers(gentity_t* ent, qboolean print) {
 void ResetPlayerTimers(gentity_t *ent, qboolean print)
 {
 	ResetSpecificPlayerTimers(ent, print);
-	ExpForce_Cancel( ent, qtrue );
+	ExpForce_Cancel( ent, qfalse );
 	ent->client->ps.fd.forcePower = 100; //Reset their force back to full i guess!
 	ent->client->ps.jetpackFuel = 100;
 

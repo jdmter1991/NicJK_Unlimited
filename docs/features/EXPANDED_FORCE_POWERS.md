@@ -34,7 +34,7 @@ absorb and saber blocking all count. The strictest rule wins.
 | `expforce give <who> <power>`, `take <who> <power>` | allow one that needs a grant, or forbid it |
 | `expforce class <who> <classes\|none>` | |
 | `expforce cast <who> <power> [at whom]`, `stop <who\|all>` | `cast` needs `sv_cheats` |
-| `expforce reload`, `expforce validate` | read the files again; check animations, visuals and effects |
+| `expforce reload`, `expforce validate` | read the files again; check animations, visuals, effects and sounds |
 
 `<who>` is a number, a player's name, an NPC's targetname or `me`.
 
@@ -44,13 +44,17 @@ absorb and saber blocking all count. The strictest rule wins.
 |---|---|
 | `bind mouse4 "+expandedforce swtor_force_lightning"` | for as long as the key is held |
 | `bind F2 "useforcepower dark_blast_playable"` | once. Again while it lasts: stops it. Without a name: lists them |
+| `bind F3 "useforcepower dark_blast_cinematic_playable"` | the blast of the cutscene with Valkorion and Marr. Like the other one it needs a grant: `expforce give <player> <power>`, or the profile `sandbox` |
 | `expandedforcenext`, `expandedforceprev`, `+expandedforceselected` | choose one, and use the chosen one |
 | `cg_expandedForceHud 0` | hides the line with its name, cooldown and cast bar |
 | `cg_swtorForceVisuals 1` | the game's own Lightning and Drain look like the powers in the `cosmetic default` block (2: `cosmetic custom`), on any server. Only the look; where no effect is installed they stay as they are |
 
 The server decides about everything; the client sends which power and whether the key is held, in bits 18 to 27 of the command's buttons.
 A server and a connection without the 32-bit buttons cannot carry them. Clients with another cgame see the pose, the sounds, the game's own
-beam and the impact.
+beam and the impact. Who follows a player sees what that player's client is sent.
+
+At least 500 ms lie between two beginnings. A key that goes down while the last power still holds the hands waits for them, up to a second.
+Blocking with the saber ends what the hands do. A projectile that has left them flies on, also when its caster blocks, dies or is teleported.
 
 ## Maps, scripts and NPCs
 
@@ -64,6 +68,12 @@ choose them by themselves; for others use `target_expandedforce`.
 
 `ext_data/forceabilities/*.ability`. Mistakes, also a second block with the same name, are printed with file and line, and that block is left
 out. At most 128 KB a file, 255 powers, 255 visuals, 32 profiles, 512 changed values.
+
+All modes and profiles are checked, whichever the server uses: names in a profile that no file has, and changed values that are only wrong
+together with the others. Where the server does use such values, the power is left out.
+
+Sounds and impact effects that the server starts take numbers that the map needs too. The powers take at most 32 for sounds and 8 for
+effects, fewer when the map has used up nearly all. What gets none is left out, with a warning.
 
 ```
 ability <id> { ... }		what a power does. An id: a to z, 0 to 9 and _
@@ -81,7 +91,7 @@ from it) or `nicjk` (ours). One without it is an error.
 |---|---|
 | `name`, `provenance`, `source "<record>" <number>` | for people; `expforce inspect` prints them |
 | `kind` | `instant`, `cast`, `channel`, `projectile`, `cinematic` |
-| `target` | `enemy` (needs one), `aim` (without one, straight on), `self`, `ally` |
+| `target` | `enemy` (needs one), `aim` (without one, straight on; not for a channel), `self`, `ally` |
 | `power` | the power of the game whose rules it follows. Needed |
 | `side`, `class`, `users`, `boss`, `needs_grant` | who may use it. `users "player bot npc"` |
 | `cast_ms`, `channel_ms`, `tick_ms`, `first_tick_ms`, `recovery_ms` | times in ms |

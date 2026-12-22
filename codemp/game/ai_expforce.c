@@ -55,6 +55,7 @@ qboolean ExpForce_NPCThink( gentity_t *npc, float enemyDist )
 	i = Q_irand( 0, n - 1 );
 	d = BG_ExpForce_Net( nets[i] );
 	if ( !d || Q_irand( 1, 100 ) > weights[i] || enemyDist < d->botMin || ExpForce_Refuse( npc, nets[i] )
+		|| ( d->target == EFT_AIM && !ExpForce_Reaches( npc, nets[i], npc->enemy ) )	// (it would go off without a target, at nothing)
 		|| ExpForce_Cast( npc, nets[i], qfalse, d->target == EFT_ENEMY || d->target == EFT_AIM ? npc->enemy : NULL ) )
 	{
 		return qfalse;

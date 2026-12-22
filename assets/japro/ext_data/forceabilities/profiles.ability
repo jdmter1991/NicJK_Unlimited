@@ -16,7 +16,7 @@ profile sorcerer
 profile jedi			// nothing of the dark side
 {
 	allow	"*"
-	deny	"swtor_force_lightning dark_blast_playable"
+	deny	"swtor_force_lightning dark_blast_playable dark_blast_cinematic_playable"
 }
 
 profile npc				// for NPCs and scripts only
@@ -32,7 +32,7 @@ profile cinematic		// nothing that does anything
 profile sandbox			// with g_expandedforcepowers_mode 2
 {
 	allow	"*"
-	grant	"dark_blast_playable"
+	grant	"dark_blast_playable dark_blast_cinematic_playable"
 	set		dark_blast_playable visual dark_blast_cinematic_projectile
 	set		dark_blast_playable cooldown_ms 3000
 	set		swtor_force_lightning cooldown_ms 4000

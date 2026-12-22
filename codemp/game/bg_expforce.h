@@ -124,7 +124,7 @@ void						BG_ExpForce_ListString( int part, char *out, int size );		// part 0 to
 int							BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part2 );	// how many are unknown here
 int							BG_ExpForce_Count( void );
 expForceDef_t *				BG_ExpForce_Net( int net );										// NULL when unknown
-const char *				BG_ExpForce_NetName( int net );									// as the server says, "" = none
+const char *				BG_ExpForce_NetName( int net );									// as the server says, "" = none, or no valid id
 int							BG_ExpForce_NetByName( const char *id );						// 0 = none
 
 // a channel's ticks

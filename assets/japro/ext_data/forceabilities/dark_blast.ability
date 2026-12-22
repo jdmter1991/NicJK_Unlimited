@@ -1,7 +1,8 @@
-// NicJK: Dark Blast, as three separate things (g_expandedforcepowers 1). See force_lightning.ability for src, calc and nicjk.
+// NicJK: Dark Blast, as four separate things (g_expandedforcepowers 1). See force_lightning.ability for src, calc and nicjk.
 //   dark_blast_npc						what Valkorion's boss fight does; for NPCs only
 //   dark_blast_playable				for players, off until a profile or an admin grants it
 //   dark_blast_cinematic_projectile	the projectile of the cutscenes, to look at: no damage, no cost, no user
+//   dark_blast_cinematic_playable		the blast that Valkorion throws at Marr in the cutscene, with rules of ours; off until it is granted
 // Each has a visual of its own, so changing one never changes another.
 
 ability dark_blast_npc
@@ -109,6 +110,58 @@ visual dark_blast_playable
 	moves			self
 	projectile		"worlddesign/exp/seasons/01/ep_06/valkorian_dark_blast"
 	impact			"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_blast_impact"
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+}
+
+ability dark_blast_cinematic_playable
+{
+	name			"Dark Blast (cinematic)"
+	provenance		"cine_vfx_dark_force_blast.fxspec of KotFE chapter 1. No ability of SWTOR uses it, so all rules but the speed are NicJK's"
+	visual			dark_blast_cinematic_playable
+
+	kind			projectile
+	target			aim
+	power			lightning
+	side			dark
+	users			"player bot"
+	needs_grant		1
+	wheel			special
+
+	cast_ms			465		nicjk	// as the other two
+	recovery_ms		602		nicjk
+	cooldown_ms		6000	nicjk
+	range			2790	nicjk
+	speed			1240	calc	// 4 units per second, from the effect's own missile
+	homing			1		calc	// the effect flies to where the target is
+	arc				180		nicjk
+	aim				20		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			30		nicjk
+	damage			35		nicjk
+
+	mode 1
+	{
+		damage		15		nicjk
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast_ms	465
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		0
+}
+
+visual dark_blast_cinematic_playable
+{
+	// it flies from the right hand to the target's feet by itself and brings its own impact, so there is no second one here
+	moves			self
+	projectile		"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_blast"
 	fallback		projectile "concussion/shot"
 	fallback		impact "concussion/explosion"
 }

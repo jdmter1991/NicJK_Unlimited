@@ -10,6 +10,7 @@ A power follows the rules of one of the game's own (its "power"): who may be hit
 server forbids it. Players without this cgame see the pose, hear the sounds and get the effect; they are never sent the entity.
 */
 #include "g_local.h"
+#include "bg_local.h"
 
 extern stringID_table_t	animTable[MAX_ANIMATIONS + 1];
 extern qboolean	BG_SabersOff( playerState_t *ps );
@@ -44,6 +45,8 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 	byte				granted[MAX_EXPFORCE / 8 + 1], taken[MAX_EXPFORCE / 8 + 1];
 	int					npcNets[MAX_EXPFORCE_NPC], npcWeights[MAX_EXPFORCE_NPC];
 	int					told;				// when he was last told why not
+	int					begun;				// when he last began one
+	int					waiting;			// the buttons of a press that waits for his hands, 0 = none
 } expEnt_t;
 
 #define MAX_CASTS			128
@@ -52,6 +55,11 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 #define NEAR_DISTANCE		1024.0f			// always shown to who is this close, and to the others up to FAR_DISTANCE when they could see it
 #define FAR_DISTANCE		6000.0f
 #define LINGER				400				// how long the entity stays after the end, so everybody gets it
+#define BETWEEN_CASTS		500				// from one beginning to the next. A wind-up that is given up costs nothing else, but it has a sound and an entity
+#define PRESS_WAITS			1000			// a press waits this long at most for the end of the last cast's animation
+#define MAX_OWN_SOUNDS		32				// the map needs the game's numbers for sounds and effects too, and when they run out the game
+#define MAX_OWN_EFFECTS		8				// ends with an error (G_FindConfigstringIndex)
+#define SPARE_NUMBERS		8
 
 static qboolean					on;
 static int						mode;
@@ -105,8 +113,8 @@ static qboolean ShownTo( const expCast_t *c, const gentity_t *viewer )
 	}
 	VectorCopy( c->pos, at[n] );
 	n++;
-	if ( c->caster != ENTITYNUM_NONE )
-	{
+	if ( Entity( c->caster, c->casterGen ) )
+	{	// (an NPC may have been removed, the entity stays a little longer than he)
 		Eye( &g_entities[c->caster], at[n] );
 		n++;
 	}
@@ -126,24 +134,53 @@ static qboolean ShownTo( const expCast_t *c, const gentity_t *viewer )
 	return qfalse;
 }
 
-/* the clients that see the cast, or with "without" those that would if their cgame could */
+/* The clients that see the cast, or with "without" those that would if their cgame could. The engine asks for the number in the
+   snapshot, and for a follower that is the player he follows: he gets what that player gets, only a bot has no say */
 static void Viewers( const expCast_t *c, gentity_t *ent, qboolean without )
 {
-	int i;
+	enum { NOBODY, CANNOT, CAN };
+	byte	sees[MAX_CLIENTS] = { 0 };
+	int		i;
 
 	ent->r.svFlags |= SVF_BROADCASTCLIENTS;
 	ent->r.broadcastClients[0] = ent->r.broadcastClients[1] = 0;
 	for ( i = 0; i < level.maxclients; i++ )
 	{
-		const gentity_t *viewer = &g_entities[i];
+		const gentity_t	*viewer = &g_entities[i];
+		int				num;
 
-		if ( !viewer->inuse || !viewer->client || viewer->client->pers.connected != CON_CONNECTED || ( viewer->r.svFlags & SVF_BOT )
-			|| canSee[i] == without || !ShownTo( c, viewer ) )
+		if ( !viewer->inuse || !viewer->client || viewer->client->pers.connected != CON_CONNECTED || ( viewer->r.svFlags & SVF_BOT ) )
 		{
 			continue;
 		}
-		Q_AddToBitflags( ent->r.broadcastClients, viewer->client->ps.clientNum, 32 );
+		num = viewer->client->ps.clientNum;
+		if ( num != i && ( num < 0 || num >= level.maxclients || !g_entities[num].inuse || !g_entities[num].client
+			|| !( g_entities[num].r.svFlags & SVF_BOT ) ) )
+		{
+			continue;
+		}
+		if ( canSee[i] )
+		{
+			sees[num] = CAN;
+		}
+		else if ( sees[num] == NOBODY )
+		{
+			sees[num] = CANNOT;
+		}
 	}
+	for ( i = 0; i < level.maxclients; i++ )
+	{
+		if ( sees[i] == ( without ? CANNOT : CAN ) && ShownTo( c, &g_entities[i] ) )
+		{
+			Q_AddToBitflags( ent->r.broadcastClients, i, 32 );
+		}
+	}
+}
+
+/* (Q_irand has 15 bits) */
+static int Seed( void )
+{
+	return ( Q_irand( 0, 32767 ) << 15 ) + Q_irand( 1, 32767 );
 }
 
 static void NewCarrier( expCast_t *c, int seed )
@@ -348,6 +385,10 @@ void ExpForce_Cancel( gentity_t *ent, qboolean flying )
 	{
 		return;
 	}
+	if ( ent - g_entities < MAX_GENTITIES )
+	{
+		ents[ent - g_entities].waiting = 0;
+	}
 	for ( i = 0; i < MAX_CASTS; i++ )
 	{
 		if ( casts[i].state != ECS_FREE && casts[i].caster == ent->s.number && ( casts[i].posed || flying ) )
@@ -387,6 +428,13 @@ void ExpForce_CancelAll( void )
 static int UserOf( const gentity_t *ent )
 {
 	return ent->s.eType == ET_NPC ? EFU_NPC : ( ent->r.svFlags & SVF_BOT ) ? EFU_BOT : EFU_PLAYER;
+}
+
+/* he only watches: he may have health and a place, but nobody can touch him */
+static qboolean Watches( const gentity_t *ent )
+{
+	return ( ent->s.number < MAX_CLIENTS && ( ent->client->sess.sessionTeam == TEAM_SPECTATOR || ( ent->client->ps.pm_flags & PMF_FOLLOW )
+		|| ent->client->tempSpectate >= level.time ) ) ? qtrue : qfalse;
 }
 
 /* by the profile, the grants, the side and the class */
@@ -443,8 +491,7 @@ static const char *Forbidden( gentity_t *ent, const expForceDef_t *d )
 	{
 		return "cannot be used now";
 	}
-	if ( ent->health <= 0 || ps->stats[STAT_HEALTH] <= 0 || ( ps->eFlags & EF_DEAD ) || ps->pm_type > PM_FLOAT || client->noclip
-		|| ( ps->pm_flags & PMF_FOLLOW ) || client->sess.sessionTeam == TEAM_SPECTATOR || client->tempSpectate >= level.time )
+	if ( ent->health <= 0 || ps->stats[STAT_HEALTH] <= 0 || ( ps->eFlags & EF_DEAD ) || ps->pm_type > PM_FLOAT || client->noclip || Watches( ent ) )
 	{
 		return "cannot be used now";
 	}
@@ -485,7 +532,7 @@ qboolean ExpForce_Friends( gentity_t *a, gentity_t *b )
 
 static qboolean MayHurt( gentity_t *self, gentity_t *other, const expForceDef_t *d )
 {
-	if ( other == self || !other->inuse || !other->client || !other->takedamage || other->health <= 0
+	if ( other == self || !other->inuse || !other->client || !other->takedamage || other->health <= 0 || Watches( other )
 		|| ( ExpForce_Friends( self, other ) && !( g_expandedforcepowers_friendlyfire.integer && g_friendlyFire.integer ) ) )
 	{
 		return qfalse;
@@ -496,8 +543,7 @@ static qboolean MayHurt( gentity_t *self, gentity_t *other, const expForceDef_t 
 static qboolean MayHelp( gentity_t *self, gentity_t *other )
 {
 	return ( other->inuse && other->client && other->health > 0 && ExpForce_Friends( self, other )
-		&& ( other == self || ( !self->client->ps.duelInProgress && !other->client->ps.duelInProgress
-		&& other->client->sess.sessionTeam != TEAM_SPECTATOR ) ) ) ? qtrue : qfalse;
+		&& ( other == self || ( !self->client->ps.duelInProgress && !other->client->ps.duelInProgress && !Watches( other ) ) ) ) ? qtrue : qfalse;
 }
 
 static float Range( const expForceDef_t *d )
@@ -751,6 +797,22 @@ static qboolean Busy( const gentity_t *ent )
 		|| ( ps->fd.forcePowersActive & ( ( 1 << FP_GRIP ) | ( 1 << FP_LIGHTNING ) | ( 1 << FP_DRAIN ) ) ) || ps->activeForcePass ) ? qtrue : qfalse;
 }
 
+/* ms until he can begin the next one. While one is not over yet: for ever */
+static int HandsLeft( const gentity_t *ent )
+{
+	const expEnt_t	*e = &ents[ent->s.number];
+	const expCast_t	*c = Posed( ent );
+	const int		gone = level.time - e->begun;
+	int				left = e->begun && gone >= 0 && gone < BETWEEN_CASTS ? BETWEEN_CASTS - gone : 0;
+
+	if ( c )
+	{
+		const int pose = c->state == ECS_CAST || c->state == ECS_CHANNEL ? 0x7fffffff : c->poseEnd > level.time ? c->poseEnd - level.time : 1;
+		left = pose > left ? pose : left;
+	}
+	return left;
+}
+
 /* a projectile leaves the left hand, about there */
 static void Hand( const gentity_t *ent, vec3_t at )
 {
@@ -901,7 +963,7 @@ const char *ExpForce_Cast( gentity_t *ent, int net, qboolean held, gentity_t *ta
 		return why;
 	}
 	d = BG_ExpForce_Net( net );
-	if ( Busy( ent ) || Posed( ent ) )
+	if ( Busy( ent ) || HandsLeft( ent ) )
 	{
 		return "needs your hands";
 	}
@@ -942,6 +1004,7 @@ const char *ExpForce_Cast( gentity_t *ent, int net, qboolean held, gentity_t *ta
 	c->net = net;
 	c->caster = ent->s.number;
 	c->casterGen = ents[c->caster].gen;
+	ents[c->caster].begun = level.time;
 	c->target = target ? target->s.number : ENTITYNUM_NONE;
 	c->targetGen = target ? ents[c->target].gen : 0;
 	c->start = c->stateStart = level.time;
@@ -953,7 +1016,7 @@ const char *ExpForce_Cast( gentity_t *ent, int net, qboolean held, gentity_t *ta
 	Chest( ent, c->pos );
 	BG_ClearRocketLock( &ent->client->ps );
 	SetPose( ent, c, d->anims[0] );
-	NewCarrier( c, Q_irand( 1, 0x7fffffff ) );
+	NewCarrier( c, Seed() );
 	if ( startSound[net] )
 	{
 		G_Sound( ent, CHAN_BODY, startSound[net] );
@@ -985,7 +1048,7 @@ static void ChannelFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d 
 	for ( ; ticks > 0; ticks-- )
 	{
 		if ( self->client->ps.fd.forcePower < cost || ( target != self && !Reaches( self, target, d, d->arc * 0.5f, NULL ) )
-			|| !( d->damageTick ? MayHurt( self, target, d ) : MayHelp( self, target ) ) )
+			|| !( d->target == EFT_ENEMY ? MayHurt( self, target, d ) : MayHelp( self, target ) ) )
 		{
 			Recover( c, d );
 			Finish( c, EFS_GONE );
@@ -1025,47 +1088,90 @@ static void LetGo( expCast_t *c, const expForceDef_t *d )
 	}
 }
 
+/* a key went down, or a press has waited long enough */
+static void Press( gentity_t *ent, int net, int bits )
+{
+	const char	*why = ExpForce_Refuse( ent, net );
+	const int	left = HandsLeft( ent );
+
+	if ( !why && left > 0 && left <= PRESS_WAITS )
+	{	// it would be lost: the key is down already and does not go down again
+		ents[ent->s.number].waiting = bits;
+		return;
+	}
+	if ( !why )
+	{
+		why = ExpForce_Cast( ent, net, ( bits & BUTTON_XFORCE_HELD ) ? qtrue : qfalse, NULL );
+	}
+	if ( why )
+	{
+		Refused( ent, net, why );
+	}
+}
+
 /* from ClientThink: the buttons */
 void ExpForce_ClientCmd( gentity_t *ent, const usercmd_t *cmd )
 {
 	const int			bits = cmd->buttons & BUTTON_XFORCE_MASK, net = ( bits >> BUTTON_XFORCE_SHIFT ) & 255;
-	int					last;
+	int					last, waiting;
+	qboolean			block;
+	expEnt_t			*e;
 	expCast_t			*c;
 
 	if ( !on || !ent->client || ent->s.eType == ET_NPC )
 	{
 		return;
 	}
-	last = ents[ent->s.number].buttons;
-	if ( bits == last && !( cmd->buttons & BUTTON_BLOCK ) )
+	e = &ents[ent->s.number];
+	last = e->buttons;
+	block = ( ( cmd->buttons & BUTTON_BLOCK ) && BG_ManualBlockHeld( &ent->client->ps, cmd ) ) ? qtrue : qfalse;
+	if ( bits == last && !block && !e->waiting )
 	{
 		return;
 	}
-	ents[ent->s.number].buttons = bits;
-	c = Posed( ent );
-	if ( c && ( cmd->buttons & BUTTON_BLOCK ) )
+	e->buttons = bits;
+	if ( block )
 	{	// the block goes first
-		Drop( c );
-		c = NULL;
+		ExpForce_Cancel( ent, qfalse );
 	}
+	c = Posed( ent );
 	if ( c && c->held && ( !( bits & BUTTON_XFORCE_HELD ) || net != c->net ) )
 	{
 		LetGo( c, BG_ExpForce_Net( c->net ) );
 	}
 	if ( net && ( net != ( ( last >> BUTTON_XFORCE_SHIFT ) & 255 ) || ( ( bits ^ last ) & BUTTON_XFORCE_PRESS ) ) )
 	{
+		e->waiting = 0;
 		c = Posed( ent );
 		if ( c && c->net == net && c->state == ECS_CHANNEL )
 		{	// useforcepower a second time
 			LetGo( c, BG_ExpForce_Net( net ) );
 		}
+		else if ( block )
+		{
+			Refused( ent, net, "needs your hands" );
+		}
 		else
 		{
-			const char *why = ExpForce_Cast( ent, net, ( bits & BUTTON_XFORCE_HELD ) ? qtrue : qfalse, NULL );
-			if ( why )
-			{
-				Refused( ent, net, why );
-			}
+			Press( ent, net, bits );
+		}
+		return;
+	}
+	waiting = e->waiting;
+	if ( waiting )
+	{
+		const int			waits = ( waiting >> BUTTON_XFORCE_SHIFT ) & 255;
+		const expForceDef_t	*d = BG_ExpForce_Net( waits );
+
+		if ( ( waiting & BUTTON_XFORCE_HELD ) && ( !( bits & BUTTON_XFORCE_HELD ) || net != waits ) )
+		{	// its key is up again: as LetGo
+			waiting &= ~BUTTON_XFORCE_HELD;
+			e->waiting = !d || d->kind == EFK_CHANNEL || d->kind == EFK_CAST ? 0 : waiting;
+		}
+		if ( e->waiting && !HandsLeft( ent ) )
+		{
+			e->waiting = 0;
+			Press( ent, waits, waiting );
 		}
 	}
 }
@@ -1219,7 +1325,7 @@ void ExpForce_Cinematic( int net, const vec3_t from, const vec3_t to, gentity_t 
 	c->anim = -1;
 	VectorCopy( from, c->origin );
 	VectorCopy( to, c->end );
-	NewCarrier( c, Q_irand( 1, 0x7fffffff ) );
+	NewCarrier( c, Seed() );
 	Launch( c, speed > 0 ? speed : d->speed );
 }
 
@@ -1404,9 +1510,41 @@ static int StandIn( const expForceDef_t *d, const char *name )
 	return anim;
 }
 
+/* the number of a sound or an effect of the game, 0 = none: the effect counts, not the sound or the look of it */
+static int OwnNumber( const expForceDef_t *d, const char *name, int start, int max, int *left )
+{
+	char	there[MAX_STRING_CHARS];
+	int		i;
+
+	if ( !name[0] )
+	{
+		return 0;
+	}
+	for ( i = 1; i < max; i++ )
+	{
+		trap->GetConfigstring( start + i, there, sizeof( there ) );
+		if ( !there[0] )
+		{
+			break;
+		}
+		if ( !strcmp( there, name ) )
+		{
+			return i;
+		}
+	}
+	if ( *left <= 0 || i >= max - SPARE_NUMBERS )
+	{
+		Com_Printf( S_COLOR_YELLOW "%s:%d: %s: no number is left for %s, it is left out\n", d->file, d->line, d->id, name );
+		bgExpForceWarnings++;
+		return 0;
+	}
+	( *left )--;
+	return start == CS_SOUNDS ? G_SoundIndex( name ) : G_EffectIndex( name );
+}
+
 void ExpForce_Init( void )
 {
-	int	i, net;
+	int	i, net, sounds = MAX_OWN_SOUNDS, impacts = MAX_OWN_EFFECTS;
 	char list[MAX_STRING_CHARS];
 
 	on = qfalse;
@@ -1442,9 +1580,9 @@ void ExpForce_Init( void )
 		d->anims[0] = StandIn( d, d->animCast );
 		d->anims[1] = StandIn( d, d->animLoop );
 		d->anims[2] = StandIn( d, d->animRelease );
-		startSound[net] = d->soundStart[0] ? G_SoundIndex( d->soundStart ) : 0;
-		hitSound[net] = d->soundHit[0] ? G_SoundIndex( d->soundHit ) : 0;
-		hitEffect[net] = v && v->fallback[EFV_IMPACT][0] ? G_EffectIndex( v->fallback[EFV_IMPACT] ) : 0;
+		startSound[net] = OwnNumber( d, d->soundStart, CS_SOUNDS, MAX_SOUNDS, &sounds );
+		hitSound[net] = OwnNumber( d, d->soundHit, CS_SOUNDS, MAX_SOUNDS, &sounds );
+		hitEffect[net] = v ? OwnNumber( d, v->fallback[EFV_IMPACT], CS_EFFECTS, MAX_FX, &impacts ) : 0;
 		beams[net] = v ? v->beam : EFB_NONE;
 	}
 	on = qtrue;
@@ -1557,7 +1695,8 @@ static void Reply( const char *fmt, ... )
 /* a number, a player's name, an NPC's targetname, or "me" */
 static gentity_t *Who( const char *name )
 {
-	int i;
+	const qboolean	number = name[0] && strspn( name, "0123456789" ) == strlen( name ) ? qtrue : qfalse;
+	int				i;
 
 	if ( !Q_stricmp( name, "me" ) && replyTo )
 	{
@@ -1574,13 +1713,34 @@ static gentity_t *Who( const char *name )
 		}
 		Q_strncpyz( clean, i < MAX_CLIENTS ? ent->client->pers.netname : ent->targetname ? ent->targetname : "", sizeof( clean ) );
 		Q_CleanStr( clean );
-		if ( ( name[0] >= '0' && name[0] <= '9' ) ? atoi( name ) == i : ( clean[0] && !Q_stricmp( clean, name ) ) )
+		if ( number ? atoi( name ) == i : ( clean[0] && !Q_stricmp( clean, name ) ) )
 		{
 			return ent;
 		}
 	}
 	Reply( "%s is neither a player nor an NPC here", name );
 	return NULL;
+}
+
+static qboolean FileThere( const char *name )
+{
+	fileHandle_t f = 0;
+
+	trap->FS_Open( name, &f, FS_READ );
+	if ( f )
+	{
+		trap->FS_Close( f );
+	}
+	return f ? qtrue : qfalse;
+}
+
+/* (a client takes a .wav or an .mp3, whatever the name ends in) */
+static qboolean SoundThere( const char *name )
+{
+	char bare[MAX_QPATH];
+
+	COM_StripExtension( name, bare, sizeof( bare ) );
+	return ( FileThere( va( "%s.wav", bare ) ) || FileThere( va( "%s.mp3", bare ) ) ) ? qtrue : qfalse;
 }
 
 static void Validate( void )
@@ -1594,12 +1754,21 @@ static void Validate( void )
 		const expForceDef_t		*d = BG_ExpForce_Net( net );
 		const expForceVisual_t	*v = BG_ExpForce_Visual( d->visual );
 		const char *const		anims[3] = { d->animCast, d->animLoop, d->animRelease };
+		const char *const		sounds[2] = { d->soundStart, d->soundHit };
 
 		for ( i = 0; i < 3; i++ )
 		{
 			if ( anims[i][0] && d->anims[i] < 0 )
 			{
 				Reply( "%s: there is no animation %s", d->id, anims[i] );
+				bad++;
+			}
+		}
+		for ( i = 0; i < 2; i++ )
+		{
+			if ( sounds[i][0] && !SoundThere( sounds[i] ) )
+			{
+				Reply( "%s: there is no sound %s", d->id, sounds[i] );
 				bad++;
 			}
 		}
@@ -1610,24 +1779,14 @@ static void Validate( void )
 		}
 		for ( i = 0; v && i < EFV_NUM; i++ )
 		{
-			fileHandle_t f = 0;
-			if ( !v->fallback[i][0] )
-			{
-				continue;
-			}
-			trap->FS_Open( va( "effects/%s.efx", v->fallback[i] ), &f, FS_READ );
-			if ( !f )
+			if ( v->fallback[i][0] && !FileThere( va( "effects/%s.efx", v->fallback[i] ) ) )
 			{
 				Reply( "%s: there is no effect %s", v->name, v->fallback[i] );
 				bad++;
 			}
-			else
-			{
-				trap->FS_Close( f );
-			}
 		}
 	}
-	Reply( bad ? "%d things are wrong" : "all is well", bad );
+	Reply( bad ? "%d things are wrong" : bgExpForceWarnings ? "nothing is wrong, but see the warnings" : "all is well", bad );
 }
 
 /* the files again; what players and NPCs were given stays theirs, by name */
@@ -1681,7 +1840,7 @@ static void Command( void )
 	static const char usage[] = "expforce list | inspect <power> | casts | give <who> <power> | take <who> <power> | class <who> <classes|none> |\n"
 		"         cast <who> <power> [at whom] | stop <who|all> | reload | validate";
 	char		what[32], a[MAX_TOKEN_CHARS], b[MAX_TOKEN_CHARS], c[MAX_TOKEN_CHARS];
-	gentity_t	*ent;
+	gentity_t	*ent, *at = NULL;
 	int			net, i;
 
 	trap->Argv( 1, what, sizeof( what ) );
@@ -1783,9 +1942,12 @@ static void Command( void )
 			Reply( "This server does not offer %s", b );
 			return;
 		}
+		if ( !Q_stricmp( what, "cast" ) && c[0] && !( at = Who( c ) ) )
+		{	// (at nobody else)
+			return;
+		}
 		if ( !Q_stricmp( what, "cast" ) && BG_ExpForce_Net( net )->kind == EFK_CINEMATIC )
 		{	// from in front of him to where he looks, or to somebody
-			gentity_t	*at = c[0] ? Who( c ) : NULL;
 			vec3_t		from, to, forward;
 
 			if ( ent )
@@ -1815,7 +1977,7 @@ static void Command( void )
 		}
 		else if ( !Q_stricmp( what, "cast" ) )
 		{
-			const char *why = ExpForce_Cast( ent, net, qfalse, c[0] ? Who( c ) : ent->s.eType == ET_NPC ? ent->enemy : NULL );
+			const char *why = ExpForce_Cast( ent, net, qfalse, at ? at : ent->s.eType == ET_NPC ? ent->enemy : NULL );
 			Reply( "%s %s", b, why ? why : "begins" );
 		}
 		else if ( !Q_stricmp( what, "give" ) )

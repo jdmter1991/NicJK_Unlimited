@@ -44,7 +44,8 @@ static qboolean				loaded, on, dirty;		// the files are read; the server has the
 static float				cooldownScale;
 static expForceCooldowns_t	cooldowns;				// of the player this client looks through, as far as it can tell
 static int					cooldownsOf;
-static int					selected;
+static int					selected;				// 0 = none
+static char					selectedName[EXPFORCE_ID];	// the server's numbers change with its profile, its names do not
 static int					effects[MAX_EXPFORCE_VISUALS][EFV_NUM], fallbacks[MAX_EXPFORCE_VISUALS][EFV_NUM];	// -1 = not asked yet
 
 static void StopAll( void )
@@ -63,6 +64,13 @@ static void StopAll( void )
 		CG_SwtorFx_Stop( cosmetic[i].fx[0] );
 		CG_SwtorFx_Stop( cosmetic[i].fx[1] );
 	}
+}
+
+/* where a power stands in the selection, -1 = it cannot be chosen */
+static int Order( int net )
+{
+	const expForceDef_t *d = BG_ExpForce_Net( net );
+	return d && ( d->users & EFU_PLAYER ) && d->kind != EFK_CINEMATIC ? d->wheel * 1000 + net : -1;
 }
 
 /*
@@ -103,6 +111,11 @@ static void Load( void )
 		{
 			trap->Print( S_COLOR_YELLOW "This server's expanded Force powers differ from the files here (%d unknown): times and looks may not be right\n", unknown );
 		}
+		selected = BG_ExpForce_NetByName( selectedName );
+		if ( Order( selected ) < 0 )
+		{
+			selected = 0;
+		}
 	}
 }
 
@@ -112,6 +125,7 @@ void CG_ExpForceInit( void )
 	memset( cosmetic, 0, sizeof( cosmetic ) );
 	loaded = qfalse;
 	selected = 0;
+	selectedName[0] = 0;
 	Load();
 }
 
@@ -405,6 +419,10 @@ void CG_ExpForceCarrier( const centity_t *cent )
 			else
 			{	// the same slot, another cast
 				shown[i].gone = qtrue;
+				if ( !shown[i].stopAt )
+				{
+					shown[i].stopAt = cg.time;
+				}
 			}
 		}
 	}
@@ -631,12 +649,6 @@ void CG_ExpForceReset( void )
 /*
 	the selection and its line on the screen
 */
-static int Order( int net )
-{
-	const expForceDef_t *d = BG_ExpForce_Net( net );
-	return d && ( d->users & EFU_PLAYER ) && d->kind != EFK_CINEMATIC ? d->wheel * 1000 + net : -1;
-}
-
 static void Select( int way )
 {
 	int net, best = 0, first = 0;
@@ -663,6 +675,7 @@ static void Select( int way )
 		}
 	}
 	selected = best ? best : first;
+	Q_strncpyz( selectedName, BG_ExpForce_NetName( selected ), sizeof( selectedName ) );
 }
 
 void CG_NextExpandedForce_f( void )

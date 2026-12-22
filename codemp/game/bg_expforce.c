@@ -39,6 +39,8 @@ typedef struct expForceSet_s {
 
 typedef struct expForceCosmeticSet_s {
 	char	name[EXPFORCE_ID], visual[EFC_NUM][EXPFORCE_ID];
+	char	file[32];
+	int		line;
 } expForceCosmeticSet_t;
 
 static expForceSet_t			sets[MAX_EXPFORCE_SETS];
@@ -133,6 +135,7 @@ typedef struct parser_s {
 	int			line, tokLine;		// where the reader is, where the last token began
 	int			errors;
 	qboolean	quoted, eof;
+	qboolean	quiet;				// only counts the errors
 	char		tok[256];
 } parser_t;
 
@@ -141,13 +144,20 @@ static void ParseMsg( parser_t *ps, qboolean error, const char *fmt, ... )
 	char	text[512];
 	va_list	args;
 
+	if ( error )
+	{
+		ps->errors++;
+	}
+	if ( ps->quiet )
+	{
+		return;
+	}
 	va_start( args, fmt );
 	Q_vsnprintf( text, sizeof( text ), fmt, args );
 	va_end( args );
 	text[sizeof( text ) - 1] = 0;
 	if ( error )
 	{
-		ps->errors++;
 		bgExpForceErrors++;
 	}
 	else
@@ -565,6 +575,10 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 		{
 			ParseMsg( ps, qtrue, "%s is a channel: it needs damage_tick and heal_tick", d->id );
 		}
+		if ( d->target == EFT_AIM )
+		{	// (its ticks need somebody: with nobody at the crosshair it would only take its cost)
+			ParseMsg( ps, qtrue, "%s is a channel: its target cannot be aim", d->id );
+		}
 	}
 	else if ( d->channelMs || d->damageTick || d->healTick || d->costTick )
 	{
@@ -590,15 +604,23 @@ static qboolean IsMark( const char *tok )
 		? qtrue : qfalse;
 }
 
-/* a value of a mode or a profile, for later */
+/* a value of a mode or a profile, for later. Whether it is one is asked now: this server may never use that mode or profile */
 static void AddSet( parser_t *ps, const char *ability, const char *key, const char *value, int mode, int profile )
 {
-	expForceSet_t	*s;
-	const field_t	*f = FindField( key );
+	static expForceDef_t	test;
+	expForceSet_t			*s;
+	const field_t			*f = FindField( key );
+	const char				*err;
 
 	if ( !f || ( f->flags & FF_FIXED ) )
 	{
 		ParseMsg( ps, qtrue, f ? "%s cannot be changed" : "unknown key '%s'", key );
+		return;
+	}
+	err = SetField( &test, f, value );
+	if ( err )
+	{
+		ParseMsg( ps, qtrue, "%s", err );
 		return;
 	}
 	if ( strlen( value ) >= sizeof( s->value ) )
@@ -625,8 +647,9 @@ static void AddSet( parser_t *ps, const char *ability, const char *key, const ch
 static void ParseField( parser_t *ps, expForceDef_t *def, const char *key, int mode )
 {
 	const field_t	*f = FindField( key );
+	const int		errors = ps->errors;
 	char			value[256];
-	const char		*err, *tok;
+	const char		*err = NULL, *tok;
 
 	if ( !f )
 	{
@@ -637,20 +660,14 @@ static void ParseField( parser_t *ps, expForceDef_t *def, const char *key, int m
 	Q_strncpyz( value, Token( ps, qfalse ), sizeof( value ) );
 	if ( mode >= 0 )
 	{
-		expForceDef_t test = *def;
-		err = SetField( &test, f, value );
-		if ( !err )
-		{
-			AddSet( ps, def->id, key, value, mode, -1 );
-		}
+		AddSet( ps, def->id, key, value, mode, -1 );
 	}
-	else
-	{
-		err = SetField( def, f, value );
-	}
-	if ( err )
+	else if ( ( err = SetField( def, f, value ) ) != NULL )
 	{
 		ParseMsg( ps, qtrue, "%s", err );
+	}
+	if ( ps->errors != errors )
+	{
 		SkipLine( ps );
 		return;
 	}
@@ -967,6 +984,8 @@ static void ParseCosmetic( parser_t *ps, const char *name )
 
 	memset( &c, 0, sizeof( c ) );
 	Q_strncpyz( c.name, name, sizeof( c.name ) );
+	Q_strncpyz( c.file, ps->file, sizeof( c.file ) );
+	c.line = line;
 	while ( 1 )
 	{
 		char	key[256];
@@ -1154,44 +1173,130 @@ qboolean BG_ExpForce_InList( const char *list, const char *id )
 	return qfalse;
 }
 
-qboolean BG_ExpForce_Activate( int mode, const char *profile )
+/* the values of a mode, then those of a profile (in mode 2 only), into a definition. The last of them, NULL = there is none */
+static const expForceSet_t *ApplySets( expForceDef_t *d, int mode, int profile )
 {
-	const expForceProfile_t	*pr = BG_ExpForce_Profile( profile );
-	int						i, pass;
+	const expForceSet_t	*last = NULL;
+	int					pass, i;
 
 	for ( pass = 0; pass < 2; pass++ )
-	{	// the mode's values, then the profile's
+	{
 		for ( i = 0; i < numSets; i++ )
 		{
-			const expForceSet_t	*s = &sets[i];
-			const int			d = BG_ExpForce_Find( s->ability );
-			const char			*err;
+			const expForceSet_t *s = &sets[i];
 
-			if ( pass ? ( mode != 2 || !pr || s->profile != pr - bgExpForceProfiles ) : s->mode != mode || s->profile >= 0 )
+			if ( ( pass ? mode == 2 && profile >= 0 && s->profile == profile : s->profile < 0 && s->mode == mode ) && !Q_stricmp( s->ability, d->id ) )
 			{
-				continue;
+				SetField( d, FindField( s->key ), s->value );
+				last = s;
 			}
-			err = d < 0 ? "unknown ability" : SetField( &bgExpForce[d], FindField( s->key ), s->value );
-			if ( err )
+		}
+	}
+	return last;
+}
+
+static void CheckNames( parser_t *ps, const char *key, const char *list )
+{
+	char word[EXPFORCE_ID + 1];
+
+	while ( *NextWord( &list, word, sizeof( word ) ) )
+	{
+		int i;
+
+		for ( i = 0; i < bgNumExpForce && !BG_ExpForce_InList( word, bgExpForce[i].id ); i++ );
+		if ( i == bgNumExpForce )
+		{	// (a "name*" may stand there for files that not every server has)
+			ParseMsg( ps, word[strlen( word ) - 1] == '*' ? qfalse : qtrue, "%s: there is no power %s", key, word );
+		}
+	}
+}
+
+/* what only shows when all files are read: names of what is not there, and values of a mode or a profile that do not fit the rest.
+   For all modes and profiles, whichever this server uses */
+static void CheckRegistry( void )
+{
+	static expForceDef_t	d;
+	parser_t				ps;
+	int						i, k, mode;
+
+	memset( &ps, 0, sizeof( ps ) );
+	for ( i = 0; i < numSets; i++ )
+	{
+		ps.file = sets[i].file;
+		ps.tokLine = sets[i].line;
+		if ( BG_ExpForce_Find( sets[i].ability ) < 0 )
+		{
+			ParseMsg( &ps, qtrue, "%s: unknown ability", sets[i].ability );
+		}
+	}
+	for ( i = 0; i < bgNumExpForceProfiles; i++ )
+	{
+		ps.file = bgExpForceProfiles[i].file;
+		ps.tokLine = bgExpForceProfiles[i].line;
+		CheckNames( &ps, va( "profile %s, allow", bgExpForceProfiles[i].name ), bgExpForceProfiles[i].allow );
+		CheckNames( &ps, va( "profile %s, deny", bgExpForceProfiles[i].name ), bgExpForceProfiles[i].deny );
+		CheckNames( &ps, va( "profile %s, grant", bgExpForceProfiles[i].name ), bgExpForceProfiles[i].grant );
+	}
+	for ( i = 0; i < numCosmetics; i++ )
+	{
+		ps.file = cosmetics[i].file;
+		ps.tokLine = cosmetics[i].line;
+		for ( k = 0; k < EFC_NUM; k++ )
+		{
+			if ( cosmetics[i].visual[k][0] && !BG_ExpForce_Visual( cosmetics[i].visual[k] ) )
 			{
-				Com_Printf( S_COLOR_YELLOW "%s:%d: %s: %s\n", s->file, s->line, s->ability, err );
-				bgExpForceErrors++;
+				ParseMsg( &ps, qfalse, "cosmetic %s: there is no visual %s", cosmetics[i].name, cosmetics[i].visual[k] );
 			}
 		}
 	}
 	for ( i = 0; i < bgNumExpForce; i++ )
 	{
-		parser_t ps;
+		const expForceDef_t *base = &bgExpForce[i];
 
+		ps.file = base->file;
+		ps.tokLine = base->line;
+		if ( base->visual[0] && !BG_ExpForce_Visual( base->visual ) )
+		{
+			ParseMsg( &ps, qfalse, "%s: there is no visual %s", base->id, base->visual );
+		}
+		for ( mode = 1; mode <= 2; mode++ )
+		{
+			for ( k = -1; k < ( mode == 2 ? bgNumExpForceProfiles : 0 ); k++ )
+			{
+				const expForceSet_t *s;
+
+				d = *base;
+				s = ApplySets( &d, mode, k );
+				if ( !s || ( k >= 0 && s->profile != k ) )
+				{	// nothing of its own
+					continue;
+				}
+				ps.file = s->file;
+				ps.tokLine = s->line;
+				CheckAbility( &ps, &d );
+				if ( d.visual[0] && strcmp( d.visual, base->visual ) && !BG_ExpForce_Visual( d.visual ) )
+				{
+					ParseMsg( &ps, qfalse, "%s: there is no visual %s", d.id, d.visual );
+				}
+			}
+		}
+	}
+}
+
+qboolean BG_ExpForce_Activate( int mode, const char *profile )
+{
+	const expForceProfile_t	*pr = BG_ExpForce_Profile( profile );
+	parser_t				ps;
+	int						i;
+
+	CheckRegistry();
+	for ( i = 0; i < bgNumExpForce; i++ )
+	{
+		ApplySets( &bgExpForce[i], mode, pr ? (int)( pr - bgExpForceProfiles ) : -1 );
 		memset( &ps, 0, sizeof( ps ) );
-		ps.file = bgExpForce[i].file;
-		ps.tokLine = bgExpForce[i].line;
+		ps.quiet = qtrue;
 		CheckAbility( &ps, &bgExpForce[i] );
 		bgExpForce[i].bad = ps.errors;		// (a changed value that does not fit the rest: nobody gets it)
-		if ( bgExpForce[i].visual[0] && !BG_ExpForce_Visual( bgExpForce[i].visual ) )
-		{
-			ParseMsg( &ps, qfalse, "%s: there is no visual %s", bgExpForce[i].id, bgExpForce[i].visual );
-		}
 	}
 	return pr ? qtrue : qfalse;
 }
@@ -1363,7 +1468,11 @@ int BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part
 		while ( numNet < MAX_EXPFORCE && *NextWord( &parts[i], word, sizeof( word ) ) )
 		{
 			numNet++;
-			netIndex[numNet] = BG_ExpForce_Find( word );
+			if ( !GoodId( word ) )
+			{	// the client's commands are made with these names. Its number stays taken, but nobody can choose it
+				word[0] = 0;
+			}
+			netIndex[numNet] = word[0] ? BG_ExpForce_Find( word ) : -1;
 			Q_strncpyz( netNames[numNet], word, sizeof( netNames[numNet] ) );
 			if ( netIndex[numNet] < 0 )
 			{
@@ -1393,7 +1502,7 @@ int BG_ExpForce_NetByName( const char *id )
 {
 	int n;
 
-	for ( n = 1; n <= numNet; n++ )
+	for ( n = 1; n <= numNet && id[0]; n++ )
 	{
 		if ( !Q_stricmp( netNames[n], id ) )
 		{
