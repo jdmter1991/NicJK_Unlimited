@@ -44,6 +44,7 @@ PFN_vkEnumeratePhysicalDevices					qvkEnumeratePhysicalDevices;
 PFN_vkGetDeviceProcAddr							qvkGetDeviceProcAddr;
 PFN_vkGetPhysicalDeviceFeatures					qvkGetPhysicalDeviceFeatures;
 PFN_vkGetPhysicalDeviceFormatProperties			qvkGetPhysicalDeviceFormatProperties;
+PFN_vkGetPhysicalDeviceImageFormatProperties	qvkGetPhysicalDeviceImageFormatProperties;
 PFN_vkGetPhysicalDeviceMemoryProperties			qvkGetPhysicalDeviceMemoryProperties;
 PFN_vkGetPhysicalDeviceProperties				qvkGetPhysicalDeviceProperties;
 PFN_vkGetPhysicalDeviceQueueFamilyProperties	qvkGetPhysicalDeviceQueueFamilyProperties;
@@ -880,6 +881,7 @@ __initStart:
 	INIT_INSTANCE_FUNCTION(vkGetDeviceProcAddr)
 	INIT_INSTANCE_FUNCTION(vkGetPhysicalDeviceFeatures)
 	INIT_INSTANCE_FUNCTION(vkGetPhysicalDeviceFormatProperties)
+	INIT_INSTANCE_FUNCTION(vkGetPhysicalDeviceImageFormatProperties)
 	INIT_INSTANCE_FUNCTION(vkGetPhysicalDeviceMemoryProperties)
 	INIT_INSTANCE_FUNCTION(vkGetPhysicalDeviceProperties)
 	INIT_INSTANCE_FUNCTION(vkGetPhysicalDeviceQueueFamilyProperties)
@@ -1110,6 +1112,7 @@ void vk_deinit_library( void )
 	qvkGetDeviceProcAddr = NULL;
 	qvkGetPhysicalDeviceFeatures = NULL;
 	qvkGetPhysicalDeviceFormatProperties = NULL;
+	qvkGetPhysicalDeviceImageFormatProperties = NULL;
 	qvkGetPhysicalDeviceMemoryProperties = NULL;
 	qvkGetPhysicalDeviceProperties = NULL;
 	qvkGetPhysicalDeviceQueueFamilyProperties = NULL;

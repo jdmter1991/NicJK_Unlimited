@@ -389,6 +389,28 @@ static void vk_initTextureCompression( void )
 	}
 }
 
+// Whether the depth buffer can be copied in the middle of a view and the copy be read by a shader.
+// The feature bits for copies are only told by Vulkan 1.1, so both images are asked for as they will be made.
+static qboolean vk_soft_format_ok( void )
+{
+	VkFormatProperties format;
+	VkImageFormatProperties image;
+
+	qvkGetPhysicalDeviceFormatProperties( vk.physical_device, vk.depth_format, &format );
+	if ( !( format.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT ) )
+		return qfalse;
+
+	if ( qvkGetPhysicalDeviceImageFormatProperties( vk.physical_device, vk.depth_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+		VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, 0, &image ) != VK_SUCCESS || !( image.sampleCounts & vkSamples ) )
+		return qfalse;
+
+	if ( qvkGetPhysicalDeviceImageFormatProperties( vk.physical_device, vk.depth_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+		VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 0, &image ) != VK_SUCCESS || !( image.sampleCounts & vkSamples ) )
+		return qfalse;
+
+	return qtrue;
+}
+
 void vk_initialize( void )
 {
 	VkPhysicalDeviceProperties props;
@@ -550,6 +572,10 @@ void vk_initialize( void )
 	// Refraction
 	if ( vk.fboActive && glConfig.maxActiveTextures >= 4 )
 		vk.refractionActive = qtrue;
+
+	// Soft particles. 16 bits of depth are too coarse for them: steps of about 15 units at 2000 units.
+	if ( vk.fboActive && r_softParticles->integer && glConfig.depthBits != 16 && vk_soft_format_ok() )
+		vk.softActive = qtrue;
 
 	// Screenmap
 	vk.screenMapSamples = MIN(vkMaxSamples, VK_SAMPLE_COUNT_4_BIT);

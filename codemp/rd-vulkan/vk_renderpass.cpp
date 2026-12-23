@@ -145,7 +145,7 @@ static void vk_create_main_renderpass( void )
     def->attachments[1].samples              = (VkSampleCountFlagBits)vkSamples;
     def->attachments[1].loadOp               = VK_ATTACHMENT_LOAD_OP_CLEAR;
     def->attachments[1].stencilLoadOp        = glConfig.stencilBits ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    if ( vk.bloomActive || vk.dglowActive || vk.refractionActive ) {
+    if ( vk.bloomActive || vk.dglowActive || vk.refractionActive || vk.softActive ) {
         def->attachments[1].storeOp          = VK_ATTACHMENT_STORE_OP_STORE; // keep it for post-bloom/dynamic-glow pass
         def->attachments[1].stencilStoreOp   = glConfig.stencilBits ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     }
@@ -166,7 +166,7 @@ static void vk_create_main_renderpass( void )
 #else
         def->attachments[2].loadOp           = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 #endif
-        if ( vk.bloomActive || vk.dglowActive || vk.refractionActive )
+        if ( vk.bloomActive || vk.dglowActive || vk.refractionActive || vk.softActive )
             def->attachments[2].storeOp      = VK_ATTACHMENT_STORE_OP_STORE; // keep it for post-bloom/dynamic-glow pass
         else
             def->attachments[2].storeOp      = VK_ATTACHMENT_STORE_OP_DONT_CARE; // Intermediate storage (not written)
@@ -817,6 +817,66 @@ void vk_begin_post_refraction_extract_render_pass( void )
     vk.renderScaleX = vk.renderScaleY = 1.0;
 
     vk_begin_render_pass( vk.render_pass.refraction.extract.handle, frameBuffer, qfalse, vk.renderWidth, vk.renderHeight );
+}
+
+// Stops the 3D view's pass, copies what it has written to the depth buffer so far, and goes on with the pass.
+// vk.renderPassIndex and everything bound in the command buffer stay as they are.
+void vk_soft_depth_extract( void )
+{
+	const VkCommandBuffer cmd = vk.cmd->command_buffer;
+	const VkImageAspectFlags aspects = VK_IMAGE_ASPECT_DEPTH_BIT | ( glConfig.stencilBits > 0 ? VK_IMAGE_ASPECT_STENCIL_BIT : 0 );
+	const int category = vk_gpuprof_category();
+	VkImageCopy region;
+	VkMemoryBarrier barrier;
+
+	vk_gpuprof_mark( GP_SOFT );
+
+	vk_end_render_pass();
+
+	vk_record_image_layout_transition( cmd, vk.depth_image, aspects,
+		VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+		VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		0, 0 );
+
+	vk_record_image_layout_transition( cmd, vk.soft_depth_image, aspects,
+		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		0, 0 );
+
+	Com_Memset( &region, 0, sizeof( region ) );
+	region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+	region.srcSubresource.layerCount = 1;
+	region.dstSubresource = region.srcSubresource;
+	region.extent.width = glConfig.vidWidth;
+	region.extent.height = glConfig.vidHeight;
+	region.extent.depth = 1;
+
+	qvkCmdCopyImage( cmd, vk.depth_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		vk.soft_depth_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region );
+
+	vk_record_image_layout_transition( cmd, vk.soft_depth_image, aspects,
+		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+		0, 0 );
+
+	vk_record_image_layout_transition( cmd, vk.depth_image, aspects,
+		VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+		0, 0 );
+
+	// the color attachments keep their layouts, but the pass loads what it wrote before
+	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	barrier.pNext = NULL;
+	barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+	qvkCmdPipelineBarrier( cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+		0, 1, &barrier, 0, NULL, 0, NULL );
+
+	// the main pass with every attachment loaded instead of cleared
+	vk_begin_render_pass( vk.render_pass.refraction.extract.handle, vk.framebuffers.main[vk.cmd->swapchain_image_index],
+		qfalse, glConfig.vidWidth, glConfig.vidHeight );
+
+	vk_gpuprof_mark( category );
 }
 
 void vk_begin_screenmap_render_pass( void )

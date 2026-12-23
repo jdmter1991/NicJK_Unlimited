@@ -99,7 +99,7 @@ void vk_create_descriptor_layout( void )
         uint32_t i, maxSets;
 
         pool_size[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        pool_size[0].descriptorCount = MAX_DRAWIMAGES + 1 + 1 + 1 + ( VK_NUM_BLUR_PASSES * 4 ) + 1;
+        pool_size[0].descriptorCount = MAX_DRAWIMAGES + 1 + 1 + 1 + 1 + ( VK_NUM_BLUR_PASSES * 4 ) + 1;
 
         pool_size[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
         pool_size[1].descriptorCount = VK_DESC_UNIFORM_COUNT * NUM_COMMAND_BUFFERS;
@@ -806,6 +806,11 @@ VkPipeline vk_create_pipeline( const Vk_Pipeline_Def *def, renderPass_t renderPa
                 // shader-level PBR (normalMap / ormMap ... in the stage), see gen_frag.tmpl USE_PBR
                 vs_module = &vk.shaders.pbr_vs[vbo - 1][0];
                 fs_module = &vk.shaders.pbr_fs[0];
+                break;
+            }
+            if ( ( def->soft || def->warp ) && !vbo ) {
+                vs_module = &vk.shaders.vert.gen[0][0][0][0][0];
+                fs_module = def->soft ? &vk.shaders.soft_fs[def->soft - 1][0] : &vk.shaders.warp_fs[0];
                 break;
             }
             vs_module = &vk.shaders.vert.gen[vbo][0][0][0][0];

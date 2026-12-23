@@ -198,6 +198,25 @@ static void RB_BeginDrawingView( void ) {
 
 /*
 ==================
+RB_CopyDepthForSoft
+
+Before the first soft surface of a view: the list is sorted, so all that is opaque has been drawn.
+Mirrors and portals have an oblique depth, the screenmap and menu models none that a copy is made of: they stay hard,
+and so does a view after the bloom, whose pass does not store what it draws.
+==================
+*/
+static void RB_CopyDepthForSoft( const shader_t *shader ) {
+	if ( shader->softLength <= 0 || backEnd.softDepthDone || backEnd.isGlowPass || backEnd.refractionFill || backEnd.doneBloom )
+		return;
+	if ( vk.renderPassIndex == RENDER_PASS_SCREENMAP || backEnd.viewParms.portalView != PV_NONE || ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) )
+		return;
+
+	vk_soft_depth_extract();
+	backEnd.softDepthDone = qtrue;
+}
+
+/*
+==================
 RB_RenderDrawSurfList
 ==================
 */
@@ -313,6 +332,7 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 				didShadowPass = qtrue;
 			}
 #endif
+			RB_CopyDepthForSoft( shader->remappedShader ? shader->remappedShader : shader );
 			RB_BeginSurface(shader, fogNum);
 			oldShader = shader;
 			oldFogNum = fogNum;
@@ -1038,6 +1058,7 @@ const void	*RB_DrawSurfs( const void *data ) {
 	backEnd.isGlowPass = qfalse;
 
 	backEnd.hasRefractionSurfaces = qfalse;
+	backEnd.softDepthDone = qfalse;
 
 #ifdef USE_VBO
 	VBO_UnBind();

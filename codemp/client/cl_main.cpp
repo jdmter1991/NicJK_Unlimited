@@ -2859,6 +2859,10 @@ void CL_InitRef( void ) {
 
 	cl_renderer = Cvar_Get( "cl_renderer", DEFAULT_RENDER_LIBRARY, CVAR_ARCHIVE|CVAR_LATCH, "Which renderer library to use" );
 
+	// a renderer that can do more sets it at the end of its own init; the value of the one before must not stay
+	Cvar_Get( "r_nicFxCaps", "0", CVAR_ROM, "What the renderer can do for effects (sum): 1 = soft particles, 2 = texture warp per pixel" );
+	Cvar_Set( "r_nicFxCaps", "0" );
+
 	Com_sprintf( dllName, sizeof( dllName ), "%s_" ARCH_STRING DLL_EXT, cl_renderer->string );
 
 	if( !(rendererLib = Sys_LoadDll( dllName, qfalse )) && strcmp( cl_renderer->string, cl_renderer->resetString ) )

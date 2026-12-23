@@ -35,10 +35,11 @@ static cvar_t *r_gpuProfile, *r_gpuProfileWindow;
 
 static const char *gpNames[GP_COUNT] = {
 	"2D, setup, other", "Cooked world", "Cooked world blended", "BSP world", "Models",
-	"Blended / effects", "Sky", "Dynamic lights", "Refraction", "Glow", "Other views", "Bloom and gamma"
+	"Blended / effects", "Sky", "Dynamic lights", "Refraction", "Glow", "Other views", "Bloom and gamma",
+	"Soft particles depth"
 };
 static const char *gpShort[GP_COUNT] = {
-	"other", "tworld", "tworldBlend", "bsp", "models", "blended", "sky", "dlights", "refract", "glow", "views", "post"
+	"other", "tworld", "tworldBlend", "bsp", "models", "blended", "sky", "dlights", "refract", "glow", "views", "post", "softDepth"
 };
 
 void vk_gpuprof_register( void )

@@ -710,6 +710,11 @@ typedef struct shader_s {
 	qboolean	useDistortion;
 	qboolean	hasGlow;							// True if this shader has a stage with glow in it (just an optimization).
 
+	float		softLength, softSharp;				// q3map_nicSoft: the fade in front of other surfaces, JA units and exponent; 0 = hard
+	image_t		*warpMap;							// q3map_nicWarp: its red and green bend the texture coordinates, NULL = none
+	float		warpStrength;
+	float		warpMoves[2][10];					// movement of the texture and of warpMap: tile, offset, pivot, angle, turn, scroll
+
 	int			hasScreenMap;
 
 	struct {
@@ -1609,6 +1614,8 @@ typedef struct backEndState_s {
 
 	qboolean hasRefractionSurfaces;
 	qboolean refractionFill;
+
+	qboolean softDepthDone;						// this view's depth has been copied for the soft surfaces
 } backEndState_t;
 
 typedef struct drawSurfsCommand_s drawSurfsCommand_t;
@@ -1993,6 +2000,7 @@ extern cvar_t	*r_dlightIntensity;		// 0.1 - 1.0
 extern cvar_t	*r_dlightSaturation;	// 0.0 - 1.0
 extern cvar_t	*r_roundImagesDown;
 extern cvar_t	*r_nomip;				// apply picmip only on worldspawn textures
+extern cvar_t	*r_softParticles;
 #ifdef USE_VBO
 extern cvar_t	*r_vbo;
 extern cvar_t	*r_vbo_models;
@@ -2039,7 +2047,7 @@ void		R_AddTWorldSurface( void );
 // GPU frame timing per stage (vk_gpuprofile.cpp, r_gpuProfile; adapted from DevoJK's r_devoProfile)
 enum {
 	GP_OTHER, GP_TWORLD, GP_TWORLD_BLEND, GP_BSP, GP_MODELS, GP_BLENDED, GP_SKY,
-	GP_LIGHTS, GP_REFRACT, GP_GLOW, GP_VIEWS, GP_POST, GP_COUNT
+	GP_LIGHTS, GP_REFRACT, GP_GLOW, GP_VIEWS, GP_POST, GP_SOFT, GP_COUNT
 };
 void		vk_gpuprof_register( void );
 void		vk_gpuprof_begin( void );

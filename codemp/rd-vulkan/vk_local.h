@@ -93,8 +93,8 @@ typedef unsigned int uvec4_t[4];
 #ifndef _DEBUG
 #define USE_DEDICATED_ALLOCATION
 #endif
-// depth + msaa + msaa-resolve + screenmap.msaa + screenmap.resolve + screenmap.depth + (bloom_extract + blur pairs + dglow_extract + blur pairs) + dglow-msaa
-#define MAX_ATTACHMENTS_IN_POOL			( 6 + ( ( 1 + VK_NUM_BLUR_PASSES * 2 ) * 2 ) + 1  ) 
+// depth + msaa + msaa-resolve + screenmap.msaa + screenmap.resolve + screenmap.depth + refraction + soft depth copy + (bloom_extract + blur pairs + dglow_extract + blur pairs) + dglow-msaa
+#define MAX_ATTACHMENTS_IN_POOL			( 8 + ( ( 1 + VK_NUM_BLUR_PASSES * 2 ) * 2 ) + 1  ) 
 
 #define GLOBAL_SHADER_C
 #include "shaders/glsl/global.h"
@@ -303,6 +303,7 @@ extern PFN_vkEnumeratePhysicalDevices					qvkEnumeratePhysicalDevices;
 extern PFN_vkGetDeviceProcAddr							qvkGetDeviceProcAddr;
 extern PFN_vkGetPhysicalDeviceFeatures					qvkGetPhysicalDeviceFeatures;
 extern PFN_vkGetPhysicalDeviceFormatProperties			qvkGetPhysicalDeviceFormatProperties;
+extern PFN_vkGetPhysicalDeviceImageFormatProperties		qvkGetPhysicalDeviceImageFormatProperties;
 extern PFN_vkGetPhysicalDeviceMemoryProperties			qvkGetPhysicalDeviceMemoryProperties;
 extern PFN_vkGetPhysicalDeviceProperties				qvkGetPhysicalDeviceProperties;
 extern PFN_vkGetPhysicalDeviceQueueFamilyProperties	    qvkGetPhysicalDeviceQueueFamilyProperties;
@@ -472,6 +473,8 @@ typedef struct {
 	int acff; // none, rgb, rgba, alpha
 	int pbr; // shader-level PBR (normalMap / ormMap ... stage) on a VBO model: TYPE_SINGLE_TEXTURE uses the pbr modules
 	int mul2x; // "layerModulate" gain: 1 = 2x (TYPE_BLEND2_MUL, mul2x modules), 2 / 3 = rgb2x / rgb4x (TYPE_BLEND3_MUL, mulrgb modules)
+	int soft; // q3map_nicSoft, TYPE_SINGLE_TEXTURE without a vbo: 1 = soft modules, 2 = those that read a multisampled depth copy
+	int warp; // q3map_nicWarp, TYPE_SINGLE_TEXTURE without a vbo: 1 = warp modules
 	struct {
 		byte rgb;
 		byte alpha;
@@ -688,6 +691,11 @@ typedef struct {
 	VkImage			refraction_extract_image;
 	VkImageView		refraction_extract_image_view;
 	VkDescriptorSet	refraction_extract_descriptor;
+
+	// copy of depth_image that the soft surfaces read (vk_soft_depth_extract)
+	VkImage			soft_depth_image;
+	VkImageView		soft_depth_image_view;
+	VkDescriptorSet	soft_depth_descriptor;
 
 	VkImage			bloom_image[1 + VK_NUM_BLUR_PASSES * 2];
 	VkImageView		bloom_image_view[1 + VK_NUM_BLUR_PASSES * 2];
@@ -925,6 +933,8 @@ typedef struct {
 		VkShaderModule pbr_fs[2];		// [fog]
 		VkShaderModule mul2x_fs[3][2];	// "layerModulate 2x": [vbo][fog]
 		VkShaderModule mulrgb_fs[2][2];	// "layerModulate rgb2x / rgb4x", three textures, no vbo: [2x, 4x][fog]
+		VkShaderModule soft_fs[2][2];	// q3map_nicSoft, no vbo: [depth copy with one sample, multisampled][fog]
+		VkShaderModule warp_fs[2];		// q3map_nicWarp, no vbo: [fog]
 
 		VkShaderModule bloom_fs;
 		VkShaderModule blur_fs;
@@ -965,6 +975,7 @@ typedef struct {
 	qboolean bloomActive;
 	qboolean dglowActive;
 	qboolean refractionActive;
+	qboolean softActive;			// r_softParticles, and this device can copy and read the depth buffer
 
 	qboolean	offscreenRender;
 	qboolean	windowAdjusted;
@@ -1184,6 +1195,10 @@ qboolean	vk_bloom( void );
 // refraction
 void		vk_refraction_extract( void );
 void		vk_begin_post_refraction_extract_render_pass( void );
+
+// soft particles
+void		vk_soft_depth_extract( void );
+int			vk_soft_parts( uint32_t state_bits );
 
 // dynamic glow
 void		vk_begin_dglow_extract_render_pass( void );
