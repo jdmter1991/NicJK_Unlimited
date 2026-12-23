@@ -26,6 +26,15 @@ static Vec3 Turn( const Frame &f, const Vec3 &v ) {
 				 v.x * f.ax.z + v.y * f.ay.z + v.z * f.az.z );
 }
 
+Frame Frame::Turned( const Frame &turn ) const {
+	Frame r;
+	r.pos = pos;
+	r.ax = Turn( *this, turn.ax );
+	r.ay = Turn( *this, turn.ay );
+	r.az = Turn( *this, turn.az );
+	return r;
+}
+
 Frame Frame::Child( const Vec3 &offset, const Vec3 &degrees ) const {
 	Frame r;
 	r.pos = Point( offset );
@@ -111,7 +120,7 @@ bool Effect::Later::operator()( const Pending &a, const Pending &b ) const {
 }
 
 Effect::Effect( const Graph &graph, Host &h ) : trace( NULL ), g( graph ), host( h ), parts( graph.nodes.size() ), now( 0 ), order( 0 ),
-		done( true ), overrun( false ), ending( false ), unsettled( false ), round( 0 ) {
+		done( true ), overrun( false ), ending( false ), unsettled( false ), turning( false ), round( 0 ) {
 	for ( size_t i = 0; i < g.nodes.size(); i++ ) {
 		const Node &n = g.nodes[i];
 		Part &p = parts[i];
@@ -140,6 +149,13 @@ void Effect::SetParam( const std::string &name, const std::string &value ) {
 		}
 	}
 	params.push_back( std::make_pair( name, value ) );
+}
+
+const char *Effect::Param( const char *name ) const {
+	for ( size_t i = 0; i < params.size(); i++ ) {
+		if ( params[i].first == name ) return params[i].second.c_str();
+	}
+	return NULL;
 }
 
 void Effect::Note( int node, TraceWhat what, Event e ) {
@@ -258,7 +274,7 @@ void Effect::Start() {
 	queue.clear();
 	movers.clear();
 	changes.clear();
-	unsettled = false;
+	unsettled = turning = false;
 	for ( size_t i = 0; i < parts.size(); i++ ) {
 		parts[i].running = parts[i].moving = parts[i].flown = parts[i].fresh = parts[i].pinned = false;
 		parts[i].hang = -1;
@@ -337,6 +353,36 @@ bool Effect::MoverTarget( int node, Vec3 &out ) const {
 
 static bool Held( const Ref *r ) { return r && ( !r->nodes.empty() || r->word == "CASTER" || r->word == "TARGET" ); }
 
+// Where one gets by following what parts hang on: 1 is the caster, 2 the target, 0 neither.
+int Effect::Root( int node, const Ref *r ) const {
+	for ( int depth = 0; r && !r->nodes.empty() && depth < 64; depth++ ) {
+		node = Pick( node, *r );
+		if ( node < 0 ) return 0;
+		r = Held( parts[node].attach ) ? parts[node].attach : parts[node].from;
+		if ( !Held( r ) ) return 1;							// a part without a place begins at the caster
+	}
+	return !r ? 0 : r->word == "CASTER" ? 1 : r->word == "TARGET" ? 2 : 0;
+}
+
+bool Effect::Spans() const {
+	for ( size_t i = 0; i < parts.size(); i++ ) {
+		const Node	&n = g.nodes[i];
+		const Part	&p = parts[i];
+		const Ref	*from = Held( p.attach ) ? p.attach : p.from, *to = p.target;
+		if ( n.kind == K_ARC || ( n.kind == K_TRANSFORMER && !True( n, "_trIgnorePosition" ) && !True( n, "_trUseOffsetPosition" ) ) ) {
+			from = Held( p.from ) ? p.from : n.FindRef( "_fxAssetName" );
+			to = n.FindRef( "_fxTargetLoc" );
+		} else if ( p.speed > 0 ) {
+			if ( Held( p.from ) ) from = p.from;
+		} else if ( n.kind != K_ZAP && !p.facing ) {
+			continue;
+		}
+		const int a = Held( from ) ? Root( (int)i, from ) : 1, b = Root( (int)i, to );
+		if ( a && b && a != b ) return true;
+	}
+	return false;
+}
+
 // From what it hangs on, or where it began, to its own place. A scale there makes its offset and its own size grow.
 void Effect::Hang( int node, bool keep ) {
 	Part		&p = parts[node];
@@ -357,6 +403,19 @@ void Effect::Hang( int node, bool keep ) {
 }
 
 void Effect::Place( int node, bool first ) {
+	Part	&p = parts[node];
+	Frame	f;
+
+	Locate( node, first );
+	p.unturned = p.frame;
+	if ( g.nodes[node].kind == K_EMITTER && host.Turned( node, now - p.started, f ) ) {
+		p.frame = p.unturned.Turned( f );
+		turning = true;
+	}
+}
+
+// The same without the turns of its own definition.
+void Effect::Locate( int node, bool first ) {
 	Part		&p = parts[node];
 	Frame		f;
 	Vec3		k, to;
@@ -466,7 +525,7 @@ void Effect::Begin( int node ) {
 			ParseVec3( n.Value( "_fxAttachPosition" ), a.offset );
 			ParseVec3( n.Value( "_fxAttachRotation" ), a.turn );
 		} else {											// let go: it stays where it is
-			a.base = a.frame;
+			a.base = a.unturned;
 			for ( int k = 0; k < 3; k++ ) (&a.baseSize.x)[k] = (&a.scale.x)[k] ? (&a.size.x)[k] / (&a.scale.x)[k] : 1;
 		}
 		a.moving = a.flown = a.pinned = false;
@@ -685,7 +744,7 @@ void Effect::Advance( ticks_t dt ) {
 		ticks_t at = end;
 		int		arrives = -1;
 		bool	look = false;
-		if ( !movers.empty() && !changes.empty() && ( now / CHASE_STEP + 1 ) * CHASE_STEP < end ) {
+		if ( !movers.empty() && ( turning || !changes.empty() ) && ( now / CHASE_STEP + 1 ) * CHASE_STEP < end ) {
 			at = ( now / CHASE_STEP + 1 ) * CHASE_STEP;
 			look = true;
 		}

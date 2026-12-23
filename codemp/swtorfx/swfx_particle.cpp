@@ -15,6 +15,7 @@ static const float	RUN_UP_LIMIT = 10;
 static const float	ONCE = 900;					// an emission interval this long means "once"
 static const int	MAX_CONTROL = 64;
 static const int	MAX_ARC_POINTS = 128;
+static const int	MAX_PIECES = 96;			// of a ribbon that a part makes longer; 48 are enough for its own length
 static const float	RAD = 3.14159265358979f / 180.0f;
 
 static Vec3 Add( const Vec3 &a, const Vec3 &b ) { return Vec3( a.x + b.x, a.y + b.y, a.z + b.z ); }
@@ -49,7 +50,9 @@ static Vec3 InBall( Random &r ) {
 
 // Every field has its own number, so that a particle's size and speed are not tied to each other.
 enum Field { F_LIFE = 1, F_SPEED, F_ROLL, F_SPIN, F_TURN, F_SIZE, F_SX, F_SY, F_PU, F_PV, F_COLOR, F_TRAJ, F_MOTION, F_DRAG, F_BUOY, F_FRAME, F_PLACE,
-	F_FREQ, F_SHAPE, F_SCALE, F_UNIFORM, F_SPIN3 };
+	F_FREQ, F_SHAPE, F_SCALE, F_UNIFORM, F_SPIN3,
+	F_TRAIL,									// the first of nine: a ribbon's length, four edges, four colours
+	F_WEAPON = F_TRAIL + 9 };
 
 struct Instance::Bit {
 	Vec3		pos, vel;						// in the emitter's space when it is linked, else in the world
@@ -60,19 +63,24 @@ struct Instance::Bit {
 	uint32_t	seed;
 	float		roll, spin;
 	Vec3		turn, spin3;
+	uint32_t	child;							// the emitter that it carries, or 0
 	struct Piece { ticks_t at; Vec3 pos; Frame f; };
 	std::vector<Piece> path;					// oldest first, for the ribbon
+	Vec3 Where( const Source &s, const Frame &on ) const;
 	Piece Here( const Source &s ) const;
 	bool Shorten( ticks_t now, float seconds );
 };
 
-struct Instance::Child {						// an effect that a particle carries: the particle's place is its caster
+// An effect that a particle starts: the particle's place is its caster, and its target too unless something in it goes from one to the other
+// (inferred: docs/swtorfx.md).
+struct Instance::Child {
 	struct Anchor : public Host {
 		Host	&outer;
 		Frame	f;
-		Anchor( Host &h, const Frame &at ) : outer( h ), f( at ) {}
+		bool	spans;
+		Anchor( Host &h, const Frame &at ) : outer( h ), f( at ), spans( false ) {}
 		bool Place( bool target, const char *bone, Frame &o ) {
-			if ( target ) return outer.Place( true, bone, o );
+			if ( target && spans ) return outer.Place( true, bone, o );
 			o = f;
 			return true;
 		}
@@ -82,11 +90,17 @@ struct Instance::Child {						// an effect that a particle carries: the particle
 	Anchor		anchor;
 	Instance	run;
 	ticks_t		end;							// when the particle dies; 0 = it lives as long as its effect
-	Child( const Graph &g, Library &l, Host &h, const Frame &at, uint32_t seed, int depth ) : anchor( h, at ), run( g, l, anchor, seed, depth ), end( 0 ) {}
+	Child( const Graph &g, Library &l, Host &h, const Frame &at, uint32_t seed, int depth ) : anchor( h, at ), run( g, l, anchor, seed, depth ), end( 0 ) {
+		anchor.spans = run.Run().Spans();
+	}
 };
 
 struct Instance::Source {
-	int			node;							// the part it belongs to, or -1 for an emitter that a particle carries
+	uint32_t	id, on;							// its number; on: the one among whose particles it began, when they carry emitters
+	bool		carried;						// a particle takes it along
+	Frame		aim;							// where that particle is now, or where the emitter began that an emitter emitted
+	Turner		turner;							// of these two; a part is turned as a part
+	int			node;							// the part it belongs to, or -1 for one that began with a particle
 	const Prt	*def, *what;					// the emitter and what it emits; def is NULL when the part names a particle itself
 	Frame		at;								// at the end of the last step
 	ticks_t		begin, last, end;				// end: when it stopped emitting
@@ -97,6 +111,9 @@ struct Instance::Source {
 	int			level;
 	Vec3		space, size;					// the scale of its part: for the ways of its particles and for the particles themselves
 	float		influence, lifeScale;
+	float		trailScale, trailKeep, trailStep;	// of the ribbons: what the part makes of their length, the most seconds, the time between two pieces
+	void Trail( float scale );
+	void HandOn( Source &to ) const;
 	bool Linked() const { return def ? def->linked : true; }
 	Value		tint;
 	std::vector<Bit> bits, gone;				// gone: dead, but their ribbons are still fading
@@ -118,6 +135,8 @@ struct Instance::Thrower {						// a projector
 	ticks_t		begin, end;
 	Value		in, out;						// its fading, 0 to 1
 	Shine		shine;							// what does not change
+	Frame		box;							// where it came to rest: the map is cut for this
+	bool		round;							// it has turned about its own axis since
 	struct Layer { Value color, power, turn, degrees, scale, place, facing, edge; float rate[2]; bool turns; } layer[2];
 };
 
@@ -156,8 +175,8 @@ static bool FieldTrue( const Node &n, const char *field ) {
 }
 
 // ---------------------------------------------------------------- life of an instance
-Instance::Instance( const Graph &graph, Library &l, Host &host, uint32_t s, int d ) : lib( l ), outer( host ), seed( s ), births( 0 ), depth( d ), dropped( 0 ),
-	effect( graph, *this ), noiseCount( 0 ), last( 0 ) {}
+Instance::Instance( const Graph &graph, Library &l, Host &host, uint32_t s, int d ) : lib( l ), outer( host ), seed( s ), births( 0 ), depth( d ), dropped( 0 ), weapon( -1 ),
+	effect( graph, *this ), noiseCount( 0 ), last( 0 ), turners( graph.nodes.size() ) {}
 
 Instance::~Instance() {
 	Kill();
@@ -181,6 +200,8 @@ void Instance::Start() {
 	Kill();
 	last = 0;
 	births = 0;
+	turners.assign( turners.size(), Turner() );
+	weapon = WeaponColor( effect.Param( "WEAPONCOLOR" ) );
 	effect.Start();
 }
 
@@ -208,20 +229,25 @@ Instance::Source *Instance::AddSource( int node, const Prt *def, const Frame &at
 		return NULL;
 	}
 	Source *s = new Source;
+	s->on = 0;
+	s->carried = false;
 	s->node = node;
 	s->def = def->type == PT_EMITTER ? def : NULL;
 	s->what = what;
-	s->at = at;
+	s->at = s->aim = at;
+	if ( node < 0 ) s->turner.Set( s->def );
 	s->begin = s->last = when;
 	s->end = 0;
 	s->next = 0;
 	s->travel = 0;
 	s->stopped = s->begun = s->uniform = false;
 	s->seed = Mix( seed, ++births );
+	s->id = births;
 	s->emissions = 0;
 	s->level = level;
 	s->space = s->size = Vec3( 1, 1, 1 );
 	s->influence = s->lifeScale = 1;
+	s->Trail( 1 );
 	s->life = s->def ? s->def->life.Num( 0, 1, Mix( s->seed, F_LIFE ), 0 ) : 0;
 	s->once = !s->def;
 	if ( node >= 0 ) {
@@ -230,10 +256,39 @@ Instance::Source *Instance::AddSource( int node, const Prt *def, const Frame &at
 		s->uniform = FieldTrue( n, "_fxUniformParticleScale" );
 		s->lifeScale = FieldNum( n, "_fxParticleLifeSpanModifier", 1 );
 		if ( s->lifeScale <= 0 ) s->lifeScale = 1;
+		s->Trail( FieldNum( n, "_fxTrailDecayModifier", 1 ) );
 		s->tint.Parse( n.Value( "_fxTintColor" ), NULL );
 	}
 	sources.push_back( s );
 	return s;
+}
+
+// A part can make ribbons longer or shorter, up to the longest that there are.
+void Instance::Source::Trail( float scale ) {
+	trailScale = std::max( 0.0f, scale );
+	if ( trailScale > 1 && what->trailSeconds * trailScale > MAX_TRAIL ) trailScale = std::max( 1.0f, MAX_TRAIL / what->trailSeconds );
+	trailKeep = what->trailSeconds * what->trailMost * trailScale;
+	trailStep = std::max( what->trailStep, trailKeep / MAX_PIECES );
+}
+
+// What an emitter that begins with one of its particles takes over.
+void Instance::Source::HandOn( Source &to ) const {
+	to.space = space;
+	to.size = size;
+	to.lifeScale = lifeScale;
+	to.Trail( trailScale );
+	to.tint = tint;
+}
+
+// They stand in the order of their numbers.
+Instance::Source *Instance::FindSource( uint32_t id ) const {
+	size_t a = 0, b = sources.size();
+	while ( a < b ) {
+		const size_t middle = ( a + b ) / 2;
+		if ( sources[middle]->id < id ) a = middle + 1;
+		else b = middle;
+	}
+	return a < sources.size() && sources[a]->id == id ? sources[a] : NULL;
 }
 
 // The first moment of an emitter, once its place is known.
@@ -256,6 +311,56 @@ void Instance::SizeUp( Source &s ) const {
 	Vec3 k = s.space = effect.Size( s.node );
 	if ( s.uniform ) k.x = k.y = k.z = ( k.x + k.y + k.z ) / 3;
 	s.size = Vec3( 1 + ( k.x - 1 ) * s.influence, 1 + ( k.y - 1 ) * s.influence, 1 + ( k.z - 1 ) * s.influence );
+}
+
+static bool Turns( const Value &v ) {
+	Vec3 a;
+	return v.Moves() || v.HasRandom() || ( Vec( v, 0, 1, 0, a ) && ( a.x || a.y || a.z ) );
+}
+
+// Emitters and dummies turn themselves (inferred: docs/swtorfx.md). What an emitter turns at birth are its particles, so there only the spin counts.
+void Instance::Turner::Set( const Prt *p ) {
+	known = true;
+	def = p && ( p->type == PT_DUMMY || p->type == PT_EMITTER ) &&
+		( Turns( p->spin3d ) || ( ( p->type == PT_DUMMY || p->emit.empty() ) && Turns( p->rotation3d ) ) ) ? p : NULL;
+}
+
+Frame Instance::Turner::At( uint32_t choice, ticks_t age ) {
+	const float		life = def->life.Num( 0, 1, Mix( choice, F_LIFE ), 0 );
+	Vec3			first, gone, v;
+
+	if ( def->type == PT_DUMMY || def->emit.empty() ) Vec( def->rotation3d, 0, life, Mix( choice, F_TURN ), first );
+	if ( def->spin3d.Moves() ) {
+		const ticks_t	step = TICKS_PER_SECOND / 30;
+		const int		goal = (int)( age / step );
+		if ( id != choice || steps > goal ) {
+			id = choice;
+			steps = 0;
+			degrees = Vec3();
+		}
+		for ( ; steps < goal; steps++ ) {
+			if ( Vec( def->spin3d, Sec( steps * step + step / 2 ), life, Mix( choice, F_SPIN3 ), v ) ) degrees = Add( degrees, Mul( v, Sec( step ) / RAD ) );
+		}
+		const ticks_t	rest = age - goal * step;
+		if ( Vec( def->spin3d, Sec( goal * step + rest / 2 ), life, Mix( choice, F_SPIN3 ), v ) ) gone = Add( degrees, Mul( v, Sec( rest ) / RAD ) );
+	} else if ( Vec( def->spin3d, 0, 1, Mix( choice, F_SPIN3 ), v ) ) {
+		const double k = (double)age / TICKS_PER_SECOND / RAD;
+		gone = Vec3( (float)fmod( v.x * k, 360.0 ), (float)fmod( v.y * k, 360.0 ), (float)fmod( v.z * k, 360.0 ) );
+	}
+	return def->localSpin ? Frame().Child( Vec3(), first ).Child( Vec3(), gone ) : Frame().Child( Vec3(), gone ).Child( Vec3(), first );
+}
+
+bool Instance::Turned( int node, ticks_t age, Frame &turn ) {
+	Turner &t = turners[node];
+	if ( !t.known ) {
+		const char *res = effect.GetGraph().nodes[node].Value( "_fxResourceName" );
+		t.Set( res && *res && !strstr( res, "fxtemplate_dummy_point" ) ? lib.Particle( res ) : NULL );
+	}
+	if ( !t.def ) {
+		return false;
+	}
+	turn = t.At( Mix( Mix( seed, 0x60000000u + node ), (uint32_t)effect.Since( node ) ), age );		// another choice each time it starts
+	return true;
 }
 
 void Instance::PartPlaced( int node ) {
@@ -379,8 +484,9 @@ Instance::Thrower *Instance::NewThrower( int node ) {
 				*two = n.Value( "_fxProjectTwoSided" ), *shape = n.Value( "_fxProjectionShape" ), *objects = n.Value( "_fxProjectOnObjects" );
 
 	t->node = node;
-	t->stopped = false;
+	t->stopped = t->round = false;
 	t->begin = t->end = effect.Now();
+	t->box.az = Vec3();								// nowhere yet: its place is not final at this moment
 	if ( in && !strcmp( in, "FADEIN" ) ) t->in.Parse( n.Value( "_fxFadeIn" ), NULL );
 	if ( out && !strcmp( out, "FADEOUT" ) ) t->out.Parse( n.Value( "_fxFadeOut" ), NULL );
 	s.id = (int)( Mix( seed, 0x70000000u + node ) & 0x7FFFFFFF );
@@ -429,6 +535,7 @@ void Instance::DrawThrower( const Thrower &t, DrawList &out ) const {
 	float		fade = effect.Fade( t.node ), most[3] = { 0, 0, 0 };
 	bool		seen = false;
 	Shine		s = t.shine;
+	const bool	round = t.round && ( s.onto & Shine::WORLD );	// a box that holds it at every angle stands still, so the map is not cut anew all the time
 
 	if ( !s.layers ) return;
 	fade *= t.in.Num( age, 1, seed, 1 );
@@ -456,12 +563,15 @@ void Instance::DrawThrower( const Thrower &t, DrawList &out ) const {
 		for ( int c = 0; c < 2; c++ ) l.scroll[c] = (float)fmod( (double)v.rate[c] * age, 1.0 );
 		const bool shows = l.color[3] > 0.002f && l.half.x > 0 && l.half.y > 0 && l.half.z > 0 && ( !s.additive || l.color[0] + l.color[1] + l.color[2] > 0.002f );
 		seen = i && s.join == 'm' ? seen && shows : seen || shows;
-		const float	across = v.turns ? sqrtf( l.half.x * l.half.x + l.half.y * l.half.y ) : 0, all = v.degrees.Set() ? Len( l.half ) : 0;
+		const float	across = v.turns || round ? sqrtf( l.half.x * l.half.x + l.half.y * l.half.y ) : 0, all = v.degrees.Set() ? Len( l.half ) : 0;
 		const Vec3	d = Sub( l.at.pos, s.at.pos );
-		most[0] = std::max( most[0], std::max( all, std::max( across, l.half.x ) ) + fabsf( Dot( d, s.at.ax ) ) );
-		most[1] = std::max( most[1], std::max( all, std::max( across, l.half.y ) ) + fabsf( Dot( d, s.at.ay ) ) );
+		float		aside[2] = { fabsf( Dot( d, s.at.ax ) ), fabsf( Dot( d, s.at.ay ) ) };
+		if ( round ) aside[0] = aside[1] = sqrtf( aside[0] * aside[0] + aside[1] * aside[1] );
+		most[0] = std::max( most[0], std::max( all, std::max( across, l.half.x ) ) + aside[0] );
+		most[1] = std::max( most[1], std::max( all, std::max( across, l.half.y ) ) + aside[1] );
 		most[2] = std::max( most[2], std::max( all, l.half.z ) + fabsf( Dot( d, s.at.az ) ) );
 	}
+	if ( round ) s.at = t.box;
 	s.reach = Vec3( most[0], most[1], most[2] );
 	if ( seen && fade > 0 ) out.shines.push_back( s );
 }
@@ -470,15 +580,18 @@ void Instance::PartStopped( int node ) {
 	const Node &n = effect.GetGraph().nodes[node];
 	const char *how = n.Value( "_fxHowToStop" );
 	const bool hide = how && !strcmp( how, "HIDE" );
+	std::vector<uint32_t> hidden;
 
 	for ( size_t i = 0; i < sources.size(); i++ ) {
 		Source &s = *sources[i];
-		if ( s.node != node || s.stopped ) continue;
+		const bool rides = s.on && std::find( hidden.begin(), hidden.end(), s.on ) != hidden.end();		// (it stands behind the one it began on)
+		if ( !rides && ( s.node != node || s.stopped ) ) continue;
+		if ( !s.stopped ) s.end = effect.Now();
 		s.stopped = true;
-		s.end = effect.Now();
 		if ( hide ) {
 			s.bits.clear();
 			s.gone.clear();
+			hidden.push_back( s.id );
 		}
 	}
 	for ( size_t i = 0; i < arcs.size(); i++ ) {
@@ -587,10 +700,8 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 				Source *n = AddSource( -1, what, f, when, s.level + 1 );
 				if ( n ) {
 					if ( n->life <= 0 ) n->life = 1;					// nobody would stop it
-					n->space = s.space;
-					n->size = s.size;
-					n->lifeScale = s.lifeScale;
-					n->tint = s.tint;
+					s.HandOn( *n );
+					if ( s.on ) n->on = s.id;
 					Begin( *n );
 				}
 			} else dropped++;
@@ -606,6 +717,7 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 		Child &c = *children.back();
 		c.run.tuning = tuning;
 		c.run.limits = limits;
+		if ( weapon >= 0 ) c.run.effect.SetParam( "WEAPONCOLOR", effect.Param( "WEAPONCOLOR" ) );
 		c.end = when + (ticks_t)( (double)what->life.Num( 0, 1, Mix( id, F_LIFE ), 0 ) * TICKS_PER_SECOND );
 		if ( c.end == when ) c.end = 0;
 		c.run.Start();
@@ -632,15 +744,56 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 		b.vel = Turn( at, Each( vel, s.space ) );				// inferred: what is twice as large also flies twice as far
 		if ( def && def->momentum ) b.vel = Add( b.vel, speed );
 	}
+	b.child = 0;
 	s.bits.push_back( b );
+	if ( what->childEmitter ) Carry( s, when );
 	return true;
+}
+
+// The newest particle takes an emitter along (DoChildEmitter). That it begins and ends with the particle is inferred.
+void Instance::Carry( Source &s, ticks_t when ) {
+	const Prt *def = lib.Particle( s.what->emit );
+	if ( !def ) {
+		return;
+	}
+	if ( s.level >= MAX_LEVEL ) {
+		dropped++;
+		return;
+	}
+	Bit		&b = s.bits.back();
+	Frame	f = b.at.Child( Vec3(), b.turn );
+	f.pos = b.Where( s, b.at );
+	Source	*n = AddSource( -1, def, f, when, s.level + 1 );
+	if ( !n ) {
+		return;
+	}
+	n->carried = true;
+	n->on = s.id;
+	s.HandOn( *n );
+	b.child = n->id;
+	Begin( *n );
+}
+
+// On the way from one place to another. Directions that differ are mixed and made square again.
+static Frame Between( const Frame &a, const Frame &b, float k ) {
+	Frame f = b;
+	f.pos = Lerp( a.pos, b.pos, k );
+	if ( Dot( a.ax, b.ax ) + Dot( a.ay, b.ay ) + Dot( a.az, b.az ) < 2.99999f ) {			// (a fifth of a degree)
+		const Vec3 y = Lerp( a.ay, b.ay, k ), z = Lerp( a.az, b.az, k );
+		f.ax = Unit( Lerp( a.ax, b.ax, k ), b.ax );
+		f.ay = Unit( Sub( y, Mul( f.ax, Dot( y, f.ax ) ) ), b.ay );
+		f.az = Unit( Sub( Sub( z, Mul( f.ax, Dot( z, f.ax ) ) ), Mul( f.ay, Dot( z, f.ay ) ) ), b.az );
+	}
+	return f;
 }
 
 // Emission from one moment to another while the emitter moves from s.at to where its part is now.
 void Instance::Step( Source &s, ticks_t from, ticks_t to ) {
 	const Prt	*def = s.def;
-	const Frame	a = s.at, b = s.node >= 0 ? effect.Where( s.node ) : s.at;
+	const Frame	a = s.at;
+	Frame		b = s.node >= 0 ? effect.Where( s.node ) : s.aim;
 	ticks_t		until = s.stopped && s.end < to ? s.end : to;
+	if ( s.turner.def ) b = b.Turned( s.turner.At( s.seed, to - s.begin ) );
 	SizeUp( s );
 	const float	span = Sec( until - from );
 
@@ -653,12 +806,12 @@ void Instance::Step( Source &s, ticks_t from, ticks_t to ) {
 		const Vec3	way = Sub( b.pos, a.pos ), speed = span > 0 ? Mul( way, 1 / span ) : Vec3();
 		int			made = 0;
 		while ( def->number > 0 && !s.once ) {
-			const ticks_t at = s.begin + (ticks_t)( s.next * TICKS_PER_SECOND );
+			ticks_t at = s.begin + (ticks_t)( s.next * TICKS_PER_SECOND );
 			if ( at > until || ( at == until && s.life > 0 && at > s.begin ) || made >= MAX_BIRTHS_PER_STEP ) break;
-			Frame f = b;
-			f.pos = span > 0 ? Lerp( a.pos, b.pos, Sec( at - from ) / span ) : b.pos;
+			if ( at < from ) at = from;							// one that the last step had no room for
+			const Frame f = span > 0 ? Between( a, b, Sec( at - from ) / span ) : b;
 			for ( int i = 0; i < def->number && made < MAX_BIRTHS_PER_STEP; i++, made++ ) {
-				if ( !Birth( s, at < from ? from : at, f, speed ) ) break;
+				if ( !Birth( s, at, f, speed ) ) break;
 			}
 			float gap = def->frequency.Num( (float)s.next, s.life, Mix( s.seed, F_FREQ + s.emissions * 31u ), 0 );
 			if ( gap >= ONCE ) s.once = true;
@@ -672,9 +825,7 @@ void Instance::Step( Source &s, ticks_t from, ticks_t to ) {
 			if ( more > MAX_BIRTHS_PER_STEP ) more = MAX_BIRTHS_PER_STEP;
 			for ( int i = 0; i < more; i++ ) {
 				const float k = ( i + 0.5f ) / more;
-				Frame f = b;
-				f.pos = Lerp( a.pos, b.pos, k );
-				if ( !Birth( s, from + (ticks_t)( ( until - from ) * (double)k ), f, speed ) ) break;
+				if ( !Birth( s, from + (ticks_t)( ( until - from ) * (double)k ), Between( a, b, k ), speed ) ) break;
 			}
 		}
 	}
@@ -683,12 +834,20 @@ void Instance::Step( Source &s, ticks_t from, ticks_t to ) {
 }
 
 // ---------------------------------------------------------------- particles
-// Where a particle is in the world, and its own directions.
+// Where a particle is in the world: its Motion moves its picture, its ribbon and what it carries. on: where its emitter is, for one that goes along.
+Vec3 Instance::Bit::Where( const Source &s, const Frame &on ) const {
+	const bool	linked = s.Linked();
+	Vec3		p = pos, m;
+	if ( Vec( s.what->motion, Sec( last - born ), life, Mix( seed, F_MOTION ), m ) ) p = Add( p, linked ? m : Turn( at, Each( m, space ) ) );
+	return linked ? on.Point( Each( p, s.space ) ) : p;
+}
+
+// The same with its own directions.
 Instance::Bit::Piece Instance::Bit::Here( const Source &s ) const {
 	Piece p;
 	p.at = last;
 	p.f = ( s.Linked() ? s.at : at ).Child( Vec3(), turn );
-	p.pos = s.Linked() ? s.at.Point( Each( pos, s.space ) ) : pos;
+	p.pos = Where( s, s.at );
 	return p;
 }
 
@@ -700,21 +859,40 @@ bool Instance::Bit::Shorten( ticks_t now, float seconds ) {
 	return !path.empty() && Sec( now - path.back().at ) < seconds;
 }
 
+// The weapon's colour, as bright as the own one was. Our own rule: whether the client replaces or multiplies is not known (docs/swtorfx.md).
+static void Dye( const float weapon[3], float color[4] ) {
+	const float bright = std::max( color[0], std::max( color[1], color[2] ) );
+	for ( int c = 0; c < 3; c++ ) color[c] = weapon[c] * bright;
+}
+
 void Instance::DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &out ) const {
 	const Prt	*w = s.what;
 	std::vector<Bit::Piece> way( b.path );
 	if ( alive ) way.push_back( b.Here( s ) );
 	const float	life = alive ? Sec( b.last - b.born ) : b.life;
-	const float	seconds = w->trailSeconds * std::min( w->trailLength.Num( life, b.life, Mix( b.seed, F_LIFE + 40 ), 1 ), w->trailMost );
+	const float	decay = std::min( w->trailDecay.Num( life, b.life, Mix( b.seed, F_TRAIL ), 0 ), w->trailSeconds );
+	const float	seconds = decay * std::min( w->trailLength.Num( life, b.life, Mix( b.seed, F_LIFE + 40 ), 1 ), w->trailMost ) * s.trailScale;
 	if ( way.size() < 2 || !( seconds > 0.001f ) ) return;
-	float		tint[4] = { 1, 1, 1, 1 }, part4[4];
+	float		tint[4] = { 1, 1, 1, 1 }, part4[4], ends[4][4];
+	static const float white[3] = { 1, 1, 1 };
+	float		dye[3];
+	const bool	dyed = weapon >= 0 && w->weapon[weapon].Eval( life, b.life, Mix( b.seed, F_WEAPON ), dye, 3 );
 	w->trailTint.Eval( life, b.life, Mix( b.seed, F_COLOR + 40 ), tint, 4 );
+	if ( dyed ) Dye( white, tint );
 	if ( s.tint.Eval( life, b.life, b.seed, part4, 4 ) ) {
 		for ( int c = 0; c < 4; c++ ) tint[c] *= part4[c];
 	}
 	const Vec3	k = TurnedSize( s.Linked() ? s.size : b.size, b.turn );
+	for ( int i = 0; i < 4; i++ ) {
+		for ( int c = 0; c < 4; c++ ) ends[i][c] = i < 2 && c == 3 ? 0.0f : 1.0f;		// left empty: white, gone at the old end
+		w->trailColor[i].Eval( life, b.life, Mix( b.seed, F_TRAIL + 5 + i ), ends[i], 4 );
+		if ( dyed ) Dye( dye, ends[i] );
+	}
 	for ( int r = 0; r < w->trails; r++ ) {
-		Ribbon rb;
+		const Value	*const edge = w->trailEdge[r];
+		Vec3		e[2];
+		Ribbon		rb;
+		for ( int i = 0; i < 2; i++ ) Vec( edge[i], 0, b.life, Mix( b.seed, F_TRAIL + 1 + 2 * r + i ), e[i] );
 		rb.def = w;
 		rb.order = s.node >= 0 ? (int)FieldNum( effect.GetGraph().nodes[s.node], "_fxDrawOrder", 0 ) : 0;
 		for ( size_t i = way.size(); i-- > 0; ) {
@@ -729,13 +907,17 @@ void Instance::DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &
 				age = 1;
 			}
 			if ( age < 0 ) age = 0;
+			// a piece keeps the width that it was laid with (that these curves run over the particle's life is not certain)
+			for ( int q = 0; q < 2; q++ ) {
+				if ( edge[q].Moves() ) Vec( edge[q], std::max( 0.0f, Sec( last - b.born ) - age * seconds ), b.life, Mix( b.seed, F_TRAIL + 1 + 2 * r + q ), e[q] );
+			}
 			Ribbon::Point q;
-			q.a = Add( at, Turn( p.f, Each( w->trailEdge[r][0], k ) ) );
-			q.b = Add( at, Turn( p.f, Each( w->trailEdge[r][1], k ) ) );
+			q.a = Add( at, Turn( p.f, Each( e[0], k ) ) );
+			q.b = Add( at, Turn( p.f, Each( e[1], k ) ) );
 			q.s = 1 - age;
 			for ( int c = 0; c < 4; c++ ) {
-				q.colorA[c] = ( w->trailColor[2][c] + ( w->trailColor[0][c] - w->trailColor[2][c] ) * age ) * tint[c];
-				q.colorB[c] = ( w->trailColor[3][c] + ( w->trailColor[1][c] - w->trailColor[3][c] ) * age ) * tint[c];
+				q.colorA[c] = ( ends[2][c] + ( ends[0][c] - ends[2][c] ) * age ) * tint[c];
+				q.colorB[c] = ( ends[3][c] + ( ends[1][c] - ends[3][c] ) * age ) * tint[c];
 			}
 			rb.points.push_back( q );
 		}
@@ -743,44 +925,64 @@ void Instance::DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &
 	}
 }
 
+// A particle's way up to this moment, and where that takes what it carries.
+void Instance::Fly( Source &s, Bit &b, ticks_t to ) {
+	const Prt	*w = s.what;
+	const bool	linked = s.Linked();
+
+	while ( b.last < to ) {
+		ticks_t next = b.last + TICKS_PER_SECOND / 30;
+		if ( next > to ) next = to;
+		const float dt = Sec( next - b.last ), age = Sec( next - b.born );
+		const float buoy = w->buoyancy.Num( age, b.life, Mix( b.seed, F_BUOY ), 1 ), drag = w->drag.Num( age, b.life, Mix( b.seed, F_DRAG ), 0 );
+		const float pull = ( buoy - 1 ) * tuning.gravity * dt;
+		if ( pull ) b.vel = linked ? Add( b.vel, Vec3( s.at.ax.y * pull, s.at.ay.y * pull, s.at.az.y * pull ) ) : Add( b.vel, Vec3( 0, pull, 0 ) );
+		if ( drag > 0 ) b.vel = Mul( b.vel, expf( -drag * tuning.dragRate * dt ) );
+		Vec3 v = b.vel, t;
+		if ( w->trajectory.Moves() && Vec( w->trajectory, age, b.life, Mix( b.seed, F_TRAJ ), t ) ) v = Add( v, linked ? t : Turn( b.at, Each( t, b.space ) ) );
+		b.pos = Add( b.pos, Mul( v, dt ) );
+		b.roll += ( w->spin2d.Moves() ? w->spin2d.Num( age, b.life, Mix( b.seed, F_SPIN ), 0 ) : b.spin ) * dt;
+		if ( w->spin3d.Moves() ) Vec( w->spin3d, age, b.life, Mix( b.seed, F_SPIN3 ), b.spin3 );
+		b.turn = Add( b.turn, Mul( b.spin3, dt / RAD ) );
+		b.last = next;
+		if ( w->trails && ( b.path.empty() || Sec( next - b.path.back().at ) >= s.trailStep ) ) {
+			b.path.push_back( b.Here( s ) );
+		}
+	}
+	if ( Source *n = b.child ? FindSource( b.child ) : NULL ) {
+		const Bit::Piece here = b.Here( s );
+		n->aim = here.f;
+		n->aim.pos = here.pos;
+	}
+}
+
 void Instance::Live( Source &s, ticks_t to ) {
 	const Prt	*w = s.what;
-	const bool	linked = s.def ? s.def->linked : true;
 	size_t		keep = 0;
 
 	for ( size_t i = 0; i < s.bits.size(); i++ ) {
 		Bit &b = s.bits[i];
 		const float end = Sec( to - b.born );
 		if ( end >= b.life && ( s.def || s.stopped ) ) {
+			Source *n = b.child ? FindSource( b.child ) : NULL;
+			if ( n && !n->stopped ) {
+				ticks_t dies = b.born + (ticks_t)( (double)b.life * TICKS_PER_SECOND );
+				if ( !s.def && dies < s.end ) dies = s.end;					// it stayed for as long as its part ran
+				Fly( s, b, dies );
+				n->stopped = true;
+				n->end = dies;
+			}
 			if ( w->trails && b.path.size() > 1 ) s.gone.push_back( b );
 			continue;
 		}
-		while ( b.last < to ) {
-			ticks_t next = b.last + TICKS_PER_SECOND / 30;
-			if ( next > to ) next = to;
-			const float dt = Sec( next - b.last ), age = Sec( next - b.born );
-			const float buoy = w->buoyancy.Num( age, b.life, Mix( b.seed, F_BUOY ), 1 ), drag = w->drag.Num( age, b.life, Mix( b.seed, F_DRAG ), 0 );
-			const float pull = ( buoy - 1 ) * tuning.gravity * dt;
-			if ( pull ) b.vel = linked ? Add( b.vel, Vec3( s.at.ax.y * pull, s.at.ay.y * pull, s.at.az.y * pull ) ) : Add( b.vel, Vec3( 0, pull, 0 ) );
-			if ( drag > 0 ) b.vel = Mul( b.vel, expf( -drag * tuning.dragRate * dt ) );
-			Vec3 v = b.vel, t;
-			if ( w->trajectory.Moves() && Vec( w->trajectory, age, b.life, Mix( b.seed, F_TRAJ ), t ) ) v = Add( v, linked ? t : Turn( b.at, Each( t, b.space ) ) );
-			b.pos = Add( b.pos, Mul( v, dt ) );
-			b.roll += ( w->spin2d.Moves() ? w->spin2d.Num( age, b.life, Mix( b.seed, F_SPIN ), 0 ) : b.spin ) * dt;
-			if ( w->spin3d.Moves() ) Vec( w->spin3d, age, b.life, Mix( b.seed, F_SPIN3 ), b.spin3 );
-			b.turn = Add( b.turn, Mul( b.spin3, dt / RAD ) );
-			b.last = next;
-			if ( w->trails && ( b.path.empty() || Sec( next - b.path.back().at ) >= w->trailStep ) ) {
-				b.path.push_back( b.Here( s ) );
-			}
-		}
-		if ( w->trails ) b.Shorten( to, w->trailSeconds * w->trailMost );
+		Fly( s, b, to );
+		if ( w->trails ) b.Shorten( to, s.trailKeep );
 		if ( keep != i ) s.bits[keep] = b;
 		keep++;
 	}
 	s.bits.resize( keep );
 	for ( size_t i = 0; i < s.gone.size(); ) {
-		if ( s.gone[i].Shorten( to, w->trailSeconds * w->trailMost ) ) i++;
+		if ( s.gone[i].Shorten( to, s.trailKeep ) ) i++;
 		else s.gone.erase( s.gone.begin() + i );
 	}
 }
@@ -793,11 +995,11 @@ bool Instance::Over( const Source &s ) const {
 
 void Instance::Advance( ticks_t dt ) {
 	if ( dt < 0 ) dt = 0;
-	const ticks_t from = last, to = last + dt;
+	const ticks_t to = last + dt;
 	effect.Advance( dt );								// after its end only its places are kept up to date
 	for ( size_t i = 0; i < sources.size(); i++ ) {		// a birth can add sources
 		Source *s = sources[i];
-		Step( *s, s->last > from ? s->last : from, to );
+		Step( *s, s->last, to );						// one that began in the run-up of another has a longer way behind it
 		Live( *sources[i], to );
 	}
 	for ( size_t i = 0; i < sources.size(); ) {
@@ -827,10 +1029,20 @@ void Instance::Advance( ticks_t dt ) {
 		} else i++;
 	}
 	for ( size_t i = 0; i < throwers.size(); ) {
-		if ( throwers[i]->stopped && Sec( to - throwers[i]->end ) >= throwers[i]->out.Seconds() ) {
+		Thrower &t = *throwers[i];
+		if ( t.stopped && Sec( to - t.end ) >= t.out.Seconds() ) {
 			delete throwers[i];
 			throwers.erase( throwers.begin() + i );
-		} else i++;
+			continue;
+		}
+		const Frame &at = effect.Where( t.node );
+		if ( Len( Sub( at.pos, t.box.pos ) ) > 0.0005f || Len( Sub( at.az, t.box.az ) ) > 0.002f ) {
+			t.box = at;
+			t.round = false;
+		} else if ( Len( Sub( at.ax, t.box.ax ) ) > 0.002f ) {
+			t.round = true;
+		}
+		i++;
 	}
 	for ( size_t i = 0; i < children.size(); ) {
 		if ( children[i]->end && children[i]->end <= to ) children[i]->run.Stop();
@@ -973,14 +1185,14 @@ void Instance::Draw( DrawList &out ) const {
 			const float	age = Sec( b.last - b.born );
 			if ( w->trails ) DrawRibbon( s, b, true, out );
 			const Frame	&base = linked ? s.at : b.at;
-			const Vec3	&space = linked ? s.space : b.space, &whole = linked ? s.size : b.size;
+			const Vec3	&whole = linked ? s.size : b.size;
 			const Vec3	along = w->type == PT_BILLBOARD && w->facing == FA_CAMERA ? whole : TurnedSize( whole, b.turn );
-			Vec3		pos = b.pos, m;
+			const Vec3	pos = b.Where( s, s.at );
 			float		color[4] = { 1, 1, 1, 1 }, tint[4];
 
-			if ( Vec( w->motion, age, b.life, Mix( b.seed, F_MOTION ), m ) ) pos = Add( pos, linked ? m : Turn( b.at, Each( m, space ) ) );
-			if ( linked ) pos = s.at.Point( Each( pos, space ) );
 			w->color.Eval( age, b.life, Mix( b.seed, F_COLOR ), color, 4 );
+			float		dye[3];
+			if ( weapon >= 0 && w->weapon[weapon].Eval( age, b.life, Mix( b.seed, F_WEAPON ), dye, 3 ) ) Dye( dye, color );
 			if ( s.tint.Eval( age, b.life, b.seed, tint, 4 ) ) {
 				for ( int q = 0; q < 4; q++ ) color[q] *= tint[q];
 			}

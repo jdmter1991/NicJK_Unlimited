@@ -85,9 +85,14 @@ def of_particle(p: prt.Prt) -> Optional[Material]:
                     p.text("BloomMode") not in ("", "NONE"), _true(p.text("BackFace"), True))
 
 
+def _lasts(decay: str) -> bool:
+    """Whether a ribbon can be there at all: a number above 0, or one that is random or changes. The core has the same rule (Lasts)."""
+    return any(c in decay for c in "<[") or _number(decay) > 0
+
+
 def of_ribbon(p: prt.Prt) -> Optional[Material]:
     """What the particle leaves behind: another texture, always added and without the ramp, whatever the particle does (docs/swtorfx.md)."""
-    if not p.type.startswith("BILLBOARD") or not _true(p.text("DoTrail"), False) or not _number(p.text("TrailDecay")) > 0:
+    if not p.type.startswith("BILLBOARD") or not _true(p.text("DoTrail"), False) or not _lasts(p.text("TrailDecay")):
         return None
     texture = p.text("TrailTexture") or p.text("TextureName")
     if not texture:

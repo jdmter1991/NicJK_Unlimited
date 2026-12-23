@@ -316,7 +316,7 @@ static void Precache( const swfx::Graph &g, int depth ) {
 		const char			*res = n.Value( "_fxResourceName" );
 		if ( n.kind == swfx::K_EMITTER && res && *res && !strstr( res, "fxtemplate_dummy_point" ) ) {
 			const swfx::Prt *p = world->lib.Particle( res );
-			for ( int level = 0; p && level < 4; level++ ) {
+			for ( int level = 0; p && level < 6; level++ ) {			// (the longest chain of the archive)
 				MaterialOf( p );
 				if ( p->trails ) Material( p->trailMaterial );
 				if ( p->type == swfx::PT_MODEL && !p->model.empty() ) ShapeOf( p->model.c_str() );
@@ -324,7 +324,7 @@ static void Precache( const swfx::Graph &g, int depth ) {
 					const swfx::Graph *inner = world->lib.Spec( p->effect );
 					if ( inner ) Precache( *inner, depth + 1 );
 				}
-				p = p->type == swfx::PT_EMITTER && !p->emit.empty() ? world->lib.Particle( p->emit ) : NULL;
+				p = p->childEmitter || ( p->type == swfx::PT_EMITTER && !p->emit.empty() ) ? world->lib.Particle( p->emit ) : NULL;
 			}
 		} else if ( n.kind == swfx::K_ZAP ) {
 			Material( swfx::ZapMaterial( n ) );

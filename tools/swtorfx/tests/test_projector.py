@@ -73,6 +73,25 @@ class Projectors(unittest.TestCase):
         self.assertEqual(s["reach"][:2], [2, max(1, round(1.25 ** 0.5, 5))])
         self.assertEqual(len(self.shines(**{**two, "_fxProjectionShape": "PLANAR"})[0]["layers"]), 1)
 
+    def test_the_box_stands_still_while_the_picture_turns(self):
+        # on a part that spins about the projector's axis; the engine cuts the map anew whenever the box moves
+        self.more = {"turner": dict(ParticleType="DUMMY_EMITTER", DeltaRotation3D="(0,1,0)")}
+        self.addCleanup(self.__dict__.pop, "more", None)
+        dummy = item("d", _fxResourceName="/art/fx/particles/turner.prt", _fxAttachTo="CASTER")
+        def shines(**kw):
+            f = self.frames([dummy], {"_fxProjectorList": [item("p", **{**DOWN, "_fxAttachTo": "d", **kw})]}, None, None, "step=0.1")
+            return {t: f[t]["shines"][0] for t in (0.2, 0.5, 1.0)}
+        s = shines()
+        for t in s:
+            np.testing.assert_allclose(s[t]["layers"][0]["x"], [np.cos(t), 0, -np.sin(t)], atol=1e-4)
+            self.assertEqual((s[t]["layers"][0]["half"], s[t]["reach"]), ([2, 1, 0.5], [round(5 ** 0.5, 5)] * 2 + [0.5]))        # it holds the picture at every angle
+        self.assertEqual(len({str((s[t]["x"], s[t]["z"], s[t]["pos"])) for t in s}), 1)
+        for x in shines(_fxAnimatedPosition="(0.5,0,0)").values():                                                                # a layer beside the middle goes round it
+            self.assertEqual(x["reach"], [round(5 ** 0.5 + 1, 5)] * 2 + [0.5])
+        for other in (dict(_fxAttachPosition="(1,0,0)"), dict(_fxProjectOnObjects="false", _fxProjectOnCaster="true")):              # it moves; it does not shine on the map
+            for x in shines(**other).values():
+                self.assertEqual((x["reach"], x["x"]), ([2, 1, 0.5], x["layers"][0]["x"]))
+
     def test_what_it_shines_on(self):
         on = lambda **kw: self.shines(**kw)[0]["onto"]
         self.assertEqual(on(_fxProjectOnObjects="false", _fxProjectOnCaster="true", _fxProjectOnTarget="true"), 6)

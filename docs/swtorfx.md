@@ -96,7 +96,11 @@ Read from the data or from the game's shaders:
   make a coloured bar.
 - A 2x2 sheet is chosen from by `TextureNumber`: 1 top left, 2 bottom left, 4 top right, 8 bottom right; a sum means any of them. 0 is the
   whole picture.
-- `AnimatedTintColor` and `TrailLengthModifier` colour and shorten a ribbon over the life of its particle.
+- `AnimatedTintColor` and `TrailLengthModifier` colour and shorten a ribbon over the life of its particle. Its `TrailDecay` is random in 33 of the
+  845 and a curve in 22, at least one of its edge points is random or a curve in 164, and one of its colours is a curve in 31.
+- `_fxTrailDecayModifier` of a part makes the ribbons of its particles longer or shorter. The archive has values up to 200.
+- A particle with `DoChildEmitter` names an emitter in its `EmitSpec`. 122 particles do. 82 of them fly by a `Trajectory`, and some are
+  invisible: they only carry it.
 - A transformer moves, turns and scales a part in the space of what it hangs on: from start to target, or by an offset on top.
   `_trRepeatCount` counts passes, every other one runs back with `_trReverse`, and what it did stays.
 - An attacher hangs a part on another one, on the caster or the target; on `NOTHING` it stays where it is at that moment.
@@ -117,6 +121,26 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
 - 1 unit is 10 metres, which matters for `MinParticlesPerMeter`.
 - An emitter with frequency 0 emits at each of its updates: 60, 30, 20 or 10 per second by `UpdateRate`.
 - The strength of gravity and drag; `Trajectory` as a speed and `Motion` as an offset.
+- `InitialRotation3D` (degrees) and `DeltaRotation3D` (radians per second) of an emitter or a dummy turn the part itself, and what hangs on it turns
+  along. 905 files have one of them. Many are dummies that emit nothing and carry other parts beside their middle, and templates called `rot157` and
+  `rot628` hold 1.57 and 6.28. An emitter that emits gives `InitialRotation3D` to its particles instead, but it does spin: 140 of them have a spin,
+  among them at least 54 whose particles always face the camera, where nothing else could turn. Emitters that a particle carries or another
+  emitter emits spin as well; 4 of the 140 are only ever started in that way.
+- `DeltaRotationUseLocalSpace`: true spins a part about its axes as `InitialRotation3D` left them, false about those of its place, after
+  `_fxAttachRotation`. So it reads, and the cores of projectiles that are attached lying down spin about the right axis with it.
+- A random turn or spin is chosen anew each time the part starts. The scale of a part follows its turned axes.
+- The emitter of a `DoChildEmitter` particle starts at the birth of the particle, goes where it goes, turns with it and stops at its death.
+- A `Motion` moves all that belongs to a particle: its picture, its ribbon and what it carries. 88 of the 845 ribbons belong to a particle with one,
+  16 of them with "swirl" in their names, and in 37 the particle itself cannot be seen (black and added, or without alpha), so there a
+  `Motion` of the picture alone would do nothing. 5 of the 122 particles that carry an emitter have one too.
+- An effect that a particle starts has the place of that particle for its caster and for its target. Only when something in it goes from the one to
+  the other (an arc, a mover, a way between two places: 74 of the 631 such effects) does it keep the target of the effect around it. 33 of the other
+  557 put something on the target: explosions, impacts, lightning strikes. Force Storm scatters its strikes over a radius of 0.8, which would be of
+  no use if every bolt hit the one target, and `sc_death_explode_light` hangs its fire on the caster and its light on the target. Whether the client
+  has such a rule is not known. Bones named inside such an effect are not looked for.
+- A random `TrailDecay`, edge or colour of a ribbon is chosen once for each particle, and each field by itself: in 27 files both edges have the same
+  random text, which would leave no width if they shared a number. The colours run over the life of the particle. The edges do too, and each piece
+  keeps the width that it had when it was laid; it is not known whether they run along the ribbon instead.
 - A `LifeSpan` of 0 or nothing means that an emitter runs until it is stopped.
 - `_fxTimeOut` ends a group only when nothing listens to it and it is not the editor's default of 10 seconds.
 - The shape of lightning between its control points. They stand `_fxCPointSpacing` apart and travel towards the target with
@@ -132,7 +156,9 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
   blends the result is set while it runs and is not in the files: here the strength counts once, in the alpha.
 - The size of a `STATICCUBE` picture: once per half the box in the rest pose, as with the other shapes. The client's shader multiplies by a scale
   whose value is set while it runs.
-- A ribbon goes on fading for `TrailDecay` seconds after its particle has died.
+- A ribbon goes on fading for `TrailDecay` seconds after its particle has died. No ribbon is longer than 10 seconds here, with
+  `_fxTrailDecayModifier` too (`TrailLengthModifier` is a factor on top of that), and it has no more than about 100 pieces.
+- The colour of the caster's weapon: see below.
 - A part takes over the scale of what it hangs on, as far as `_fxOffsetScaleInfluence` and `_fxParticleScaleInfluence` let it. Particles that
   do not hang on their emitter keep the scale from their birth.
 - The path of an arc is a parabola, with `_fxArcSize` as its height at half the way.
@@ -140,6 +166,19 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
   blended ones often do.
 - A sound with a `Stop_` event is cut when its part stops. The original fades it out.
 - A random order of sounds is mixed once and is the same at every repeat. Distance curves are JA's.
+
+## The colour of the weapon
+
+Conditions of effects and 21 particles depend on the colour of the caster's weapon. The effect's parameter `WEAPONCOLOR` names it: `RED`, `ORANGE`,
+`YELLOW`, `GREEN`, `BLUE`, `PURPLE` or `WHITE`. These are the values that the conditions ask for. Without the parameter, or with another word, nothing changes.
+
+A particle with `UseWeaponColor` has a colour for each of them (`WeaponColor_Red` and so on). How the client uses it is not known. Our own rule: the
+weapon's colour takes the place of the particle's colour and of its ribbon's colours, as bright as the largest channel of the colour it replaces;
+the alpha stays. Multiplying would make `jk_ripost_flash_01`, which is dark blue, almost black for a red blade; replacing alone would lose its fade to
+black. A colour that is left empty (often white) changes nothing. In 9 of the 21 the hue ramp still multiplies the result. An effect that
+a particle starts gets the parameter as well (our choice). The pictures for each colour (`SpecifyTexturePerWeaponColor`) are not used.
+
+Nothing sets the parameter in the game yet; `swfx_tool draw` and the preview take it as `WEAPONCOLOR=RED`.
 
 ## Compared with SWTOR's own pictures
 
@@ -160,11 +199,14 @@ The engine names these when an effect uses them, and strict mode refuses the eff
   each other at the vertices instead of at each pixel. The packer names each case. Models with bones keep the pose they were saved in.
 - Soft particles, distortion, noise (`P(n)<...>`) and `~SINE` values.
 - Moving hue ramps of lightning: only their brightness follows.
-- `DepthBias`, `BlurFactor` and the fading by camera distance are read but not used.
+- `DepthBias`, `BlurFactor` and the fading by camera distance are read but not used. Attractors are not read: the unit of their strength is not known.
+- `LinkChildren` of a particle that carries an emitter is ignored (8 of the 122 have it, all of them beams); the one of the emitter itself counts.
 
 How projectors are drawn: the engine cuts the map's surfaces out of the box, and for bodies it lets the renderer pose the figure once more on the
 processor and takes its triangles (the finest level of detail with up to 6,000). Both are lit at their vertices.
 
+- The pieces of the map are kept until the projector moves. One that only turns about its own axis, on a part that spins, gets a box that holds it at
+  every angle, so that they need not be cut anew in every frame.
 - On the map only flat brush faces and patches take a picture, as with JA's own marks. Triangle meshes do with `r_marksOnTriangleMeshes 1`.
 - On bodies only the caster and the target are known: effects that shine on everybody around them reach just these two. A picture is as sharp as
   the figure's triangles are small, and weapons and other models hung on the figure take none. One's own body has none in first person, vehicles never.

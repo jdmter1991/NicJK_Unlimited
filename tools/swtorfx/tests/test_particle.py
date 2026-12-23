@@ -107,9 +107,9 @@ RIBBON = dict(DoTrail="true", TrailDecay="0.5", TrailVertex1="(0,0.1,0)", TrailV
 
 @unittest.skipUnless(TOOL, "SWFX_TOOL is not set")
 class Ribbons(unittest.TestCase):
-    def frames(self, how="NORMAL", emit=None, bit=None, *args):
+    def frames(self, how="NORMAL", emit=None, bit=None, *args, **part):
         go = effect(emitters=[item("e", _fxResourceName="/art/fx/particles/emit.prt", _fxHowToStop=how, _fxAttachTo="NOTHING", _fxStartLoc="CASTER",
-                                   _fxTargetName="TARGET", _fxSpeed="1", _fxTolerance="0")])
+                                   _fxTargetName="TARGET", _fxSpeed="1", _fxTolerance="0", **part)])
         with tempfile.TemporaryDirectory() as d:
             d = pathlib.Path(d)
             (d / "x.fxspec").write_bytes(go)
@@ -142,6 +142,74 @@ class Ribbons(unittest.TestCase):
         self.assertAlmostEqual(p[0][2] - p[-1][2], 0.1, delta=0.03)                              # a fifth of half a second
         np.testing.assert_allclose(p[0][7:11], [0.2, 0.1, 0, 1], atol=0.03)
 
+    def test_a_length_that_is_random_or_changes(self):
+        same = [self.frames("NORMAL", None, dict(TrailDecay=d), "seconds=1.05", "stop=9") for d in ("0.5", "<0.5,0.5,1,0>", "[0:0.5:L][1:0.5:L]O")]
+        self.assertTrue(same[0][1.0])
+        self.assertEqual(same[0], same[1])
+        self.assertEqual(same[0], same[2])
+        # a second at its birth and nothing at its end
+        f = self.frames("NORMAL", None, dict(LifeSpan="1", TrailDecay="[0:1:L][1:0:L]O"), "seconds=0.95", "stop=9")
+        for t, long in ((0.3, 0.3), (0.6, 0.4), (0.8, 0.2)):
+            (_, _, p), = f[t]
+            self.assertAlmostEqual(p[0][2] - p[-1][2], long, delta=0.03, msg=t)
+        # each particle has a length of its own; one below nothing has no ribbon
+        many = self.frames("NORMAL", dict(NumberToEmit="8"), dict(TrailDecay="<0.1,0.9,2,0>"), "seconds=1.05", "stop=9")[1.0]
+        self.assertEqual(len({round(p[0][2] - p[-1][2], 2) for _, _, p in many}), 8)
+        few = self.frames("NORMAL", dict(NumberToEmit="40"), dict(TrailDecay="<-1,1,4,0>"), "seconds=1.05", "stop=9")[1.0]
+        self.assertTrue(5 < len(few) < 35, len(few))
+
+    def test_edges_that_are_random_or_change(self):
+        # both edges have the same text here, as in 27 files of the game: each gets a number of its own, or there would be no width
+        same = "(0,<-0.1,0.1,1,0>,0)"
+        many = self.frames("NORMAL", dict(NumberToEmit="8"), dict(TrailVertex1=same, TrailVertex2=same), "seconds=0.55", "stop=9")[0.5]
+        wide = {round(abs(p[0][1] - p[0][4]), 4) for _, _, p in many}
+        self.assertEqual(len(wide), 8)
+        self.assertGreater(min(wide), 0)
+        self.assertTrue(all(len({round(q[1] - q[4], 4) for q in p}) == 1 for _, _, p in many))                 # the same along all of it
+        # from nothing to its width at 0.4 of the life and back: the widest place stays where it was laid
+        f = self.frames("NORMAL", None, dict(LifeSpan="1", TrailVertex1="[0:(0,0,0):S][0.4:(0.016,0,0):S][1:(0,0,0):L]O", TrailVertex2="(0,0,0)"), "seconds=0.95", "stop=9")
+        self.assertAlmostEqual(f[0.4][0][2][0][0], 0.016, delta=0.0002)
+        self.assertLess(f[0.8][0][2][0][0], 0.005)
+        widest = max(f[0.8][0][2], key=lambda q: q[0])
+        self.assertAlmostEqual(widest[2], 0.4, delta=0.03)
+
+    def test_colours_that_change(self):
+        f = self.frames("NORMAL", None, dict(LifeSpan="1", TrailColor3="[0:#1,1,1,1:L][1:#0,0,0,1:L]O", TrailColor1=""), "seconds=0.95", "stop=9")
+        for t in (0.3, 0.7):
+            (_, _, p), = f[t]
+            np.testing.assert_allclose(p[0][7:11], [1 - t, 1 - t, 1 - t, 1], atol=0.03)
+        self.assertEqual(p[-1][10], 0)                                                                        # left empty: gone at the old end
+
+    def test_a_part_makes_its_ribbons_longer(self):
+        long = lambda decay, more, *args: [p[0][2] - p[-1][2] for _, _, p in self.frames("NORMAL", None, dict(TrailDecay=decay, LifeSpan="20"), *args, _fxTrailDecayModifier=more)[1.0]]
+        for more, want in (("1", 0.2), ("2", 0.4), ("0.5", 0.1), ("4", 0.8)):
+            self.assertAlmostEqual(long("0.2", more, "seconds=1.05", "stop=9")[0], want, delta=0.025, msg=more)
+        self.assertEqual(long("0.2", "0", "seconds=1.05", "stop=9"), [])
+        # the game's largest is 200: ten seconds at most, in no more pieces than for twice the length
+        (_, _, p), = self.frames("NORMAL", None, dict(TrailDecay="1", LifeSpan="20"), "seconds=12.05", "stop=99", "distance=20", _fxTrailDecayModifier="200")[12.0]
+        self.assertAlmostEqual(p[0][2] - p[-1][2], 10, delta=0.15)
+        self.assertLess(len(p), 100)
+
+    def test_the_colour_of_the_weapon(self):
+        """It takes the place of the own one, as bright as that was; the alpha stays. That is our rule, not one of the game's."""
+        own = {"UseWeaponColor": "true", "WeaponColor_Red": "#1,0,0,1", "WeaponColor_Blue": "#0,0.25,1,0.5", "WeaponColor_White": "",
+               "DiffuseColor": "#0.008,0.107,0.392,0.8", "TrailColor3": "#1,0.5,0,0.6", "TrailColor4": "#0.2,0.2,0.5,1", "AnimatedTintColor": "#0.5,0.25,0,1"}
+        def colours(more, *args):
+            with tempfile.TemporaryDirectory() as d:
+                d = pathlib.Path(d)
+                (d / "x.fxspec").write_bytes(effect(emitters=[item("e", _fxResourceName="/art/fx/particles/bit.prt", _fxAttachTo="NOTHING", _fxStartLoc="CASTER",
+                                                                   _fxTargetName="TARGET", _fxSpeed="1", _fxTolerance="0")]))
+                (d / "art__fx__particles__bit.prt").write_bytes(particle(BIT, **{**RIBBON, **own, **more}))
+                r = subprocess.run([TOOL, "draw", str(d / "x.fxspec"), f"files={d}", "all=2", "step=0.05", "seconds=0.5", "distance=9", *args], capture_output=True, timeout=20)
+            f = json.loads(r.stdout.decode().splitlines()[-1])
+            p = f["ribbons"][0][2][0]
+            return [[round(x, 3) for x in c] for c in (f["sprites"][0][14], p[7:11], p[11:15])]
+        plain = [[0.008, 0.107, 0.392, 0.8], [0.5, 0.125, 0, 0.6], [0.1, 0.05, 0, 1]]
+        for more, args in (({}, ()), ({}, ("WEAPONCOLOR=WHITE",)), ({}, ("WEAPONCOLOR=PINK",)), ({}, ("COLOR=RED",)), ({"UseWeaponColor": "false"}, ("WEAPONCOLOR=RED",))):
+            self.assertEqual(colours(more, *args), plain, (more, args))
+        self.assertEqual(colours({}, "WEAPONCOLOR=RED"), [[0.392, 0, 0, 0.8], [0.5, 0, 0, 0.6], [0.25, 0, 0, 1]])
+        self.assertEqual(colours({}, "WEAPONCOLOR=BLUE"), [[0, 0.098, 0.392, 0.8], [0, 0.125, 0.5, 0.6], [0, 0.062, 0.25, 1]])
+
     def test_second_ribbon_and_none(self):
         two = self.frames("NORMAL", None, dict(DoSecondaryTrail="true", SecondaryTrailVertex1="(0.1,0,0)", SecondaryTrailVertex2="(-0.1,0,0)"), "seconds=0.4", "stop=9")[0.3]
         self.assertEqual([(r[2][0][0], r[2][0][1]) for r in two], [(0, 0.1), (0.1, 0)])
@@ -162,6 +230,11 @@ class Moves(unittest.TestCase):
             (d / "x.fxspec").write_bytes(effect(emitters=emitters, top=lst))
             (d / "art__fx__particles__emit.prt").write_bytes(particle(EMIT, **(STILL if emit is None else emit)))
             (d / "art__fx__particles__bit.prt").write_bytes(particle(BIT, **{"LifeSpan": "9", **(bit or {})}))
+            for n, f in getattr(self, "more", {}).items():                       # further particle files and effects of a test
+                if isinstance(f, bytes):
+                    (d / f"art__fx__fxspec__{n}.fxspec").write_bytes(f)
+                else:
+                    (d / f"art__fx__particles__{n}.prt").write_bytes(particle({}, **f))
             r = subprocess.run([TOOL, "draw", str(d / "x.fxspec"), f"files={d}", "all=2", "step=0.05", "seconds=1.01", "stop=9", "distance=2", *args], capture_output=True, timeout=20)
         return {round(f["t"], 2): f for f in map(json.loads, r.stdout.decode().splitlines())}
 
@@ -273,6 +346,234 @@ class Moves(unittest.TestCase):
         s, = f[0.5]["sprites"]
         self.assertEqual(([round(x, 3) for x in s[6]], [round(x, 3) for x in s[7]]), ([-1, 0, 0], [0, 1, 0]))
 
+    def turning(self, *args, kind="DUMMY_EMITTER", at="(0.1,0,0)", part=None, lists=None, emit=None, **fields):
+        """A part with these fields carries an emitter at a distance: where its particle is over the time."""
+        self.more = {"turner": dict({"ParticleType": kind, "LifeSpan": "0"}, **fields)}
+        self.addCleanup(self.__dict__.pop, "more", None)
+        f = self.frames([item("d", _fxResourceName="/art/fx/particles/turner.prt", **(part or {"_fxAttachTo": "CASTER"})), self.part(_fxAttachTo="d", _fxAttachPosition=at)], lists, emit, None, *args)
+        return {t: x["sprites"][0] for t, x in f.items() if x["sprites"]}
+
+    def near(self, sprite, at, delta=0.0005):
+        for a, b in zip(sprite[5], at):
+            self.assertAlmostEqual(a, b, delta=delta, msg=f"{sprite[5]} {at}")
+
+    def test_a_part_that_spins_carries_others_round(self):
+        # half a turn in a second; an emitter that emits nothing does the same
+        for kind in ("DUMMY_EMITTER", "BASIC_EMITTER"):
+            for step in ("step=0.05", "step=0.01", "step=0.1"):
+                f = self.turning(step, kind=kind, DeltaRotation3D="(0,3.14159265,0)")
+                self.near(f[0.5], (0, 0, -0.1))
+                self.near(f[1.0], (-0.1, 0, 0))
+
+    def test_a_part_that_is_turned_at_its_start(self):
+        # degrees; the emitter is turned along, so it throws its particles in that direction
+        f = self.turning(InitialRotation3D="(0,90,0)", emit=dict(STILL, LinkChildren="false"))
+        self.near(f[0.05], (0, 0, -0.1))
+        self.near(f[1.0], (0, 0, -0.1))
+        self.assertEqual([round(x, 3) for x in f[1.0][6]], [0, 0, -1])
+        f = self.turning(InitialRotation3D="(0,<-180,180,360,0>,0)")                                    # at random, but once for all its life
+        self.assertAlmostEqual(math.hypot(f[0.5][5][0], f[0.5][5][2]), 0.1, delta=0.0005)
+        self.assertNotAlmostEqual(f[0.5][5][0], 0.1, delta=0.001)
+        self.assertEqual(f[0.05][5], f[1.0][5])
+
+    def test_spin_about_its_own_axes_or_about_those_of_its_place(self):
+        # turned by 90 degrees about x its own y axis lies along z
+        both = dict(InitialRotation3D="(90,0,0)", DeltaRotation3D="(0,1.57079633,0)")
+        self.near(self.turning(at="(0,0.1,0)", **both)[1.0], (0.1, 0, 0))                               # first along z, then carried round y
+        self.near(self.turning(at="(0,0.1,0)", DeltaRotationUseLocalSpace="true", **both)[1.0], (0, 0, 0.1))        # it lies on its own axis and stays
+        # its place in the effect is turned as well, and the spin goes about those axes: a barrel turns about its own length
+        f = self.turning(at="(0,0.1,0)", DeltaRotation3D="(0,1.57079633,0)", part=dict(_fxAttachTo="CASTER", _fxAttachRotation="(90,0,0)"))
+        self.near(f[1.0], (0, 0, 0.1))
+
+    def test_a_spin_that_changes(self):
+        # from nothing to a half turn a second over one second: a quarter turn in all, at every frame rate
+        for step in ("step=0.05", "step=0.01", "step=0.1"):
+            f = self.turning(step, DeltaRotation3D="[0:(0,0,0):L][1:(0,3.14159265,0):L]O;1")
+            self.near(f[1.0], (0, 0, -0.1), 0.001)
+            self.near(f[0.5], (0.1 * math.cos(math.pi / 8), 0, -0.1 * math.sin(math.pi / 8)), 0.001)
+
+    def test_what_an_emitter_turns_at_birth_are_its_particles(self):
+        # it throws them along the same way; only its spin turns the part itself
+        throw = dict(LinkChildren="false", EmitFrequency="999")
+        for more in (dict(), dict(InitialRotation3D="(0,90,0)")):
+            s, = self.frames([self.part()], None, dict(throw, **more), dict(Trajectory="(1,0,0)"))[1.0]["sprites"]
+            self.near(s, (1, 0, 0), 0.005)
+        f = self.frames([self.part()], None, dict(LinkChildren="true", EmitFrequency="999", DeltaRotation3D="(0,1.57079633,0)"), dict(Trajectory="(1,0,0)"))
+        self.near(f[1.0]["sprites"][0], (0, 0, -1), 0.005)
+
+    def test_a_part_that_is_let_go_is_not_turned_twice(self):
+        # an eighth of a turn in 0.5 s, then it is let go and goes on turning from there
+        go = {"_fxAttacherList": [item("a", sdelay="0:00:00.500", _fxAttachThis="d", _fxAttachTo="NOTHING")]}
+        f = self.turning(DeltaRotation3D="(0,1.57079633,0)", lists=go)
+        for t in (0.45, 0.5, 0.55, 1.0):
+            a = math.pi / 2 * t
+            self.near(f[t], (0.1 * math.cos(a), 0, -0.1 * math.sin(a)))
+
+    def test_a_mover_meets_a_part_that_is_carried_round(self):
+        # its way does not depend on the frame rate: the target is looked at 60 times a second
+        self.more = {"turner": dict(ParticleType="DUMMY_EMITTER", DeltaRotation3D="(0,3,0)")}
+        self.addCleanup(self.__dict__.pop, "more", None)
+        parts = [item("d", _fxResourceName="/art/fx/particles/turner.prt", _fxAttachTo="CASTER"), item("goal", _fxResourceName=DUMMY, _fxAttachTo="d", _fxAttachPosition="(0,0,1)"),
+                 self.part("go", _fxAttachTo="NOTHING", _fxStartLoc="CASTER", _fxTargetName="goal", _fxSpeed="2", _fxTolerance="0.02")]
+        at = [self.frames(parts, None, None, None, step)[0.4]["sprites"][0][5] for step in ("step=0.1", "step=0.05", "step=0.01")]
+        for x in at[:2]:
+            np.testing.assert_allclose(x, at[2], atol=0.04)                                             # (the target covers 0.05 in that time)
+        # also in its very first step, when nothing has turned yet
+        np.testing.assert_allclose(self.frames(parts, None, None, None, "step=0.4")[0.4]["sprites"][0][5], at[2], atol=0.04)
+
+    def carrying(self, kid, parent=None, part=None, *args):
+        """A particle that is not seen itself carries an emitter: the sprites of that emitter over the time."""
+        self.more = {"kid": {**EMIT, "EmitSpec": "/art/fx/particles/seen.prt", **kid}, "seen": {**BIT, "LifeSpan": "9"}}
+        self.addCleanup(self.__dict__.pop, "more", None)
+        parent = {"DoChildEmitter": "true", "EmitSpec": "/art/fx/particles/kid.prt", "LifeSpan": "0.5", "DiffuseColor": "#0,0,0,0", "Trajectory": "(1,0,0)", **(parent or {})}
+        f = self.frames([self.part(**(part or {}))], None, dict(EmitFrequency="999", LinkChildren="false"), parent, *args)
+        return {t: sorted(round(s[5][0], 3) for s in x["sprites"]) for t, x in f.items()}
+
+    def test_a_particle_carries_an_emitter(self):
+        # it leaves its particles along the way, and it ends with the particle that carries it
+        for step in ("step=0.05", "step=0.1", "step=0.01"):
+            f = self.carrying(dict(LinkChildren="false"), None, None, step)
+            np.testing.assert_allclose(f[0.4], [0, 0.1, 0.2, 0.3, 0.4], atol=0.012, err_msg=step)
+            np.testing.assert_allclose(f[1.0], [0, 0.1, 0.2, 0.3, 0.4, 0.5], atol=0.012, err_msg=step)
+        self.assertEqual(self.carrying(dict(LinkChildren="true"))[0.4], [0.4] * 5)                               # they go along
+        for more in (dict(DoChildEmitter="false"), dict(EmitSpec="")):
+            self.assertEqual(self.carrying({}, more)[0.4], [])
+        self.assertEqual(self.carrying(dict(LifeSpan="0.15"))[1.0], [0, 0.1])                                    # an emitter with a life of its own ends by that
+
+    def test_a_carrier_from_the_run_up(self):
+        # its emitter has a second behind it when the effect begins, and it leaves its particles along that way too
+        self.more = {"kid": {**EMIT, "EmitSpec": "/art/fx/particles/seen.prt"}, "seen": {**BIT, "LifeSpan": "9"}}
+        self.addCleanup(self.__dict__.pop, "more", None)
+        carrier = dict(LifeSpan="1", Trajectory="(1,0,0)", DoChildEmitter="true", EmitSpec="/art/fx/particles/kid.prt", DiffuseColor="#0,0,0,0")
+        for step in ("step=0.05", "step=0.02"):
+            f = self.frames([self.part()], None, dict(EmitFrequency="0.5", RunUp="true"), carrier, step)
+            first = sorted(s[5][0] for s in f[float(step[5:])]["sprites"])                                       # born at -1, -0.5 and 0
+            np.testing.assert_allclose(first, sorted([k / 10 for k in range(11)] + [k / 10 for k in range(6)] + [0]), atol=0.021, err_msg=step)
+            every = [s[5][0] for s in f[1.0]["sprites"]]
+            self.assertTrue(-0.001 <= min(every) and max(every) <= 1.001, (step, min(every), max(every)))
+
+    def test_what_a_particle_carries_turns_too(self):
+        # an emitter that spins does so as well when a particle takes it along or an emitter emitted it
+        throw = dict(LinkChildren="true", EmitFrequency="999", EmitSpec="/art/fx/particles/seen.prt", LifeSpan="9", DeltaRotation3D="(0,1.57079633,0)")
+        self.more = {"kid": {**EMIT, **throw}, "seen": {**BIT, "LifeSpan": "9", "Trajectory": "(1,0,0)"}}
+        self.addCleanup(self.__dict__.pop, "more", None)
+        kid = "/art/fx/particles/kid.prt"
+        for how in (dict(LifeSpan="9", DoChildEmitter="true", EmitSpec=kid, DiffuseColor="#0,0,0,0"), self.more["kid"]):
+            f = self.frames([self.part()], None, dict(EmitFrequency="999"), how)
+            self.near(f[1.0]["sprites"][0], (0, 0, -1), 0.005)
+
+    def test_the_motion_of_a_particle_moves_all_of_it(self):
+        # a circle on top of its way: its ribbon's head and what it carries are where the particle is seen
+        self.more = {"kid": {**EMIT, "LinkChildren": "true", "EmitSpec": "/art/fx/particles/seen.prt"}, "seen": {**BIT, "LifeSpan": "0.11", "Size2D": "3"}}
+        self.addCleanup(self.__dict__.pop, "more", None)
+        ring = "[0:(0.2,0,0):L][0.25:(0,0.2,0):L][0.5:(-0.2,0,0):L][0.75:(0,-0.2,0):L][1:(0.2,0,0):L]P;0.4"
+        bit = {**RIBBON, "LifeSpan": "9", "TrailDecay": "0.3", "Motion": ring, "Trajectory": "(0,0,0.5)", "DoChildEmitter": "true", "EmitSpec": "/art/fx/particles/kid.prt"}
+        seen = set()
+        for linked in ("true", "false"):
+            f = self.frames([self.part(_fxAttachRotation="(0,0,30)", _fxAttachPosition="(1,0,0)")], None, dict(EmitFrequency="999", LinkChildren=linked), bit)
+            for t in (0.0, 0.05, 0.3, 0.55, 1.0)[1:]:
+                own, = [s[5] for s in f[t]["sprites"] if abs(s[9] - 2) < 0.001 or abs(s[10] - 2) < 0.001]
+                kid = [s[5] for s in f[t]["sprites"] if abs(s[10] - 6) < 0.001]
+                (_, _, points), = f[t]["ribbons"]
+                np.testing.assert_allclose([(points[0][i] + points[0][i + 3]) / 2 for i in range(3)], own, atol=1e-4)
+                self.assertTrue(kid)
+                np.testing.assert_allclose(kid, [own] * len(kid), atol=1e-4)
+                self.assertAlmostEqual(math.hypot(own[0] - 1, own[1]), 0.2, delta=0.06)
+                seen.add(tuple(round(x, 2) for x in own[:2]))
+            wide = [(p[0] + p[3]) / 2 for p in points]
+            self.assertGreater(max(wide) - min(wide), 0.1)                                                      # the ribbon goes round as well
+        self.assertGreater(len(seen), 3)
+
+    def test_the_target_of_an_effect_that_a_particle_starts(self):
+        # four particles lie apart and each starts an effect. What hangs on its target is at the particle as well, unless something in the
+        # effect goes from the caster to the target; the target of the outer effect is at (0,0,2)
+        hang = lambda name, on, **kw: item(name, _fxResourceName="/art/fx/particles/look.prt", _fxAttachTo=on, **kw)
+        dummy = item("d", _fxResourceName=DUMMY, _fxAttachTo="TARGET", _fxAttachPosition="(0,1,0)")
+        fly = dict(_fxStartLoc="CASTER", _fxSpeed="9", _fxTolerance="0")
+        arc = "<f name='_fxLightningList'><e>" + item("z", _fxAttachTo="CASTER", _fxTargetName="d", _fxTextureName="art/fx/texture/arc") + "</e></f>"
+        def places(inner, top=""):
+            self.more = {"seen": {**BIT, "LifeSpan": "9"}, "look": {**EMIT, **STILL, "EmitSpec": "/art/fx/particles/seen.prt"}, "in": effect(emitters=inner, top=top)}
+            f = self.frames([self.part()], None, dict(EmitFrequency="999", NumberToEmit="4", EmitterShape="Box", BoxSize="(1,0,1)"),
+                            dict(ParticleType="FXSPEC", EmitFXSpec="/art/fx/fxspec/in.fxspec", LifeSpan="9"), "seconds=0.55")[0.5]
+            return sorted(tuple(round(x, 3) for x in s[5]) for s in f["sprites"])
+        self.addCleanup(self.__dict__.pop, "more", None)
+        at = places([hang("c", "CASTER")])
+        self.assertEqual(len(set(at)), 4)
+        self.assertTrue(all(abs(p[0]) <= 0.5 and abs(p[2]) <= 0.5 for p in at))
+        self.assertEqual(places([hang("t", "TARGET")]), at)
+        self.assertEqual(places([hang("c", "CASTER"), hang("t", "TARGET")]), sorted(at * 2))
+        # an arc between two parts that both hang on the target does not reach from one to the other, whatever its unused fields say
+        self.assertEqual(places([hang("t", "TARGET"), dummy, item("b", _fxResourceName=DUMMY, _fxAttachTo="TARGET")], arc.replace("CASTER", "b")), at)
+        self.assertEqual(places([hang("t", "TARGET")] + [hang("m", "NOTHING", _fxTargetName="TARGET", **fly)]), [(0, 0, 2)] * 8)
+        self.assertEqual(places([hang("t", "TARGET"), dummy], arc), [(0, 0, 2)] * 4)                              # over what it aims at
+        self.assertEqual(places([dummy, hang("m", "NOTHING", _fxTargetName="d", **fly)]), [(0, 1, 2)] * 4)
+
+    def test_directions_between_two_frames(self):
+        # one turn in a second and a hundred particles: a hundred directions at every frame rate, not one a frame
+        throw = dict(EmitFrequency="0.01", UpdateRate="HIGH", DeltaRotation3D="(0,6.28318531,0)")
+        for step in ("step=0.1", "step=0.05", "step=0.01"):
+            s = self.frames([self.part()], None, throw, dict(Trajectory="(1,0,0)"), step)[1.0]["sprites"]
+            self.assertEqual(len(s), 101)
+            for x in s:                                                                                         # one that has flown for t was thrown at 1 - t
+                far = math.hypot(x[5][0], x[5][2])
+                off = (math.degrees(math.atan2(-x[5][2], x[5][0])) - 360 * (1 - far) + 180) % 360 - 180
+                if far > 0.02:
+                    self.assertLess(abs(off), 2, (step, far))
+
+    def test_a_part_that_starts_again(self):
+        # a clock starts the dummy every 0.4 s: it turns from the beginning again, and at random by another angle each time
+        self.addCleanup(self.__dict__.pop, "more", None)
+        clock = item("clock", _fxTimerType="TICKER", _fxFireRate="0:00:00.400")
+        dummy = item("d", start="ONFXTICK", of="clock", sof="clock", _fxResourceName="/art/fx/particles/turner.prt", _fxAttachTo="CASTER")
+        def angles(**turner):
+            self.more = {"turner": dict(ParticleType="DUMMY_EMITTER", **turner)}
+            f = self.frames([dummy, self.part(sdelay="0:00:00.400", _fxAttachTo="d", _fxAttachPosition="(1,0,0)")], {"_fxList": [clock]}, None, None, "step=0.1", "seconds=1.7")
+            return {t: math.degrees(math.atan2(-x["sprites"][0][5][2], x["sprites"][0][5][0])) for t, x in f.items() if x["sprites"]}
+        for spin, at in (("(0,1,0)", lambda t: t), ("[0:(0,0,0):L][1:(0,1,0):L]O;1", lambda t: t * t / 2)):
+            a = angles(DeltaRotation3D=spin)
+            for t in (0.5, 0.7, 0.9, 1.1, 1.3, 1.5):
+                self.assertAlmostEqual(a[t], math.degrees(at((t + 1e-6) % 0.4)), delta=0.1, msg=(spin, t))
+        a = angles(InitialRotation3D="(0,<-180,180,360,0>,0)")
+        self.assertEqual([round(a[t] - a[u], 2) for t, u in ((0.5, 0.7), (0.9, 1.1), (1.3, 1.5))], [0, 0, 0])
+        self.assertEqual(len({round(a[t]) for t in (0.5, 0.9, 1.3)}), 3)
+
+    def test_what_is_handed_on(self):
+        # the part's _fxTrailDecayModifier reaches the ribbons of emitters that began with its particles, both ways
+        self.addCleanup(self.__dict__.pop, "more", None)
+        ribbon = {**BIT, **RIBBON, "TrailDecay": "0.2", "LifeSpan": "9", "Trajectory": "(1,0,0)"}
+        for how in (dict(ParticleType="BASIC_EMITTER", LifeSpan="5", EmitFrequency="999", NumberToEmit="1", MaxActiveEmissions="9", EmitSpec="/art/fx/particles/long.prt"),
+                    dict(LifeSpan="9", DoChildEmitter="true", EmitSpec="/art/fx/particles/kid.prt", DiffuseColor="#0,0,0,0")):
+            self.more = {"long": ribbon, "kid": {**EMIT, "EmitFrequency": "999", "EmitSpec": "/art/fx/particles/long.prt"}}
+            for more, want in (("1", 0.2), ("2", 0.4), ("0.5", 0.1)):
+                (_, _, p), = self.frames([self.part(_fxTrailDecayModifier=more)], None, dict(EmitFrequency="999"), how)[1.0]["ribbons"]
+                self.assertAlmostEqual(p[0][0] - p[-1][0], want, delta=0.025, msg=(how["ParticleType"] if "ParticleType" in how else "carried", more))
+        # and the weapon's colour reaches an effect that a particle starts
+        self.more = {"seen": {**BIT, "LifeSpan": "9", "DiffuseColor": "#0.1,0.2,0.5,1", "UseWeaponColor": "true", "WeaponColor_Red": "#1,0,0,1"},
+                     "look": {**EMIT, "EmitFrequency": "999", "EmitSpec": "/art/fx/particles/seen.prt"},
+                     "in": effect(emitters=[item("e", _fxResourceName="/art/fx/particles/look.prt", _fxAttachTo="CASTER")])}
+        for args, want in (((), [0.1, 0.2, 0.5, 1]), (("WEAPONCOLOR=RED",), [0.5, 0, 0, 1])):
+            s, = self.frames([self.part()], None, dict(EmitFrequency="999"), dict(ParticleType="FXSPEC", EmitFXSpec="/art/fx/fxspec/in.fxspec", LifeSpan="5"), *args)[0.5]["sprites"]
+            np.testing.assert_allclose(s[14], want, atol=1e-6)
+
+    def test_what_a_particle_carries_ends_with_its_part(self):
+        # a particle outlives its part, and so does what it carries; HIDE takes all of it away
+        for how, left in (("NORMAL", 7), ("HIDE", 0)):
+            f = self.carrying({}, dict(LifeSpan="0.6"), dict(_fxHowToStop=how), "stop=0.25", "step=0.05")
+            self.assertEqual((len(f[0.25]), len(f.get(1.0, []))), (3, left), how)
+        # the part names the particle itself: it stays as long as the part runs
+        f = self.carrying({}, dict(LifeSpan="0.1"), dict(_fxResourceName="/art/fx/particles/bit.prt"), "stop=0.35", "step=0.05")
+        self.assertEqual(len(f[1.0]), 4)
+
+    def test_an_emitter_that_carries_itself(self):
+        # one a level and five levels, or as many as there is room for
+        self.more = {"seen": {**BIT, "LifeSpan": "9", "DoChildEmitter": "true", "EmitSpec": "/art/fx/particles/kid.prt"}, "kid": {**EMIT, "EmitSpec": "/art/fx/particles/seen.prt", "EmitFrequency": "999"}}
+        self.addCleanup(self.__dict__.pop, "more", None)
+        self.assertEqual(len(self.frames([self.part(_fxResourceName="/art/fx/particles/kid.prt")])[1.0]["sprites"]), 5)
+        self.more["kid"].update(EmitFrequency="0.01", NumberToEmit="20")
+        most = max(len(f["sprites"]) for f in self.frames([self.part(_fxResourceName="/art/fx/particles/kid.prt")]).values())
+        self.assertGreater(most, 1000)
+        self.assertLessEqual(most, 4096)
+
     def test_model_fades(self):
         m = item("m", _fxResourceName=r"\art\x.gr2", _fxAttachTo="CASTER", _fxAttachPosition="(0,1,0)", _fxScale="(1,2,3)", _fxHowToStartModel="FADE_IN", _fxFadeInTime="0:00:00.200",
                  _fxHowToStopModel="FADE_OUT", _fxFadeOutTime="0:00:00.400")
@@ -310,7 +611,8 @@ class Materials(unittest.TestCase):
         cases = [("/a.prt", particle(BIT, **kw)) for kw in ({}, dict(UseParticleHueing="true", ParticleHueColors=" [0:#0,0,0,1:L][1:#1,0,0,1:L]O "),
                  dict(BloomMode="FULLBASE_MEDIUM", BackFace="false"), dict(DestBlend="D3DBLEND_INVSRCALPHA", TextureName="Art/FX/y.PSD"), dict(SourceBlend="D3DBLEND_ONE"), RIBBON,
                  dict(RIBBON, DestBlend="D3DBLEND_INVSRCALPHA"), dict(RIBBON, SourceBlend="D3DBLEND_ONE"), dict(RIBBON, SourceBlend="D3DBLEND_ZERO", DestBlend="D3DBLEND_ZERO"),
-                 dict(RIBBON, TrailTexture="", BackFace="false", UseParticleHueing="true", ParticleHueColors="[0:#0,0,0,1:L][1:#1,0,0,1:L]O"), dict(RIBBON, TrailDecay="0"))]
+                 dict(RIBBON, TrailTexture="", BackFace="false", UseParticleHueing="true", ParticleHueColors="[0:#0,0,0,1:L][1:#1,0,0,1:L]O"), dict(RIBBON, TrailDecay="0"),
+                 *(dict(RIBBON, TrailDecay=d) for d in ("<0.1,0.2,1,0>", "<-0.02,0.1,1,0.167>", "[0:1:L][1:0:L]O;1", "", "-1", "0.5x", "P(1)<1,2>")))]
         zap = f"<f name='_fxLightningList'><e>{item('z', _fxTextureName='art/fx/texture/arc', _fxUseTextureHueing='true', _fxTextureHueRamp='#1,0,0,1', _fxUseAlphaBlend='true')}</e></f>"
         cases.append(("/z.fxspec", effect(top=zap)))
         block = lambda b: struct.pack("<I", len(b)) + b
@@ -320,6 +622,7 @@ class Materials(unittest.TestCase):
             got, r = r[4:4 + n].decode().split(), r[4 + n:]
             m = [pack.of_particle(prt.Prt(d)), pack.of_ribbon(prt.Prt(d))] if name.endswith("prt") else [pack.of_zap(x) for x in graph.build(FxSpec(d)).nodes if x.kind == "zap"]
             self.assertEqual(got, ["%016x" % tor.key(name)] + [x.key for x in m if x])
+        self.assertEqual([pack.of_ribbon(prt.Prt(d)) is not None for n, d in cases[-8:-1]], [True, True, True, False, False, False, True])
 
     def test_a_ribbon_is_always_added(self):
         """The rocks of Telekinetic Throw cover what is behind them; their ribbon has a picture on black and no alpha."""

@@ -145,8 +145,9 @@ static void Json( const swfx::DrawList &d, double t ) {
 	printf( "],\"shines\":[" );
 	for ( size_t i = 0; i < d.shines.size(); i++ ) {
 		const swfx::Shine &s = d.shines[i];
-		printf( "%s{\"onto\":%d,\"join\":\"%c\",\"additive\":%d,\"two\":%d,\"reach\":[%g,%g,%g],\"pos\":[%g,%g,%g],\"z\":[%g,%g,%g],\"layers\":[", i ? "," : "", s.onto, s.join,
-			s.additive, s.two, s.reach.x, s.reach.y, s.reach.z, s.at.pos.x, s.at.pos.y, s.at.pos.z, s.at.az.x, s.at.az.y, s.at.az.z );
+		printf( "%s{\"onto\":%d,\"join\":\"%c\",\"additive\":%d,\"two\":%d,\"reach\":[%g,%g,%g],\"pos\":[%g,%g,%g],\"x\":[%g,%g,%g],\"z\":[%g,%g,%g],\"layers\":[", i ? "," : "", s.onto, s.join,
+			s.additive, s.two, s.reach.x, s.reach.y, s.reach.z, s.at.pos.x, s.at.pos.y, s.at.pos.z, s.at.ax.x, s.at.ax.y, s.at.ax.z,
+			s.at.az.x, s.at.az.y, s.at.az.z );
 		for ( int k = 0; k < s.layers; k++ ) {
 			const swfx::Shine::Layer &l = s.layer[k];
 			const swfx::Vec3 up( 0, 1, 0 );

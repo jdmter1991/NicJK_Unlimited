@@ -1,6 +1,7 @@
 // The value language of .prt and .fxspec files, and the .prt definitions themselves. See swfx.h.
 #include "swfx.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -235,6 +236,22 @@ float Value::Num( float age, float life, uint32_t seed, float otherwise ) const 
 	return Eval( age, life, seed, &x, 1 ) ? x : otherwise;
 }
 
+float Value::Most() const {
+	float	most = 0;
+	bool	any = false;
+	for ( size_t i = 0; count > 0 && i < parts.size(); i += count ) {
+		const float x = parts[i].random && parts[i].v[1] > parts[i].v[0] ? parts[i].v[1] : parts[i].v[0];
+		if ( !any || x > most ) most = x;
+		any = true;
+	}
+	for ( size_t i = 0; i < inner.size(); i++ ) {
+		const float x = inner[i].Most();
+		if ( !any || x > most ) most = x;
+		any = true;
+	}
+	return most;
+}
+
 // ---------------------------------------------------------------- paths
 std::string CanonicalPath( const std::string &raw ) {
 	std::string out;
@@ -339,10 +356,21 @@ Prt::Prt() : type( PT_DUMMY ), number( 1 ), maxActive( 1000 ), perMeter( 0 ), up
 	sort( false ), trail( false ), soft( false ), facing( FA_CAMERA ), src( BL_SRCALPHA ), dst( BL_ONE ), bloom( BM_NONE ), across( 1 ), down( 1 ),
 	startFrame( 0 ), direction( 1 ), frameSeconds( 0 ), depthBias( 1 ), blur( 0 ), nearDist( 0 ), farDist( 0 ), nearFade( 0 ), farFade( 0 ),
 	softDepth( 0 ), softSharp( 1 ), id( -1 ) {
-	memset( trailColor, 0, sizeof( trailColor ) );
+	localSpin = childEmitter = false;
 	trailSeconds = trailStep = 0;
 	trailMost = 1;
 	trails = sheet = 0;
+}
+
+static const char *const WEAPONS[WEAPON_COLORS] = { "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "White" };
+
+int WeaponColor( const char *name ) {
+	for ( int i = 0; name && i < WEAPON_COLORS; i++ ) {
+		const char *a = WEAPONS[i], *b = name;
+		while ( *a && ( *a | 32 ) == ( *b | 32 ) ) a++, b++;
+		if ( !*a && !*b ) return i;
+	}
+	return -1;
 }
 
 typedef std::map<std::string, std::string> Table;
@@ -365,6 +393,11 @@ static float Float( const Table &t, const char *key, float otherwise ) {
 static int Int( const Table &t, const char *key, int otherwise ) {
 	float x = Float( t, key, (float)otherwise );
 	return x > 1e6f ? 1000000 : x < -1e6f ? -1000000 : (int)x;
+}
+// Whether a ribbon with this TrailDecay can be there at all. tools/swtorfx/pack.py has the same rule, or a material would be missing.
+static bool Lasts( const std::string &decay ) {
+	char *end;
+	return decay.find_first_of( "<[" ) != std::string::npos || ( strtod( decay.c_str(), &end ) > 0 && !*end );
 }
 struct Word { const char *name; int value; };
 static int Find( const Word *w, const std::string &s, int otherwise, const char *key, std::vector<std::string> &problems ) {
@@ -442,6 +475,8 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 	runUp = Bool( t, "RunUp", false );
 	momentum = Bool( t, "ChildrenInheritMomentum", false );
 	alignNormal = Bool( t, "AlignToNormal", false );
+	childEmitter = ( type == PT_BILLBOARD || type == PT_MODEL ) && !emit.empty() && Bool( t, "DoChildEmitter", false );
+	localSpin = Bool( t, "DeltaRotationUseLocalSpace", false );
 	resize = Bool( t, "ResizeEachUpdate", true );
 	rescale = Bool( t, "ScaleEachUpdate", true );
 	useHue = Bool( t, "UseParticleHueing", false ) && hue.Set();
@@ -474,6 +509,9 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 	farFade = Float( t, "FarAlphaFalloff", 0 );
 	softDepth = Float( t, "SoftParticle_MaxDepth", 0 );
 	softSharp = Float( t, "SoftParticle_Sharpness", 1 );
+	for ( int i = 0; i < WEAPON_COLORS && Bool( t, "UseWeaponColor", false ); i++ ) {
+		weapon[i].Parse( Get( t, ( std::string( "WeaponColor_" ) + WEAPONS[i] ).c_str() ).c_str(), NULL );
+	}
 	std::string ramp;
 	if ( type == PT_BILLBOARD && !texture.empty() && ( src != BL_ZERO || dst != BL_ZERO ) ) {	// (zero and zero: it is there for its ribbon only)
 		ramp = useHue ? Get( t, "ParticleHueColors" ) : "";
@@ -484,29 +522,22 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 	if ( trail && type == PT_BILLBOARD ) {
 		static const char *const edges[2][2] = { { "TrailVertex1", "TrailVertex2" }, { "SecondaryTrailVertex1", "SecondaryTrailVertex2" } };
 		static const char *const colors[4] = { "TrailColor1", "TrailColor2", "TrailColor3", "TrailColor4" };
-		Value v;
-		float x[4];
 		trails = Bool( t, "DoSecondaryTrail", false ) ? 2 : 1;
 		for ( int i = 0; i < 4; i++ ) {
-			x[0] = x[1] = x[2] = 0;
-			if ( v.Parse( Get( t, edges[i / 2][i & 1] ).c_str(), NULL ) ) v.Eval( 0, 1, 0, x, 3 );
-			trailEdge[i / 2][i & 1] = Vec3( x[0], x[1], x[2] );
-			for ( int c = 0; c < 4; c++ ) trailColor[i][c] = i < 2 && c == 3 ? 0.0f : 1.0f;			// left empty: white, gone at the old end
-			if ( v.Parse( Get( t, colors[i] ).c_str(), NULL ) ) v.Eval( 0, 1, 0, trailColor[i], 4 );
+			trailEdge[i / 2][i & 1].Parse( Get( t, edges[i / 2][i & 1] ).c_str(), NULL );
+			trailColor[i].Parse( Get( t, colors[i] ).c_str(), NULL );
 		}
-		trailSeconds = Float( t, "TrailDecay", 0 );
-		if ( trailSeconds > 10 ) trailSeconds = 10;
+		trailDecay.Parse( Get( t, "TrailDecay" ).c_str(), NULL );
+		trailSeconds = std::max( 0.0f, std::min( trailDecay.Most(), MAX_TRAIL ) );
 		trailStep = Float( t, "TrailAddRate", 0 );
 		trailTint.Parse( Get( t, "AnimatedTintColor" ).c_str(), NULL );
 		if ( trailLength.Parse( Get( t, "TrailLengthModifier" ).c_str(), NULL ) && trailLength.Set() ) {
-			trailMost = 0;
-			for ( int i = 0; i <= 32; i++ ) trailMost = std::max( trailMost, trailLength.Num( i / 32.0f, 1, i, 1 ) );
-			trailMost = std::min( trailMost, 8.0f );
+			trailMost = std::max( 0.0f, std::min( trailLength.Most(), 8.0f ) );
 		}
 		if ( trailStep < trailSeconds * trailMost / 48 ) trailStep = trailSeconds * trailMost / 48;
 		const std::string picture = Get( t, "TrailTexture" ).empty() ? texture : TexturePath( Get( t, "TrailTexture" ) );
 		// always added and without a ramp, whatever its particle does (inferred from all 845 of them: docs/swtorfx.md)
-		if ( trailSeconds > 0 && !picture.empty() ) trailMaterial = MaterialKey( picture, "", BL_SRCALPHA, BL_ONE, bloom != BM_NONE, true );
+		if ( Lasts( Get( t, "TrailDecay" ) ) && !picture.empty() ) trailMaterial = MaterialKey( picture, "", BL_SRCALPHA, BL_ONE, bloom != BM_NONE, true );
 		else trails = 0;
 	}
 	return true;

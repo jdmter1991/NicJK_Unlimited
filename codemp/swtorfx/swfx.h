@@ -108,6 +108,7 @@ struct Frame {								// a place with a direction: p' = pos + p.x*ax + p.y*ay + 
 	Frame() : ax( 1, 0, 0 ), ay( 0, 1, 0 ), az( 0, 0, 1 ) {}
 	Vec3 Point( const Vec3 &p ) const;
 	Frame Child( const Vec3 &offset, const Vec3 &degrees ) const;
+	Frame Turned( const Frame &turn ) const;		// at the same place, with the directions of turn inside it
 };
 bool ParseVec3( const char *raw, Vec3 &out );	// "(1,2,3)" and the sloppy forms the files have
 char CurveOf( const char *name );				// "SMOOTH" and so on, as Ease wants it
@@ -122,6 +123,8 @@ public:
 	virtual void PartStarted( int /*node*/ ) {}
 	virtual void PartStopped( int /*node*/ ) {}
 	virtual void PartPlaced( int /*node*/ ) {}			// after PartStarted, when all events of that moment are done: its place and size are final
+	// How an emitter's own definition has turned it so long after its start. False for one that it never turns.
+	virtual bool Turned( int /*node*/, ticks_t /*age*/, Frame &/*turn*/ ) { return false; }
 };
 
 enum TraceWhat { TR_START, TR_STOP, TR_EVENT, TR_REFUSED };
@@ -144,6 +147,7 @@ One running effect. Rules, with what they rest on (counts over all 23,158 effect
 - A transformer changes the place, turn or scale of another part in that part's own space, or moves it between two places of the world.
   With _trReverse every second pass runs back. What it has done stays when it ends.
 - A part takes over the scale of what it hangs on.
+- What hangs on an emitter that its own definition turns, turns along with it.
 Time inside Advance is exact, so the events do not depend on the frame rate while the places stand still.
 */
 class Effect {
@@ -151,6 +155,7 @@ public:
 	Effect( const Graph &graph, Host &host );
 
 	void SetParam( const std::string &name, const std::string &value );		// before Start
+	const char *Param( const char *name ) const;		// NULL when it was not given
 	void Start();
 	void Stop();
 	void Advance( ticks_t dt );
@@ -162,6 +167,7 @@ public:
 	const Frame &Where( int node ) const { return parts[node].frame; }
 	const Vec3 &Size( int node ) const { return parts[node].size; }			// its scale, with that of what it hangs on
 	float Fade( int node ) const { return parts[node].fade; }				// what the faders have done to it
+	bool Spans() const;									// something goes from the caster to the target or back
 	bool Target( int node, Frame &out ) const { return Resolve( node, g.nodes[node].FindRef( "_fxTargetName" ), "_fxTargetBoneName", out ); }
 	ticks_t Since( int node ) const { return parts[node].started; }
 	const Graph &GetGraph() const { return g; }
@@ -191,6 +197,7 @@ private:
 		std::vector<int> onStart, onStop;	// who listens, for starting and for stopping
 		Vec3		offset, turn, scale;	// its own, in the space of what it hangs on; transformers change them
 		Frame		base;					// what it hangs on, or where it began
+		Frame		unturned;				// its frame before its own definition turns it
 		Vec3		size, baseSize;
 		float		fade;
 		int			hang;					// the attacher that holds it now instead of its own field, or -1
@@ -226,7 +233,7 @@ private:
 	std::vector<Change>	changes;
 	ticks_t				now;
 	uint64_t			order;
-	bool				done, overrun, ending, unsettled;
+	bool				done, overrun, ending, unsettled, turning;		// turning: a part is turned by its own definition
 	uint32_t			round;
 
 	void Push( ticks_t at, int node, What what );
@@ -239,6 +246,7 @@ private:
 	bool MoverTarget( int node, Vec3 &out ) const;
 	bool Leg( int node );
 	void Place( int node, bool first );
+	void Locate( int node, bool first );
 	void Hang( int node, bool keep );
 	void Begin( int node );
 	bool Apply( Change &c );
@@ -247,6 +255,7 @@ private:
 	void Settle();
 	void PlaceTree( int node, int depth );
 	int Pick( int node, const Ref &r ) const;
+	int Root( int node, const Ref *r ) const;
 	void Move();
 	void Note( int node, TraceWhat what, Event e );
 
@@ -290,6 +299,7 @@ public:
 	// n numbers at this age. The same seed gives the same random picks at every age. False when the value is not set.
 	bool Eval( float age, float life, uint32_t seed, float *out, int n ) const;
 	float Num( float age, float life, uint32_t seed, float otherwise ) const;
+	float Most() const;										// the largest first number it can give; 0 when it is not set
 
 private:
 	struct Key {
@@ -319,6 +329,11 @@ enum Facing { FA_CAMERA, FA_FIXED, FA_FLAT, FA_X, FA_Y, FA_Z, FA_FLIGHT };
 enum Blend { BL_ZERO, BL_ONE, BL_SRCCOLOR, BL_INVSRCCOLOR, BL_SRCALPHA, BL_INVSRCALPHA, BL_DESTALPHA, BL_INVDESTALPHA, BL_DESTCOLOR, BL_INVDESTCOLOR };
 enum Bloom { BM_NONE, BM_LOW, BM_MEDIUM, BM_HIGH, BM_FULLBASE_MEDIUM, BM_GLOWONLY };
 
+static const float MAX_TRAIL = 10;			// seconds that a piece of a ribbon can last
+
+enum { WEAPON_COLORS = 7 };
+int WeaponColor( const char *name );		// "RED" and so on, the values of the parameter WEAPONCOLOR; -1 when it is none of them
+
 struct Prt {								// one .prt file
 	std::string	path;
 	PrtType		type;
@@ -329,19 +344,23 @@ struct Prt {								// one .prt file
 	float		perMeter, updates;			// updates: how often per second, for frequency 0
 	Shape		shape;
 	bool		linked, subFrame, runUp, momentum, alignNormal;
-	Value		rotation2d, rotation3d;		// degrees at birth
+	Value		rotation2d, rotation3d;		// degrees at birth: of its particles, or of the part when it emits nothing
 	// particle
-	Value		trajectory, motion, drag, buoyancy, spin2d, spin3d;
+	Value		trajectory, motion, drag, buoyancy, spin2d, spin3d;		// spin: radians per second; an emitter turns itself with it
+	bool		localSpin;					// an emitter turns about its own axes as they were turned at its start
 	Value		size, scaleX, scaleY, pivotU, pivotV, scale3d, uniform3d, color, hue;
 	bool		resize, rescale, useHue, twoSided, ignoreFog, sort, trail, soft;
+	bool		childEmitter;				// each of its particles carries the emitter that emit names
+	Value		weapon[WEAPON_COLORS];		// its colour by that of the caster's weapon; none is set when it does not take part
 	Facing		facing;
 	Blend		src, dst;
 	Bloom		bloom;
 	int			across, down, startFrame, direction;
 	int			sheet;						// which quarters of a 2x2 sheet it may show, or 0: bits count down the left column, then the right one
-	Vec3		trailEdge[2][2];			// two edge points of the ribbon and of a second one, in the particle's own directions
-	float		trailColor[4][4];			// the old end at both edges, then the new end
-	float		trailSeconds, trailStep;	// how long a piece of it lasts; the least time between two pieces
+	Value		trailEdge[2][2];			// two edge points of the ribbon and of a second one, in the particle's own directions
+	Value		trailColor[4];				// the old end at both edges, then the new end
+	Value		trailDecay;					// how long a piece of it lasts
+	float		trailSeconds, trailStep;	// the most that this can be; the least time between two pieces
 	Value		trailTint, trailLength;		// over the life of the particle: a colour for all of it, a factor for its length
 	float		trailMost;					// the largest factor
 	int			trails;						// 0, 1 or 2 ribbons
@@ -592,7 +611,7 @@ private:
 	Library				&lib;
 	Host				&outer;
 	uint32_t			seed, births;
-	int					depth, dropped;
+	int					depth, dropped, weapon;		// weapon: the colour of the caster's weapon, or -1
 	Effect				effect;
 	std::vector<Source *> sources;
 	std::vector<Arc *>	arcs;
@@ -602,16 +621,31 @@ private:
 	std::vector<Noise>	noises;
 	uint32_t			noiseCount;
 	ticks_t				last;
+	struct Turner {							// an emitter or a dummy that its .prt turns
+		const Prt	*def;					// NULL when it does not
+		bool		known;
+		uint32_t	id;						// the choice among random values
+		int			steps;					// of a spin that changes: so many steps are summed up in degrees
+		Vec3		degrees;
+		Turner() : def( NULL ), known( false ), id( 0 ), steps( 0 ) {}
+		void Set( const Prt *p );
+		Frame At( uint32_t choice, ticks_t age );
+	};
+	std::vector<Turner>	turners;				// by node
 
 	bool Place( bool target, const char *bone, Frame &out ) { return outer.Place( target, bone, out ); }
 	void PartStarted( int node );
 	void PartStopped( int node );
 	void PartPlaced( int node );
+	bool Turned( int node, ticks_t age, Frame &turn );
 	Source *AddSource( int node, const Prt *def, const Frame &at, ticks_t when, int level );
+	Source *FindSource( uint32_t id ) const;
+	void Carry( Source &s, ticks_t when );
 	void Begin( Source &s );
 	void SizeUp( Source &s ) const;
 	bool Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &speed );
 	void Step( Source &s, ticks_t from, ticks_t to );
+	void Fly( Source &s, Bit &b, ticks_t to );
 	void Live( Source &s, ticks_t to );
 	void DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &out ) const;
 	bool Over( const Source &s ) const;
