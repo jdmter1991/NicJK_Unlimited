@@ -1043,7 +1043,6 @@ typedef struct rotsSim_s {
 	float			wantYaw;			// 0x1739D0: turns there at the start of the next tick
 	float			turnRate;			// degrees a tick, 0 = does not turn
 	int8_t			turnSide;			// 0 = the shorter way, 1 only to the left, -1 only to the right
-	uint8_t			hasStickYaw;
 	uint8_t			ownFriction;		// "friction" counts; else the ground stops everything at once
 	uint8_t			launched;			// velocity upwards in this tick: the ground does not count yet
 	uint8_t			hasAirControl;
@@ -1268,6 +1267,8 @@ typedef struct rotsRun_s {
 	uint8_t				settles;	// and yet the state may change
 	uint8_t				failed;		// broken data; the run stops
 	uint8_t				shows;		// only what is to be seen: calls of the presentation go to rotsEnv_t.shown
+	uint8_t				leaves;		// silent: the script has asked for another sequence
+	uint16_t			leavesTo;	// its slot, ROTS_NONE = the one that the state finds
 	uint8_t				targetsKnown;
 	uint8_t				numTargets;
 	uint8_t				numOffers;
@@ -1595,11 +1596,15 @@ qboolean	BG_RotsForceArc( const vec3_t origin, float yaw, const vec3_t point, fl
 #define ROTS_SHOW_AWAY		5			// first of four bits, one for each hand: neither hilt nor blade is there
 #define ROTS_SHOW_OUT		9			// the same: the blade is lit
 #define ROTS_SHOW_PAYS		0x2000		// there was enough Force, and somebody to use it on
+#define ROTS_SHOW_WHOLE		0x4000		// he has all the health that he can heal back
 int			BG_RotsPackShow( const rotsData_t *data, const rotsSim_t *sim );
 void		BG_RotsReadShow( const rotsData_t *data, rotsSim_t *sim, int word );	// arms, weapons and blades of a fighter who is new here
 // leaves the sequence of before and begins this one, which is first seen at this frame. qfalse = there is no such slot
 qboolean	BG_RotsShowStart( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, int slot, int frame, int word );
-void		BG_RotsShowFrame( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, int frame, int word );
+// The slot of the sequence to which the script goes at this frame, ROTS_NONE = the one that the state finds, -1 = it goes on.
+// Buttons that nobody knows here can make it wrong.
+int			BG_RotsShowFrame( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, int frame, int word );
+int			BG_RotsShowLast( const rotsData_t *data, int cls, int slot );		// the last frame that is played, -1 = none
 void		BG_RotsShowLeave( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env );
 
 // For the authors of script functions.

@@ -987,20 +987,18 @@ DIRECTIONS, TURNING, HOMING
 
 SCRIPT( Want_Dir ) {				// 0x177D70
 	(void)args;
-	result->f = run->sim->hasStickYaw ? run->sim->stickYaw : run->sim->yaw;
+	result->f = run->sim->stickYaw;
 }
 
 SCRIPT( Set_Want_Dir ) {
 	(void)result;
 	run->sim->stickYaw = args[0].f;
-	run->sim->hasStickYaw = 1;
 }
 
 SCRIPT( Want_Own_Dir ) {			// 0x178B90
 	(void)args;
 	(void)result;
 	run->sim->stickYaw = run->sim->yaw;
-	run->sim->hasStickYaw = 1;
 }
 
 SCRIPT( Angle_To ) {				// 0x177EB0: positive to the left

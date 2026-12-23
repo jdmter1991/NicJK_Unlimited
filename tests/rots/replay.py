@@ -49,6 +49,7 @@ FRAME, PLACE, YAW = 0.05, 0.5, 1.0        # how far apart is still the same
 POINTS = {'health': 1.5, 'Force': 4.0}     # more than one tick of the stun and of the grip take
 KINDS = 'sequence', 'frame', 'place', 'heading', 'health', 'Force'
 STANDS = {'Idle', 'Alt_Idle'}
+RUN_TURN = 400.0
 LEFT_OVER = 1.5                    # units; the longest way that the recordings bring in themselves, see _shift
 LEASH = 420.0                      # units; the two do not get further apart in the original's Versus mode
 
@@ -179,10 +180,20 @@ class Recording:
         return 1.0 - float(row.get('accumulator', 0)) + number - first
 
     def _variables(self, who, word):
+        yield '%s 34 %f' % (word, self._turns_back(who))
         if self.jump:
             yield '%s %X %f' % (word, JUMP_SPEED, self.jump[int(who) - 1])
         for one in (self.rows[0].get('vars' + who) or '').split():
             yield '%s %s %s' % ((word,) + tuple(one.split('=')))
+
+    def _turns_back(self, who):
+        """Degrees a second with which he turns back to his direction when he stands: nothing until he has run for the first time,
+        and that may have been before the recording."""
+        for before, now in zip(self.rows, self.rows[1:]):
+            if now['seq' + who] in STANDS and before['seq' + who] in STANDS:
+                if abs(abs(_turn(self.place(now, who)[3] - self.place(before, who)[3])) - RUN_TURN / 60) < 0.02:
+                    return RUN_TURN
+        return 0.0
 
     def _shift(self, who):
         """(row, x, y): who was put to his place while an idle clip ran has the way until then left over, and the original gives it

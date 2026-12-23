@@ -2027,7 +2027,7 @@ int BG_RotsPackShow( const rotsData_t *data, const rotsSim_t *sim ) {
 	return ROTS_SHOW_KNOWN | ( sim->shines ? ROTS_SHOW_SHINES : 0 ) | ( Var_Is_Set( data, sim, VAR_HOLDS ) ? ROTS_SHOW_HOLDS : 0 )
 		| ( Var_Is_Set( data, sim, VAR_FOUR_ARMS ) ? ROTS_SHOW_ARMS : 0 ) | ( sim->gunInHand ? ROTS_SHOW_GUN : 0 )
 		| ( sim->weaponsAway & 15 ) << ROTS_SHOW_AWAY | ( sim->bladesOut & 15 ) << ROTS_SHOW_OUT
-		| ( Var_Is_Set( data, sim, VAR_PAYS ) ? ROTS_SHOW_PAYS : 0 );
+		| ( Var_Is_Set( data, sim, VAR_PAYS ) ? ROTS_SHOW_PAYS : 0 ) | ( sim->health >= sim->healLimit ? ROTS_SHOW_WHOLE : 0 );
 }
 
 void BG_RotsReadShow( const rotsData_t *data, rotsSim_t *sim, int word ) {
@@ -2056,6 +2056,8 @@ static void Show_Word( const rotsData_t *data, rotsSim_t *sim, int word ) {
 	for ( i = 0; i < ROTSB_COUNT; i++ ) {
 		sim->input.held[i] = shines ? 1000 : 0;
 	}
+	// only loops ask for these: who stays in one still holds them
+	sim->input.held[ROTSB_L3] = sim->input.held[ROTSB_R3] = sim->input.held[ROTSB_STUN] = 1000;
 	if ( word & ROTS_SHOW_KNOWN ) {
 		Set_Var( data, sim, VAR_HOLDS, ( word & ROTS_SHOW_HOLDS ) != 0 );
 		Set_Var( data, sim, VAR_FOUR_ARMS, ( word & ROTS_SHOW_ARMS ) != 0 );
@@ -2098,14 +2100,39 @@ void BG_RotsShowLeave( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *
 	}
 }
 
-void BG_RotsShowFrame( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, int frame, int word ) {
+int BG_RotsShowLast( const rotsData_t *data, int cls, int slot ) {
+	rotsSim_t		sim;
+	rotsRun_t		run;
+	rotsPlayer_t	player;
+	int				i, next, first, last = -1;
+
+	sim.cls = (uint8_t)cls;
+	sim.slot = (uint16_t)slot;
+	run.data = data;
+	run.sim = &sim;
+	if ( Player_Begin( &player, &run ) ) {
+		for ( i = Next_Step( &player, -1 ); i >= 0; i = next ) {
+			next = Next_Step( &player, i );
+			if ( next < 0 ) {
+				Step_Ends( &player, Step_Of( &player, i ), &first, &last );
+			}
+		}
+	}
+	return last;
+}
+
+static int Show_Leaves( const rotsRun_t *run ) {
+	return run->leaves ? run->leavesTo : -1;
+}
+
+int BG_RotsShowFrame( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, int frame, int word ) {
 	rotsRun_t		run;
 	rotsPlayer_t	player;
 	int				i, first, last;
 
 	Show_Begin( &run, data, sim, env );
 	if ( !Player_Begin( &player, &run ) ) {
-		return;
+		return -1;
 	}
 	Show_Word( data, sim, word );
 	BG_RotsSetVarInt( data, sim, ROTSR_FRAME, frame );
@@ -2122,7 +2149,7 @@ void BG_RotsShowFrame( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *
 		}
 	}
 	if ( i == player.seq->numSteps ) {
-		return;
+		return Show_Leaves( &run );
 	}
 	i = ( sim->step + i ) % player.seq->numSteps;
 	while ( qtrue ) {
@@ -2135,14 +2162,15 @@ void BG_RotsShowFrame( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *
 		}
 		Step_Ends( &player, Step_Of( &player, next ), &first, &last );
 		if ( first != frame ) {
-			return;			// steps that begin with the frame at which this one ends are asked too
+			return Show_Leaves( &run );		// steps that begin with the frame at which this one ends are asked too
 		}
 		i = next;
 	}
 	Step_Ends( &player, Step_Of( &player, i ), &first, &last );
-	if ( frame == last && !player.looped ) {
+	if ( frame == last ) {		// loops too, each time: some go on elsewhere from here
 		Run_Pass( &run, player.seq->pass[ROTSP_END], ROTSP_END );
 	}
+	return Show_Leaves( &run );
 }
 
 // 0x49D860: a link that a leave or start pass asks for waits for the next tick.
@@ -2150,6 +2178,8 @@ void BG_RotsRequest( rotsRun_t *run, const rotsLink_t *link ) {
 	rotsSim_t	*sim = run->sim;
 
 	if ( run->silent ) {
+		run->leaves = 1;
+		run->leavesTo = link->slot;
 		return;
 	}
 	if ( !run->starting ) {
@@ -2216,6 +2246,8 @@ void BG_RotsChooseState( rotsRun_t *run, qboolean again ) {
 	int			state;
 
 	if ( lowest < 0 || ( run->silent && !run->settles ) ) {
+		run->leaves = 1;
+		run->leavesTo = ROTS_NONE;
 		return;
 	}
 	for ( state = 0; state < lowest; state++ ) {
@@ -2264,7 +2296,6 @@ static void Turn_Step( rotsSim_t *sim ) {
 	}
 	if ( fabsf( angle ) <= sim->turnRate ) {
 		sim->yaw = sim->wantYaw;
-		sim->hasStickYaw = 0;
 	} else {
 		sim->yaw = BG_RotsAngle( sim->yaw + ( angle > 0.0f ? sim->turnRate : -sim->turnRate ) );
 	}
@@ -2364,7 +2395,6 @@ static void Home_Step( rotsRun_t *run ) {
 		run->move->step[1] += step * ROTS_UNIT * sinf( DEG2RAD( bearing ) );
 	}
 	sim->stickYaw = sim->yaw;
-	sim->hasStickYaw = 1;
 	sim->turnRate = 0.0f;
 	if ( homing->left <= 0 ) {
 		homing->target = -1;
@@ -2569,7 +2599,6 @@ static void Air_Control_Step( rotsRun_t *run ) {
 		sim->velocity[1] += sinf( DEG2RAD( sim->yaw + angle ) ) * sim->airControl[0] / ROTS_TICKS;
 		if ( sim->airControl[2] != 0.0f && fabsf( angle ) < 90.0f ) {
 			sim->stickYaw = sim->wantYaw = BG_RotsAngle( sim->yaw + angle );
-			sim->hasStickYaw = 1;
 			sim->turnRate = sim->airControl[2] / ROTS_TICKS;
 			sim->turnSide = 0;
 		}
