@@ -113,7 +113,7 @@ typedef struct swfxSlot_s {
 
 static swfxSlot_t	swfxSlots[SWFX_MAX_ACTIVE];
 static int			swfxSerial;
-static struct { char name[64], path[MAX_QPATH * 2]; } swfxAlias[64];
+static struct { char name[64], path[MAX_QPATH * 2]; } swfxAlias[512];
 static int			swfxAliases = -1;
 
 static qboolean CG_SwtorFx_EngineHas( int level ) {
@@ -129,7 +129,7 @@ static qboolean CG_SwtorFx_Engine( void ) { return CG_SwtorFx_EngineHas( 2 ); }
 
 // ---------------------------------------------------------------- names
 static void CG_SwtorFx_ReadAliases( void ) {			// lines of "name path"
-	static char		text[16384];
+	static char		text[65536];
 	fileHandle_t	f;
 	const char		*p = text;
 	int				len = trap->FS_Open( "ext_data/swtorfx.cfg", &f, FS_READ );
@@ -144,9 +144,13 @@ static void CG_SwtorFx_ReadAliases( void ) {			// lines of "name path"
 	trap->FS_Close( f );
 	text[len] = 0;
 	COM_BeginParseSession( "ext_data/swtorfx.cfg" );
-	while ( swfxAliases < (int)ARRAY_LEN( swfxAlias ) ) {
+	while ( 1 ) {
 		const char *t = COM_ParseExt( &p, qtrue );
 		if ( !*t ) break;
+		if ( swfxAliases == (int)ARRAY_LEN( swfxAlias ) ) {
+			trap->Print( S_COLOR_YELLOW "ext_data/swtorfx.cfg: more than %i names, the rest is left out\n", swfxAliases );
+			break;
+		}
 		Q_strncpyz( swfxAlias[swfxAliases].name, t, sizeof( swfxAlias[0].name ) );
 		t = COM_ParseExt( &p, qfalse );
 		if ( !*t ) {
