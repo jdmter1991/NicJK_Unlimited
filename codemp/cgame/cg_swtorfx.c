@@ -501,7 +501,7 @@ static void CG_SwtorFx_Words( char words[2][16], int handle ) {
 
 // fx_swtor_runner <effect> [self|point|carry] [speed] [name=value ...]    fx_swtor_runner stop    fx_swtor_runner bones
 void CG_SwtorFxRunner_f( void ) {
-	static int		started[16], count;
+	static int		started[SWFX_MAX_ACTIVE], count;
 	swfxAnchor_t	caster, target;
 	trace_t			tr;
 	vec3_t			end, eye, ahead;
@@ -576,5 +576,9 @@ void CG_SwtorFxRunner_f( void ) {
 		handle = CG_SwtorFx_Play( fx, &caster, &target, cg.time, cg.time );
 	}
 	CG_SwtorFx_Words( words, handle );
-	if ( handle ) started[count++ % ARRAY_LEN( started )] = handle;
+	if ( handle ) {
+		int *place = &started[count++ % ARRAY_LEN( started )];
+		if ( *place ) CG_SwtorFx_Stop( *place );		// some never end by themselves
+		*place = handle;
+	}
 }
