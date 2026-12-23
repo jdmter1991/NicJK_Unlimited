@@ -5089,7 +5089,7 @@ static void FixRenderCommandList( int newShader ) {
 					R_DecomposeSort( drawSurf->sort, &entityNum, &shader, &fogNum, &dlightMap );
 					sortedIndex = (( drawSurf->sort >> QSORT_SHADERNUM_SHIFT ) & SHADERNUM_MASK);
 					if ( sortedIndex >= newShader ) {
-						sortedIndex = shader->sortedIndex;
+						sortedIndex++;	// tr.sortedShaders is already moved, so 'shader' may be the neighbour
 						drawSurf->sort = ((unsigned)sortedIndex << QSORT_SHADERNUM_SHIFT) | ((unsigned)entityNum << QSORT_REFENTITYNUM_SHIFT) | ((unsigned)fogNum << QSORT_FOGNUM_SHIFT ) | (unsigned)dlightMap;
 					}
 				}
