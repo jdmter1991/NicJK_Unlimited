@@ -15,7 +15,7 @@ ability swtor_force_scream
 	users			"player bot npc"
 	wheel			damage
 
-	cast_ms			321		src:16141116125240505203	// note 51
+	cast_ms			321		src:16141116125240505203	// when its animation strikes
 	recovery_ms		330		nicjk
 	cooldown_ms		12000	src
 	range			310		calc	// 1.0 unit
@@ -46,4 +46,48 @@ visual swtor_force_scream
 	moves			self
 	projectile		"abilities/sith_warrior/sw_force_scream_projectile"	// with an impact of its own
 	fallback		impact "concussion/explosion"
+}
+
+ability swtor_disruption
+{
+	name			"Disruption"
+	source			"abl.sith_warrior.disruption" 16141160882924183713
+	provenance		"4 s without the interrupted power; no damage"
+	visual			swtor_disruption
+
+	kind			instant
+	target			enemy
+	power			push
+	side			neutral
+	class			"warrior"
+	users			"player bot npc"
+	wheel			control
+
+	recovery_ms		300		nicjk
+	cooldown_ms		12000	src
+	range			124		calc	// 0.4 units
+	arc				270		src
+	aim				45		nicjk
+	move			free	src
+	interrupt_ms	4000	src
+
+	cost			5		nicjk
+
+	mode 1
+	{
+		cost		0		src
+	}
+
+	anim_cast		BOTH_FORCEPUSH
+	anim_cast_ms	0
+	sound_start		"sound/weapons/force/push"
+
+	bot_weight		60
+	bot_min			0
+}
+
+visual swtor_disruption
+{
+	release			"abilities/sith_warrior/sw_force_push_projectile_lightning"
+	impact			"abilities/sith_warrior/sw_force_push_cast"
 }

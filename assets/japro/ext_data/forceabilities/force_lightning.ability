@@ -60,8 +60,18 @@ visual swtor_force_lightning
 	beam			lightning		// without the SWTOR effects: the game's own lightning
 }
 
+// "Life Drain" of an NPC, abl.event.bounty_hunting.crime_lords.lord_trok.lifedrain 16140997313860331572: from the victim's chest into the hand
+visual look_drain
+{
+	arc				"worlddesign/beams/beam_med_darksideenergy_targeted"
+	from			arc target
+	param			arc "@AttachBone" "vfx_chest"
+	param			arc "@TargetAttachBone" "vfx_hand_left"
+}
+
 // The game's own powers with these visuals: cg_swtorForceVisuals 1. Nothing else about them changes.
 cosmetic default
 {
 	lightning		swtor_force_lightning
+	drain			look_drain
 }

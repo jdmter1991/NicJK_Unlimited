@@ -41,11 +41,13 @@ typedef struct xfShown_s {
 	int						stopAt;				// 0 = not yet
 } xfShown_t;
 
+enum { CF_CASTER, CF_TARGET, CF_ARC, CF_NUM };
+
 typedef struct xfCosmetic_s {					// a power of the game itself with another look
 	const expForceVisual_t	*vis;
 	int						entity, frame, start;
-	int						fx[2];				// EFV_CASTER, EFV_TARGET
-	int						on;					// the figure that fx[1] is on
+	int						fx[CF_NUM];
+	int						on;					// the figure that fx[CF_TARGET] and fx[CF_ARC] are on
 } xfCosmetic_t;
 
 static xfShown_t			shown[MAX_SHOWN];
@@ -84,8 +86,10 @@ static void StopAll( void )
 	}
 	for ( i = 0; i < MAX_COSMETIC; i++ )
 	{
-		CG_SwtorFx_Stop( cosmetic[i].fx[0] );
-		CG_SwtorFx_Stop( cosmetic[i].fx[1] );
+		for ( k = 0; k < CF_NUM; k++ )
+		{
+			CG_SwtorFx_Stop( cosmetic[i].fx[k] );
+		}
 	}
 	for ( i = 0; i < (int)ARRAY_LEN( loose ); i++ )
 	{
@@ -148,10 +152,13 @@ static void ShareCooldowns( void )
 	for ( i = 0; i < EXPFORCE_COOLDOWNS; i++ )
 	{
 		const int net = cooldowns.item[i].net, left = net ? BG_ExpForce_CooldownLeft( &cooldowns, net, cg.time ) : 0;
+		if ( net )
+		{	// (one with charges has a use ready long before all of them are back)
+			cooldownsEnd = Q_max( cooldownsEnd, cooldowns.item[i].start + cooldowns.item[i].ms );
+		}
 		if ( left > 0 )
 		{
 			Q_strcat( text, sizeof( text ), va( " %d:%d", net, left ) );
-			cooldownsEnd = Q_max( cooldownsEnd, cg.time + left );
 		}
 	}
 	trap->Cvar_Set( "cg_expforceCooldowns", text );
@@ -324,6 +331,13 @@ int CG_ExpForce_CooldownLeft( int net )
 	return BG_ExpForce_CooldownLeft( &cooldowns, net, cg.time );
 }
 
+/* how many uses are ready, -1 = it does not store them */
+int CG_ExpForce_Uses( int net )
+{
+	const expForceDef_t *d = BG_ExpForce_Net( net );
+	return d && d->charges > 1 ? BG_ExpForce_Charges( &cooldowns, net, cg.time ) : -1;
+}
+
 /* how much of it is left, 0 to 1 */
 float CG_ExpForce_CooldownPart( int net )
 {
@@ -484,17 +498,34 @@ static void StopLoose( void )
 /*
 	one cast
 */
+/* the values that the visual gives to an effect which has just been started. A name with '@' stands for fields, its value is taken as it is */
+static void GiveParams( const expForceVisual_t *vis, int slot, int fx, int seed )
+{
+	int i;
+
+	for ( i = 0; i < bgNumExpForceParams && fx; i++ )
+	{
+		const expForceParam_t *p = &bgExpForceParams[i];
+		if ( p->slot == slot && vis == &bgExpForceVisuals[p->visual] )
+		{
+			CG_SwtorFx_Param( fx, p->name, p->name[0] == '@' ? p->value : BG_ExpForce_OneOf( p->value, seed ) );
+		}
+	}
+}
+
 static void Play( xfShown_t *s, int slot, const swfxAnchor_t *caster, const swfxAnchor_t *target, int time, const vec3_t at, const vec3_t dir )
 {
-	const int fx = Effect( s->vis, slot );
+	const int fx = Effect( s->vis, slot ), stop = s->vis->stop[slot];
 
 	s->done[slot] = qtrue;
 	if ( fx )
 	{
-		s->fx[slot] = CG_SwtorFx_Play( fx, caster, target, time, s->seed );
-		if ( PlaysOut( slot ) )
+		const qboolean swap = s->vis->swap[slot] && target ? qtrue : qfalse;
+		s->fx[slot] = CG_SwtorFx_Play( fx, swap ? target : caster, swap ? caster : target, time, s->seed );
+		GiveParams( s->vis, slot, s->fx[slot], s->seed );
+		if ( stop || PlaysOut( slot ) )
 		{
-			LetPlay( s->fx[slot], Q_min( Q_max( time, cg.time ), cg.time + LONGEST ) + LONGEST );
+			LetPlay( s->fx[slot], Q_min( Q_max( time, cg.time ), cg.time + LONGEST ) + ( stop ? stop : LONGEST ) );
 		}
 	}
 	else if ( slot == EFV_IMPACT && s->fx[EFV_PROJECTILE] && !s->vis->hostMoves )
@@ -545,7 +576,13 @@ static void NewState( xfShown_t *s, const entityState_t *es )
 	{	// the cooldown runs from the effect on; the server's own count is what decides
 		s->counted = qtrue;
 		BG_ExpForce_SetCooldown( &cooldowns, s->net, s->time, BG_ExpForce_Scale( d->cooldownMs, cooldownScale ) );
+		BG_ExpForce_Resets( &cooldowns, s->net, s->time );
 		BG_ExpForce_SetGlobal( &cooldowns, s->time, BG_ExpForce_Scale( Q_max( globalMs, d->globalMs ), cooldownScale ) );
+		ShareCooldowns();
+	}
+	if ( s->caster == cg.snap->ps.clientNum && d && s->state == EFS_GONE && s->length > 0 && !s->echo )
+	{	// interrupted, and locked for so long
+		BG_ExpForce_LockCooldown( &cooldowns, s->net, s->time, s->length );
 		ShareCooldowns();
 	}
 }
@@ -693,11 +730,15 @@ static void Show( xfShown_t *s )
 		}
 		if ( Due( s, EFV_PROJECTILE, s->time - s->vis->delay[EFV_PROJECTILE] ) )
 		{
-			Play( s, EFV_PROJECTILE, &caster, &target, s->played[EFV_PROJECTILE], at, dir );
+			Play( s, EFV_PROJECTILE, &caster, s->vis->hostMoves == 2 ? &caster : &target, s->played[EFV_PROJECTILE], at, dir );
 		}
 		else if ( s->vis->hostMoves && s->fx[EFV_PROJECTILE] )
 		{
 			CG_SwtorFx_Move( s->fx[EFV_PROJECTILE], qfalse, &caster );
+			if ( s->vis->hostMoves == 2 )
+			{
+				CG_SwtorFx_Move( s->fx[EFV_PROJECTILE], qtrue, &caster );
+			}
 		}
 		if ( !s->fx[EFV_PROJECTILE] && Fallback( s->vis, EFV_PROJECTILE ) && cg.time >= s->nextShot && cg.time < s->time + s->length )
 		{	// as the game's own missiles: started again and again along the way
@@ -902,18 +943,38 @@ static int LookTarget( const centity_t *cent, qboolean drain, qboolean wide, vec
 	return !wide && Figure( tr.entityNum ) ? tr.entityNum : -1;
 }
 
+static void StopCosmetic( xfCosmetic_t *c, int first )
+{
+	int i;
+
+	for ( i = first; i < CF_NUM; i++ )
+	{
+		CG_SwtorFx_Stop( c->fx[i] );
+		c->fx[i] = 0;
+	}
+}
+
 static void EndCosmetic( xfCosmetic_t *c )
 {
-	swfxAnchor_t at;
+	const qboolean	played = c->fx[CF_CASTER] || c->fx[CF_ARC] ? qtrue : qfalse;
+	swfxAnchor_t	at;
 
-	CG_SwtorFx_Stop( c->fx[0] );
-	CG_SwtorFx_Stop( c->fx[1] );
-	if ( c->fx[0] && Figure( c->entity ) )
+	StopCosmetic( c, 0 );
+	if ( played && Figure( c->entity ) )
 	{
 		AtEntity( &at, c->entity );
 		LetPlay( CG_SwtorFx_Play( Effect( c->vis, EFV_END ), &at, NULL, cg.time, c->start ), cg.time + LONGEST );
 	}
 	c->vis = NULL;
+}
+
+static int PlayCosmetic( const xfCosmetic_t *c, int slot, const swfxAnchor_t *caster, const swfxAnchor_t *target, int time )
+{
+	const int	*swap = &c->vis->swap[slot];
+	const int	fx = CG_SwtorFx_Play( Effect( c->vis, slot ), *swap ? target : caster, *swap ? caster : target, time, c->start );
+
+	GiveParams( c->vis, slot, fx, c->start );
+	return fx;
 }
 
 /* in every frame of the power: true while its look is drawn. The visual's delay does not count here, the game's damage begins at once */
@@ -923,7 +984,7 @@ static qboolean Cosmetic( const centity_t *cent, const expForceVisual_t *v, qboo
 	xfCosmetic_t	*c = NULL;
 	swfxAnchor_t	caster, target;
 	vec3_t			end, angles;
-	int				i, victim;
+	int				i, victim, first;
 
 	victim = LookTarget( cent, drain, wide, end, angles );
 	if ( drain && victim < 0 )
@@ -948,8 +1009,7 @@ static qboolean Cosmetic( const centity_t *cent, const expForceVisual_t *v, qboo
 	}
 	if ( !c->vis || c->start > cg.time )
 	{	// (later than now: a demo went back)
-		CG_SwtorFx_Stop( c->fx[0] );
-		CG_SwtorFx_Stop( c->fx[1] );
+		StopCosmetic( c, 0 );
 		memset( c, 0, sizeof( *c ) );
 		c->vis = v;
 		c->entity = num;
@@ -965,25 +1025,29 @@ static qboolean Cosmetic( const centity_t *cent, const expForceVisual_t *v, qboo
 	{
 		AtPoint( &target, end, angles );
 	}
-	if ( !c->fx[0] )
+	if ( !c->fx[CF_CASTER] )
 	{
-		c->fx[0] = CG_SwtorFx_Play( Effect( v, EFV_CASTER ), &caster, &target, c->start, c->start );
+		c->fx[CF_CASTER] = PlayCosmetic( c, EFV_CASTER, &caster, &target, c->start );
 	}
 	else
 	{
-		CG_SwtorFx_Move( c->fx[0], qtrue, &target );
+		CG_SwtorFx_Move( c->fx[CF_CASTER], v->swap[EFV_CASTER] ? qfalse : qtrue, &target );
 	}
-	if ( c->fx[1] && c->on != victim )
+	if ( c->on != victim )
 	{
-		CG_SwtorFx_Stop( c->fx[1] );
-		c->fx[1] = 0;
-	}
-	if ( c->fx[0] && !c->fx[1] && victim >= 0 )
-	{
+		StopCosmetic( c, CF_TARGET );
 		c->on = victim;
-		c->fx[1] = CG_SwtorFx_Play( Effect( v, EFV_TARGET ), &target, &target, cg.time, c->start );
 	}
-	return CG_SwtorFx_Alive( c->fx[0] );		// (all places can be taken)
+	if ( !c->fx[CF_ARC] && victim >= 0 )
+	{
+		c->fx[CF_ARC] = PlayCosmetic( c, EFV_ARC, &caster, &target, cg.time );
+	}
+	first = Effect( v, EFV_CASTER ) ? CF_CASTER : CF_ARC;
+	if ( c->fx[first] && !c->fx[CF_TARGET] && victim >= 0 )
+	{
+		c->fx[CF_TARGET] = PlayCosmetic( c, EFV_TARGET, &target, &target, cg.time );
+	}
+	return CG_SwtorFx_Alive( c->fx[first] );		// (all places can be taken)
 }
 
 /* Lightning or Drain in the set that he wants; his own set has only what he wrote into it, the rest is the shipped one */
@@ -1032,7 +1096,7 @@ qboolean CG_ExpForceStock( const centity_t *cent )
 			return qtrue;
 		}
 		v = CosmeticVisual( drain ? EFC_DRAIN : EFC_LIGHTNING );
-		if ( v && Effect( v, EFV_CASTER ) )
+		if ( v && ( Effect( v, EFV_CASTER ) || Effect( v, EFV_ARC ) ) )
 		{
 			return Cosmetic( cent, v, drain, ( es->activeForcePass - ( drain ? FORCE_LEVEL_3 : 0 ) >= FORCE_LEVEL_3 ) ? qtrue : qfalse ) ? qfalse : qtrue;
 		}
@@ -1249,8 +1313,8 @@ static void DrawLine( void )
 {
 	const expForceDef_t	*d = BG_ExpForce_Net( selected ), *cast;
 	vec4_t				back = { 0, 0, 0, 0.4f }, bar = { 0.75f, 0.35f, 0.95f, 0.8f }, wait = { 0.6f, 0.6f, 0.6f, 1 }, ready = { 1, 1, 1, 1 };
-	char				text[EXPFORCE_ID + 16];
-	int					i, left;
+	char				text[EXPFORCE_ID + 24];
+	int					i, left, net;
 
 	for ( i = 0; i < MAX_SHOWN; i++ )
 	{
@@ -1269,8 +1333,17 @@ static void DrawLine( void )
 	{
 		return;
 	}
-	left = BG_ExpForce_CooldownLeft( &cooldowns, BG_ExpForce_NetByName( d->id ), cg.time );
-	Com_sprintf( text, sizeof( text ), left > 0 ? "%s  %.1f" : "%s", d->name, left * 0.001f );
+	net = BG_ExpForce_NetByName( d->id );
+	left = CG_ExpForce_CooldownLeft( net );
+	Q_strncpyz( text, d->name, sizeof( text ) );
+	if ( left > 0 )
+	{
+		Q_strcat( text, sizeof( text ), va( "  %.1f", left * 0.001f ) );
+	}
+	else if ( CG_ExpForce_Uses( net ) >= 0 )
+	{
+		Q_strcat( text, sizeof( text ), va( " (%d)", CG_ExpForce_Uses( net ) ) );
+	}
 	CG_Text_Paint( 320 - CG_Text_Width( text, 0.5f, FONT_SMALL ) * 0.5f, 398, 0.5f, left > 0 ? wait : ready, text, 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_SMALL );
 }
 

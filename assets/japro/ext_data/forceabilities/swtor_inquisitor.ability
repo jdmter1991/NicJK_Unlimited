@@ -15,7 +15,7 @@ ability swtor_shock
 	users			"player bot npc"
 	wheel			damage
 
-	cast_ms			465		src:16141054615692599277	// note 12 of its animation: it leaves the hand
+	cast_ms			465		src:16141054615692599277	// when its animation strikes: it leaves the hand
 	recovery_ms		400		nicjk	// the animation has 602 ms left
 	cooldown_ms		6000	src
 	range			310		calc	// 1.0 unit
@@ -286,7 +286,7 @@ ability swtor_force_slow
 	users			"player bot npc"
 	wheel			control
 
-	cast_ms			667		src:16141182148438177353	// note 12
+	cast_ms			667		src:16141182148438177353	// when its animation strikes
 	recovery_ms		300		nicjk
 	cooldown_ms		12000	src
 	range			310		calc	// 1.0 unit
@@ -334,7 +334,7 @@ ability swtor_electrocute
 	users			"player bot npc"
 	wheel			control
 
-	cast_ms			229		src:16141160391543435978	// note 12
+	cast_ms			229		src:16141160391543435978	// when its animation strikes
 	recovery_ms		500		nicjk
 	cooldown_ms		30000	nicjk
 	range			310		calc	// 1.0 unit
@@ -484,7 +484,7 @@ ability swtor_unnatural_preservation
 	users			"player bot npc"
 	wheel			support
 
-	cast_ms			276		src:16141063136095074773	// note 7
+	cast_ms			276		src:16141063136095074773	// when its animation strikes
 	recovery_ms		300		nicjk
 	cooldown_ms		40000	src
 	move			free	nicjk
@@ -509,4 +509,57 @@ visual swtor_unnatural_preservation
 {
 	impact			"abilities/sith_inquisitor/si_sorcerer_instant_heal"
 	fallback		impact "force/heal2"
+}
+
+ability swtor_volt_rush
+{
+	name			"Volt Rush"
+	source			"abl.sith_inquisitor.volt_rush" 16141123918542580914
+	provenance		"its stack of 30 percent for the next one and its healing form are left out"
+	visual			swtor_volt_rush
+
+	kind			instant
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			500		src		// when its animation strikes, no field of the record
+	recovery_ms		200		nicjk
+	cooldown_ms		10000	src	// for each charge
+	charges			3		src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				25		nicjk
+	move			free	src
+	saber_block		1		nicjk
+
+	cost			20		nicjk
+	damage			14		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		10		calc	// 0.0794 to 0.1194, without the coefficient 0.994
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast_ms	500
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_volt_rush
+{
+	caster			"abilities/sith_inquisitor/si_volt_rush_cast_01"
+	arc				"abilities/sith_inquisitor/si_volt_rush_01"
+	impact			"abilities/sith_inquisitor/si_volt_rush_impact_01"
+	stop			impact 500	// it has no end of its own
+	beam			lightning
 }

@@ -28,6 +28,8 @@ expForceDef_t		bgExpForce[MAX_EXPFORCE];
 int					bgNumExpForce;
 expForceVisual_t	bgExpForceVisuals[MAX_EXPFORCE_VISUALS];
 int					bgNumExpForceVisuals;
+expForceParam_t		bgExpForceParams[MAX_EXPFORCE_PARAMS];
+int					bgNumExpForceParams;
 expForceProfile_t	bgExpForceProfiles[MAX_EXPFORCE_PROFILES];
 int					bgNumExpForceProfiles;
 int					bgExpForceErrors, bgExpForceWarnings;
@@ -50,6 +52,7 @@ static int						numSets;
 static expForceCosmeticSet_t	cosmetics[8];
 static int						numCosmetics;
 static int						netIndex[MAX_EXPFORCE + 1];		// number -> definition, -1 unknown here
+static int						netKey[MAX_EXPFORCE + 1];		// number -> the one that keeps its cooldown
 static char						netNames[MAX_EXPFORCE + 1][EXPFORCE_ID];
 static int						numNet;
 
@@ -71,6 +74,7 @@ static const char *const powerNames[] = { "heal", "jump", "speed", "push", "pull
 typedef enum { FT_INT, FT_FLOAT, FT_STRING, FT_NAME, FT_BITS } fieldType_t;
 #define FF_RULE		1			// a number of the rules: says where it comes from
 #define FF_FIXED	2			// what the power is; modes and profiles cannot change it
+#define FF_COUNTS	4			// a text that changes the rules
 
 typedef struct field_s {
 	const char			*key;
@@ -109,12 +113,17 @@ static const field_t fields[] = {
 	{ "recovery_ms",		FT_INT,		OFS( recoveryMs ),	0, 10000, NULL,		FF_RULE },
 	{ "cooldown_ms",		FT_INT,		OFS( cooldownMs ),	0, 3600000, NULL,	FF_RULE },
 	{ "global_ms",			FT_INT,		OFS( globalMs ),	0, 60000, NULL,		FF_RULE },
+	{ "charges",			FT_INT,		OFS( charges ),		1, 8, NULL,			FF_RULE },
+	{ "group",				FT_STRING,	OFS( group ),		STR( group ),		FF_COUNTS },
+	{ "resets",				FT_STRING,	OFS( resets ),		STR( resets ),		FF_COUNTS },
 	{ "cost",				FT_INT,		OFS( costStart ),	0, 1000, NULL,		FF_RULE },
 	{ "cost_tick",			FT_INT,		OFS( costTick ),	0, 1000, NULL,		FF_RULE },
 	{ "damage",				FT_INT,		OFS( damage ),		0, 10000, NULL,		FF_RULE },
 	{ "damage_tick",		FT_INT,		OFS( damageTick ),	0, 10000, NULL,		FF_RULE },
 	{ "heal",				FT_INT,		OFS( heal ),		0, 10000, NULL,		FF_RULE },
 	{ "heal_tick",			FT_INT,		OFS( healTick ),	0, 10000, NULL,		FF_RULE },
+	{ "gain",				FT_INT,		OFS( gain ),		0, 1000, NULL,		FF_RULE },	// Force that comes back when it hits
+	{ "interrupt_ms",		FT_INT,		OFS( interruptMs ),	0, 60000, NULL,		FF_RULE },	// ends what he casts, that power is locked so long
 	{ "stun_ms",			FT_INT,		OFS( stunMs ),		0, 15000, NULL,		FF_RULE },
 	{ "root_ms",			FT_INT,		OFS( rootMs ),		0, 15000, NULL,		FF_RULE },
 	{ "slow",				FT_INT,		OFS( slow ),		0, 99, NULL,		FF_RULE },	// percent of his speed that is left
@@ -128,6 +137,7 @@ static const field_t fields[] = {
 	{ "shield_ms",			FT_INT,		OFS( shieldMs ),	0, 600000, NULL,	FF_RULE },
 	{ "shield_lock_ms",		FT_INT,		OFS( shieldLockMs ),	0, 600000, NULL,	FF_RULE },	// so long nobody gives him the next
 	{ "range",				FT_FLOAT,	OFS( range ),		0, 16384, NULL,		FF_RULE },
+	{ "range_min",			FT_FLOAT,	OFS( rangeMin ),	0, 16384, NULL,		FF_RULE },	// nobody nearer can be chosen
 	{ "arc",				FT_FLOAT,	OFS( arc ),			1, 360, NULL,		FF_RULE },
 	{ "aim",				FT_FLOAT,	OFS( aim ),			1, 360, NULL,		FF_RULE },
 	{ "radius",				FT_FLOAT,	OFS( radius ),		0, 4096, NULL,		FF_RULE },
@@ -418,6 +428,24 @@ static const char *NextWord( const char **list, char *word, int size )
 	return word;
 }
 
+const char *BG_ExpForce_OneOf( const char *words, int seed )
+{
+	static char	word[EXPFORCE_FX];
+	const char	*list = words;
+	int			n, count = 0;
+
+	while ( *NextWord( &list, word, sizeof( word ) ) )
+	{
+		count++;
+	}
+	list = words;
+	for ( n = count ? (int)( (unsigned int)seed % count ) : -1; n >= 0; n-- )
+	{
+		NextWord( &list, word, sizeof( word ) );
+	}
+	return word;
+}
+
 static int NameBits( const char *const *names, const char *list, char *bad, int badSize )
 {
 	int		bits = 0;
@@ -544,7 +572,7 @@ static const char *SetField( expForceDef_t *def, const field_t *f, const char *v
 /* do its values fit together */
 static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 {
-	const qboolean	hostile = d->damage || d->damageTick || d->damageOver || d->stunMs || d->rootMs || d->slowMs ? qtrue : qfalse;
+	const qboolean	hostile = d->damage || d->damageTick || d->damageOver || d->stunMs || d->rootMs || d->slowMs || d->interruptMs ? qtrue : qfalse;
 	const qboolean	kindly = d->heal || d->healTick || d->healOver || d->shield ? qtrue : qfalse;
 
 	if ( !d->name[0] )
@@ -635,6 +663,14 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	if ( d->statusBreakMs && !d->stunMs && !d->rootMs )
 	{
 		ParseMsg( ps, qtrue, "%s: status_break_ms needs stun_ms or root_ms", d->id );
+	}
+	if ( d->rangeMin > 0 && ( d->rangeMin >= d->range || ( d->target != EFT_ENEMY && d->target != EFT_AIM ) ) )
+	{
+		ParseMsg( ps, qtrue, "%s: range_min must be below range, and it is only for enemy and aim", d->id );
+	}
+	if ( d->charges > 1 && ( !d->cooldownMs || d->group[0] || d->charges * (double)d->cooldownMs > 3600000 ) )
+	{
+		ParseMsg( ps, qtrue, "%s: charges need cooldown_ms, together an hour at most, and no group", d->id );
 	}
 }
 
@@ -742,7 +778,7 @@ static void ParseAbility( parser_t *ps, const char *id )
 	d.power = -1;
 	d.arc = 360;
 	d.aim = 30;
-	d.maxTargets = 1;
+	d.maxTargets = d.charges = 1;
 	d.anims[0] = d.anims[1] = d.anims[2] = -1;
 	d.wheel = EFW_DAMAGE;
 	if ( BG_ExpForce_Find( id ) >= 0 )
@@ -836,11 +872,92 @@ static void ParseAbility( parser_t *ps, const char *id )
 	bgExpForce[bgNumExpForce++] = d;
 }
 
-/* <slot> "effect" [delay], fallback <slot> "effect", beam <name>, moves self|host */
+/* again <caster | projectile | target> <ms>, stop <slot> <ms> */
+static void ParseSlotTime( parser_t *ps, const char *key, qboolean again, int *times )
+{
+	const int	slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
+	double		n = 0;
+
+	if ( again ? slot != EFV_CASTER && slot != EFV_PROJECTILE && slot != EFV_TARGET : slot < 0 )
+	{
+		ParseMsg( ps, qtrue, again ? "%s is followed by caster, projectile or target, not by '%s'" : "%s is followed by a place, '%s' is none", key, ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	if ( !ParseNumber( Token( ps, qfalse ), &n ) || n < 100 || n > 60000 )
+	{
+		ParseMsg( ps, qtrue, "%s %s needs a number from 100 to 60000", key, bgExpForceSlotNames[slot] );
+		SkipLine( ps );
+		return;
+	}
+	times[slot] = (int)n;
+	EndLine( ps );
+}
+
+/* from <slot> target */
+static void ParseFrom( parser_t *ps, int *swap )
+{
+	const int slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
+
+	if ( slot != EFV_CASTER && slot != EFV_ARC )
+	{	// the others lie on one of the two
+		ParseMsg( ps, qtrue, "from is followed by caster or arc, not by '%s'", ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	if ( Q_stricmp( Token( ps, qfalse ), "target" ) )
+	{
+		ParseMsg( ps, qtrue, "from %s can only be 'target'", bgExpForceSlotNames[slot] );
+		SkipLine( ps );
+		return;
+	}
+	swap[slot] = 1;
+	EndLine( ps );
+}
+
+/* param <slot> <name> "<value>", for the visual that is read now */
+static void ParseParam( parser_t *ps )
+{
+	expForceParam_t p;
+
+	p.visual = bgNumExpForceVisuals;
+	p.slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
+	if ( p.slot < 0 )
+	{
+		ParseMsg( ps, qtrue, "param is followed by a place, '%s' is none", ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	Token( ps, qfalse );
+	if ( !ps->tok[0] || strlen( ps->tok ) >= sizeof( p.name ) )
+	{
+		ParseMsg( ps, qtrue, "param %s needs a name of up to %d characters, and its value", bgExpForceSlotNames[p.slot], (int)sizeof( p.name ) - 1 );
+		SkipLine( ps );
+		return;
+	}
+	Q_strncpyz( p.name, ps->tok, sizeof( p.name ) );
+	Token( ps, qfalse );
+	if ( !ps->tok[0] || strlen( ps->tok ) >= sizeof( p.value ) )
+	{
+		ParseMsg( ps, qtrue, "%s needs a value of up to %d characters", p.name, (int)sizeof( p.value ) - 1 );
+		SkipLine( ps );
+		return;
+	}
+	Q_strncpyz( p.value, ps->tok, sizeof( p.value ) );
+	EndLine( ps );
+	if ( bgNumExpForceParams >= MAX_EXPFORCE_PARAMS )
+	{
+		ParseMsg( ps, qtrue, "more than %d values for effects", MAX_EXPFORCE_PARAMS );
+		return;
+	}
+	bgExpForceParams[bgNumExpForceParams++] = p;
+}
+
+/* <slot> "effect" [delay], fallback <slot> "effect", param <slot> <name> "<value>", again and stop <slot> <ms>, beam <name>, moves self|host|both */
 static void ParseVisual( parser_t *ps, const char *name )
 {
 	static expForceVisual_t	v;
-	const int				line = ps->tokLine, errors = ps->errors;
+	const int				line = ps->tokLine, errors = ps->errors, firstParam = bgNumExpForceParams;
 
 	memset( &v, 0, sizeof( v ) );
 	Q_strncpyz( v.name, name, sizeof( v.name ) );
@@ -870,7 +987,7 @@ static void ParseVisual( parser_t *ps, const char *name )
 		if ( !Q_stricmp( key, "beam" ) || !Q_stricmp( key, "moves" ) )
 		{
 			const qboolean	beam = !Q_stricmp( key, "beam" ) ? qtrue : qfalse;
-			static const char *const moveNames[] = { "self", "host", NULL };
+			static const char *const moveNames[] = { "self", "host", "both", NULL };
 			const int		i = NameIndex( beam ? beamNames : moveNames, Token( ps, qfalse ) );
 			if ( i < 0 )
 			{
@@ -882,24 +999,20 @@ static void ParseVisual( parser_t *ps, const char *name )
 			EndLine( ps );
 			continue;
 		}
-		if ( !Q_stricmp( key, "again" ) )
+		if ( !Q_stricmp( key, "again" ) || !Q_stricmp( key, "stop" ) )
 		{
-			double n = 0;
-			slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
-			if ( slot != EFV_CASTER && slot != EFV_PROJECTILE && slot != EFV_TARGET )
-			{
-				ParseMsg( ps, qtrue, "again is followed by caster, projectile or target, not by '%s'", ps->tok );
-				SkipLine( ps );
-				continue;
-			}
-			if ( !ParseNumber( Token( ps, qfalse ), &n ) || n < 100 || n > 60000 )
-			{
-				ParseMsg( ps, qtrue, "again %s needs a number from 100 to 60000", bgExpForceSlotNames[slot] );
-				SkipLine( ps );
-				continue;
-			}
-			v.again[slot] = (int)n;
-			EndLine( ps );
+			const qboolean again = !Q_stricmp( key, "again" ) ? qtrue : qfalse;
+			ParseSlotTime( ps, key, again, again ? v.again : v.stop );
+			continue;
+		}
+		if ( !Q_stricmp( key, "param" ) )
+		{
+			ParseParam( ps );
+			continue;
+		}
+		if ( !Q_stricmp( key, "from" ) )
+		{
+			ParseFrom( ps, v.swap );
 			continue;
 		}
 		fallback = !Q_stricmp( key, "fallback" ) ? qtrue : qfalse;
@@ -945,6 +1058,7 @@ static void ParseVisual( parser_t *ps, const char *name )
 	}
 	if ( ps->errors != errors )
 	{
+		bgNumExpForceParams = firstParam;
 		Com_Printf( S_COLOR_YELLOW "%s:%d: visual %s is left out\n", ps->file, line, name );
 		return;
 	}
@@ -1083,7 +1197,7 @@ static void ParseCosmetic( parser_t *ps, const char *name )
 
 void BG_ExpForce_Clear( void )
 {
-	bgNumExpForce = bgNumExpForceVisuals = bgNumExpForceProfiles = 0;
+	bgNumExpForce = bgNumExpForceVisuals = bgNumExpForceProfiles = bgNumExpForceParams = 0;
 	numSets = numCosmetics = numNet = 0;
 	bgExpForceErrors = bgExpForceWarnings = 0;
 }
@@ -1319,6 +1433,7 @@ static void CheckRegistry( void )
 		{
 			ParseMsg( &ps, qfalse, "%s: there is no visual %s", base->id, base->visual );
 		}
+		CheckNames( &ps, va( "%s, resets", base->id ), base->resets );
 		for ( mode = 1; mode <= 2; mode++ )
 		{
 			for ( k = -1; k < ( mode == 2 ? bgNumExpForceProfiles : 0 ); k++ )
@@ -1337,6 +1452,10 @@ static void CheckRegistry( void )
 				if ( d.visual[0] && strcmp( d.visual, base->visual ) && !BG_ExpForce_Visual( d.visual ) )
 				{
 					ParseMsg( &ps, qfalse, "%s: there is no visual %s", d.id, d.visual );
+				}
+				if ( strcmp( d.resets, base->resets ) )
+				{
+					CheckNames( &ps, va( "%s, resets", d.id ), d.resets );
 				}
 			}
 		}
@@ -1389,6 +1508,10 @@ unsigned int BG_ExpForce_Hash( void )
 			else if ( fields[i].type != FT_STRING )
 			{
 				HashText( &hash, va( "%d", *(const int *)( (const byte *)d + fields[i].ofs ) ) );
+			}
+			else if ( fields[i].flags & FF_COUNTS )
+			{
+				HashText( &hash, (const char *)d + fields[i].ofs );
 			}
 		}
 	}
@@ -1456,6 +1579,28 @@ const char *BG_ExpForce_Describe( const expForceDef_t *def, int line )
 /*
 	the server's numbers
 */
+/* powers of one "group" have one cooldown, under the lowest of their numbers */
+static void MakeKeys( void )
+{
+	int n, k;
+
+	for ( n = 1; n <= numNet; n++ )
+	{
+		const expForceDef_t *d = BG_ExpForce_Net( n ), *first;
+
+		netKey[n] = n;
+		for ( k = 1; d && d->group[0] && k < n; k++ )
+		{
+			first = BG_ExpForce_Net( k );
+			if ( first && !Q_stricmp( first->group, d->group ) )
+			{
+				netKey[n] = k;
+				break;
+			}
+		}
+	}
+}
+
 void BG_ExpForce_MakeList( const expForceProfile_t *profile )
 {
 	int i, part = 0, len = 0;
@@ -1484,6 +1629,7 @@ void BG_ExpForce_MakeList( const expForceProfile_t *profile )
 		netIndex[numNet] = i;
 		Q_strncpyz( netNames[numNet], d->id, sizeof( netNames[numNet] ) );
 	}
+	MakeKeys();
 }
 
 /* (cut where BG_ExpForce_MakeList counted) */
@@ -1540,6 +1686,7 @@ int BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part
 			}
 		}
 	}
+	MakeKeys();
 	return unknown;
 }
 
@@ -1623,22 +1770,95 @@ static int TimeLeft( int start, int ms, int now )
 	return ( gone < 0 || gone >= ms ) ? 0 : ms - gone;		// (gone < 0: the level's time started again)
 }
 
-void BG_ExpForce_SetCooldown( expForceCooldowns_t *cd, int net, int now, int ms )
+int BG_ExpForce_CooldownKey( int net )
 {
-	int i, best = 0, bestLeft = 0x7fffffff;
+	return net < 1 || net > numNet ? net : netKey[net];
+}
+
+static int ChargesOf( int net )
+{
+	const expForceDef_t *d = BG_ExpForce_Net( net );
+	return d && d->charges > 1 ? d->charges : 1;
+}
+
+/* its place among the cooldowns, -1 = it has none */
+static int CooldownItem( const expForceCooldowns_t *cd, int net )
+{
+	const int	key = BG_ExpForce_CooldownKey( net );
+	int			i;
 
 	for ( i = 0; i < EXPFORCE_COOLDOWNS; i++ )
 	{
-		const int left = cd->item[i].net == net ? -1 : TimeLeft( cd->item[i].start, cd->item[i].ms, now );
+		if ( cd->item[i].net == key )
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+/* the same, and without one the place that is free first */
+static int TakeItem( expForceCooldowns_t *cd, int net, int now )
+{
+	int i, best = CooldownItem( cd, net ), bestLeft = 0x7fffffff;
+
+	if ( best >= 0 )
+	{
+		return best;
+	}
+	for ( i = 0; i < EXPFORCE_COOLDOWNS; i++ )
+	{
+		const int left = TimeLeft( cd->item[i].start, cd->item[i].ms, now );
 		if ( left < bestLeft )
 		{
 			best = i;
 			bestLeft = left;
 		}
 	}
-	cd->item[best].net = net;
-	cd->item[best].start = now;
-	cd->item[best].ms = ms > 0 ? ms : 0;
+	memset( &cd->item[best], 0, sizeof( cd->item[best] ) );
+	cd->item[best].net = BG_ExpForce_CooldownKey( net );
+	return best;
+}
+
+void BG_ExpForce_SetCooldown( expForceCooldowns_t *cd, int net, int now, int ms )
+{
+	const int	i = TakeItem( cd, net, now );
+	const int	left = ChargesOf( net ) > 1 ? TimeLeft( cd->item[i].start, cd->item[i].ms, now ) : 0;		// (one use comes back after the other)
+
+	cd->item[i].start = now;
+	cd->item[i].each = Q_max( 0, ms );
+	cd->item[i].ms = cd->item[i].each + left;
+}
+
+void BG_ExpForce_LockCooldown( expForceCooldowns_t *cd, int net, int now, int ms )
+{
+	const int	i = TakeItem( cd, net, now ), left = TimeLeft( cd->item[i].start, cd->item[i].ms, now );
+
+	cd->item[i].ms = Q_max( left, ( ChargesOf( net ) - 1 ) * cd->item[i].each + Q_max( 0, ms ) );
+	cd->item[i].start = now;
+}
+
+void BG_ExpForce_Resets( expForceCooldowns_t *cd, int net, int now )
+{
+	const expForceDef_t	*d = BG_ExpForce_Net( net );
+	int					n, i;
+
+	for ( n = 1; d && d->resets[0] && n <= numNet; n++ )
+	{
+		if ( BG_ExpForce_InList( d->resets, netNames[n] ) && ( i = CooldownItem( cd, n ) ) >= 0 )
+		{	// of one with charges only one use
+			const int each = ChargesOf( n ) > 1 ? cd->item[i].each : 0;
+			cd->item[i].ms = each ? Q_max( 0, TimeLeft( cd->item[i].start, cd->item[i].ms, now ) - each ) : 0;
+			cd->item[i].start = now;
+		}
+	}
+}
+
+int BG_ExpForce_Charges( const expForceCooldowns_t *cd, int net, int now )
+{
+	const int	i = CooldownItem( cd, net ), all = ChargesOf( net ), left = i < 0 ? 0 : TimeLeft( cd->item[i].start, cd->item[i].ms, now );
+
+	return !left ? all : cd->item[i].each <= 0 ? 0 : Q_max( 0, all - ( left + cd->item[i].each - 1 ) / cd->item[i].each );
 }
 
 void BG_ExpForce_SetGlobal( expForceCooldowns_t *cd, int now, int ms )
@@ -1649,17 +1869,10 @@ void BG_ExpForce_SetGlobal( expForceCooldowns_t *cd, int now, int ms )
 
 int BG_ExpForce_CooldownLeft( const expForceCooldowns_t *cd, int net, int now )
 {
-	int i, left = TimeLeft( cd->globalStart, cd->globalMs, now );
+	const int	i = CooldownItem( cd, net ), global = TimeLeft( cd->globalStart, cd->globalMs, now );
+	const int	own = i < 0 ? 0 : TimeLeft( cd->item[i].start, cd->item[i].ms, now ) - ( ChargesOf( net ) - 1 ) * cd->item[i].each;
 
-	for ( i = 0; i < EXPFORCE_COOLDOWNS; i++ )
-	{
-		if ( cd->item[i].net == net )
-		{
-			const int own = TimeLeft( cd->item[i].start, cd->item[i].ms, now );
-			return own > left ? own : left;
-		}
-	}
-	return left;
+	return Q_max( own, global );
 }
 
 int BG_ExpForce_Scale( int value, float scale )

@@ -13,6 +13,7 @@ qboolean	CG_ExpForce_StateKnown( void );			// the server said which powers he ma
 int			CG_ExpForce_Permission( int net );		// EFP_..., EFP_OK when not known
 int			CG_ExpForce_CooldownLeft( int net );
 float		CG_ExpForce_CooldownPart( int net );
+int			CG_ExpForce_Uses( int net );
 float		CG_ExpForce_CostScale( void );
 void		CG_ExpForce_Icon( int net, float x, float y, float size, float alpha );	// size is its height, x and y its top left corner
 void		CG_ExpForceState_f( void );

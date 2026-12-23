@@ -16,6 +16,7 @@ extern stringID_table_t	animTable[MAX_ANIMATIONS + 1];
 extern qboolean	BG_SabersOff( playerState_t *ps );
 extern qboolean	BG_InKnockDown( int anim );
 extern qboolean	WP_SaberBlockLightning( gentity_t *self, gentity_t *attacker, int *damage );
+extern void		WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean missileBlock );
 extern int		WP_AbsorbConversion( gentity_t *attacked, int atdAbsLevel, gentity_t *attacker, int atPower, int atPowerLevel, int atForceSpent );
 extern void		Jedi_Decloak( gentity_t *self );
 
@@ -526,22 +527,40 @@ static int Lasts( const expCast_t *c, const gentity_t *victim )
 	return ms;
 }
 
+static qboolean Boss( const gentity_t *ent )
+{
+	return ( ent->NPC && ( ent->NPC->aiFlags & NPCAI_BOSS_CHARACTER ) ) ? qtrue : qfalse;
+}
+
 static qboolean CanHold( const gentity_t *victim )
 {
 	const playerState_t *ps = &victim->client->ps;
 
 	return ( !Marked( victim ) && BG_KnockDownable( &victim->client->ps ) && !ps->saberLockFrame && ps->saberLockTime <= level.time && !victim->client->sess.raceMode
 		&& ( victim->s.eType == ET_NPC || control.integer ) && victim->s.NPC_class != CLASS_VEHICLE
-		&& !( victim->NPC && ( victim->NPC->aiFlags & NPCAI_BOSS_CHARACTER ) ) && !Rosh_BeingHealed( &g_entities[victim->s.number] ) ) ? qtrue : qfalse;
+		&& !Boss( victim ) && !Rosh_BeingHealed( &g_entities[victim->s.number] ) ) ? qtrue : qfalse;
+}
+
+/* the powers of the game that his hands hold on to */
+static void StopHands( gentity_t *ent )
+{
+	static const forcePowers_t	hands[] = { FP_GRIP, FP_LIGHTNING, FP_DRAIN };
+	int							i;
+
+	for ( i = 0; i < (int)ARRAY_LEN( hands ); i++ )
+	{
+		if ( ent->client->ps.fd.forcePowersActive & ( 1 << hands[i] ) )
+		{
+			WP_ForcePowerStop( ent, hands[i] );
+		}
+	}
 }
 
 /* stun and root. The next one has to wait, but for a root shorter than a second: that is only the weight of a hit */
 static void Restrain( const expCast_t *c, gentity_t *victim, const expForceDef_t *d )
 {
-	static const forcePowers_t	hands[] = { FP_GRIP, FP_LIGHTNING, FP_DRAIN };
-	expEnt_t					*e = &ents[victim->s.number];
-	const qboolean				brief = !d->stunMs && d->rootMs < 1000 ? qtrue : qfalse;
-	int							i;
+	expEnt_t		*e = &ents[victim->s.number];
+	const qboolean	brief = !d->stunMs && d->rootMs < 1000 ? qtrue : qfalse;
 
 	if ( ( !d->stunMs && !d->rootMs ) || !CanHold( victim ) || ( !brief && level.time < e->guard ) )
 	{
@@ -550,13 +569,7 @@ static void Restrain( const expCast_t *c, gentity_t *victim, const expForceDef_t
 	if ( d->stunMs )
 	{
 		ExpForce_Cancel( victim, qfalse );
-		for ( i = 0; i < (int)ARRAY_LEN( hands ); i++ )
-		{
-			if ( victim->client->ps.fd.forcePowersActive & ( 1 << hands[i] ) )
-			{
-				WP_ForcePowerStop( victim, hands[i] );
-			}
-		}
+		StopHands( victim );
 		e->stunAnim = BG_HasAnimation( victim->localAnimIndex, BOTH_SONICPAIN_HOLD ) ? BOTH_SONICPAIN_HOLD : BOTH_CHOKE3;
 	}
 	Give( c, victim, EST_STUN, d->stunMs, 0 );
@@ -666,6 +679,28 @@ static void Drop( expCast_t *c )
 	if ( c->state != ECS_DONE )
 	{
 		Finish( c, EFS_GONE );
+	}
+}
+
+/* ends what he casts, and that power waits at least so long. The entity tells it his client, which counts for itself */
+static void Interrupt( gentity_t *victim, int ms )
+{
+	expCast_t *c = Posed( victim );
+
+	if ( ms <= 0 || Marked( victim ) || Boss( victim ) )
+	{
+		return;
+	}
+	StopHands( victim );
+	if ( !c || ( c->state != ECS_CAST && c->state != ECS_CHANNEL ) )
+	{
+		return;
+	}
+	BG_ExpForce_LockCooldown( &ents[victim->s.number].cooldowns, c->net, level.time, ms );
+	Drop( c );
+	if ( c->carrier )
+	{
+		g_entities[c->carrier].s.pos.trDuration = ms;
 	}
 }
 
@@ -866,9 +901,28 @@ static qboolean Helps( const expForceDef_t *d )
 	return ( d->target == EFT_SELF || d->target == EFT_ALLY ) ? qtrue : qfalse;
 }
 
+static float RangeScale( void )
+{
+	return g_expandedforcepowers_rangeScale.value > 0 ? g_expandedforcepowers_rangeScale.value : 0;
+}
+
 static float Range( const expForceDef_t *d )
 {
-	return d->range * ( g_expandedforcepowers_rangeScale.value > 0 ? g_expandedforcepowers_rangeScale.value : 0 );
+	return d->range * RangeScale();
+}
+
+/* asked when a target is chosen. Who comes nearer afterwards is still hit */
+static qboolean TooNear( const gentity_t *self, const gentity_t *other, const expForceDef_t *d )
+{
+	vec3_t eye, at;
+
+	if ( d->rangeMin <= 0 )
+	{
+		return qfalse;
+	}
+	Eye( self, eye );
+	Chest( other, at );
+	return Distance( eye, at ) < d->rangeMin * RangeScale() ? qtrue : qfalse;
 }
 
 static qboolean InSight( const gentity_t *self, const gentity_t *other )
@@ -915,7 +969,7 @@ qboolean ExpForce_Reaches( gentity_t *ent, int net, gentity_t *target )
 	const expForceDef_t *d = on ? BG_ExpForce_Net( net ) : NULL;
 
 	return ( d && ( d->target == EFT_SELF || ( target && target->client && ( Helps( d ) ? MayHelp( ent, target ) : MayHurt( ent, target, d ) )
-		&& Reaches( ent, target, d, 180.0f, NULL ) ) ) ) ? qtrue : qfalse;
+		&& !TooNear( ent, target, d ) && Reaches( ent, target, d, 180.0f, NULL ) ) ) ) ? qtrue : qfalse;
 }
 
 /* who is at the crosshair, or closest to it */
@@ -940,7 +994,7 @@ static gentity_t *FindTarget( gentity_t *self, const expForceDef_t *d )
 		gentity_t *other = &g_entities[list[i]];
 
 		if ( !other->client || other == self || !( help ? MayHelp( self, other ) : MayHurt( self, other, d ) )
-			|| !Reaches( self, other, d, d->aim, &dot ) || dot <= bestDot )
+			|| TooNear( self, other, d ) || !Reaches( self, other, d, d->aim, &dot ) || dot <= bestDot )
 		{
 			continue;
 		}
@@ -953,6 +1007,38 @@ static gentity_t *FindTarget( gentity_t *self, const expForceDef_t *d )
 /*
 	damage and healing
 */
+/* The game's saber takes lightning (g_lightningBlockEnabled), but WP_SaberBlockLightning says no under the JK2 1.02 saber system. The powers
+   here have the same rules under all three, so for that one its steps stand here once more */
+static void SaberBlock( gentity_t *victim, gentity_t *attacker, int *damage )
+{
+	playerState_t	*ps = &victim->client->ps;
+	vec3_t			from;
+
+	if ( ps->weapon != WP_SABER || BG_SabersOff( ps ) )
+	{
+		return;
+	}
+	if ( !JK2SABER() )
+	{
+		WP_SaberBlockLightning( victim, attacker, damage );
+		return;
+	}
+	if ( !g_lightningBlockEnabled.integer || !ps->saberBlocking || ps->fd.forcePower < g_lightningBlockCost.integer )
+	{
+		return;
+	}
+	ps->fd.forcePower = Q_max( 0, ps->fd.forcePower - g_lightningBlockCost.integer );
+	*damage = 0;
+	if ( ps->saberBlockTime < level.time )
+	{
+		Eye( attacker, from );
+		WP_SaberBlockNonRandom( victim, from, qfalse );
+	}
+	ps->saberBlockTime = level.time + 200;
+	ps->saberBlocking = qtrue;
+	G_Sound( victim, CHAN_AUTO, G_SoundIndex( "sound/weapons/saber_plasma/kr_saberblock1.wav" ) );
+}
+
 /* qfalse: nothing got through. A power without damage is weighed as if it had a little: a saber and Absorb stop it in the same way.
    quiet: a tick of what it left behind, no saber stops that */
 static qboolean Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d, int net, int damage, int spent, qboolean quiet )
@@ -981,9 +1067,9 @@ static qboolean Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d
 	{	// a boss of the campaign lets a third through, as with the game's own lightning
 		damage /= 3;
 	}
-	else if ( d->saberBlock && !quiet && !JK2SABER() && client->ps.weapon == WP_SABER && !BG_SabersOff( &client->ps ) )
+	else if ( d->saberBlock && !quiet )
 	{
-		WP_SaberBlockLightning( victim, self, &damage );
+		SaberBlock( victim, self, &damage );
 	}
 	if ( client->ps.fd.forcePowersActive & ( 1 << FP_ABSORB ) )
 	{	// (asked only when it is on: with g_fixLightning the function also gives Force to who does not absorb)
@@ -1107,6 +1193,7 @@ static qboolean Strike( expCast_t *c, gentity_t *self, const expForceDef_t *d, g
 	}
 	if ( Entity( other->s.number, gen ) && other->health > 0 )
 	{
+		Interrupt( other, d->interruptMs );
 		Restrain( c, other, d );
 		Give( c, other, EST_SLOW, d->slowMs, d->slow );
 		Give( c, other, EST_OVER, d->overMs, 0 );
@@ -1127,6 +1214,17 @@ static void ActiveFrame( expCast_t *c )
 	if ( c->carrier )
 	{
 		g_entities[c->carrier].s.torsoAnim = Kinds( c );
+	}
+}
+
+/* Force that comes back, once for each release or tick, however many it hit */
+static void Gain( gentity_t *self, const expForceDef_t *d )
+{
+	playerState_t *ps = &self->client->ps;
+
+	if ( d->gain && self->health > 0 && !Marked( self ) && ps->fd.forcePower < ps->fd.forcePowerMax )
+	{
+		ps->fd.forcePower = Q_min( ps->fd.forcePowerMax, ps->fd.forcePower + BG_ExpForce_Scale( d->gain, g_expandedforcepowers_costScale.value ) );
 	}
 }
 
@@ -1169,6 +1267,7 @@ static void StatusFrame( gentity_t *ent )
 		const expForceDef_t	*d = BG_ExpForce_Net( s.net );
 		gentity_t			*caster = &g_entities[s.caster];
 		const int			gen = e->gen;
+		qboolean			hit;
 		int					ticks = BG_ExpForce_RunClock( &e->status[EST_OVER].clock, level.time );
 
 		if ( Helps( d ) ? !MayHelp( caster, ent ) : !MayHurt( caster, ent, d ) )
@@ -1181,9 +1280,14 @@ static void StatusFrame( gentity_t *ent )
 			if ( d->healOver )
 			{
 				Heal( caster, ent, d->healOver );
+				Gain( caster, d );
 				continue;
 			}
-			Hurt( caster, ent, d, s.net, d->damageOver, 0, qtrue );
+			hit = Hurt( caster, ent, d, s.net, d->damageOver, 0, qtrue );
+			if ( hit && Entity( s.caster, s.casterGen ) )
+			{
+				Gain( caster, d );
+			}
 			if ( !Entity( ent - g_entities, gen ) || ent->health <= 0 )
 			{
 				if ( Entity( ent - g_entities, gen ) )
@@ -1222,24 +1326,27 @@ static void StatusFrame( gentity_t *ent )
 static void Affect( expCast_t *c, gentity_t *self, const expForceDef_t *d, gentity_t *victim, int damage, int heal, int spent )
 {
 	const qboolean	show = onEach[c->net] && c->state != ECS_CHANNEL ? qtrue : qfalse;		// (a channel would show the same with each tick)
+	const int		own = self->s.number, gen = ents[own].gen;
+	qboolean		hit = victim && Strike( c, self, d, victim, damage, heal, spent ) ? qtrue : qfalse;
 	int				list[MAX_VICTIMS], num, i;
 
-	if ( victim )
-	{
-		Strike( c, self, d, victim, damage, heal, spent );
-	}
-	if ( d->radius <= 0 )
-	{
-		return;
-	}
-	num = Gather( self, d, c->pos, victim, d->maxTargets - ( victim ? 1 : 0 ), list );
+	num = d->radius > 0 ? Gather( self, d, c->pos, victim, d->maxTargets - ( victim ? 1 : 0 ), list ) : 0;
 	for ( i = 0; i < num; i++ )
 	{
 		gentity_t *other = &g_entities[list[i]];
-		if ( other->inuse && other->client && Strike( c, self, d, other, damage, heal, spent ) && show )
+		if ( !other->inuse || !other->client || !Strike( c, self, d, other, damage, heal, spent ) )
+		{
+			continue;
+		}
+		hit = qtrue;
+		if ( show )
 		{
 			Echo( c, other );
 		}
+	}
+	if ( hit && Entity( own, gen ) )
+	{
+		Gain( self, d );
 	}
 }
 
@@ -1356,6 +1463,7 @@ static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 	}
 	self->client->ps.fd.forcePower -= cost;
 	BG_ExpForce_SetCooldown( &e->cooldowns, c->net, level.time, CooldownOf( d ) );
+	BG_ExpForce_Resets( &e->cooldowns, c->net, level.time );
 	if ( global < d->globalMs )
 	{
 		global = d->globalMs;

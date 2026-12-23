@@ -53,6 +53,11 @@ static float Sense( const gentity_t *self, const gentity_t *enemy, const expForc
 	{	// in reach of his saber the hands are needed for something else
 		return 0;
 	}
+	if ( d->interruptMs && !d->damage && !d->damageTick && !ExpForce_Casting( enemy )
+		&& !( enemy->client->ps.fd.forcePowersActive & ( ( 1 << FP_GRIP ) | ( 1 << FP_LIGHTNING ) | ( 1 << FP_DRAIN ) ) ) )
+	{	// it is good for nothing else
+		return 0;
+	}
 	if ( ( d->stunMs || d->rootMs >= 1000 ) && ( ExpForce_HasStatus( enemy, EST_STUN ) || ExpForce_HasStatus( enemy, EST_ROOT ) ) )
 	{
 		return 0;

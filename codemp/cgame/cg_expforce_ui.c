@@ -186,6 +186,12 @@ static void DrawPower( int net, float x, float y, float size )
 	{
 		Edge( x, y, w, size, red );
 	}
+	if ( state != EFA_NO && CG_ExpForce_Uses( net ) >= 0 )
+	{	// in the lower right corner
+		const char *uses = va( "%d", CG_ExpForce_Uses( net ) );
+		CG_Text_Paint( x + w - CG_Text_Width( uses, size * 0.016f, FONT_SMALL ) - cgs.widthRatioCoef, y + size * 0.6f, size * 0.016f, white, uses, 0, 0,
+			ITEM_TEXTSTYLE_SHADOWED, FONT_SMALL );
+	}
 }
 
 /*

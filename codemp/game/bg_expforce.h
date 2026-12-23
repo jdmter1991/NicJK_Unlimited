@@ -12,6 +12,7 @@
 #define MAX_EXPFORCE_VISUALS	255
 #define MAX_EXPFORCE_PROFILES	32
 #define MAX_EXPFORCE_SETS		512			// values that a mode or a profile changes
+#define MAX_EXPFORCE_PARAMS		256			// values that all visuals together give to their effects
 #define MAX_EXPFORCE_FILE		(128*1024)
 #define MAX_EXPFORCE_TICKS		64
 #define EXPFORCE_ID				48
@@ -83,11 +84,13 @@ typedef struct expForceDef_s {
 	char	visual[EXPFORCE_ID], icon[MAX_QPATH];
 	int		kind, target, power, side, classes, users, wheel, boss, needsGrant, move, homing, saberBlock, maxTargets, breakHit;
 	int		castMs, channelMs, tickMs, firstTickMs, recoveryMs, cooldownMs, globalMs;
-	int		costStart, costTick, damage, damageTick, heal, healTick;
+	int		charges;				// so many uses are stored, cooldownMs is the time for each
+	char	group[24], resets[96];	// who shares the cooldown; the ids whose cooldown it ends
+	int		costStart, costTick, damage, damageTick, heal, healTick, gain, interruptMs;
 	int		stunMs, rootMs, slow, slowMs, statusBreakMs;
 	int		overMs, overTickMs, damageOver, healOver;
 	int		shield, shieldMs, shieldLockMs;
-	float	range, arc, aim, radius, speed;
+	float	range, rangeMin, arc, aim, radius, speed;
 	char	animCast[EXPFORCE_ID], animLoop[EXPFORCE_ID], animRelease[EXPFORCE_ID];
 	int		animCastMs;
 	char	soundStart[MAX_QPATH], soundHit[MAX_QPATH];
@@ -103,15 +106,22 @@ typedef struct expForceVisual_s {
 	char	name[EXPFORCE_ID];
 	char	fx[EFV_NUM][EXPFORCE_FX], fallback[EFV_NUM][MAX_QPATH];
 	int		delay[EFV_NUM], again[EFV_NUM];	// again: ms after which it starts anew while the state lasts, 0 = never
-	int		hostMoves;				// the projectile effect has no motion of its own: it is carried along the path
+	int		stop[EFV_NUM];			// ms after which it is stopped, 0 = by itself or with the state
+	int		swap[EFV_NUM];			// its caster is the target and its target the caster
+	int		hostMoves;				// the projectile effect has no motion of its own: it is carried along the path. 2: its target's side as well
 	int		beam;
 	char	file[32];
 	int		line;
 } expForceVisual_t;
 
+typedef struct expForceParam_s {
+	int		visual, slot;			// visual: its place in bgExpForceVisuals
+	char	name[32], value[64];
+} expForceParam_t;
+
 typedef struct expForceProfile_s {
 	char	name[EXPFORCE_ID];
-	char	allow[512], deny[256], grant[256];		// ids, "name*" for several, "*" for all
+	char	allow[1024], deny[256], grant[256];		// ids, "name*" for several, "*" for all
 	char	file[32];
 	int		line;
 } expForceProfile_t;
@@ -120,6 +130,8 @@ extern expForceDef_t		bgExpForce[MAX_EXPFORCE];
 extern int					bgNumExpForce;
 extern expForceVisual_t		bgExpForceVisuals[MAX_EXPFORCE_VISUALS];
 extern int					bgNumExpForceVisuals;
+extern expForceParam_t		bgExpForceParams[MAX_EXPFORCE_PARAMS];
+extern int					bgNumExpForceParams;
 extern expForceProfile_t	bgExpForceProfiles[MAX_EXPFORCE_PROFILES];
 extern int					bgNumExpForceProfiles;
 extern int					bgExpForceErrors, bgExpForceWarnings;	// of the last load
@@ -143,6 +155,7 @@ const expForceVisual_t *	BG_ExpForce_Visual( const char *name );
 const expForceProfile_t *	BG_ExpForce_Profile( const char *name );
 qboolean					BG_ExpForce_InList( const char *list, const char *id );
 const char *				BG_ExpForce_Cosmetic( const char *set, int power );				// "" = none
+const char *				BG_ExpForce_OneOf( const char *words, int seed );				// one of them, the same for the same seed
 int							BG_ExpForce_Classes( const char *names );						// bits, -1 = an unknown name
 unsigned int				BG_ExpForce_Hash( void );										// of what counts for the rules, in the server's order
 const char *				BG_ExpForce_Describe( const expForceDef_t *def, int line );		// for the console, "" after the last
@@ -170,13 +183,18 @@ int							BG_ExpForce_RunClock( expForceClock_t *clock, int now );		// ticks to 
 typedef struct expForceCooldowns_s {
 	struct {
 		int		net, start, ms;
+		int		each;				// of these ms, for one use of a power with charges
 	} item[EXPFORCE_COOLDOWNS];
 	int		globalStart, globalMs;
 } expForceCooldowns_t;
 
 void						BG_ExpForce_SetCooldown( expForceCooldowns_t *cd, int net, int now, int ms );
 void						BG_ExpForce_SetGlobal( expForceCooldowns_t *cd, int now, int ms );
-int							BG_ExpForce_CooldownLeft( const expForceCooldowns_t *cd, int net, int now );
+void						BG_ExpForce_LockCooldown( expForceCooldowns_t *cd, int net, int now, int ms );	// not before this time, however many uses it has
+void						BG_ExpForce_Resets( expForceCooldowns_t *cd, int net, int now );		// ends those that this power's "resets" names
+int							BG_ExpForce_CooldownKey( int net );										// the number under which it is kept: one for a whole "group"
+int							BG_ExpForce_CooldownLeft( const expForceCooldowns_t *cd, int net, int now );	// until the next use
+int							BG_ExpForce_Charges( const expForceCooldowns_t *cd, int net, int now );	// how many uses are ready
 
 int							BG_ExpForce_Scale( int value, float scale );					// a cost, a time or damage by a server's scale
 int							BG_ExpForce_StartCost( const expForceDef_t *def, float scale );	// what must be there to begin: the start and the first tick

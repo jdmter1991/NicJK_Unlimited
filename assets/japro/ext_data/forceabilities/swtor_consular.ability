@@ -174,7 +174,7 @@ ability swtor_force_mend
 	users			"player bot npc"
 	wheel			support
 
-	cast_ms			276		src:16141061790925925325	// note 7
+	cast_ms			276		src:16141061790925925325	// when its animation strikes
 	recovery_ms		300		nicjk
 	cooldown_ms		40000	src
 	move			free	nicjk
@@ -325,7 +325,7 @@ ability swtor_force_stun
 	users			"player bot npc"
 	wheel			control
 
-	cast_ms			400		src:16141040295257212201	// note 12
+	cast_ms			400		src:16141040295257212201	// when its animation strikes
 	recovery_ms		400		nicjk
 	cooldown_ms		30000	nicjk
 	range			310		calc	// 1.0 unit
@@ -374,7 +374,7 @@ ability swtor_force_armor
 	users			"player bot npc"
 	wheel			defense
 
-	cast_ms			467		src:16141046091986241996	// note 12
+	cast_ms			467		src:16141046091986241996	// when its animation strikes
 	recovery_ms		300		nicjk
 	cooldown_ms		0		src
 	range			930		calc
@@ -404,4 +404,53 @@ visual swtor_force_armor
 {
 	arc				"abilities/jedi_consular/jc_forcearmor_cast_01"
 	target			"abilities/jedi_consular/jc_forcearmor_cast_bubble_02"
+}
+
+ability swtor_project
+{
+	name			"Project"
+	source			"abl.jedi_consular.project" 16141057180094972723
+	provenance		"its record rolls one of 14 equal objects; which names they are is not in it, so the four rocks are our choice. The stun for weak enemies is left out"
+	visual			swtor_project
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	recovery_ms		700		nicjk	// the animation has 1067 ms
+	cooldown_ms		6000	src
+	range			310		calc	// 1.0 unit
+	speed			443		calc	// at full range: 0.2 s until it leaves the ground, then 2 units per second in the effect
+	homing			1		src
+	arc				270		src
+	aim				30		nicjk
+	move			free	src
+
+	cost			22		nicjk
+	damage			20		nicjk
+
+	mode 1
+	{
+		cost		40		src
+		damage		14		calc	// 0.122 to 0.162, without the coefficient 1.42
+	}
+
+	anim_cast		BOTH_FORCEPUSH
+	anim_cast_ms	0
+	sound_start		"sound/weapons/force/pull"
+
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_project
+{
+	moves			self
+	projectile		"abilities/jedi_consular/jc_project_random_object_fast"	// the hole, the way and the impact are its own
+	param			projectile PROJECTOBJECT "ROCK1 ROCK2 ROCK3 ROCK4"	// one of them, by the seed of the cast
+	fallback		impact "concussion/explosion"
 }

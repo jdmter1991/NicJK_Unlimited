@@ -142,7 +142,7 @@ static int Permission( int net )
 
 static int CooldownLeft( int net )
 {
-	return waits[net] > 0 ? waits[net] : 0;
+	return Q_max( 0, waits[BG_ExpForce_CooldownKey( net )] );
 }
 
 /* the number of the power that a key begins with, 0 = none */
@@ -432,6 +432,7 @@ void UI_ExpForce_DrawDetail( const rectDef_t *rect, float scale, vec4_t color, i
 			: va( "Channel %s", Seconds( d->channelMs ) ) );
 		Q_strcat( text, sizeof( text ), d->kind == EFK_PROJECTILE ? " - it flies" : "" );
 		Q_strcat( text, sizeof( text ), wait ? va( " - cooldown %s", Seconds( wait ) ) : " - no cooldown" );
+		Q_strcat( text, sizeof( text ), d->charges > 1 ? va( ", %d uses", d->charges ) : "" );
 		Line( left, y + 14, right - left, scale, color, font, text );
 
 		Com_sprintf( text, sizeof( text ), cost || !tick ? "Force %d" : "Force", cost );

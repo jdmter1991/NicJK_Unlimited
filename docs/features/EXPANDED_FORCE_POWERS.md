@@ -15,7 +15,7 @@ or "Powers of Other Games" in the NicJK Expanded Options of the advanced server 
 |---|---|---|
 | `g_expandedforcepowers` | 0 | 1 = on. 0 takes effect at once; 1 with the next map or `expforce reload` |
 | `g_expandedforcepowers_mode` | 0 | 0 = Jedi Academy's balance, 1 = closer to the source, 2 = also the values of the profile. Read as above |
-| `g_expandedforcepowers_profile` | default | which powers there are: `default`, `sorcerer`, `jedi`, `nocontrol`, `npc`, `cinematic`, `sandbox`, or your own. Read as above |
+| `g_expandedforcepowers_profile` | default | which powers there are: `default`, `sorcerer`, `warrior`, `jedi`, `nocontrol`, `npc`, `cinematic`, `sandbox`, or your own. Read as above |
 | `g_expandedforcepowers_control` | 1 | 0: no power stuns, roots or slows a player. NPCs still are |
 | `g_expandedforcepowers_bots`, `_npcs` | 1 | bots and NPCs use them too |
 | `g_expandedforcepowers_alignment` | 1 | dark powers for the dark side only, light ones for the light side |
@@ -27,6 +27,10 @@ or "Powers of Other Games" in the NicJK Expanded Options of the advanced server 
 
 A power belongs to one of the game's own (`power`) and stays inside its rules: what `g_forcePowerDisable`, a duel or Ysalamiri forbid,
 absorb and saber blocking all count. The strictest rule wins.
+
+"A saber blocks it" below means: only with `g_lightningBlockEnabled 1` (default 0), when he holds his block with a lit saber and has
+`g_lightningBlockCost` Force left, which it costs him. It is the same under all three saber systems, also where JK2 1.02's own saber does
+not block the game's Lightning.
 
 What lasts on somebody:
 
@@ -68,7 +72,7 @@ What lasts on somebody:
 | `cg_expandedForceWheelUse 1` | letting go of the wheel also uses the power once |
 | `cg_expandedForceHud` | 0 = nothing, 1 = a line with the chosen power, its cooldown and the cast bar, 2 = also the quick slots at the bottom |
 | `cg_expandedForceSelected` | the power chosen last; the game writes it |
-| `cg_swtorForceVisuals 1` | the game's own Lightning looks like SWTOR's, on any server. Only the look. 2: as in your own `cosmetic custom` block (below), the rest as with 1 |
+| `cg_swtorForceVisuals 1` | the game's own Lightning and Drain look like SWTOR's, on any server. Only the look. 2: as in your own `cosmetic custom` block (below), the rest as with 1 |
 
 The server decides about everything; the client sends which power and whether the key is held, in bits 18 to 27 of the command's buttons.
 A server and a connection without the 32-bit buttons cannot carry them. Clients with another cgame see the pose, the sounds, the game's own
@@ -105,14 +109,17 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 | Electrocute | `electrocute` | 0.2 s | 30 s | 30 | 10 damage within 310 units, stunned for 1.5 s (mode 1: 4 s). A saber blocks it |
 | Static Barrier | `static_barrier` | - | - | 35 | the friend at the crosshair or oneself: a shield for 25 damage, 30 s at most |
 | Dark Heal | `dark_heal` | 1.5 s | 6 s | 45 | heals the friend at the crosshair or oneself by 20. A hit of 15 interrupts it |
+| Volt Rush | `volt_rush` | 0.5 s | 10 s for each use | 20 | 14 damage. Three uses, which come back one after the other. A saber blocks it |
 | Unnatural Preservation | `unnatural_preservation` | 0.3 s | 40 s | 25 | heals oneself by 25 |
 | **Warrior**, dark | | | | | |
 | Force Scream | `force_scream` | 0.3 s | 12 s | 25 | a projectile over 310 units, 28 damage |
+| Disruption | `disruption` | - | 12 s | 5 | within 124 units: ends what he casts, and that power waits at least 4 s; also ends his own Grip, Lightning and Drain. No damage, nothing against bosses |
 | **Consular**, light | | | | | |
 | Disturbance | `disturbance` | 1.5 s | - | 25 | a slow projectile, 22 damage |
 | Telekinetic Throw | `telekinetic_throw` | channel 3 s | 6 s | 4 x 10 | 4 x 12 damage, half speed |
 | Telekinetic Wave | `telekinetic_wave` | 2.5 s | 6 s | 35 | as Chain Lightning, but a saber does not block it |
 | Mind Crush | `mind_crush` | 2 s | 15 s | 30 | as Crushing Darkness |
+| Project | `project` | - | 6 s | 22 | a rock out of the ground at a target within 310 units, 20 damage |
 | Force Stun | `force_stun` | 0.4 s | 30 s | 30 | as Electrocute, but a saber does not block it |
 | Force Armor | `force_armor` | 0.5 s | - | 35 | as Static Barrier |
 | Benevolence | `benevolence` | 1.5 s | 6 s | 45 | as Dark Heal |
@@ -121,8 +128,8 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 | Dark Blast | `dark_blast_playable`, `dark_blast_cinematic_playable`, `dark_blast_npc` | 0.5 s | 6 s | | a projectile. Players need a grant, the last one is for NPCs |
 
 Costs, damage and healing of mode 0 are NicJK's own, and so are the cooldowns of the two heals: SWTOR gives them none, and two healers would
-never end a duel. SWTOR's cooldown of the two stuns is 60 s; mode 1 has it. The profile `sorcerer` has the Inquisitor's powers, `jedi` the
-Consular's, `default` all of them, `nocontrol` all but the two stuns and Force Slow.
+never end a duel. SWTOR's cooldown of the two stuns is 60 s; mode 1 has it. The profile `sorcerer` has the Inquisitor's powers, `warrior` the
+Warrior's, `jedi` the Consular's, `default` all of them, `nocontrol` all but the two stuns and Force Slow.
 
 ## Maps, scripts and NPCs
 
@@ -135,7 +142,8 @@ choose them by themselves; for others use `target_expandedforce`.
 ## Files
 
 `ext_data/forceabilities/*.ability`. Mistakes, also a second block with the same name, are printed with file and line, and that block is left
-out. At most 128 KB a file, 255 powers, 255 visuals, 32 profiles, 512 changed values.
+out. At most 128 KB a file, 255 powers, 255 visuals, 256 values for effects (`param`), 32 profiles, 512 changed values, 255 characters in
+one pair of quotes, 1023 in all `allow` lines of a profile together, 255 in all `deny` or `grant` lines.
 
 All modes and profiles are checked, whichever the server uses: names in a profile that no file has, and changed values that are only wrong
 together with the others. Where the server does use such values, the power is left out.
@@ -152,8 +160,8 @@ cosmetic <name> { lightning <visual>  drain <visual> }
 
 ### cosmetic
 
-The look of the game's own Lightning and Drain with `cg_swtorForceVisuals`. NicJK ships one for Lightning only: SWTOR's beam for draining needs
-the names of its two bones as values, and the effect layer does not use such values yet. A set of your own goes into a file of your own, with one key on a line:
+The look of the game's own Lightning and Drain with `cg_swtorForceVisuals`. The shipped one for Drain is the "Life Drain" of an NPC. A set of
+your own goes into a file of your own, with one key on a line:
 
 ```
 visual my_drain
@@ -167,7 +175,8 @@ cosmetic custom
 ```
 
 `caster` is played from him to whom the game's own power goes for: levels 1 and 2 along the line of his view, level 3 to the nearest figure
-within 60 degrees of it (Lightning 300 units, Drain 512). `target` lies on that figure, `end` comes when he stops and still lives. The
+within 60 degrees of it (Lightning 300 units, Drain 512). `arc` runs from him to that figure (`from arc target`: the other way), `target`
+lies on it, `end` comes when he stops and still lives. The
 visual's delays do not count: the game's damage begins at once. The game's own picture is drawn as long as there is no other: an effect that
 is not installed, `cg_swtorFX 0`, `cg_noFX 5`, all places for effects taken, and Drain without anybody in reach.
 
@@ -185,6 +194,11 @@ from it) or `nicjk` (ours). One without it is an error.
 | `side`, `class`, `users`, `boss`, `needs_grant` | who may use it. `users "player bot npc"` |
 | `cast_ms`, `channel_ms`, `tick_ms`, `first_tick_ms`, `recovery_ms` | times in ms |
 | `cooldown_ms`, `global_ms` | both count from the effect on: who is interrupted before it pays nothing |
+| `charges` | 1 to 8 uses, each of which comes back after `cooldown_ms`, one after the other. Not together with `group` |
+| `group` | a word: powers with the same one share a cooldown, the one last used says how long |
+| `resets "<ids>"` | when it takes effect, the cooldowns of these end; of one with `charges`, one use comes back |
+| `gain` | so much Force comes back when somebody was hit: once for each release and each tick, however many were hit |
+| `interrupt_ms` | ends what the victim casts, and that power waits at least so long; also ends his own Grip, Lightning and Drain. Bots use a power without damage only for that |
 | `cost`, `cost_tick`, `damage`, `damage_tick`, `heal`, `heal_tick` | |
 | `stun_ms`, `root_ms` | he can do nothing; he cannot walk. 15 s at most |
 | `slow`, `slow_ms` | what is left of his speed in percent, 1 to 99, and for how long |
@@ -192,6 +206,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `over_ms`, `over_tick_ms`, `damage_over`, `heal_over` | after the hit, in every tick, 64 ticks at most. No knockback, no saber, and his death ends it |
 | `shield`, `shield_ms`, `shield_lock_ms` | how much damage it takes and for how long; so long after its beginning he gets no other |
 | `range`, `radius`, `speed` | units, units per second |
+| `range_min` | nearer than this it cannot be begun; who comes nearer afterwards is still hit |
 | `aim`, `arc` | how far from the crosshair a target may be when it is chosen, in degrees; the whole angle in which it must stay |
 | `max_targets`, `homing`, `saber_block`, `break_hit` | `max_targets`: with a `radius`, the target and the nearest others round it that it can see. `break_hit`: a hit of at least this much interrupts it, 0 = none does |
 | `move` | `free`, or `stop`: a step interrupts it |
@@ -206,7 +221,10 @@ from it) or `nicjk` (ours). One without it is an error.
 | `caster`, `projectile`, `impact`, `target`, `end`, `release`, `arc` | a native effect: its path or a short name of `ext_data/swtorfx.cfg`, then a delay in ms if it has one |
 | `fallback <one of these> "<effect>"` | an effect of the game where the native one is not installed |
 | `again <caster, projectile or target> <ms>` | that effect starts again each time so long after its beginning: for one that ends by itself before the power does |
-| `moves` | `self`: the projectile effect flies by itself; `host`: the client carries it along |
+| `stop <place> <ms>` | that effect ends so long after its beginning |
+| `from <caster or arc> target` | that effect runs from the target to the caster |
+| `param <place> <name> "<value>"` | a value for that effect, as its file names it. Of several words one is taken, the same on all clients; a name with `@` takes the whole text |
+| `moves` | `self`: the projectile effect flies by itself; `host`: the client carries its beginning along; `both`: its beginning and its end |
 | `beam` | `lightning` or `drain`: the game's own beam, for clients without the native effect |
 
 `caster` plays from the beginning of the cast, `release` once when the power leaves the hand, `arc` once from the caster to the victim when it
@@ -248,13 +266,17 @@ The kind, the name and the `power` cannot be changed.
 - Verified by programs that run the real source files with stand-ins for the engine: the letters of `xfs`, slots, the pick and the closing of
   the wheel, the list and its texts, the cooldowns in the menu while the game is paused, that all option pages load, that no item lies over
   another and that no text is wider than its place.
+- In the same way: charges, shared and ended cooldowns, on the server, in the bar and in the menus; `interrupt_ms`, `gain`, `range_min`;
+  that a saber takes the powers marked so alike under all three saber systems, and none with `g_lightningBlockEnabled 0`; that values reach
+  the effect layer when an effect begins, and are the same for the same cast.
 - In the same way: several victims, the nearest first, not through walls, one place in the entity list for each (ten casters with eight
   victims each: 80 hits, 62 pictures); `release` and `arc`.
 - In the same way, under all three saber systems: every shipped power against one enemy, what lasts with frames of 8, 50 and 700 ms, what ends
   it, the 6 s without a second stun, the shield, fighters under the rules of ROTS, and bots that use each power when it makes sense.
 - Not seen in the game yet: everything that lasts. That a stunned player's own client does not walk ahead of the server is inferred from the
   code of the movement; with a real connection it is not tried.
-- In the same way: the look of the game's own Lightning with a target that changes, `cg_swtorFX` switched off and on during a map, all places
+- Not seen in the game yet: Project, Volt Rush, Disruption and the beam of Drain.
+- In the same way: the look of the game's own Lightning and Drain with a target that changes, `cg_swtorFX` switched off and on during a map, all places
   for effects taken, the reach of each level. Its picture in the game with these changes: not seen yet.
 - Not seen in the game yet: menus, bar and wheel. That the bar at y 446 is free of the game's own displays is inferred from their positions.
 - Unknown: how they look with a changed `cg_hudFiles` or with much text in the chat.
