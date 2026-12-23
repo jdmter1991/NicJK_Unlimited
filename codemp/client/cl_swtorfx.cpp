@@ -1071,6 +1071,7 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 	static std::vector<polyVert_t> lit, piles[MOST + 1];
 	static std::vector<float>	colors;								// may be brighter than a vertex can be
 	static std::vector<char>	seen;
+	static std::vector<std::pair<size_t, int> > shown;				// the first point and the points of the pieces that are drawn
 	const swfx::Vec3			eye = In( rd->vieworg, 1 / UNITS );
 	const swfx::Small			*small[2] = { NULL, NULL };
 
@@ -1096,9 +1097,7 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 			for ( int k = 0; k < 3; k++ ) colors[i * 3 + k] = rgba[k];
 			if ( seen[i] ) bright = Q_max( bright, Q_max( rgba[0], Q_max( rgba[1], rgba[2] ) ) );
 		}
-		const int times = s.additive ? Com_Clampi( 1, Level().layers, (int)ceilf( bright - 0.01f ) ) : 1;
-		for ( size_t i = 0; i < spots.size(); i++ ) for ( int k = 0; k < 3; k++ ) lit[i].modulate[k] = Byte( colors[i * 3 + k] / times );
-		for ( int k = 3; k <= MOST; k++ ) piles[k].clear();
+		shown.clear();
 		for ( size_t i = 0, first = 0; i < pieces; i++ ) {
 			const int	n = counts ? counts[i] : 3;
 			const size_t at = first;
@@ -1115,6 +1114,17 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 				}
 				if ( !front ) continue;
 			}
+			shown.push_back( std::make_pair( at, n ) );
+		}
+		if ( shown.empty() ) continue;
+		// a figure as a whole with less light before a part of it with all: each layer takes all its triangles again
+		const int most = Com_Clampi( 1, Level().layers, Left() / (int)shown.size() );
+		const int times = s.additive ? Com_Clampi( 1, most, (int)ceilf( bright - 0.01f ) ) : 1;
+		for ( size_t i = 0; i < spots.size(); i++ ) for ( int k = 0; k < 3; k++ ) lit[i].modulate[k] = Byte( colors[i * 3 + k] / times );
+		for ( int k = 3; k <= MOST; k++ ) piles[k].clear();
+		for ( size_t i = 0; i < shown.size(); i++ ) {
+			const size_t	at = shown[i].first;
+			const int		n = shown[i].second;
 			if ( Left() < times ) {
 				world->full++;
 				continue;
@@ -1283,6 +1293,19 @@ static void DrawLamps( const swfx::DrawList &d, const refdef_t *rd ) {
 	}
 }
 
+// Room for all that is drawn after the pictures laid on figures: these are the largest and would leave none.
+static int Kept( const swfx::DrawList &d ) {
+	size_t rest = 0, cues = 0;
+	for ( size_t i = 0; i < d.sprites.size(); i++ ) rest += d.sprites[i].blend > 0 ? 2 : 1;
+	if ( Level().ribbons ) for ( size_t i = 0; i < d.ribbons.size(); i++ ) rest += d.ribbons[i].points.size();
+	for ( size_t i = 0; i < d.strips.size(); i++ ) cues += d.strips[i].points.size();
+	for ( size_t i = 0; i < d.meshes.size(); i++ ) {
+		const swfx::Model &m = ShapeOf( d.meshes[i].model ).model;
+		for ( size_t k = 0; k < m.surfaces.size(); k++ ) cues += m.surfaces[k].tris.size() / 3 * m.surfaces[k].layers.size();
+	}
+	return (int)Q_min( Q_min( rest, (size_t)Level().quads ) + cues, (size_t)( world->room / 2 ) );
+}
+
 // Called for every view that shows effects. The time only moves on for the first of a frame. The view of a sky portal shows none: it comes before
 // the figures have their poses, so everything would take its step in the places of the frame before.
 void CL_SwtorFx_Render( void ) {
@@ -1336,7 +1359,10 @@ void CL_SwtorFx_Render( void ) {
 	}
 	world->room = Q_min( MAX_POLYS, MAX_FRAME - world->spent );
 	world->triangles = world->ground = world->full = world->away = 0;
+	const int kept = d.shines.empty() ? 0 : Kept( d );
+	world->room -= kept;
 	for ( size_t i = 0; i < d.shines.size(); i++ ) DrawShine( d.shines[i], *world->owners[i], rd );
+	world->room += kept;
 	for ( std::map<const void *, std::unique_ptr<Figure> >::iterator it = world->figures.begin(); it != world->figures.end(); ) {
 		if ( abs( now - it->second->time ) < 2000 ) {
 			++it;
