@@ -1,0 +1,49 @@
+// NicJK: the Sith Warrior's powers as expanded Force powers (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
+
+ability swtor_force_scream
+{
+	name			"Force Scream"
+	source			"abl.sith_warrior.force_scream" 16141006731059623682
+	provenance		"it costs 4 Rage there; the stun of 4 s for weak and standard enemies is left out"
+	visual			swtor_force_scream
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			321		src:16141116125240505203	// note 51
+	recovery_ms		330		nicjk
+	cooldown_ms		12000	src
+	range			310		calc	// 1.0 unit
+	speed			930		calc	// 3.0 units per second
+	homing			1		src
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+
+	cost			25		nicjk	// four of twelve Rage have no counterpart here
+	damage			28		nicjk
+
+	mode 1
+	{
+		damage		17		calc	// 0.148 to 0.188, without the coefficient 1.68
+	}
+
+	anim_cast		BOTH_FORCEPUSH
+	anim_cast_ms	321
+	sound_start		"sound/weapons/force/push"
+
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_force_scream
+{
+	moves			self
+	projectile		"abilities/sith_warrior/sw_force_scream_projectile"	// with an impact of its own
+	fallback		impact "concussion/explosion"
+}

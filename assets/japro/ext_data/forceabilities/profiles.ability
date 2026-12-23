@@ -1,5 +1,5 @@
 // NicJK: what a server offers (g_expandedforcepowers_profile, read at the start of a map).
-//   allow, deny	"id id*"	which powers there are; an NPC, a script and a command have no others either
+//   allow, deny	"id id*"	which powers there are; an NPC, a script and a command have no others either. Several lines add up
 //   grant			"id"		powers that need it (needs_grant, and in mode 2 those of bosses) may be used by everybody
 //   set <power> <key> <value>	another value, in g_expandedforcepowers_mode 2 only - also "visual", for another look
 
@@ -10,13 +10,12 @@ profile default
 
 profile sorcerer
 {
-	allow	"swtor_force_lightning"
+	allow	"swtor_force_lightning swtor_thundering_blast swtor_dark_heal swtor_unnatural_preservation"
 }
 
 profile jedi			// nothing of the dark side
 {
-	allow	"*"
-	deny	"swtor_force_lightning dark_blast_playable dark_blast_cinematic_playable"
+	allow	"swtor_disturbance swtor_telekinetic_throw swtor_benevolence swtor_force_mend"
 }
 
 profile npc				// for NPCs and scripts only

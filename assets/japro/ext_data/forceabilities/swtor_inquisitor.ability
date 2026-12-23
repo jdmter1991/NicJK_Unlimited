@@ -1,0 +1,150 @@
+// NicJK: the Sith Inquisitor's powers as expanded Force powers (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
+
+ability swtor_thundering_blast
+{
+	name			"Thundering Blast"
+	source			"abl.sith_inquisitor.skill.lightning.thundering_blast" 16141114831021184321
+	provenance		"the certain critical hit on a target with Affliction is left out"
+	visual			swtor_thundering_blast
+
+	kind			projectile
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1500	src
+	recovery_ms		400		nicjk
+	cooldown_ms		9000	src
+	range			930		calc	// 3.0 units
+	speed			1860	calc	// 6.0 units per second, as its rule says; its effect flies with 5.0 and arrives up to 0.1 s later
+	homing			1		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			30		nicjk
+	damage			32		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		17		calc	// 0.1526 to 0.1925, without the coefficient 1.7257
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast_ms	150
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		45
+	bot_min			300
+}
+
+visual swtor_thundering_blast
+{
+	moves			self
+	caster			"abilities/sith_inquisitor/si_thundering_blast_cast"
+	projectile		"abilities/sith_inquisitor/si_thundering_blast_projectile"	// with an impact of its own
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+}
+
+ability swtor_dark_heal
+{
+	name			"Dark Heal"
+	source			"abl.sith_inquisitor.dark_heal" 16141177761697288857
+	provenance		"its record has no cooldown; ours keeps a duel from lasting for ever"
+	visual			swtor_dark_heal
+
+	kind			cast
+	target			ally	// nobody at the crosshair: himself
+	power			heal
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			1500	src
+	recovery_ms		300		nicjk
+	cooldown_ms		6000	nicjk
+	range			930		calc
+	arc				360		src
+	aim				15		nicjk
+	move			free	nicjk
+	break_hit		15		nicjk
+
+	cost			45		nicjk
+	heal			20		nicjk
+
+	mode 1
+	{
+		cooldown_ms	0		src
+		cost		85		src
+		heal		9		calc	// 0.068 to 0.108 of a standard health, without the coefficient 1.76
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/heal"
+
+	bot_weight		35
+}
+
+visual swtor_dark_heal
+{
+	caster			"si_darkgift_caster_01"
+	impact			"si_darkgift_target_01"
+	fallback		impact "force/heal2"
+}
+
+ability swtor_unnatural_preservation
+{
+	name			"Unnatural Preservation"
+	source			"abl.sith_inquisitor.unnatural_preservation" 16140947611231673284
+	provenance		"the Consular's Force Mend has the same numbers"
+	visual			swtor_unnatural_preservation
+
+	kind			instant
+	target			self
+	power			heal
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			276		src:16141063136095074773	// note 7
+	recovery_ms		300		nicjk
+	cooldown_ms		40000	src
+	move			free	nicjk
+
+	cost			25		nicjk
+	heal			25		nicjk
+
+	mode 1
+	{
+		cost		0		src
+		heal		15		calc	// 0.126 to 0.166, without the coefficient 2.92
+	}
+
+	anim_cast		BOTH_FORCEPULL
+	anim_cast_ms	276
+	sound_start		"sound/weapons/force/heal"
+
+	bot_weight		45
+}
+
+visual swtor_unnatural_preservation
+{
+	impact			"abilities/sith_inquisitor/si_sorcerer_instant_heal"
+	fallback		impact "force/heal2"
+}

@@ -1,0 +1,200 @@
+// NicJK: the Jedi Consular's powers as expanded Force powers (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
+
+ability swtor_disturbance
+{
+	name			"Disturbance"
+	source			"abl.jedi_consular.disturbance" 16141132106565472494
+	provenance		"its rule flies with 6 units per second, its appearance with 4, the ball in the effect with 2: ours goes with the ball"
+	visual			swtor_disturbance
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1500	src
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			930		calc	// 3.0 units
+	speed			620		calc	// 2 units per second, the speed inside its effect
+	homing			1		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+
+	cost			25		nicjk
+	damage			22		nicjk
+
+	mode 1
+	{
+		cost		40		src
+		damage		14		calc	// 0.122 to 0.162, without the coefficient 1.42
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast_ms	150
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCEPUSH
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+
+	bot_weight		35
+	bot_min			300
+}
+
+visual swtor_disturbance
+{
+	moves			host	// so that it begins at the hand and is stopped at the hit; the way itself is the effect's own
+	caster			"jc_disturbance_cast"
+	projectile		"abilities/jedi_consular/jc_disturbance_projectile"
+	impact			"abilities/jedi_consular/jc_disturbance_impact"
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+}
+
+ability swtor_telekinetic_throw
+{
+	name			"Telekinetic Throw"
+	source			"abl.jedi_consular.telekinetic_throw" 16140975994552482702
+	provenance		"the root for weak and standard enemies is left out"
+	visual			swtor_telekinetic_throw
+
+	kind			channel
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	channel_ms		3000	src
+	tick_ms			1000	src
+	first_tick_ms	0		src	// one at once
+	cooldown_ms		6000	src
+	recovery_ms		300		nicjk
+	range			930		calc
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+
+	cost_tick		10		src
+	damage_tick		12		nicjk	// as swtor_force_lightning
+
+	mode 1
+	{
+		damage_tick	7		calc	// 0.069, without the coefficient 0.69
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
+	anim_cast_ms	200
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+
+	bot_weight		50
+	bot_min			160
+}
+
+visual swtor_telekinetic_throw
+{
+	caster			"abilities/jedi_consular/jc_telekineticthrow_cast_01"	// the stones, from him to the target
+}
+
+ability swtor_benevolence
+{
+	name			"Benevolence"
+	source			"abl.jedi_consular.benevolence" 16140972679316748888
+	provenance		"its record has no cooldown; ours keeps a duel from lasting for ever"
+	visual			swtor_benevolence
+
+	kind			cast
+	target			ally	// nobody at the crosshair: himself
+	power			heal
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			1500	src
+	recovery_ms		300		nicjk
+	cooldown_ms		6000	nicjk
+	range			930		calc
+	arc				360		src
+	aim				15		nicjk
+	move			free	nicjk
+	break_hit		15		nicjk
+
+	cost			45		nicjk
+	heal			20		nicjk
+
+	mode 1
+	{
+		cooldown_ms	0		src
+		cost		85		src
+		heal		9		calc	// 0.068 to 0.108, without the coefficient 1.76
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/heal"
+
+	bot_weight		35
+}
+
+visual swtor_benevolence
+{
+	caster			"jc_benevolence_cast"
+	impact			"jc_benevolence"
+	fallback		impact "force/heal2"
+}
+
+ability swtor_force_mend
+{
+	name			"Force Mend"
+	source			"abl.jedi_consular.force_mend" 16140963802375678200
+	provenance		"the Inquisitor's Unnatural Preservation has the same numbers"
+	visual			swtor_force_mend
+
+	kind			instant
+	target			self
+	power			heal
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			276		src:16141061790925925325	// note 7
+	recovery_ms		300		nicjk
+	cooldown_ms		40000	src
+	move			free	nicjk
+
+	cost			25		nicjk
+	heal			25		nicjk
+
+	mode 1
+	{
+		cost		0		src
+		heal		15		calc	// 0.126 to 0.166, without the coefficient 2.92
+	}
+
+	anim_cast		BOTH_FORCEPULL
+	anim_cast_ms	276
+	sound_start		"sound/weapons/force/heal"
+
+	bot_weight		45
+}
+
+visual swtor_force_mend
+{
+	impact			"abilities/jedi_consular/jc_sage_instant_heal"
+	fallback		impact "force/heal2"
+}

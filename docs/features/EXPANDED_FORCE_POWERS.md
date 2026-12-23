@@ -3,8 +3,8 @@
 Force powers of other sources beside the game's own, each described by a text file. Off by default. With 0 nothing about the game, its
 network data or its controls changes.
 
-The first ones are Force Lightning and Dark Blast after Star Wars: The Old Republic. NicJK ships only its own text and numbers; the native
-effects come from the user's own installation (see `docs/swtorfx.md`). Without them the game's own effects are shown.
+They are powers after Star Wars: The Old Republic, listed below. NicJK ships only its own text and numbers; the native
+effects come from the user's own installation (see `docs/swtorfx.md`). Without them the game's own effects are shown, where there is one that fits.
 
 ## Server
 
@@ -72,6 +72,30 @@ Blocking with the saber ends what the hands do. A projectile that has left them 
 NicJK ships none. A power without one gets a square in the colour of its category with two letters; its edge is red for the dark side, blue for
 the light side and white for the others. A picture is `gfx/expforce/<id>.png`, or the path in the power's `icon`, without an ending. Pictures
 from your own installation of SWTOR belong to that game: do not publish them.
+
+## The powers
+
+In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark Blast's.
+
+| Power | Id | Cast | Cooldown | Cost | |
+|---|---|---|---|---|---|
+| **Inquisitor**, dark | | | | | |
+| Force Lightning | `force_lightning` | channel 3 s | 6 s | 4 x 10 | 4 x 12 damage. A saber blocks it |
+| Thundering Blast | `thundering_blast` | 1.5 s | 9 s | 30 | a projectile, 32 damage. A saber blocks it |
+| Dark Heal | `dark_heal` | 1.5 s | 6 s | 45 | heals the friend at the crosshair or oneself by 20. A hit of 15 interrupts it |
+| Unnatural Preservation | `unnatural_preservation` | 0.3 s | 40 s | 25 | heals oneself by 25 |
+| **Warrior**, dark | | | | | |
+| Force Scream | `force_scream` | 0.3 s | 12 s | 25 | a projectile over 310 units, 28 damage |
+| **Consular**, light | | | | | |
+| Disturbance | `disturbance` | 1.5 s | - | 25 | a slow projectile, 22 damage |
+| Telekinetic Throw | `telekinetic_throw` | channel 3 s | 6 s | 4 x 10 | 4 x 12 damage |
+| Benevolence | `benevolence` | 1.5 s | 6 s | 45 | as Dark Heal |
+| Force Mend | `force_mend` | 0.3 s | 40 s | 25 | as Unnatural Preservation |
+| **Others** | | | | | |
+| Dark Blast | `dark_blast_playable`, `dark_blast_cinematic_playable`, `dark_blast_npc` | 0.5 s | 6 s | | a projectile. Players need a grant, the last one is for NPCs |
+
+Costs, damage and healing of mode 0 are NicJK's own, and so are the cooldowns of the two heals: SWTOR gives them none, and two healers would
+never end a duel. The profile `sorcerer` has the Inquisitor's powers, `jedi` the Consular's, `default` all of them.
 
 ## Maps, scripts and NPCs
 
