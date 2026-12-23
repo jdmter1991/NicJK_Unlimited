@@ -63,6 +63,7 @@ struct Instance::Bit {
 	uint32_t	seed;
 	float		roll, spin;
 	Vec3		turn, spin3;
+	Vec3		way;							// where it flew last, in the space of vel: vel and a Trajectory that changes
 	uint32_t	child;							// the emitter that it carries, or 0
 	struct Piece { ticks_t at; Vec3 pos; Frame f; };
 	std::vector<Piece> path;					// oldest first, for the ribbon
@@ -679,7 +680,7 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 			const float shell = def->shell.Num( age, s.life, sh, 0 );
 			const float k = shell > 0 && shell < 1 ? ( 1 - shell * r.Unit() ) / ( Len( b ) > 1e-6f ? Len( b ) : 1 ) : 1;
 			off = Vec3( b.x * k * size.x, b.y * k * size.y, b.z * k * size.z );
-			out = Unit( b, out );
+			out = Unit( off, Unit( b, out ) );
 			break;
 		}
 		case SH_CYLINDER:
@@ -704,7 +705,7 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 		default: {
 			const Vec3 b = InBall( r );
 			if ( Vec( def->radius, age, s.life, sh, size ) ) off = Vec3( b.x * size.x, b.y * size.y, b.z * size.z );
-			out = Unit( b, out );
+			out = Unit( off, Unit( b, out ) );				// inferred: on from the middle, so a flat radius keeps a wave on the ground and lets a ring close
 			break;
 		}
 		}
@@ -771,6 +772,8 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 		b.vel = Turn( at, Each( vel, s.space ) );				// inferred: what is twice as large also flies twice as far
 		if ( def && def->momentum ) b.vel = Add( b.vel, speed );
 	}
+	b.way = b.vel;
+	if ( what->trajectory.Moves() && Vec( what->trajectory, 0, b.life, Mix( id, F_TRAJ ), t ) ) b.way = Add( b.way, def && def->linked ? t : Turn( at, Each( t, s.space ) ) );
 	b.child = 0;
 	s.bits.push_back( b );
 	if ( what->childEmitter ) Carry( s, when );
@@ -981,6 +984,7 @@ void Instance::Fly( Source &s, Bit &b, ticks_t to ) {
 		Vec3 v = b.vel, t;
 		if ( w->trajectory.Moves() && Vec( w->trajectory, age, b.life, Mix( b.seed, F_TRAJ ), t ) ) v = Add( v, linked ? t : Turn( b.at, Each( t, b.space ) ) );
 		b.pos = Add( b.pos, Mul( v, dt ) );
+		if ( Dot( v, v ) > 1e-12f ) b.way = v;
 		b.roll += ( w->spin2d.Moves() ? w->spin2d.Num( age, b.life, Mix( b.seed, F_SPIN ), 0 ) : b.spin ) * dt;
 		if ( w->spin3d.Moves() ) Vec( w->spin3d, age, b.life, Mix( b.seed, F_SPIN3 ), b.spin3 );
 		b.turn = Add( b.turn, Mul( b.spin3, dt / RAD ) );
@@ -1217,6 +1221,26 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 }
 
 // ---------------------------------------------------------------- drawing
+// AlignToTrajectory: y points where it flies and -z away from the ground. So lie the bolts and ships that are drawn as particles (long along y), the pieces
+// of the shields that break (each stands 0.065 out on its y axis) and the waves and wisps whose height is along -z (docs/swtorfx.md).
+static Frame Ahead( const Vec3 &way ) {
+	Frame		f;
+	const Vec3	d = Unit( way, f.ay );
+	const Vec3	side = Vec3( d.z, 0, -d.x );									// up x d
+	f.ax = Len( side ) > 0.001f ? Unit( side, f.ax ) : f.ax;					// straight up or down there is no such side: x stays
+	f.ay = d;
+	f.az = Cross( f.ax, f.ay );
+	return f;
+}
+
+// How far a scale along the axes of space stretches something along the axes of f.
+static Vec3 SizeAlong( const Vec3 &k, const Frame &space, const Frame &f ) {
+	const Vec3	*axis[3] = { &f.ax, &f.ay, &f.az };
+	float		r[3];
+	for ( int i = 0; i < 3; i++ ) r[i] = Len( Vec3( Dot( *axis[i], space.ax ) * k.x, Dot( *axis[i], space.ay ) * k.y, Dot( *axis[i], space.az ) * k.z ) );
+	return Vec3( r[0], r[1], r[2] );
+}
+
 void Instance::Draw( DrawList &out ) const {
 	for ( size_t i = 0; i < sources.size(); i++ ) {
 		const Source	&s = *sources[i];
@@ -1230,7 +1254,14 @@ void Instance::Draw( DrawList &out ) const {
 			if ( w->trails ) DrawRibbon( s, b, true, out );
 			const Frame	&base = linked ? s.at : b.at;
 			const Vec3	&whole = linked ? s.size : b.size;
-			const Vec3	along = w->type == PT_BILLBOARD && w->facing == FA_CAMERA ? whole : TurnedSize( whole, b.turn );
+			Vec3		along = w->type == PT_BILLBOARD && w->facing == FA_CAMERA ? whole : TurnedSize( whole, b.turn );
+			Frame		f = base.Child( Vec3(), b.turn );							// the particle's own directions
+			if ( w->ahead && Dot( b.way, b.way ) > 0 ) {
+				f = Ahead( linked ? Each( b.way, s.space ) : b.way );
+				if ( linked ) f = s.at.Turned( f );
+				f = f.Child( Vec3(), b.turn );
+				along = SizeAlong( whole, base, f );
+			}
 			const Vec3	pos = b.Where( s, s.at );
 			float		color[4] = { 1, 1, 1, 1 }, tint[4];
 
@@ -1246,7 +1277,7 @@ void Instance::Draw( DrawList &out ) const {
 				g.def = w;
 				g.model = w->model.c_str();
 				g.order = order;
-				g.at = base.Child( Vec3(), b.turn );
+				g.at = f;
 				g.at.pos = pos;
 				const float u = w->uniform3d.Num( age, b.life, Mix( b.seed, F_UNIFORM ), 1 );
 				Vec3 z( 1, 1, 1 );
@@ -1277,11 +1308,10 @@ void Instance::Draw( DrawList &out ) const {
 			p.pivotU = 0.5f * w->pivotU.Num( age, b.life, Mix( b.seed, F_PU ), 0 );		// also from the middle to the edge
 			p.pivotV = 0.5f * w->pivotV.Num( age, b.life, Mix( b.seed, F_PV ), 0 );
 			memcpy( p.color, color, sizeof( color ) );
-			const Frame f = base.Child( Vec3(), b.turn );
 			p.right = f.ax;
 			p.up = w->facing == FA_FLAT ? f.az : f.ay;
 			p.axis = w->facing == FA_X ? f.ax : w->facing == FA_Z ? f.az : f.ay;
-			if ( w->facing == FA_FLIGHT ) p.axis = Unit( linked ? Turn( s.at, b.vel ) : b.vel, f.ay );
+			if ( w->facing == FA_FLIGHT ) p.axis = Unit( linked ? Turn( s.at, Each( b.way, s.space ) ) : b.way, f.ay );
 			const int cells = w->across * w->down;
 			p.cell0 = p.cell1 = 0;
 			p.blend = 0;

@@ -147,6 +147,10 @@ Read from the data or from the game's shaders:
   invisible: they only carry it.
 - A transformer moves, turns and scales a part in the space of what it hangs on: from start to target, or by an offset on top.
   `_trRepeatCount` counts passes, every other one runs back with `_trReverse`, and what it did stays.
+- A part that is attached has `_fxAttachPosition` and `_fxAttachRotation`. One that is not begins at `_fxStartLoc` with `_fxStartLocOffset` and is turned by
+  `_fxRotation`; where that is zero the other field of the pair counts. It shows in Force Quake, whose rocks fly along the z axis of an emitter without an
+  attachment that `_fxRotation` turns up, and in 132 emitters that hang on a part and have both, because the first one does nothing for them. In 51 of
+  the 617 unattached emitters with an `_fxRotation` the two differ, and there `_fxAttachRotation` would send ice and sparks into the ground.
 - An attacher hangs a part on another one, on the caster or the target; on `NOTHING` it stays where it is at that moment.
 - `_fxRotateWithArc` of an arc turns the part with its z axis along the way (238 of the 318 arcs): grenades, missiles, bombers that dive. That it is
   the z axis is inferred from the bombers, whose models look along z and hang on such a part without a turn of their own; that the part keeps its
@@ -166,6 +170,16 @@ Read from the data or from the game's shaders:
 Assumed, because the data does not settle it. These are values in `Tuning` or plain rules in `swfx_particle.cpp`:
 
 - 1 unit is 10 metres, which matters for `MinParticlesPerMeter`.
+- The particles of a point or an ellipsoid fly away from its middle, through the place where they begin; without a radius they go all ways. So the
+  particles of a flat radius stay in its plane, and those of a line on it (340 emitters with a speed have such a radius). The archive fits nothing else: the four
+  meshes with a flat radius and no other motion are waves on the ground (Force Quake, Force Slam), flat sheets of fog would sink into the floor, and
+  the 26 rings that pull in (`chunks_in`, `dust_in`, `pulse_ring`) would never close.
+- `AlignToTrajectory` (2,249 pictures and 265 of the 896 meshes): the y axis points where the particle flies and the -z axis away from the ground. A picture that
+  faces the camera turns around that way. That it is y shows in the blaster bolts and lasers, which are long along y and fly along z, and in the
+  pieces of the shields that break, which stand 0.065 out along y. That -z is up shows in the wave of Force Quake, the wisps of Force Valor and the 1.2 m
+  high field of a portable cover, which would lie below the floor otherwise. x is then to the side, and Force Speed uses that: the axis of its cone is x, and its
+  way is random in the plane across the run but never towards +x, so the cone always opens ahead, turned about the run at random. `InitialRotation3D` and `DeltaRotation3D` turn it before that, so it spins about its way.
+  A ribbon and what a particle carries are not turned by it: 27 ribbons have their edges only along y and would have no width.
 - An emitter with frequency 0 emits at each of its updates: 60, 30, 20 or 10 per second by `UpdateRate`.
 - The strength of gravity and drag; `Trajectory` as a speed and `Motion` as an offset.
 - `InitialRotation3D` (degrees) and `DeltaRotation3D` (radians per second) of an emitter or a dummy turn the part itself, and what hangs on it turns

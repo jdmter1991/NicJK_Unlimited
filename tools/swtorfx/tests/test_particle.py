@@ -599,6 +599,18 @@ class Moves(unittest.TestCase):
         # the emitter is over long before the effect that it started
         self.assertEqual(places(dict(LinkChildren="true", LifeSpan="0.1"))[1], [0, 0, 3])
 
+    def test_the_turn_of_a_part_without_an_attachment(self):
+        # it flies along the z axis of its emitter, which -90 degrees about x turns up
+        fly = dict(EmitFrequency="999", EmitterShape="Spray", SprayAngle="0", InitialParticleVelocity="(0,0,2)")
+        def place(**kw):
+            return self.place(self.frames([self.part(**kw)], None, fly)[0.5])
+        loose = dict(_fxAttachTo="NOTHING", _fxStartLoc="CASTER")
+        ahead, up, down, left = [0, 0, 1], [0, 1, 0], [0, -1, 0], [1, 0, 0]
+        for kw, want in ((loose, ahead), (dict(loose, _fxRotation="(-90,0,0)"), up), (dict(loose, _fxAttachRotation="(-90,0,0)"), up),
+                         (dict(loose, _fxRotation="(-90,0,0)", _fxAttachRotation="(-90,0,0)"), up), (dict(loose, _fxRotation="(-90,0,0)", _fxAttachRotation="(90,0,0)"), up),
+                         (dict(_fxRotation="(-90,0,0)"), ahead), (dict(_fxRotation="(-90,0,0)", _fxAttachRotation="(90,0,0)"), down), (dict(_fxAttachRotation="(0,90,0)"), left)):
+            self.assertEqual([x + 0 for x in place(**kw)], want, kw)
+
     def test_directions_between_two_frames(self):
         # one turn in a second and a hundred particles: a hundred directions at every frame rate, not one a frame
         throw = dict(EmitFrequency="0.01", UpdateRate="HIGH", DeltaRotation3D="(0,6.28318531,0)")
@@ -687,6 +699,46 @@ class Moves(unittest.TestCase):
             self.assertEqual(f[0.5]["meshes"][0][8], want, (src, dst))
         f = self.frames([self.part()], None, dict(EmitFrequency="999"), dict(ParticleType="GRANNY", GrannyFileName="/art/x.gr2", LifeSpan="1", SourceBlend="", DestBlend=""))
         self.assertEqual(f[0.5]["meshes"][0][8], 0)                                            # not a word about it: as its material says
+
+    def test_the_way_out_of_a_point(self):
+        # on from the middle: a flat radius keeps them flat, a line on its line, and without a radius they go all ways
+        many = dict(EmitFrequency="999", NumberToEmit="60", InitialParticleVelocity="0.5")
+        for shape, name in (("Point", "EmitterRadius"), ("Ellipsoid", "EllipsoidRadii")):
+            for radius, still in (("(0.4,0,0.2)", (1,)), ("(0,0,0.3)", (0, 1)), ("(0,0,0)", ())):
+                f = self.frames([self.part()], None, dict(many, EmitterShape=shape, **{name: radius}), dict(LifeSpan="9"), "step=0.5")
+                a, b = (np.array([s[5] for s in f[t]["sprites"]]) for t in (0.5, 1.0))
+                move = b - a
+                np.testing.assert_allclose(np.linalg.norm(move, axis=1), 0.25, atol=0.002, err_msg=radius)
+                np.testing.assert_allclose(np.cross(a, move), 0, atol=0.002, err_msg=radius)                    # straight away from the middle
+                for i in range(3):
+                    (self.assertLess if i in still else self.assertGreater)(np.abs(move[:, i]).max(), 0.001 if i in still else 0.1, (shape, radius, i))
+        # and inwards with a negative speed: a ring closes
+        f = self.frames([self.part()], None, dict(many, EmitterRadius="(1,0,1)", InitialParticleVelocity="-0.2"), dict(LifeSpan="9"), "step=0.5")
+        a, b = (np.linalg.norm([s[5] for s in f[t]["sprites"]], axis=1) for t in (0.5, 1.0))
+        np.testing.assert_allclose(np.where(a > 0.1, a - b, 0.1), 0.1, atol=0.002)
+
+    def test_what_points_where_it_flies(self):
+        # y ahead and -z up, for a model and for a picture that does not turn to the camera; x stays when it flies straight up
+        rock = dict(ParticleType="GRANNY", GrannyFileName="/art/x.gr2", LifeSpan="9", AlignToTrajectory="true")
+        rise = 0.5 ** 0.5
+        for fly, want in (("(0,0,2)", ((1, 0, 0), (0, 0, 1), (0, -1, 0))), ("(0,0,-2)", ((-1, 0, 0), (0, 0, -1), (0, -1, 0))), ("(3,0,0)", ((0, 0, -1), (1, 0, 0), (0, -1, 0))),
+                          ("(0,0.1,0)", ((1, 0, 0), (0, 1, 0), (0, 0, 1))), ("(0,-1,0)", ((1, 0, 0), (0, -1, 0), (0, 0, -1))), ("(0,1,1)", ((1, 0, 0), (0, rise, rise), (0, -rise, rise)))):
+            for linked in ("true", "false"):
+                emit = dict(EmitFrequency="999", LinkChildren=linked)
+                (m,) = self.frames([self.part()], None, emit, dict(rock, Trajectory=fly))[0.5]["meshes"]
+                np.testing.assert_allclose(m[3:6], want, atol=0.002, err_msg=fly + linked)
+                (m,) = self.frames([self.part()], None, emit, dict(rock, Trajectory=fly, AlignToTrajectory="false"))[0.5]["meshes"]
+                np.testing.assert_allclose(m[3:6], np.eye(3), atol=0.002, err_msg=fly + linked)
+        # its own turn comes first, so it spins about its flight; a changing way counts as well; a scale stays with the axes of the emitter
+        (m,) = self.frames([self.part()], None, dict(EmitFrequency="999", LinkChildren="true"), dict(rock, Trajectory="(0,0,2)", InitialRotation3D="(0,90,0)"))[0.5]["meshes"]
+        np.testing.assert_allclose(m[4], (0, 0, 1), atol=0.002)
+        self.assertAlmostEqual(abs(m[3][1]), 1, places=2)
+        for fly, y, size in (("[0:(0,0,1):L][1:(0,0,3):L]O", (0, 0, 1), (1, 3, 2)), ("[0:(1,0,0):L][1:(3,0,0):L]O", (1, 0, 0), (3, 1, 2)), ("(3,0,0)", (1, 0, 0), (3, 1, 2))):
+            for linked in ("true", "false"):
+                f = self.frames([self.part(_fxScale="(1,2,3)")], None, dict(EmitFrequency="999", LinkChildren=linked), dict(rock, Trajectory=fly))
+                for t in (0.05, 0.5):
+                    np.testing.assert_allclose(f[t]["meshes"][0][4], y, atol=0.002, err_msg=fly)
+                    np.testing.assert_allclose(f[t]["meshes"][0][6], size, atol=0.01, err_msg=fly)
 
     def test_what_a_lower_quality_leaves_alone(self):
         # models, effects and what invisible particles carry come in full, also when sprites have taken all their places

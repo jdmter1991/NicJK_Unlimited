@@ -500,7 +500,10 @@ void Effect::Begin( int node ) {
 		const bool fly = p.speed > 0 && Held( n.FindRef( "_fxStartLoc" ) );
 		if ( Held( n.FindRef( "_fxAttachTo" ) ) && !fly ) ParseVec3( n.Value( "_fxAttachPosition" ), p.offset );
 		else if ( ParseVec3( n.Value( "_fxStartLocOffset" ), p.offset ) && !fly && !p.offset.x && !p.offset.y && !p.offset.z ) ParseVec3( n.Value( "_fxAttachPosition" ), p.offset );
+		// the same with its turn, only that a projector always takes the one of the attachment
+		Vec3 own;
 		ParseVec3( n.Value( "_fxAttachRotation" ), p.turn );
+		if ( !Held( n.FindRef( "_fxAttachTo" ) ) && n.kind != K_PROJECTOR && ParseVec3( n.Value( "_fxRotation" ), own ) && ( own.x || own.y || own.z ) ) p.turn = own;
 		ParseVec3( n.Value( "_fxScale" ), p.scale );
 		p.fade = 1;
 		p.pinned = p.along = false;

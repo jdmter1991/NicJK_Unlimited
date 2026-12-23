@@ -370,7 +370,7 @@ Prt::Prt() : type( PT_DUMMY ), number( 1 ), maxActive( 1000 ), perMeter( 0 ), up
 	sort( false ), trail( false ), soft( false ), facing( FA_CAMERA ), src( BL_SRCALPHA ), dst( BL_ONE ), bloom( BM_NONE ), across( 1 ), down( 1 ),
 	startFrame( 0 ), direction( 1 ), frameSeconds( 0 ), depthBias( 1 ), blur( 0 ), nearDist( 0 ), farDist( 0 ), nearFade( 0 ), farFade( 0 ),
 	softDepth( 0 ), softSharp( 0 ), id( -1 ) {
-	localSpin = childEmitter = untinted = adds = false;
+	localSpin = childEmitter = untinted = adds = ahead = false;
 	trailSeconds = trailStep = 0;
 	trailMost = 1;
 	trails = sheet = 0;
@@ -501,7 +501,11 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 	soft = Bool( t, "UseSoftParticles", false );
 	facing = (Facing)Find( axes, Get( t, "OrientationAxis" ), FA_CAMERA, "OrientationAxis", problems );
 	if ( facing == FA_FIXED && Bool( t, "LieFlat", false ) ) facing = FA_FLAT;
-	if ( facing == FA_CAMERA && Bool( t, "AlignToTrajectory", false ) ) facing = FA_FLIGHT;
+	ahead = Bool( t, "AlignToTrajectory", false );
+	if ( facing == FA_CAMERA && ahead && type == PT_BILLBOARD ) {			// it turns towards the camera around the way that it flies
+		facing = FA_FLIGHT;
+		ahead = false;
+	}
 	src = (Blend)Find( blends, Get( t, "SourceBlend" ), BL_SRCALPHA, "SourceBlend", problems );
 	dst = (Blend)Find( blends, Get( t, "DestBlend" ), BL_ONE, "DestBlend", problems );
 	if ( type == PT_MODEL ) {

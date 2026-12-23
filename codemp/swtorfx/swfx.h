@@ -368,6 +368,7 @@ struct Prt {								// one .prt file
 	bool		childEmitter;				// each of its particles carries the emitter that emit names
 	Value		weapon[WEAPON_COLORS];		// its colour by that of the caster's weapon; none is set when it does not take part
 	Facing		facing;
+	bool		ahead;						// its y axis points where it flies (a model, or a picture that does not turn to the camera)
 	Blend		src, dst;
 	Bloom		bloom;
 	int			across, down, startFrame, direction;
