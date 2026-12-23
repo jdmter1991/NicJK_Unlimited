@@ -337,7 +337,7 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 	hBones = AR_ReadGLASkeleton( "models/players/_humanoid/_humanoid.gla", humanoidSkel, sizeof( humanoidSkel ), &hEnd );
 	bones = AR_ReadGLASkeleton( va( "%s.gla", gla ), skel, sizeof( skel ), &end );
 	if ( bones <= 0 || bones != hBones || !AR_SameSkeleton( humanoidSkel, hEnd, skel, end, bones ) ) {
-		Com_Printf( S_COLOR_YELLOW "AnimRemap: %s.gla is not a humanoid skeleton (%d bones, humanoid %d, or different bones); the model is replaced as usual\n", gla, bones, hBones );
+		Com_Printf( S_COLOR_YELLOW "AnimRemap: %s.gla is not a humanoid skeleton (%d bones, humanoid %d, or different bones): no remapped animations, and only a model with a behavior.beh is shown on it\n", gla, bones, hBones );
 		return NULL;
 	}
 

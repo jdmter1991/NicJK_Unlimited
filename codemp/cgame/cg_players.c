@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "game/bg_saga.h"
 #include "game/bg_animremap.h"
 #include "game/bg_rootmotion.h"
+#include "game/bg_rots_body.h"
 #include "cJSON.h"
 #include "hud_tribes.h"
 
@@ -512,10 +513,13 @@ static qboolean CG_RegisterClientModelname( clientInfo_t *ci, const char *modelN
 	char	surfOn[MAX_SURF_LIST_SIZE];
 	int		checkSkin;
 	char	*useSkinName;
+	qboolean triedStandIn = qfalse; // NicJK
 
 retryModel:
 	if (badModel)
 	{
+		const rotsBody_t *fighter = triedStandIn ? NULL : BG_RotsBody( modelName ); // NicJK
+
 		// NicJK: the default model itself was rejected (e.g. an per-model-anims-config.cfg
 		// "skeleton" line gave it a GLA that is not humanoid): stop instead of
 		// retrying the same model forever
@@ -530,7 +534,9 @@ retryModel:
 			Com_Printf("WARNING: Attempted to load an unsupported multiplayer model %s! (bad or missing bone, or missing animation sequence)\n", modelName);
 		}
 #endif
-		modelName = DEFAULT_MODEL;
+		// NicJK: a fighter of "Revenge of the Sith" without his skeleton is shown as the character that his rots.cfg names
+		triedStandIn = qtrue;
+		modelName = fighter ? fighter->standIn : DEFAULT_MODEL;
 		skinName = "default";
 
 		badModel = qfalse;
