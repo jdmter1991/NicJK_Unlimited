@@ -32,6 +32,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "ghoul2/G2.h"
 #include "ui/ui_public.h"
 #include "cg_swtorfx.h"
+#include "cg_expforce.h"
 
 void BG_JK2SetTables( qboolean on ); // bg_pmove_jk2.c
 
@@ -916,6 +917,8 @@ static void CG_ConfigStringModified( void ) {
 		CG_StartMusic( qtrue );
 	} else if ( num == CS_SERVERINFO ) {
 		CG_ParseServerinfo();
+	} else if ( num == CS_SYSTEMINFO ) {
+		CG_ExpForce_ShareState();		// NicJK: it has another sv_serverid after a map_restart
 	} else if ( num == CS_NICJK_WEAPONS ) {
 		CG_WeaponDefsConfigString();	// NicJK: the server's weapons of their own
 	} else if ( num >= CS_NICJK_EXPFORCE && num < CS_NICJK_EXPFORCE + MAX_NICJK_EXPFORCE ) {
@@ -1898,6 +1901,7 @@ static serverCommand_t	commands[] = {
 	{ "sxd",				CG_ParseSiegeExtendedData },
 	{ "tchat",				CG_Chat_f },
 	{ "tinfo",				CG_ParseTeamInfo },
+	{ "xfs",				CG_ExpForceState_f },	// NicJK: which expanded Force powers this player may use
 };
 
 static const size_t numCommands = ARRAY_LEN( commands );

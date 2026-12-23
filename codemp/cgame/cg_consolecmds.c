@@ -30,6 +30,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "game/bg_saga.h"
 #include "ui/ui_shared.h"
 #include "cg_swtorfx.h"
+#include "cg_expforce.h"
 
 /*
 =================
@@ -2482,6 +2483,11 @@ static consoleCommand_t	commands[] = {
 	{ "expandedforceprev",			CG_PrevExpandedForce_f },
 	{ "+expandedforceselected",		CG_ExpandedForceDown_f },
 	{ "-expandedforceselected",		CG_ExpandedForceUp_f },
+	{ "+expandedforceslot",			CG_ExpandedForceSlotDown_f },
+	{ "-expandedforceslot",			CG_ExpandedForceSlotUp_f },
+	{ "expandedforceslot",			CG_ExpandedForceSlot_f },
+	{ "+expandedforcewheel",		CG_ExpandedForceWheelDown_f },
+	{ "-expandedforcewheel",		CG_ExpandedForceWheelUp_f },
 	{ "invnext",					CG_NextInventory_f },
 	{ "invprev",					CG_PrevInventory_f },
 	{ "invfree",					CG_InvUseAvailable },

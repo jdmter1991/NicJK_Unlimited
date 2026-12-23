@@ -958,6 +958,7 @@ void CL_KeyMove( usercmd_t *cmd ) {
 	cmd->rightmove = ClampChar( side );
 	cmd->upmove = ClampChar( up );
 }
+extern qboolean ExpForce_WheelMouse( int dx, int dy ); //cl_expforce.cpp
 /*
 =================
 CL_MouseEvent
@@ -982,7 +983,7 @@ void CL_MouseEvent( int dx, int dy, int time ) {
 		UIVM_MouseEvent( dx, dy );
 	} else if ( Key_GetCatcher( ) & KEYCATCH_CGAME ) {
 		CGVM_MouseEvent( dx, dy );
-	} else {
+	} else if ( !ExpForce_WheelMouse( dx, dy ) ) {
 		cl.mouseDx[cl.mouseIndex] += dx;
 		cl.mouseDy[cl.mouseIndex] += dy;
 	}

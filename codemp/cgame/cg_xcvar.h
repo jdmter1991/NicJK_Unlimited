@@ -233,7 +233,17 @@ XCVAR_DEF( cg_drainFX,							"1",	NULL,					CVAR_NONE ) // Niksata Edit
 // NicJK: the game's own lightning and drain drawn as SWTOR effects, where they are installed (a "cosmetic" block of ext_data/forceabilities).
 // 0 = as always, 1 = the set "default", 2 = the set "custom". Only the look
 XCVAR_DEF( cg_swtorForceVisuals,				"0",	NULL,					CVAR_ARCHIVE )
-XCVAR_DEF( cg_expandedForceHud,					"1",	NULL,					CVAR_ARCHIVE )	// the line of the expanded Force power chosen or in use, on servers with them
+XCVAR_DEF( cg_expandedForceHud,					"1",	NULL,					CVAR_ARCHIVE )	// on servers with expanded Force powers. 1 = the line of the one chosen or in use, 2 = also the quick slots
+XCVAR_DEF( cg_expandedForceSelected,			"",		NULL,					CVAR_ARCHIVE )	// the one chosen last
+XCVAR_DEF( cg_expandedForceWheelUse,			"0",	NULL,					CVAR_ARCHIVE )	// letting go of +expandedforcewheel also uses it
+XCVAR_DEF( cg_expandedForceSlot1,				"",		NULL,					CVAR_ARCHIVE )	// the powers of +expandedforceslot 1 to 8
+XCVAR_DEF( cg_expandedForceSlot2,				"",		NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_expandedForceSlot3,				"",		NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_expandedForceSlot4,				"",		NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_expandedForceSlot5,				"",		NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_expandedForceSlot6,				"",		NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_expandedForceSlot7,				"",		NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_expandedForceSlot8,				"",		NULL,					CVAR_ARCHIVE )
 XCVAR_DEF( cg_forceFxInterval,					"16",	NULL,					CVAR_ARCHIVE ) // min ms between force lightning/drain effect spawns per player, 0 = every frame
 //Make maxpackets userinfo maybe idk
 

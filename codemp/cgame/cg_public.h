@@ -729,6 +729,9 @@ typedef struct cgameImport_s {
 		void			(*SWTORFX_Param)						( int inst, const char *name, const char *value );
 		// NicJK engine only (cvar nicjk_cgext >= 3): the figure on that side as it stands now, for effects that shine on its body
 		void			(*SWTORFX_Figure)						( int inst, qboolean target, void *ghoul2, const vec3_t angles, const vec3_t origin, const vec3_t scale, int time );
+		// NicJK engine only (cvar nicjk_cgext >= 4): while it is asked for with open in every frame the mouse turns the wheel of the expanded Force
+		// powers and not the view. x and y = its way since then, y downwards, at most 100 from the middle
+		void			(*ExpForce_Wheel)						( qboolean open, float *x, float *y );
 	} ext;
 } cgameImport_t;
 

@@ -71,6 +71,8 @@ static expCast_t				casts[MAX_CASTS];
 static expEnt_t					ents[MAX_GENTITIES];
 static int						numCarriers, sequence;
 static qboolean					canSee[MAX_CLIENTS];		// this client's cgame draws the casts
+static char						stateSent[MAX_CLIENTS][MAX_EXPFORCE + 1];	// what he was told about his powers, "" = nothing yet
+static int						classesSent[MAX_CLIENTS];
 static int						startSound[MAX_EXPFORCE + 1], hitSound[MAX_EXPFORCE + 1], hitEffect[MAX_EXPFORCE + 1];
 static int						beams[MAX_EXPFORCE + 1];
 
@@ -440,8 +442,8 @@ static qboolean Watches( const gentity_t *ent )
 		|| ent->client->tempSpectate >= level.time ) ) ? qtrue : qfalse;
 }
 
-/* by the profile, the grants, the side and the class */
-static const char *Permission( const gentity_t *ent, int net, const expForceDef_t *d )
+/* by the profile, the grants, the side and the class: EFP_... */
+static int PermissionCode( const gentity_t *ent, int net, const expForceDef_t *d )
 {
 	const expEnt_t	*e = &ents[ent->s.number];
 	const int		user = UserOf( ent );
@@ -449,37 +451,48 @@ static const char *Permission( const gentity_t *ent, int net, const expForceDef_
 
 	if ( d->kind == EFK_CINEMATIC || !( d->users & user ) )
 	{
-		return user == EFU_NPC ? "is not for NPCs" : "is not for players";
+		return EFP_NOT_FOR;
 	}
 	if ( BIT( e->taken, net ) )
 	{
-		return "was taken from you";
+		return EFP_TAKEN;
 	}
 	if ( ( user == EFU_BOT && !g_expandedforcepowers_bots.integer ) || ( user == EFU_NPC && !g_expandedforcepowers_npcs.integer ) )
 	{
-		return "is switched off for bots or NPCs";
+		return EFP_SWITCHED_OFF;
 	}
 	if ( d->needsGrant && !granted )
 	{
-		return "has to be granted";
+		return EFP_GRANT;
 	}
 	if ( user == EFU_NPC )
 	{	// (its .npc file or a script names it)
-		return NULL;
+		return EFP_OK;
 	}
 	if ( d->boss && !g_expandedforcepowers_bossabilities.integer && !( mode == 2 && granted ) )
 	{
-		return "belongs to a boss";
+		return EFP_BOSS;
 	}
 	if ( d->side && g_expandedforcepowers_alignment.integer && !G_ForceBothSides() && ent->client->ps.fd.forceSide != d->side )
 	{
-		return d->side == FORCE_DARKSIDE ? "is of the dark side" : "is of the light side";
+		return d->side == FORCE_DARKSIDE ? EFP_DARK : EFP_LIGHT;
 	}
 	if ( d->classes && g_expandedforcepowers_classrestrictions.integer && !( d->classes & e->classes ) )
 	{
-		return "is not of your class";
+		return EFP_CLASS;
 	}
-	return NULL;
+	return EFP_OK;
+}
+
+static const char *Permission( const gentity_t *ent, int net, const expForceDef_t *d )
+{
+	const int code = PermissionCode( ent, net, d );
+
+	if ( code == EFP_NOT_FOR && UserOf( ent ) == EFU_NPC )
+	{
+		return "is not for NPCs";
+	}
+	return code == EFP_OK ? NULL : bgExpForcePermissionNames[code];
 }
 
 /* the rules of the power of the game that it follows (as in WP_ForcePowerUsable, which also asks whether he knows that power) */
@@ -1091,6 +1104,15 @@ static void LetGo( expCast_t *c, const expForceDef_t *d )
 	}
 }
 
+static struct { int casts, refused, net; const char *why; }	tally[MAX_CLIENTS];
+
+/* for "expforce bots" */
+const char *ExpForce_Tally( int client )
+{
+	return tally[client].why ? va( "%d cast, %d refused (%s %s)", tally[client].casts, tally[client].refused, BG_ExpForce_NetName( tally[client].net ), tally[client].why )
+		: va( "%d cast", tally[client].casts );
+}
+
 /* a key went down, or a press has waited long enough */
 static void Press( gentity_t *ent, int net, int bits )
 {
@@ -1105,6 +1127,19 @@ static void Press( gentity_t *ent, int net, int bits )
 	if ( !why )
 	{
 		why = ExpForce_Cast( ent, net, ( bits & BUTTON_XFORCE_HELD ) ? qtrue : qfalse, NULL );
+	}
+	if ( ent->s.number < MAX_CLIENTS )
+	{
+		if ( why )
+		{
+			tally[ent->s.number].refused++;
+			tally[ent->s.number].net = net;
+			tally[ent->s.number].why = why;
+		}
+		else
+		{
+			tally[ent->s.number].casts++;
+		}
 	}
 	if ( why )
 	{
@@ -1392,6 +1427,7 @@ void ExpForce_ClientGone( gentity_t *ent )
 	{
 		Forget( (int)( ent - g_entities ), qtrue );
 		canSee[ent - g_entities] = qfalse;
+		stateSent[ent - g_entities][0] = 0;
 	}
 }
 
@@ -1399,7 +1435,45 @@ void ExpForce_Userinfo( int clientNum, const char *userinfo )
 {
 	if ( on )
 	{
-		canSee[clientNum] = ( atoi( Info_ValueForKey( userinfo, "taystJKcgflags" ) ) & TAYSTJK_CGFLAG_EXPFORCE ) ? qtrue : qfalse;
+		const qboolean can = ( atoi( Info_ValueForKey( userinfo, "taystJKcgflags" ) ) & TAYSTJK_CGFLAG_EXPFORCE ) ? qtrue : qfalse;
+
+		if ( canSee[clientNum] != can )
+		{
+			canSee[clientNum] = can;
+			stateSent[clientNum][0] = 0;
+		}
+	}
+}
+
+/* Tells one client which powers he may use, for his screen and his menus: a letter for each number. One client in each frame, and only
+   when it differs from what he has: so grants, class, side, team and the server's settings need no call of their own */
+static void SendState( int clientNum )
+{
+	const gentity_t	*ent = &g_entities[clientNum];
+	char			letters[MAX_EXPFORCE + 1];
+	int				net;
+
+	if ( !canSee[clientNum] || !ent->inuse || !ent->client || ent->client->pers.connected != CON_CONNECTED || ( ent->r.svFlags & SVF_BOT ) )
+	{
+		return;
+	}
+	for ( net = 1; net <= BG_ExpForce_Count(); net++ )
+	{
+		const expForceDef_t	*d = BG_ExpForce_Net( net );
+		int					code = PermissionCode( ent, net, d );
+
+		if ( code == EFP_OK && ( g_forcePowerDisable.integer & ( 1 << d->power ) ) )
+		{
+			code = EFP_FORBIDDEN;
+		}
+		letters[net - 1] = (char)( 'a' + code );
+	}
+	letters[BG_ExpForce_Count()] = 0;
+	if ( strcmp( letters, stateSent[clientNum] ) || classesSent[clientNum] != ents[clientNum].classes )
+	{
+		Q_strncpyz( stateSent[clientNum], letters, sizeof( stateSent[clientNum] ) );
+		classesSent[clientNum] = ents[clientNum].classes;
+		trap->SendServerCommand( clientNum, va( "xfs %d %s", classesSent[clientNum], letters ) );
 	}
 }
 
@@ -1483,6 +1557,7 @@ void ExpForce_RunFrame( void )
 			Viewers( c, &g_entities[c->carrier], qfalse );
 		}
 	}
+	SendState( level.framenum % level.maxclients );
 }
 
 /*
@@ -1578,6 +1653,7 @@ void ExpForce_Init( void )
 	memset( casts, 0, sizeof( casts ) );
 	memset( ents, 0, sizeof( ents ) );
 	memset( canSee, 0, sizeof( canSee ) );
+	memset( stateSent, 0, sizeof( stateSent ) );
 	memset( startSound, 0, sizeof( startSound ) );
 	memset( hitSound, 0, sizeof( hitSound ) );
 	memset( hitEffect, 0, sizeof( hitEffect ) );
@@ -1926,6 +2002,16 @@ static void Command( void )
 			}
 		}
 		Reply( "%d entities", numCarriers );
+	}
+	else if ( !Q_stricmp( what, "bots" ) )
+	{
+		for ( i = 0; i < MAX_CLIENTS; i++ )
+		{
+			if ( Bot_ExpandedForceWhy( i ) )
+			{
+				Reply( "%s", Bot_ExpandedForceWhy( i ) );
+			}
+		}
 	}
 	else if ( !Q_stricmp( what, "stop" ) && a[0] )
 	{

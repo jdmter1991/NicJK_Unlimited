@@ -120,18 +120,36 @@
     hide        newmenu_options_tab_3_page_2 ;
 
 // Tab 4 pages.
-#define OPTIONS_TAB_4_PAGE_COUNT 1
+#define OPTIONS_TAB_4_PAGE_COUNT 4
 #define OPTIONS_TAB_4_PAGE_1_TEXT "Force"
-#define OPTIONS_TAB_4_PAGE_1_DESC_TEXT "Force options"
+#define OPTIONS_TAB_4_PAGE_1_DESC_TEXT "Force options of your own game"
+#define OPTIONS_TAB_4_PAGE_2_TEXT "Server"
+#define OPTIONS_TAB_4_PAGE_2_DESC_TEXT "Expanded Force powers of a server you start"
+#define OPTIONS_TAB_4_PAGE_3_TEXT "Powers"
+#define OPTIONS_TAB_4_PAGE_3_DESC_TEXT "The expanded Force powers of the server you play on"
+#define OPTIONS_TAB_4_PAGE_4_TEXT "Keys"
+#define OPTIONS_TAB_4_PAGE_4_DESC_TEXT "Keys of the expanded Force powers"
 #define OPTIONS_TAB_4_PAGE_WIDTH_EXPR (MENU_WIDTH / OPTIONS_TAB_4_PAGE_COUNT)
 #define OPTIONS_TAB_4_PAGE_HALF_WIDTH_EXPR (OPTIONS_TAB_4_PAGE_WIDTH_EXPR / 2)
 #define OPTIONS_TAB_4_PAGE_WIDTH $evalint(OPTIONS_TAB_4_PAGE_WIDTH_EXPR)
 #define OPTIONS_TAB_4_PAGE_HALF_WIDTH $evalint(OPTIONS_TAB_4_PAGE_HALF_WIDTH_EXPR)
 #define OPTIONS_TAB_4_PAGE_1_X $evalint(OPTIONS_TAB_4_PAGE_WIDTH_EXPR * 0)
 #define OPTIONS_TAB_4_PAGE_1_RECT OPTIONS_TAB_4_PAGE_1_X HEADER_HEIGHT OPTIONS_TAB_4_PAGE_WIDTH PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_4_PAGE_2_X $evalint(OPTIONS_TAB_4_PAGE_WIDTH_EXPR * 1)
+#define OPTIONS_TAB_4_PAGE_2_RECT OPTIONS_TAB_4_PAGE_2_X HEADER_HEIGHT OPTIONS_TAB_4_PAGE_WIDTH PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_4_PAGE_3_X $evalint(OPTIONS_TAB_4_PAGE_WIDTH_EXPR * 2)
+#define OPTIONS_TAB_4_PAGE_3_RECT OPTIONS_TAB_4_PAGE_3_X HEADER_HEIGHT OPTIONS_TAB_4_PAGE_WIDTH PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_4_PAGE_4_X $evalint(OPTIONS_TAB_4_PAGE_WIDTH_EXPR * 3)
+#define OPTIONS_TAB_4_PAGE_4_RECT OPTIONS_TAB_4_PAGE_4_X HEADER_HEIGHT OPTIONS_TAB_4_PAGE_WIDTH PAGE_BUTTON_HEIGHT
 #define TAB4_PAGE1 newmenu_options_tab_4_page_1
+#define TAB4_PAGE2 newmenu_options_tab_4_page_2
+#define TAB4_PAGE3 newmenu_options_tab_4_page_3
+#define TAB4_PAGE4 newmenu_options_tab_4_page_4
 #define HIDE_OPTIONS_TAB_4_PAGE_BODIES \
-    hide        newmenu_options_tab_4_page_1 ;
+    hide        newmenu_options_tab_4_page_1 ; \
+    hide        newmenu_options_tab_4_page_2 ; \
+    hide        newmenu_options_tab_4_page_3 ; \
+    hide        newmenu_options_tab_4_page_4 ;
 
 //----------------------------------------------------------------------------------------------
 //
@@ -239,7 +257,10 @@
     NEWMENU_PAGE_BUTTON(3, 1) \
     NEWMENU_PAGE_BUTTON(3, 2)
 #define NEWMENU_PAGE_BUTTONS_4 \
-    NEWMENU_PAGE_BUTTON(4, 1)
+    NEWMENU_PAGE_BUTTON(4, 1) \
+    NEWMENU_PAGE_BUTTON(4, 2) \
+    NEWMENU_PAGE_BUTTON(4, 3) \
+    NEWMENU_PAGE_BUTTON(4, 4)
 
 // Backgrounds, the shared highlight helpers, header title, exit and apply buttons, the tab row
 // and this tab's page buttons. Draw order matters: backgrounds, then highlights, then the rest.

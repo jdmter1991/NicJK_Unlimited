@@ -6,6 +6,7 @@ when and how far it is; the pictures are worked out from that here, so who joins
 is by then. The pictures are the native SWTOR effects (cg_swtorfx.h), or where one is not installed an effect of the game.
 */
 #include "cg_local.h"
+#include "cg_expforce.h"
 #include "cg_swtorfx.h"
 #include "ui/ui_shared.h"
 
@@ -46,9 +47,17 @@ static int					globalMs;				// after any power until the next one
 static char					rules[4][MAX_STRING_CHARS];	// what the powers were read from
 static expForceCooldowns_t	cooldowns;				// of the player this client looks through, as far as it can tell
 static int					cooldownsOf;
+static qboolean				cooldownsShared;		// cg_expforceCooldowns has some
+static qboolean				cooldownsStand;			// as they stand there: the game did not go on
+static int					cooldownsEnd;			// cg.time when the last of them is over
+static int					cooldownsClock;			// trap->Milliseconds less cg.time when they were written
+static char					letters[MAX_EXPFORCE + 1];	// which of the powers he may use, as the server said ("xfs"). "" = not known
+static int					classes;
 static int					selected;				// 0 = none
 static char					selectedName[EXPFORCE_ID];	// the server's numbers change with its profile, its names do not
+static qboolean				selectedNew;			// cg_expandedForceSelected has another one yet
 static int					effects[MAX_EXPFORCE_VISUALS][EFV_NUM], fallbacks[MAX_EXPFORCE_VISUALS][EFV_NUM];	// -1 = not asked yet
+static int					icons[MAX_EXPFORCE + 1];	// -1 = not asked yet, 0 = drawn here
 
 static void StopAll( void )
 {
@@ -68,11 +77,64 @@ static void StopAll( void )
 	}
 }
 
-/* where a power stands in the selection, -1 = it cannot be chosen */
-static int Order( int net )
+int CG_ExpForce_Order( int net )
 {
 	const expForceDef_t *d = BG_ExpForce_Net( net );
 	return d && ( d->users & EFU_PLAYER ) && d->kind != EFK_CINEMATIC ? d->wheel * 1000 + net : -1;
+}
+
+/* The menus are another module: they read this (ui_expforce.c). First trap->Milliseconds, which both have, or 0 while the game stands (alone
+   with bots the in-game menu pauses it, and that clock goes on), then what is left: of the shared one, and <number>:<ms> of each power */
+static void ShareCooldowns( void )
+{
+	const int	now = trap->Milliseconds(), all = BG_ExpForce_CooldownLeft( &cooldowns, 0, cg.time );
+	char		text[640];
+	int			i;
+
+	cooldownsStand = cg.time == cg.oldTime ? qtrue : qfalse;
+	cooldownsClock = now - cg.time;
+	cooldownsEnd = cg.time + all;
+	Com_sprintf( text, sizeof( text ), "%d %d", cooldownsStand ? 0 : now, all );
+	for ( i = 0; i < EXPFORCE_COOLDOWNS; i++ )
+	{
+		const int net = cooldowns.item[i].net, left = net ? BG_ExpForce_CooldownLeft( &cooldowns, net, cg.time ) : 0;
+		if ( left > 0 )
+		{
+			Q_strcat( text, sizeof( text ), va( " %d:%d", net, left ) );
+			cooldownsEnd = Q_max( cooldownsEnd, cg.time + left );
+		}
+	}
+	trap->Cvar_Set( "cg_expforceCooldowns", text );
+	cooldownsShared = qtrue;
+}
+
+static void ForgetCooldowns( void )
+{
+	memset( &cooldowns, 0, sizeof( cooldowns ) );
+	if ( cooldownsShared )
+	{
+		trap->Cvar_Set( "cg_expforceCooldowns", "" );
+		cooldownsShared = qfalse;
+	}
+}
+
+/* in every frame: written again when the game stops or goes on, and when it runs at another speed than the clock */
+static void KeepCooldowns( void )
+{
+	const qboolean stands = cg.time == cg.oldTime ? qtrue : qfalse;
+
+	if ( !cooldownsShared )
+	{
+		return;
+	}
+	if ( cg.time >= cooldownsEnd )
+	{
+		ForgetCooldowns();
+	}
+	else if ( stands != cooldownsStand || ( !stands && abs( trap->Milliseconds() - cg.time - cooldownsClock ) > 200 ) )
+	{
+		ShareCooldowns();
+	}
 }
 
 /*
@@ -110,6 +172,10 @@ static void Load( void )
 	{
 		Q_strncpyz( rules[i], now[i], sizeof( rules[i] ) );
 	}
+	letters[0] = 0;
+	classes = 0;
+	memset( icons, -1, sizeof( icons ) );
+	CG_ExpForce_CloseWheel();
 	if ( !on && !cg_swtorForceVisuals.integer )
 	{
 		return;
@@ -130,11 +196,96 @@ static void Load( void )
 			trap->Print( S_COLOR_YELLOW "This server's expanded Force powers differ from the files here (%d unknown): times and looks may not be right\n", unknown );
 		}
 		selected = BG_ExpForce_NetByName( selectedName );
-		if ( Order( selected ) < 0 )
+		if ( CG_ExpForce_Order( selected ) < 0 )
 		{
 			selected = 0;
 		}
 	}
+}
+
+/*
+	which powers he may use. Also kept in a cvar, for the menus and for a restart of this module: the server says it only once
+*/
+static const char *ThisMap( unsigned int *hash )
+{
+	*hash = 0;
+	sscanf( rules[0], "%x", hash );
+	return Info_ValueForKey( CG_ConfigString( CS_SYSTEMINFO ), "sv_serverid" );		// another one with every map
+}
+
+static void TakeState( void )
+{
+	char		text[320], had[MAX_EXPFORCE + 1] = "", map[16] = "";
+	unsigned	hash = 0, now;
+	int			bits = 0;
+
+	trap->Cvar_VariableStringBuffer( "cg_expforceState", text, sizeof( text ) );
+	if ( on && sscanf( text, "%x %d %255s %15s", &hash, &bits, had, map ) == 4 && !strcmp( map, ThisMap( &now ) ) && hash == now )
+	{
+		Q_strncpyz( letters, had, sizeof( letters ) );
+		classes = bits;
+	}
+}
+
+/* also when CS_SYSTEMINFO changes: after a map_restart the letters may come before the new sv_serverid */
+void CG_ExpForce_ShareState( void )
+{
+	unsigned	hash;
+	const char	*map = ThisMap( &hash );
+
+	trap->Cvar_Set( "cg_expforceState", letters[0] ? va( "%08x %d %s %s", hash, classes, letters, map[0] ? map : "0" ) : "" );
+}
+
+/* xfs <classes> <letters> */
+void CG_ExpForceState_f( void )
+{
+	if ( dirty )
+	{	// (the names came just before it)
+		Load();
+	}
+	classes = atoi( CG_Argv( 1 ) );
+	Q_strncpyz( letters, CG_Argv( 2 ), sizeof( letters ) );
+	CG_ExpForce_ShareState();
+}
+
+qboolean CG_ExpForce_StateKnown( void )
+{
+	return ( on && letters[0] && cg.snap && cg.snap->ps.clientNum == cg.clientNum ) ? qtrue : qfalse;
+}
+
+int CG_ExpForce_Permission( int net )
+{
+	const int code = CG_ExpForce_StateKnown() && net >= 1 && net <= (int)strlen( letters ) ? letters[net - 1] - 'a' : EFP_OK;
+	return code > EFP_OK && code < EFP_NUM ? code : EFP_OK;
+}
+
+qboolean CG_ExpForce_On( void )
+{
+	return on;
+}
+
+int CG_ExpForce_Selected( void )
+{
+	return selected;
+}
+
+int CG_ExpForce_CooldownLeft( int net )
+{
+	return BG_ExpForce_CooldownLeft( &cooldowns, net, cg.time );
+}
+
+/* how much of it is left, 0 to 1 */
+float CG_ExpForce_CooldownPart( int net )
+{
+	const expForceDef_t	*d = BG_ExpForce_Net( net );
+	const int			left = CG_ExpForce_CooldownLeft( net ), all = d ? BG_ExpForce_Scale( d->cooldownMs, cooldownScale ) : 0;
+
+	return left <= 0 ? 0 : (float)left / Q_max( left, Q_max( all, cooldowns.globalMs ) );
+}
+
+float CG_ExpForce_CostScale( void )
+{
+	return costScale;
 }
 
 void CG_ExpForceInit( void )
@@ -143,8 +294,14 @@ void CG_ExpForceInit( void )
 	memset( cosmetic, 0, sizeof( cosmetic ) );
 	loaded = qfalse;
 	selected = 0;
-	selectedName[0] = 0;
+	selectedNew = qfalse;
+	Q_strncpyz( selectedName, cg_expandedForceSelected.string, sizeof( selectedName ) );
+	trap->Cvar_Register( NULL, "cg_expforceState", "", CVAR_ROM|CVAR_INTERNAL );
+	trap->Cvar_Register( NULL, "cg_expforceCooldowns", "", CVAR_ROM|CVAR_INTERNAL );
+	cooldownsShared = qtrue;
+	ForgetCooldowns();
 	Load();
+	TakeState();
 }
 
 void CG_ExpForceChanged( void )
@@ -274,11 +431,12 @@ static void NewState( xfShown_t *s, const entityState_t *es )
 	{
 		s->start = s->time;
 	}
-	if ( s->caster == cg.snap->ps.clientNum && d && s->state >= EFS_CHANNEL && s->state <= EFS_HIT && !s->counted )
+	if ( s->caster == cg.snap->ps.clientNum && d && d->kind != EFK_CINEMATIC && s->state >= EFS_CHANNEL && s->state <= EFS_HIT && !s->counted )
 	{	// the cooldown runs from the effect on; the server's own count is what decides
 		s->counted = qtrue;
 		BG_ExpForce_SetCooldown( &cooldowns, s->net, s->time, BG_ExpForce_Scale( d->cooldownMs, cooldownScale ) );
 		BG_ExpForce_SetGlobal( &cooldowns, s->time, BG_ExpForce_Scale( Q_max( globalMs, d->globalMs ), cooldownScale ) );
+		ShareCooldowns();
 	}
 }
 
@@ -599,6 +757,17 @@ qboolean CG_ExpForceStock( const centity_t *cent )
 	return qtrue;
 }
 
+/* An archived cvar that changes makes the engine write its config file: not in the middle of a fight, but when a menu or the console is
+   open, he is dead or the map is over */
+static void KeepChoice( void )
+{
+	if ( selectedNew && ( trap->Key_GetCatcher() || cg.snap->ps.stats[STAT_HEALTH] <= 0 || cg.snap->ps.pm_type == PM_INTERMISSION ) )
+	{
+		selectedNew = qfalse;
+		trap->Cvar_Set( "cg_expandedForceSelected", selectedName );
+	}
+}
+
 /*
 	every frame, after the entities
 */
@@ -617,8 +786,9 @@ void CG_ExpForceFrame( void )
 	if ( cooldownsOf != cg.snap->ps.clientNum )
 	{
 		cooldownsOf = cg.snap->ps.clientNum;
-		memset( &cooldowns, 0, sizeof( cooldowns ) );
+		ForgetCooldowns();
 	}
+	KeepCooldowns();
 	for ( i = 0; i < MAX_SHOWN; i++ )
 	{
 		xfShown_t *s = &shown[i];
@@ -659,6 +829,8 @@ void CG_ExpForceFrame( void )
 		}
 	}
 	frame++;
+	CG_ExpForce_WheelFrame();
+	KeepChoice();
 }
 
 /* map_restart: the effects are gone already (CG_SwtorFx_Reset) */
@@ -666,12 +838,27 @@ void CG_ExpForceReset( void )
 {
 	memset( shown, 0, sizeof( shown ) );
 	memset( cosmetic, 0, sizeof( cosmetic ) );
-	memset( &cooldowns, 0, sizeof( cooldowns ) );
+	ForgetCooldowns();
+	CG_ExpForce_CloseWheel();
 }
 
 /*
 	the selection and its line on the screen
 */
+void CG_ExpForce_Choose( int net )
+{
+	if ( CG_ExpForce_Order( net ) < 0 )
+	{
+		return;
+	}
+	selected = net;
+	if ( strcmp( selectedName, BG_ExpForce_NetName( net ) ) )
+	{
+		Q_strncpyz( selectedName, BG_ExpForce_NetName( net ), sizeof( selectedName ) );
+		selectedNew = qtrue;
+	}
+}
+
 static void Select( int way )
 {
 	int net, best = 0, first = 0;
@@ -681,24 +868,27 @@ static void Select( int way )
 		trap->Print( "This server has no expanded Force powers\n" );
 		return;
 	}
+	if ( CG_ExpForce_WheelTurn( way ) )
+	{
+		return;
+	}
 	for ( net = 1; net <= BG_ExpForce_Count(); net++ )
 	{
-		const int o = Order( net );
+		const int o = CG_ExpForce_Order( net );
 		if ( o < 0 )
 		{
 			continue;
 		}
-		if ( !first || ( o - Order( first ) ) * way < 0 )
+		if ( !first || ( o - CG_ExpForce_Order( first ) ) * way < 0 )
 		{	// where it begins again
 			first = net;
 		}
-		if ( selected && ( o - Order( selected ) ) * way > 0 && ( !best || ( o - Order( best ) ) * way < 0 ) )
+		if ( selected && ( o - CG_ExpForce_Order( selected ) ) * way > 0 && ( !best || ( o - CG_ExpForce_Order( best ) ) * way < 0 ) )
 		{
 			best = net;
 		}
 	}
-	selected = best ? best : first;
-	Q_strncpyz( selectedName, BG_ExpForce_NetName( selected ), sizeof( selectedName ) );
+	CG_ExpForce_Choose( best ? best : first );
 }
 
 void CG_NextExpandedForce_f( void )
@@ -725,26 +915,63 @@ void CG_ExpandedForceUp_f( void )
 	trap->SendConsoleCommand( "-expandedforce\n" );
 }
 
-void CG_DrawExpandedForce( void )
+/* One picture for a power: its "icon", or gfx/expforce/<its name>, or a square in the colour of its category with two letters. The menus
+   have the same (ui_expforce.c) */
+void CG_ExpForce_Icon( int net, float x, float y, float size, float alpha )
 {
-	const expForceDef_t	*d = BG_ExpForce_Net( selected );
+	const expForceDef_t	*d = BG_ExpForce_Net( net );
+	const float			w = size * cgs.widthRatioCoef, edge = cgs.widthRatioCoef, scale = size * 0.028f;
+	vec4_t				back = { 0, 0, 0, 0 }, rim = { 1, 1, 1, 0 }, white = { 1, 1, 1, 0 };
+	char				two[3];
+
+	if ( net < 1 || net > MAX_EXPFORCE )
+	{
+		return;
+	}
+	if ( icons[net] < 0 )
+	{
+		icons[net] = d && d->icon[0] ? trap->R_RegisterShaderNoMip( d->icon ) : 0;
+		if ( !icons[net] && BG_ExpForce_NetName( net )[0] )
+		{
+			icons[net] = trap->R_RegisterShaderNoMip( va( EXPFORCE_ICONS "/%s", BG_ExpForce_NetName( net ) ) );
+		}
+	}
+	rim[3] = white[3] = alpha;
+	if ( icons[net] )
+	{
+		trap->R_SetColor( white );
+		CG_DrawPic( x, y, w, size, icons[net] );
+		trap->R_SetColor( NULL );
+		return;
+	}
+	BG_ExpForce_Square( d, BG_ExpForce_NetName( net ), back, rim, two );
+	back[3] *= alpha;
+	CG_FillRect( x, y, w, size, back );
+	CG_FillRect( x, y, w, 1, rim );
+	CG_FillRect( x, y + size - 1, w, 1, rim );
+	CG_FillRect( x, y, edge, size, rim );
+	CG_FillRect( x + w - edge, y, edge, size, rim );
+	CG_Text_Paint( x + ( w - CG_Text_Width( two, scale, FONT_SMALL ) ) * 0.5f, y + ( size - CG_Text_Height( two, scale, FONT_SMALL ) ) * 0.5f, scale, white,
+		two, 0, 0, 0, FONT_SMALL );
+}
+
+static void DrawLine( void )
+{
+	const expForceDef_t	*d = BG_ExpForce_Net( selected ), *cast;
 	vec4_t				back = { 0, 0, 0, 0.4f }, bar = { 0.75f, 0.35f, 0.95f, 0.8f }, wait = { 0.6f, 0.6f, 0.6f, 1 }, ready = { 1, 1, 1, 1 };
 	char				text[EXPFORCE_ID + 16];
 	int					i, left;
 
-	if ( !on || !cg_expandedForceHud.integer || !cg.snap || cg.snap->ps.stats[STAT_HEALTH] <= 0 )
-	{
-		return;
-	}
 	for ( i = 0; i < MAX_SHOWN; i++ )
 	{
 		const xfShown_t *s = &shown[i];
-		if ( s->used && !s->gone && s->caster == cg.snap->ps.clientNum && ( s->state == EFS_CAST || s->state == EFS_CHANNEL ) && s->length > 0 )
+		if ( s->used && !s->gone && s->caster == cg.snap->ps.clientNum && ( s->state == EFS_CAST || s->state == EFS_CHANNEL ) && s->length > 0
+			&& ( cast = BG_ExpForce_Net( s->net ) ) != NULL && cast->kind != EFK_CINEMATIC )
 		{
 			const float f = Com_Clamp( 0, 1, (float)( cg.time - s->time ) / s->length );
 			CG_FillRect( 260, 412, 120, 5, back );
 			CG_FillRect( 260, 412, 120 * ( s->state == EFS_CHANNEL ? 1 - f : f ), 5, bar );
-			d = BG_ExpForce_Net( s->net );
+			d = cast;
 			break;
 		}
 	}
@@ -755,4 +982,17 @@ void CG_DrawExpandedForce( void )
 	left = BG_ExpForce_CooldownLeft( &cooldowns, BG_ExpForce_NetByName( d->id ), cg.time );
 	Com_sprintf( text, sizeof( text ), left > 0 ? "%s  %.1f" : "%s", d->name, left * 0.001f );
 	CG_Text_Paint( 320 - CG_Text_Width( text, 0.5f, FONT_SMALL ) * 0.5f, 398, 0.5f, left > 0 ? wait : ready, text, 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_SMALL );
+}
+
+void CG_DrawExpandedForce( void )
+{
+	if ( !on || !cg.snap || cg.snap->ps.stats[STAT_HEALTH] <= 0 )
+	{
+		return;
+	}
+	if ( cg_expandedForceHud.integer )
+	{
+		DrawLine();
+	}
+	CG_ExpForce_DrawExtras();
 }

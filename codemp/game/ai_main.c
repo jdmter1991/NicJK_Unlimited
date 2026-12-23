@@ -5598,7 +5598,6 @@ static void BotInputToUserCommand_Cliff(bot_state_t* bs, bot_input_t* bi, usercm
 void BotInputToUserCommand(bot_state_t* bs, bot_input_t* bi, usercmd_t* ucmd, int delta_angles[3], int time, int useTime) {
 	BotInputToUserCommand_Head(bs, bi, ucmd, delta_angles, time, useTime);
 	BotInputToUserCommand_Cliff(bs, bi, ucmd);
-	Bot_ExpandedForceCmd(bs, ucmd);
 }
 
 static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercmd_t* ucmd, int delta_angles[3], int time, int useTime) {
@@ -6095,6 +6094,7 @@ static void BotUpdateInput_Head(bot_state_t* bs, int time, int elapsed_time, bot
 static void BotUpdateInput_Tail(bot_state_t* bs, bot_input_t* bi) {
 	int j;
 	BotInputToUserCommand_Cliff(bs, bi, &bs->lastucmd);
+	Bot_ExpandedForceCmd(bs, &bs->lastucmd);
 	//subtract the delta angles
 	for (j = 0; j < 3; j++) {
 		bs->viewangles[j] = AngleMod(bs->viewangles[j] - SHORT2ANGLE(bs->cur_ps.delta_angles[j]));

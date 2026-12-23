@@ -322,6 +322,7 @@ void CGVM_CameraShake( void ) {
 
 extern int CL_GetValueForHidden( const char *s ); //cl_parse.cpp
 extern qboolean cl_bUseFighterPitch; //cl_input.cpp
+extern void ExpForce_Wheel( qboolean open, float *x, float *y ); //cl_expforce.cpp
 int CM_LoadSubBSP( const char *name, qboolean clientload ); //cm_load.cpp
 void FX_FeedTrail( effectTrailArgStruct_t *a ); //FxPrimitives.cpp
 
@@ -1940,7 +1941,8 @@ void CL_BindCGame( void ) {
 		cgi.ext.SWTORFX_Place					= CL_SwtorFx_Place;
 		cgi.ext.SWTORFX_Param					= CL_SwtorFx_Param;
 		cgi.ext.SWTORFX_Figure					= CL_SwtorFx_Figure;
-		Cvar_Get( "nicjk_cgext", "3", CVAR_ROM ); // tells the cgame the ext calls above exist
+		cgi.ext.ExpForce_Wheel					= ExpForce_Wheel;
+		Cvar_Get( "nicjk_cgext", "4", CVAR_ROM ); // tells the cgame the ext calls above exist
 
 		GetCGameAPI = (GetCGameAPI_t)cgvm->GetModuleAPI;
 		ret = GetCGameAPI( CGAME_API_VERSION, &cgi );

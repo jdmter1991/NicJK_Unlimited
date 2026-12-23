@@ -40,6 +40,7 @@ USER INTERFACE MAIN
 #include "qcommon/qfiles.h"
 #include "qcommon/game_version.h"
 #include "ui_force.h"
+#include "ui_expforce.h"
 #include "cgame/animtable.h" //we want this to be compiled into the module because we access it in the shared module.
 #include "game/bg_saga.h"
 #include "ui_shared.h"
@@ -3165,6 +3166,9 @@ static void UI_OwnerDraw(float x, float y, float w, float h, float text_x, float
 
   switch (ownerDraw)
   {
+	case UI_EXPFORCE_DETAIL:
+		UI_ExpForce_DrawDetail(&rect, scale, color, iMenuFont);
+		break;
     case UI_HANDICAP:
       UI_DrawHandicap(&rect, scale, color, textStyle, iMenuFont);
       break;
@@ -7648,6 +7652,10 @@ static void UI_RunMenuScript(char **args)
 			UI_MapCountByGameType(qfalse);
 			Menu_SetFeederSelection(NULL, FEEDER_ALLMAPS, gUISelectedMap, "createserver");
 			uiForceRank = trap->Cvar_VariableValue("g_maxForceRank");
+		} else if (Q_stricmp(name, "expforce") == 0) {	// NicJK: the expanded Force powers
+			if (String_Parse(args, &name2)) {
+				UI_ExpForce_Script(name2);
+			}
 		} else if (Q_stricmp(name, "saveControls") == 0) {
 			Controls_SetConfig();
 		} else if (Q_stricmp(name, "loadControls") == 0) {
@@ -9623,6 +9631,9 @@ static int UI_FeederCount(float feederID)
 
 	switch ( (int)feederID )
 	{
+		case FEEDER_EXPFORCE:
+			return UI_ExpForce_Count();
+
 		case FEEDER_SABER_SINGLE_INFO:
 
 			for (i=0;i<MAX_SABER_HILTS;i++)
@@ -9955,7 +9966,11 @@ static const char *UI_FeederItemText(float feederID, int index, int column,
 	static int lastTime = 0;
 	*handle1 = *handle2 = *handle3 = -1;
 
-	if (feederID == FEEDER_SABER_SINGLE_INFO)
+	if (feederID == FEEDER_EXPFORCE)
+	{
+		return UI_ExpForce_Text( index, column );
+	}
+	else if (feederID == FEEDER_SABER_SINGLE_INFO)
 	{
 		//char *saberProperName=0;
 		UI_SaberProperNameForSaber( saberSingleHiltInfo[index], info );
@@ -10551,7 +10566,11 @@ qboolean UI_FeederSelection(float feederFloat, int index, itemDef_t *item)
 	static char info[MAX_STRING_CHARS];
 	const int feederID = feederFloat;
 
-	if (feederID == FEEDER_Q3HEADS)
+	if (feederID == FEEDER_EXPFORCE)
+	{
+		UI_ExpForce_Select( index );
+	}
+	else if (feederID == FEEDER_Q3HEADS)
 	{
 		int actual = 0;
 		UI_SelectedTeamHead(index, &actual);

@@ -6,6 +6,7 @@
 
 #define EXPFORCE_DIR			"ext_data/forceabilities"
 #define EXPFORCE_EXT			".ability"
+#define EXPFORCE_ICONS			"gfx/expforce"	// pictures from the user's own package (tools/swtorfx/pack.py), never shipped
 
 #define MAX_EXPFORCE			255			// numbers 1 to 255 on the network, 0 = none
 #define MAX_EXPFORCE_VISUALS	255
@@ -49,6 +50,24 @@ typedef enum { EFV_CASTER, EFV_PROJECTILE, EFV_IMPACT, EFV_TARGET, EFV_END, EFV_
 #define EFU_PLAYER		1
 #define EFU_BOT			2
 #define EFU_NPC			4
+
+// why a player may not use a power at all. What changes from one second to the next (cooldown, Force, his health) is not in it. The
+// server sends the number of each power as a letter from 'a' on ("xfs <classes> <letters>", g_expforce.c), so the order stays
+typedef enum {
+	EFP_OK,
+	EFP_NOT_FOR,
+	EFP_TAKEN,
+	EFP_SWITCHED_OFF,
+	EFP_GRANT,
+	EFP_BOSS,
+	EFP_DARK,
+	EFP_LIGHT,
+	EFP_CLASS,
+	EFP_FORBIDDEN,		// g_forcePowerDisable has the power of the game that it follows
+	EFP_NUM
+} expForcePermission_t;
+
+typedef enum { EFA_READY, EFA_COOLDOWN, EFA_FORCE, EFA_NO } expForceAvailable_t;	// what a client shows of it
 
 typedef enum { EFB_NONE, EFB_LIGHTNING, EFB_DRAIN, EFB_NUM } expForceBeam_t;	// the game's own beam (activeForcePass)
 typedef enum { EFC_LIGHTNING, EFC_DRAIN, EFC_NUM } expForceCosmetic_t;			// powers of the game that can wear other visuals
@@ -104,12 +123,14 @@ extern const char *const	bgExpForceWheelNames[EFW_NUM + 1];
 extern const char *const	bgExpForceSlotNames[EFV_NUM + 1];
 extern const char *const	bgExpForceClassNames[];
 extern const char *const	bgExpForceUserNames[];
+extern const char *const	bgExpForcePermissionNames[EFP_NUM + 1];		// "<the power> ..."
 
 // the registry
 void						BG_ExpForce_Clear( void );
 int							BG_ExpForce_ParseText( const char *text, const char *file );	// how many errors
 qboolean					BG_ExpForce_Activate( int mode, const char *profile );			// after all files. qfalse: no such profile
 int							BG_ExpForce_Find( const char *id );								// index, or -1
+qboolean					BG_ExpForce_GoodId( const char *id );							// a-z 0-9 _ and not too long: nothing else goes into a command
 const expForceVisual_t *	BG_ExpForce_Visual( const char *name );
 const expForceProfile_t *	BG_ExpForce_Profile( const char *name );
 qboolean					BG_ExpForce_InList( const char *list, const char *id );
@@ -151,8 +172,10 @@ int							BG_ExpForce_CooldownLeft( const expForceCooldowns_t *cd, int net, int 
 
 int							BG_ExpForce_Scale( int value, float scale );					// a cost, a time or damage by a server's scale
 int							BG_ExpForce_StartCost( const expForceDef_t *def, float scale );	// what must be there to begin: the start and the first tick
+void						BG_ExpForce_Square( const expForceDef_t *def, const char *name, vec4_t back, vec4_t rim, char two[3] );	// the look of one without a picture
+expForceAvailable_t			BG_ExpForce_Available( int permission, int cooldownLeft, int force, int startCost );	// force -1 = not known
 
-#if defined(_GAME) || defined(_CGAME)
+#if defined(_GAME) || defined(_CGAME) || defined(UI_BUILD)
 void						BG_ExpForce_LoadFiles( void );
 #endif
 
@@ -191,4 +214,6 @@ qboolean	ExpForce_NPCThink( struct gentity_s *npc, float enemyDist );	// qtrue: 
 void		ExpForce_NPCKey( struct gentity_s *npc, const char *value );	// "expandedForce" in a .npc file
 void		Bot_ExpandedForce( struct bot_state_s *bs );
 void		Bot_ExpandedForceCmd( struct bot_state_s *bs, usercmd_t *cmd );
+const char	*Bot_ExpandedForceWhy( int client );						// NULL = no bot
+const char	*ExpForce_Tally( int client );								// casts, refused presses and the last reason
 #endif

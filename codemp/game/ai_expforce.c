@@ -64,10 +64,16 @@ qboolean ExpForce_NPCThink( gentity_t *npc, float enemyDist )
 	return d->move == EFM_STOP ? qtrue : qfalse;
 }
 
+typedef enum { BEW_BEGINS, BEW_OFF, BEW_NO_ENEMY, BEW_SIGHT, BEW_HANDS, BEW_SEQUENCE, BEW_CLOSE, BEW_NOTHING, BEW_CHANCE, BEW_AIM, BEW_NUM } botExpForceWhy_t;
+static const char *const botExpForceWhy[BEW_NUM] = { "begins", "off or dead", "no enemy", "out of sight", "hands busy", "in a sequence", "too close", "nothing fits",
+	"not this time", "looks elsewhere" };
+
 typedef struct botExpForce_s {
 	int			net;				// the key it holds, 0 = none
 	int			since, until, next;
 	qboolean	parity;
+	int			counts[BEW_NUM];	// what his looks came to, for "expforce bots"
+	int			last;
 } botExpForce_t;
 static botExpForce_t	plans[MAX_CLIENTS];
 
@@ -124,6 +130,7 @@ void Bot_ExpandedForce( bot_state_t *bs )
 	if ( !ExpForce_On() || !g_expandedforcepowers_bots.integer || !self->client || self->health <= 0 )
 	{
 		plan->net = 0;
+		plan->last = BEW_OFF;
 		return;
 	}
 	if ( plan->net )
@@ -140,9 +147,12 @@ void Bot_ExpandedForce( bot_state_t *bs )
 		return;
 	}
 	plan->next = level.time + Q_irand( 350, 650 );
-	if ( !enemy || !enemy->client || enemy->health <= 0 || !bs->frame_Enemy_Vis || self->client->ps.weaponTime > 0
-		|| self->client->ps.forceHandExtend != HANDEXTEND_NONE || bs->seqType || bs->seqPrepUntil > level.time )
+	plan->last = !enemy || !enemy->client || enemy->health <= 0 ? BEW_NO_ENEMY : !bs->frame_Enemy_Vis ? BEW_SIGHT
+		: self->client->ps.weaponTime > 0 || self->client->ps.forceHandExtend != HANDEXTEND_NONE ? BEW_HANDS
+		: bs->seqType || bs->seqPrepUntil > level.time ? BEW_SEQUENCE : BEW_BEGINS;
+	if ( plan->last != BEW_BEGINS )
 	{
+		plan->counts[plan->last]++;
 		return;
 	}
 	for ( net = 1; net <= BG_ExpForce_Count(); net++ )
@@ -156,6 +166,8 @@ void Bot_ExpandedForce( bot_state_t *bs )
 	}
 	if ( !best || Q_irand( 1, 100 ) > bestValue )
 	{
+		plan->last = best ? BEW_CHANCE : bs->frame_Enemy_Len < 160 ? BEW_CLOSE : BEW_NOTHING;
+		plan->counts[plan->last]++;
 		return;
 	}
 	if ( BG_ExpForce_Net( best )->target == EFT_ENEMY || BG_ExpForce_Net( best )->target == EFT_AIM )
@@ -165,10 +177,13 @@ void Bot_ExpandedForce( bot_state_t *bs )
 		AngleVectors( self->client->ps.viewangles, forward, NULL, NULL );
 		if ( DotProduct( forward, dir ) < cosf( DEG2RAD( BG_ExpForce_Net( best )->aim ) ) || !ExpForce_Reaches( self, best, enemy ) )
 		{
+			plan->last = BEW_AIM;
+			plan->counts[BEW_AIM]++;
 			return;
 		}
 	}
 	plan->net = best;
+	plan->counts[BEW_BEGINS]++;
 	plan->since = level.time;
 	plan->until = level.time + BG_ExpForce_Net( best )->castMs + BG_ExpForce_Net( best )->channelMs + 300;
 	plan->parity = plan->parity ? qfalse : qtrue;
@@ -190,4 +205,27 @@ void Bot_ExpandedForceCmd( bot_state_t *bs, usercmd_t *cmd )
 	{
 		cmd->forwardmove = cmd->rightmove = cmd->upmove = 0;
 	}
+}
+
+/* what a bot's last look came to, for the developer command. NULL: no bot */
+const char *Bot_ExpandedForceWhy( int client )
+{
+	const gentity_t		*ent = &g_entities[client];
+	const botExpForce_t	*plan = &plans[client];
+	static char			text[512];
+	int					i;
+
+	if ( !ent->inuse || !ent->client || !( ent->r.svFlags & SVF_BOT ) )
+	{
+		return NULL;
+	}
+	Com_sprintf( text, sizeof( text ), "%s: %s, now \"%s\"", ent->client->pers.netname, ExpForce_Tally( client ), botExpForceWhy[plan->last] );
+	for ( i = 0; i < BEW_NUM; i++ )
+	{
+		if ( plan->counts[i] )
+		{
+			Q_strcat( text, sizeof( text ), va( ", %s %d", botExpForceWhy[i], plan->counts[i] ) );
+		}
+	}
+	return text;
 }

@@ -780,6 +780,48 @@
 
 		itemDef 
 		{
+			name				nicjkExpButton21
+			style				WINDOW_STYLE_SHADER
+			rect 				285 243 270 20 
+			background			"gfx/menus/menu_blendbox"	
+			forecolor			1 1 1 1
+			visible				0
+			decoration
+		}
+
+		itemDef 
+		{
+			name				nicjkExpItem21
+			group				grpsettings
+			type				ITEM_TYPE_BUTTON
+			style				WINDOW_STYLE_EMPTY
+			text				"Powers of Other Games..."
+			descText			"Force powers of other games beside the game's own: which ones and how strong."
+			rect				285 243 270 20 
+			textalign			ITEM_ALIGN_CENTER
+			textalignx			135
+			textaligny			0
+			font				4
+			textscale			1
+			forecolor			1 1 1 1
+			visible				1  
+			action 
+			{ 
+				play 			"sound/interface/button1.wav" ;
+				uiScript		expforce server ;
+			}
+			mouseEnter 
+			{ 
+				show 			nicjkExpButton21
+			}
+			mouseExit 
+			{ 
+				hide 			nicjkExpButton21
+			}
+		}
+
+		itemDef 
+		{
 			name				nicjkexp_jk2note
 			group				none
 			text				"Greyed out: the JK2 1.02 saber system has none of these"

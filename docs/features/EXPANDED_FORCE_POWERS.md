@@ -8,7 +8,8 @@ effects come from the user's own installation (see `docs/swtorfx.md`). Without t
 
 ## Server
 
-`exec nicjk_expandedforce.cfg` is a working example with every setting.
+`exec nicjk_expandedforce.cfg` is a working example with every setting. In the menus: Controls > NicJK Options > Force > Server,
+or "Powers of Other Games" in the NicJK Expanded Options of the advanced server settings, which leads to the same page.
 
 | Setting | Default | |
 |---|---|---|
@@ -42,19 +43,35 @@ absorb and saber blocking all count. The strictest rule wins.
 
 | | |
 |---|---|
+| Controls > NicJK Options > Force | "Force": the look and the screen. "Powers": the powers of this server, with what each does and why one is not for you; from there into a quick slot. "Keys": the keys below |
 | `bind mouse4 "+expandedforce swtor_force_lightning"` | for as long as the key is held |
 | `bind F2 "useforcepower dark_blast_playable"` | once. Again while it lasts: stops it. Without a name: lists them |
 | `bind F3 "useforcepower dark_blast_cinematic_playable"` | the blast of the cutscene with Valkorion and Marr. Like the other one it needs a grant: `expforce give <player> <power>`, or the profile `sandbox` |
 | `expandedforcenext`, `expandedforceprev`, `+expandedforceselected` | choose one, and use the chosen one |
-| `cg_expandedForceHud 0` | hides the line with its name, cooldown and cast bar |
+| `cg_expandedForceSlot1` to `8` | the id of a power each: the quick slots. They stay when another server does not have the power |
+| `bind mouse5 "+expandedforceslot 1"` | uses the power of that slot for as long as the key is held |
+| `expandedforceslot 1 swtor_force_lightning`, `expandedforceslot 1 none` | fills or empties a slot. Without a power: says what is in it |
+| `bind mouse3 "+expandedforcewheel"` | the wheel: hold the key, choose with the mouse, let go. You keep walking. First the quick slots, then the powers by category; the keys of `expandedforcenext` and `expandedforceprev` turn its pages. An open menu, the console, the chat or death close it without a choice |
+| `cg_expandedForceWheelUse 1` | letting go of the wheel also uses the power once |
+| `cg_expandedForceHud` | 0 = nothing, 1 = a line with the chosen power, its cooldown and the cast bar, 2 = also the quick slots at the bottom |
+| `cg_expandedForceSelected` | the power chosen last; the game writes it |
 | `cg_swtorForceVisuals 1` | the game's own Lightning and Drain look like the powers in the `cosmetic default` block (2: `cosmetic custom`), on any server. Only the look; where no effect is installed they stay as they are |
 
 The server decides about everything; the client sends which power and whether the key is held, in bits 18 to 27 of the command's buttons.
 A server and a connection without the 32-bit buttons cannot carry them. Clients with another cgame see the pose, the sounds, the game's own
 beam and the impact. Who follows a player sees what that player's client is sent.
 
+A power that you may not use is grey, in the menu with the reason: the side, the class, a grant, a boss, or `g_forcePowerDisable`. The
+server says so and changes it while you play.
+
 At least 500 ms lie between two beginnings. A key that goes down while the last power still holds the hands waits for them, up to a second.
 Blocking with the saber ends what the hands do. A projectile that has left them flies on, also when its caster blocks, dies or is teleported.
+
+### Pictures
+
+NicJK ships none. A power without one gets a square in the colour of its category with two letters; its edge is red for the dark side, blue for
+the light side and white for the others. A picture is `gfx/expforce/<id>.png`, or the path in the power's `icon`, without an ending. Pictures
+from your own installation of SWTOR belong to that game: do not publish them.
 
 ## Maps, scripts and NPCs
 
@@ -119,6 +136,17 @@ from it) or `nicjk` (ours). One without it is an error.
 `allow "<ids>"`, `deny "<ids>"`, `grant "<ids>"`; an id may end in `*`. `set <power> <key> <value>` counts in mode 2 only, also for `visual`.
 The kind, the name and the `power` cannot be changed.
 
+## Between the modules
+
+| | |
+|---|---|
+| `xfs <classes> <letters>` | server command to one player: the classes that he has as bits, then for each power by its number a letter, `a` = he may use it, others: `expForcePermission_t` in `bg_expforce.h`. Sent when it changes. A letter that a client does not know counts as `a`; the server decides in any case |
+| `cg_expforceState`, `cg_expforceCooldowns` | cgame writes them for the menus, which are another module. The first has the hash of the powers and `sv_serverid`, so that it does not count for another map; it is written again when `sv_serverid` changes, because after a `map_restart` the letters may come first. The second has the clock (0 while the game stands: alone with bots an open menu pauses it) and the ms that were left then |
+| `nicjk_cgext` 4 | the engine has `ExpForce_Wheel`: while it is on, the mouse goes to the wheel and not to the view. With an older engine the next and previous keys move the pick |
+
+`xfs` goes only to clients that say that they know the powers. One that knows them but not `xfs` (a build of this branch from before it) prints
+"Unknown client game command: xfs" when it comes and works as before. A client with all this on an older server shows no reasons and no grey.
+
 ## Where the numbers come from
 
 - Times, cooldowns, costs, ranges and speeds marked `src` or `calc` were read from the records of an installed client.
@@ -129,7 +157,16 @@ The kind, the name and the `power` cannot be changed.
 - `DarkForceBlastProjectile` is not in the installed archives. The cinematic projectile needs it from a package made elsewhere; without it the
   fallback is shown.
 
+## What was tested
+
+- Verified by programs that run the real source files with stand-ins for the engine: the letters of `xfs`, slots, the pick and the closing of
+  the wheel, the list and its texts, the cooldowns in the menu while the game is paused, that all option pages load, that no item lies over
+  another and that no text is wider than its place.
+- Not seen in the game yet: menus, bar and wheel. That the bar at y 446 is free of the game's own displays is inferred from their positions.
+- Unknown: how they look with a changed `cg_hudFiles` or with much text in the chat.
+
 ## Not there yet
 
-SWTOR's own cast animations on the client (the powers use poses of the game), menus, favourites and loadouts, a choice of the class by the
-player, icons, `cg_swtorForceVisuals` for other powers than Lightning and Drain.
+SWTOR's own cast animations on the client (the powers use poses of the game), sets of quick slots for each class, a choice of the class by the
+player, a menu row for the quality of the effects (`cg_swtorFXQuality`), `cg_swtorForceVisuals` for other powers than Lightning and Drain,
+pictures of the powers in the package that `tools/swtorfx` makes.

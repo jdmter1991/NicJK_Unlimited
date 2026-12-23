@@ -196,3 +196,12 @@ compile_commands.json
 [Bb]uild*/
 cmake-build-*
 codemp/rd-vulkan/shaders/tools/compile_threaded.exe
+
+#############
+## Made from an installation of another game (tools/swtorfx/pack.py)
+#############
+/assets/**/swtorfx/
+assets/japro/gfx/expforce/
+*.swfx
+*.prt
+*.swmdl

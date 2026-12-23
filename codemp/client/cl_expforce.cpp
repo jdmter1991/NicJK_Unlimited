@@ -6,6 +6,8 @@ cl_expforce.cpp - NicJK: the keys of the expanded Force powers (g_expandedforcep
 
 The names stand in the server's config strings; its number for the power goes into bits 18 to 27 of the command's buttons
 (BUTTON_XFORCE_...), next to the aim of the same moment. The server decides about everything else.
+
+The cgame's wheel of powers (cg_expforce_ui.c) gets the way of the mouse from here while it is open.
 */
 #include "client.h"
 
@@ -17,6 +19,14 @@ static struct {
 	qboolean	waiting;		// no command has it yet: a short press counts too
 	qboolean	parity;
 } xf;
+
+static struct {
+	qboolean	open;
+	int			asked;			// when the cgame last did
+	float		x, y;
+} wheel;
+#define WHEEL_REACH		100.0f
+#define WHEEL_FORGOTTEN	250		// ms: the cgame no longer asks, the mouse turns the view again
 
 static const char *ServerString( int index )
 {
@@ -59,8 +69,13 @@ static int Names( const char *id )
 
 static void Press( const char *id, qboolean hold, int key )
 {
-	int net;
+	const int	net = Names( id );
+	const bool	works = ServerString( CS_NICJK_EXPFORCE )[0] == '1' && clc.serverUcmd32 && clc.userinfoUcmd32 && net;
 
+	if ( !works && key > 0 && key < MAX_KEYS && kg.keys[keynames[key].upper].repeats > 1 )
+	{	// the system repeats a key that is held: he was told already
+		return;
+	}
 	if ( ServerString( CS_NICJK_EXPFORCE )[0] != '1' )
 	{
 		Com_Printf( "This server has no expanded Force powers\n" );
@@ -76,7 +91,6 @@ static void Press( const char *id, qboolean hold, int key )
 		Names( NULL );
 		return;
 	}
-	net = Names( id );
 	if ( !net )
 	{
 		Com_Printf( "This server has no Force power \"%s\"\n", id );
@@ -138,6 +152,42 @@ void ExpForce_ReleaseInput( void )
 {
 	xf.net = 0;
 	xf.down = xf.waiting = qfalse;
+	wheel.open = qfalse;
+}
+
+/* from the cgame, in every frame while its wheel is open */
+void ExpForce_Wheel( qboolean open, float *x, float *y )
+{
+	if ( !open || !wheel.open )
+	{
+		wheel.x = wheel.y = 0;
+	}
+	wheel.open = open;
+	wheel.asked = Sys_Milliseconds();
+	*x = wheel.x;
+	*y = wheel.y;
+}
+
+/* qtrue: the wheel has taken it */
+qboolean ExpForce_WheelMouse( int dx, int dy )
+{
+	if ( wheel.open && Sys_Milliseconds() - wheel.asked > WHEEL_FORGOTTEN )
+	{
+		wheel.open = qfalse;
+	}
+	if ( !wheel.open )
+	{
+		return qfalse;
+	}
+	wheel.x += dx;
+	wheel.y += dy;
+	const float way = sqrtf( wheel.x * wheel.x + wheel.y * wheel.y );
+	if ( way > WHEEL_REACH )
+	{
+		wheel.x *= WHEEL_REACH / way;
+		wheel.y *= WHEEL_REACH / way;
+	}
+	return qtrue;
 }
 
 /* the last thing in CL_CmdButtons */

@@ -19,6 +19,8 @@ or nicjk (ours). docs/features/EXPANDED_FORCE_POWERS.md lists the keys.
 	#else
 		#include "cgame/cg_local.h"
 	#endif
+#elif defined(UI_BUILD)
+	#include "ui/ui_local.h"
 #endif
 #include <stddef.h>
 
@@ -58,6 +60,8 @@ const char *const bgExpForceWheelNames[] = { "damage", "control", "defense", "mo
 const char *const bgExpForceSlotNames[] = { "caster", "projectile", "impact", "target", "end", NULL };
 const char *const bgExpForceClassNames[] = { "knight", "consular", "trooper", "smuggler", "warrior", "inquisitor", "hunter", "agent", NULL };
 const char *const bgExpForceUserNames[] = { "player", "bot", "npc", NULL };
+const char *const bgExpForcePermissionNames[] = { "", "is not for players", "was taken from you", "is switched off for bots or NPCs", "has to be granted",
+	"belongs to a boss", "is of the dark side", "is of the light side", "is not of your class", "is switched off on this server", NULL };
 static const char *const sideNames[] = { "neutral", "light", "dark", NULL };	// FORCE_LIGHTSIDE, FORCE_DARKSIDE
 static const char *const beamNames[] = { "none", "lightning", "drain", NULL };
 static const char *const cosmeticNames[] = { "lightning", "drain", NULL };
@@ -432,7 +436,7 @@ int BG_ExpForce_Classes( const char *names )
 	return NameBits( bgExpForceClassNames, names, bad, sizeof( bad ) );
 }
 
-static qboolean GoodId( const char *id )
+qboolean BG_ExpForce_GoodId( const char *id )
 {
 	const char *c;
 
@@ -950,7 +954,7 @@ static void ParseProfile( parser_t *ps, const char *name )
 		Q_strncpyz( ability, Token( ps, qfalse ), sizeof( ability ) );
 		Q_strncpyz( field, Token( ps, qfalse ), sizeof( field ) );
 		Token( ps, qfalse );
-		if ( !GoodId( ability ) || !field[0] || !ps->tok[0] )
+		if ( !BG_ExpForce_GoodId( ability ) || !field[0] || !ps->tok[0] )
 		{
 			ParseMsg( ps, qtrue, "set needs an ability, a key and a value" );
 			SkipLine( ps );
@@ -1002,7 +1006,7 @@ static void ParseCosmetic( parser_t *ps, const char *name )
 			break;
 		}
 		power = NameIndex( cosmeticNames, key );
-		if ( power < 0 || !GoodId( Token( ps, qfalse ) ) )
+		if ( power < 0 || !BG_ExpForce_GoodId( Token( ps, qfalse ) ) )
 		{
 			ParseMsg( ps, qtrue, power < 0 ? "%s cannot have other visuals" : "the visual of %s is missing", key );
 			SkipLine( ps );
@@ -1079,7 +1083,7 @@ int BG_ExpForce_ParseText( const char *text, const char *file )
 			continue;
 		}
 		Q_strncpyz( name, Token( &ps, qfalse ), sizeof( name ) );
-		if ( !GoodId( name ) )
+		if ( !BG_ExpForce_GoodId( name ) )
 		{
 			ParseMsg( &ps, qtrue, "'%s' is no id for this %s (a to z, 0 to 9 and _, up to %d characters)", name, type, EXPFORCE_ID - 1 );
 			SkipHead( &ps );
@@ -1468,7 +1472,7 @@ int BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part
 		while ( numNet < MAX_EXPFORCE && *NextWord( &parts[i], word, sizeof( word ) ) )
 		{
 			numNet++;
-			if ( !GoodId( word ) )
+			if ( !BG_ExpForce_GoodId( word ) )
 			{	// the client's commands are made with these names. Its number stays taken, but nobody can choose it
 				word[0] = 0;
 			}
@@ -1619,7 +1623,40 @@ int BG_ExpForce_StartCost( const expForceDef_t *def, float scale )
 	return BG_ExpForce_Scale( def->costStart, scale ) + ( def->firstTickMs ? 0 : BG_ExpForce_Scale( def->costTick, scale ) );
 }
 
-#if defined(_GAME) || defined(_CGAME)
+/* def NULL: this client has no file for it, then its name alone counts */
+void BG_ExpForce_Square( const expForceDef_t *def, const char *name, vec4_t back, vec4_t rim, char two[3] )
+{
+	static const float	colors[EFW_NUM][3] = { { .55f, .15f, .15f }, { .50f, .32f, .10f }, { .15f, .32f, .60f }, { .12f, .48f, .42f },
+							{ .20f, .48f, .20f }, { .42f, .20f, .58f } };
+	const char			*p = def ? def->name : name, *second;
+
+	VectorCopy( colors[def ? def->wheel : EFW_SPECIAL], back );
+	back[3] = 0.75f;
+	VectorSet( rim, 1, 1, 1 );
+	if ( def && def->side == FORCE_DARKSIDE )
+	{
+		VectorSet( rim, .9f, .2f, .2f );
+	}
+	else if ( def && def->side == FORCE_LIGHTSIDE )
+	{
+		VectorSet( rim, .3f, .5f, 1 );
+	}
+	for ( second = p; *second && *second != ' ' && *second != '_'; second++ );
+	while ( *second == ' ' || *second == '_' || *second == '(' )
+	{
+		second++;
+	}
+	two[0] = (char)toupper( (unsigned char)p[0] );
+	two[1] = !p[0] ? 0 : *second ? (char)toupper( (unsigned char)*second ) : p[1];
+	two[2] = 0;
+}
+
+expForceAvailable_t BG_ExpForce_Available( int permission, int cooldownLeft, int force, int startCost )
+{
+	return permission != EFP_OK ? EFA_NO : cooldownLeft > 0 ? EFA_COOLDOWN : force >= 0 && force < startCost ? EFA_FORCE : EFA_READY;
+}
+
+#if defined(_GAME) || defined(_CGAME) || defined(UI_BUILD)
 static char fileText[MAX_EXPFORCE_FILE];
 
 /* every file, in the file list's order */

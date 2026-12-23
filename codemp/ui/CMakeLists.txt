@@ -33,12 +33,14 @@ endif(WIN32)
 set(MPUIDefines ${MPSharedDefines} "UI_BUILD")
 
 set(MPUIGameFiles
+	"${MPDir}/game/bg_expforce.c"
 	"${MPDir}/game/bg_misc.c"
 	"${MPDir}/game/bg_saberLoad.c"
 	"${MPDir}/game/bg_saga.c"
 	"${MPDir}/game/bg_vehicleLoad.c"
 	"${MPDir}/game/bg_weapons.c"
 	"${MPDir}/game/anims.h"
+	"${MPDir}/game/bg_expforce.h"
 	"${MPDir}/game/bg_local.h"
 	"${MPDir}/game/bg_public.h"
 	"${MPDir}/game/bg_saga.h"
@@ -70,6 +72,7 @@ set(MPUIFiles ${MPUIFiles} ${MPUICommonSafeFiles})
 set(MPUIUIFiles
 	"${MPDir}/ui/ui_atoms.c"
 	"${MPDir}/ui/ui_cvar.c"
+	"${MPDir}/ui/ui_expforce.c"
 	"${MPDir}/ui/ui_force.c"
 	"${MPDir}/ui/ui_gameinfo.c"
 	"${MPDir}/ui/ui_main.c"
@@ -78,6 +81,7 @@ set(MPUIUIFiles
 	"${MPDir}/ui/ui_syscalls.c"
 	"${MPDir}/ui/keycodes.h"
 	"${MPDir}/ui/menudef.h"
+	"${MPDir}/ui/ui_expforce.h"
 	"${MPDir}/ui/ui_force.h"
 	"${MPDir}/ui/ui_local.h"
 	"${MPDir}/ui/ui_public.h"
