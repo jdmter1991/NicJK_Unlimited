@@ -42,10 +42,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install numpy
-      - run: cmake -S tests/rots -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=${{ github.workspace }}/bin -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${{ github.workspace }}/bin
-        shell: bash
+      - run: cmake -S tests/rots -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 4
-      - run: python tests/rots/run.py bin
+      - run: python tests/rots/run.py build/bin
 
   tools:
     name: Tools with Python ${{ matrix.python }}

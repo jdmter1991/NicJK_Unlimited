@@ -1,5 +1,5 @@
 # Test programs for the fighters of Revenge of the Sith, without the engine. Not part of the normal build:
-#	cmake -S tests/rots -B <folder> [-DROTS_SANITIZE=ON]
+#	cmake -S tests/rots -B <folder> [-DROTS_SANITIZE=ON]		the programs are in <folder>/bin
 # rots_replay plays one fighter from recorded input, duel plays two or more with hits and blocks, bots plays the computer
 # fighters of the game (ai_rots.c). All need a rots.dat, which
 # "python tools/rots/rots.py dat" makes from one's own copy of the game, or the made-up one of tools/rots/tests/made_up.py.
@@ -28,6 +28,7 @@ foreach(PROGRAM rots_replay duel bots)
 	target_include_directories(${PROGRAM} PRIVATE "${ROOT}/codemp" "${ROOT}/shared" "${ROOT}/lib/cJSON/include"
 		"${CMAKE_CURRENT_BINARY_DIR}/made")
 	target_compile_definitions(${PROGRAM} PRIVATE _GAME _CRT_SECURE_NO_WARNINGS)
+	set_target_properties(${PROGRAM} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin$<0:>")		# for every configuration
 	if(MSVC)
 		target_compile_options(${PROGRAM} PRIVATE /W4 /wd4100)
 		if(ROTS_SANITIZE)
