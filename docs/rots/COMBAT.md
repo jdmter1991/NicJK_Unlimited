@@ -115,6 +115,7 @@ These points are not in the original, or are not known for certain:
   own place changes. Who stands body against body with his victim therefore grasps nothing: Vader's grapple never holds a standing opponent there
   (15 of 15 recordings), and a kick after a counter shunt can pass beside him. NicJK measures hands and feet against the whole body, as both games do
   with blades. So Vader's grapple works; nearly everywhere else the result is the same.
+* **Yoda in a duel.** The original has no duels with Yoda. Its doubled damage of duels does not know his class; in NicJK it holds for him as for everybody.
 * **Shots of JA.** Which weapons count as heavy (only the super deflection turns them), and that a super deflection doubles the damage of the shot.
 * **Effects.** When and where something is to be seen or heard comes from the original's moves; what it is comes from JA and NicJK: blades,
   trails, sparks, lightning, sounds. The time never slows down, and the view stays your own. `rots_shows` lists what is shown otherwise.
