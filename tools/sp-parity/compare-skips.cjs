@@ -1,4 +1,4 @@
-// Compare paired intro use-button captures. A skip is a transition, not
+// Compare paired use-button captures. A skip is a transition, not
 // evidence that the full opening, normal route or gameplay was completed.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {extract,closed}=require('./trigger-report.cjs');
@@ -23,15 +23,31 @@ for(const spec of runs){
    assert(a.idx===i&&a.side===side&&a.skipMode&&!a.protectedRun&&a.status==='skip-return'&&a.skipAt&&a.hp>0);
    const instructions=text('inputs-'+i+'.txt').split(/\r?\n/);
    assert.equal(instructions.length,2);assert.equal(instructions[0],a.map);
-   const goal=instructions[1].split(' ').map(Number),[id,kind,delay]=goal;
-   assert.equal(kind,10);
-   assert.equal(id,{t1_rail:22,t1_sour:27,t2_dpred:46,taspir2:a.skipMode==='late'?104:103}[a.map]);
-   assert.equal(delay,a.skipMode==='late'?61000:10000);
+   const goal=instructions[1].split(' ').map(Number),[target,kind,param]=goal;
+   assert(goal.length===8&&goal.every(Number.isSafeInteger));
+   const control=a.skipMode==='control',id=control?70:target,delay=control?3000:param;
+   if(control){
+    assert.equal(a.map,'vjun1');assert.equal(target,1007);assert.equal(kind,15);
+   }else{
+    assert(a.skipMode==='early'||(a.skipMode==='late'&&a.map==='taspir2'));
+    assert.equal(kind,10);
+    assert.equal(id,{t1_rail:22,t1_sour:27,t2_dpred:46,taspir2:a.skipMode==='late'?104:103}[a.map]);
+    assert.equal(delay,a.skipMode==='late'?61000:10000);
+   }
    const site=plan.sites.find(v=>v.no===id&&v.map===a.map);
-   assert(site&&/\/intro_skip2?#/.test(site.key),'Unknown skip site');
+   assert(site&&(control?site.key==='vjun1/kyle_control_room_skip#1':/\/intro_skip2?#/.test(site.key)),'Unknown skip site');
    const log=text('step-'+i+'.log'),result=extract(plan,[goal],a,log);
    assert.deepEqual(result.issues,[]);
-   assert.equal(result.probes.length,0);
+   if(control){
+    // Prove the player reached the control room via the gameplay trigger,
+    // with both setup scripts live before the input was sent.
+    assert.equal(result.probes.length,1);
+    const probe=result.probes[0];
+    assert.equal(probe.id,target);assert(probe.phase&&probe.time<a.skipAt);
+    const room=result.found.filter(c=>c.start<a.skipAt&&c.trigger===target);
+    assert.deepEqual(room.map(c=>c.no),[68,69]);
+    assert(room[1].start>=probe.time);
+   }else assert.equal(result.probes.length,0);
    const uses=log.split('\n').filter(l=>l.startsWith('SPEED_SKIP '));
    assert.equal(uses.length,1);
    const [,map,t,no,actual]=uses[0].split(' ');

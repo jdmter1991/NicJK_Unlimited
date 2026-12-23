@@ -6,8 +6,10 @@ param(
  [ValidateRange(0,2)][int]$Skill=1,[switch]$TraceEscort,
  [ValidateRange(1,6)][int]$Speed=4,[string]$Maps='all',
  [ValidateSet('entry','route','survey','conveyors','dark','door','audit','opening','speedrun')][string]$Mode='route',[string]$Data=$PSScriptRoot,[string]$Probe='',
- [string]$RunRoot=$PSScriptRoot,[string]$SteamBin='',[switch]$Resume,[switch]$UseModelConfig,[switch]$TeleportTriggers)
+ [string]$RunRoot=$PSScriptRoot,[string]$SteamBin='',[switch]$Resume,[switch]$UseModelConfig,[switch]$TeleportTriggers,[switch]$FollowTransitions)
 $ErrorActionPreference='Stop'
+if($FollowTransitions -and (!$TeleportTriggers -or $Mode -ne 'speedrun' -or $Resume)){throw 'Use a fresh speedrun with TeleportTriggers.'}
+$originalChain=$env:NICJK_QA_CHAIN
 if($Mode -in 'dark','door' -and ($Maps -cne 'kor1' -or $Speed -ne 1)){throw 'Use -Maps kor1 -Speed 1 for the Korriban route'}
 $Data=(Resolve-Path -LiteralPath $Data).Path
 $Base=(Resolve-Path -LiteralPath $Base).Path
@@ -95,6 +97,7 @@ try{
   if($Mode -eq 'speedrun'){
    if(!$Probe -or (Test-Path -LiteralPath "$game\zzzzzz_camera_qa.pk3")){throw 'Use the speed probes and a clean home'}
    $driver='speed-drive.cjs'
+   $env:NICJK_QA_CHAIN=if($FollowTransitions){'1'}else{''}
    $env:NICJK_QA_SKILL=[string]$Skill
    $env:NICJK_QA_ESCORT=if($TraceEscort){'1'}else{'0'}
    $env:NICJK_QA_INPUT=(Resolve-Path "$Probe\$side").Path
@@ -122,7 +125,10 @@ try{
    & node @opts $client.Id
    $status=$LASTEXITCODE
    if($Mode -eq 'speedrun' -and $client.HasExited){"$side client exit code $($client.ExitCode)"|Add-Content -LiteralPath "$homeDir\process.log"}
-   if(!$client.WaitForExit(10000)){Stop-Process -Id $client.Id -Force;[void]$client.WaitForExit(4000)}
+   if(!$client.WaitForExit(30000)){
+    try{$client.Kill()}catch [System.InvalidOperationException]{if(!$client.HasExited){throw}}
+    if(!$client.WaitForExit(10000)){throw 'The previous test client did not exit.'}
+   }
    $client=$null
    if($status -ne 0 -and $status -ne 2){throw "Controller stopped with status $status"}
   }while($status -eq 2)
@@ -130,7 +136,11 @@ try{
  }
 }finally{
  try{
-  if($client -and !$client.HasExited){Stop-Process -InputObject $client -Force}
+  $env:NICJK_QA_CHAIN=$originalChain
+  if($client -and !$client.HasExited){
+   try{$client.Kill()}catch [System.InvalidOperationException]{if(!$client.HasExited){throw}}
+   [void]$client.WaitForExit(10000)
+  }
  }finally{
   # Another test session can append a reservation. Preserve its bytes.
   for($attempt=0;$attempt -lt 12;$attempt++){

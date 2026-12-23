@@ -18,11 +18,15 @@ const protectedRun=process.env.NICJK_QA_PROTECT==='1';
 if(protectedRun&&(!teleport||maps.length!==1||!['taspir2','vjun3'].includes(only)))throw Error('Protection is for isolated encounter probes only');
 const skipMode=process.env.NICJK_QA_INTRO_SKIP||'';
 const skipSites={t1_rail:22,t1_sour:27,t2_dpred:46,taspir2:skipMode==='late'?104:103};
-if(skipMode&&(!teleport||protectedRun||!['early','late'].includes(skipMode)||maps.some(m=>!skipSites[m]||(skipMode==='late'&&m!=='taspir2'))))throw Error('Use early on an intro skip map, or late on taspir2 only');
+if(skipMode==='control'){
+ if(!teleport||protectedRun||only!=='vjun1')throw Error('Control room skip requires a single vjun1 trigger run');
+}else if(skipMode&&(!teleport||protectedRun||!['early','late'].includes(skipMode)||maps.some(m=>!skipSites[m]||(skipMode==='late'&&m!=='taspir2'))))throw Error('Use early on an intro skip map, or late on taspir2 only');
 const darkChoice=teleport&&process.env.NICJK_QA_ROSH_CHOICE==='dark';
+const chain=process.env.NICJK_QA_CHAIN==='1';
+if(chain&&(!teleport||protectedRun||skipMode||escort||only==='all'||maps.length<2||new Set(maps).size!==maps.length||maps.slice(1).includes('taspir2')))throw Error('Use an explicit chain of different trigger maps. Start with Taspir II for a choice run.');
 const saved=fs.existsSync(results)?fs.readFileSync(results,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];
 let i=saved.length;
-if(saved.some((r,j)=>r.map!==maps[j]||r.side!==side||r.speed!==speed||r.requestedSkill!==skill||r.escort!==escort||!!r.protectedRun!==protectedRun||(r.skipMode||"")!==skipMode))throw Error('Resume original plan only');
+if(saved.some((r,j)=>r.map!==maps[j]||r.side!==side||r.speed!==speed||r.requestedSkill!==skill||r.escort!==escort||!!r.protectedRun!==protectedRun||!!r.chain!==chain||(r.skipMode||"")!==skipMode))throw Error('Resume original plan only');
 function write(f,s){
  fs.writeFileSync(f+'.tmp',s+'\n');
  for(let n=0;;n++){try{fs.renameSync(f+'.tmp',f);return}catch(e){
@@ -41,21 +45,45 @@ const archive=()=>{
   }
  }
 };
-function setup(){
- const m=maps[i],goals=routes[m];if(!goals)throw Error('No input plan for '+m);
+function table(m,index){
+ const goals=routes[m];if(!goals)throw Error('No input plan for '+m);
  let vals=teleport?goals:goals.map(([x,y,z,reach=53,action=0,ms=0])=>[x,y,z,reach,action,ms]);
  if(teleport&&vals.some(a=>a.length!==8))throw Error('Use trigger coordinates with the trigger probe');
  if(vals.some(a=>a.some(v=>!Number.isFinite(v))))throw Error('invalid goal');
  if(darkChoice&&m==='taspir2')vals=vals.map(a=>a[0]===1218?[1218,9,...a.slice(2)]:a);
- if(skipMode)vals=[[skipSites[m],10,skipMode==="late"?61000:10000,0,0,0,0,0]];
- write(input,[m,...vals.map(a=>a.join(' '))].join('\n'));
- write(path.join(out,'inputs-'+i+'.txt'),fs.readFileSync(input,'utf8'));
+ if(skipMode==='control'){
+  const approach=vals.find(v=>v[0]===1007);
+  if(!approach||approach[1]!==0)throw Error('Missing Vjun control room approach');
+  vals=[[1007,15,...approach.slice(2)]];
+ }else if(skipMode)vals=[[skipSites[m],10,skipMode==="late"?61000:10000,0,0,0,0,0]];
+ const rows=[m,...vals.map(a=>a.join(' '))].join('\n');
+ write(path.join(out,'inputs-'+index+'.txt'),rows+'\n');
+ return rows;
+}
+// A map transition can reset the pulse or elapsed clock. Only re-arm the
+// recorder after the DLL reports the next map. Carry the player's identity,
+// loadout, difficulty and alignment from the game without setting them.
+// OpenJK appends maptransition to the command buffer. A recursive vstr
+// inserts ahead of it forever. In continuous SP runs the game-side input
+// probe appends one pulse at a time, leaving room for the original exit.
+function pulse(){
+ const next='exec '+slot(i+1);
+ return 'set qaPulse "'+(chain&&sp?next:'wait 10;'+next+';vstr qaPulse')+'"';
+}
+function observeArrival(){
+ write(file(slot(i+1)),'// running');
+ const checks=['developer 1','g_ICARUSDebug 5','com_maxfps '+(speed===1?60:speed*20),'fixedtime '+(speed===1?0:50),'wait 12','mapname',skillName,'fixedtime','timescale',sp?'model':'headmodel','sex',sp?'g_saber\ng_saber2\ng_char_model':'saber1\nsaber2','which models/weapons2/saber_sidious_hd/saber_w.glm','echo SPEED_READY_'+i,pulse()];
+ write(file(slot(i)),checks.join('\n'));
+}
+function setup(){
+ const m=maps[i];
+ write(input,chain?maps.map(table).join('\n'):table(m,i));
  const mercy=sp&&teleport&&!darkChoice&&m==='taspir2';
  write(file(slot(i+1)),mercy?'vstr qaMercy\nset qaMercy ""':'// running');
  const h=sp?'set g_saber saber_sidious_hd\nset g_saber2 ""\nset g_saber_type single\nset g_saber_color red\nsex m\ng_char_model nicsithsidious_vanilla':'set saber1 saber_sidious_hd\nset saber2 none\nset color1 0\nsex male\nheadmodel nicsithsidious_vanilla/default\ncg_debugAnim 0';
  const late=sp&&m==='t2_rancor';
  const trace=teleport||process.env.NICJK_SPEED_POSES==='1';
- return ['echo SPEED_BEGIN_'+i,'fixedtime 0','timescale 1','g_ICARUSDebug 5','set '+skillName+' '+skill,late?'developer 0':'developer 1','model nicsithsidious_vanilla/default',h,!sp&&trace?'cg_debugAnim -2':'','set sv_crashStacks 1','devmap '+m,'wait '+(late?20:6),'developer 1','g_ICARUSDebug 5','com_maxfps '+(speed===1?60:speed*20),'fixedtime '+(speed===1?0:50),'wait 12',protectedRun?'wait 90\ngod':'',mercy?'set qaMercy ""':'','mapname',skillName,'fixedtime','timescale',sp?'model':'headmodel','sex',sp?'g_saber\ng_saber2\ng_char_model':'saber1\nsaber2\nwhich models/players/_humanoid/_humanoid.gla','which models/weapons2/saber_sidious_hd/saber_w.glm','echo SPEED_READY_'+i,'set qaPulse "wait 10;exec '+slot(i+1)+';vstr qaPulse"'].join('\n');
+ return ['echo SPEED_BEGIN_'+i,'fixedtime 0','timescale 1','g_ICARUSDebug 5','set '+skillName+' '+skill,late?'developer 0':'developer 1','model nicsithsidious_vanilla/default',h,!sp&&trace?'cg_debugAnim -2':'','set sv_crashStacks 1',sp&&teleport?'set qaFollowMaps '+Number(chain):'','devmap '+m,'wait '+(late?20:6),'developer 1','g_ICARUSDebug 5','com_maxfps '+(speed===1?60:speed*20),'fixedtime '+(speed===1?0:50),'wait 12',protectedRun?'wait 90\ngod':'',mercy?'set qaMercy ""':'','mapname',skillName,'fixedtime','timescale',sp?'model':'headmodel','sex',sp?'g_saber\ng_saber2\ng_char_model':'saber1\nsaber2\nwhich models/players/_humanoid/_humanoid.gla','which models/weapons2/saber_sidious_hd/saber_w.glm','echo SPEED_READY_'+i,pulse()].join('\n');
 }
 if(pid==='prepare'){
  // QA_FILE is compiled into each game DLL. A relocated probe otherwise
@@ -65,13 +93,13 @@ if(pid==='prepare'){
  if(!fs.readFileSync(dll).includes(Buffer.from(expected)))
   throw Error('Probe input path mismatch. Rebuild the '+side+' probe in '+path.dirname(input));
  archive();
- if(i>=maps.length||check()){console.log(-1);process.exit(0)}
+ if(i>=maps.length||check()||(chain&&saved.length)){console.log(-1);process.exit(0)}
  const local=sp?'':[1,2,3,4,5].map(k=>'set sv_master'+k+' ""\n').join('');
  write(file('route.cfg'),local+setup()+'\nvstr qaPulse');console.log(i);process.exit(0);
 }
 const now=Date.now,pause=ms=>new Promise(r=>setTimeout(r,ms));
 let cursor=0,pending='',r;
-function reset(){r={side,speed,requestedSkill:skill,escort,map:maps[i],idx:i,start:now(),ready:0,loaded:0,first:0,last:0,cam:false,frames:0,goals:0,total:0,starts:0,stops:0,voices:0,progress:0,lastEvent:0,events:[],exit:'',issues:[],profile:false};}
+function reset(){r={side,speed,chain,requestedSkill:skill,escort,map:maps[i],idx:i,start:now(),ready:0,loaded:0,first:0,last:0,cam:false,frames:0,goals:0,total:0,starts:0,stops:0,voices:0,progress:0,lastEvent:0,events:[],exit:'',issues:[],profile:false};}
 function consume(){
  if(!fs.existsSync(log))return;
  const size=fs.statSync(log).size;if(size<cursor)cursor=0;if(size===cursor)return;
@@ -83,6 +111,11 @@ function consume(){
   let s=line.replace(/\^[0-9]/g,'').replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /,'').trim();
   if(s==='SPEED_BEGIN_'+i)r.begun=true;
   if(!r.begun)continue;
+  if(chain&&r.from&&!r.arrived&&s.startsWith('SPEED_LOAD ')){
+   const [,map,,count]=s.split(' ');
+   if(map!==r.map||+count!==routes[r.map].length){r.failure='unexpected arrival '+map+' ('+count+' goals)';r.issues.push(r.failure);continue}
+   r.arrived=true;observeArrival();
+  }
   if(s.startsWith('SPEED_UNFINISHED ')){
    const [,time,goal,entity,hp]=s.split(' ').map(Number);
    (r.unfinished??=[]).push({time,goal,entity,hp});
@@ -102,20 +135,30 @@ function consume(){
   }
   if(skipMode&&s.startsWith('SPEED_SKIP '+r.map+' '))r.skipAt=Number(s.split(' ')[2]);
   if(s==='SPEED_READY_'+i)r.ready=now();
-  if(/^SPEED_EXIT /.test(s)&&s.split(' ')[1].toLowerCase().replace(/^maps\//,'').replace(/\.bsp$/,'')===r.map){r.exit=s.split(' ')[3];r.exitTime=+s.split(' ')[2];r.events.push(s);continue}
+  if(/^SPEED_EXIT /.test(s)&&s.split(' ')[1].toLowerCase().replace(/^maps\//,'').replace(/\.bsp$/,'')===r.map){r.exit=s.split(' ')[3];r.exitTime=+s.split(' ')[2];r.events.push(s);
+   if(chain&&r.loaded&&!r.death&&i+1<maps.length&&r.exit.toLowerCase()===maps[i+1]){
+    const from=r.map;save('exit-trigger');i++;reset();r.from=from;r.begun=true;
+   }else if(chain&&i+1<maps.length){
+    r.failure='unexpected exit '+r.exit+', expected '+maps[i+1];r.issues.push(r.failure);
+   }
+   continue;
+  }
   if(r.exit)continue;
   if(/^SPEED_SKILL -?\d+$/.test(s))r.skill=Number(s.split(' ')[1]);
   // The saber droid unlocks 121 only after combat. Keep a live duel
   // distinct from a stalled movement command or a new camera.
   if(teleport&&((r.map==='t1_surprise'&&/^SPEED_DUEL t1_surprise \d+ 730 \d+ \d+$/.test(s))||
     (r.map==='vjun3'&&/^SPEED_DUEL vjun3 \d+ (?:582|87) \d+ \d+$/.test(s))||
+    (r.map==='t3_bounty'&&/^SPEED_BOBA \d+ \d+ \d+ \d+ /.test(s))||
+    (r.map==='kor2'&&/^SPEED_DUEL kor2 \d+ 331 \d+ \d+$/.test(s))||
     (r.map==='taspir2'&&/^SPEED_DUEL taspir2 \d+ 1218 \d+ \d+$/.test(s))||
     (r.map==='t1_sour'&&/^SPEED_DUEL t1_sour \d+ (?:555|556|544) \d+ \d+$/.test(s))||
     (r.map==='yavin2'&&/^SPEED_DUEL yavin2 \d+ 126 \d+ \d+$/.test(s))||
     (r.map==='yavin1b'&&/^SPEED_DUEL yavin1b \d+ 21 \d+ \d+$/.test(s)))){
-   r.lastDuel=+s.split(' ')[2];
+   r.lastDuel=+s.split(' ')[s.startsWith('SPEED_BOBA ')?1:2];
   }
   if(teleport&&r.map==='taspir2'&&/^QA_CHOICE_MERCY \d+$/.test(s))r.mercyAt=+s.split(' ')[1];
+  if(teleport&&/^SPEED_ENGAGE \w+ \d+ \d+ [1-9]\d*$/.test(s)&&s.split(' ')[1]===r.map)r.lastDuel=+s.split(' ')[2];
   if(/^SPEED_FRAME /.test(s)){
    let [,m,t,c,k,n,x,y,z,yaw,hp,weapon]=s.split(' ');if(m.toLowerCase()!==r.map)continue;
    if(!r.loaded){r.loaded=now();r.first=+t;r.progress=+t}
@@ -157,8 +200,8 @@ async function runClient(){
   let alive=true;try{process.kill(Number(pid),0)}catch(e){if(e.code==='ESRCH')alive=false;else throw e}
   if(check()){if(alive)write(file(slot(i+1)),'quit');return}
   let status='';
-  if(r.exit)status='exit-trigger';
-  else if(r.failure)status='mission-failed';
+  if(r.failure)status='mission-failed';
+  else if(r.exit)status='exit-trigger';
   else if(!alive)status='client-exit';
   // Cold asset loads may still be writing to the console at 65 seconds.
   // Keep the original quiet timeout and cap even a chatty load at 3 minutes.
@@ -179,9 +222,9 @@ async function runClient(){
   else if(now()-r.start>(speed===1?540000:360000)||r.last-r.first>1100000)status='budget';
   if(!status)continue;
   save(status);i++;
-  const dest=file(slot(i));
+  const dest=file(slot(chain&&r.from&&!r.arrived?i-1:i));
   if(!alive||/timeout/.test(status)){process.exitCode=2;return}
-  if(i>=maps.length||r.exit||r.failure||fs.statSync(log).size>45000000){write(dest,'fixedtime 0\nquit');process.exitCode=2;return}
+  if(chain||i>=maps.length||r.exit||r.failure||fs.statSync(log).size>45000000){write(dest,'fixedtime 0\nquit');process.exitCode=2;return}
   reset();write(dest,setup());
  }
 }

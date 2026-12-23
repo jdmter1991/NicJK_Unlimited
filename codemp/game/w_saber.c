@@ -3662,6 +3662,94 @@ static qboolean SaberCampaignBrush( const gentity_t *self, const gentity_t *hit 
 		!Q_stricmp( hit->classname, "func_breakable" );
 }
 
+extern qboolean G_CampaignIsAcademy( void );
+
+// SP's saber droids have no torso split. They copy their attack to
+// both halves, with power only during the striking part of the swing.
+static int SaberCampaignDroidPower( const gentity_t *self )
+{
+	const playerState_t *ps = &self->client->ps;
+	const int left = ps->torsoTimer;
+	const int elapsed = BG_AnimLength( self->localAnimIndex, (animNumber_t)ps->legsAnim ) - left;
+
+	switch ( ps->legsAnim )
+	{
+	case BOTH_A2_TR_BL:
+		return elapsed >= 200 && left > 200 ? FORCE_LEVEL_2 : FORCE_LEVEL_0;
+	case BOTH_A1_BL_TR:
+		return elapsed >= 200 && left > 300 ? FORCE_LEVEL_1 : FORCE_LEVEL_0;
+	case BOTH_A1__L__R:
+		return elapsed >= 150 && left > 250 ? FORCE_LEVEL_1 : FORCE_LEVEL_0;
+	case BOTH_A3__L__R:
+		return elapsed >= 300 && left > 200 ? FORCE_LEVEL_3 : FORCE_LEVEL_0;
+	default:
+		return FORCE_LEVEL_0;
+	}
+}
+
+// Match the single-player per-hit limits in wp_saber.cpp. Each local or
+// network player in the campaign occupies a player slot.
+static float SaberCampaignDamage( const gentity_t *attacker, const gentity_t *victim, float damage, qboolean academy )
+{
+	int limit;
+	int skill = g_npcspskill.integer;
+
+	if ( !attacker->client || !victim->client || ( academy && (!g_saberDamageCapping.integer || g_saberRealisticCombat.integer) )
+		|| BG_SuperBreakWinAnim( attacker->client->ps.torsoAnim )
+		|| BG_StabDownAnim( attacker->client->ps.torsoAnim ) )
+	{
+		return damage;
+	}
+
+	if ( skill < 0 )
+	{
+		skill = 0;
+	}
+	else if ( skill > 3 )
+	{
+		skill = 3;
+	}
+
+	if ( victim->s.number >= MAX_CLIENTS )
+	{
+		if ( victim->client->NPC_class == CLASS_SHADOWTROOPER
+			|| ( victim->NPC && (victim->NPC->aiFlags & NPCAI_BOSS_CHARACTER) ) )
+		{
+			limit = ( 3 - skill ) * 5 + 10;
+		}
+		else if ( academy && (victim->client->ps.weapon == WP_SABER || victim->client->NPC_class == CLASS_REBORN
+			|| victim->client->NPC_class == CLASS_JEDI) )
+		{
+			limit = ( 3 - skill ) * 15 + 30;
+		}
+		else
+		{
+			return damage;
+		}
+	}
+	else if ( attacker->NPC )
+	{
+		if ( (attacker->NPC->aiFlags & (NPCAI_BOSS_CHARACTER|NPCAI_SUBBOSS_CHARACTER))
+			|| attacker->client->NPC_class == CLASS_SHADOWTROOPER )
+		{
+			limit = ( skill + 1 ) * 4 + 3;
+		}
+		else if ( academy && skill < 3 )
+		{
+			limit = ( skill + 1 ) * 10 + 20;
+		}
+		else
+		{
+			return damage;
+		}
+	}
+	else
+	{
+		return damage;
+	}
+	return damage > limit ? (float)limit : damage;
+}
+
 void WP_SaberApplyDamage( gentity_t *self )
 {
 	int i;
@@ -3688,29 +3776,14 @@ void WP_SaberApplyDamage( gentity_t *self )
 		}
 		dflags |= saberKnockbackFlags[i];
 
-		if ( level.gametype == GT_SINGLE_PLAYER && victim->client && self->client
-			&& !BG_SuperBreakWinAnim( self->client->ps.torsoAnim ) && !BG_StabDownAnim( self->client->ps.torsoAnim ) )
-		{// NicJK campaign: SP's saber damage capping (g_saberDamageCapping) - a boss takes and deals at most this much
-		 // per hit (every player of the co-op campaign counts as SP's player)
-			if ( victim->s.number >= MAX_CLIENTS
-				&& ( victim->client->NPC_class == CLASS_SHADOWTROOPER
-					|| ( victim->NPC && (victim->NPC->aiFlags & NPCAI_BOSS_CHARACTER) ) ) )
-			{//hit a boss character
-				const float maxDmg = ( ( 3 - g_npcspskill.integer ) * 5 ) + 10;
-				if ( totalDmg[i] > maxDmg )
-				{
-					totalDmg[i] = maxDmg;
-				}
-			}
-			if ( victim->s.number < MAX_CLIENTS && self->NPC
-				&& ( (self->NPC->aiFlags & (NPCAI_BOSS_CHARACTER|NPCAI_SUBBOSS_CHARACTER))
-					|| self->client->NPC_class == CLASS_SHADOWTROOPER ) )
-			{//player hit by a boss character
-				const float maxDmg = ( ( g_npcspskill.integer + 1 ) * 4 ) + 3;
-				if ( totalDmg[i] > maxDmg )
-				{
-					totalDmg[i] = maxDmg;
-				}
+		if ( level.gametype == GT_SINGLE_PLAYER )
+		{
+			const qboolean academy = G_CampaignIsAcademy();
+			totalDmg[i] = SaberCampaignDamage( self, victim, totalDmg[i], academy );
+			if ( academy )
+			{
+				dflags |= DAMAGE_NO_KNOCKBACK;
+				dflags &= ~DAMAGE_DEATH_KNOCKBACK;
 			}
 		}
 
@@ -4377,7 +4450,10 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 			}
 			else
 			{
-				attackStr = G_PowerLevelForSaberAnim( self, rSaberNum, qfalse );
+				if ( self->client->NPC_class == CLASS_SABER_DROID && G_CampaignIsAcademy() )
+					attackStr = SaberCampaignDroidPower( self );
+				else
+					attackStr = G_PowerLevelForSaberAnim( self, rSaberNum, qfalse );
 				if ( g_saberRealisticCombat.integer )
 				{
 					switch ( attackStr )

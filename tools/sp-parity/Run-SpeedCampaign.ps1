@@ -13,12 +13,27 @@ param(
  [ValidateRange(0,2)][int]$Skill=1,[switch]$TraceEscort,
  [switch]$Resume,[switch]$PlanOnly,[switch]$Stock,[switch]$FixSPWarning,
  [switch]$TeleportTriggers,[string]$TriggerIds,[string]$RetryFrom,[switch]$InsideTriggers,[switch]$AllowDrop,
- [ValidateSet('retreat','fight','finale')][string]$RaxRoute
+ [ValidateSet('retreat','fight','finale')][string]$RaxRoute,
+ [switch]$MissionRoute,[switch]$FollowTransitions
 )
 $ErrorActionPreference='Stop'
 $protectedRun=$env:NICJK_QA_PROTECT -eq '1'
 $skipMode=$env:NICJK_QA_INTRO_SKIP
-if($skipMode -and (!$TeleportTriggers -or $protectedRun -or $skipMode -cnotin 'early','late' -or
+if(($MissionRoute -or $FollowTransitions) -and (!$TeleportTriggers -or $protectedRun -or $skipMode -or $RaxRoute -or $TriggerIds -or $RetryFrom -or $TraceEscort)){
+ throw 'Use MissionRoute and FollowTransitions with ordinary trigger runs without a skip, manual route, retry or protection.'
+}
+if($FollowTransitions){
+ $pathMaps=$Maps.ToLowerInvariant().Split(',')
+ if($Maps -eq 'all' -or $pathMaps.Count -lt 2 -or @($pathMaps|Sort-Object -Unique).Count -ne $pathMaps.Count -or $Resume){
+  throw 'FollowTransitions needs an explicit sequence of distinct maps and a fresh tag.'
+ }
+ if($pathMaps[1..($pathMaps.Count-1)] -contains 'taspir2'){throw 'Start with Taspir II for a choice run.'}
+}
+if($skipMode -eq 'control'){
+ if(!$TeleportTriggers -or $protectedRun -or $Maps -ne 'vjun1' -or $TriggerIds -or $RetryFrom){
+  throw 'Control room skip requires a single unfiltered Vjun I trigger run without protection.'
+ }
+}elseif($skipMode -and (!$TeleportTriggers -or $protectedRun -or $skipMode -cnotin 'early','late' -or
  ($skipMode -eq 'late' -and $Maps -ne 'taspir2') -or
  ($Maps.Split(',') | Where-Object {$_ -notin 't1_rail','t1_sour','t2_dpred','taspir2'}))){
  throw 'Choose early for supported intro maps or late for taspir2 only. Use TeleportTriggers without protection.'
@@ -43,7 +58,9 @@ if($Resume){
  if(!(Test-Path "$run\route-plan.json")){throw 'No run to resume.'}
  if([bool]$TeleportTriggers -ne (Test-Path "$run\trigger-plan.json")){throw 'Resume requires the original TeleportTriggers setting.'}
  if($TeleportTriggers){
-  $saved=(Get-Content "$run\trigger-plan.json" -Raw|ConvertFrom-Json).raxRoute
+  $savedPlan=Get-Content "$run\trigger-plan.json" -Raw|ConvertFrom-Json
+  if([bool]$savedPlan.missionRoute -ne [bool]$MissionRoute){throw 'Resume requires the original MissionRoute setting.'}
+  $saved=$savedPlan.raxRoute
   if([string]$saved -ne [string]$RaxRoute){throw 'Resume requires the original RaxRoute.'}
  }
  if($TeleportTriggers -and (Get-FileHash "$run\trigger-plan.json").Hash -ne (Get-FileHash "$dir\trigger-plan.json").Hash){throw 'Site inventory changed. Use a fresh run.'}
@@ -57,7 +74,10 @@ if(!$Resume){
  if($TeleportTriggers){
   & node "$PSScriptRoot\trigger-plan.cjs" $dir
   if($LASTEXITCODE){throw 'Trigger plan failed'}
-  if($RaxRoute){
+  if($MissionRoute -or $FollowTransitions){
+   & node "$PSScriptRoot\mission-route.cjs" $dir ($Maps.ToLowerInvariant()) ([int]$MissionRoute.IsPresent) ([int]$FollowTransitions.IsPresent)
+   if($LASTEXITCODE){throw 'Mission route failed'}
+  }elseif($RaxRoute){
    & node "$PSScriptRoot\rax-route.cjs" $dir $RaxRoute
   }elseif($RetryFrom){
    $Maps=& node "$PSScriptRoot\trigger-retry.cjs" $dir $RetryFrom $Maps
@@ -109,7 +129,7 @@ if($Engine -ne 'nic'){
 if($Engine -ne 'sp' -and !$Resume){
  & "$PSScriptRoot\Build-SpeedProbe.ps1" -Source $NicSource -Build $NicBuild -Destination $probe -Engine nic @options
 }
-& "$PSScriptRoot\route-run.ps1" -Base "$dir\stock" -Data $dir -RunRoot $dir -OpenJK $OpenJK -NicJK "$NicBuild\Release" -Bench $Bench -SteamBin $GameData -Probe $probe -Tag $Tag -Engine $Engine -Speed $Speed -Maps $Maps -Mode speedrun -Skill $Skill -TraceEscort:$TraceEscort -Resume:$Resume -UseModelConfig:(!$Stock) -TeleportTriggers:$TeleportTriggers
+& "$PSScriptRoot\route-run.ps1" -Base "$dir\stock" -Data $dir -RunRoot $dir -OpenJK $OpenJK -NicJK "$NicBuild\Release" -Bench $Bench -SteamBin $GameData -Probe $probe -Tag $Tag -Engine $Engine -Speed $Speed -Maps $Maps -Mode speedrun -Skill $Skill -TraceEscort:$TraceEscort -Resume:$Resume -UseModelConfig:(!$Stock) -TeleportTriggers:$TeleportTriggers -FollowTransitions:$FollowTransitions
 if(Test-Path "$run\STOP"){return}
 if($protectedRun){
  if($Engine -ne 'both'){"Protected capture $run. Pair it using compare-protected.cjs.";return}
@@ -124,5 +144,9 @@ elseif($skipMode){
 elseif($TeleportTriggers){& node "$PSScriptRoot\trigger-report.cjs" "$run\report" $run}
 else{& node "$PSScriptRoot\speed-report.cjs" "$run\report" $run}
 if($LASTEXITCODE){throw 'Report failed'}
+if($FollowTransitions){
+ & node "$PSScriptRoot\check-transitions.cjs" $run $Engine ($Maps.ToLowerInvariant())
+ if($LASTEXITCODE){throw 'An expected level transition was not verified. See the transition report.'}
+}
 if($TraceEscort){& node "$PSScriptRoot\escort-report.cjs" "$run\report\escort" $run;if($LASTEXITCODE){throw 'Escort report failed'}}
 "Report directory $run\report"

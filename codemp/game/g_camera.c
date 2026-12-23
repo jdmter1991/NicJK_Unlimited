@@ -349,12 +349,19 @@ static int Cam_ScriptTime( void )
 // until the player has a rendered frame. Cuts and ROFF use separate clocks.
 static int Cam_BlendTime( void )
 {
+	extern qboolean G_CampaignIsAcademy( void );
 	const int commandTime = Cam_ScriptTime();
 	const int spTick = 50;
+	// OpenJK's CL_SetCGameTime marks a snapshot extrapolated within 5 ms
+	// of its server time. CL_AdjustTimeDelta then backs off 2 ms or
+	// advances 1 ms. At steady state the previous render is one tick
+	// behind, plus a 5..7 ms interpolation delay. Use its midpoint for
+	// the shared camera, independent of individual clients' frame rates.
+	const int spInterpolation = 6;
 	if ( commandTime == level.time && g_inCamera &&
 		firstCameraPlayerTime >= 0 && level.time - firstCameraPlayerTime >= 4 * spTick &&
 		!G_CampaignSkippingCinematic() )
-		return level.time - spTick;
+		return level.time - spTick - ( G_CampaignIsAcademy() ? spInterpolation : 0 );
 	return commandTime;
 }
 
