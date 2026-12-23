@@ -1,0 +1,8 @@
+"Run","Map","Site","Occurrence","SP","NicJK","SP C/V/A","NicJK C/V/A","SP ms","NicJK ms","State","Camera matched","Review","First camera diff","Max camera ms","First voice diff","Max voice ms","Animation differences","View samples","Position","Pitch","Yaw","Roll","FOV","Within view tolerance","Verified difficulty"
+"hands-pair","academy1","16","1","auto · exit:yavin2","auto · exit:yavin2","40/15/92","40/15/91","92200","91950","Review","true","animation on npc_student8, npc_master2 · command timing · voice timing · duration · view difference","","250","","250","npc_student8, npc_master2","1745","2.37","0.093","0.065","0","0","1525","0"
+"hands-pair","t2_dpred","37","1","auto · disable","auto · disable","51/7/12","51/7/12","94400","94400","Review","true","view difference","","50","","50","","1792","0.94","0.152","1.031","0","0.063","1680","0"
+"hands-pair","t2_dpred","39","1","2029 · disable","","7/1/0","","9350","","SP only","false","","","","","","","0","","","","","","",""
+"hands-pair","t2_dpred","41","1","1833 · disable","","6/1/0","","2250","","SP only","false","","","","","","","0","","","","","","",""
+"hands-pair","t2_dpred","42","1","524 · disable","524 · disable","6/0/0","6/0/0","3150","3150","Review","true","view difference","","0","","","","57","0","0","0","0","0.258","56","0"
+"hands-pair","t2_dpred","43","1","889 · disable","889 · disable","4/1/0","4/1/0","5150","5150","Within limits","true","","","0","","0","","96","0","0","0","0","0","96","0"
+"hands-pair","t2_dpred","45","1","2014 · disable","2014 · disable","6/1/0","6/1/0","19650","19600","Review","true","view difference","","50","","0","","385","6.361","38.118","0.676","0","0","283","0"

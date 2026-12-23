@@ -5143,7 +5143,8 @@ void ClientSpawn(gentity_t *ent) {
 			// force the base weapon up
 			//client->ps.weapon = WP_BRYAR_PISTOL;
 			//client->ps.weaponstate = FIRST_WEAPON;
-			if (client->ps.weapon <= WP_NONE)
+			// A campaign NOWEAPON start or empty checkpoint is intentional.
+			if (level.gametype != GT_SINGLE_PLAYER && client->ps.weapon <= WP_NONE)
 			{
 				client->ps.weapon = WP_BRYAR_PISTOL;
 			}

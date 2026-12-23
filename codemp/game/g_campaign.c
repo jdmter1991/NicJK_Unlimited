@@ -1142,7 +1142,7 @@ From ClientSpawn (campaign, not a spectator), after MP's loadout: SP's ClientSpa
 A player who comes back after dying gets his snapshot (the last checkpoint, or his start on this level). On his
 first spawn on a level he gets what he brought from the previous level (Player_RestoreFromPrevLevel) - and unless
 the start has KEEP_PREV (1), full health, armor and Force, as SP - or, new to the campaign, SP's start: the saber,
-or the stun baton with STUN_BATON (32), full health and armor (none at a KEEP_PREV start); MP's fists stay. A start
+or the stun baton with STUN_BATON (32), full health and armor (none at a KEEP_PREV start). A start
 with NOWEAPON (64) takes every weapon away, also brought ones (academy1, t2_dpred). The Force levels of a new player
 are his MP Force setup.
 ==================
@@ -1177,8 +1177,11 @@ void G_CampaignClientSpawn( gentity_t *ent, gentity_t *spawnPoint ) {
 		client->ps.fd.forcePower = client->ps.fd.forcePowerMax;
 	}
 	if ( flags & 64 ) {	// NOWEAPON
-		client->ps.stats[STAT_WEAPONS] = 1 << WP_MELEE;
-		client->ps.weapon = WP_MELEE;
+		// WP_MELEE is a selectable weapon in MP. A stale selection must not
+		// rearm the player after ICARUS clears their hands.
+		client->ps.stats[STAT_WEAPONS] = 1 << WP_NONE;
+		client->ps.weapon = WP_NONE;
+		client->ps.weaponstate = WEAPON_READY;
 	}
 	Campaign_Capture( ent, &campaignSnap[n] );
 	Campaign_LogLoadout( "start", n, &campaignSnap[n], flags );

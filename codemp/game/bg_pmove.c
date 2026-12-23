@@ -6899,6 +6899,7 @@ static void PM_CrashLand(void) {
 	// A newly spawned actor can already be performing a script on first
 	// ground contact. WP_NONE maps to TORSO_DROPWEAP1 in the MP table.
 	if (!PM_CampaignNPCHold( pm->ps->torsoTimer ) &&
+		!(pm->gametype == GT_SINGLE_PLAYER && pm->ps->clientNum < MAX_CLIENTS && pm->ps->weapon == WP_NONE) &&
 		pm->ps->weapon != WP_SABER && pm->ps->weapon != WP_MELEE && !PM_IsRocketTrooper())
 	{ //saber handles its own anims
 		//This will push us back into our weaponready stance from the land anim.
@@ -11252,6 +11253,10 @@ if (pm->ps->duelInProgress)
 		PM_FinishWeaponChange();
 		return;
 	}
+
+	// SP permits weapon selection above but never fires an empty hand.
+	if ( pm->gametype == GT_SINGLE_PLAYER && pm->ps->clientNum < MAX_CLIENTS && pm->ps->weapon == WP_NONE )
+		return;
 
 	if ( pm->ps->weaponstate == WEAPON_RAISING ) {
 		pm->ps->weaponstate = WEAPON_READY;
@@ -16477,6 +16482,14 @@ void PmoveSingle (pmove_t *pmove) {
 		// footstep events / legs animations
 		PM_Footsteps();
 	}
+
+	// Match the unarmed player in prediction and on the server. Keep
+	// scripted holds and the transition to a newly acquired weapon.
+	if ( pm->gametype == GT_SINGLE_PLAYER && pm->ps->clientNum < MAX_CLIENTS &&
+		pm->ps->weapon == WP_NONE && pm->ps->weaponstate == WEAPON_READY &&
+		pm->ps->stats[STAT_HEALTH] > 0 && !pm->ps->m_iVehicleNum && !pm->ps->torsoTimer &&
+		pm->ps->torsoAnim != pm->ps->legsAnim )
+		PM_SetAnim( SETANIM_TORSO, pm->ps->legsAnim, SETANIM_FLAG_NORMAL );
 
 #ifdef _GAME
 	// Respect independent upper-body holds. Once released, drop the scene
