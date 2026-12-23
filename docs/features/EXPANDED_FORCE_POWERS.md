@@ -293,5 +293,5 @@ The kind, the name and the `power` cannot be changed.
 ## Not there yet
 
 SWTOR's own cast animations on the client (the powers use poses of the game), sets of quick slots for each class, a choice of the class by the
-player, a menu row for the quality of the effects (`cg_swtorFXQuality`), `cg_swtorForceVisuals` for other powers than Lightning and Drain,
+player, `cg_swtorForceVisuals` for other powers than Lightning and Drain,
 pictures of the powers in the package that `tools/swtorfx` makes.
