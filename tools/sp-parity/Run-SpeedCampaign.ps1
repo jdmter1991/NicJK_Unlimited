@@ -12,7 +12,8 @@ param(
  [ValidateRange(1,6)][int]$Speed=6,[string]$Maps='all',
  [ValidateRange(0,2)][int]$Skill=1,[switch]$TraceEscort,
  [switch]$Resume,[switch]$PlanOnly,[switch]$Stock,[switch]$FixSPWarning,
- [switch]$TeleportTriggers,[string]$TriggerIds,[string]$RetryFrom,[switch]$InsideTriggers,[switch]$AllowDrop
+ [switch]$TeleportTriggers,[string]$TriggerIds,[string]$RetryFrom,[switch]$InsideTriggers,[switch]$AllowDrop,
+ [ValidateSet('retreat','fight','finale')][string]$RaxRoute
 )
 $ErrorActionPreference='Stop'
 $protectedRun=$env:NICJK_QA_PROTECT -eq '1'
@@ -30,6 +31,9 @@ if($Tag -notmatch '^[a-z0-9_-]+$' -or $Maps -notmatch '^[a-z0-9_]+(,[a-z0-9_]+)*
 $dir=[IO.Directory]::CreateDirectory($WorkRoot).FullName
 if($dir.StartsWith((Resolve-Path $GameData).Path,[StringComparison]::OrdinalIgnoreCase)){throw 'Use a separate working directory.'}
 $run=Join-Path $dir $Tag
+if($RaxRoute -and (!$TeleportTriggers -or $Maps -ne "t2_dpred" -or $TriggerIds -or $RetryFrom -or $skipMode)){
+ throw 'RaxRoute requires a T2_Dpred trigger run without a skip, manual trigger list or retry filter.'
+}
 if($TraceEscort -and (!$TeleportTriggers -or $Maps -ne 't2_rancor')){throw 'TraceEscort requires TeleportTriggers and Maps t2_rancor'}
 if($InsideTriggers -and !$TriggerIds){throw 'Choose the single-map TriggerIds to approach from inside.'}
 if($AllowDrop -and (!$TriggerIds -or $InsideTriggers)){throw 'Choose single-map TriggerIds and only one approach option for a drop test.'}
@@ -38,6 +42,10 @@ if($Resume){
  if($TriggerIds){throw 'Resume keeps the original trigger order. Use a fresh tag for TriggerIds.'}
  if(!(Test-Path "$run\route-plan.json")){throw 'No run to resume.'}
  if([bool]$TeleportTriggers -ne (Test-Path "$run\trigger-plan.json")){throw 'Resume requires the original TeleportTriggers setting.'}
+ if($TeleportTriggers){
+  $saved=(Get-Content "$run\trigger-plan.json" -Raw|ConvertFrom-Json).raxRoute
+  if([string]$saved -ne [string]$RaxRoute){throw 'Resume requires the original RaxRoute.'}
+ }
  if($TeleportTriggers -and (Get-FileHash "$run\trigger-plan.json").Hash -ne (Get-FileHash "$dir\trigger-plan.json").Hash){throw 'Site inventory changed. Use a fresh run.'}
 }
 if(!$Resume -and (Test-Path $run)){throw 'Use a fresh tag for the next run.'}
@@ -49,7 +57,9 @@ if(!$Resume){
  if($TeleportTriggers){
   & node "$PSScriptRoot\trigger-plan.cjs" $dir
   if($LASTEXITCODE){throw 'Trigger plan failed'}
-  if($RetryFrom){
+  if($RaxRoute){
+   & node "$PSScriptRoot\rax-route.cjs" $dir $RaxRoute
+  }elseif($RetryFrom){
    $Maps=& node "$PSScriptRoot\trigger-retry.cjs" $dir $RetryFrom $Maps
    if($LASTEXITCODE){throw 'Retry plan failed'}
    if(!$Maps){'No remaining destinations in the selected maps.';return}
@@ -78,6 +88,7 @@ $probe=if($FixSPWarning){"$dir\warning-probe"}else{"$dir\input-probe"}
 $options=@{}
 if($TeleportTriggers){
  $probe=if($FixSPWarning){"$dir\trigger-warning-probe"}else{"$dir\trigger-probe"}
+ if($RaxRoute){$probe+='-rax';$options['TraceEscort']=$true}
  if($TraceEscort){$probe+='-escort';$options['TraceEscort']=$true}
  $options['Sites']="$dir\site-lookup.h"
 }

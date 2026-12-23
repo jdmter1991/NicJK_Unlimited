@@ -98,7 +98,7 @@ static int Trigger_Land(gentity_t *ent,TriggerGoal *g,vec3_t aim){
    -fabsf((float)(j-1))*5-Distance(p,ent->client->ps.origin)*.001f-ring*25;
   // Prefer a straight, in-range switch press over walking onto its model.
   if(use&&(ring||j!=1))score-=200;
-  if(i==4&&(mount||g->kind==5))score+=1000;
+  if(i==4&&(mount||g->kind==5||(g->kind==6&&g->id==213&&!Q_stricmp(QA_MAP,"t2_dpred"))))score+=1000;
   if(!use&&i<4&&walk.fraction<.45f)continue;
   if(score<=best)continue;
   best=score;VectorCopy(p,spot);VectorCopy(q,target);found=i<4?1:2;
@@ -153,6 +153,33 @@ static int Trigger_Land(gentity_t *ent,TriggerGoal *g,vec3_t aim){
  TeleportPlayer(ent,spot,angle,1);
 #endif
  return found;
+}
+
+// An upper platform leaves little room for the default melee approach.
+// Keep a clear firing lane and use normal blaster inputs against the named
+// retreat or finale actor. Neither combat state nor script state is changed.
+static void Trigger_Rax(gentity_t *ent,usercmd_t *cmd,int id){
+ playerState_t *ps=&ent->client->ps;
+ vec3_t eye,d;VectorCopy(ps->origin,eye);eye[2]+=ps->viewheight;
+ const char *role=id==213?"rax2":"npc_rax";
+ for(int i=1;i<ENTITYNUM_WORLD;i++){
+  gentity_t *u=&g_entities[i];
+  if(!u->inuse||!u->NPC||!u->client||u->health<=0)continue;
+  const char *name=u->script_targetname?u->script_targetname:u->targetname;
+  if(!name||Q_stricmp(name,role))continue;
+  vec3_t aim;trace_t tr;
+  VectorCopy(u->client->ps.origin,aim);aim[2]+=9;
+  QA_TRACE(&tr,eye,NULL,NULL,aim,MASK_SHOT);
+  VectorSubtract(aim,eye,d);
+  float flat=sqrtf(d[0]*d[0]+d[1]*d[1]);
+  cmd->angles[YAW]=ANGLE2SHORT(atan2f(d[1],d[0])*57.29578f)-ps->delta_angles[YAW];
+  cmd->angles[PITCH]=ANGLE2SHORT(-atan2f(d[2],flat)*57.29578f)-ps->delta_angles[PITCH];
+  cmd->forwardmove=flat>330?70:flat<105?-60:0;
+  cmd->rightmove=tr.fraction<1&&tr.entityNum!=i?((level.time/900)%2?62:-62):0;
+  if(tr.fraction>=1||tr.entityNum==i)cmd->buttons|=ps->weapon==WP_BLASTER?BUTTON_ALT_ATTACK:BUTTON_ATTACK;
+  if(level.time%500<50)QA_PRINT("QA_RAX %d %d %d %d %.1f %d %d %d %d\n",level.time,id,i,u->health,flat,tr.entityNum,ps->weapon,ps->weaponTime,cmd->buttons);
+  return;
+ }
 }
 
 static void Trigger_Fight(gentity_t *ent,usercmd_t *cmd,int restrictTo){
@@ -412,6 +439,7 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  }
  last=t;
  if(t>=report||wasCamera!=camera||record!=k){
+  if(!Q_stricmp(map,"t2_dpred"))QA_PRINT("QA_SUPPLY %d %d %d %d %d\n",t,k,ps->stats[STAT_ARMOR],ps->weapon,ps->ammo[AMMO_BLASTER]);
   QA_PRINT("SPEED_FRAME %s %d %d %d %d %.1f %.1f %.1f %.1f %d %d\n",map,t,camera,k,n,ps->origin[0],ps->origin[1],ps->origin[2],ps->viewangles[YAW],ent->health,ps->weapon);
 #ifdef QA_ESCORT
   if(!Q_stricmp(map,"t2_rancor") && t>34000) {
@@ -536,6 +564,9 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  // Defeat the Reborn from t41 before crossing the last door trigger.
  if(!seen&&!Q_stricmp(map,"vjun3")&&g->id==582&&Trigger_CounterFight(ent,cmd,g->id,elapsed))return;
  if(!seen&&((!Q_stricmp(map,"t1_sour")&&(g->id==555||g->id==556||g->id==544))||(!Q_stricmp(map,"t1_surprise")&&g->id==730))&&Trigger_CounterFight(ent,cmd,g->id,elapsed))return;
+ if(!seen&&g->kind==6&&!Q_stricmp(map,"t2_dpred")&&(g->id==213||g->id==2003)){
+  if(elapsed<26000){Trigger_Rax(ent,cmd,g->id);return;}
+ }
  if(!seen&&elapsed>900&&g->kind==6){
   Trigger_Fight(ent,cmd,0);
   if(g->id==21&&!Q_stricmp(map,"yavin1b")&&elapsed<60000){

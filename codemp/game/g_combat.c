@@ -3268,6 +3268,20 @@ int CheckArmor (gentity_t *ent, int damage, int dflags)
 	}
 	// armor
 	count = client->ps.stats[STAT_ARMOR];
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->s.number < MAX_CLIENTS && !ent->NPC )
+	{
+		// SP CheckArmor saves the whole hit above half shields. At or
+		// below half it saves 40 percent, rounded up. A one-point hit
+		// drains a shield point but still causes one point of damage.
+		if ( count <= 0 || damage <= 0 )
+			return 0;
+		save = ( count > client->ps.stats[STAT_MAX_HEALTH] / 2 || client->NPC_class == CLASS_ATST )
+			? damage : (int)ceil( damage * 0.40 );
+		if ( save > count )
+			save = count;
+		client->ps.stats[STAT_ARMOR] -= save;
+		return damage == 1 ? 0 : save;
+	}
 
 	if (dflags & DAMAGE_HALF_ABSORB)
 	{	// Half the damage gets absorbed by the shields, rather than 100%
@@ -4598,6 +4612,30 @@ void G_CheckForDismemberment(gentity_t *ent, gentity_t *enemy, vec3_t point, int
 	G_Dismember(ent, enemy, boltPoint, hitLocUse, 90, 0, deathAnim, postDeath);
 }
 
+// OpenJK applies the blaster hit location to the damage left after
+// shields. Concussion blasts have no location multiplier in SP.
+static int G_CampaignBlasterDamage( int damage, int hitLoc )
+{
+	float scale;
+	switch ( hitLoc ) {
+	case HL_HAND_RT: case HL_HAND_LT: case HL_FOOT_RT: case HL_FOOT_LT:
+		scale = 0.25f;
+		break;
+	case HL_LEG_RT: case HL_LEG_LT:
+		scale = 0.75f;
+		break;
+	case HL_ARM_RT: case HL_ARM_LT:
+		scale = 0.5f;
+		break;
+	case HL_HEAD:
+		scale = 2.0f;
+		break;
+	default:
+		return damage;
+	}
+	return (int)ceil( damage * scale );
+}
+
 void G_LocationBasedDamageModifier(gentity_t *ent, vec3_t point, int mod, int dflags, int *damage)
 {
 	int hitLoc = -1;
@@ -4776,6 +4814,7 @@ void BotStyle_NoteHit( gentity_t *attacker, gentity_t *targ, int damage, int mod
 void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_t dir, vec3_t point, int damage, int dflags, int mod ) {
 	gclient_t	*client;
 	int			take, asave, max, subamt = 0, knockback;
+	int campaignHitLoc = HL_NONE;
 	float		famt = 0, hamt = 0, shieldAbsorbed = 0;
 
 	if (!targ)
@@ -5152,7 +5191,19 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 		if (targ->inuse && (targ->client || targ->s.eType == ET_NPC) &&
 			attacker->inuse && (attacker->client || attacker->s.eType == ET_NPC))
 		{ //check for location based damage stuff.
-			G_LocationBasedDamageModifier(targ, point, mod, dflags, &damage);
+			if ( level.gametype == GT_SINGLE_PLAYER && mod == MOD_BLASTER && inflictor && inflictor->s.weapon == WP_BLASTER &&
+				targ->client && targ->client->NPC_class != CLASS_VEHICLE )
+			{
+				if ( point && targ->ghoul2 && targ->client->g2LastSurfaceTime == level.time && !(dflags & DAMAGE_RADIUS) )
+				{
+					char surface[MAX_QPATH] = { 0 };
+					trap->G2API_GetSurfaceName( targ->ghoul2, targ->client->g2LastSurfaceHit, 0, surface );
+					if ( surface[0] )
+						G_GetHitLocFromSurfName( targ, surface, &campaignHitLoc, point, vec3_origin, vec3_origin, mod );
+				}
+			}
+			else if ( level.gametype != GT_SINGLE_PLAYER || (mod != MOD_CONC && mod != MOD_CONC_ALT) )
+				G_LocationBasedDamageModifier(targ, point, mod, dflags, &damage);
 		}
 	}
 
@@ -6189,6 +6240,8 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 				take /= (targ->client->ps.fd.forcePowerLevel[FP_RAGE]+1);
 			}
 		}
+		if ( campaignHitLoc != HL_NONE && take > 0 )
+			take = G_CampaignBlasterDamage( take, campaignHitLoc );
 		BotStyle_NoteHit( attacker, targ, take, mod );	// (bots learn which saber style fares how against which - records only)
 		targ->health = targ->health - take;
 

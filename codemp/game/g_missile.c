@@ -1244,7 +1244,9 @@ void G_RunMissile_GProfBody( gentity_t *ent ) {
 
 
 	// trace a line from the previous position to the current position
-	if (JK2O_PROJG2COLLISION == 1) //JAPRO - Serverside - Weapons - New Hitbox Option
+	// SP blaster bolts trace the model to identify the surface hit.
+	if ( JK2O_PROJG2COLLISION == 1 || (level.gametype == GT_SINGLE_PLAYER &&
+		ent->methodOfDeath == MOD_BLASTER && ent->s.weapon == WP_BLASTER) )
 	{
 		JP_Trace( &tr, ent->r.currentOrigin, ent->r.mins, ent->r.maxs, origin, passent, ent->clipmask, qfalse, G2TRFLAG_DOGHOULTRACE|G2TRFLAG_GETSURFINDEX|G2TRFLAG_THICK|G2TRFLAG_HITCORPSES, g_g2TraceLod.integer );
 

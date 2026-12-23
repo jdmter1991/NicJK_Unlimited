@@ -45,7 +45,7 @@ try {
   $units+='g_combat'
   $units+='g_trigger'
   $units+='g_missile'
-  if($sp){$units+='wp_blaster_rifle'}else{$units+='g_weapon'}
+  if($sp){$units+=@('wp_blaster_rifle','wp_concussion')}else{$units+='g_weapon'}
  }
  if($Client){$units=@()}
  if($Sites -and ($sp -or $Client)){$units+=@('BlockStream','TaskManager')}
@@ -58,6 +58,13 @@ try {
   }
   if($name -eq 'Sequencer'){$src="$Source\code\icarus\Sequencer.cpp"}
   $text=[IO.File]::ReadAllText($src,[Text.Encoding]::Latin1)
+  if($name -in 'g_weapon','wp_concussion'){
+   $pos=$text.IndexOf('missile->bounceCount = 0;', $text.IndexOf('static void WP_FireConcussion( gentity_t *ent )'))
+   if($pos -lt 0){throw 'No concussion projectile hook'}
+   $fn=if($sp){'gi.Printf'}else{'Com_Printf'}
+   $add='if (ent && ent->NPC) REPORT("SPEED_RIFLE %d %d %s %d %d %d %d %d %d\n",level.time,ent->s.number,ent->NPC_type?ent->NPC_type:"-",ent->enemy?ent->enemy->s.number:-1,(int)vel,missile->damage,(int)missile->splashDamage,(int)missile->splashRadius,ent->NPC->currentAim);'
+   $text=$text.Insert($pos,$add.Replace('REPORT',$fn)+[Environment]::NewLine)
+  }
   $ix=($cl|Select-String ('^\^'+[regex]::Escape($src)+'$')|Select-Object -Last 1).LineNumber
   if(!$ix){throw "Missing CL command for $src"}
   $cmd=$cl[$ix]
@@ -83,6 +90,8 @@ try {
    if(($text.Split($bad,[StringSplitOptions]::None)).Length -ne 3){throw 'Unexpected SP warning count'}
    $text=$text.Replace($bad,'game->DebugPrint(IGameInterface::WL_WARNING, "''%s'' : invalid affect() target\n", p1 && *p1 ? p1 : "<unset>");')
    $cmd+=' /I"'+$Source+'\code\icarus"'
+  }elseif($name -eq 'wp_concussion'){
+   # The projectile hook is shared with the multiplayer game module.
   }elseif($name -in 'wp_blaster_rifle','g_weapon'){
    $idx=$text.IndexOf('void WP_FireBlasterMissile(')
    $pos=$text.IndexOf('missile->bounceCount = 8;', $idx)
@@ -109,7 +118,8 @@ try {
    $old='targ->health = targ->health - take;'
    if(!$text.Contains($old)){throw 'no damage hook'}
    $fn=if($sp){'gi.Printf'}else{'Com_Printf'}
-   $add='if (targ->NPC && targ->client && targ->health>0 && take && ((targ->targetname && !Q_stricmpn(targ->targetname,"jail",4)) || (targ->script_targetname && !Q_stricmpn(targ->script_targetname,"jail",4)))) { REPORT("SPEED_HIT %d %d %d %d %d %d %d %d %d %s %s\n",level.time,targ->s.number,targ->health,take,damage,mod,dflags,attacker?attacker->s.number:-1,attacker&&attacker->client?attacker->client->ps.weapon:-1,attacker&&attacker->NPC_type?attacker->NPC_type:"-",inflictor&&inflictor->classname?inflictor->classname:"-"); }'
+   $add='if (targ->NPC && targ->client && targ->health>0 && take && ((targ->NPC_type && !Q_stricmp(targ->NPC_type,"rax")) || (targ->targetname && !Q_stricmpn(targ->targetname,"jail",4)) || (targ->script_targetname && !Q_stricmpn(targ->script_targetname,"jail",4)))) { REPORT("SPEED_HIT %d %d %d %d %d %d %d %d %d %s %s\n",level.time,targ->s.number,targ->health,take,damage,mod,dflags,attacker?attacker->s.number:-1,attacker&&attacker->client?attacker->client->ps.weapon:-1,attacker&&attacker->NPC_type?attacker->NPC_type:"-",inflictor&&inflictor->classname?inflictor->classname:"-"); }'
+   $add+=' if(!targ->s.number && targ->client){REPORT("SPEED_SHIELD %d %d %d %d %d %d %s\n",level.time,damage,asave,take,targ->client->ps.stats[STAT_ARMOR],mod,attacker&&attacker->NPC_type?attacker->NPC_type:"-");}'
    $add+=' if(!targ->s.number && take){REPORT("SPEED_WOUND %d %d %d %d %d %s %s\n",level.time,targ->health,take,mod,attacker?attacker->s.number:-1,attacker&&attacker->NPC_type?attacker->NPC_type:"-",inflictor&&inflictor->classname?inflictor->classname:"-");}'
    $text=$text.Replace($old,$add.Replace('REPORT',$fn)+"`n`t`t"+$old)
   }elseif($name -eq 'NPC_spawn'){

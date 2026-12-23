@@ -128,6 +128,18 @@ void CG_CampaignCameraShakeView( void )
 	AnglesToAxis( cg.refdef.viewangles, cg.refdef.viewaxis );
 }
 
+// A scripted PAN can cross zero with an already unwrapped starting
+// angle. At its endpoint the next snapshot can be two turns away.
+static float CG_CampaignLerpAngle( float from, float to, float frac )
+{
+	float delta = fmodf( to - from, 360.0f );
+	if ( delta > 180.0f )
+		delta -= 360.0f;
+	else if ( delta < -180.0f )
+		delta += 360.0f;
+	return from + frac * delta;
+}
+
 // builds cg.refdef from the script camera while it has the view; qfalse when it hasn't
 qboolean CG_CampaignCameraView( void )
 {
@@ -147,7 +159,7 @@ qboolean CG_CampaignCameraView( void )
 		for ( i = 0; i < 3; i++ )
 		{
 			org[i] = cur->pos.trBase[i] + f * ( next->pos.trBase[i] - cur->pos.trBase[i] );
-			ang[i] = LerpAngle( cur->apos.trBase[i], next->apos.trBase[i], f );
+			ang[i] = CG_CampaignLerpAngle( cur->apos.trBase[i], next->apos.trBase[i], f );
 		}
 		fov_x = cur->angles2[0] + f * ( next->angles2[0] - cur->angles2[0] );
 	}

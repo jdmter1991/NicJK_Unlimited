@@ -1,0 +1,4 @@
+"Run","Map","Site","Occurrence","SP","NicJK","SP C/V/A","NicJK C/V/A","SP ms","NicJK ms","State","Camera matched","Review","First camera diff","Max camera ms","First voice diff","Max voice ms","Animation differences","View samples","Position","Pitch","Yaw","Roll","FOV","Within view tolerance","Verified difficulty"
+"panbase-pair","t2_dpred","37","1","auto · disable","auto · disable","51/7/12","51/7/12","94400","94350","Review","true","view difference","","50","","50","","1796","0.94","0.152","0.222","0","0.039","1794","0"
+"panbase-pair","t2_dpred","38","1","207 · disable","207 · disable","6/0/0","6/0/0","6400","6400","Review","true","view difference","","0","","","","122","5.107","4.232","1.825","4.449","0.147","114","0"
+"panbase-pair","t2_dpred","39","1","2029 · disable","2029 · disable","7/1/0","7/1/0","9350","9350","Review","true","view difference","","0","","0","","181","1.665","0.02","0.05","0","0","41","0"

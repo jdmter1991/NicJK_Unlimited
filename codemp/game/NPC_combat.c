@@ -268,6 +268,10 @@ void G_AttackDelay( gentity_t *self, gentity_t *enemy )
 		case WP_ROCKET_LAUNCHER:
 			attDelay += Q_irand( 500, 1500 );
 			break;
+		case WP_CONCUSSION:
+			if ( level.gametype == GT_SINGLE_PLAYER && self->client && self->client->NPC_class != CLASS_VEHICLE )
+				attDelay += Q_irand( 500, 1500 );
+			break;
 //		case WP_BLASTER_PISTOL:	// apparently some enemy only version of the blaster
 //			attDelay -= Q_irand( 500, 1500 );
 //			break;
@@ -743,6 +747,22 @@ void ChangeWeapon( gentity_t *ent, int newWeapon )
 			ent->NPC->burstSpacing = 2000;//attack debounce
 		else
 			ent->NPC->burstSpacing = 1500;//attack debounce
+		break;
+
+	case WP_CONCUSSION:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( level.gametype == GT_SINGLE_PLAYER && ent->client->NPC_class != CLASS_VEHICLE )
+		{
+			// SP spaces even scripted shots. Alternate fire has a fixed delay.
+			if ( ent->NPC->scriptFlags & SCF_ALT_FIRE )
+				ent->NPC->burstSpacing = 1200;
+			else if ( g_npcspskill.integer <= 0 )
+				ent->NPC->burstSpacing = 2300;
+			else if ( g_npcspskill.integer == 1 )
+				ent->NPC->burstSpacing = 1800;
+			else
+				ent->NPC->burstSpacing = 1200;
+		}
 		break;
 
 	case WP_THERMAL:
@@ -2565,6 +2585,11 @@ float IdealDistance ( gentity_t *self )
 	{
 	case WP_ROCKET_LAUNCHER:
 		ideal += 200;
+		break;
+
+	case WP_CONCUSSION:
+		if ( level.gametype == GT_SINGLE_PLAYER && NPCS.NPC->client->NPC_class != CLASS_VEHICLE )
+			ideal += 200;
 		break;
 
 	case WP_THERMAL:

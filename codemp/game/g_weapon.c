@@ -4796,6 +4796,17 @@ void WP_FireSpinfusorAlt(gentity_t* ent)
 		missile->s.pos.trType = TR_GRAVITY;
 }
 
+// OpenJK wp_concussion.cpp uses the same accuracy cone for both modes.
+static void SPW_ConcussionAim( const gentity_t *ent )
+{
+	const float spread = 0.7f + ( 6 - ent->NPC->currentAim ) * 0.25f;
+	vec3_t angles;
+	vectoangles( forward, angles );
+	angles[PITCH] += Q_flrand( -1.0f, 1.0f ) * spread;
+	angles[YAW] += Q_flrand( -1.0f, 1.0f ) * spread;
+	AngleVectors( angles, forward, NULL, NULL );
+}
+
 static void WP_FireConcussionAlt( gentity_t *ent )
 {//a rail-gun-like beam
 	int			damage = CONC_ALT_DAMAGE, skip, traces = DISRUPTOR_ALT_TRACES;
@@ -4804,7 +4815,8 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 	vec3_t		/*muzzle2,*/ dir;
 	trace_t		tr;
 	gentity_t	*traceEnt, *tent;
-	int			shotRange = 16384;
+	const qboolean campaignNPC = SPW_IsCampaignShooter( ent );
+	const int shotRange = campaignNPC ? 8192 : 16384;
 	qboolean	hitDodged = qfalse;
 	vec3_t shot_mins, shot_maxs;
 	int			i;
@@ -4812,7 +4824,10 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 	qboolean	ghoul2 = qfalse;
 
 //[JAPRO - Serverside - Weapons - Tweak weapons Buff Conc alt - Start]
-	if (JK2O_TWEAKWEAPONS & WT_TRIBES) {
+	if ( campaignNPC ) {
+		SPW_ConcussionAim( ent );
+		damage = SPW_SkillDamage( ent, 10, 20, 30, damage );
+	} else if (JK2O_TWEAKWEAPONS & WT_TRIBES) {
 		if (ent->client) {
 			damage = ent->client->ps.fd.forcePower * 0.5f * JK2O_WEAPONDAMAGESCALE;
 			ent->client->jetPackDebReduce = level.time + 300;
@@ -4837,7 +4852,9 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 	if (ent->client->sess.raceMode && ent->client->sess.movementStyle == MV_TRIBES)
 		return;
 
-	if (ent->client->sess.raceMode)
+	if ( campaignNPC )
+		shove = -200;
+	else if (ent->client->sess.raceMode)
 		shove = 200;
 	else if (JK2O_TWEAKWEAPONS & WT_TRIBES)
 		shove = 0;
@@ -4863,7 +4880,8 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 			ent->client->ps.pm_time = 250;
 		}
 	}
-//	ent->client->ps.pm_flags |= PMF_TIME_KNOCKBACK|PMF_TIME_NOFRICTION;
+	if ( campaignNPC )
+		ent->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
 	//FIXME: only if on ground?  So no "rocket jump"?  Or: (see next FIXME)
 	//FIXME: instead, set a forced ucmd backmove instead of this sliding
 
@@ -4884,7 +4902,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 	VectorSet( shot_mins, -1, -1, -1 );
 	VectorSet( shot_maxs, 1, 1, 1 );
 
-	if ( JK2O_UNLAGGED & UNLAGGED_HITSCAN )
+	if ( !campaignNPC && (JK2O_UNLAGGED & UNLAGGED_HITSCAN) )
 		G_TimeShiftAllClients( ent->client->pers.cmd.serverTime, ent, ghoul2 );
 
 	for ( i = 0; i < traces; i++ )
@@ -4900,7 +4918,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 			JP_Trace( &tr, start, shot_mins, shot_maxs, end, skip, MASK_SHOT, qfalse, 0, 0 );
 
 		if ( tr.entityNum == ENTITYNUM_NONE ) {
-			if ( JK2O_UNLAGGED & UNLAGGED_HITSCAN )
+			if ( !campaignNPC && (JK2O_UNLAGGED & UNLAGGED_HITSCAN) )
 				G_UnTimeShiftAllClients( ent, ghoul2 );
 			return;
 		}
@@ -4984,7 +5002,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 					G_Damage( traceEnt, ent, ent, forward, tr.endpos, damage, DAMAGE_NO_KNOCKBACK|DAMAGE_NO_HIT_LOC, MOD_CONC_ALT );
 
 					//do knockback and knockdown manually
-					if ( traceEnt->client && !(JK2O_TWEAKWEAPONS & WT_TRIBES))
+					if ( traceEnt->client && (campaignNPC || !(JK2O_TWEAKWEAPONS & WT_TRIBES)))
 					{//only if we hit a client
 						vec3_t pushDir;
 						VectorCopy( forward, pushDir );
@@ -5076,7 +5094,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 		hitDodged = qfalse;
 	}
 
-	if ( JK2O_UNLAGGED & UNLAGGED_HITSCAN )
+	if ( !campaignNPC && (JK2O_UNLAGGED & UNLAGGED_HITSCAN) )
 		G_UnTimeShiftAllClients( ent, ghoul2 );
 
 	//just draw one beam all the way to the end
@@ -5127,7 +5145,16 @@ static void WP_FireConcussion( gentity_t *ent )
 	float	vel = CONC_VELOCITY;
 	gentity_t *missile;
 
-	if (ent->client->sess.raceMode) {
+	const qboolean campaignNPC = SPW_IsCampaignShooter( ent );
+	if ( campaignNPC ) {
+		// SP scales direct damage by difficulty and keeps splash constant.
+		damage = SPW_SkillDamage( ent, 15, 30, 50, damage );
+		splashDamage = 50;
+		vel = 3000;
+		SPW_ConcussionAim( ent );
+		ent->client->ps.pm_time = 300;
+		ent->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+	} else if (ent->client->sess.raceMode) {
 		if (ent->client->sess.movementStyle == MV_TRIBES) {
 			vel = 3040;
 			damage = 75;
@@ -5160,7 +5187,7 @@ static void WP_FireConcussion( gentity_t *ent )
 	VectorCopy( muzzle, start );
 	WP_TraceSetStart( ent, start, vec3_origin, vec3_origin );//make sure our start point isn't on the other side of a wall
 
-	missile = CreateMissileNew( start, forward, vel, 10000, ent, qfalse, qtrue, qtrue );
+	missile = CreateMissileNew( start, forward, vel, 10000, ent, qfalse, !campaignNPC, !campaignNPC );
 
 	missile->classname = "conc_proj";
 	missile->s.weapon = WP_CONCUSSION;
@@ -5178,12 +5205,12 @@ static void WP_FireConcussion( gentity_t *ent )
 
 	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
 	missile->splashDamage = splashDamage;
-	missile->splashRadius = CONC_SPLASH_RADIUS;
+	missile->splashRadius = campaignNPC ? 300 : CONC_SPLASH_RADIUS;
 
 	// we don't want it to ever bounce
 	missile->bounceCount = 0;
 
-	if (JK2O_TWEAKWEAPONS & WT_PROJECTILE_GRAVITY) //JAPRO - Serverside - Give bullets gravity!
+	if ( !campaignNPC && (JK2O_TWEAKWEAPONS & WT_PROJECTILE_GRAVITY) ) //JAPRO - Serverside - Give bullets gravity!
 		missile->s.pos.trType = TR_GRAVITY;
 }
 
@@ -7827,7 +7854,7 @@ void FireWeapon( gentity_t *ent, qboolean altFire ) {
 
 		case WP_CONCUSSION:
 			if (altFire) {
-				if (JK2O_TWEAKWEAPONS & WT_TRIBES)
+				if ( !SPW_IsCampaignShooter( ent ) && (JK2O_TWEAKWEAPONS & WT_TRIBES) )
 					WP_FireSpinfusorAlt(ent);
 				else
 					WP_FireConcussionAlt(ent);
@@ -8353,7 +8380,7 @@ float NPC_ShotSpeed( gentity_t *self )
 	case WP_ROCKET_LAUNCHER:
 		return ROCKET_VELOCITY;
 	case WP_CONCUSSION:
-		return CONC_VELOCITY;
+		return SPW_IsCampaignShooter( self ) ? 3000 : CONC_VELOCITY;
 	case WP_THERMAL:
 		return TD_VELOCITY;
 	default:
