@@ -268,6 +268,7 @@ private:
 	void PlaceTree( int node, int depth );
 	int Pick( int node, const Ref &r ) const;
 	int Root( int node, const Ref *r ) const;
+	bool Oneself( int node ) const;
 	void Move();
 	void Note( int node, TraceWhat what, Event e );
 

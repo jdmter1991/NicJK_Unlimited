@@ -174,6 +174,9 @@ Read from the data or from the game's shaders:
   middle of the box. `STATICCUBE` does the same in the figure's rest pose, so that the picture moves with the skin, and covers the body on all sides;
   `STATICCUBE_PLANAR` has a flat second picture. `UVSPACE` lays it on like the figure's own pictures.
 - A mover starts at `_fxStartLoc`, flies at `_fxSpeed` to `_fxTargetName` and reports the arrival.
+- `_fxFacing` turns a part with its z axis to `_fxTargetName`. When caster and target are the same figure it does nothing. That is inferred from the two instant
+  heals, which their abilities allow only on oneself: the lights hang on a part at the feet that faces the target's chest, and a transformer named
+  `mov_particles_spin_move_up` turns them around it. Facing one's own chest from below would lay that circle on its side.
 
 Assumed, because the data does not settle it. These are values in `Tuning` or plain rules in `swfx_particle.cpp`:
 

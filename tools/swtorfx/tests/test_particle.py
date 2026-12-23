@@ -457,6 +457,13 @@ class Moves(unittest.TestCase):
         s, = f[0.5]["sprites"]
         self.assertEqual(([round(x, 3) for x in s[6]], [round(x, 3) for x in s[7]]), ([-1, 0, 0], [0, 1, 0]))
 
+    def test_facing_does_nothing_when_he_is_his_own_target(self):
+        # the lights that circle around somebody who heals himself hang on a part at his feet that faces the target's chest: they would tip over
+        part = self.part(_fxFacing="true", _fxTargetName="TARGET", _fxTargetBoneName="top")
+        turn = lambda *args: [[round(x, 3) for x in v] for v in self.frames([part], None, None, dict(OrientationAxis="NONE"), "bone=top:0,2,0", *args)[0.5]["sprites"][0][6:8]]
+        self.assertEqual(turn("distance=0"), [[1, 0, 0], [0, 1, 0]])
+        self.assertEqual(turn(), [[1, 0, 0], [0, 0.707, -0.707]])                                                 # somebody else: up to his chest
+
     def turning(self, *args, kind="DUMMY_EMITTER", at="(0.1,0,0)", part=None, lists=None, emit=None, **fields):
         """A part with these fields carries an emitter at a distance: where its particle is over the time."""
         self.more = {"turner": dict({"ParticleType": kind, "LifeSpan": "0"}, **fields)}

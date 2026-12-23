@@ -388,6 +388,14 @@ bool Effect::Spans() const {
 	return false;
 }
 
+// A part on one figure that names the other one, while both are the same: a power that somebody uses on himself.
+bool Effect::Oneself( int node ) const {
+	const Part	&p = parts[node];
+	Frame		a, b;
+	return Root( node, Held( p.attach ) ? p.attach : p.from ) + Root( node, p.target ) == 3 && host.Place( false, "", a ) && host.Place( true, "", b ) &&
+		Length( Minus( a.pos, b.pos ) ) < 0.001f;
+}
+
 // From what it hangs on, or where it began, to its own place. A scale there makes its offset and its own size grow.
 void Effect::Hang( int node, bool keep ) {
 	Part		&p = parts[node];
@@ -459,7 +467,7 @@ void Effect::Locate( int node, bool first ) {
 	}
 	Hang( node, false );
 	if ( p.pinned ) p.frame.pos = p.pin;
-	const bool target = !p.along && p.facing && MoverTarget( node, to );
+	const bool target = !p.along && p.facing && !Oneself( node ) && MoverTarget( node, to );
 	if ( p.along || target ) {
 		p.frame.ax = p.base.ax;
 		p.frame.ay = p.base.ay;
