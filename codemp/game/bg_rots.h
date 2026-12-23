@@ -1714,6 +1714,7 @@ typedef struct rotsFight_s {	// what the server knows beside rotsSim_t
 } rotsFight_t;
 
 void		BG_RotsFightInit( rotsFight_t *fight );		// after BG_RotsSpawn: nobody is held, pushed or stunned
+struct rotsRulesEnv_s;
 void		BG_RotsFightLeave( const rotsData_t *data, const struct rotsRulesEnv_s *env, rotsFight_t *fight );	// before he is gone: lets go of all
 qboolean	BG_RotsFightStart( const rotsData_t *data, const struct rotsRulesEnv_s *env, rotsFight_t *fight, int slot, int target );
 float		BG_RotsSaberSpeed( const rotsForce_t *force );	// of the thrown saber, map units a second

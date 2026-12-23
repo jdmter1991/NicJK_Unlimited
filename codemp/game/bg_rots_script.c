@@ -68,10 +68,6 @@ static rotsCell_t *Var( const rotsRun_t *run, int offset ) {
 	return &nowhere;
 }
 
-static int Frame_Now( const rotsRun_t *run ) {
-	return BG_RotsVarInt( run->data, run->sim, ROTSR_FRAME );
-}
-
 static const rotsClass_t *Class_Of( const rotsRun_t *run, const rotsSim_t *sim ) {
 	return &run->data->classes[sim->cls];
 }
@@ -1554,12 +1550,6 @@ SCRIPT( No ) {						// things that no map of a match has: moving ground, marks o
 	(void)run;
 	(void)args;
 	result->i = 0;
-}
-
-SCRIPT( Yes ) {
-	(void)run;
-	(void)args;
-	result->i = 1;
 }
 
 // Switches that mean nothing here: numbers that nobody reads, and what our own movement does in its own way (the

@@ -783,18 +783,18 @@ INPUT
 
 static const char *buttonNames[ROTSB_COUNT] = { "fast", "strong", "jump", "stalk", "grasp", "critical", "crouch", "stun", "throw", "ext2", "l3", "r3" };
 
-typedef struct key_s {
+typedef struct press_s {
 	int		tick;
 	int		button;			// -1 = the stick
 	int		way;			// 1 down, 0 up, 2 = down for four ticks
 	float	angle;			// of the stick against the camera, positive = right; below -900 = let go
-} key_t;
+} press_t;
 
-static int Read_Input( const char *text, key_t *keys, int most ) {
+static int Read_Input( const char *text, press_t *keys, int most ) {
 	int	count = 0;
 
 	while ( *text && count < most ) {
-		key_t	*key = &keys[count];
+		press_t	*key = &keys[count];
 		char	word[32] = "";
 		int		length = 0, i;
 
@@ -833,12 +833,12 @@ static int Read_Input( const char *text, key_t *keys, int most ) {
 	return count;
 }
 
-static void Use_Input( const key_t *keys, int count, int tick, rotsPad_t *pad ) {
+static void Use_Input( const press_t *keys, int count, int tick, rotsPad_t *pad ) {
 	int	i;
 
 	pad->pressed = 0;
 	for ( i = 0; i < count; i++ ) {
-		const key_t	*key = &keys[i];
+		const press_t	*key = &keys[i];
 
 		if ( key->button >= 0 && key->way == 2 && key->tick + 4 == tick ) {
 			pad->down &= ~( 1 << key->button );
@@ -859,7 +859,7 @@ static void Use_Input( const key_t *keys, int count, int tick, rotsPad_t *pad ) 
 }
 
 static void Run_Play( rotsData_t *data, const int classes[2], const char *first, const char *second, float distance ) {
-	static key_t	keys[2][128];
+	static press_t	keys[2][128];
 	int				counts[2], last = 0, i, k;
 	rotsPad_t		pads[2];
 

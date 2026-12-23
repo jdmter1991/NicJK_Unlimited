@@ -49,7 +49,7 @@ jobs:
 
   tools:
     name: Tools with Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04        # the newest one has no Python 3.9 any more
     timeout-minutes: 15
     strategy:
       fail-fast: false
