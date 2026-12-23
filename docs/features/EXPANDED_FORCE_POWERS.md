@@ -65,6 +65,7 @@ What lasts on somebody:
 | | |
 |---|---|
 | Controls > NicJK Options > Force | "Force": the look and the screen. "Powers": the powers of this server, with what each does and why one is not for you; from there into a quick slot. "Keys": the keys below |
+| Default keys | R: the wheel, G: use the power chosen there. For these NicJK moves two of the game's defaults: Use goes from R to E, the next Force power from E to X (`nicjk_binds.cfg`). Only a new config and "reset to defaults" get them; keys that you have saved stay |
 | `bind mouse4 "+expandedforce swtor_force_lightning"` | for as long as the key is held |
 | `bind F2 "useforcepower dark_blast_playable"` | once. Again while it lasts: stops it. Without a name: lists them |
 | `bind F3 "useforcepower dark_blast_cinematic_playable"` | the blast of the cutscene with Valkorion and Marr. Like the other one it needs a grant: `expforce give <player> <power>`, or the profile `sandbox` |

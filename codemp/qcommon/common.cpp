@@ -1258,6 +1258,10 @@ void Com_ExecuteCfg(void)
 {
 	Cbuf_ExecuteText(EXEC_NOW, "exec mpdefault.cfg\n");
 	Cbuf_Execute(); // Always execute after exec to prevent text buffer overflowing
+#ifndef DEDICATED
+	Cbuf_ExecuteText(EXEC_NOW, "execq nicjk_binds.cfg\n");		// NicJK: our own default keys; a saved config comes after them
+	Cbuf_Execute();
+#endif
 
 	if(!Com_SafeMode())
 	{
