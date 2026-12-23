@@ -287,9 +287,14 @@ void Effect::Start() {
 	Advance( 0 );
 }
 
+// What listens to the main part's stop hears it at once. A delay of the main part itself (ONFXSTOP and a time) keeps the effect in being for that long: for the
+// parts that listen to nothing, and for those that begin with the stop, like the sound of something that is switched off.
 void Effect::Stop() {
 	if ( !done ) {
+		const When	&w = g.nodes[0].stop;
+		const bool	own = w.event == EV_STOP && ( w.nodes.empty() || ( w.nodes.size() == 1 && !w.nodes[0] ) );
 		Push( now, 0, W_STOP );
+		if ( own && w.delay > 0 && parts[0].running ) Push( now + w.delay, 0, W_STOP );		// stops nothing any more, but the effect is not over before it
 		Advance( 0 );
 	}
 }
@@ -429,6 +434,8 @@ void Effect::Locate( int node, bool first ) {
 			}
 			if ( MoverTarget( node, to ) ) {
 				Hang( node, false );
+				const int side = Held( p.attach ) ? Root( node, p.attach ) : 0;
+				p.carried = side && side == Root( node, p.target );
 				p.moving = true;
 				p.leg = false;
 				p.legFrom = p.frame.pos;
@@ -720,7 +727,7 @@ bool Effect::Leg( int node ) {
 		return false;
 	}
 	if ( !p.leg || to.x != p.legTo.x || to.y != p.legTo.y || to.z != p.legTo.z ) {
-		p.legFrom = p.frame.pos;
+		p.legFrom = p.carried ? Plus( p.frame.pos, Minus( to, p.legTo ) ) : p.frame.pos;
 		p.legTo = to;
 		p.legStart = now;
 		p.leg = true;

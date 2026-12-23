@@ -222,6 +222,19 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
 - The shape of lightning between its control points. They stand `_fxCPointSpacing` apart and travel towards the target with
   `_fxCPointTravelDistPerSec`. An arc to something that flies away gets more of them as it grows. What `_fxCPointSimulationInfluence` does is
   not known: it is 0 in about 1,950 of the 2,770 arcs whose points travel.
+- The colour of an arc over time (`_fxLightningDynamicColor`) runs on from the start of the arc. With `_fxResetDynamicColorAtCPointRegenerate` it begins anew
+  with every new set of control points, so the arc flashes each time it takes another way: 256 of the 681 arcs with it have a colour that runs once in
+  0.25 s and would be dark for ever after the first flash.
+- When an effect is stopped, all that listens to its main part hears it at once. A delay of the main part's own stop (`ONFXSTOP` and a time, 168 of 23,158
+  effects) keeps the effect in being for that long, for parts that listen to nothing or begin with the stop. It shows in `electric_tick`, where the sound
+  of switching off starts with the stop and the main part has the second that it takes; and in 23 of the 34 effects where other parts linger too, both
+  delays are the same (the vents of a gun, 3 seconds): counted one after the other they would be twice as long. 818 effects have such parts without it.
+- An arc has at least 17 points along it, however far apart `_fxTessellationDist` puts them (often 0.4 or 0.5 on arcs of 0.2 units). Its colour and width
+  are read at these points, and many arcs are dark at both ends: with two or three points nothing of them was to be seen (Thundering Blast's hands).
+- The curves that run along an arc (`_fxLightningLengthColor`, `_fxEnvelopeShape`, `_fxLightningShape`) go over its whole length; a duration behind them,
+  as in `[...]L;.25`, is left over from the editor and counts for nothing.
+- A mover that hangs on the side it flies to (`_fxAttachTo` and `_fxTargetName` lead to the same) goes along with it: what a projectile carries stays
+  with it, even when its own mover is slower (Disturbance: 2 inside a projectile of 4). A mover that hangs on nothing runs after its goal.
 - `_fxEnvelopeLength` is the length after which a curve over an arc's length begins again, when that curve repeats. One that runs once is
   stretched over the whole arc.
 - `Size2D` counts from the middle of a picture to its edge, and so do `UPivotOffset` and `VPivotOffset`: -1 stands a picture on its lower edge.
@@ -309,6 +322,12 @@ The engine names these when an effect uses them, and strict mode refuses the eff
   that stand still but bend in different ways. The packer names these. A layer that acts on another one at the vertices does so unbent.
 - Materials of the kind `Distortion`, which bend the picture behind them (16 in the game, none on a Force power). Noise (`P(n)<...>`) and `~SINE` values.
 - Moving hue ramps of lightning: only their brightness follows.
+- Size by the whole effect (`_fxUseGroupScale`) and by the body type (`_fxUseBodyTypeScale`): nothing hands the engine such a size, everything counts as 1.
+- `_fxAttachRelative` (3.5% of the parts, mostly in cutscenes) is not read, because it is not known what it changes. In the powers it stands on parts whose
+  place follows from their other fields.
+- Lights are points of light: cones (`_fxLightType` `SPOT`), pictures over their range (`_fxRampMap`) and the choice of what they light
+  (`_fxDoCaster`, `_fxDoTarget`, `_fxDoCharacters`, `_fxDoGranny`, `_fxDoHeightmaps`) are not read. `_fxAmbientColor` of models is not read either.
+- `_fxUseHue` and `_fxUseExternalHue` take the hue of the colour crystal in the weapon that the effect belongs to. No power has one to give.
 - `DepthBias`, `BlurFactor` and the fading by camera distance are read but not used. Attractors are not read: the unit of their strength is not known.
 - `LinkChildren` of a particle that carries an emitter is ignored (8 of the 122 have it, all of them beams); the one of the emitter itself counts.
 

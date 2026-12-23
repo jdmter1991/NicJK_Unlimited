@@ -202,7 +202,7 @@ private:
 		float		speed, tolerance;
 		Vec3		legFrom, legTo;			// a straight piece of a mover's way; positions are taken from its start, not added up
 		ticks_t		legStart;
-		bool		leg;
+		bool		leg, carried;			// carried: it hangs on the side that it flies to, and goes along with it
 		std::vector<int> onStart, onStop;	// who listens, for starting and for stopping
 		Vec3		offset, turn, scale;	// its own, in the space of what it hangs on; transformers change them
 		Frame		base;					// what it hangs on, or where it began
@@ -217,7 +217,7 @@ private:
 		Vec3		pin;
 		bool		along;					// an arc turns it: its z axis has the direction way
 		Vec3		way;
-		Part() : running( false ), moving( false ), flown( false ), placed( 0 ), run( 0 ), started( 0 ), speed( 0 ), tolerance( 0 ), legStart( 0 ), leg( false ),
+		Part() : running( false ), moving( false ), flown( false ), placed( 0 ), run( 0 ), started( 0 ), speed( 0 ), tolerance( 0 ), legStart( 0 ), leg( false ), carried( false ),
 			scale( 1, 1, 1 ), size( 1, 1, 1 ), baseSize( 1, 1, 1 ), fade( 1 ), hang( -1 ), attach( NULL ), from( NULL ), target( NULL ), influence( 1 ), facing( false ), fresh( false ), pinned( false ),
 			along( false ) {}
 	};
@@ -308,6 +308,7 @@ public:
 	bool HasRandom() const { return random; }
 	float Seconds() const { return curve ? seconds : 0; }	// how long a curve with a length of its own runs
 	bool Repeats() const { return curve && end != 'O'; }	// begins again, or runs back, after its end
+	void Stretch() { seconds = 0; }							// for a curve over a length: a duration in it counts for nothing
 	// n numbers at this age. The same seed gives the same random picks at every age. False when the value is not set.
 	bool Eval( float age, float life, uint32_t seed, float *out, int n ) const;
 	float Num( float age, float life, uint32_t seed, float otherwise ) const;

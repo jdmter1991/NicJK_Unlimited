@@ -14,7 +14,7 @@ static const int	MAX_BIRTHS_PER_STEP = 512;
 static const float	RUN_UP_LIMIT = 10;
 static const float	ONCE = 900;					// an emission interval this long means "once"
 static const int	MAX_CONTROL = 64;
-static const int	MAX_ARC_POINTS = 128;
+static const int	MIN_ARC_POINTS = 17, MAX_ARC_POINTS = 128;
 static const int	MAX_PIECES = 96;			// of a ribbon that a part makes longer; 48 are enough for its own length
 static const float	RAD = 3.14159265358979f / 180.0f;
 
@@ -158,6 +158,7 @@ struct Instance::Arc {
 	Value		shape, widthAmt, heightAmt, depthAmt, spacing, recreate, rise, spin, travel, profile, randomWidth, scroll, lengthColor, rampStart, rampRange, dynamicColor;
 	float		minRadius, maxRadius, period, tessellation, tile, frameSeconds;
 	bool		animated, randomUV, alphaBlend;
+	bool		recolor;						// its colour begins anew with every new set of control points
 	std::string	material;
 	Bloom		bloom;
 	// Where on a curve over its length a point is. One that runs once is stretched over all of it, one that repeats has a length of its own.
@@ -418,6 +419,9 @@ void Instance::PartStarted( int node ) {
 			{ "_fxLightningDynamicColor", &a->dynamicColor }
 		};
 		for ( size_t i = 0; i < sizeof( values ) / sizeof( values[0] ); i++ ) values[i].v->Parse( n.Value( values[i].field ), NULL );
+		a->shape.Stretch();									// these three run along the arc
+		a->profile.Stretch();
+		a->lengthColor.Stretch();
 		a->minRadius = FieldNum( n, "_fxEnvelopeMinRadius", 0 );
 		a->maxRadius = FieldNum( n, "_fxEnvelopeMaxRadius", 0 );
 		a->period = FieldNum( n, "_fxEnvelopeLength", 2 );
@@ -426,6 +430,7 @@ void Instance::PartStarted( int node ) {
 		a->tessellation = FieldNum( n, "_fxTessellationDist", 0.1f );
 		a->tile = FieldNum( n, "_fxTextureTileDist", 1 );
 		a->tension = FieldNum( n, "_fxCPointTension", 1 );
+		a->recolor = FieldTrue( n, "_fxResetDynamicColorAtCPointRegenerate" );
 		a->frameSeconds = FieldNum( n, "_fxTextureAnimationTimer", 0 );
 		a->animated = FieldTrue( n, "_fxAnimateTexture" );
 		a->randomUV = FieldTrue( n, "_fxRandomInitialUV" );
@@ -1191,11 +1196,11 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 	}
 	int points = (int)( len / ( a.tessellation > 0.005f ? a.tessellation : 0.005f ) ) + 2;
 	if ( points > MAX_ARC_POINTS ) points = MAX_ARC_POINTS;
-	if ( points < (int)cp.size() ) points = (int)cp.size();
+	points = std::max( points, std::max( (int)cp.size(), MIN_ARC_POINTS ) );		// its colour and width run along it, however short it is
 	Random	r( Mix( a.seed, a.builds + 21 ) );
 	const float base = a.minWidth + ( a.maxWidth - a.minWidth ) * r.Unit();
 	float	dyn[4] = { 1, 1, 1, 1 };
-	a.dynamicColor.Eval( a.age, 1, a.seed, dyn, 4 );
+	a.dynamicColor.Eval( a.recolor ? a.sinceBuild : a.age, 1, a.seed, dyn, 4 );
 	const float start = a.rampStart.Num( a.age, 1, a.seed, 0 ), range = a.rampRange.Num( a.age, 1, a.seed, 1 );		// curves over time, not over the length
 
 	for ( int i = 0, k = 0; i < points; i++ ) {

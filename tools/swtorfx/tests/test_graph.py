@@ -97,6 +97,18 @@ class Run(unittest.TestCase):
         ends = {n: self.of(t, n)[-1][0] for n in ("ten", "chosen", "heard", "shot", "leftover", "beam")}
         self.assertEqual(ends, {"ten": 20.0, "chosen": 1.5, "heard": 20.0, "shot": 0.5, "leftover": 20.0, "beam": 1.0})
 
+    def test_what_goes_on_after_an_effect_is_stopped(self):
+        parts = [item("a"), item("late", xdelay="0:00:00.400"), item("deaf", stop="NEVER"), item("end", start="ONFXSTOP", of="a", stop="NEVER")]
+        ends = lambda t: [self.of(t, n)[-1] for n in ("a", "late", "deaf", "end")]
+        for name in ("M", "gone"):                                              # its own name or, as in most files, one that nothing has
+            t = self.trace(effect(master=dict(xdelay="0:00:01.000", sof=name), emitters=parts), "stop=2")
+            self.assertEqual(ends(t), [(2, "stop"), (2.4, "stop"), (3, "stop"), (3, "stop")])      # the main part's delay is for those that did not hear it
+            self.assertEqual(self.of(t, "end")[0], (2, "start"))
+        t = self.trace(effect(emitters=parts), "stop=2")
+        self.assertEqual(ends(t), [(2, "stop"), (2.4, "stop"), (2.4, "stop"), (2.4, "stop")])
+        t = self.trace(effect(master=dict(xdelay="0:00:01.000", stop="ONFXTIMEOUT", _fxTimeOut="0:00:09.000"), emitters=[item("a"), item("deaf", stop="NEVER")]), "stop=2")
+        self.assertEqual((self.of(t, "a")[-1], self.of(t, "deaf")[-1]), ((2, "stop"), (2, "stop")))     # that delay belongs to another event
+
     def test_master_timeout_ends_the_effect(self):
         t = self.trace(effect(master=dict(_fxTimeOut="0:00:04.000"), emitters=[item("a"), item("b", stop="NEVER")]))
         self.assertEqual((self.of(t, "a")[-1], self.of(t, "b")[-1]), ((4.0, "stop"), (4.0, "stop")))

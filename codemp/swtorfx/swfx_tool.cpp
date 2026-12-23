@@ -40,9 +40,9 @@ struct Bone {
 // A caster at the origin and a target straight ahead. A bone is the entity itself, unless "bone=<name>:x,y,z" puts it somewhere on both of them.
 class TestHost : public swfx::Host {
 public:
-	float distance;
+	float distance, gone;									// gone: how far all of it has moved along z by now
 	const std::vector<Bone> &bones;
-	TestHost( float d, const std::vector<Bone> &b ) : distance( d ), bones( b ) {}
+	TestHost( float d, const std::vector<Bone> &b ) : distance( d ), gone( 0 ), bones( b ) {}
 	bool Place( bool target, const char *names, swfx::Frame &out ) {
 		out = swfx::Frame();
 		for ( std::string rest = names; !rest.empty(); ) {		// "RightHand,vfx_hand_right": the first that there is
@@ -55,7 +55,7 @@ public:
 				break;
 			}
 		}
-		if ( target ) out.pos.z += distance;
+		out.pos.z += gone + ( target ? distance : 0 );
 		return true;
 	}
 private:
@@ -68,11 +68,11 @@ static bool Load( const std::string &name, const std::string &data, swfx::Graph 
 }
 
 struct Run {
-	float		distance, seconds, stopAt, step, share;
+	float		distance, seconds, stopAt, step, share, drift;
 	int			most;
 	swfx::Pairs	params;
 	std::vector<Bone> bones;
-	Run() : distance( 0.7f ), seconds( 10 ), stopAt( 5 ), step( 0.05f ), share( 1 ), most( swfx::Limits().particles ) {}
+	Run() : distance( 0.7f ), seconds( 10 ), stopAt( 5 ), step( 0.05f ), share( 1 ), drift( 0 ), most( swfx::Limits().particles ) {}
 };
 
 // The values for "@name" among the parameters.
@@ -209,6 +209,7 @@ static int Show( const std::string &name, const Run &r, const std::string &dir, 
 	int most = 0;
 	for ( double t = 0; t < r.seconds && !e.Done(); t += r.step ) {
 		if ( !stopped && t >= r.stopAt ) { e.Stop(); stopped = true; }
+		host.gone = (float)( r.drift * ( t + r.step ) );
 		e.Advance( (swfx::ticks_t)( r.step * S + 0.5 ) );
 		d.Clear();
 		e.Draw( d );
@@ -485,6 +486,7 @@ int main( int argc, char **argv ) {
 			else if ( k == "stop" ) r.stopAt = (float)atof( eq + 1 );
 			else if ( k == "step" ) r.step = (float)atof( eq + 1 );
 			else if ( k == "share" ) r.share = (float)atof( eq + 1 );
+			else if ( k == "drift" ) r.drift = (float)atof( eq + 1 );		// units per second
 			else if ( k == "most" ) r.most = atoi( eq + 1 );
 			else if ( k == "files" ) dir = eq + 1;
 			else if ( k == "all" ) full = atoi( eq + 1 );

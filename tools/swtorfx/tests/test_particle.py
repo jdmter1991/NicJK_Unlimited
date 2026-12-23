@@ -413,6 +413,32 @@ class Moves(unittest.TestCase):
             self.assertEqual(([round(x, 3) for x in points[0][:3]], [round(x, 3) for x in points[-1][:3]]), ([0, 0, 0], [0, 0, 2]))
             self.assertEqual(max(abs(p[0]) for p in points) > 0.05, bool(bright), t)
 
+    def test_an_arc_can_begin_its_colour_anew_with_every_new_shape(self):
+        # a colour that runs once: with the reset the arc flashes each time it finds a new shape, without it only at the beginning
+        zap = dict(_fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="TARGET", _fxCPointSpacing="0.2", _fxTessellationDist="0.1", _fxCPointRecreateTime="0.4",
+                   _fxLightningDynamicColor="[0:#1,1,1,1:L][1:#1,1,1,0:L]O;0.2")
+        for reset, late in (("true", 0.5), ("false", 0)):
+            f = self.frames([], {"_fxLightningList": [item("z", _fxResetDynamicColorAtCPointRegenerate=reset, **zap)]})
+            for t, bright in ((0.1, 0.5), (0.3, 0), (0.5, late), (0.7, 0), (0.9, late)):
+                seen = max([p[8] for strip in f[t]["strips"] for p in strip[-1]] or [0])
+                self.assertAlmostEqual(seen, bright, delta=0.01, msg=(reset, t))
+
+    def test_a_part_that_hangs_on_its_goal_goes_along_with_it(self):
+        # as the ball that a projectile carries: everything moves with 4, the ball flies with 2 and has 0.2 to go. The second part hangs on the first
+        go = dict(_fxStartLoc="CASTER", _fxTargetName="TARGET", _fxSpeed="2", _fxTolerance="0", _fxStartLocOffset="(0,0.2,0)")
+        f = self.frames([self.part(_fxAttachTo="TARGET", **go), self.part("b", _fxAttachTo="e", **go)], None, None, None, "distance=0", "drift=4")
+        self.assertEqual([[[round(x, 3) for x in s[5]] for s in f[t]["sprites"]] for t in (0.05, 0.5, 1.0)], [[[0, 0.1, 0.2]] * 2, [[0, 0, 2]] * 2, [[0, 0, 4]] * 2])
+        f = self.frames([self.part(_fxAttachTo="NOTHING", **go)], None, None, None, "distance=0", "drift=4")
+        self.assertLess(self.place(f[1.0])[2], 2.01)                                                            # hangs on nothing: it runs after it
+
+    def test_a_short_arc_shows_what_is_bright_in_its_middle(self):
+        # its points stand farther apart than it is long: with the two ends alone nothing of it would be seen. The 0.25 is no length: it does not begin again
+        zap = item("z", _fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="TARGET", _fxCPointSpacing="4", _fxTessellationDist="4",
+                   _fxLightningLengthColor="[0:#0,0,0,1:L][0.63:#1,1,1,1:L][0.744:#1,1,1,1:L][1:#0,0,0,1:L]L;.25")
+        points = self.frames([], {"_fxLightningList": [zap]})[0.2]["strips"][0][-1]
+        self.assertEqual((points[0][5], points[-1][5]), (0, 0))
+        self.assertEqual(max(p[5] for p in points), 1)
+
     def test_facing(self):
         f = self.frames([self.part(_fxAttachTo="TARGET", _fxFacing="true", _fxTargetName="CASTER")], None, None, dict(OrientationAxis="NONE"))
         s, = f[0.5]["sprites"]
