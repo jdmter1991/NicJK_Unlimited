@@ -1093,6 +1093,9 @@ const void	*RB_DrawSurfs( const void *data ) {
 
 		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
 		backEnd.refractionFill = qfalse;
+
+		// the views after this one have refraction surfaces of their own (the passes are compatible)
+		vk.renderPassIndex = RENDER_PASS_MAIN;
 	}
 
 	// checked in previous RB_RenderDrawSurfList() if there is at least one glowing surface
