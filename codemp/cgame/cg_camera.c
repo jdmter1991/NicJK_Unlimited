@@ -90,10 +90,26 @@ static void CG_CampaignCameraShake( const centity_t *cent, vec3_t origin, vec3_t
 	vec3_t	delta;
 	int		i;
 
-	if ( s->pos.trDuration <= 0 || cg.time > s->pos.trTime + s->pos.trDuration || cg.time < s->pos.trTime )
+	int start = s->pos.trTime, duration = s->pos.trDuration;
+	float amplitude = s->apos.trDelta[0];
+	// SP shares one shake between scripted commands and local effects.
+	// Resolve the latest start before building the camera axes and frustum.
+	if ( ( s->generic1 & CAMF_ON ) && cgScreenEffects.shake_duration > 0 &&
+		cgScreenEffects.shake_start <= cg.time )
+	{
+		if ( duration <= 0 || cgScreenEffects.shake_start >= start )
+		{
+			start = cgScreenEffects.shake_start;
+			duration = cgScreenEffects.shake_duration;
+			amplitude = cgScreenEffects.shake_intensity;
+		}
+		else if ( start <= cg.time )
+			cgScreenEffects.shake_duration = 0;
+	}
+	if ( duration <= 0 || cg.time < start || cg.time - start > duration )
 		return;
-	intensity_scale = 1.0f - ( (float)( cg.time - s->pos.trTime ) / (float)s->pos.trDuration ) * ( CG_CampaignCameraFOVAvg( cent ) / 90.0f );
-	intensity = s->apos.trDelta[0] * intensity_scale;
+	intensity_scale = 1.0f - ( (float)( cg.time - start ) / duration ) * ( CG_CampaignCameraFOVAvg( cent ) / 90.0f );
+	intensity = amplitude * intensity_scale;
 	for ( i = 0; i < 3; i++ )
 		delta[i] = Q_flrand( -1.0f, 1.0f ) * intensity;
 	VectorAdd( origin, delta, origin );

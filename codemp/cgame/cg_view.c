@@ -2231,7 +2231,9 @@ Currently just for screen shaking (and music volume management)
 */
 void CG_CalcScreenEffects(void)
 {
-	CG_SE_UpdateShake(cg.refdef.vieworg, cg.refdef.viewangles);
+	// The campaign camera already applied local effects before AnglesToAxis.
+	if ( !CG_CampaignCameraOn() )
+		CG_SE_UpdateShake(cg.refdef.vieworg, cg.refdef.viewangles);
 	CG_SE_UpdateMusic();
 }
 

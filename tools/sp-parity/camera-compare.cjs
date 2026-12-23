@@ -27,7 +27,7 @@ function parse(log){
  for(const m of log.matchAll(/camera\( (MOVE|PAN|ZOOM), [^;\n]*?, ([-.\d]+)\); \[(\d+)\]/g)){
   if(Number(m[2])===0&&Number(m[3])>enable)cuts.add(Number(m[3])-enable);
  }
- return {epoch,server,cmd,samples,cuts:[...cuts]};
+ return {epoch,server,cmd,samples,cuts:[...cuts],zoomStops:zoomStops(log)};
 }
 function at(samples,t){
  const i=samples.findIndex(q=>q[0]>=t);if(i<0)return;
@@ -93,4 +93,45 @@ if(require.main===module){
   fs.writeFileSync(p.join(out,'frames.csv'),csv([['ID','Milliseconds',...fields.map(k=>'SP '+k),...fields.map(k=>'NicJK '+k),'Position error','Pitch error','Yaw error','Roll error','FOV error'],...data.flatMap(r=>r.ticks.map(t=>[r.id,...t]))]));
  }
 }
-module.exports={lines,group,parse,metrics,test,summary,commands,csv,at,wrap};
+// An SP zoom can finish between two logged frames. A straight chord over
+// that interval would keep the lens moving after the actual stop. Accept
+// a breakpoint only with an explicit same-tick start, the recorded SP
+// client clock, and samples verifying both sides of the linear ramp.
+function zoomStops(log){
+ const result=[];
+ if(!log.includes('SPCLOCK '))return result;
+ let start=null,active=null,last=null;
+ for(const line of log.split(/\r?\n/)){
+  const cmd=/camera\( ZOOM, ([\d.]+), ([\d.]+)\); \[(\d+)\]/.exec(line);
+  if(cmd){
+   const [,angle,duration,time]=cmd;
+   active=+duration>0&&start?.time===time?{from:start.value,to:+angle,duration:+duration}:null;
+   start=+duration===0?{time,value:+angle}:null;
+   last=null;continue;
+  }
+  if(!active)continue;
+  if(/camera\( (?:ENABLE|DISABLE|PATH|ZOOM\w+)/.test(line)){active=last=null;continue}
+  if(!line.startsWith('CAMPLENS '))continue;
+  const m=/^CAMPLENS (\d+) fov=([\d.]+).*? zt=(\d+)\b/.exec(line);
+  if(!m){active=last=null;continue}
+  const t=+m[1],fov=+m[2],origin=+m[3],end=origin+active.duration;
+  const expected=active.from+(active.to-active.from)*Math.min(1,(t-origin)/active.duration);
+  if(t<origin||Math.abs(expected-fov)>.006||last&&(origin!==last.origin||t<=last.t)){
+   active=last=null;continue;
+  }
+  if(t>=end){
+   if(last&&last.t<end&&t>end&&t-last.t<=160)
+    result.push({lo:last.t,hi:t,end,from:last.fov,to:active.to});
+   active=last=null;
+  }else last={t,fov,origin};
+ }
+ return result;
+}
+function viewAt(view,t){
+ const values=at(view.samples,t);
+ if(!values)return;
+ const stop=view.zoomStops?.find(z=>z.lo<t&&t<z.hi);
+ if(stop)values[0]=stop.from+(stop.to-stop.from)*Math.min(1,(t-stop.lo)/(stop.end-stop.lo));
+ return values;
+}
+module.exports={lines,group,parse,metrics,test,summary,commands,csv,at,wrap,viewAt,zoomStops};

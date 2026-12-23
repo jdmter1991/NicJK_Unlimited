@@ -1,7 +1,7 @@
 // Compare authenticated ICARUS ENABLE sites, never the closest trigger or nth shot.
 const fs=require('node:fs'),path=require('node:path');
 const {events,compare,byActor,errors,csv}=require('./speed-report.cjs');
-const {parse,at,wrap}=require('./camera-compare.cjs');
+const {parse,viewAt,wrap}=require('./camera-compare.cjs');
 const read=f=>fs.readFileSync(f,'utf8'),json=f=>JSON.parse(read(f)),exists=fs.existsSync;
 const closed=x=>!!x&&/^(?:disable|handoff:\d+|exit:\+?[\w-]+)$/.test(x.end)&&x.end!=='handoff:0';
 const sides=['sp','nic'];
@@ -19,7 +19,7 @@ function viewDifferences(a,b,span){
  for(let dt=250;dt<span;dt+=50){
   if(near(dt))continue;
   eligible++;
-  const x=at(a.samples,a.server+dt),y=at(b.samples,b.server+dt);
+  const x=viewAt(a,a.server+dt),y=viewAt(b,b.server+dt);
   if(!x||!y)continue;
   const delta=x.map((v,k)=>Math.abs(k>=4?wrap(v-y[k]):v-y[k]));
   const err=[Math.hypot(...delta.slice(1,4)),...delta.slice(4),delta[0]].map(round);
@@ -193,6 +193,7 @@ function report(out,runs,reference){
    }
    for(const a of read(index).trim().split('\n').filter(Boolean).map(JSON.parse)){
     if(a.protectedRun)throw Error('Use compare-protected.cjs for protected encounters. Keep them separate from normal campaign coverage.');
+    if(a.skipMode)throw Error('Use compare-skips.cjs for intro skip transitions.');
     const key=[run,s,a.map,a.idx],map=a.map,goals=inputs[map],log=read(path.join(base,'step-'+a.idx+'.log'));
     if(!goals||a.side!==s||goals.some(q=>q.length!==8))throw Error('Inconsistent trigger plan '+key);
     const r=extract(plan,goals,a,log);

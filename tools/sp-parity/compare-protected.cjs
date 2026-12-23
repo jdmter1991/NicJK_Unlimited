@@ -42,8 +42,19 @@ function collect(root,side){
    assert(log.search(/SPEED_EXIT (?:maps\/)?vjun3(?:\.bsp)? /i)>outro);
   }
  }
- console.log(side,a.map,a.status,a.exit,sites.join(','));
- return {meta:[a.map,a.speed,a.skill,route,plan.sites],found:r.found};
+ const warnings=(a.unfinished||[]).map(u=>u.goal+' at '+u.hp+' HP');
+ // Old probes logged live health but did not explicitly record timeout.
+ // Distinguish the door encounter from the scripted boss surrender.
+ if(a.map==='vjun3'&&!warnings.length){
+  const land=log.match(/SPEED_LAND vjun3 (\d+) \d+ 582 /);
+  const leave=log.match(/SPEED_LEAVE vjun3 (\d+) \d+ 582 /);
+  if(land&&leave&&leave[1]-land[1]>=90000){
+   const last=[...log.slice(land.index,leave.index).matchAll(/QA_COUNTER (\d+) 582 \d+ (\d+) (\d+) /g)].at(-1);
+   if(last&&+last[2]&&+last[3])warnings.push('582 last observed at '+last[3]+' HP');
+  }
+ }
+ console.log(side,a.map,a.status,a.exit,sites.join(','),warnings);
+ return {meta:[a.map,a.speed,a.skill,route,plan.sites],found:r.found,warnings:warnings.join(', ')};
 }
 const sp=collect(ref,'sp'),nic=collect(test,'nic');
 assert.deepEqual(sp.meta,nic.meta,'Different inputs or inventory');
@@ -57,4 +68,6 @@ for(const id of new Set([...sp.found,...nic.found].map(c=>c.no))){
  }
 }
 assert(rows.length>1);
+rows[0].push('SP unfinished','NicJK unfinished');
+for(const row of rows.slice(1))row.push(sp.warnings,nic.warnings);
 fs.writeFileSync(out,csv(rows),{flag:'wx'});

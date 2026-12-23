@@ -317,7 +317,10 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
   nextLog=t+1000;prev=target;
  }
  // The counter can start a delayed second wave or an ending script.
- if(elapsed>90000)return 0;
+ if(elapsed>90000){
+  if(target)QA_PRINT("SPEED_UNFINISHED %d %d %d %d\n",t,id,target,g_entities[target].health);
+  return 0;
+ }
  if(!target&&id==730&&elapsed<40000)return 1;
  if(!target)return lastAlive&&t-lastAlive<4800;
  lastAlive=t;
@@ -379,14 +382,14 @@ static int Trigger_Opponent(int howlers){
 
 static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  static int n,k,last,ready,phase,report,started,wasCamera,inside,seen,button,record;
- static int lastOpponent,sceneCount;
+ static int lastOpponent,sceneCount,skipPressed;
  static char map[96];static vec3_t aim;
  playerState_t *ps=&ent->client->ps;
  int t=level.time;
  if(t<last||!map[0]||Q_stricmp(map,QA_MAP)){
   char name[96];
   Q_strncpyz(map,QA_MAP,sizeof(map));
-  n=k=phase=report=started=wasCamera=inside=seen=button=record=0;
+  skipPressed=n=k=phase=report=started=wasCamera=inside=seen=button=record=0;
   FILE *fp=fopen(QA_FILE,"rt");
   if(fp){
    if(fscanf(fp,"%95s",name)==1&&!Q_stricmp(name,map)){
@@ -425,6 +428,17 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
   report=t+350;record=k;
  }
  cmd->buttons=0;cmd->forwardmove=cmd->rightmove=cmd->upmove=0;
+ // A single use-button edge at the requested time in the first shot.
+ // This probe never approaches a level trigger or runs a script directly.
+ if(n==1&&goals[0].kind==10){
+  if(camera&&!wasCamera&&!started)started=t;
+  if(camera&&started&&!skipPressed&&t-started>=goals[0].lo[0]){
+   skipPressed=1;cmd->buttons=BUTTON_USE;
+   QA_PRINT("SPEED_SKIP %s %d %d %d\n",map,t,goals[0].id,t-started);
+  }
+  wasCamera=camera;
+  return;
+ }
  if(camera){
   if(!wasCamera){
    Trigger_Cast("camera",phase?goals[k].id:-1);

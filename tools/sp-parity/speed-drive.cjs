@@ -16,10 +16,13 @@ const routes=JSON.parse(fs.readFileSync(path.join(run,'inputs.json'))),input=pat
 const teleport=fs.existsSync(path.join(run,'trigger-plan.json'));
 const protectedRun=process.env.NICJK_QA_PROTECT==='1';
 if(protectedRun&&(!teleport||maps.length!==1||!['taspir2','vjun3'].includes(only)))throw Error('Protection is for isolated encounter probes only');
+const skipMode=process.env.NICJK_QA_INTRO_SKIP||'';
+const skipSites={t1_rail:22,t1_sour:27,t2_dpred:46,taspir2:skipMode==='late'?104:103};
+if(skipMode&&(!teleport||protectedRun||!['early','late'].includes(skipMode)||maps.some(m=>!skipSites[m]||(skipMode==='late'&&m!=='taspir2'))))throw Error('Use early on an intro skip map, or late on taspir2 only');
 const darkChoice=teleport&&process.env.NICJK_QA_ROSH_CHOICE==='dark';
 const saved=fs.existsSync(results)?fs.readFileSync(results,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];
 let i=saved.length;
-if(saved.some((r,j)=>r.map!==maps[j]||r.side!==side||r.speed!==speed||r.requestedSkill!==skill||r.escort!==escort||!!r.protectedRun!==protectedRun))throw Error('Resume original plan only');
+if(saved.some((r,j)=>r.map!==maps[j]||r.side!==side||r.speed!==speed||r.requestedSkill!==skill||r.escort!==escort||!!r.protectedRun!==protectedRun||(r.skipMode||"")!==skipMode))throw Error('Resume original plan only');
 function write(f,s){
  fs.writeFileSync(f+'.tmp',s+'\n');
  for(let n=0;;n++){try{fs.renameSync(f+'.tmp',f);return}catch(e){
@@ -44,6 +47,7 @@ function setup(){
  if(teleport&&vals.some(a=>a.length!==8))throw Error('Use trigger coordinates with the trigger probe');
  if(vals.some(a=>a.some(v=>!Number.isFinite(v))))throw Error('invalid goal');
  if(darkChoice&&m==='taspir2')vals=vals.map(a=>a[0]===1218?[1218,9,...a.slice(2)]:a);
+ if(skipMode)vals=[[skipSites[m],10,skipMode==="late"?61000:10000,0,0,0,0,0]];
  write(input,[m,...vals.map(a=>a.join(' '))].join('\n'));
  write(path.join(out,'inputs-'+i+'.txt'),fs.readFileSync(input,'utf8'));
  const mercy=sp&&teleport&&!darkChoice&&m==='taspir2';
@@ -79,6 +83,11 @@ function consume(){
   let s=line.replace(/\^[0-9]/g,'').replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /,'').trim();
   if(s==='SPEED_BEGIN_'+i)r.begun=true;
   if(!r.begun)continue;
+  if(s.startsWith('SPEED_UNFINISHED ')){
+   const [,time,goal,entity,hp]=s.split(' ').map(Number);
+   (r.unfinished??=[]).push({time,goal,entity,hp});
+   r.issues.push('Encounter timed out at '+goal+' with '+hp+' HP remaining. Camera evidence only.');
+  }
   // A scripted failure can reload a map with a living player. Never join
   // the next set of camera commands to the failed attempt.
   if(r.failure)continue;
@@ -91,6 +100,7 @@ function consume(){
     continue;
    }
   }
+  if(skipMode&&s.startsWith('SPEED_SKIP '+r.map+' '))r.skipAt=Number(s.split(' ')[2]);
   if(s==='SPEED_READY_'+i)r.ready=now();
   if(/^SPEED_EXIT /.test(s)&&s.split(' ')[1].toLowerCase().replace(/^maps\//,'').replace(/\.bsp$/,'')===r.map){r.exit=s.split(' ')[3];r.exitTime=+s.split(' ')[2];r.events.push(s);continue}
   if(r.exit)continue;
@@ -132,7 +142,7 @@ function consume(){
 function save(status){
  const {events,...a}=r;const content=events.join('\n')+'\n';
  if(a.skill!==skill)a.issues.push('Difficulty not verified. Requested '+skill+', observed '+(a.skill??'unknown'));
- a.protectedRun=protectedRun;a.status=status;a.elapsed=+((now()-r.start)/1000).toFixed(2);
+ a.skipMode=skipMode;a.protectedRun=protectedRun;a.status=status;a.elapsed=+((now()-r.start)/1000).toFixed(2);
  a.profile=/^Cvar (?:g_saber|saber1) = "saber_sidious_hd"/m.test(content)&&/^Cvar (?:g_saber2|saber2) = "(?:none)?"/m.test(content)&&/^Cvar (?:model|headmodel) = "nicsithsidious_vanilla\/default"/m.test(content)&&/^Cvar sex = "m(?:ale)?"/m.test(content);
  a.fixed=content.match(/^Cvar fixedtime = "([^"]+)"/m)?.[1];a.scale=content.match(/^Cvar timescale = "([^"]+)"/m)?.[1];
  fs.writeFileSync(path.join(out,'step-'+i+'.log'),content);
@@ -160,12 +170,13 @@ async function runClient(){
    if(r.last-r.death>1300||now()-r.start>360000||
      (escort&&r.goals>=r.total&&r.last-r.progress>=35000))status='death';
   }
+  else if(skipMode&&r.skipAt&&!r.cam&&r.hp>0&&r.last-Math.max(r.progress,r.skipAt)>=3000)status='skip-return';
   else if(r.cam&&r.last-Math.max(r.lastEvent,r.progress)>85000)status='scene-stalled';
   else if(escort&&teleport&&r.map==='t2_rancor'&&!r.cam&&r.loaded&&r.goals>=r.total){if(r.last-r.progress>=35000)status='route-end';}
   else if(teleport&&!r.cam&&r.loaded&&r.goals>=r.total&&r.last-r.progress>13000&&r.last-(r.lastCue||0)>10000)status='route-end';
   else if(!r.cam&&r.loaded&&!(r.lastDuel&&r.last-r.lastDuel<4500)&&r.last-r.progress>(r.goals<r.total?24000:15000)&&
     (r.last-r.progress>180000||r.last-(r.lastCue||0)>33000))status=r.goals<r.total?'blocked':'route-end';
-  else if(now()-r.start>360000||r.last-r.first>1100000)status='budget';
+  else if(now()-r.start>(speed===1?540000:360000)||r.last-r.first>1100000)status='budget';
   if(!status)continue;
   save(status);i++;
   const dest=file(slot(i));

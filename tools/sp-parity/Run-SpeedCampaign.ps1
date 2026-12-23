@@ -16,6 +16,12 @@ param(
 )
 $ErrorActionPreference='Stop'
 $protectedRun=$env:NICJK_QA_PROTECT -eq '1'
+$skipMode=$env:NICJK_QA_INTRO_SKIP
+if($skipMode -and (!$TeleportTriggers -or $protectedRun -or $skipMode -cnotin 'early','late' -or
+ ($skipMode -eq 'late' -and $Maps -ne 'taspir2') -or
+ ($Maps.Split(',') | Where-Object {$_ -notin 't1_rail','t1_sour','t2_dpred','taspir2'}))){
+ throw 'Choose early for supported intro maps or late for taspir2 only. Use TeleportTriggers without protection.'
+}
 if($protectedRun -and (!$TeleportTriggers -or $Maps -notin 'taspir2','vjun3')){
  throw 'Choose one encounter map and enable TeleportTriggers for protected runs.'
 }
@@ -98,6 +104,11 @@ if($protectedRun){
  if($Engine -ne 'both'){"Protected capture $run. Pair it using compare-protected.cjs.";return}
  [void][IO.Directory]::CreateDirectory("$run\report")
  & node "$PSScriptRoot\compare-protected.cjs" $run $run "$run\report\protected.csv"
+}
+elseif($skipMode){
+ if($Engine -ne 'both'){"Single-engine skip capture $run. A paired run is required for comparison.";return}
+ [void][IO.Directory]::CreateDirectory("$run\report")
+ & node "$PSScriptRoot\compare-skips.cjs" "$run\report\skips.csv" $run
 }
 elseif($TeleportTriggers){& node "$PSScriptRoot\trigger-report.cjs" "$run\report" $run}
 else{& node "$PSScriptRoot\speed-report.cjs" "$run\report" $run}
