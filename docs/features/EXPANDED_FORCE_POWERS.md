@@ -66,12 +66,12 @@ What lasts on somebody:
 |---|---|
 | Controls > NicJK Options > Force | "Force": the look and the screen. "Powers": the powers of this server, with what each does and why one is not for you; from there into a quick slot. "Keys": the keys below |
 | Default keys | R: the wheel, G: use the power chosen there. For these NicJK moves two of the game's defaults: Use goes from R to E, the next Force power from E to X (`nicjk_binds.cfg`). Only a new config and "reset to defaults" get them; keys that you have saved stay |
-| `bind mouse4 "+expandedforce swtor_force_lightning"` | for as long as the key is held |
+| `bind mouse4 "+expandedforce swtor_force_lightning"` | a channel like this one for as long as the key is held. For a cast one press is enough: it goes on when the key is up |
 | `bind F2 "useforcepower dark_blast_playable"` | once. Again while it lasts: stops it. Without a name: lists them |
 | `bind F3 "useforcepower dark_blast_cinematic_playable"` | the blast of the cutscene with Valkorion and Marr. Like the other one it needs a grant: `expforce give <player> <power>`, or the profile `sandbox` |
 | `expandedforcenext`, `expandedforceprev`, `+expandedforceselected` | choose one, and use the chosen one |
 | `cg_expandedForceSlot1` to `8` | the id of a power each: the quick slots. They stay when another server does not have the power |
-| `bind mouse5 "+expandedforceslot 1"` | uses the power of that slot for as long as the key is held |
+| `bind mouse5 "+expandedforceslot 1"` | uses the power of that slot, a channel for as long as the key is held |
 | `expandedforceslot 1 swtor_force_lightning`, `expandedforceslot 1 none` | fills or empties a slot. Without a power: says what is in it |
 | `bind mouse3 "+expandedforcewheel"` | the wheel: hold the key, choose with the mouse, let go. You keep walking. First the quick slots, then the powers by category; the keys of `expandedforcenext` and `expandedforceprev` turn its pages. An open menu, the console, the chat or death close it without a choice |
 | `cg_expandedForceWheelUse 1` | letting go of the wheel also uses the power once |

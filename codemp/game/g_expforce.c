@@ -1758,7 +1758,7 @@ static void ChannelFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d 
 	}
 }
 
-/* a channel ends when its key goes up, a wind-up is given up */
+/* a channel ends when its key goes up, also while it winds up. A cast goes on: one press is enough for it, as in SWTOR */
 static void LetGo( expCast_t *c, const expForceDef_t *d )
 {
 	c->held = qfalse;
@@ -1767,7 +1767,7 @@ static void LetGo( expCast_t *c, const expForceDef_t *d )
 		Recover( c, d );
 		Finish( c, EFS_GONE );
 	}
-	else if ( c->state == ECS_CAST && ( d->kind == EFK_CHANNEL || d->kind == EFK_CAST ) )
+	else if ( c->state == ECS_CAST && d->kind == EFK_CHANNEL )
 	{
 		Drop( c );
 	}
@@ -1873,7 +1873,7 @@ void ExpForce_ClientCmd( gentity_t *ent, const usercmd_t *cmd )
 		if ( ( waiting & BUTTON_XFORCE_HELD ) && ( !( bits & BUTTON_XFORCE_HELD ) || net != waits ) )
 		{	// its key is up again: as LetGo
 			waiting &= ~BUTTON_XFORCE_HELD;
-			e->waiting = !d || d->kind == EFK_CHANNEL || d->kind == EFK_CAST ? 0 : waiting;
+			e->waiting = !d || d->kind == EFK_CHANNEL ? 0 : waiting;
 		}
 		if ( e->waiting && !HandsLeft( ent ) )
 		{

@@ -34,7 +34,7 @@
     { \
         type                ITEM_TYPE_BIND \
         cvar                slotCommand \
-        ITEM_BODY_CONTROL_IMPL(tab4_slotkey_##slotNumber, TAB4_PAGE4, BODY_CONTROL_X BODY_ROW_##rowNumber##_Y BODY_COLUMN_W BODY_ROW_H, "Its key. The power lasts for as long as you hold it.", ACT_NONE) \
+        ITEM_BODY_CONTROL_IMPL(tab4_slotkey_##slotNumber, TAB4_PAGE4, BODY_CONTROL_X BODY_ROW_##rowNumber##_Y BODY_COLUMN_W BODY_ROW_H, "Its key. A channel lasts for as long as you hold it.", ACT_NONE) \
     }
 
 {
