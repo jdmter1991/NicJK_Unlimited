@@ -10,6 +10,7 @@ typedef struct swfxAnchor_s {
 
 int			CG_SwtorFx_Register( const char *name );		// a path as in the game's files, or an alias of ext_data/swtorfx.cfg; 0 = not available
 int			CG_SwtorFx_Play( int fx, const swfxAnchor_t *caster, const swfxAnchor_t *target, int startTime, int seed );	// target may be NULL. A handle, 0 = none
+void		CG_SwtorFx_Param( int handle, const char *name, const char *value );	// one of its own values, before the frame ends in which it was played
 void		CG_SwtorFx_Stop( int handle );					// as the effect itself ends
 void		CG_SwtorFx_Kill( int handle );					// at once
 qboolean	CG_SwtorFx_Alive( int handle );

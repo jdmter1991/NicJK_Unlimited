@@ -1901,6 +1901,7 @@ static void Reload( void )
 	}
 	memcpy( old, ents, sizeof( old ) );
 	TurnOff();
+	G_UpdateCvars();		// (a mode or a profile set just before it, by the same script)
 	ExpForce_Init();
 	for ( i = 0; i < MAX_GENTITIES && on && count; i++ )
 	{

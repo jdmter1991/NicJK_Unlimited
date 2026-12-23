@@ -55,7 +55,7 @@ absorb and saber blocking all count. The strictest rule wins.
 | `cg_expandedForceWheelUse 1` | letting go of the wheel also uses the power once |
 | `cg_expandedForceHud` | 0 = nothing, 1 = a line with the chosen power, its cooldown and the cast bar, 2 = also the quick slots at the bottom |
 | `cg_expandedForceSelected` | the power chosen last; the game writes it |
-| `cg_swtorForceVisuals 1` | the game's own Lightning and Drain look like the powers in the `cosmetic default` block (2: `cosmetic custom`), on any server. Only the look; where no effect is installed they stay as they are |
+| `cg_swtorForceVisuals 1` | the game's own Lightning looks like SWTOR's, on any server. Only the look. 2: as in your own `cosmetic custom` block (below), the rest as with 1 |
 
 The server decides about everything; the client sends which power and whether the key is held, in bits 18 to 27 of the command's buttons.
 A server and a connection without the 32-bit buttons cannot carry them. Clients with another cgame see the pose, the sounds, the game's own
@@ -98,6 +98,27 @@ visual <name> { ... }		what clients show for it
 profile <name> { ... }		what a server offers
 cosmetic <name> { lightning <visual>  drain <visual> }
 ```
+
+### cosmetic
+
+The look of the game's own Lightning and Drain with `cg_swtorForceVisuals`. NicJK ships one for Lightning only: SWTOR's beam for draining needs
+the names of its two bones as values, and the effect layer does not use such values yet. A set of your own goes into a file of your own, with one key on a line:
+
+```
+visual my_drain
+{
+	caster	"exp/02/yavin_4/world_arc/lightning_drain_caster_01"
+}
+cosmetic custom
+{
+	drain	my_drain
+}
+```
+
+`caster` is played from him to whom the game's own power goes for: levels 1 and 2 along the line of his view, level 3 to the nearest figure
+within 60 degrees of it (Lightning 300 units, Drain 512). `target` lies on that figure, `end` comes when he stops and still lives. The
+visual's delays do not count: the game's damage begins at once. The game's own picture is drawn as long as there is no other: an effect that
+is not installed, `cg_swtorFX 0`, `cg_noFX 5`, all places for effects taken, and Drain without anybody in reach.
 
 ### ability
 
@@ -162,6 +183,8 @@ The kind, the name and the `power` cannot be changed.
 - Verified by programs that run the real source files with stand-ins for the engine: the letters of `xfs`, slots, the pick and the closing of
   the wheel, the list and its texts, the cooldowns in the menu while the game is paused, that all option pages load, that no item lies over
   another and that no text is wider than its place.
+- In the same way: the look of the game's own Lightning with a target that changes, `cg_swtorFX` switched off and on during a map, all places
+  for effects taken, the reach of each level. Its picture in the game with these changes: not seen yet.
 - Not seen in the game yet: menus, bar and wheel. That the bar at y 446 is free of the game's own displays is inferred from their positions.
 - Unknown: how they look with a changed `cg_hudFiles` or with much text in the chat.
 

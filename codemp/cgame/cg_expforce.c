@@ -11,8 +11,11 @@ is by then. The pictures are the native SWTOR effects (cg_swtorfx.h), or where o
 #include "ui/ui_shared.h"
 
 #define MAX_SHOWN		64
-#define MAX_COSMETIC	32
+#define MAX_COSMETIC	96
 #define STALE			500		// ms after which a hit or an end that was not seen is not shown any more
+#define LINE_REACH		2048	// of the game's own powers, as in w_force.c: levels 1 and 2 go along a line, level 3 takes who is within
+#define LIGHTNING_REACH	300		// 60 degrees of it and this near (FORCE_LIGHTNING_RADIUS, MAX_DRAIN_DISTANCE)
+#define DRAIN_REACH		512
 
 typedef struct xfShown_s {
 	qboolean				used, gone;			// gone: the entity is no longer there, its last effects still play
@@ -36,6 +39,7 @@ typedef struct xfCosmetic_s {					// a power of the game itself with another loo
 	const expForceVisual_t	*vis;
 	int						entity, frame, start;
 	int						fx[2];				// EFV_CASTER, EFV_TARGET
+	int						on;					// the figure that fx[1] is on
 } xfCosmetic_t;
 
 static xfShown_t			shown[MAX_SHOWN];
@@ -57,6 +61,7 @@ static int					selected;				// 0 = none
 static char					selectedName[EXPFORCE_ID];	// the server's numbers change with its profile, its names do not
 static qboolean				selectedNew;			// cg_expandedForceSelected has another one yet
 static int					effects[MAX_EXPFORCE_VISUALS][EFV_NUM], fallbacks[MAX_EXPFORCE_VISUALS][EFV_NUM];	// -1 = not asked yet
+static qboolean				native;					// the SWTOR effects are drawn: cg_swtorFX, and cg_noFX is not 5
 static int					icons[MAX_EXPFORCE + 1];	// -1 = not asked yet, 0 = drawn here
 
 static void StopAll( void )
@@ -74,6 +79,39 @@ static void StopAll( void )
 	{
 		CG_SwtorFx_Stop( cosmetic[i].fx[0] );
 		CG_SwtorFx_Stop( cosmetic[i].fx[1] );
+	}
+}
+
+/* cg_swtorFX is a cvar of the engine: it throws away what plays when that goes to 0, and gives no handles while it is */
+static qboolean Native( void )
+{
+	char text[16];
+
+	trap->Cvar_VariableStringBuffer( "cg_swtorFX", text, sizeof( text ) );
+	return ( atoi( text ) && cg_noFX.integer != 5 ) ? qtrue : qfalse;
+}
+
+/* it was switched on or off during a map: what lasts begins again where it is by now, in the other look */
+static void KeepNative( void )
+{
+	const qboolean	now = Native();
+	int				i;
+
+	if ( now == native )
+	{
+		return;
+	}
+	StopAll();
+	native = now;
+	memset( effects, -1, sizeof( effects ) );
+	memset( cosmetic, 0, sizeof( cosmetic ) );
+	for ( i = 0; i < MAX_SHOWN; i++ )
+	{
+		memset( shown[i].fx, 0, sizeof( shown[i].fx ) );
+		if ( !shown[i].stopAt )
+		{
+			memset( shown[i].done, 0, sizeof( shown[i].done ) );
+		}
 	}
 }
 
@@ -292,6 +330,7 @@ void CG_ExpForceInit( void )
 {
 	memset( shown, 0, sizeof( shown ) );
 	memset( cosmetic, 0, sizeof( cosmetic ) );
+	native = Native();
 	loaded = qfalse;
 	selected = 0;
 	selectedNew = qfalse;
@@ -314,6 +353,10 @@ static int Effect( const expForceVisual_t *v, int slot )
 {
 	int *fx = &effects[v - bgExpForceVisuals][slot];
 
+	if ( !native )
+	{
+		return 0;
+	}
 	if ( *fx < 0 )
 	{
 		*fx = v->fx[slot][0] ? CG_SwtorFx_Register( v->fx[slot] ) : 0;
@@ -634,89 +677,158 @@ void CG_ExpForceCarrier( const centity_t *cent )
 /*
 	the look of the game's own lightning and drain
 */
-static qboolean CosmeticFor( const centity_t *cent, const expForceVisual_t *v )
+static qboolean Figure( int num )
 {
-	xfCosmetic_t	*c = NULL;
-	int				i;
+	const entityState_t *es = &cg_entities[num].currentState;
+	return ( num < ENTITYNUM_WORLD && There( num ) && ( es->eType == ET_PLAYER || es->eType == ET_NPC ) && !( es->eFlags & EF_DEAD ) ) ? qtrue : qfalse;
+}
 
+/* the nearest figure in reach of the powers of level 3 */
+static int InCone( int own, const vec3_t from, const vec3_t forward, float reach )
+{
+	int		i, best = -1;
+	float	nearest = reach;
+
+	for ( i = -1; i < cg.snap->numEntities; i++ )
+	{
+		const int	num = i < 0 ? cg.snap->ps.clientNum : cg.snap->entities[i].number;
+		vec3_t		way;
+		float		dist;
+		trace_t		tr;
+
+		if ( num == own || !Figure( num ) )
+		{
+			continue;
+		}
+		VectorSubtract( cg_entities[num].lerpOrigin, from, way );
+		way[2] += 8;
+		dist = VectorNormalize( way );
+		if ( dist >= nearest || DotProduct( way, forward ) < 0.5f )
+		{
+			continue;
+		}
+		CG_Trace( &tr, from, NULL, NULL, cg_entities[num].lerpOrigin, own, MASK_SHOT );
+		if ( tr.fraction == 1 || tr.entityNum == num )
+		{
+			nearest = dist;
+			best = num;
+		}
+	}
+	return best;
+}
+
+/* The game sends no target, it goes where he looks: the same places, for the look only. -1 and a point = nobody is there */
+static int LookTarget( const centity_t *cent, qboolean drain, qboolean wide, vec3_t end, vec3_t angles )
+{
+	const int	own = cent->currentState.number;
+	const float	reach = !wide ? LINE_REACH : drain ? DRAIN_REACH : LIGHTNING_REACH;
+	vec3_t		from, forward;
+	trace_t		tr;
+	int			num;
+
+	VectorCopy( own == cg.snap->ps.clientNum ? cg.predictedPlayerState.viewangles : cent->lerpAngles, angles );
+	AngleVectors( angles, forward, NULL, NULL );
+	VectorCopy( cent->lerpOrigin, from );
+	from[2] += 24;
+	if ( wide && ( num = InCone( own, from, forward, reach ) ) >= 0 )
+	{
+		return num;
+	}
+	VectorMA( from, reach, forward, end );
+	CG_Trace( &tr, from, NULL, NULL, end, own, MASK_SHOT );
+	VectorCopy( tr.endpos, end );
+	return !wide && Figure( tr.entityNum ) ? tr.entityNum : -1;
+}
+
+static void EndCosmetic( xfCosmetic_t *c )
+{
+	swfxAnchor_t at;
+
+	CG_SwtorFx_Stop( c->fx[0] );
+	CG_SwtorFx_Stop( c->fx[1] );
+	if ( c->fx[0] && Figure( c->entity ) )
+	{
+		AtEntity( &at, c->entity );
+		CG_SwtorFx_Play( Effect( c->vis, EFV_END ), &at, NULL, cg.time, c->start );
+	}
+	c->vis = NULL;
+}
+
+/* in every frame of the power: true while its look is drawn. The visual's delay does not count here, the game's damage begins at once */
+static qboolean Cosmetic( const centity_t *cent, const expForceVisual_t *v, qboolean drain, qboolean wide )
+{
+	const int		num = cent->currentState.number;
+	xfCosmetic_t	*c = NULL;
+	swfxAnchor_t	caster, target;
+	vec3_t			end, angles;
+	int				i, victim;
+
+	victim = LookTarget( cent, drain, wide, end, angles );
+	if ( drain && victim < 0 )
+	{	// it takes from nobody
+		return qfalse;
+	}
 	for ( i = 0; i < MAX_COSMETIC; i++ )
 	{
-		if ( cosmetic[i].vis && cosmetic[i].entity == cent->currentState.number && cosmetic[i].vis == v )
-		{
-			c = &cosmetic[i];
-			break;
-		}
 		if ( !cosmetic[i].vis )
 		{
 			c = &cosmetic[i];
+		}
+		else if ( cosmetic[i].entity == num && cosmetic[i].vis == v )
+		{
+			c = &cosmetic[i];
+			break;
 		}
 	}
 	if ( !c )
 	{
 		return qfalse;
 	}
-	if ( !c->vis )
-	{
+	if ( !c->vis || c->start > cg.time )
+	{	// (later than now: a demo went back)
+		CG_SwtorFx_Stop( c->fx[0] );
+		CG_SwtorFx_Stop( c->fx[1] );
 		memset( c, 0, sizeof( *c ) );
 		c->vis = v;
-		c->entity = cent->currentState.number;
+		c->entity = num;
 		c->start = cg.time;
 	}
 	c->frame = frame;
-	return qtrue;
-}
-
-static void ShowCosmetic( xfCosmetic_t *c )
-{
-	const centity_t	*cent = &cg_entities[c->entity];
-	swfxAnchor_t	caster, target;
-	vec3_t			from, forward, end;
-	trace_t			tr;
-	int				i;
-
-	if ( c->frame != frame )
+	AtEntity( &caster, num );
+	if ( victim >= 0 )
 	{
-		for ( i = 0; i < 2; i++ )
-		{
-			CG_SwtorFx_Stop( c->fx[i] );
-		}
-		c->vis = NULL;
-		return;
-	}
-	// the game's lightning has no target, it goes where he looks: the same line, for the look only
-	AngleVectors( c->entity == cg.snap->ps.clientNum ? cg.predictedPlayerState.viewangles : cent->lerpAngles, forward, NULL, NULL );
-	VectorCopy( cent->lerpOrigin, from );
-	from[2] += 24;
-	VectorMA( from, 2048, forward, end );
-	CG_Trace( &tr, from, NULL, NULL, end, c->entity, MASK_SHOT );
-	AtEntity( &caster, c->entity );
-	if ( tr.entityNum < ENTITYNUM_WORLD && ( cg_entities[tr.entityNum].currentState.eType == ET_PLAYER || cg_entities[tr.entityNum].currentState.eType == ET_NPC ) )
-	{
-		AtEntity( &target, tr.entityNum );
+		AtEntity( &target, victim );
 	}
 	else
 	{
-		vec3_t angles;
-		vectoangles( forward, angles );
-		AtPoint( &target, tr.endpos, angles );
+		AtPoint( &target, end, angles );
 	}
 	if ( !c->fx[0] )
 	{
-		c->fx[0] = CG_SwtorFx_Play( Effect( c->vis, EFV_CASTER ), &caster, &target, c->start, c->start );
+		c->fx[0] = CG_SwtorFx_Play( Effect( v, EFV_CASTER ), &caster, &target, c->start, c->start );
 	}
 	else
 	{
 		CG_SwtorFx_Move( c->fx[0], qtrue, &target );
 	}
-	if ( target.entity < 0 )
+	if ( c->fx[1] && c->on != victim )
 	{
 		CG_SwtorFx_Stop( c->fx[1] );
 		c->fx[1] = 0;
 	}
-	else if ( !c->fx[1] && Effect( c->vis, EFV_TARGET ) )
+	if ( c->fx[0] && !c->fx[1] && victim >= 0 )
 	{
-		c->fx[1] = CG_SwtorFx_Play( Effect( c->vis, EFV_TARGET ), &target, &target, cg.time, c->start );
+		c->on = victim;
+		c->fx[1] = CG_SwtorFx_Play( Effect( v, EFV_TARGET ), &target, &target, cg.time, c->start );
 	}
+	return CG_SwtorFx_Alive( c->fx[0] );		// (all places can be taken)
+}
+
+/* Lightning or Drain in the set that he wants; his own set has only what he wrote into it, the rest is the shipped one */
+static const expForceVisual_t *CosmeticVisual( int power )
+{
+	const char *name = cg_swtorForceVisuals.integer == 2 ? BG_ExpForce_Cosmetic( "custom", power ) : "";
+	return BG_ExpForce_Visual( name[0] ? name : BG_ExpForce_Cosmetic( "default", power ) );
 }
 
 /* from CG_Player: is his lightning drawn as the game does it, or is it one of ours */
@@ -736,22 +848,31 @@ qboolean CG_ExpForceStock( const centity_t *cent )
 		{
 			const expForceDef_t		*d = BG_ExpForce_Net( c->weapon );
 			const expForceVisual_t	*v = d ? BG_ExpForce_Visual( d->visual ) : NULL;
+			int						k;
+			for ( k = 0; k < MAX_SHOWN; k++ )
+			{
+				const xfShown_t *s = &shown[k];
+				if ( s->used && !s->gone && s->carrier == c->number && s->seq == c->modelindex && s->done[EFV_CASTER] && !s->fx[EFV_CASTER] )
+				{	// it could not be played
+					return qtrue;
+				}
+			}
 			return v && Effect( v, EFV_CASTER ) ? qfalse : qtrue;
 		}
 	}
 	if ( cg_swtorForceVisuals.integer && !( cgs.serverMod == SVMOD_JAPLUS && ( es->eFlags & EF_JAPLUS_FLAMETHROWER ) ) )
 	{
-		const expForceVisual_t *v;
+		const qboolean			drain = es->activeForcePass > FORCE_LEVEL_3 ? qtrue : qfalse;
+		const expForceVisual_t	*v;
 		if ( !loaded )
 		{
 			dirty = qtrue;
 			return qtrue;
 		}
-		v = BG_ExpForce_Visual( BG_ExpForce_Cosmetic( cg_swtorForceVisuals.integer == 2 ? "custom" : "default",
-			es->activeForcePass > FORCE_LEVEL_3 ? EFC_DRAIN : EFC_LIGHTNING ) );
+		v = CosmeticVisual( drain ? EFC_DRAIN : EFC_LIGHTNING );
 		if ( v && Effect( v, EFV_CASTER ) )
 		{
-			return CosmeticFor( cent, v ) ? qfalse : qtrue;
+			return Cosmetic( cent, v, drain, ( es->activeForcePass - ( drain ? FORCE_LEVEL_3 : 0 ) >= FORCE_LEVEL_3 ) ? qtrue : qfalse ) ? qfalse : qtrue;
 		}
 	}
 	return qtrue;
@@ -789,6 +910,7 @@ void CG_ExpForceFrame( void )
 		ForgetCooldowns();
 	}
 	KeepCooldowns();
+	KeepNative();
 	for ( i = 0; i < MAX_SHOWN; i++ )
 	{
 		xfShown_t *s = &shown[i];
@@ -823,9 +945,9 @@ void CG_ExpForceFrame( void )
 	}
 	for ( i = 0; i < MAX_COSMETIC; i++ )
 	{
-		if ( cosmetic[i].vis )
+		if ( cosmetic[i].vis && cosmetic[i].frame != frame )
 		{
-			ShowCosmetic( &cosmetic[i] );
+			EndCosmetic( &cosmetic[i] );
 		}
 	}
 	frame++;

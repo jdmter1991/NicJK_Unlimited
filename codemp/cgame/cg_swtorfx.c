@@ -322,6 +322,11 @@ void CG_SwtorFx_Stop( int handle ) {
 	if ( s ) trap->ext.SWTORFX_Stop( s->inst, qfalse );
 }
 
+void CG_SwtorFx_Param( int handle, const char *name, const char *value ) {
+	swfxSlot_t *s = CG_SwtorFx_Slot( handle );
+	if ( s ) trap->ext.SWTORFX_Param( s->inst, name, value );
+}
+
 void CG_SwtorFx_Kill( int handle ) {
 	swfxSlot_t *s = CG_SwtorFx_Slot( handle );
 	if ( s ) {
