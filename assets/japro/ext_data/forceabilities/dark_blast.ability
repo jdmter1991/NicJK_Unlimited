@@ -38,10 +38,13 @@ ability dark_blast_npc
 		damage		5		calc	// up to 0.05 of a standard health; the part with its coefficient 1.5 needs the server's formula
 	}
 
-	anim_cast		BOTH_FORCELIGHTNING_START
-	anim_cast_ms	465
-	anim_loop		BOTH_FORCELIGHTNING_HOLD
-	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_cast		BOTH_R6__R_S6	// for fp_1h_elect_instant_right_2
+	anim_cast_from	180
+	anim_cast_speed	60
+	anim_cast_ms	360
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_hand		left
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
 
@@ -55,8 +58,14 @@ visual dark_blast_npc
 	moves			self
 	projectile		"worlddesign/exp/seasons/01/ep_06/valkorian_dark_blast"
 	impact			"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_blast_impact"
+	sound			caster "Play_ability_asation_dread_guard_lightningfield_cast"
+	sound			caster "Play_ability_valkorion_death_blast" 100 target
+	sound			release "Play_sfx_ability_valkorian_dark_blast_cast" loop	// it goes on until the hit
+	sound			impact "Play_ability_universal_electric_explode_target"
+	sound			impact "Play_sfx_ability_valkorian_dark_blast_cast_impact"
 	fallback		projectile "concussion/shot"
 	fallback		impact "concussion/explosion"
+	hand			left
 }
 
 ability dark_blast_playable
@@ -94,10 +103,13 @@ ability dark_blast_playable
 		damage		15		calc	// 0.13 to 0.17 of a standard health, without the part with its coefficient 1.5
 	}
 
-	anim_cast		BOTH_FORCELIGHTNING_START
-	anim_cast_ms	465
-	anim_loop		BOTH_FORCELIGHTNING_HOLD
-	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_cast		BOTH_R6__R_S6	// for fp_1h_elect_instant_right_2
+	anim_cast_from	180
+	anim_cast_speed	60
+	anim_cast_ms	360
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_hand		left
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
 
@@ -110,8 +122,12 @@ visual dark_blast_playable
 	moves			self
 	projectile		"worlddesign/exp/seasons/01/ep_06/valkorian_dark_blast"
 	impact			"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_blast_impact"
+	sound			caster "Play_ability_asation_dread_guard_lightningfield_cast"
+	sound			caster "Play_ability_valkorion_death_blast" 100 target
+	sound			impact "Play_ability_universal_electric_explode_target"
 	fallback		projectile "concussion/shot"
 	fallback		impact "concussion/explosion"
+	hand			left
 }
 
 ability dark_blast_cinematic_playable
@@ -147,11 +163,12 @@ ability dark_blast_cinematic_playable
 		damage		15		nicjk
 	}
 
-	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast		BOTH_FORCELIGHTNING_START	// for fp_1h_elect_instant_right_2
 	anim_cast_ms	465
 	anim_loop		BOTH_FORCELIGHTNING_HOLD
 	anim_hold_ms	1000	// the left arm stays out while the effect is on the hand: its parts there end after 1 s
 	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
 
@@ -166,8 +183,14 @@ visual dark_blast_cinematic_playable
 	projectile		"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_blast"
 	param			projectile caster_hand "left"	// the file has the right hand; the left one is the one that the cast animation stretches out
 	param			projectile target_ground "vfx_aim01"
+	sound			caster "Play_ability_asation_dread_guard_lightningfield_cast"
+	sound			caster "Play_ability_valkorion_death_blast" 100 target
+	sound			release "Play_sfx_ability_valkorian_dark_blast_cast" loop	// it goes on until the hit
+	sound			impact "Play_ability_universal_electric_explode_target"
+	sound			impact "Play_sfx_ability_valkorian_dark_blast_cast_impact"
 	fallback		projectile "concussion/shot"
 	fallback		impact "concussion/explosion"
+	hand			left
 }
 
 ability dark_blast_cinematic_projectile

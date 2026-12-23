@@ -20,8 +20,9 @@ extern void		WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean mi
 extern int		WP_AbsorbConversion( gentity_t *attacked, int atdAbsLevel, gentity_t *attacker, int atPower, int atPowerLevel, int atForceSpent );
 extern void		Jedi_Decloak( gentity_t *self );
 extern qboolean	G_ThereIsAMaster( void );
+extern gentity_t	*G_SoundTempEntity( vec3_t origin, int event, int channel );
 
-typedef enum { ECS_FREE, ECS_CAST, ECS_CHANNEL, ECS_TRAVEL, ECS_ACTIVE, ECS_DONE } castState_t;
+typedef enum { ECS_FREE, ECS_CAST, ECS_CHANNEL, ECS_TRAVEL, ECS_ACTIVE, ECS_DONE, ECS_RELEASE } castState_t;
 
 typedef struct expCast_s {
 	castState_t		state;
@@ -31,6 +32,7 @@ typedef struct expCast_s {
 	int				start, stateStart, stateEnd;
 	qboolean		posed;					// the caster's hands belong to it
 	int				poseEnd, anim;			// 0 = not yet; -1 = no animation
+	int				poseStart;				// when the hands began to come back
 	qboolean		stockBeam;				// it shows the game's own lightning (activeForcePass)
 	qboolean		held;					// the key is down, letting it go ends a channel
 	int				frame, health;			// when the caster was last here, and how healthy
@@ -39,6 +41,7 @@ typedef struct expCast_s {
 	int				carrier, carrierEnd;	// 0 = none
 	int				serial;					// what lasts knows by it which cast it is from
 	qboolean		echo;					// shows one more victim
+	qboolean		blocked;				// nothing got through to its target
 } expCast_t;
 
 typedef struct expStatus_s {				// what a power left on somebody
@@ -94,7 +97,7 @@ static char						stateSent[MAX_CLIENTS][MAX_EXPFORCE + 1];	// what he was told a
 static int						classesSent[MAX_CLIENTS];
 static int						startSound[MAX_EXPFORCE + 1], hitSound[MAX_EXPFORCE + 1], hitEffect[MAX_EXPFORCE + 1];
 static int						beams[MAX_EXPFORCE + 1];
-static qboolean					onEach[MAX_EXPFORCE + 1];	// there is something to see on each victim
+static qboolean					onEach[MAX_EXPFORCE + 1];	// there is something to see or to hear on each victim
 
 qboolean ExpForce_On( void )
 {
@@ -296,6 +299,33 @@ static void OthersSeeHit( const expCast_t *c )
 	Viewers( c, te, qtrue );
 }
 
+/* A sound of Jedi Academy: only for clients that do not see the cast. The others play it themselves where they have no SWTOR effect for the
+   power (cg_expforce.c), counted: how often it was heard on the cast's target goes to them with its entity */
+static void Sound( const expCast_t *c, gentity_t *ent, int channel, int sound, qboolean count )
+{
+	gentity_t *te;
+
+	if ( !c || !c->carrier )
+	{	// nobody sees it
+		if ( sound )
+		{
+			G_Sound( ent, channel, sound );
+		}
+		return;
+	}
+	if ( count )
+	{
+		g_entities[c->carrier].s.generic1 = ( g_entities[c->carrier].s.generic1 + 1 ) & 255;
+	}
+	if ( sound && level.num_entities <= ENTITYNUM_MAX_NORMAL - 64 )
+	{
+		te = G_SoundTempEntity( ent->r.currentOrigin, EV_GENERAL_SOUND, channel );
+		te->s.eventParm = sound;
+		te->s.saberEntityNum = channel;
+		Viewers( c, te, qtrue );
+	}
+}
+
 /*
 	the pose
 */
@@ -382,15 +412,23 @@ static void ShowBeam( gentity_t *ent, expCast_t *c )
 /* the pose after the release: with anim_hold_ms the hand stays out while the effect is still on it */
 static int EndingPose( const expCast_t *c, const expForceDef_t *d )
 {
-	if ( d->animHoldMs > 0 && d->anims[1] >= 0 && level.time < c->poseEnd - d->recoveryMs + d->animHoldMs )
-	{
-		return d->anims[1];
+	if ( d->animHoldMs > 0 && level.time < c->poseStart + d->animHoldMs )
+	{	// (without a loop the one of the cast: for a power that has no wind-up, its hands strike later than its effect begins)
+		return d->anims[1] >= 0 ? d->anims[1] : c->anim;
 	}
 	return d->anims[2] >= 0 ? d->anims[2] : c->anim;
 }
 
-/* the hands after the effect: the animation's end, then they are free */
-static void Recover( expCast_t *c, const expForceDef_t *d )
+/* the pose now. left: ms until the strike, < 0 = none */
+static int CastPose( const expCast_t *c, const expForceDef_t *d, int left )
+{
+	return d->anims[BG_ExpForce_PoseAt( d, level.time - c->start, left )];
+}
+
+#define AFTER_STRIKE	250					// ms that the hands stay after it, when recovery_ms ends earlier
+
+/* the hands after the wind-up: the animation's end, then they are free. wait: ms until the strike */
+static void Recover( expCast_t *c, const expForceDef_t *d, int wait )
 {
 	gentity_t *ent = Entity( c->caster, c->casterGen );
 
@@ -399,13 +437,14 @@ static void Recover( expCast_t *c, const expForceDef_t *d )
 		ent->client->ps.activeForcePass = 0;
 		c->stockBeam = qfalse;
 	}
-	if ( !ent || d->recoveryMs <= 0 )
+	if ( !ent || ( d->recoveryMs <= 0 && wait <= 0 ) )
 	{
 		EndPose( c );
 		return;
 	}
-	c->poseEnd = level.time + d->recoveryMs;
-	SetPose( ent, c, EndingPose( c, d ) );
+	c->poseStart = level.time;
+	c->poseEnd = level.time + ( wait > 0 ? Q_max( d->recoveryMs, wait + AFTER_STRIKE ) : d->recoveryMs );
+	SetPose( ent, c, wait > 0 ? CastPose( c, d, wait ) : EndingPose( c, d ) );
 }
 
 /*
@@ -509,7 +548,7 @@ static void Give( const expCast_t *c, gentity_t *victim, expStatusKind_t kind, i
 static int Kinds( const expCast_t *c )
 {
 	const gentity_t	*victim = Entity( c->target, c->targetGen );
-	int				k, bits = c->echo ? EXPFORCE_ECHO : 0;
+	int				k, bits = ( c->echo ? EXPFORCE_ECHO : 0 ) | ( c->blocked ? EXPFORCE_BLOCKED : 0 );
 
 	for ( k = 0; k < EST_NUM && victim; k++ )
 	{
@@ -627,6 +666,21 @@ void ExpForce_Speed( gentity_t *ent )
 	}
 }
 
+/* the cast that left it on him, while it is shown */
+static const expCast_t *CastOn( const gentity_t *ent, int serial )
+{
+	int i;
+
+	for ( i = 0; i < MAX_CASTS; i++ )
+	{
+		if ( casts[i].state == ECS_ACTIVE && casts[i].serial == serial && casts[i].target == ent->s.number )
+		{
+			return &casts[i];
+		}
+	}
+	return NULL;
+}
+
 /* from G_Damage, before armour and the game's own Protect */
 int ExpForce_Absorb( gentity_t *targ, int take, int dflags, int mod )
 {
@@ -647,16 +701,18 @@ int ExpForce_Absorb( gentity_t *targ, int take, int dflags, int mod )
 	}
 	part = Q_min( take, s->value );
 	s->value -= part;
-	if ( shieldHitSound && part && ( level.time - ents[targ->s.number].shieldSound >= 200 || level.time < ents[targ->s.number].shieldSound ) )
+	if ( part && ( level.time - ents[targ->s.number].shieldSound >= 200 || level.time < ents[targ->s.number].shieldSound ) )
 	{
 		ents[targ->s.number].shieldSound = level.time;
-		G_Sound( targ, CHAN_ITEM, shieldHitSound );
+		Sound( CastOn( targ, s->serial ), targ, CHAN_ITEM, shieldHitSound, qtrue );
 	}
 	return take - part;
 }
 
-/* the same cast, shown on one more victim */
-static void Echo( const expCast_t *c, gentity_t *victim )
+static qboolean Helps( const expForceDef_t *d );
+
+/* the same cast, shown on one more victim. qfalse for "lasting": nothing got through, only the sound of the hit is heard */
+static void Echo( const expCast_t *c, gentity_t *victim, qboolean lasting )
 {
 	expCast_t *e = numCarriers < MAX_CARRIERS - CARRIERS_KEPT ? FreeCast() : NULL;
 
@@ -679,7 +735,16 @@ static void Echo( const expCast_t *c, gentity_t *victim )
 	NewCarrier( e, Seed() );
 	if ( e->carrier )
 	{	// (else it stays a free one)
-		Land( e, Lasts( e, victim ) );
+		g_entities[e->carrier].s.otherEntityNum = c->target;
+		g_entities[e->carrier].s.generic1 = Helps( BG_ExpForce_Net( c->net ) ) ? 0 : 1;
+		if ( lasting )
+		{
+			Land( e, Lasts( e, victim ) );
+		}
+		else
+		{
+			Finish( e, EFS_GONE );
+		}
 	}
 }
 
@@ -701,6 +766,10 @@ static void Interrupt( gentity_t *victim, int ms )
 	if ( ms <= 0 || Marked( victim ) || Boss( victim ) )
 	{
 		return;
+	}
+	if ( c && c->state == ECS_RELEASE )
+	{	// too late, it only waits for its strike
+		EndPose( c );
 	}
 	StopHands( victim );
 	if ( !c || ( c->state != ECS_CAST && c->state != ECS_CHANNEL ) )
@@ -1120,12 +1189,13 @@ static void SaberBlock( gentity_t *victim, gentity_t *attacker, int *damage )
 }
 
 /* qfalse: nothing got through. A power without damage is weighed as if it had a little: a saber and Absorb stop it in the same way.
-   quiet: a tick of what it left behind, no saber stops that */
-static qboolean Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d, int net, int damage, int spent, qboolean quiet )
+   c: the cast that does it, NULL = a tick of what it left behind: that is quiet, and no saber stops it. *heard: he was within its reach */
+static qboolean Hurt( const expCast_t *c, gentity_t *self, gentity_t *victim, const expForceDef_t *d, int net, int damage, int spent, qboolean *heard )
 {
-	gclient_t	*client = victim->client;
-	qboolean	harmless;
-	vec3_t		dir, at;
+	gclient_t		*client = victim->client;
+	const qboolean	quiet = c ? qfalse : qtrue;
+	qboolean		harmless;
+	vec3_t			dir, at;
 
 	if ( !quiet )
 	{
@@ -1170,10 +1240,9 @@ static qboolean Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d
 	{
 		return damage > 0 ? qtrue : qfalse;
 	}
-	if ( hitSound[net] )
-	{
-		G_Sound( victim, CHAN_BODY, hitSound[net] );
-	}
+	// (one more victim is counted on the entity that shows him)
+	Sound( c, victim, CHAN_BODY, hitSound[net], victim->s.number == c->target || c->state == ECS_CHANNEL ? qtrue : qfalse );
+	*heard = qtrue;
 	if ( d->power == FP_LIGHTNING && client->ps.electrifyTime < level.time + 400 )
 	{
 		client->ps.electrifyTime = level.time + 800;
@@ -1247,7 +1316,7 @@ static int Gather( gentity_t *self, const expForceDef_t *d, const vec3_t from, c
 }
 
 /* all that the power does to one of them. qfalse: nothing got through */
-static qboolean Strike( expCast_t *c, gentity_t *self, const expForceDef_t *d, gentity_t *other, int damage, int heal, int spent )
+static qboolean Strike( expCast_t *c, gentity_t *self, const expForceDef_t *d, gentity_t *other, int damage, int heal, int spent, qboolean *heard )
 {
 	expEnt_t	*e = &ents[other->s.number];
 	const int	gen = e->gen;
@@ -1267,7 +1336,7 @@ static qboolean Strike( expCast_t *c, gentity_t *self, const expForceDef_t *d, g
 		}
 		return qtrue;
 	}
-	if ( !Hurt( self, other, d, c->net, damage, spent, qfalse ) )
+	if ( !Hurt( c, self, other, d, c->net, damage, spent, heard ) )
 	{
 		return qfalse;
 	}
@@ -1363,7 +1432,7 @@ static void StatusFrame( gentity_t *ent )
 				Gain( caster, d );
 				continue;
 			}
-			hit = Hurt( caster, ent, d, s.net, d->damageOver, 0, qtrue );
+			hit = Hurt( NULL, caster, ent, d, s.net, d->damageOver, 0, NULL );
 			if ( hit && Entity( s.caster, s.casterGen ) )
 			{
 				Gain( caster, d );
@@ -1408,21 +1477,25 @@ static void Affect( expCast_t *c, gentity_t *self, const expForceDef_t *d, genti
 {
 	const qboolean	show = onEach[c->net] && c->state != ECS_CHANNEL ? qtrue : qfalse;		// (a channel would show the same with each tick)
 	const int		own = self->s.number, gen = ents[own].gen;
-	qboolean		hit = victim && Strike( c, self, d, victim, damage, heal, spent ) ? qtrue : qfalse;
+	qboolean		heard, hit = victim && Strike( c, self, d, victim, damage, heal, spent, &heard ) ? qtrue : qfalse;
 	int				list[MAX_VICTIMS], num, i;
 
+	c->blocked = victim && !hit ? qtrue : qfalse;
 	num = d->radius > 0 ? Gather( self, d, c->pos, victim, d->maxTargets - ( victim ? 1 : 0 ), list ) : 0;
 	for ( i = 0; i < num; i++ )
 	{
 		gentity_t *other = &g_entities[list[i]];
-		if ( !other->inuse || !other->client || !Strike( c, self, d, other, damage, heal, spent ) )
+		qboolean	got;
+		heard = qfalse;
+		if ( !other->inuse || !other->client )
 		{
 			continue;
 		}
-		hit = qtrue;
-		if ( show )
+		got = Strike( c, self, d, other, damage, heal, spent, &heard );
+		hit |= got;
+		if ( show && ( got || ( heard && hitSound[c->net] && other->inuse && other->client ) ) )
 		{
-			Echo( c, other );
+			Echo( c, other, got );
 		}
 	}
 	if ( hit && Entity( own, gen ) )
@@ -1507,12 +1580,12 @@ static void Hand( const gentity_t *ent, vec3_t at )
 	VectorCopy( tr.endpos, at );
 }
 
-static void Launch( expCast_t *c, float speed )
+static void Launch( expCast_t *c, const expForceDef_t *d, float speed )
 {
 	c->state = ECS_TRAVEL;
 	c->stateStart = level.time;
 	VectorCopy( c->origin, c->pos );
-	c->stateEnd = level.time + (int)( Distance( c->origin, c->end ) * 1000.0f / speed + 0.5f );
+	c->stateEnd = level.time + ( speed <= 0 ? d->flightMs : (int)( Distance( c->origin, c->end ) * 1000.0f / speed + 0.5f ) );
 	if ( c->stateEnd <= level.time )
 	{
 		c->stateEnd = level.time + 1;
@@ -1522,49 +1595,29 @@ static void Launch( expCast_t *c, float speed )
 
 static void ChannelFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d );
 
-/* The moment of the effect. What it costs is taken here: an interrupted wind-up costs nothing */
-static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
+/* ms from the end of the cast to the strike of its animation */
+static int StrikeWait( const expCast_t *c, const gentity_t *self, const expForceDef_t *d )
 {
-	expEnt_t	*e = &ents[self->s.number];
-	gentity_t	*target = Entity( c->target, c->targetGen );
-	const int	cost = BG_ExpForce_Scale( d->costStart, g_expandedforcepowers_costScale.value );
-	int			global = g_expandedforcepowers_globalCooldown.integer;
+	const gentity_t	*target = d->releaseSpeed > 0 ? Entity( c->target, c->targetGen ) : NULL;
+	int				wait = d->releaseMs;
 
-	if ( c->target != ENTITYNUM_NONE && c->target != c->caster && ( !target
-		|| !( Helps( d ) ? MayHelp( self, target ) : MayHurt( self, target, d ) ) || !Reaches( self, target, d, d->arc * 0.5f, NULL ) ) )
+	if ( target )
 	{
-		target = NULL;
-		c->target = ENTITYNUM_NONE;
+		vec3_t from, to;
+		Chest( self, from );
+		Chest( target, to );
+		wait += (int)( Distance( from, to ) * 1000.0f / d->releaseSpeed + 0.5f );
 	}
-	if ( ( !target && ( d->target == EFT_ENEMY || d->target == EFT_ALLY ) ) || ( d->shield && target && !ExpForce_ShieldReady( target ) )
-		|| self->client->ps.fd.forcePower < BG_ExpForce_StartCost( d, g_expandedforcepowers_costScale.value ) )
+	return wait;
+}
+
+/* the strike: it leaves the hand, or it hits */
+static void LetFly( expCast_t *c, gentity_t *self, const expForceDef_t *d )
+{
+	gentity_t *target = Entity( c->target, c->targetGen );
+
+	if ( d->kind == EFK_PROJECTILE )
 	{
-		Drop( c );
-		return;
-	}
-	self->client->ps.fd.forcePower -= cost;
-	BG_ExpForce_SetCooldown( &e->cooldowns, c->net, level.time, CooldownOf( d ) );
-	BG_ExpForce_Resets( &e->cooldowns, c->net, level.time );
-	if ( global < d->globalMs )
-	{
-		global = d->globalMs;
-	}
-	BG_ExpForce_SetGlobal( &e->cooldowns, level.time, BG_ExpForce_Scale( global, g_expandedforcepowers_cooldownScale.value ) );
-	c->stateStart = level.time;
-	switch ( d->kind )
-	{
-	case EFK_CHANNEL:
-		c->state = ECS_CHANNEL;
-		c->stateEnd = level.time + d->channelMs;
-		BG_ExpForce_StartClock( &c->clock, d, level.time );
-		if ( beams[c->net] )
-		{
-			ShowBeam( self, c );
-		}
-		ShowState( c, EFS_CHANNEL, d->channelMs );
-		ChannelFrame( c, self, d );
-		return;
-	case EFK_PROJECTILE:
 		Hand( self, c->origin );
 		if ( target )
 		{
@@ -1593,29 +1646,98 @@ static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 				VectorMA( c->origin, Range( d ), forward, c->end );
 			}
 		}
-		Recover( c, d );
-		Launch( c, d->speed );
+		Launch( c, d, d->speed );
 		return;
-	default:
-		if ( target )
-		{
-			Chest( target, c->pos );
-		}
-		else if ( d->target == EFT_AIM )
-		{
-			vec3_t	eye, forward;
-			trace_t	tr;
-			Eye( self, eye );
-			AngleVectors( self->client->ps.viewangles, forward, NULL, NULL );
-			VectorMA( eye, Range( d ), forward, c->end );
-			JP_Trace( &tr, eye, NULL, NULL, c->end, self->s.number, MASK_SHOT, qfalse, 0, 0 );
-			VectorCopy( tr.endpos, c->pos );
-		}
-		Recover( c, d );
-		Affect( c, self, d, target, d->damage, d->heal, cost );
-		Land( c, target ? Lasts( c, target ) : 0 );
-		OthersSeeHit( c );
+	}
+	if ( target )
+	{
+		Chest( target, c->pos );
+	}
+	else if ( d->target == EFT_AIM )
+	{
+		vec3_t	eye, forward;
+		trace_t	tr;
+		Eye( self, eye );
+		AngleVectors( self->client->ps.viewangles, forward, NULL, NULL );
+		VectorMA( eye, Range( d ), forward, c->end );
+		JP_Trace( &tr, eye, NULL, NULL, c->end, self->s.number, MASK_SHOT, qfalse, 0, 0 );
+		VectorCopy( tr.endpos, c->pos );
+	}
+	Affect( c, self, d, target, d->damage, d->heal, BG_ExpForce_Scale( d->costStart, g_expandedforcepowers_costScale.value ) );
+	Land( c, target ? Lasts( c, target ) : 0 );
+	OthersSeeHit( c );
+}
+
+/* The end of the wind-up. What it costs is taken here: an interrupted one costs nothing */
+static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
+{
+	expEnt_t	*e = &ents[self->s.number];
+	gentity_t	*target = Entity( c->target, c->targetGen );
+	const int	cost = BG_ExpForce_Scale( d->costStart, g_expandedforcepowers_costScale.value );
+	int			wait, global = g_expandedforcepowers_globalCooldown.integer;
+
+	if ( c->target != ENTITYNUM_NONE && c->target != c->caster && ( !target
+		|| !( Helps( d ) ? MayHelp( self, target ) : MayHurt( self, target, d ) ) || !Reaches( self, target, d, d->arc * 0.5f, NULL ) ) )
+	{
+		target = NULL;
+		c->target = ENTITYNUM_NONE;
+	}
+	if ( ( !target && ( d->target == EFT_ENEMY || d->target == EFT_ALLY ) ) || ( d->shield && target && !ExpForce_ShieldReady( target ) )
+		|| self->client->ps.fd.forcePower < BG_ExpForce_StartCost( d, g_expandedforcepowers_costScale.value ) )
+	{
+		Drop( c );
 		return;
+	}
+	self->client->ps.fd.forcePower -= cost;
+	BG_ExpForce_SetCooldown( &e->cooldowns, c->net, level.time, CooldownOf( d ) );
+	BG_ExpForce_Resets( &e->cooldowns, c->net, level.time );
+	if ( global < d->globalMs )
+	{
+		global = d->globalMs;
+	}
+	BG_ExpForce_SetGlobal( &e->cooldowns, level.time, BG_ExpForce_Scale( global, g_expandedforcepowers_cooldownScale.value ) );
+	c->stateStart = level.time;
+	if ( d->kind == EFK_CHANNEL )
+	{
+		c->state = ECS_CHANNEL;
+		c->stateEnd = level.time + d->channelMs;
+		BG_ExpForce_StartClock( &c->clock, d, level.time );
+		if ( beams[c->net] )
+		{
+			ShowBeam( self, c );
+		}
+		ShowState( c, EFS_CHANNEL, d->channelMs );
+		ChannelFrame( c, self, d );
+		return;
+	}
+	wait = StrikeWait( c, self, d );
+	Recover( c, d, wait );
+	if ( wait > 0 )
+	{
+		c->state = ECS_RELEASE;
+		c->stateEnd = level.time + wait;
+		ShowState( c, EFS_RELEASE, wait );
+		return;
+	}
+	LetFly( c, self, d );
+}
+
+/* paid for, it waits for the strike. The rules of the moment count: nobody is hit who may not be any more, and a dead one casts nothing */
+static void ReleaseFrame( expCast_t *c )
+{
+	const expForceDef_t	*d = BG_ExpForce_Net( c->net );
+	gentity_t			*self = Entity( c->caster, c->casterGen ), *target = Entity( c->target, c->targetGen );
+
+	if ( !self || self->health <= 0 || ( target ? target->health <= 0 || ( target != self && !( Helps( d ) ? MayHelp( self, target ) : MayHurt( self, target, d ) ) )
+		: d->target != EFT_AIM ) )
+	{
+		Drop( c );
+		return;
+	}
+	Chest( self, c->pos );
+	if ( level.time >= c->stateEnd )
+	{
+		LetFly( c, self, d );
 	}
 }
 
@@ -1698,10 +1820,7 @@ const char *ExpForce_Cast( gentity_t *ent, int net, qboolean held, gentity_t *ta
 	BG_ClearRocketLock( &ent->client->ps );
 	SetPose( ent, c, d->anims[0] );
 	NewCarrier( c, Seed() );
-	if ( startSound[net] )
-	{
-		G_Sound( ent, CHAN_BODY, startSound[net] );
-	}
+	Sound( c, ent, CHAN_BODY, startSound[net], qfalse );
 	if ( d->castMs > 0 )
 	{
 		ShowState( c, EFS_CAST, d->castMs );
@@ -1722,7 +1841,7 @@ static void ChannelFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d 
 
 	if ( !target || target->health <= 0 )
 	{
-		Recover( c, d );
+		Recover( c, d, 0 );
 		Finish( c, EFS_GONE );
 		return;
 	}
@@ -1731,7 +1850,7 @@ static void ChannelFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d 
 		if ( self->client->ps.fd.forcePower < cost || ( target != self && !Reaches( self, target, d, d->arc * 0.5f, NULL ) )
 			|| !( Helps( d ) ? MayHelp( self, target ) : MayHurt( self, target, d ) ) )
 		{
-			Recover( c, d );
+			Recover( c, d, 0 );
 			Finish( c, EFS_GONE );
 			return;
 		}
@@ -1753,7 +1872,7 @@ static void ChannelFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d 
 	}
 	if ( level.time >= c->stateEnd || target->health <= 0 )
 	{
-		Recover( c, d );
+		Recover( c, d, 0 );
 		Finish( c, EFS_GONE );
 	}
 }
@@ -1764,7 +1883,7 @@ static void LetGo( expCast_t *c, const expForceDef_t *d )
 	c->held = qfalse;
 	if ( c->state == ECS_CHANNEL )
 	{
-		Recover( c, d );
+		Recover( c, d, 0 );
 		Finish( c, EFS_GONE );
 	}
 	else if ( c->state == ECS_CAST && d->kind == EFK_CHANNEL )
@@ -1838,8 +1957,17 @@ void ExpForce_ClientCmd( gentity_t *ent, const usercmd_t *cmd )
 	}
 	e->buttons = bits;
 	if ( block )
-	{	// the block goes first
-		ExpForce_Cancel( ent, qfalse );
+	{	// the block goes first. What is paid for goes on without his hands
+		c = Posed( ent );
+		if ( c && c->state == ECS_RELEASE )
+		{
+			EndPose( c );
+			e->waiting = 0;
+		}
+		else
+		{
+			ExpForce_Cancel( ent, qfalse );
+		}
 	}
 	c = Posed( ent );
 	if ( c && c->held && ( !( bits & BUTTON_XFORCE_HELD ) || net != c->net ) )
@@ -1918,7 +2046,7 @@ void ExpForce_Tick( gentity_t *self )
 		}
 		// Force does not come back meanwhile
 		self->client->ps.fd.forcePowerRegenDebounceTime = Q_max( self->client->ps.fd.forcePowerRegenDebounceTime, level.time + 200 );
-		SetPose( self, c, d->anims[1] >= 0 && level.time - c->start >= d->animCastMs ? d->anims[1] : d->anims[0] );
+		SetPose( self, c, CastPose( c, d, c->state == ECS_CAST ? c->stateEnd - level.time + StrikeWait( c, self, d ) : -1 ) );
 		if ( c->stockBeam )
 		{
 			ShowBeam( self, c );
@@ -1941,7 +2069,7 @@ void ExpForce_Tick( gentity_t *self )
 		}
 		else
 		{
-			SetPose( self, c, EndingPose( c, d ) );
+			SetPose( self, c, c->state == ECS_RELEASE ? CastPose( c, d, Q_max( 0, c->stateEnd - level.time ) ) : EndingPose( c, d ) );
 		}
 	}
 }
@@ -2014,7 +2142,7 @@ void ExpForce_Cinematic( int net, const vec3_t from, const vec3_t to, gentity_t 
 	const expForceDef_t	*d = on ? BG_ExpForce_Net( net ) : NULL;
 	expCast_t			*c = d ? FreeCast() : NULL;
 
-	if ( !c || ( speed <= 0 && d->speed <= 0 ) )
+	if ( !c || ( speed <= 0 && d->speed <= 0 && !d->flightMs ) )
 	{
 		return;
 	}
@@ -2028,7 +2156,7 @@ void ExpForce_Cinematic( int net, const vec3_t from, const vec3_t to, gentity_t 
 	VectorCopy( from, c->origin );
 	VectorCopy( to, c->end );
 	NewCarrier( c, Seed() );
-	Launch( c, speed > 0 ? speed : d->speed );
+	Launch( c, d, speed > 0 ? speed : d->speed );
 }
 
 /*
@@ -2208,6 +2336,10 @@ void ExpForce_RunFrame( void )
 		{
 			Travel( c );
 		}
+		else if ( c->state == ECS_RELEASE )
+		{
+			ReleaseFrame( c );
+		}
 		else if ( c->state == ECS_ACTIVE )
 		{
 			ActiveFrame( c );
@@ -2357,7 +2489,7 @@ void ExpForce_Init( void )
 		hitSound[net] = OwnNumber( d, d->soundHit, CS_SOUNDS, MAX_SOUNDS, &sounds );
 		hitEffect[net] = v ? OwnNumber( d, v->fallback[EFV_IMPACT], CS_EFFECTS, MAX_FX, &impacts ) : 0;
 		beams[net] = v ? v->beam : EFB_NONE;
-		onEach[net] = v && ( v->fx[EFV_ARC][0] || v->fx[EFV_IMPACT][0] || v->fx[EFV_TARGET][0] ) ? qtrue : qfalse;
+		onEach[net] = hitSound[net] || ( v && ( v->fx[EFV_ARC][0] || v->fx[EFV_IMPACT][0] || v->fx[EFV_TARGET][0] ) ) ? qtrue : qfalse;
 		if ( d->shield && !shieldHitSound )
 		{
 			shieldHitSound = OwnNumber( d, "sound/weapons/force/protecthit", CS_SOUNDS, MAX_SOUNDS, &sounds );

@@ -18,6 +18,7 @@ float		CG_ExpForce_CostScale( void );
 void		CG_ExpForce_Icon( int net, float x, float y, float size, float alpha );	// size is its height, x and y its top left corner
 void		CG_ExpForceState_f( void );
 void		CG_ExpForce_ShareState( void );
+qboolean	CG_ExpForce_ShowsHit( int entity );		// a hit just now that is SWTOR's to show
 
 // cg_expforce_ui.c
 void		CG_ExpForce_DrawExtras( void );

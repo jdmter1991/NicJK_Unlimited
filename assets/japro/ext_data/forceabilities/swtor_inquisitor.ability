@@ -33,9 +33,13 @@ ability swtor_shock
 		damage		14		calc	// 0.122 to 0.162 of a standard health, without the coefficient 1.42
 	}
 
-	anim_cast		BOTH_FORCELIGHTNING_START
-	anim_cast_ms	465
-	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_cast		BOTH_R6__R_S6	// for fp_1h_elect_instant_right_2
+	anim_cast_from	180
+	anim_cast_speed	60
+	anim_cast_ms	360
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_hand		left
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
 
@@ -47,7 +51,9 @@ visual swtor_shock
 {
 	arc				"si_shock_01"	// hangs on the caster only: the discharge at his left hand
 	impact			"si_shock_target_01"
+	sound			caster "Play_ability_sithinquisitor_shock_buildup"
 	beam			lightning
+	hand			left
 }
 
 ability swtor_lightning_strike
@@ -66,6 +72,7 @@ ability swtor_lightning_strike
 	wheel			damage
 
 	cast_ms			1500	src
+	release_ms		267		src	// when its animation strikes, after the cast
 	recovery_ms		400		nicjk
 	cooldown_ms		0		src
 	range			930		calc	// 3.0 units
@@ -85,10 +92,12 @@ ability swtor_lightning_strike
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCELIGHTNING_START
-	anim_cast_ms	150
-	anim_loop		BOTH_FORCELIGHTNING_HOLD
-	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_cast		BOTH_ENGAGETAUNT	// for fp_1h_elect_charge_right_2 fp_1h_elect_instant_right_4
+	anim_cast_from	120
+	anim_cast_speed	3
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_ms	120
+	anim_hand		left
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
 
@@ -100,15 +109,18 @@ visual swtor_lightning_strike
 {
 	caster			"abilities/sith_inquisitor/si_lightning_strike_caster_hand_loop"
 	arc				"si_lightning_strike_target_01"
-	target			"abilities/sith_inquisitor/si_lightningdrain_bodyarcs"	// a loop: it stops with the hit's entity, after 0.4 s
+	impact			"abilities/sith_inquisitor/si_lightningdrain_bodyarcs"
+	stop			impact 930	// it has no end: as long as the clip, inferred
+	sound			release "Play_ability_sithinquisitor_shock_buildup"
 	beam			lightning
+	hand			left
 }
 
 ability swtor_chain_lightning
 {
 	name			"Chain Lightning"
 	source			"abl.sith_inquisitor.skill.lightning.chain_lightning" 16141047596624059989
-	provenance		"one circle round the target, not a jump from one to the next; the delay with a speed of 7 units is left out"
+	provenance		"one circle round the target; the bolts to the others come from him"
 	visual			swtor_chain_lightning
 
 	kind			cast
@@ -120,6 +132,8 @@ ability swtor_chain_lightning
 	wheel			damage
 
 	cast_ms			2500	src
+	release_ms		200		src	// when its animation strikes, after the cast
+	release_speed	2170	calc	// 7 units per second: an unseen projectile goes first
 	recovery_ms		500		nicjk
 	cooldown_ms		6000	src
 	range			930		calc	// 3.0 units
@@ -143,10 +157,13 @@ ability swtor_chain_lightning
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
-	anim_cast_ms	250
-	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
-	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_cast		BOTH_ALORA_TAUNT	// for fp_1h_elect_charge_right_1 fp_2h_elect_instant_right_1
+	anim_cast_from	140
+	anim_cast_speed	2
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING
+	anim_release_from	90
+	anim_release_ms	110
+	anim_hand		both
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
 
@@ -159,7 +176,11 @@ visual swtor_chain_lightning
 	caster			"abilities/sith_inquisitor/si_chainlightning_caster_01"
 	arc				"abilities/sith_inquisitor/si_chainlightning_lightningcast_01"
 	impact			"abilities/sith_inquisitor/si_chainlightning_chaintarget_01"
+	once			arc	// from his hands to the main target only
+	from			impact first
+	sound			caster "Play_ability_sithinquisitor_chainlightning_verylonggrip" loop
 	beam			lightning
+	hand			both
 }
 
 ability swtor_thundering_blast
@@ -178,6 +199,7 @@ ability swtor_thundering_blast
 	wheel			damage
 
 	cast_ms			1500	src
+	release_ms		229		src	// when its animation strikes, after the cast
 	recovery_ms		400		nicjk
 	cooldown_ms		9000	src
 	range			930		calc	// 3.0 units
@@ -198,10 +220,12 @@ ability swtor_thundering_blast
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCELIGHTNING_START
-	anim_cast_ms	150
-	anim_loop		BOTH_FORCELIGHTNING_HOLD
-	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_cast		BOTH_ALORA_TAUNT	// for fp_1h_elect_charge_right_1 fp_1h_elect_instant_right_1
+	anim_cast_from	140
+	anim_cast_speed	2
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_ms	190
+	anim_hand		both
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
 
@@ -214,8 +238,11 @@ visual swtor_thundering_blast
 	moves			self
 	caster			"abilities/sith_inquisitor/si_thundering_blast_cast"
 	projectile		"abilities/sith_inquisitor/si_thundering_blast_projectile"	// with an impact of its own
+	sound			caster "Play_ability_sithinquisitor_thunderclap_longbuildgrip"
+	sound			release "Play_ability_sithinquisitor_thunderingblast_cast"
 	fallback		projectile "concussion/shot"
 	fallback		impact "concussion/explosion"
+	hand			both
 }
 
 ability swtor_crushing_darkness
@@ -254,10 +281,14 @@ ability swtor_crushing_darkness
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCELIGHTNING_START
-	anim_cast_ms	150
-	anim_loop		BOTH_FORCELIGHTNING_HOLD
-	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_cast		BOTH_ENGAGETAUNT	// for fp_1h_elect_charge_right_2 fp_1h_elect_instant_right_1
+	anim_cast_from	120
+	anim_cast_speed	3
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_from	42
+	anim_release_speed	60
+	anim_release_ms	130
+	anim_hand		left
 	sound_start		"sound/weapons/force/grip"
 
 	bot_weight		40
@@ -268,7 +299,10 @@ visual swtor_crushing_darkness
 {
 	caster			"abilities/sith_inquisitor/si_crushing_darkness_hand_cast"
 	impact			"abilities/sith_inquisitor/si_crushing_darkness_cast"
-	target			"abilities/sith_inquisitor/si_crushing_darkness"	// as long as it hurts
+	target			"abilities/sith_inquisitor/si_crushing_darkness" 1000	// with each tick
+	again			target 1000
+	sound			release "Play_ability_sithinquisitor_crushingdarkness_cast"
+	hand			left
 }
 
 ability swtor_force_slow
@@ -305,8 +339,10 @@ ability swtor_force_slow
 		damage		10		calc	// 0.081 to 0.121, without the coefficient 1.01
 	}
 
-	anim_cast		BOTH_FORCEGRIP1
-	anim_cast_ms	667
+	anim_cast		BOTH_R6__R_S6	// for cb_buff_force_slow_01
+	anim_cast_from	60
+	anim_cast_speed	20
+	anim_hand		left
 	sound_start		"sound/weapons/force/grip"
 
 	bot_weight		30
@@ -316,7 +352,12 @@ ability swtor_force_slow
 visual swtor_force_slow
 {
 	caster			"abilities/sith_inquisitor/si_hand_cast_particle_trail"
-	target			"abilities/sith_inquisitor/si_force_slow_target" 500	// the delay is in its record
+	target			"abilities/sith_inquisitor/si_force_slow_target"
+	param			target "@_fxStartDelay" "0:00:00.500"	// as its record gives it: the sound comes at once
+	again			target 2000	// with each tick of its rule
+	stop			target 2500
+	sound			caster "Play_ability_general_forcedark_quickcharge"
+	hand			left
 }
 
 ability swtor_electrocute
@@ -355,9 +396,9 @@ ability swtor_electrocute
 		damage		7		calc	// 0.049 to 0.089, without the coefficient 0.69
 	}
 
-	anim_cast		BOTH_FORCELIGHTNING_START
-	anim_cast_ms	229
-	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_cast		BOTH_FORCELIGHTNING	// for fp_1h_elect_instant_right_1
+	anim_cast_speed	60
+	anim_hand		left
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
 
@@ -369,7 +410,11 @@ visual swtor_electrocute
 {
 	arc				"abilities/sith_inquisitor/si_electrocute_01"
 	target			"abilities/sith_inquisitor/si_electrocute_target_01"
+	sound			caster "Play_ability_general_forcedark_subtleslowgrip"
+	sound			release "Play_ability_sithinquisitor_discharge_blast"
+	sound			target "Play_ability_sithinquisitor_lightningdrain_cast_target"
 	beam			lightning
+	hand			left
 }
 
 ability swtor_static_barrier
@@ -405,8 +450,9 @@ ability swtor_static_barrier
 		shield		13		calc	// 0.134 of a standard health, without the coefficient 2.68
 	}
 
-	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
-	anim_cast_ms	0
+	anim_cast		BOTH_S5_S1_T_	// for cb_buff_unleash
+	anim_cast_speed	12
+	anim_hand		both
 	sound_start		"sound/weapons/force/protect"
 
 	bot_weight		40
@@ -416,6 +462,7 @@ visual swtor_static_barrier
 {
 	target			"abilities/sith_inquisitor/si_static_barrier"
 	again			target 3000	// the effect ends by itself after 3 s
+	sound			caster "Play_ability_sithinquisitor_backlash_chargeup"
 }
 
 ability swtor_dark_heal
@@ -434,6 +481,7 @@ ability swtor_dark_heal
 	wheel			support
 
 	cast_ms			1500	src
+	release_ms		267		src	// when its animation strikes, after the cast
 	recovery_ms		300		nicjk
 	cooldown_ms		6000	nicjk
 	range			930		calc
@@ -453,10 +501,14 @@ ability swtor_dark_heal
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
-	anim_cast_ms	250
-	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
-	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cb_buff_consumption_enter cb_buff_consumption_loop cb_buff_consumption_exit
+	anim_cast_from	40
+	anim_cast_speed	2
+	anim_release	BOTH_S6_S6_T_
+	anim_release_from	30
+	anim_release_speed	5
+	anim_release_ms	200
+	anim_hand		left
 	sound_start		"sound/weapons/force/heal"
 
 	bot_weight		35
@@ -466,7 +518,10 @@ visual swtor_dark_heal
 {
 	caster			"si_darkgift_caster_01"
 	impact			"si_darkgift_target_01"
+	sound			release "Play_ability_sithinquisitor_darkgift_cast"
+	sound			release "Play_ability_sithinquisitor_darkgift_cast" target
 	fallback		impact "force/heal2"
+	hand			left
 }
 
 ability swtor_unnatural_preservation
@@ -498,8 +553,14 @@ ability swtor_unnatural_preservation
 		heal		15		calc	// 0.126 to 0.166, without the coefficient 2.92
 	}
 
-	anim_cast		BOTH_FORCEPULL
-	anim_cast_ms	276
+	anim_cast		BOTH_TOSS1	// for fp_force_lift_end
+	anim_cast_from	1230
+	anim_cast_speed	60
+	anim_cast_ms	220
+	anim_loop		BOTH_ENGAGETAUNT
+	anim_loop_from	330
+	anim_loop_speed	170
+	anim_hand		left
 	sound_start		"sound/weapons/force/heal"
 
 	bot_weight		45
@@ -508,7 +569,10 @@ ability swtor_unnatural_preservation
 visual swtor_unnatural_preservation
 {
 	impact			"abilities/sith_inquisitor/si_sorcerer_instant_heal"
+	sound			caster "Play_ability_sithinquisitor_darkgift_cast"
+	sound			release "Play_ability_sithinquisitor_consumingdarkness_heal_attacker"
 	fallback		impact "force/heal2"
+	hand			left
 }
 
 ability swtor_volt_rush
@@ -545,9 +609,14 @@ ability swtor_volt_rush
 		damage		10		calc	// 0.0794 to 0.1194, without the coefficient 0.994
 	}
 
-	anim_cast		BOTH_FORCELIGHTNING_START
-	anim_cast_ms	500
-	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_cast		BOTH_ALORA_TAUNT	// for fp_volt_rush_1 fp_volt_rush_2
+	anim_cast_from	140
+	anim_cast_speed	2
+	anim_cast_ms	410
+	anim_loop		BOTH_BUTTON2
+	anim_loop_from	180
+	anim_loop_speed	60
+	anim_hand		both
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
 
@@ -560,6 +629,11 @@ visual swtor_volt_rush
 	caster			"abilities/sith_inquisitor/si_volt_rush_cast_01"
 	arc				"abilities/sith_inquisitor/si_volt_rush_01"
 	impact			"abilities/sith_inquisitor/si_volt_rush_impact_01"
+	sound			caster "Play_ability_sithinquisitor_shock_buildup"
+	sound			release "Play_ability_sithinquisitor_lightningbolt_caster_cast"
+	needs_hit		impact
+	stop			caster 1500
 	stop			impact 500	// it has no end of its own
 	beam			lightning
+	hand			left
 }

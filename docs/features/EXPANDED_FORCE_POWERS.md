@@ -89,6 +89,14 @@ server says so and changes it while you play.
 At least 500 ms lie between two beginnings. A key that goes down while the last power still holds the hands waits for them, up to a second.
 Blocking with the saber ends what the hands do. A projectile that has left them flies on, also when its caster blocks, dies or is teleported.
 
+Some powers strike a moment after their cast bar is full, when SWTOR's animation does. They are paid for then, and their cooldown runs. In that
+moment (0.2 to 0.7 s) nothing interrupts them any more and a block only frees the hands; but if the caster dies, is stunned, knocked down or teleported, or
+the target is gone or may not be hurt any more, nothing happens and what it cost is lost.
+
+Where SWTOR's effects are shown (`cg_swtorFX 1`, and the package has some of that power) SWTOR's sounds are heard and the game's own are not, and a hit
+shows no electric shell of the game. Without them all sounds as before. A sound that the package lacks is silent and named once in the console.
+`cg_screenShake 2`: Force Scream and Project shake the view of who casts them, as in SWTOR; 1 and 0 leave that away.
+
 Bots and NPCs heal below 60 % of their health, put a shield on themselves when an enemy is near, and do not hold or burn who is held or burns.
 Bots choose among the powers that reach as far as the enemy is away. `expforce bots` says what their looks came to: "out of reach" is too far, too near,
 protected or behind something, "looks elsewhere" that he is not at the crosshair.
@@ -122,7 +130,7 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 | Force Scream | `force_scream` | 0.3 s | 12 s | 25 | a projectile over 310 units, 28 damage |
 | Disruption | `disruption` | - | 12 s | 5 | within 124 units: ends what he casts, and that power waits at least 4 s; also ends his own Grip, Lightning and Drain. No damage, nothing against bosses |
 | **Consular**, light | | | | | |
-| Disturbance | `disturbance` | 1.5 s | - | 25 | a slow projectile, 22 damage |
+| Disturbance | `disturbance` | 1.5 s | - | 25 | a projectile, 22 damage |
 | Telekinetic Throw | `telekinetic_throw` | channel 3 s | 6 s | 4 x 10 | 4 x 12 damage, half speed |
 | Telekinetic Wave | `telekinetic_wave` | 2.5 s | 6 s | 35 | as Chain Lightning, but a saber does not block it |
 | Mind Crush | `mind_crush` | 2 s | 15 s | 30 | as Crushing Darkness |
@@ -200,6 +208,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `power` | the power of the game whose rules it follows. Needed |
 | `side`, `class`, `users`, `boss`, `needs_grant` | who may use it. `users "player bot npc"` |
 | `cast_ms`, `channel_ms`, `tick_ms`, `first_tick_ms`, `recovery_ms` | times in ms |
+| `release_ms`, `release_speed` | from the end of `cast_ms` to the strike of the animation: only then it hits or flies. With `release_speed` the way to the target counts too, for something unseen that goes there so fast. Not for a channel |
 | `cooldown_ms`, `global_ms` | both count from the effect on: who is interrupted before it pays nothing |
 | `charges` | 1 to 8 uses, each of which comes back after `cooldown_ms`, one after the other. Not together with `group` |
 | `group` | a word: powers with the same one share a cooldown, the one last used says how long |
@@ -213,11 +222,16 @@ from it) or `nicjk` (ours). One without it is an error.
 | `over_ms`, `over_tick_ms`, `damage_over`, `heal_over` | after the hit, in every tick, 64 ticks at most. No knockback, no saber, and his death ends it |
 | `shield`, `shield_ms`, `shield_lock_ms` | how much damage it takes and for how long; so long after its beginning he gets no other |
 | `range`, `radius`, `speed` | units, units per second |
+| `flight_ms` | in place of `speed`: a projectile that takes so long from near as from far |
 | `range_min` | nearer than this it cannot be begun; who comes nearer afterwards is still hit |
 | `aim`, `arc` | how far from the crosshair a target may be when it is chosen, in degrees; the whole angle in which it must stay. Both count to the nearest point between the target's feet and head |
 | `max_targets`, `homing`, `saber_block`, `break_hit` | `max_targets`: with a `radius`, the target and the nearest others round it that it can see. `break_hit`: a hit of at least this much interrupts it, 0 = none does |
 | `move` | `free`, or `stop`: a step interrupts it |
-| `anim_cast`, `anim_cast_ms`, `anim_loop`, `anim_hold_ms`, `anim_release`, `sound_start`, `sound_hit` | animations of `animations.cfg`. `anim_hold_ms`: after the release the loop stays this long, for effects that stay on the hand; then comes `anim_release`. All of it lies within `recovery_ms` |
+| `anim_cast`, `anim_loop`, `anim_release` | animations of `animations.cfg`: the wind-up, what follows it, the end. See "Animations" |
+| `anim_cast_ms`, `anim_release_ms`, `anim_hold_ms` | when `anim_loop` begins, how long before the strike `anim_release` does, and how long the loop (without one, the animation of the cast) stays after the release: for effects that stay on the hand, or a power without a wind-up whose hands strike later. All of it lies within `recovery_ms` |
+| `anim_cast_from`, `anim_cast_speed`, the same with `loop` and `release` | from which of its ms an animation begins, and its speed in percent. Only what a client shows |
+| `anim_hand` | `left`, `right`, `both`: the hand that these animations use. It moves nothing |
+| `sound_start`, `sound_hit` | the game's own, heard where the native effects are not shown |
 | `visual`, `icon`, `wheel`, `bot_weight`, `bot_min` | `wheel`: `damage`, `control`, `defense`, `movement`, `support`, `special`. `bot_min`: bots keep this distance |
 | `mode 1 { ... }`, `mode 2 { ... }` | other values in that mode |
 
@@ -230,13 +244,21 @@ from it) or `nicjk` (ours). One without it is an error.
 | `again <caster, projectile or target> <ms>` | that effect starts again each time so long after its beginning: for one that ends by itself before the power does |
 | `stop <place> <ms>` | that effect ends so long after its beginning |
 | `from <caster or arc> target` | that effect runs from the target to the caster |
+| `from impact first` | on every further victim the impact comes from the first one |
+| `from projectile "<bone>"` | where a carried projectile leaves the caster, a bone name of SWTOR. Without it, or without such a bone: the server's point beside the eye |
+| `flies <speed>` | for a power that hits at once: its `projectile` flies all the same, only to be seen, and the `impact` waits for it |
+| `once <arc or impact>` | not for further victims |
+| `needs_hit impact` | no impact when a saber or Absorb took all of it |
+| `sound <moment> "<event>" [ms] [caster or target] [loop]` | an event of SWTOR that the record of the power names, 8 at most. The moment: `caster` = the key press, `release` = the end of the cast, `impact` = the hit, `target` = when it holds him; the first two are heard at the caster, the others at the target, unless the line says so. `loop`: it ends with the cast, one of `release` with the hit |
+| `shake <caster or release> <strength> <ms> [delay]` | the caster's own view, 2 at most. The strength is the record's |
 | `param <place> <name> "<value>"` | a value for that effect, as its file names it. Of several words one is taken, the same on all clients; a name with `@` takes the whole text |
 | `moves` | `self`: the projectile effect flies by itself; `host`: the client carries its beginning along; `both`: its beginning and its end |
 | `beam` | `lightning` or `drain`: the game's own beam, for clients without the native effect |
+| `hand` | `left`, `right`, `both`: the hand of the caster on which these effects sit, as their files have it. It moves nothing |
 
 `caster` plays from the beginning of the cast, `release` once when the power leaves the hand, `arc` once from the caster to the victim when it
 hits, `impact` where it hits, `target` on the victim, `end` on the caster after a channel. With several victims each has its own `arc`,
-`impact` and `target`. When very many are hit at once, the last ones have the damage without the picture.
+`impact` and `target`, but for `once`. When very many are hit at once, the last ones have the damage without the picture.
 
 With a stun, root, slow, shield or damage over time, `target` stays as long as the last of them, and `end` is played on the victim when it is
 over. Who comes later sees `target` too.
@@ -246,13 +268,43 @@ over. Who comes later sees `target` too.
 `allow "<ids>"`, `deny "<ids>"`, `grant "<ids>"`; an id may end in `*`. `set <power> <key> <value>` counts in mode 2 only, also for `visual`.
 The kind, the name and the `power` cannot be changed.
 
+## Animations
+
+The server plays animations of the game, so that everybody sees a cast, whatever client he has. Which one was found by comparing the
+motions, never by the name: SWTOR's own animation of the power, put on the game's skeleton, against all that somebody may do on his feet
+with a saber or with empty hands. The measure is the angle between the arms, the chest and the head of both figures; the last word had pictures
+of the two side by side. For the 26 powers with an animation that angle is now 37 degrees on the average, before 59.
+
+- Up to three pieces: `anim_cast` from the beginning, `anim_loop` from `anim_cast_ms`, `anim_release` at the strike or
+  `anim_release_ms` before it, after a channel always at its end. The last piece stays through `recovery_ms`. The same animation twice in a
+  row does not begin anew; `expforce validate` says so. A piece that begins less than 50 ms before the strike may be left out: a server with
+  20 frames a second looks no more often.
+- The arm is out at the strike (the end of the wind-up and `release_ms`): `anim_release_ms` is there because an arm needs 70 to 200 ms to get there. Where
+  SWTOR's own arm comes a little after the effect (Mind Crush), so does this one.
+- `_from` and `_speed` take a part of an animation: a hand that is held up for a cast of 2.5 s is a few frames at 2 to 8 percent, which
+  moves about as much as SWTOR's loop. They change only what a client draws. Clients with another cgame show the same animations from their
+  beginning, at their own speed; the times, hits and rules are the same.
+- Who runs or jumps keeps his legs, only the upper body casts. Who stands still plays the animation with the whole body, so his feet may move a little.
+- On the bodies of SWTOR a cast that belongs to one hand stays on one hand when he holds no saber, where the game's own lightning is shown with both.
+  With two lit sabers it is shown with both blades held out, as the game's.
+- A model whose set has a motion of its own in the place of an animation shows that one as it is.
+
+`hand` says on which hand of the caster the effects sit in SWTOR's files, `anim_hand` which one the animations stretch out. An effect always
+stays where its file has it. If the two differ, another animation has to be found. All shipped powers cast with the left hand, as the game does; Force
+Lightning, Chain Lightning and Thundering Blast have their effects on both.
+
+The comment behind each `anim_cast` names SWTOR's animation. For Dark Blast, Force Lightning, Shock, Force Slow and most others the record of
+the power names it. Inferred from the name of a state or of a group: those of Lightning Strike, Chain Lightning and Crushing Darkness while they
+load, all of Thundering Blast, the end of Crushing Darkness, Mind Crush, the loop of Disturbance, Volt Rush. The cinematic Dark Blast has no
+record of its own and takes that of the other two.
+
 ## Between the modules
 
 | | |
 |---|---|
 | `xfs <classes> <letters>` | server command to one player: the classes that he has as bits, then for each power by its number a letter, `a` = he may use it, others: `expForcePermission_t` in `bg_expforce.h`. Sent when it changes. A letter that a client does not know counts as `a`; the server decides in any case |
 | `cg_expforceState`, `cg_expforceCooldowns` | cgame writes them for the menus, which are another module. The first has the hash of the powers and `sv_serverid`, so that it does not count for another map; it is written again when `sv_serverid` changes, because after a `map_restart` the letters may come first. The second has the clock (0 while the game stands: alone with bots an open menu pauses it) and the ms that were left then |
-| the entity of a cast | `modelindex2` 201. `torsoAnim` bit 0: another victim of the same cast; bits 1 to 5: he is stunned, rooted, slowed, hurt or healed over time, shielded by it. `eventParm` 6 (`EFS_ACTIVE`): only what lasts is left, `pos.trTime` and `pos.trDuration` say from when and how long |
+| the entity of a cast | `modelindex2` 201. `torsoAnim` bit 0: another victim of the same cast; bits 1 to 5: he is stunned, rooted, slowed, hurt or healed over time, shielded by it. `eventParm` 6 (`EFS_ACTIVE`): only what lasts is left, `pos.trTime` and `pos.trDuration` say from when and how long; 7 (`EFS_RELEASE`): paid, the strike comes after `pos.trDuration`. `torsoAnim` bit 6: nothing got through. `generic1` counts the hits on the target or what a shield took, `otherEntityNum` is the first victim when it shows another one |
 | `nicjk_cgext` 4 | the engine has `ExpForce_Wheel`: while it is on, the mouse goes to the wheel and not to the view. With an older engine the next and previous keys move the pick |
 
 `xfs` goes only to clients that say that they know the powers. One that knows them but not `xfs` (a build of this branch from before it) prints
@@ -262,6 +314,14 @@ The kind, the name and the `power` cannot be changed.
 
 - Times, cooldowns, costs, ranges and speeds marked `src` or `calc` were read from the records of an installed client.
 - SWTOR measures distances in units of 10 m. One of them is 310 game units here; that is inferred from the sizes of the characters.
+- The moments of the strikes (`release_ms`) are note 12 of the clips that the records name, read from their files. Dark Heal
+  on oneself strikes 0.344 s after the cast in SWTOR, here after 0.267 as on others.
+- Which sounds, when and at whom: from the records. Not taken over: the cry of who is hit and of who attacks (the voice of the species). The cinematic
+  Dark Blast has no record and no sound in its file: that it has the sounds of the other Dark Blast is NicJK's choice.
+- Shakes: strength and length are from the records. That a strength of 1 is a unit of the way and a degree of the angle at most, fading to the end, is NicJK's
+  choice; how SWTOR draws them is not known.
+- Inferred: Benevolence's light begins with its loop at 0.667 s; the first tick of Mind Crush and Crushing Darkness comes one second after the hit;
+  the arcs of Lightning Strike stay as long as its clip; Disruption's flight and Force Armor's glow begin with the key.
 - That Force Lightning hits four times (at 0, 1, 2 and 3 s) is inferred from its record, not measured.
 - The server's damage formula is not in the client. All damage is NicJK's own, or in mode 1 only the part of the record that is a share of a
   standard health.
@@ -288,11 +348,21 @@ The kind, the name and the `power` cannot be changed.
 - Not seen in the game yet: Project, Volt Rush, Disruption and the beam of Drain.
 - In the same way: the look of the game's own Lightning and Drain with a target that changes, `cg_swtorFX` switched off and on during a map, all places
   for effects taken, the reach of each level. Its picture in the game with these changes: not seen yet.
+- In the same way: each power with `release_ms` pays at the end of its cast and strikes at its moment, near and far; what happens to it when he is interrupted,
+  blocks, dies, is stunned or teleported, or when either leaves; SWTOR's sounds and the game's never together, each once, a loop ends with the cast; one
+  wave and one pair of bolts with several victims; the flight of Disruption, also after its entity is gone; the shakes only for the caster.
+- Not seen or heard in the game yet: all of that.
 - Not seen in the game yet: menus, bar and wheel. That the bar at y 446 is free of the game's own displays is inferred from their positions.
 - Unknown: how they look with a changed `cg_hudFiles` or with much text in the chat.
+- Animations. In the same way: which piece plays when, on the server and on the client, from which place and how fast; that it is set once and not in
+  every frame; that the hand of the animation is the hand of the effect for every shipped power. Measured on the frames of the game with the values
+  of the files: that hand reaches out at least two thirds as far as in SWTOR's animation, the arm that
+  strikes is out at most 100 ms before and 65 ms after SWTOR's (moved by 120 ms either way none would gain more than 1.5 degrees), one foot at least stays
+  on the ground, what is held moves, a lit saber stays out of the body, and the feet stay in the stance, but for the game's own lightning with both hands. Not seen in the game yet.
 
 ## Not there yet
 
-SWTOR's own cast animations on the client (the powers use poses of the game), sets of quick slots for each class, a choice of the class by the
+SWTOR's own cast animations on the client (the powers use those of the game that come nearest), legs that stay in the stance while he stands and casts,
+sets of quick slots for each class, a choice of the class by the
 player, `cg_swtorForceVisuals` for other powers than Lightning and Drain,
 pictures of the powers in the package that `tools/swtorfx` makes.

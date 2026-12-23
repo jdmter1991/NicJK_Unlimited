@@ -13,6 +13,9 @@
 #define MAX_EXPFORCE_PROFILES	32
 #define MAX_EXPFORCE_SETS		512			// values that a mode or a profile changes
 #define MAX_EXPFORCE_PARAMS		256			// values that all visuals together give to their effects
+#define MAX_EXPFORCE_SOUNDS		256			// events that all visuals together play
+#define EXPFORCE_SHAKES			2			// of one visual
+#define EXPFORCE_SOUNDS			8			// of one visual
 #define MAX_EXPFORCE_FILE		(128*1024)
 #define MAX_EXPFORCE_TICKS		64
 #define EXPFORCE_ID				48
@@ -21,9 +24,11 @@
 
 // The entity that shows a cast to the clients: ET_INVISIBLE with modelindex2 201; weapon = the power's number, modelindex = a number
 // that is new for each cast, clientNum = the caster and otherEntityNum2 = the target (ENTITYNUM_NONE = nobody), pos = when it began
-// (trTime), how long it takes and the path, apos = the aim (trBase) and a seed (trTime), torsoAnim = bits, eventParm = one of these
+// (trTime), how long it takes and the path, apos = the aim (trBase) and a seed (trTime), torsoAnim = bits, generic1 = how often it hit the
+// target or its shield took something (it goes round), otherEntityNum = for one more victim: the first, eventParm = one of these
 #define EXPFORCE_CARRIER		201
 #define EXPFORCE_ECHO			1			// bit 0: shows the same cast on one more victim. Nothing of the caster's own
+#define EXPFORCE_BLOCKED		64			// a saber or Absorb took all of it
 #define EXPFORCE_KIND( status )	( 2 << ( status ) )		// the bits after it: what the target has of it now, EST_...
 typedef enum {
 	EFS_NONE,
@@ -32,7 +37,8 @@ typedef enum {
 	EFS_TRAVEL,			// from trBase to the target, or along trDelta without one, in trDuration
 	EFS_HIT,			// arrived, at trBase
 	EFS_GONE,			// ended without a hit, or what lasted is over
-	EFS_ACTIVE			// arrived as EFS_HIT, and it lasts for trDuration
+	EFS_ACTIVE,			// arrived as EFS_HIT, and it lasts for trDuration
+	EFS_RELEASE			// the wind-up is over and paid for, its animation strikes after trDuration
 } expForceState_t;
 
 typedef enum { EST_STUN, EST_ROOT, EST_SLOW, EST_OVER, EST_SHIELD, EST_NUM } expStatusKind_t;	// what a power leaves on somebody (append only)
@@ -75,6 +81,8 @@ typedef enum {
 
 typedef enum { EFA_READY, EFA_COOLDOWN, EFA_FORCE, EFA_NO } expForceAvailable_t;	// what a client shows of it
 
+typedef enum { EFH_NONE, EFH_LEFT, EFH_RIGHT, EFH_BOTH, EFH_NUM } expForceHand_t;		// the hand that an animation stretches out, or that an effect sits on
+
 typedef enum { EFB_NONE, EFB_LIGHTNING, EFB_DRAIN, EFB_NUM } expForceBeam_t;	// the game's own beam (activeForcePass)
 typedef enum { EFC_LIGHTNING, EFC_DRAIN, EFC_NUM } expForceCosmetic_t;			// powers of the game that can wear other visuals
 
@@ -84,6 +92,8 @@ typedef struct expForceDef_s {
 	char	visual[EXPFORCE_ID], icon[MAX_QPATH];
 	int		kind, target, power, side, classes, users, wheel, boss, needsGrant, move, homing, saberBlock, maxTargets, breakHit;
 	int		castMs, channelMs, tickMs, firstTickMs, recoveryMs, cooldownMs, globalMs;
+	int		releaseMs;				// after the wind-up, until its animation strikes: only then it leaves the hand or hits
+	int		flightMs;				// so long it flies, however far. In place of speed
 	int		charges;				// so many uses are stored, cooldownMs is the time for each
 	char	group[24], resets[96];	// who shares the cooldown; the ids whose cooldown it ends
 	int		costStart, costTick, damage, damageTick, heal, healTick, gain, interruptMs;
@@ -91,8 +101,12 @@ typedef struct expForceDef_s {
 	int		overMs, overTickMs, damageOver, healOver;
 	int		shield, shieldMs, shieldLockMs;
 	float	range, rangeMin, arc, aim, radius, speed;
+	float	releaseSpeed;			// the strike waits for something unseen as well that goes to the target so fast
 	char	animCast[EXPFORCE_ID], animLoop[EXPFORCE_ID], animRelease[EXPFORCE_ID];
 	int		animCastMs;
+	int		animReleaseMs;			// animRelease begins so long before the wind-up is over
+	int		animFrom[3], animSpeed[3];	// (clients) of cast, loop, release: the ms of the animation where it begins, and percent. 0 = as it is
+	int		animHand;				// EFH_...: the hands that these animations use. Nothing is moved by it: it has to agree with the "hand" of the visual
 	int		animHoldMs;					// after the release animLoop stays this long, then comes animRelease; part of recoveryMs
 	char	soundStart[MAX_QPATH], soundHit[MAX_QPATH];
 	int		botWeight, botMin;
@@ -103,22 +117,45 @@ typedef struct expForceDef_s {
 	int		line;
 } expForceDef_t;
 
+// the caster's own camera
+typedef struct expForceShake_s {
+	int		slot;					// counted from: EFV_CASTER the key press, EFV_RELEASE the end of the cast
+	float	strength;				// as SWTOR's record has it, 0 = none
+	int		ms, delay;
+} expForceShake_t;
+
 typedef struct expForceVisual_s {
 	char	name[EXPFORCE_ID];
 	char	fx[EFV_NUM][EXPFORCE_FX], fallback[EFV_NUM][MAX_QPATH];
 	int		delay[EFV_NUM], again[EFV_NUM];	// again: ms after which it starts anew while the state lasts, 0 = never
 	int		stop[EFV_NUM];			// ms after which it is stopped, 0 = by itself or with the state
 	int		swap[EFV_NUM];			// its caster is the target and its target the caster
+	int		once[EFV_NUM];			// not for the further victims
+	int		fromFirst;				// the impact on a further victim comes from the first one
+	char	startBone[32];			// where the projectile leaves the caster, "" = where the server has it
+	float	flies;					// the projectile of a power that hits at once: only its look flies, so fast, and the impact waits for it
+	expForceShake_t	shake[EXPFORCE_SHAKES];
+	int		needsHit;				// a hit of which nothing got through does not show the impact
 	int		hostMoves;				// the projectile effect has no motion of its own: it is carried along the path. 2: its target's side as well
 	int		beam;
+	int		hand;					// EFH_...: the hands of the caster on which its effects sit, as their files have it. EFH_NONE = on neither, or not said
 	char	file[32];
 	int		line;
 } expForceVisual_t;
 
 typedef struct expForceParam_s {
 	int		visual, slot;			// visual: its place in bgExpForceVisuals
-	char	name[32], value[64];
+	char	name[32], value[128];
 } expForceParam_t;
+
+// a sound event that SWTOR's record of the power names, beside those in its effects
+typedef struct expForceSound_s {
+	int		visual;					// its place in bgExpForceVisuals; those of one visual stand together
+	int		slot;					// counted from: EFV_CASTER the key press, EFV_RELEASE the end of the cast, EFV_IMPACT the hit, EFV_TARGET when it holds him
+	int		delay, onTarget;
+	int		loop;					// it ends with the cast, one of EFV_RELEASE with the hit
+	char	event[80];
+} expForceSound_t;
 
 typedef struct expForceProfile_s {
 	char	name[EXPFORCE_ID];
@@ -133,6 +170,8 @@ extern expForceVisual_t		bgExpForceVisuals[MAX_EXPFORCE_VISUALS];
 extern int					bgNumExpForceVisuals;
 extern expForceParam_t		bgExpForceParams[MAX_EXPFORCE_PARAMS];
 extern int					bgNumExpForceParams;
+extern expForceSound_t		bgExpForceSounds[MAX_EXPFORCE_SOUNDS];
+extern int					bgNumExpForceSounds;
 extern expForceProfile_t	bgExpForceProfiles[MAX_EXPFORCE_PROFILES];
 extern int					bgNumExpForceProfiles;
 extern int					bgExpForceErrors, bgExpForceWarnings;	// of the last load
@@ -142,6 +181,7 @@ extern const char *const	bgExpForceTargetNames[EFT_NUM + 1];
 extern const char *const	bgExpForceMoveNames[EFM_NUM + 1];
 extern const char *const	bgExpForceWheelNames[EFW_NUM + 1];
 extern const char *const	bgExpForceSlotNames[EFV_NUM + 1];
+extern const char *const	bgExpForceHandNames[EFH_NUM + 1];
 extern const char *const	bgExpForceClassNames[];
 extern const char *const	bgExpForceUserNames[];
 extern const char *const	bgExpForcePermissionNames[EFP_NUM + 1];		// "<the power> ..."
@@ -166,6 +206,7 @@ void						BG_ExpForce_MakeList( const expForceProfile_t *profile );
 void						BG_ExpForce_ListString( int part, char *out, int size );		// part 0 to 2
 int							BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part2 );	// how many are unknown here
 int							BG_ExpForce_Count( void );
+int							BG_ExpForce_PoseAt( const expForceDef_t *def, int age, int left );	// in the wind-up and the channel: which of "anims". left: ms of the wind-up, -1 = a channel
 expForceDef_t *				BG_ExpForce_Net( int net );										// NULL when unknown
 const char *				BG_ExpForce_NetName( int net );									// as the server says, "" = none, or no valid id
 int							BG_ExpForce_NetByName( const char *id );						// 0 = none

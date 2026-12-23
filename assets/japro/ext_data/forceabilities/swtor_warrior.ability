@@ -33,8 +33,14 @@ ability swtor_force_scream
 		damage		17		calc	// 0.148 to 0.188, without the coefficient 1.68
 	}
 
-	anim_cast		BOTH_FORCEPUSH
-	anim_cast_ms	321
+	anim_cast		BOTH_S1_S1_T_	// for cb_buff_frenzy
+	anim_cast_from	150
+	anim_cast_speed	60
+	anim_cast_ms	200
+	anim_loop		BOTH_A4__L__R
+	anim_loop_from	180
+	anim_loop_speed	35
+	anim_hand		both
 	sound_start		"sound/weapons/force/push"
 
 	bot_weight		45
@@ -45,6 +51,9 @@ visual swtor_force_scream
 {
 	moves			self
 	projectile		"abilities/sith_warrior/sw_force_scream_projectile"	// with an impact of its own
+	sound			caster "Play_ability_sithinquisitor_overload_quickcharge"
+	sound			caster "Play_ability_sithwarrior_threateningscream_forcescream"
+	shake			release 3 650
 	fallback		impact "concussion/explosion"
 }
 
@@ -78,8 +87,8 @@ ability swtor_disruption
 		cost		0		src
 	}
 
-	anim_cast		BOTH_FORCEPUSH
-	anim_cast_ms	0
+	anim_cast		BOTH_FORCELIGHTNING	// for fp_1h_elect_instant_right_4
+	anim_hand		left
 	sound_start		"sound/weapons/force/push"
 
 	bot_weight		60
@@ -89,5 +98,10 @@ ability swtor_disruption
 visual swtor_disruption
 {
 	release			"abilities/sith_warrior/sw_force_push_projectile_lightning"
+	projectile		"abilities/sith_warrior/sw_force_push_projectile"
+	from			projectile "vfx_hand_left"
+	flies			930	// 3 units per second. The interrupt does not wait for it, as in its rule; the impact does
 	impact			"abilities/sith_warrior/sw_force_push_cast"
+	sound			caster "Play_ability_sithwarrior_forcepush_mediumgrip"
+	hand			left
 }

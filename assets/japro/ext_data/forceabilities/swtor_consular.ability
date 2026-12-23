@@ -4,7 +4,7 @@ ability swtor_disturbance
 {
 	name			"Disturbance"
 	source			"abl.jedi_consular.disturbance" 16141132106565472494
-	provenance		"its rule flies with 6 units per second, its appearance with 4, the ball in the effect with 2: ours goes with the ball"
+	provenance		"its rule flies with 6 units per second, its appearance with 4, the ball in the effect with 2: ours, picture and damage, goes with the appearance"
 	visual			swtor_disturbance
 
 	kind			projectile
@@ -16,10 +16,11 @@ ability swtor_disturbance
 	wheel			damage
 
 	cast_ms			1500	src
+	release_ms		267		src	// when its animation strikes, after the cast
 	recovery_ms		400		nicjk
 	cooldown_ms		0		src
 	range			930		calc	// 3.0 units
-	speed			620		calc	// 2 units per second, the speed inside its effect
+	speed			1240	calc	// 4 units per second, the speed of its appearance
 	homing			1		src
 	arc				270		src
 	aim				25		nicjk
@@ -35,10 +36,13 @@ ability swtor_disturbance
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCELIGHTNING_START
-	anim_cast_ms	150
-	anim_loop		BOTH_FORCELIGHTNING_HOLD
-	anim_release	BOTH_FORCEPUSH
+	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
+	anim_cast_from	60
+	anim_cast_speed	2
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_speed	60
+	anim_release_ms	70
+	anim_hand		left
 	sound_start		"sound/weapons/force/pull"
 	sound_hit		"sound/weapons/force/push"
 
@@ -48,12 +52,16 @@ ability swtor_disturbance
 
 visual swtor_disturbance
 {
-	moves			host	// so that it begins at the hand and is stopped at the hit; the way itself is the effect's own
+	moves			both	// the record sends it off with 4 units per second; the ball's own way hangs on what carries it
+	from			projectile "LeftWrist"
 	caster			"jc_disturbance_cast"
 	projectile		"abilities/jedi_consular/jc_disturbance_projectile"
 	impact			"abilities/jedi_consular/jc_disturbance_impact"
+	sound			caster "Play_ability_general_forceconsular_forceswell_large" 1200
+	sound			release "Play_ability_jediconsular_disturbance_forcewave"
 	fallback		projectile "concussion/shot"
 	fallback		impact "concussion/explosion"
+	hand			left
 }
 
 ability swtor_telekinetic_throw
@@ -92,10 +100,13 @@ ability swtor_telekinetic_throw
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
-	anim_cast_ms	200
-	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
-	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_cast		BOTH_S6_S6_T_	// for cb_buff_rejuvenate_start cb_buff_rejuvenate_loop cb_buff_rejuvenate_end
+	anim_cast_from	20
+	anim_cast_speed	2
+	anim_release	BOTH_R6__R_S6
+	anim_release_from	60
+	anim_release_speed	35
+	anim_hand		left
 	sound_start		"sound/weapons/force/pull"
 	sound_hit		"sound/weapons/force/push"
 
@@ -106,6 +117,9 @@ ability swtor_telekinetic_throw
 visual swtor_telekinetic_throw
 {
 	caster			"abilities/jedi_consular/jc_telekineticthrow_cast_01"	// the stones, from him to the target
+	release			"jc_disturbance_cast"
+	stop			release 3000
+	hand			left
 }
 
 ability swtor_benevolence
@@ -124,6 +138,7 @@ ability swtor_benevolence
 	wheel			support
 
 	cast_ms			1500	src
+	release_ms		467		src	// when its animation strikes, after the cast
 	recovery_ms		300		nicjk
 	cooldown_ms		6000	nicjk
 	range			930		calc
@@ -143,10 +158,14 @@ ability swtor_benevolence
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
-	anim_cast_ms	250
-	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
-	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_cast		BOTH_S6_S6_T_	// for cb_buff_benevolence_start cb_buff_benevolence_loop cb_buff_benevolence_end
+	anim_cast_from	40
+	anim_cast_speed	2
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_from	30
+	anim_release_speed	35
+	anim_release_ms	200
+	anim_hand		left
 	sound_start		"sound/weapons/force/heal"
 
 	bot_weight		35
@@ -154,9 +173,11 @@ ability swtor_benevolence
 
 visual swtor_benevolence
 {
-	caster			"jc_benevolence_cast"
+	caster			"jc_benevolence_cast" 667	// when its loop begins, inferred
 	impact			"jc_benevolence"
+	sound			release "Play_ability_jediconsular_benevolence_prebuff"
 	fallback		impact "force/heal2"
+	hand			left
 }
 
 ability swtor_force_mend
@@ -188,8 +209,14 @@ ability swtor_force_mend
 		heal		15		calc	// 0.126 to 0.166, without the coefficient 2.92
 	}
 
-	anim_cast		BOTH_FORCEPULL
-	anim_cast_ms	276
+	anim_cast		BOTH_TOSS1	// for fp_force_lift_end
+	anim_cast_from	1230
+	anim_cast_speed	60
+	anim_cast_ms	220
+	anim_loop		BOTH_ENGAGETAUNT
+	anim_loop_from	330
+	anim_loop_speed	170
+	anim_hand		left
 	sound_start		"sound/weapons/force/heal"
 
 	bot_weight		45
@@ -198,14 +225,17 @@ ability swtor_force_mend
 visual swtor_force_mend
 {
 	impact			"abilities/jedi_consular/jc_sage_instant_heal"
+	sound			caster "Play_ability_jediconsular_benevolence_buff"
+	sound			release "Play_ability_jediconsular_benevolence_prebuff"
 	fallback		impact "force/heal2"
+	hand			left
 }
 
 ability swtor_telekinetic_wave
 {
 	name			"Telekinetic Wave"
 	source			"abl.jedi_consular.skill.telekinetics.telekinetic_wave" 16141032021365197694
-	provenance		"one circle round the target; the delay with a speed of 7 units is left out"
+	provenance		"one circle round the target; the unseen way with 7 units per second is left out"
 	visual			swtor_telekinetic_wave
 
 	kind			cast
@@ -217,6 +247,7 @@ ability swtor_telekinetic_wave
 	wheel			damage
 
 	cast_ms			2500	src
+	release_ms		536		src	// when its animation strikes, after the cast
 	recovery_ms		500		nicjk
 	cooldown_ms		6000	src
 	range			930		calc
@@ -239,10 +270,13 @@ ability swtor_telekinetic_wave
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
-	anim_cast_ms	250
-	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
-	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_cast		BOTH_R4_BL_S1	// for fp_telekinetic_wave_loop fp_telekinetic_wave_end
+	anim_cast_from	520
+	anim_cast_speed	6
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING
+	anim_release_from	90
+	anim_release_ms	110
+	anim_hand		both
 	sound_start		"sound/weapons/force/pull"
 	sound_hit		"sound/weapons/force/push"
 
@@ -254,6 +288,8 @@ visual swtor_telekinetic_wave
 {
 	caster			"abilities/jedi_consular/jc_telekineticblast_cast"
 	arc				"abilities/jedi_consular/jc_telekinetic_wave_target"
+	once			arc	// one wave, to the main target
+	sound			release "Play_ability_jediconsular_telekineticblast_cast" 536
 	fallback		impact "concussion/explosion"
 }
 
@@ -293,10 +329,14 @@ ability swtor_mind_crush
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCEGRIP1
-	anim_cast_ms	650
-	anim_loop		BOTH_FORCEGRIP_HOLD
-	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_cast		BOTH_T6_BR_T_	// for fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
+	anim_cast_from	60
+	anim_cast_speed	4
+	anim_release	BOTH_FORCEPUSH
+	anim_release_from	17
+	anim_release_speed	60
+	anim_release_ms	55
+	anim_hand		left
 	sound_start		"sound/weapons/force/distract"
 
 	bot_weight		40
@@ -307,7 +347,9 @@ visual swtor_mind_crush
 {
 	caster			"abilities/jedi_consular/jc_mindblast_cast"
 	arc				"abilities/jedi_consular/jc_mindcrush_instant_cast_01"
-	target			"abilities/jedi_consular/jc_mindcrush_target"	// at the head, as long as it hurts
+	target			"abilities/jedi_consular/jc_mindcrush_target" 1000	// at the head, from the first tick on
+	sound			release "Play_ability_jediconsular_mindblast_quickgrip"
+	hand			left
 }
 
 ability swtor_force_stun
@@ -345,8 +387,13 @@ ability swtor_force_stun
 		damage		7		calc	// 0.049 to 0.089, without the coefficient 0.69
 	}
 
-	anim_cast		BOTH_FORCEGRIP1
-	anim_cast_ms	400
+	anim_cast		BOTH_ROSH_HEAL	// for fp_force_stun_01
+	anim_cast_from	960
+	anim_cast_speed	12
+	anim_cast_ms	230
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_hand		left
 	sound_start		"sound/weapons/force/grip"
 
 	bot_weight		35
@@ -356,7 +403,9 @@ ability swtor_force_stun
 visual swtor_force_stun
 {
 	caster			"abilities/jedi_consular/jc_force_slow_cast"
+	stop			caster 1125
 	target			"199"	// the effect has only a number for a name
+	hand			left
 }
 
 ability swtor_force_armor
@@ -393,8 +442,10 @@ ability swtor_force_armor
 		shield		13		calc	// 0.134, without the coefficient 2.68
 	}
 
-	anim_cast		BOTH_FORCEPULL
-	anim_cast_ms	467
+	anim_cast		BOTH_R6__R_S6	// for cb_buff_force_armor_01
+	anim_cast_from	60
+	anim_cast_speed	5
+	anim_hand		left
 	sound_start		"sound/weapons/force/protect"
 
 	bot_weight		40
@@ -402,8 +453,11 @@ ability swtor_force_armor
 
 visual swtor_force_armor
 {
-	arc				"abilities/jedi_consular/jc_forcearmor_cast_01"
+	caster			"abilities/jedi_consular/jc_forcearmor_cast_01"	// it draws the hand's way up
+	stop			caster 1000
 	target			"abilities/jedi_consular/jc_forcearmor_cast_bubble_02"
+	sound			caster "Play_ability_jediconsular_forcearmor_cast" target
+	hand			left
 }
 
 ability swtor_project
@@ -424,7 +478,7 @@ ability swtor_project
 	recovery_ms		700		nicjk	// the animation has 1067 ms
 	cooldown_ms		6000	src
 	range			310		calc	// 1.0 unit
-	speed			443		calc	// at full range: 0.2 s until it leaves the ground, then 2 units per second in the effect
+	flight_ms		466		src		// when its animation strikes. The rock comes out of the ground beside the target, from near as from far
 	homing			1		src
 	arc				270		src
 	aim				30		nicjk
@@ -439,8 +493,14 @@ ability swtor_project
 		damage		14		calc	// 0.122 to 0.162, without the coefficient 1.42
 	}
 
-	anim_cast		BOTH_FORCEPUSH
-	anim_cast_ms	0
+	anim_cast		BOTH_ALORA_TAUNT	// for fp_consular_project_01
+	anim_hold_ms	340		// until the hands are pushed out, for its strike at 466
+	anim_cast_from	4770
+	anim_cast_speed	4
+	anim_release	BOTH_FORCEPUSH
+	anim_release_from	120
+	anim_release_speed	60
+	anim_hand		both
 	sound_start		"sound/weapons/force/pull"
 
 	bot_weight		45
@@ -452,5 +512,7 @@ visual swtor_project
 	moves			self
 	projectile		"abilities/jedi_consular/jc_project_random_object_fast"	// the hole, the way and the impact are its own
 	param			projectile PROJECTOBJECT "ROCK1 ROCK2 ROCK3 ROCK4"	// one of them, by the seed of the cast
+	shake			caster 0.25 1000
+	shake			caster 0.5 650 466
 	fallback		impact "concussion/explosion"
 }

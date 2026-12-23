@@ -30,6 +30,8 @@ expForceVisual_t	bgExpForceVisuals[MAX_EXPFORCE_VISUALS];
 int					bgNumExpForceVisuals;
 expForceParam_t		bgExpForceParams[MAX_EXPFORCE_PARAMS];
 int					bgNumExpForceParams;
+expForceSound_t		bgExpForceSounds[MAX_EXPFORCE_SOUNDS];
+int					bgNumExpForceSounds;
 expForceProfile_t	bgExpForceProfiles[MAX_EXPFORCE_PROFILES];
 int					bgNumExpForceProfiles;
 int					bgExpForceErrors, bgExpForceWarnings;
@@ -65,6 +67,7 @@ const char *const bgExpForceClassNames[] = { "knight", "consular", "trooper", "s
 const char *const bgExpForceUserNames[] = { "player", "bot", "npc", NULL };
 const char *const bgExpForcePermissionNames[] = { "", "is not for players", "was taken from you", "is switched off for bots or NPCs", "has to be granted",
 	"belongs to a boss", "is of the dark side", "is of the light side", "is not of your class", "is switched off on this server", NULL };
+const char *const bgExpForceHandNames[] = { "none", "left", "right", "both", NULL };
 static const char *const sideNames[] = { "neutral", "light", "dark", NULL };	// FORCE_LIGHTSIDE, FORCE_DARKSIDE
 static const char *const beamNames[] = { "none", "lightning", "drain", NULL };
 static const char *const cosmeticNames[] = { "lightning", "drain", NULL };
@@ -111,6 +114,8 @@ static const field_t fields[] = {
 	{ "tick_ms",			FT_INT,		OFS( tickMs ),		100, 60000, NULL,	FF_RULE },
 	{ "first_tick_ms",		FT_INT,		OFS( firstTickMs ),	0, 60000, NULL,		FF_RULE },
 	{ "recovery_ms",		FT_INT,		OFS( recoveryMs ),	0, 10000, NULL,		FF_RULE },
+	{ "release_ms",			FT_INT,		OFS( releaseMs ),	0, 5000, NULL,		FF_RULE },	// from the end of the cast to the strike
+	{ "release_speed",		FT_FLOAT,	OFS( releaseSpeed ),	0, 20000, NULL,	FF_RULE },	// and the way to the target with it
 	{ "cooldown_ms",		FT_INT,		OFS( cooldownMs ),	0, 3600000, NULL,	FF_RULE },
 	{ "global_ms",			FT_INT,		OFS( globalMs ),	0, 60000, NULL,		FF_RULE },
 	{ "charges",			FT_INT,		OFS( charges ),		1, 8, NULL,			FF_RULE },
@@ -142,11 +147,20 @@ static const field_t fields[] = {
 	{ "aim",				FT_FLOAT,	OFS( aim ),			1, 360, NULL,		FF_RULE },
 	{ "radius",				FT_FLOAT,	OFS( radius ),		0, 4096, NULL,		FF_RULE },
 	{ "speed",				FT_FLOAT,	OFS( speed ),		0, 20000, NULL,		FF_RULE },
+	{ "flight_ms",			FT_INT,		OFS( flightMs ),	0, 10000, NULL,		FF_RULE },	// in place of speed
 	{ "anim_cast",			FT_STRING,	OFS( animCast ),	STR( animCast ),	0 },
 	{ "anim_cast_ms",		FT_INT,		OFS( animCastMs ),	0, 60000, NULL,		0 },
 	{ "anim_hold_ms",		FT_INT,		OFS( animHoldMs ),	0, 10000, NULL,		0 },
 	{ "anim_loop",			FT_STRING,	OFS( animLoop ),	STR( animLoop ),	0 },
 	{ "anim_release",		FT_STRING,	OFS( animRelease ),	STR( animRelease ),	0 },
+	{ "anim_release_ms",	FT_INT,		OFS( animReleaseMs ),	0, 2000, NULL,	0 },
+	{ "anim_cast_from",		FT_INT,		OFS( animFrom[0] ),	0, 20000, NULL,		0 },	// only what a client shows, as the five below
+	{ "anim_cast_speed",	FT_INT,		OFS( animSpeed[0] ),	0, 400, NULL,	0 },
+	{ "anim_loop_from",		FT_INT,		OFS( animFrom[1] ),	0, 20000, NULL,		0 },
+	{ "anim_loop_speed",	FT_INT,		OFS( animSpeed[1] ),	0, 400, NULL,	0 },
+	{ "anim_release_from",	FT_INT,		OFS( animFrom[2] ),	0, 20000, NULL,		0 },
+	{ "anim_release_speed",	FT_INT,		OFS( animSpeed[2] ),	0, 400, NULL,	0 },
+	{ "anim_hand",			FT_NAME,	OFS( animHand ),	0, 0, bgExpForceHandNames,	0 },
 	{ "sound_start",		FT_STRING,	OFS( soundStart ),	STR( soundStart ),	0 },
 	{ "sound_hit",			FT_STRING,	OFS( soundHit ),	STR( soundHit ),	0 },
 	{ "bot_weight",			FT_INT,		OFS( botWeight ),	0, 100, NULL,		0 },
@@ -632,9 +646,17 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	{
 		ParseMsg( ps, qtrue, "%s is no channel, it cannot have channel_ms, damage_tick, heal_tick or cost_tick", d->id );
 	}
-	if ( d->kind == EFK_PROJECTILE && d->speed <= 0 )
+	if ( d->kind == EFK_PROJECTILE && ( d->speed <= 0 ) == !d->flightMs )
 	{
-		ParseMsg( ps, qtrue, "%s has no speed", d->id );
+		ParseMsg( ps, qtrue, d->flightMs ? "%s has speed and flight_ms, one is enough" : "%s has no speed", d->id );
+	}
+	if ( d->kind != EFK_PROJECTILE && d->flightMs )
+	{
+		ParseMsg( ps, qtrue, "%s does not fly, it cannot have flight_ms", d->id );
+	}
+	if ( d->kind == EFK_CHANNEL && ( d->releaseMs || d->releaseSpeed > 0 ) )
+	{
+		ParseMsg( ps, qtrue, "%s is a channel, it cannot have release_ms or release_speed", d->id );
 	}
 	if ( d->kind == EFK_CAST && !d->castMs )
 	{
@@ -672,6 +694,11 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	if ( d->charges > 1 && ( !d->cooldownMs || d->group[0] || d->charges * (double)d->cooldownMs > 3600000 ) )
 	{
 		ParseMsg( ps, qtrue, "%s: charges need cooldown_ms, together an hour at most, and no group", d->id );
+	}
+	if ( ( d->animLoop[0] && !Q_stricmp( d->animLoop, d->animCast ) )
+		|| ( d->animRelease[0] && !Q_stricmp( d->animRelease, d->animLoop[0] ? d->animLoop : d->animCast ) ) )
+	{
+		ParseMsg( ps, qfalse, "%s: the same animation twice in a row does not begin anew, it goes on", d->id );
 	}
 }
 
@@ -895,14 +922,39 @@ static void ParseSlotTime( parser_t *ps, const char *key, qboolean again, int *t
 	EndLine( ps );
 }
 
-/* from <slot> target */
-static void ParseFrom( parser_t *ps, int *swap )
+/* from caster|arc target, from impact first, from projectile "<bone>" */
+static void ParseFrom( parser_t *ps, expForceVisual_t *v )
 {
 	const int slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
 
+	if ( slot == EFV_PROJECTILE )
+	{
+		Token( ps, qfalse );
+		if ( !ps->tok[0] || strlen( ps->tok ) >= sizeof( v->startBone ) )
+		{
+			ParseMsg( ps, qtrue, "from projectile needs a bone of up to %d characters", (int)sizeof( v->startBone ) - 1 );
+			SkipLine( ps );
+			return;
+		}
+		Q_strncpyz( v->startBone, ps->tok, sizeof( v->startBone ) );
+		EndLine( ps );
+		return;
+	}
+	if ( slot == EFV_IMPACT )
+	{
+		if ( Q_stricmp( Token( ps, qfalse ), "first" ) )
+		{
+			ParseMsg( ps, qtrue, "from impact can only be 'first'" );
+			SkipLine( ps );
+			return;
+		}
+		v->fromFirst = 1;
+		EndLine( ps );
+		return;
+	}
 	if ( slot != EFV_CASTER && slot != EFV_ARC )
 	{	// the others lie on one of the two
-		ParseMsg( ps, qtrue, "from is followed by caster or arc, not by '%s'", ps->tok );
+		ParseMsg( ps, qtrue, "from is followed by caster, arc, impact or projectile, not by '%s'", ps->tok );
 		SkipLine( ps );
 		return;
 	}
@@ -912,7 +964,92 @@ static void ParseFrom( parser_t *ps, int *swap )
 		SkipLine( ps );
 		return;
 	}
-	swap[slot] = 1;
+	v->swap[slot] = 1;
+	EndLine( ps );
+}
+
+/* once <slot> */
+static void ParseOnce( parser_t *ps, int *once )
+{
+	const int slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
+
+	if ( slot != EFV_ARC && slot != EFV_IMPACT )
+	{	// (the others are not shown to further victims, or belong to them)
+		ParseMsg( ps, qtrue, "once is followed by arc or impact, not by '%s'", ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	once[slot] = 1;
+	EndLine( ps );
+}
+
+/* flies <units per second> */
+static void ParseFlies( parser_t *ps, float *speed )
+{
+	double n;
+
+	if ( !ParseNumber( Token( ps, qfalse ), &n ) || n < 1 || n > 20000 )
+	{
+		ParseMsg( ps, qtrue, "flies needs a speed from 1 to 20000" );
+		SkipLine( ps );
+		return;
+	}
+	*speed = (float)n;
+	EndLine( ps );
+}
+
+/* shake caster|release <strength> <ms> [delay] */
+static void ParseShake( parser_t *ps, expForceShake_t *shake )
+{
+	const int	slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
+	double		strength, ms, delay = 0;
+	int			i;
+
+	if ( slot != EFV_CASTER && slot != EFV_RELEASE )
+	{
+		ParseMsg( ps, qtrue, "shake is followed by caster or release, not by '%s'", ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	if ( !ParseNumber( Token( ps, qfalse ), &strength ) || strength <= 0 || strength > 10 || !ParseNumber( Token( ps, qfalse ), &ms ) || ms < 1 || ms > 10000 )
+	{
+		ParseMsg( ps, qtrue, "shake %s needs a strength up to 10 and 1 to 10000 ms", bgExpForceSlotNames[slot] );
+		SkipLine( ps );
+		return;
+	}
+	if ( Token( ps, qfalse )[0] && ( !ParseNumber( ps->tok, &delay ) || delay < 0 || delay > 60000 ) )
+	{
+		ParseMsg( ps, qtrue, "the delay '%s' is no number from 0 to 60000", ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	for ( i = 0; i < EXPFORCE_SHAKES && shake[i].strength > 0; i++ )
+	{
+	}
+	if ( i == EXPFORCE_SHAKES )
+	{
+		ParseMsg( ps, qtrue, "more than %d lines shake", EXPFORCE_SHAKES );
+	}
+	else
+	{
+		shake[i].slot = slot;
+		shake[i].strength = (float)strength;
+		shake[i].ms = (int)ms;
+		shake[i].delay = (int)delay;
+	}
+	EndLine( ps );
+}
+
+/* needs_hit impact */
+static void ParseNeedsHit( parser_t *ps, int *needsHit )
+{
+	if ( NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) ) != EFV_IMPACT )
+	{
+		ParseMsg( ps, qtrue, "needs_hit is followed by impact, not by '%s'", ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	*needsHit = 1;
 	EndLine( ps );
 }
 
@@ -954,11 +1091,72 @@ static void ParseParam( parser_t *ps )
 	bgExpForceParams[bgNumExpForceParams++] = p;
 }
 
-/* <slot> "effect" [delay], fallback <slot> "effect", param <slot> <name> "<value>", again and stop <slot> <ms>, beam <name>, moves self|host|both */
+/* sound <caster|release|impact|target> "<event>" [ms] [caster|target] [loop], for the visual that is read now */
+static void ParseSound( parser_t *ps, int first )
+{
+	expForceSound_t	s;
+	double			n;
+
+	memset( &s, 0, sizeof( s ) );
+	s.visual = bgNumExpForceVisuals;
+	s.slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
+	if ( s.slot != EFV_CASTER && s.slot != EFV_RELEASE && s.slot != EFV_IMPACT && s.slot != EFV_TARGET )
+	{
+		ParseMsg( ps, qtrue, "sound is followed by caster, release, impact or target, not by '%s'", ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	s.onTarget = s.slot == EFV_IMPACT || s.slot == EFV_TARGET;
+	Token( ps, qfalse );
+	if ( Q_stricmpn( ps->tok, "Play_", 5 ) || strlen( ps->tok ) >= sizeof( s.event ) || strpbrk( ps->tok, ", " ) )
+	{
+		ParseMsg( ps, qtrue, "sound %s needs one event that begins with Play_, of up to %d characters", bgExpForceSlotNames[s.slot], (int)sizeof( s.event ) - 1 );
+		SkipLine( ps );
+		return;
+	}
+	Q_strncpyz( s.event, ps->tok, sizeof( s.event ) );
+	Token( ps, qfalse );
+	if ( ParseNumber( ps->tok, &n ) )
+	{
+		if ( n < 0 || n > 60000 )
+		{
+			ParseMsg( ps, qtrue, "the delay '%s' is no number from 0 to 60000", ps->tok );
+			SkipLine( ps );
+			return;
+		}
+		s.delay = (int)n;
+		Token( ps, qfalse );
+	}
+	if ( !Q_stricmp( ps->tok, "caster" ) || !Q_stricmp( ps->tok, "target" ) )
+	{
+		s.onTarget = !Q_stricmp( ps->tok, "target" );
+		Token( ps, qfalse );
+	}
+	if ( !Q_stricmp( ps->tok, "loop" ) )
+	{
+		s.loop = 1;
+		Token( ps, qfalse );
+	}
+	if ( ps->tok[0] )
+	{
+		ParseMsg( ps, qtrue, "'%s' is too much on this line", ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	if ( bgNumExpForceSounds >= MAX_EXPFORCE_SOUNDS || bgNumExpForceSounds - first >= EXPFORCE_SOUNDS )
+	{
+		ParseMsg( ps, qtrue, "more than %d sounds, or %d in one visual", MAX_EXPFORCE_SOUNDS, EXPFORCE_SOUNDS );
+		return;
+	}
+	bgExpForceSounds[bgNumExpForceSounds++] = s;
+}
+
+/* <slot> "effect" [delay], fallback <slot> "effect", param <slot> <name> "<value>", again and stop <slot> <ms>, beam <name>, moves self|host|both,
+   hand none|left|right|both, needs_hit impact, from, once, flies, shake and ParseSound */
 static void ParseVisual( parser_t *ps, const char *name )
 {
 	static expForceVisual_t	v;
-	const int				line = ps->tokLine, errors = ps->errors, firstParam = bgNumExpForceParams;
+	const int				line = ps->tokLine, errors = ps->errors, firstParam = bgNumExpForceParams, firstSound = bgNumExpForceSounds;
 
 	memset( &v, 0, sizeof( v ) );
 	Q_strncpyz( v.name, name, sizeof( v.name ) );
@@ -985,18 +1183,18 @@ static void ParseVisual( parser_t *ps, const char *name )
 		{
 			break;
 		}
-		if ( !Q_stricmp( key, "beam" ) || !Q_stricmp( key, "moves" ) )
+		if ( !Q_stricmp( key, "beam" ) || !Q_stricmp( key, "moves" ) || !Q_stricmp( key, "hand" ) )
 		{
-			const qboolean	beam = !Q_stricmp( key, "beam" ) ? qtrue : qfalse;
+			const qboolean	beam = !Q_stricmp( key, "beam" ) ? qtrue : qfalse, hand = !Q_stricmp( key, "hand" ) ? qtrue : qfalse;
 			static const char *const moveNames[] = { "self", "host", "both", NULL };
-			const int		i = NameIndex( beam ? beamNames : moveNames, Token( ps, qfalse ) );
+			const int		i = NameIndex( beam ? beamNames : hand ? bgExpForceHandNames : moveNames, Token( ps, qfalse ) );
 			if ( i < 0 )
 			{
 				ParseMsg( ps, qtrue, "%s cannot be '%s'", key, ps->tok );
 				SkipLine( ps );
 				continue;
 			}
-			*( beam ? &v.beam : &v.hostMoves ) = i;
+			*( beam ? &v.beam : hand ? &v.hand : &v.hostMoves ) = i;
 			EndLine( ps );
 			continue;
 		}
@@ -1011,9 +1209,34 @@ static void ParseVisual( parser_t *ps, const char *name )
 			ParseParam( ps );
 			continue;
 		}
+		if ( !Q_stricmp( key, "needs_hit" ) )
+		{
+			ParseNeedsHit( ps, &v.needsHit );
+			continue;
+		}
+		if ( !Q_stricmp( key, "sound" ) )
+		{
+			ParseSound( ps, firstSound );
+			continue;
+		}
 		if ( !Q_stricmp( key, "from" ) )
 		{
-			ParseFrom( ps, v.swap );
+			ParseFrom( ps, &v );
+			continue;
+		}
+		if ( !Q_stricmp( key, "once" ) )
+		{
+			ParseOnce( ps, v.once );
+			continue;
+		}
+		if ( !Q_stricmp( key, "flies" ) )
+		{
+			ParseFlies( ps, &v.flies );
+			continue;
+		}
+		if ( !Q_stricmp( key, "shake" ) )
+		{
+			ParseShake( ps, v.shake );
 			continue;
 		}
 		fallback = !Q_stricmp( key, "fallback" ) ? qtrue : qfalse;
@@ -1060,6 +1283,7 @@ static void ParseVisual( parser_t *ps, const char *name )
 	if ( ps->errors != errors )
 	{
 		bgNumExpForceParams = firstParam;
+		bgNumExpForceSounds = firstSound;
 		Com_Printf( S_COLOR_YELLOW "%s:%d: visual %s is left out\n", ps->file, line, name );
 		return;
 	}
@@ -1198,7 +1422,7 @@ static void ParseCosmetic( parser_t *ps, const char *name )
 
 void BG_ExpForce_Clear( void )
 {
-	bgNumExpForce = bgNumExpForceVisuals = bgNumExpForceProfiles = bgNumExpForceParams = 0;
+	bgNumExpForce = bgNumExpForceVisuals = bgNumExpForceProfiles = bgNumExpForceParams = bgNumExpForceSounds = 0;
 	numSets = numCosmetics = numNet = 0;
 	bgExpForceErrors = bgExpForceWarnings = 0;
 }
@@ -1575,6 +1799,16 @@ const char *BG_ExpForce_Describe( const expForceDef_t *def, int line )
 		return out;
 	}
 	return "";
+}
+
+/* The release may begin while the wind-up still runs, so that its strike falls on the end of that. A channel has its release after it */
+int BG_ExpForce_PoseAt( const expForceDef_t *def, int age, int left )
+{
+	if ( left >= 0 && left <= def->animReleaseMs && def->animReleaseMs && def->kind != EFK_CHANNEL && def->anims[2] >= 0 )
+	{
+		return 2;
+	}
+	return def->anims[1] >= 0 && age >= def->animCastMs ? 1 : 0;
 }
 
 /*

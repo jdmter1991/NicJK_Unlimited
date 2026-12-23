@@ -41,10 +41,11 @@ ability swtor_force_lightning
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
-	anim_cast_ms	200
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for fp_2h_elect_drain_start fp_2h_elect_drain_loop fp_2h_elect_drain_end
+	anim_cast_ms	250
 	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
 	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/lightning/lg_hum"
 
@@ -55,9 +56,11 @@ ability swtor_force_lightning
 visual swtor_force_lightning
 {
 	caster			"abilities/sith_inquisitor/si_force_lightning_caster" 200	// starts 0.2 s into the animation
-	target			"abilities/sith_inquisitor/si_lightningdrain_bodyarcs" 200
+	target			"abilities/sith_inquisitor/si_lightningdrain_bodyarcs"
+	param			target "@audio" "Play_ability_sithinquisitor_forcelightning_targetloop,Stop_ability_sithinquisitor_forcelightning_targetloop"
 	end				"abilities/sith_inquisitor/si_force_lightning_caster_end"
 	beam			lightning		// without the SWTOR effects: the game's own lightning
+	hand			both
 }
 
 // "Life Drain" of an NPC, abl.event.bounty_hunting.crime_lords.lord_trok.lifedrain 16140997313860331572: from the victim's chest into the hand

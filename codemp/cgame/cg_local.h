@@ -3033,6 +3033,7 @@ void		CG_ExpForceChanged( void );
 void		CG_ExpForceReset( void );
 void		CG_ExpForceCarrier( const centity_t *cent );
 qboolean	CG_ExpForceStock( const centity_t *cent );
+qboolean	CG_ExpForce_ShowsHit( int entity );
 void		CG_ExpForceFrame( void );
 void		CG_NextExpandedForce_f( void );
 void		CG_PrevExpandedForce_f( void );

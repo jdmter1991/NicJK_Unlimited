@@ -8,15 +8,21 @@ is by then. The pictures are the native SWTOR effects (cg_swtorfx.h), or where o
 #include "cg_local.h"
 #include "cg_expforce.h"
 #include "cg_swtorfx.h"
+#include "ghoul2/G2.h"
 #include "ui/ui_shared.h"
 
 #define MAX_SHOWN		96
 #define MAX_COSMETIC	96
 #define STALE			500		// ms after which a hit or an end that was not seen is not shown any more
 #define LONGEST			8000	// what plays to its own end is stopped after this many ms: some take 10 s and more
+#define MAX_FLIGHTS		16
+#define SHELL			900		// ms that the shell of one hit lasts (electrifyTime), and the way of a snapshot
 #define LINE_REACH		2048	// of the game's own powers, as in w_force.c: levels 1 and 2 go along a line, level 3 takes who is within
 #define LIGHTNING_REACH	300		// 60 degrees of it and this near (FORCE_LIGHTNING_RADIUS, MAX_DRAIN_DISTANCE)
 #define DRAIN_REACH		512
+#define HELD_BLEND		250		// ms in which he takes up a pose that is held; a strike comes in 100, as the game has it
+
+extern stringID_table_t animTable[MAX_ANIMATIONS + 1];
 
 typedef struct xfShown_s {
 	qboolean				used, gone;			// gone: the entity is no longer there, its last effects still play
@@ -39,6 +45,16 @@ typedef struct xfShown_s {
 	qboolean				counted;			// its cooldown is noted
 	int						nextShot;			// of the game's own projectile effect
 	int						stopAt;				// 0 = not yet
+	qboolean				cutOff;				// it ended before the strike
+	qboolean				placed;				// the projectile begins at the bone
+	qboolean				whole;				// seen from its beginning
+	int						hit, held;			// when it arrived, and since when it holds the target; 0 = not
+	int						hits;				// the server's count, of those that were heard
+	int						first;				// of an echo: the main target
+	qboolean				blocked;			// nothing got through
+	int						shook;				// a bit for each shake that is done
+	int						sound[EXPFORCE_SOUNDS];
+	qboolean				heard[EXPFORCE_SOUNDS];
 } xfShown_t;
 
 enum { CF_CASTER, CF_TARGET, CF_ARC, CF_NUM };
@@ -48,10 +64,27 @@ typedef struct xfCosmetic_s {					// a power of the game itself with another loo
 	int						entity, frame, start;
 	int						fx[CF_NUM];
 	int						on;					// the figure that fx[CF_TARGET] and fx[CF_ARC] are on
+	swfxAnchor_t			to;					// where it went last
 } xfCosmetic_t;
 
+typedef struct xfPose_s {						// what was done last to the animation of a caster
+	int						carrier, seq, phase;	// of which cast; cast, loop, release or 3 = another animation
+	int						number;					// the animation
+	int						frame;
+} xfPose_t;
+
+typedef struct xfFlight_s {						// the look of one flight that the rules know nothing of
+	int						fx;
+	const expForceVisual_t	*vis;
+	int						target, start, length, seed;
+	vec3_t					from, to;
+} xfFlight_t;
+
 static xfShown_t			shown[MAX_SHOWN];
+static xfFlight_t			flights[MAX_FLIGHTS];
+static xfPose_t				poses[MAX_GENTITIES];
 static xfCosmetic_t			cosmetic[MAX_COSMETIC];
+static int					hitShown[MAX_GENTITIES];	// when he last had a hit that SWTOR's effects show, 0 = never
 static struct { int fx, since, until; }	loose[SWFX_MAX_ACTIVE];	// what nobody stops: as many as can play at once
 static int					frame;
 static qboolean				loaded, on, dirty;		// the files are read; the server has the powers on; look at both again
@@ -70,6 +103,7 @@ static int					selected;				// 0 = none
 static char					selectedName[EXPFORCE_ID];	// the server's numbers change with its profile, its names do not
 static qboolean				selectedNew;			// cg_expandedForceSelected has another one yet
 static int					effects[MAX_EXPFORCE_VISUALS][EFV_NUM], fallbacks[MAX_EXPFORCE_VISUALS][EFV_NUM];	// -1 = not asked yet
+static int					speaker;				// the effect that plays one sound event, -1 = not asked yet
 static qboolean				native;					// the SWTOR effects are drawn: cg_swtorFX, and cg_noFX is not 5
 static int					icons[MAX_EXPFORCE + 1];	// -1 = not asked yet, 0 = drawn here
 
@@ -83,6 +117,10 @@ static void StopAll( void )
 		{
 			CG_SwtorFx_Stop( shown[i].fx[k] );
 		}
+		for ( k = 0; k < EXPFORCE_SOUNDS; k++ )
+		{
+			CG_SwtorFx_Kill( shown[i].sound[k] );
+		}
 	}
 	for ( i = 0; i < MAX_COSMETIC; i++ )
 	{
@@ -95,7 +133,12 @@ static void StopAll( void )
 	{
 		CG_SwtorFx_Stop( loose[i].fx );
 	}
+	for ( i = 0; i < MAX_FLIGHTS; i++ )
+	{
+		CG_SwtorFx_Stop( flights[i].fx );
+	}
 	memset( loose, 0, sizeof( loose ) );
+	memset( flights, 0, sizeof( flights ) );
 }
 
 /* cg_swtorFX is a cvar of the engine: it throws away what plays when that goes to 0, and gives no handles while it is */
@@ -120,10 +163,12 @@ static void KeepNative( void )
 	StopAll();
 	native = now;
 	memset( effects, -1, sizeof( effects ) );
+	speaker = -1;
 	memset( cosmetic, 0, sizeof( cosmetic ) );
 	for ( i = 0; i < MAX_SHOWN; i++ )
 	{
 		memset( shown[i].fx, 0, sizeof( shown[i].fx ) );
+		memset( shown[i].sound, 0, sizeof( shown[i].sound ) );
 		if ( !shown[i].stopAt )
 		{
 			memset( shown[i].done, 0, sizeof( shown[i].done ) );
@@ -243,14 +288,26 @@ static void Load( void )
 	BG_ExpForce_Activate( mode, profile );
 	memset( effects, -1, sizeof( effects ) );
 	memset( fallbacks, -1, sizeof( fallbacks ) );
+	speaker = -1;
 	loaded = qtrue;
 	if ( on )
 	{
+		int net;
 		const int unknown = BG_ExpForce_ReadList( CG_ConfigString( CS_NICJK_EXPFORCE + 1 ), CG_ConfigString( CS_NICJK_EXPFORCE + 2 ),
 			CG_ConfigString( CS_NICJK_EXPFORCE + 3 ) );
 		if ( unknown || BG_ExpForce_Hash() != hash )
 		{
 			trap->Print( S_COLOR_YELLOW "This server's expanded Force powers differ from the files here (%d unknown): times and looks may not be right\n", unknown );
+		}
+		for ( net = 1; net <= BG_ExpForce_Count(); net++ )
+		{
+			expForceDef_t *d = BG_ExpForce_Net( net );
+			if ( d )
+			{
+				d->anims[0] = GetIDForString( animTable, d->animCast );
+				d->anims[1] = GetIDForString( animTable, d->animLoop );
+				d->anims[2] = GetIDForString( animTable, d->animRelease );
+			}
 		}
 		selected = BG_ExpForce_NetByName( selectedName );
 		if ( CG_ExpForce_Order( selected ) < 0 )
@@ -355,8 +412,11 @@ float CG_ExpForce_CostScale( void )
 void CG_ExpForceInit( void )
 {
 	memset( shown, 0, sizeof( shown ) );
+	memset( poses, 0, sizeof( poses ) );
 	memset( cosmetic, 0, sizeof( cosmetic ) );
 	memset( loose, 0, sizeof( loose ) );
+	memset( flights, 0, sizeof( flights ) );
+	memset( hitShown, 0, sizeof( hitShown ) );
 	native = Native();
 	loaded = qfalse;
 	selected = 0;
@@ -389,6 +449,21 @@ static int Effect( const expForceVisual_t *v, int slot )
 		*fx = v->fx[slot][0] ? CG_SwtorFx_Register( v->fx[slot] ) : 0;
 	}
 	return *fx;
+}
+
+/* SWTOR's look is there, or a part of it: then its sounds are heard and not the game's */
+static qboolean Wears( const expForceVisual_t *v )
+{
+	int k;
+
+	for ( k = 0; k < EFV_NUM; k++ )
+	{
+		if ( Effect( v, k ) )
+		{
+			return qtrue;
+		}
+	}
+	return qfalse;
 }
 
 static int Fallback( const expForceVisual_t *v, int slot )
@@ -429,6 +504,8 @@ static void AtEntity( swfxAnchor_t *a, int num )
 	a->entity = num;
 }
 
+static void AimPoint( int num, vec3_t at );
+
 /* where a projectile is, and where it goes */
 static void Path( const xfShown_t *s, vec3_t at, vec3_t end )
 {
@@ -437,7 +514,14 @@ static void Path( const xfShown_t *s, vec3_t at, vec3_t end )
 
 	if ( There( s->target ) )
 	{
-		Chest( s->target, end );
+		if ( s->vis->startBone[0] )
+		{
+			AimPoint( s->target, end );
+		}
+		else
+		{
+			Chest( s->target, end );
+		}
 	}
 	else
 	{
@@ -496,6 +580,124 @@ static void StopLoose( void )
 }
 
 /*
+	the caster's animation: the server names one of the game (anim_cast, anim_loop, anim_release), here it gets its place and its speed, so
+	that its strike comes with the power's. Only what is drawn: the rules know nothing of it
+*/
+static qboolean IsCarrier( const entityState_t *es )
+{
+	return ( es->eType == ET_INVISIBLE && es->modelindex2 == EXPFORCE_CARRIER && !( es->torsoAnim & EXPFORCE_ECHO ) ) ? qtrue : qfalse;
+}
+
+/* from < 0: it plays on from where it is, if something has set it again */
+static void PoseBone( const centity_t *cent, const char *bone, const animation_t *a, float from, float speed, int blend )
+{
+	int		first, last, flags = ( a->loopFrames != -1 ? BONE_ANIM_OVERRIDE_LOOP : BONE_ANIM_OVERRIDE_FREEZE ) | ( cg_animBlend.integer ? BONE_ANIM_BLEND : 0 ), was;
+	float	at, has;
+
+	if ( !trap->G2API_GetBoneAnim( cent->ghoul2, bone, cg.time, &at, &first, &last, &was, &has, cgs.gameModels, 0 )
+		|| ( from < 0 && first == a->firstFrame && fabs( has - speed ) < 0.001f ) )
+	{
+		return;
+	}
+	at += a->firstFrame - first;
+	first = a->firstFrame;
+	last = first + a->numFrames;
+	trap->G2API_SetBoneAnim( cent->ghoul2, 0, bone, first, last, flags, speed, cg.time, Com_Clamp( first, last - 1, from < 0 ? at : first + from ), blend );
+}
+
+static qboolean TwoHanded( int anim )
+{
+	return ( anim >= BOTH_FORCE_2HANDEDLIGHTNING && anim <= BOTH_FORCE_2HANDEDLIGHTNING_RELEASE ) ? qtrue : qfalse;
+}
+
+static void Pose( const entityState_t *es )
+{
+	const expForceDef_t	*d = BG_ExpForce_Net( es->weapon );
+	centity_t			*cent = &cg_entities[es->clientNum];
+	const lerpFrame_t	*lf = &cent->pe.torso;
+	const animation_t	*a = lf->animation;
+	xfPose_t			*p = &poses[es->clientNum];
+	qboolean			anew, other, again;
+	int					i, blend, number = lf->animationNumber;
+	float				from, speed;
+
+	if ( !d || !There( es->clientNum ) || !cent->ghoul2 || !a )
+	{
+		return;
+	}
+	other = ( TwoHanded( number ) && !TwoHanded( cent->currentState.torsoAnim ) ) ? qtrue : qfalse;
+	if ( other )
+	{	// CG_TorsoAnimShown: on SWTOR's bodies empty hands throw all lightning with both. A power keeps to the hand that its effect sits on
+		number += BOTH_FORCELIGHTNING - BOTH_FORCE_2HANDEDLIGHTNING;
+		a = &bgAllAnims[cent->localAnimIndex].anims[number];
+	}
+	for ( i = 0; i < 3 && ( d->anims[i] < 0 || d->anims[i] != number ); i++ )
+	{
+	}
+	anew = ( p->carrier != es->number || p->seq != es->modelindex || p->phase != i || p->frame != frame - 1 ) ? qtrue : qfalse;
+	// the game does not begin the animation of the last cast again for this one
+	again = ( anew && p->number == number && ( p->carrier != es->number || p->seq != es->modelindex ) ) ? qtrue : qfalse;
+	p->carrier = es->number;
+	p->seq = es->modelindex;
+	p->phase = i;
+	p->number = number;
+	p->frame = frame;
+	if ( i == 3 || ( !other && !again && !d->animFrom[i] && ( !d->animSpeed[i] || d->animSpeed[i] == 100 ) ) || a->frameLerp <= 0 || a->numFrames < 2
+		|| a->numFrames != bgAllAnims[0].anims[number].numFrames || a->frameLerp != bgAllAnims[0].anims[number].frameLerp )
+	{	// (a model with a motion of its own in that place plays it as it is)
+		return;
+	}
+	from = anew ? (float)d->animFrom[i] / a->frameLerp : -1;
+	speed = 50.0f / a->frameLerp * ( d->animSpeed[i] ? d->animSpeed[i] * 0.01f : 1 );
+	blend = d->animSpeed[i] && d->animSpeed[i] < 50 ? HELD_BLEND : 100;
+	if ( cent->currentState.legsAnim == number && cent->pe.legs.animationNumber == number )
+	{
+		PoseBone( cent, "model_root", a, from, speed, blend );
+	}
+	if ( !cent->noLumbar )
+	{
+		PoseBone( cent, BG_TorsoBone( cent->localAnimIndex ), a, from, speed, blend );
+		if ( cent->localAnimIndex <= 1 )
+		{
+			PoseBone( cent, "Motion", a, from, speed, blend );
+		}
+	}
+}
+
+/* His newest cast has his hands. The own player is drawn as the next snapshot has him (CG_PredictPlayerState) */
+static void Poses( const snapshot_t *snap, qboolean own )
+{
+	int i, k;
+
+	for ( i = 0; i < snap->numEntities; i++ )
+	{
+		const entityState_t *es = &snap->entities[i];
+
+		if ( !IsCarrier( es ) || es->clientNum < 0 || es->clientNum >= ENTITYNUM_WORLD || ( es->clientNum == cg.snap->ps.clientNum ) != own )
+		{
+			continue;
+		}
+		for ( k = 0; k < snap->numEntities; k++ )
+		{	// (their numbers go round after 32767)
+			const entityState_t *o = &snap->entities[k];
+			const int			ahead = ( o->modelindex - es->modelindex + 32767 ) % 32767;
+			if ( IsCarrier( o ) && o->clientNum == es->clientNum && ahead > 0 && ahead < 16384 )
+			{
+				break;
+			}
+		}
+		if ( k == snap->numEntities )
+		{
+			const expForceDef_t *d = BG_ExpForce_Net( es->weapon );
+			if ( d )
+			{
+				Pose( es );
+			}
+		}
+	}
+}
+
+/*
 	one cast
 */
 /* the values that the visual gives to an effect which has just been started. A name with '@' stands for fields, its value is taken as it is */
@@ -519,6 +721,10 @@ static qboolean StandsIn( const xfShown_t *s, int slot )
 	if ( slot != EFV_IMPACT )
 	{	// (Show draws the way of a projectile)
 		return slot != EFV_PROJECTILE ? qtrue : qfalse;
+	}
+	if ( s->echo && s->vis->once[EFV_ARC] && Effect( s->vis, EFV_ARC ) )
+	{	// the first one has it
+		return qfalse;
 	}
 	if ( s->fx[EFV_PROJECTILE] && !s->vis->hostMoves )
 	{	// it flew by itself and brings an impact of its own
@@ -561,15 +767,30 @@ static void Stop( xfShown_t *s, int slot )
 	}
 }
 
+/* the state that it belongs to is over: one with a time of its own ends then */
+static void Leaves( xfShown_t *s, int slot )
+{
+	if ( s->vis->stop[slot] )
+	{
+		s->fx[slot] = 0;
+		return;
+	}
+	Stop( s, slot );
+}
+
 static void NewState( xfShown_t *s, const entityState_t *es )
 {
 	const expForceDef_t *d = BG_ExpForce_Net( s->net );
 
+	s->cutOff = ( es->eventParm == EFS_GONE && ( !s->left || s->state == EFS_RELEASE ) ) ? qtrue : qfalse;
 	s->state = (expForceState_t)es->eventParm;
+	s->first = es->otherEntityNum;
+	s->placed = qfalse;
 	s->caster = es->clientNum;
 	s->target = es->otherEntityNum2;
 	s->time = es->pos.trTime;
 	s->length = es->pos.trDuration;
+	s->blocked = ( es->torsoAnim & EXPFORCE_BLOCKED ) ? qtrue : qfalse;
 	VectorCopy( es->pos.trBase, s->from );
 	if ( s->state == EFS_TRAVEL )
 	{	// (kept for the impact, which comes from there)
@@ -583,6 +804,14 @@ static void NewState( xfShown_t *s, const entityState_t *es )
 	{
 		s->left = s->time;
 	}
+	if ( !s->hit && ( s->state == EFS_HIT || s->state == EFS_ACTIVE ) )
+	{
+		s->hit = s->time;
+	}
+	if ( !s->held && ( s->state == EFS_CHANNEL || s->state == EFS_ACTIVE ) )
+	{
+		s->held = s->time;
+	}
 	if ( s->caster == cg.snap->ps.clientNum && d && d->kind != EFK_CINEMATIC && s->state >= EFS_CHANNEL && s->state != EFS_GONE && !s->counted && !s->echo )
 	{	// the cooldown runs from the effect on; the server's own count is what decides
 		s->counted = qtrue;
@@ -595,6 +824,225 @@ static void NewState( xfShown_t *s, const entityState_t *es )
 	{	// interrupted, and locked for so long
 		BG_ExpForce_LockCooldown( &cooldowns, s->net, s->time, s->length );
 		ShareCooldowns();
+	}
+}
+
+/*
+	its sounds
+*/
+/* the game's own, where the server leaves them to this client: once each, in place of G_Sound */
+static void GameSound( xfShown_t *s, int num, int channel, const char *name )
+{
+	if ( name[0] && !Wears( s->vis ) )
+	{
+		const qboolean there = There( num );
+		trap->S_StartSound( there ? NULL : s->from, there ? num : ENTITYNUM_WORLD, channel, trap->S_RegisterSound( name ) );
+	}
+}
+
+/* those that SWTOR's record names, each played as there: by an effect that is nothing but one sound */
+static void Sounds( xfShown_t *s )
+{
+	const int		vis = (int)( s->vis - bgExpForceVisuals );
+	const qboolean	casting = ( s->state == EFS_CAST || s->state == EFS_CHANNEL ) ? qtrue : qfalse;
+	int				i, n = 0;
+
+	for ( i = 0; i < bgNumExpForceSounds; i++ )
+	{
+		const expForceSound_t	*e = &bgExpForceSounds[i];
+		const qboolean			goesOn = e->slot == EFV_RELEASE ? ( s->left && !s->hit && s->state != EFS_GONE ? qtrue : qfalse ) : casting;
+		const qboolean			his = e->slot == EFV_CASTER || e->slot == EFV_RELEASE ? qtrue : qfalse;
+		const int				from = e->slot == EFV_CASTER ? s->start : e->slot == EFV_RELEASE ? s->left : e->slot == EFV_IMPACT ? s->hit : s->held;
+		int						*fx, num, k = n;
+		swfxAnchor_t			at;
+
+		if ( e->visual != vis )
+		{
+			continue;
+		}
+		n++;
+		fx = &s->sound[k];
+		if ( e->loop && !goesOn )
+		{
+			CG_SwtorFx_Kill( *fx );
+			*fx = 0;
+			continue;
+		}
+		if ( !from || ( his && s->echo ) || cg.time < from + e->delay || ( e->loop ? *fx != 0 : s->heard[k] ) || s->cutOff )
+		{
+			continue;
+		}
+		s->heard[k] = qtrue;
+		if ( !Wears( s->vis ) || ( !e->loop && ( cg.time > from + e->delay + STALE || ( e->slot == EFV_CASTER && !s->whole ) ) ) )
+		{
+			continue;
+		}
+		if ( speaker < 0 )
+		{
+			speaker = CG_SwtorFx_Register( "audio_ability_general_dummy" );
+		}
+		num = e->onTarget ? s->target : s->caster;
+		if ( There( num ) )
+		{
+			AtEntity( &at, num );
+		}
+		else
+		{
+			AtPoint( &at, s->from, s->angles );
+		}
+		*fx = CG_SwtorFx_Play( speaker, &at, &at, e->loop ? cg.time : from + e->delay, s->seed );
+		CG_SwtorFx_Param( *fx, "@audio", va( "%s,Stop_%s", e->event, e->event + 5 ) );		// (with an end it can be cut)
+	}
+}
+
+/* its sounds are nobody's any more: what has begun is heard out, unless the cast was broken off */
+static void LeaveSounds( xfShown_t *s, qboolean cut )
+{
+	const int	vis = (int)( s->vis - bgExpForceVisuals );
+	int			i, first = 0;
+
+	while ( first < bgNumExpForceSounds && bgExpForceSounds[first].visual != vis )
+	{
+		first++;
+	}
+	for ( i = 0; i < EXPFORCE_SOUNDS; i++ )
+	{
+		if ( cut || ( s->sound[i] && bgExpForceSounds[first + i].loop ) )
+		{
+			CG_SwtorFx_Kill( s->sound[i] );
+		}
+		else
+		{
+			LetPlay( s->sound[i], cg.time + LONGEST );
+		}
+		s->sound[i] = 0;
+	}
+}
+
+/* the caster's own camera, by the game's shake: SWTOR's strength is taken as that many units and degrees */
+static void Shakes( xfShown_t *s )
+{
+	int i;
+
+	if ( s->caster != cg.snap->ps.clientNum || s->echo || s->cutOff || cg_screenShake.integer < 2 || !Wears( s->vis ) )
+	{	// (1: only explosions, as for the shots of the game's own weapons)
+		return;
+	}
+	for ( i = 0; i < EXPFORCE_SHAKES && s->vis->shake[i].strength > 0; i++ )
+	{
+		const expForceShake_t	*k = &s->vis->shake[i];
+		const int				from = k->slot == EFV_RELEASE ? s->left : s->whole ? s->start : 0;
+		if ( from && !( s->shook & ( 1 << i ) ) && cg.time >= from + k->delay )
+		{
+			s->shook |= 1 << i;
+			if ( cg.time <= from + k->delay + STALE )
+			{
+				CGCam_Shake( k->strength, k->ms );
+			}
+		}
+	}
+}
+
+/* where a flight ends on him: at the point that SWTOR's effects aim at */
+static void AimPoint( int num, vec3_t at )
+{
+	matrix3_t axis;
+
+	if ( !CG_SwtorFx_Bone( num, "VFX_Aim01", at, axis ) )
+	{
+		Chest( num, at );
+	}
+}
+
+static qboolean StartPoint( const xfShown_t *s, vec3_t at )
+{
+	matrix3_t axis;
+	return ( s->vis->startBone[0] && There( s->caster ) && CG_SwtorFx_Bone( s->caster, s->vis->startBone, at, axis ) ) ? qtrue : qfalse;
+}
+
+/* The power has hit already, its look only sets out: from here on it goes its own way. qfalse: it cannot be shown */
+static qboolean FlyOut( xfShown_t *s )
+{
+	const int		fx = Effect( s->vis, EFV_PROJECTILE );
+	swfxAnchor_t	at;
+	xfFlight_t		*f = NULL;
+	vec3_t			dir;
+	int				i;
+
+	for ( i = 0; i < MAX_FLIGHTS; i++ )
+	{
+		if ( !flights[i].fx )
+		{
+			f = &flights[i];
+		}
+	}
+	if ( !fx || !f || s->echo || !There( s->target ) || !StartPoint( s, f->from ) )
+	{
+		return qfalse;
+	}
+	AimPoint( s->target, f->to );
+	VectorSubtract( f->to, f->from, dir );
+	f->vis = s->vis;
+	f->target = s->target;
+	f->seed = s->seed;
+	f->start = s->time;
+	f->length = (int)( VectorNormalize( dir ) * 1000.0f / s->vis->flies );
+	vectoangles( dir, dir );
+	AtPoint( &at, f->from, dir );
+	f->fx = CG_SwtorFx_Play( fx, &at, &at, s->time, s->seed );
+	GiveParams( s->vis, EFV_PROJECTILE, f->fx, s->seed );
+	return f->fx ? qtrue : qfalse;
+}
+
+static void Flights( void )
+{
+	int i, k;
+
+	for ( i = 0; i < MAX_FLIGHTS; i++ )
+	{
+		xfFlight_t		*f = &flights[i];
+		const int		age = cg.time - f->start;
+		swfxAnchor_t	at;
+		vec3_t			dir;
+
+		if ( !f->fx )
+		{
+			continue;
+		}
+		if ( There( f->target ) )
+		{
+			AimPoint( f->target, f->to );
+		}
+		if ( age >= 0 && age < f->length )
+		{
+			VectorSubtract( f->to, f->from, dir );
+			vectoangles( dir, at.angles );
+			for ( k = 0; k < 3; k++ )
+			{
+				at.origin[k] = f->from[k] + ( f->to[k] - f->from[k] ) * age / f->length;
+			}
+			at.entity = -1;
+			CG_SwtorFx_Move( f->fx, qfalse, &at );
+			CG_SwtorFx_Move( f->fx, qtrue, &at );
+			continue;
+		}
+		CG_SwtorFx_Stop( f->fx );
+		f->fx = 0;
+		if ( age >= 0 && age <= f->length + STALE && Effect( f->vis, EFV_IMPACT ) )
+		{
+			int fx;
+			if ( There( f->target ) )
+			{
+				AtEntity( &at, f->target );
+			}
+			else
+			{
+				AtPoint( &at, f->to, vec3_origin );
+			}
+			fx = CG_SwtorFx_Play( Effect( f->vis, EFV_IMPACT ), &at, &at, f->start + f->length, f->seed );
+			GiveParams( f->vis, EFV_IMPACT, fx, f->seed );
+			LetPlay( fx, cg.time + ( f->vis->stop[EFV_IMPACT] ? f->vis->stop[EFV_IMPACT] : LONGEST ) );
+		}
 	}
 }
 
@@ -638,10 +1086,10 @@ static qboolean Due( xfShown_t *s, int slot, int since )
 /* It hit: the wind-up ends, and what belongs to the hit is shown when it is not too old. dir: where it came from */
 static void Arrive( xfShown_t *s, const swfxAnchor_t *caster, vec3_t at, vec3_t dir )
 {
-	swfxAnchor_t	target;
+	swfxAnchor_t	target, first;
 	vec3_t			up = { 0, 0, 1 };
 
-	Stop( s, EFV_CASTER );
+	Leaves( s, EFV_CASTER );
 	VectorScale( s->delta, -1, dir );
 	if ( VectorNormalize( dir ) < 0.5f )
 	{
@@ -666,11 +1114,29 @@ static void Arrive( xfShown_t *s, const swfxAnchor_t *caster, vec3_t at, vec3_t 
 	{
 		return;
 	}
-	if ( There( s->target ) )
+	if ( There( s->target ) && !( s->echo && s->vis->once[EFV_ARC] ) )
 	{
 		Play( s, EFV_ARC, caster, &target, s->time + s->vis->delay[EFV_ARC], at, dir );
 	}
-	Play( s, EFV_IMPACT, &target, &target, s->time, at, dir );
+	first = target;
+	if ( s->echo && s->vis->fromFirst && There( s->first ) )
+	{
+		AtEntity( &first, s->first );
+	}
+	if ( !( s->vis->needsHit && s->blocked ) && !( s->echo && s->vis->once[EFV_IMPACT] ) && !( s->vis->flies > 0 && FlyOut( s ) ) )
+	{
+		Play( s, EFV_IMPACT, &first, &target, s->time + s->vis->delay[EFV_IMPACT], at, dir );
+	}
+	if ( !s->vis->hostMoves )
+	{	// its own impact plays out
+		LetPlay( s->fx[EFV_PROJECTILE], cg.time + LONGEST );
+		s->fx[EFV_PROJECTILE] = 0;
+	}
+}
+
+static qboolean Lasting( const expForceDef_t *d )
+{
+	return ( d->stunMs || d->rootMs || d->slowMs || d->overMs || d->shieldMs ) ? qtrue : qfalse;
 }
 
 /* what the state asks for, in every frame */
@@ -696,6 +1162,8 @@ static void Show( xfShown_t *s )
 	{
 		Leave( s, &caster, up );
 	}
+	Sounds( s );
+	Shakes( s );
 	switch ( s->state )
 	{
 	case EFS_CAST:
@@ -722,7 +1190,22 @@ static void Show( xfShown_t *s )
 			Play( s, EFV_TARGET, &target, &target, s->played[EFV_TARGET], at, up );
 		}
 		break;
+	case EFS_RELEASE:
+		Leaves( s, EFV_CASTER );
+		break;
 	case EFS_TRAVEL:
+		Leaves( s, EFV_CASTER );
+		if ( !s->placed )
+		{
+			s->placed = qtrue;
+			if ( s->length > 0 && StartPoint( s, at ) )
+			{	// the server has a point beside his eye. The end stays
+				VectorMA( s->from, s->length * 0.001f, s->delta, end );
+				VectorCopy( at, s->from );
+				VectorSubtract( end, at, s->delta );
+				VectorScale( s->delta, 1000.0f / s->length, s->delta );
+			}
+		}
 		Path( s, at, end );
 		VectorSubtract( end, s->from, dir );
 		VectorNormalize( dir );
@@ -766,8 +1249,8 @@ static void Show( xfShown_t *s )
 		s->stopAt = cg.time + STALE + 1;
 		Stop( s, EFV_TARGET );
 		Arrive( s, &caster, at, dir );
-		if ( There( s->target ) && cg.time - s->time <= STALE )
-		{
+		if ( There( s->target ) && cg.time - s->time <= STALE && !Lasting( d ) )
+		{	// (what would stay on him did not take hold)
 			AtEntity( &target, s->target );
 			Play( s, EFV_TARGET, &target, &target, s->time + s->vis->delay[EFV_TARGET], at, dir );
 		}
@@ -805,23 +1288,40 @@ static void Show( xfShown_t *s )
 			break;
 		}
 		s->stopAt = cg.time + 1;
-		Stop( s, EFV_CASTER );
+		if ( s->cutOff )
+		{
+			LeaveSounds( s, qtrue );
+			Stop( s, EFV_CASTER );
+			Stop( s, EFV_RELEASE );
+		}
+		Leaves( s, EFV_CASTER );
 		Stop( s, EFV_TARGET );
 		Stop( s, EFV_PROJECTILE );
+		if ( d->kind == EFK_CHANNEL )
+		{
+			Stop( s, EFV_RELEASE );
+		}
 		if ( cg.time - s->time > STALE )
 		{
 			break;
 		}
+		if ( There( s->target ) )
+		{
+			AtEntity( &target, s->target );
+		}
+		else
+		{
+			AtPoint( &target, s->from, s->angles );
+		}
 		if ( s->lasted && There( s->target ) )
 		{	// it was on him
-			AtEntity( &target, s->target );
 			Chest( s->target, at );
-			Play( s, EFV_END, &target, NULL, s->time, at, up );
+			Play( s, EFV_END, &target, &target, s->time, at, up );
 		}
-		else if ( ( s->lasted || s->done[EFV_CASTER] ) && There( s->caster ) )
+		else if ( ( s->held || s->done[EFV_CASTER] ) && There( s->caster ) )
 		{
 			Chest( s->caster, at );
-			Play( s, EFV_END, &caster, NULL, s->time, at, up );
+			Play( s, EFV_END, &caster, &target, s->time, at, up );
 		}
 		break;
 	default:
@@ -835,7 +1335,8 @@ void CG_ExpForceCarrier( const centity_t *cent )
 	const entityState_t	*es = &cent->currentState;
 	const expForceDef_t	*d = on ? BG_ExpForce_Net( es->weapon ) : NULL;
 	xfShown_t			*s = NULL, *freeOne = NULL;
-	int					i;
+	int					i, hits = es->generic1 & 255;
+	qboolean			anew = qfalse;
 
 	if ( !d || !cg.snap )
 	{
@@ -880,11 +1381,27 @@ void CG_ExpForceCarrier( const centity_t *cent )
 		s->seed = es->apos.trTime;
 		s->echo = ( es->torsoAnim & EXPFORCE_ECHO ) ? qtrue : qfalse;
 		VectorCopy( es->apos.trBase, s->angles );
+		anew = ( cg.time - es->pos.trTime <= STALE ) ? qtrue : qfalse;
+		s->whole = ( anew && ( es->eventParm == EFS_CAST || !d->castMs ) ) ? qtrue : qfalse;
+		s->hits = anew ? 0 : hits;
 	}
 	s->frame = frame;
 	if ( s->state != (expForceState_t)es->eventParm || s->time != es->pos.trTime )
 	{
 		NewState( s, es );
+	}
+	if ( anew && s->whole && !s->echo && s->caster != ENTITYNUM_NONE )
+	{
+		GameSound( s, s->caster, CHAN_BODY, d->soundStart );
+	}
+	if ( hits != s->hits )
+	{
+		s->hits = hits;
+		if ( There( s->target ) && Wears( s->vis ) )
+		{
+			hitShown[s->target] = cg.time;
+		}
+		GameSound( s, s->target, d->shield ? CHAN_ITEM : CHAN_BODY, d->shield ? "sound/weapons/force/protecthit" : d->soundHit );
 	}
 }
 
@@ -974,7 +1491,7 @@ static void EndCosmetic( xfCosmetic_t *c )
 	if ( played && Figure( c->entity ) )
 	{
 		AtEntity( &at, c->entity );
-		LetPlay( CG_SwtorFx_Play( Effect( c->vis, EFV_END ), &at, NULL, cg.time, c->start ), cg.time + LONGEST );
+		LetPlay( CG_SwtorFx_Play( Effect( c->vis, EFV_END ), &at, &c->to, cg.time, c->start ), cg.time + LONGEST );
 	}
 	c->vis = NULL;
 }
@@ -1036,6 +1553,7 @@ static qboolean Cosmetic( const centity_t *cent, const expForceVisual_t *v, qboo
 	{
 		AtPoint( &target, end, angles );
 	}
+	c->to = target;
 	if ( !c->fx[CF_CASTER] )
 	{
 		c->fx[CF_CASTER] = PlayCosmetic( c, EFV_CASTER, &caster, &target, c->start );
@@ -1059,6 +1577,13 @@ static qboolean Cosmetic( const centity_t *cent, const expForceVisual_t *v, qboo
 		c->fx[CF_TARGET] = PlayCosmetic( c, EFV_TARGET, &target, &target, cg.time );
 	}
 	return CG_SwtorFx_Alive( c->fx[first] );		// (all places can be taken)
+}
+
+/* from CG_Player: the hit that he has just had shows SWTOR's look on him, the game's electric shell is no part of that */
+qboolean CG_ExpForce_ShowsHit( int entity )
+{
+	const int since = cg.time - hitShown[entity];
+	return ( on && native && hitShown[entity] && since >= 0 && since <= SHELL ) ? qtrue : qfalse;
 }
 
 /* Lightning or Drain in the set that he wants; his own set has only what he wrote into it, the rest is the shipped one */
@@ -1148,6 +1673,12 @@ void CG_ExpForceFrame( void )
 	}
 	KeepCooldowns();
 	KeepNative();
+	if ( on )
+	{	// before the effects look for his hands
+		const snapshot_t *own = cg.nextSnap && !cg.nextFrameTeleport && !cg.thisFrameTeleport ? cg.nextSnap : cg.snap;
+		Poses( cg.snap, qfalse );
+		Poses( own, qtrue );
+	}
 	for ( i = 0; i < MAX_SHOWN; i++ )
 	{
 		xfShown_t *s = &shown[i];
@@ -1177,10 +1708,15 @@ void CG_ExpForceFrame( void )
 			for ( k = 0; k < EFV_NUM; k++ )
 			{
 				if ( !PlaysOut( k ) )
-				{
+				{	// (cut off in the middle of the cast: all of it)
+					if ( s->left )
+					{
+						Leaves( s, k );
+					}
 					Stop( s, k );
 				}
 			}
+			LeaveSounds( s, s->left && s->state != EFS_CHANNEL ? qfalse : qtrue );
 			s->used = qfalse;
 		}
 	}
@@ -1191,6 +1727,7 @@ void CG_ExpForceFrame( void )
 			EndCosmetic( &cosmetic[i] );
 		}
 	}
+	Flights();
 	StopLoose();
 	frame++;
 	CG_ExpForce_WheelFrame();
@@ -1201,8 +1738,11 @@ void CG_ExpForceFrame( void )
 void CG_ExpForceReset( void )
 {
 	memset( shown, 0, sizeof( shown ) );
+	memset( poses, 0, sizeof( poses ) );
 	memset( cosmetic, 0, sizeof( cosmetic ) );
 	memset( loose, 0, sizeof( loose ) );
+	memset( flights, 0, sizeof( flights ) );
+	memset( hitShown, 0, sizeof( hitShown ) );
 	ForgetCooldowns();
 	CG_ExpForce_CloseWheel();
 }
