@@ -15,6 +15,10 @@ param(
  [switch]$TeleportTriggers,[string]$TriggerIds,[string]$RetryFrom,[switch]$InsideTriggers,[switch]$AllowDrop
 )
 $ErrorActionPreference='Stop'
+$protectedRun=$env:NICJK_QA_PROTECT -eq '1'
+if($protectedRun -and (!$TeleportTriggers -or $Maps -notin 'taspir2','vjun3')){
+ throw 'Choose one encounter map and enable TeleportTriggers for protected runs.'
+}
 $null=Get-Command node -ErrorAction Stop
 if($Tag -notmatch '^[a-z0-9_-]+$' -or $Maps -notmatch '^[a-z0-9_]+(,[a-z0-9_]+)*$'){throw 'Use simple map names and tag.'}
 $dir=[IO.Directory]::CreateDirectory($WorkRoot).FullName
@@ -90,7 +94,12 @@ if($Engine -ne 'sp' -and !$Resume){
 }
 & "$PSScriptRoot\route-run.ps1" -Base "$dir\stock" -Data $dir -RunRoot $dir -OpenJK $OpenJK -NicJK "$NicBuild\Release" -Bench $Bench -SteamBin $GameData -Probe $probe -Tag $Tag -Engine $Engine -Speed $Speed -Maps $Maps -Mode speedrun -Skill $Skill -TraceEscort:$TraceEscort -Resume:$Resume -UseModelConfig:(!$Stock) -TeleportTriggers:$TeleportTriggers
 if(Test-Path "$run\STOP"){return}
-if($TeleportTriggers){& node "$PSScriptRoot\trigger-report.cjs" "$run\report" $run}
+if($protectedRun){
+ if($Engine -ne 'both'){"Protected capture $run. Pair it using compare-protected.cjs.";return}
+ [void][IO.Directory]::CreateDirectory("$run\report")
+ & node "$PSScriptRoot\compare-protected.cjs" $run $run "$run\report\protected.csv"
+}
+elseif($TeleportTriggers){& node "$PSScriptRoot\trigger-report.cjs" "$run\report" $run}
 else{& node "$PSScriptRoot\speed-report.cjs" "$run\report" $run}
 if($LASTEXITCODE){throw 'Report failed'}
 if($TraceEscort){& node "$PSScriptRoot\escort-report.cjs" "$run\report\escort" $run;if($LASTEXITCODE){throw 'Escort report failed'}}

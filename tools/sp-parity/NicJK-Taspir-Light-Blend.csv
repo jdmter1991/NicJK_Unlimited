@@ -1,0 +1,8 @@
+"Map","Mode","Site","Occurrence","SP ending","NicJK ending","Camera match","State","Reason","SP ms","NicJK ms","Camera drift ms","Voice drift ms","Views","Within","Position","Pitch","Yaw","Roll","FOV"
+"taspir2","Protected","93","1","disable","disable","true","Review","view difference","64300","64300","0","0","1223","1065","9.581","2.01","6.055","1.605","0"
+"taspir2","Protected","101","1","disable","disable","true","Review","view difference","7350","7350","0","0","141","139","0","0","0","0","0.249"
+"taspir2","Protected","95","1","disable","disable","true","Review","view difference","8100","8150","50","0","156","155","1.004","0.05","0.094","0","0.094"
+"taspir2","Protected","94","1","disable","disable","true","Review","view difference","12750","12750","0","50","249","164","4.332","0.178","0.235","0","0.052"
+"taspir2","Protected","102","1","disable","disable","true","Review","view difference","90600","90550","50","50","1663","1662","2.833","0.081","0.155","0","0.033"
+"taspir2","Protected","99","1","disable","disable","true","Within limits","","50950","50950","0","50","928","928","0.941","0.124","0.07","0.007","0.012"
+"taspir2","Protected","96","1","exit:kor1","exit:kor1","true","Within limits","","37100","37100","0","50","699","699","0.205","0.014","0.021","0.014","0"

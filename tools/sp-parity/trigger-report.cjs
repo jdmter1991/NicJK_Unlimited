@@ -192,6 +192,7 @@ function report(out,runs,reference){
     if(code&&+code)messages.push([run,s,'','','process','0x'+(+code>>>0).toString(16).toUpperCase()]);
    }
    for(const a of read(index).trim().split('\n').filter(Boolean).map(JSON.parse)){
+    if(a.protectedRun)throw Error('Use compare-protected.cjs for protected encounters. Keep them separate from normal campaign coverage.');
     const key=[run,s,a.map,a.idx],map=a.map,goals=inputs[map],log=read(path.join(base,'step-'+a.idx+'.log'));
     if(!goals||a.side!==s||goals.some(q=>q.length!==8))throw Error('Inconsistent trigger plan '+key);
     const r=extract(plan,goals,a,log);

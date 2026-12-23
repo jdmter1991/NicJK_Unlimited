@@ -442,7 +442,8 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  if(phase&&sceneCount==1&&g->id==1218&&g->kind==0&&!Q_stricmp(map,"taspir2")){
   if(!button){
 #ifdef SP_GAME
-   gi.SendConsoleCommand("weapon 1\n");
+   // The repeating exec loop starves commands appended to the console buffer.
+   gi.cvar_set("qaMercy","weapon 1");
 #else
    cmd->generic_cmd=GENCMD_SABERSWITCH;
 #endif

@@ -14,10 +14,12 @@ const maps=only==='all'?order:only.split(',');
 if(!maps.length||maps.some(m=>!plan.maps.some(v=>v.map===m)||!/^\w+$/.test(m)))throw Error('Unknown map');
 const routes=JSON.parse(fs.readFileSync(path.join(run,'inputs.json'))),input=path.join(process.env.NICJK_QA_INPUT,'inputs.txt');
 const teleport=fs.existsSync(path.join(run,'trigger-plan.json'));
+const protectedRun=process.env.NICJK_QA_PROTECT==='1';
+if(protectedRun&&(!teleport||maps.length!==1||!['taspir2','vjun3'].includes(only)))throw Error('Protection is for isolated encounter probes only');
 const darkChoice=teleport&&process.env.NICJK_QA_ROSH_CHOICE==='dark';
 const saved=fs.existsSync(results)?fs.readFileSync(results,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];
 let i=saved.length;
-if(saved.some((r,j)=>r.map!==maps[j]||r.side!==side||r.speed!==speed||r.requestedSkill!==skill||r.escort!==escort))throw Error('Resume original plan only');
+if(saved.some((r,j)=>r.map!==maps[j]||r.side!==side||r.speed!==speed||r.requestedSkill!==skill||r.escort!==escort||!!r.protectedRun!==protectedRun))throw Error('Resume original plan only');
 function write(f,s){
  fs.writeFileSync(f+'.tmp',s+'\n');
  for(let n=0;;n++){try{fs.renameSync(f+'.tmp',f);return}catch(e){
@@ -44,11 +46,12 @@ function setup(){
  if(darkChoice&&m==='taspir2')vals=vals.map(a=>a[0]===1218?[1218,9,...a.slice(2)]:a);
  write(input,[m,...vals.map(a=>a.join(' '))].join('\n'));
  write(path.join(out,'inputs-'+i+'.txt'),fs.readFileSync(input,'utf8'));
- write(file(slot(i+1)),'// running');
+ const mercy=sp&&teleport&&!darkChoice&&m==='taspir2';
+ write(file(slot(i+1)),mercy?'vstr qaMercy\nset qaMercy ""':'// running');
  const h=sp?'set g_saber saber_sidious_hd\nset g_saber2 ""\nset g_saber_type single\nset g_saber_color red\nsex m\ng_char_model nicsithsidious_vanilla':'set saber1 saber_sidious_hd\nset saber2 none\nset color1 0\nsex male\nheadmodel nicsithsidious_vanilla/default\ncg_debugAnim 0';
  const late=sp&&m==='t2_rancor';
  const trace=teleport||process.env.NICJK_SPEED_POSES==='1';
- return ['echo SPEED_BEGIN_'+i,'fixedtime 0','timescale 1','g_ICARUSDebug 5','set '+skillName+' '+skill,late?'developer 0':'developer 1','model nicsithsidious_vanilla/default',h,!sp&&trace?'cg_debugAnim -2':'','set sv_crashStacks 1','devmap '+m,'wait '+(late?20:6),'developer 1','g_ICARUSDebug 5','com_maxfps '+(speed===1?60:speed*20),'fixedtime '+(speed===1?0:50),'wait 12','mapname',skillName,'fixedtime','timescale',sp?'model':'headmodel','sex',sp?'g_saber\ng_saber2\ng_char_model':'saber1\nsaber2\nwhich models/players/_humanoid/_humanoid.gla','which models/weapons2/saber_sidious_hd/saber_w.glm','echo SPEED_READY_'+i,'set qaPulse "wait 10;exec '+slot(i+1)+';vstr qaPulse"'].join('\n');
+ return ['echo SPEED_BEGIN_'+i,'fixedtime 0','timescale 1','g_ICARUSDebug 5','set '+skillName+' '+skill,late?'developer 0':'developer 1','model nicsithsidious_vanilla/default',h,!sp&&trace?'cg_debugAnim -2':'','set sv_crashStacks 1','devmap '+m,'wait '+(late?20:6),'developer 1','g_ICARUSDebug 5','com_maxfps '+(speed===1?60:speed*20),'fixedtime '+(speed===1?0:50),'wait 12',protectedRun?'wait 90\ngod':'',mercy?'set qaMercy ""':'','mapname',skillName,'fixedtime','timescale',sp?'model':'headmodel','sex',sp?'g_saber\ng_saber2\ng_char_model':'saber1\nsaber2\nwhich models/players/_humanoid/_humanoid.gla','which models/weapons2/saber_sidious_hd/saber_w.glm','echo SPEED_READY_'+i,'set qaPulse "wait 10;exec '+slot(i+1)+';vstr qaPulse"'].join('\n');
 }
 if(pid==='prepare'){
  // QA_FILE is compiled into each game DLL. A relocated probe otherwise
@@ -129,7 +132,7 @@ function consume(){
 function save(status){
  const {events,...a}=r;const content=events.join('\n')+'\n';
  if(a.skill!==skill)a.issues.push('Difficulty not verified. Requested '+skill+', observed '+(a.skill??'unknown'));
- a.status=status;a.elapsed=+((now()-r.start)/1000).toFixed(2);
+ a.protectedRun=protectedRun;a.status=status;a.elapsed=+((now()-r.start)/1000).toFixed(2);
  a.profile=/^Cvar (?:g_saber|saber1) = "saber_sidious_hd"/m.test(content)&&/^Cvar (?:g_saber2|saber2) = "(?:none)?"/m.test(content)&&/^Cvar (?:model|headmodel) = "nicsithsidious_vanilla\/default"/m.test(content)&&/^Cvar sex = "m(?:ale)?"/m.test(content);
  a.fixed=content.match(/^Cvar fixedtime = "([^"]+)"/m)?.[1];a.scale=content.match(/^Cvar timescale = "([^"]+)"/m)?.[1];
  fs.writeFileSync(path.join(out,'step-'+i+'.log'),content);

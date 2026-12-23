@@ -344,15 +344,16 @@ static int Cam_ScriptTime( void )
 	return level.time - ( spJoin + spElapsed );
 }
 
-// Once an opening is on screen, commands scheduled by later ICARUS
-// ticks see the preceding SP client frame. Only advance timed blends,
-// never the trigger, actors, an instantaneous cut or a ROFF frame.
+// SP times blends from the last rendered frame, including the first
+// move of a camera enabled during play. Preserve the map startup clock
+// until the player has a rendered frame. Cuts and ROFF use separate clocks.
 static int Cam_BlendTime( void )
 {
 	const int commandTime = Cam_ScriptTime();
 	const int spTick = 50;
 	if ( commandTime == level.time && g_inCamera &&
-		level.time >= cinematicScriptStart + spTick && !G_CampaignSkippingCinematic() )
+		firstCameraPlayerTime >= 0 && level.time - firstCameraPlayerTime >= 4 * spTick &&
+		!G_CampaignSkippingCinematic() )
 		return level.time - spTick;
 	return commandTime;
 }
