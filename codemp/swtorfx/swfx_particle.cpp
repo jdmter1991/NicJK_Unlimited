@@ -1201,7 +1201,8 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 	const float base = a.minWidth + ( a.maxWidth - a.minWidth ) * r.Unit();
 	float	dyn[4] = { 1, 1, 1, 1 };
 	a.dynamicColor.Eval( a.recolor ? a.sinceBuild : a.age, 1, a.seed, dyn, 4 );
-	const float start = a.rampStart.Num( a.age, 1, a.seed, 0 ), range = a.rampRange.Num( a.age, 1, a.seed, 1 );		// curves over time, not over the length
+	// Where the colour over the length begins and how much of the arc it takes. Both are curves over time: so the light runs out along the arc, or comes in.
+	const float start = a.rampStart.Num( a.age, 1, a.seed, 0 ), range = a.rampRange.Num( a.age, 1, a.seed, 1 );
 
 	for ( int i = 0, k = 0; i < points; i++ ) {
 		const float t = (float)i / ( points - 1 );
@@ -1214,12 +1215,11 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 		Strip::Point p;
 		p.pos = Add( Add( Mul( p1, 2 * f3 - 3 * f2 + 1 ), Mul( m1, f3 - 2 * f2 + f ) ), Add( Mul( p2, -2 * f3 + 3 * f2 ), Mul( m2, f3 - f2 ) ) );
 		p.width = base * a.profile.Num( a.Place( a.profile, t, len ), 1, a.seed, 1 ) * ( 1 + a.randomWidth.Num( 0, 1, Mix( a.seed, a.builds * 131u + i ), 0 ) * ( r.Unit() * 2 - 1 ) );
-		p.along = a.uv + t * len / ( a.tile > 0.001f ? a.tile : 0.001f );
+		p.along = t * len / ( a.tile > 0.001f ? a.tile : 0.001f ) - a.uv;		// a positive scroll runs from the beginning to the end
 		p.color[0] = p.color[1] = p.color[2] = p.color[3] = 1;
-		a.lengthColor.Eval( t, 1, a.seed, p.color, 4 );
+		const float place = fabsf( range ) > 0.001f ? ( t - start ) / range : t < start ? 0.0f : 1.0f;
+		a.lengthColor.Eval( place < 0 ? 0 : place > 1 ? 1 : place, 1, a.seed, p.color, 4 );
 		for ( int q = 0; q < 4; q++ ) p.color[q] *= dyn[q];
-		p.rampStart = start;
-		p.rampRange = range;
 		st.points.push_back( p );
 	}
 	out.strips.push_back( st );

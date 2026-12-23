@@ -814,11 +814,8 @@ static void DrawStrip( const swfx::Strip &s, const refdef_t *rd ) {
 		VectorSubtract( at, rd->vieworg, view );
 		CrossProduct( along, view, side );
 		VectorNormalize( side );
-		float c[4], ramp = p.rampStart + p.rampRange;		// the ramp is baked in, so a moving start can only darken
-		ramp = ramp < 0 ? 0 : ramp > 1 ? 1 : ramp;
-		for ( int k = 0; k < 4; k++ ) c[k] = p.color[k] * ( k < 3 ? ramp : 1 );
-		Corner( b[0], at, side, none, -p.width * UNITS * 0.5f, 0, s0, p.along, c, 1 );
-		Corner( b[1], at, side, none, p.width * UNITS * 0.5f, 0, s1, p.along, c, 1 );
+		Corner( b[0], at, side, none, -p.width * UNITS * 0.5f, 0, s0, p.along, p.color, 1 );
+		Corner( b[1], at, side, none, p.width * UNITS * 0.5f, 0, s1, p.along, p.color, 1 );
 		if ( i && Room( true ) ) {
 			Quad q;
 			q.material = h;

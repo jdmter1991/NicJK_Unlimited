@@ -130,8 +130,16 @@ Read from the data or from the game's shaders:
   shifts each layer's coordinates by up to the strength in `Layer<n>TintDistortionStrength`, after the layer's own movement.
 - An arc runs along the height of its texture, and the columns of a "4x1" texture are its animation. `_fxTextureTileDist` is a distance: over the
   7,739 arcs of the archive it grows with the arc's width.
-- The start and the range of a lightning's hue ramp and the width of its envelope are curves over time: 1,911 of 2,082 such starts have a time of
-  their own, while curves over the length hardly ever do. So a beam flickers as a whole and is bright right from the hand.
+- `_fxLightningLengthColorRampStart` and `_fxLightningLengthColorRange` say where on the arc its colour over the length begins and how much of it that takes:
+  place = (t - start) / range. Both are curves over time (1,911 of 2,082 starts have a time of their own). So the light runs out along an arc, in Force
+  Lightning from the fingers to the target every 0.4 s, and Volt Rush throws three bolts of 0.25 s one after the other. It shows in the ends of the colour:
+  where the start begins a length before the arc, the end of the colour is dark in 94% (72% where nothing moves), and where it moves on past the middle its
+  beginning is dark in 84% (62%). Of the 41 texts whose start comes back to where it was, 48% are dark at the first and the last moment; read the other way
+  round (place = start + t * range) only 4% would be. Pulls and the ends of a cast have starts that move back.
+- A positive `_fxUVScrollRate` moves the picture from the beginning of the arc to its end. Life steals run from the target to the caster with a positive one,
+  pulls (`jc_force_pull_whisps`, `gravity_gun_channel`) from the caster to the target with a negative one; and rising starts have a positive one 165 times
+  against 20, falling ones a negative one 23 times against 13.
+- The width of an envelope is a curve over time too.
 - A ribbon (`DoTrail`) lies across its texture: the left side is the old end, and the two `TrailVertex` points are its edges in the
   particle's own directions. Colours 1 and 2 belong to the old end, 3 and 4 to the particle.
 - A ribbon is always added (source alpha, one) and has no hue ramp, whatever its particle does. The archive's 845 ribbons fit no other rule:
@@ -321,7 +329,6 @@ The engine names these when an effect uses them, and strict mode refuses the eff
 - Bent textures: noise that is not laid on by the model's coordinates (`TextureProjectionModes` other than 1), the noise of the edge's colour, and layers
   that stand still but bend in different ways. The packer names these. A layer that acts on another one at the vertices does so unbent.
 - Materials of the kind `Distortion`, which bend the picture behind them (16 in the game, none on a Force power). Noise (`P(n)<...>`) and `~SINE` values.
-- Moving hue ramps of lightning: only their brightness follows.
 - Size by the whole effect (`_fxUseGroupScale`) and by the body type (`_fxUseBodyTypeScale`): nothing hands the engine such a size, everything counts as 1.
 - `_fxAttachRelative` (3.5% of the parts, mostly in cutscenes) is not read, because it is not known what it changes. In the powers it stands on parts whose
   place follows from their other fields.

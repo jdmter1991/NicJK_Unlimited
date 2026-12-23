@@ -402,16 +402,29 @@ class Moves(unittest.TestCase):
         self.assertLess(far["L"], 0.03)
 
     def test_lightning_over_time(self):
-        # the ramp's start is a curve with its own time: the whole arc is dark at first, then all of it is bright. Its ends are where the bones are
-        zap = item("z", _fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="TARGET", _fxLightningLengthColorRampStart="[0:-1:S][0.5:0:S][1:0:L]O;1.0",
-                   _fxEnvelopeShape="[0:0:L][0.5:1:L][1:0:L]O", _fxEnvelopeMinRadius="0.1", _fxEnvelopeMaxRadius="0.1", _fxCPointSpacing="0.2", _fxTessellationDist="0.1",
+        # the width of the envelope is a curve with its own time. The arc's ends are where the bones are
+        zap = item("z", _fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="TARGET", _fxEnvelopeShape="[0:0:L][0.5:1:L][1:0:L]O", _fxEnvelopeMinRadius="0.1", _fxEnvelopeMaxRadius="0.1", _fxCPointSpacing="0.2", _fxTessellationDist="0.1",
                    _fxEnvelopeWidthAmt="[0:0:S][0.5:1:S][1:1:L]O;1.0", _fxEnvelopeHeightAmt="0", _fxCPointRecreateTime="0.1")
         f = self.frames([], {"_fxLightningList": [zap]})
-        for t, bright, ramp in ((0.2, 0, -0.648), (0.7, 1, 0)):
+        for t, bright in ((0.2, 0), (0.7, 1)):
             points = f[t]["strips"][0][-1]
-            self.assertEqual({round(p[9], 3) for p in points}, {ramp}, t)
             self.assertEqual(([round(x, 3) for x in points[0][:3]], [round(x, 3) for x in points[-1][:3]]), ([0, 0, 0], [0, 0, 2]))
             self.assertEqual(max(abs(p[0]) for p in points) > 0.05, bool(bright), t)
+
+    def test_light_runs_out_along_an_arc(self):
+        # the start of the colour over the length moves from one length before the arc to its end: the light goes from the beginning to the end, not all at once
+        zap = dict(_fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="TARGET", _fxCPointSpacing="0.5", _fxTessellationDist="0.1",
+                   _fxLightningLengthColor="[0:#1,1,1,1:L][1:#1,1,1,0:L]O", _fxTextureTileDist="2", _fxUVScrollRate="1")
+        def look(**more):
+            f = self.frames([], {"_fxLightningList": [item("z", **zap, **more)]})
+            return {t: [f[t]["strips"][0][-1][i] for i in (0, 10, -1)] for t in (0.2, 0.7)}               # the first, the eleventh and the last of its 22 points
+        a = look(_fxLightningLengthColorRampStart="[0:-1:L][1:1:L]O;1.0")
+        np.testing.assert_allclose([[p[8] for p in a[t]] for t in (0.2, 0.7)], [[0.4, 0, 0], [1, 1.4 - 10 / 21, 0.4]], atol=0.03)
+        a = look(_fxLightningLengthColorRange="[0:0:L][1:1:L]O;1.0")                                      # or it is laid over more and more of it
+        np.testing.assert_allclose([[p[8] for p in a[t]] for t in (0.2, 0.7)], [[1, 0, 0], [1, 1 - 10 / 21 / 0.7, 0]], atol=0.03)
+        # and with a positive scroll the picture goes the same way: what was at the beginning is further on later
+        self.assertAlmostEqual(a[0.7][0][4] - a[0.2][0][4], -0.5, places=3)
+        self.assertAlmostEqual(a[0.2][-1][4] - a[0.2][0][4], 1, places=3)
 
     def test_an_arc_can_begin_its_colour_anew_with_every_new_shape(self):
         # a colour that runs once: with the reset the arc flashes each time it finds a new shape, without it only at the beginning

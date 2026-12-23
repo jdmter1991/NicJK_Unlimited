@@ -501,7 +501,6 @@ struct Strip {								// a lightning arc
 	struct Point {
 		Vec3	pos;
 		float	width, along, color[4];		// along: the place on the picture's height, repeating
-		float	rampStart, rampRange;		// where on the hue ramp black and white fall
 	};
 	std::vector<Point> points;
 };

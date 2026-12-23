@@ -141,7 +141,7 @@ static void Json( const swfx::DrawList &d, double t ) {
 		printf( "%s[\"%s\",%d,%d,[", i ? "," : "", d.strips[i].material.c_str(), d.strips[i].cell, d.strips[i].cells );
 		for ( size_t k = 0; k < d.strips[i].points.size(); k++ ) {
 			const swfx::Strip::Point &q = d.strips[i].points[k];
-			printf( "%s[%g,%g,%g,%g,%g,%g,%g,%g,%g,%g]", k ? "," : "", q.pos.x, q.pos.y, q.pos.z, q.width, q.along, q.color[0], q.color[1], q.color[2], q.color[3], q.rampStart );
+			printf( "%s[%g,%g,%g,%g,%g,%g,%g,%g,%g]", k ? "," : "", q.pos.x, q.pos.y, q.pos.z, q.width, q.along, q.color[0], q.color[1], q.color[2], q.color[3] );
 		}
 		printf( "]]" );
 	}
