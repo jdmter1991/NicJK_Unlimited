@@ -733,7 +733,7 @@ int Q3_PlaySound( int taskID, int entID, const char *name, const char *channel )
 		tFVal = atof(buf);
 
 
-		if ( tFVal > 1.0f )
+		if ( tFVal > 1.0f || ( level.gametype == GT_SINGLE_PLAYER && G_CampaignSkippingCinematic() ) )
 		{//Skip the damn sound!
 			return qtrue;
 		}

@@ -1851,6 +1851,8 @@ typedef struct serverCommand_s {
 	void		(*func)(void);
 } serverCommand_t;
 
+extern void CG_CampaignVoiceCut_f( void );
+
 int svcmdcmp( const void *a, const void *b ) {
 	return Q_stricmp( (const char *)a, ((serverCommand_t*)b)->cmd );
 }
@@ -1878,6 +1880,7 @@ static serverCommand_t	commands[] = {
 	{ "njkdissolve",		CG_CampaignDissolve_f },	// NicJK campaign: SP's end screen dissolve (cg_campaignui.c)
 	{ "njkface",			CG_CampaignFace_f },
 	{ "njkvid",				CG_CampaignVideo_f },	// NicJK campaign: SP's in-game video (cg_camera.c)
+	{ "njkvoicecut",			CG_CampaignVoiceCut_f },
 	{ "print",				CG_Print_f },
 	{ "rcg",				CG_RestoreClientGhoul_f },
 	{ "remapShader",		CG_RemapShader_f },

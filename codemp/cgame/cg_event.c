@@ -1515,6 +1515,23 @@ void CG_GibPlayer( vec3_t playerOrigin );
 #define	DEBUGNAME(x) if(cg_debugEvents.integer){trap->Print(x"\n");}
 extern void CG_ChatBox_AddString(char *chatStr); //cg_draw.c
 void CG_SpotIcon( int client, vec3_t org );
+// Remember speakers even if their entity disappears during a skip.
+static qboolean campaignSpeakers[MAX_GENTITIES];
+
+void CG_CampaignVoiceCut_f( void )
+{
+	if ( cgs.gametype != GT_SINGLE_PLAYER )
+		return;
+	CG_CaptionTextStop();
+	for ( int i = 0; i < MAX_GENTITIES; i++ )
+	{
+		if ( !campaignSpeakers[i] )
+			continue;
+		trap->S_MuteSound( i, CHAN_VOICE );
+		campaignSpeakers[i] = qfalse;
+	}
+}
+
 void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 	entityState_t	*es;
 	int				event;
@@ -3933,6 +3950,10 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 
 	case EV_ENTITY_SOUND:
 		DEBUGNAME("EV_ENTITY_SOUND");
+		if ( cgs.gametype == GT_SINGLE_PLAYER && es->clientNum >= 0 && es->clientNum < MAX_GENTITIES &&
+			( es->trickedentindex == CHAN_VOICE || es->trickedentindex == CHAN_VOICE_ATTEN ||
+			  es->trickedentindex == CHAN_VOICE_GLOBAL ) )
+			campaignSpeakers[es->clientNum] = qtrue;
 		//somewhat of a hack - weapon is the caller entity's index, trickedentindex is the proper sound channel
 		if ( cgs.gameSounds[ es->eventParm ] ) {
 			trap->S_StartSound (NULL, es->clientNum, es->trickedentindex, cgs.gameSounds[ es->eventParm ] );

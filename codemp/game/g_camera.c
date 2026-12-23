@@ -1147,6 +1147,20 @@ void G_CampaignCameraStopSkip( void )
 
 static void G_CampaignCameraStartSkip( void )
 {
+	// A skip script can disable the camera before a snapshot carries
+	// CAMF_SKIPPING. Deliver the cut reliably, ahead of the skip script.
+	trap->SendServerCommand( -1, "njkvoicecut" );
+	// Do not replay a pending voice event after the cut. Events emitted
+	// by a following scene are created after this pass and remain audible.
+	for ( int i = MAX_CLIENTS; i < level.num_entities; i++ )
+	{
+		gentity_t *ev = &g_entities[i];
+		if ( ev->inuse && ev->freeAfterEvent && ev->s.eType == ET_EVENTS + EV_ENTITY_SOUND &&
+			( ev->s.trickedentindex == CHAN_VOICE || ev->s.trickedentindex == CHAN_VOICE_ATTEN ||
+			  ev->s.trickedentindex == CHAN_VOICE_GLOBAL ) )
+			ev->r.svFlags |= SVF_NOCLIENT;
+	}
+
 	// skipping first: the skip script usually turns the camera off at once (SP only queued it for the next frame),
 	// and turning it off ends the skip
 	skippingCinematic = qtrue;

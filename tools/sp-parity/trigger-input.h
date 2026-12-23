@@ -205,7 +205,7 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
  static vec3_t returnPos;
  const char *group=id==582?"unlocklastdoor":id==730?"tuskin_counter":id==544?"end_cin":"locked_2";
  playerState_t *ps=&ent->client->ps;
- int count=0,target=0;
+ int count=0,target=0,priority=2;
  float best=1e9f;
  if(elapsed<1200){nextHop=nextLog=prev=cleared=lastAlive=0;return 0;}
  if(id==730&&!cleared&&elapsed<15500){
@@ -296,15 +296,24 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
    }
   // The escort must pass the Tusken guards on the lower cargo deck.
   int guard=id==730&&u->client->NPC_class==CLASS_TUSKEN&&pos[0]>1670&&pos[0]<2640&&pos[1]>4380&&pos[1]<5630&&fabsf(pos[2]-392)<75;
-  if(!guard&&(!u->target||(Q_stricmp(u->target,group)&&(id!=556||Q_stricmp(u->target,"locked")))))continue;
+  int rank=0;
+  if(id==87){
+   if(!u->targetname||!u->takedamage||u->NPC->behaviorState==BS_CINEMATIC)continue;
+   if(!Q_stricmp(u->targetname,"rosh"))rank=1;
+   else if(Q_stricmp(u->targetname,"vil_kothos")&&Q_stricmp(u->targetname,"dasariah_kothos"))continue;
+  }else if(id==1218){
+   // Only the two live combat variants, never the cinematic doubles.
+   if(!u->targetname||!u->takedamage||u->NPC->behaviorState==BS_CINEMATIC||
+      (Q_stricmp(u->targetname,"npc_alorals3")&&Q_stricmp(u->targetname,"npc_alorachoice1")))continue;
+  }else if(!guard&&(!u->target||(Q_stricmp(u->target,group)&&(id!=556||Q_stricmp(u->target,"locked")))))continue;
   float d=Distance(ps->origin,u->client->ps.origin);
   count++;
-  if(d<best){best=d;target=i;}
+  if(rank<priority||(rank==priority&&d<best)){best=d;target=i;priority=rank;}
  }
  int t=level.time;
  if(t>=nextLog||target!=prev){
   QA_PRINT("QA_COUNTER %d %d %d %d %d %.1f %d\n",t,id,count,target,target?g_entities[target].health:0,best,ent->health);
-  if(target)QA_PRINT("SPEED_DUEL %s %d %d %d %d\n",id==582?"vjun3":id==730?"t1_surprise":"t1_sour",t,id,target,g_entities[target].health);
+  if(target)QA_PRINT("SPEED_DUEL %s %d %d %d %d\n",id==1218?"taspir2":(id==582||id==87)?"vjun3":id==730?"t1_surprise":"t1_sour",t,id,target,g_entities[target].health);
   nextLog=t+1000;prev=target;
  }
  // The counter can start a delayed second wave or an ending script.
@@ -313,7 +322,11 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
  if(!target)return lastAlive&&t-lastAlive<4800;
  lastAlive=t;
  gentity_t *u=&g_entities[target];
- if(t>=nextHop&&best>110){
+ // Reposition behind a turning saber opponent using the same floor checks.
+ int duel=id==582||id==1218||id==87;
+ float facing=u->client->ps.viewangles[YAW]*.017453293f;
+ float front=(ps->origin[0]-u->client->ps.origin[0])*cosf(facing)+(ps->origin[1]-u->client->ps.origin[1])*sinf(facing);
+ if(t>=nextHop&&(best>110||(duel&&(front>-10||best>78)))){
   vec3_t low={-16,-16,-24},high={16,16,40},p,q,angles={0,0,0};
   for(int j=0;j<12;j++){
    float yaw=u->client->ps.viewangles[YAW]+(j%8)*45.0f;
@@ -335,12 +348,18 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
    TeleportPlayer(ent,p,angles,1);
 #endif
    QA_PRINT("QA_APPROACH %d %d %d %.1f %.1f %.1f\n",t,id,target,p[0],p[1],p[2]);
-   nextHop=t+1100;return 1;
+   nextHop=t+(duel?350:1100);return 1;
   }
   nextHop=t+500;
  }
  Trigger_Fight(ent,cmd,target);
- if(id==582&&elapsed>=1800&&elapsed<1850)cmd->generic_cmd=GENCMD_FORCE_SPEED;
+ if(duel&&best<105){
+  cmd->angles[PITCH]=ANGLE2SHORT(8)-ps->delta_angles[PITCH];
+  cmd->forwardmove=best>52?90:0;
+  cmd->rightmove=(t/850)%2?25:-25;
+  if(t%1200<1100)cmd->buttons|=BUTTON_ATTACK;
+  return 1;
+ }
  if(best<105){cmd->angles[PITCH]=ANGLE2SHORT(id==544?37:16)-ps->delta_angles[PITCH];cmd->forwardmove=best>55?65:0;cmd->rightmove=(t/850)%2?80:-80;if(t%1100<950)cmd->buttons|=BUTTON_ATTACK;}
  return 1;
 }
@@ -360,7 +379,7 @@ static int Trigger_Opponent(int howlers){
 
 static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  static int n,k,last,ready,phase,report,started,wasCamera,inside,seen,button,record;
- static int lastOpponent;
+ static int lastOpponent,sceneCount;
  static char map[96];static vec3_t aim;
  playerState_t *ps=&ent->client->ps;
  int t=level.time;
@@ -407,7 +426,10 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  }
  cmd->buttons=0;cmd->forwardmove=cmd->rightmove=cmd->upmove=0;
  if(camera){
-  if(!wasCamera)Trigger_Cast("camera",phase?goals[k].id:-1);
+  if(!wasCamera){
+   Trigger_Cast("camera",phase?goals[k].id:-1);
+   if(phase)sceneCount++;
+  }
   if(phase)seen=1;
    wasCamera=1;ready=t+(phase&&k<n&&goals[k].kind==8?150:3000);
   return;
@@ -415,9 +437,29 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  wasCamera=0;
  if(ent->health<=0||t<ready||k>=n)return;
  TriggerGoal *g=&goals[k];
+ // The choice appears one second after the confrontation returns control.
+ // Issue the same input on the game clock, independent of host log latency.
+ if(phase&&sceneCount==1&&g->id==1218&&g->kind==0&&!Q_stricmp(map,"taspir2")){
+  if(!button){
+#ifdef SP_GAME
+   gi.SendConsoleCommand("weapon 1\n");
+#else
+   cmd->generic_cmd=GENCMD_SABERSWITCH;
+#endif
+   QA_PRINT("QA_CHOICE_MERCY %d\n",t);
+   button=1;
+  }
+  return;
+ }
+ if(phase&&sceneCount==1&&g->id==87&&!Q_stricmp(map,"vjun3")){
+  if(Trigger_CounterFight(ent,cmd,87,t-ready)||t-ready<4500)return;
+ }
+ if(phase&&sceneCount==2&&g->id==1218&&!Q_stricmp(map,"taspir2")){
+  if(Trigger_CounterFight(ent,cmd,1218,t-ready)||t-ready<4500)return;
+ }
  // The dark route is opt-in. Approach the choice actor only after
  // control returns, and stop on camera entry or actor removal.
- if(phase&&seen&&g->kind==9&&g->id==1218&&!Q_stricmp(map,"taspir2")&&t-ready<8500){
+ if(phase&&sceneCount==1&&g->kind==9&&g->id==1218&&!Q_stricmp(map,"taspir2")&&t-ready<8500){
   for(int i=1;i<ENTITYNUM_WORLD;i++){
    gentity_t *u=&g_entities[i];
    if(!u->inuse||!u->client||!u->NPC||u->health<1||!u->targetname||Q_stricmp(u->targetname,"npc_rosh3"))continue;
@@ -439,7 +481,7 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
   float *loc=mount?mount->client->ps.origin:ps->origin;
   QA_PRINT("SPEED_LAND %s %d %d %d %d %.1f %.1f %.1f\n",map,t,k,g->id,phase,loc[0],loc[1],loc[2]);
   if(!phase){k++;ready=t+400;return;}
-  started=t;inside=seen=button=lastOpponent=0;
+  started=t;inside=seen=button=lastOpponent=sceneCount=0;
  }
  int elapsed=t-started;
  float dx=aim[0]-ps->origin[0],dy=aim[1]-ps->origin[1],dist=sqrtf(dx*dx+dy*dy);
