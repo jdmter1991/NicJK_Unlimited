@@ -3629,10 +3629,13 @@ static qboolean CollapseStagesToGLSL(void)
 				pStage->bundle[TB_DIFFUSEMAP].isLightmap = qfalse;
 				pStage->bundle[TB_DIFFUSEMAP].tcGen = TCGEN_TEXTURE;
 			}
-			else if (pStage->rgbGen == CGEN_VERTEX_LIT
+			// a glow stage stays unlit: it skipped CollapseStagesToLightall, so it has no material values,
+			// and the light would come from the normals of whatever surface was drawn before a polygon
+			else if (!pStage->glow
+				&& (pStage->rgbGen == CGEN_VERTEX_LIT
 				|| pStage->rgbGen == CGEN_EXACT_VERTEX_LIT
 				|| pStage->rgbGen == CGEN_VERTEX
-				|| pStage->rgbGen == CGEN_EXACT_VERTEX)
+				|| pStage->rgbGen == CGEN_EXACT_VERTEX))
 			{
 				pStage->glslShaderGroup = tr.lightallShader;
 				pStage->glslShaderIndex = LIGHTDEF_USE_LIGHT_VERTEX;
