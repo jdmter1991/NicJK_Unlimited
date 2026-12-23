@@ -819,6 +819,36 @@ DISRUPTOR
 
 ======================================================================
 */
+extern qboolean G_CampaignIsAcademy( void );
+qboolean G_GetHitLocFromSurfName( gentity_t *ent, const char *surfName, int *hitLoc, vec3_t point, vec3_t dir, vec3_t bladeDir, int mod );
+
+// SP uses the struck Ghoul2 surface for these three beams. The MP trace
+// stores the surface index on the target before clearing surfaceFlags.
+static qboolean SPW_RifleDodge( gentity_t *target, gentity_t *shooter, trace_t *tr, qboolean concussion )
+{
+	if ( G_CampaignIsAcademy() && target->NPC && target->client )
+	{
+		int location = HL_NONE;
+		char surface[MAX_QPATH] = { 0 };
+
+		if ( target->s.weapon != WP_SABER && target->client->NPC_class != CLASS_BOBAFETT &&
+			target->client->NPC_class != CLASS_REBORN )
+			return qfalse;
+		if ( !target->inuse || !target->ghoul2 || target->client->g2LastSurfaceTime != level.time ||
+			target->client->g2LastSurfaceHit < 0 )
+			return qfalse;
+
+		trap->G2API_GetSurfaceName( target->ghoul2, target->client->g2LastSurfaceHit, 0, surface );
+		if ( surface[0] )
+			G_GetHitLocFromSurfName( target, surface, &location, tr->endpos, vec3_origin, vec3_origin, MOD_UNKNOWN );
+		return location != HL_NONE && Jedi_DodgeEvasion( target, shooter, tr, location );
+	}
+
+	if ( concussion && target->s.weapon != WP_SABER )
+		return qfalse;
+	return Jedi_DodgeEvasion( target, shooter, tr, concussion ? HL_NONE : G_GetHitLocation( target, tr->endpos ) );
+}
+
 //---------------------------------------------------------
 static void WP_DisruptorMainFire( gentity_t *ent )
 //---------------------------------------------------------
@@ -837,7 +867,7 @@ static void WP_DisruptorMainFire( gentity_t *ent )
 		damage = DISRUPTOR_MAIN_DAMAGE_SIEGE;
 	}
 
-	if (JK2O_PROJG2COLLISION) {
+	if ( G_CampaignIsAcademy() || JK2O_PROJG2COLLISION ) {
 		ghoul2 = qtrue;
 	}
 
@@ -888,7 +918,7 @@ static void WP_DisruptorMainFire( gentity_t *ent )
 			continue;
 		}
 
-		if ( Jedi_DodgeEvasion( traceEnt, ent, &tr, G_GetHitLocation(traceEnt, tr.endpos) ) )
+		if ( SPW_RifleDodge( traceEnt, ent, &tr, qfalse ) )
 		{//act like we didn't even hit him
 			VectorCopy( tr.endpos, start );
 			ignore = tr.entityNum;
@@ -1078,7 +1108,7 @@ void WP_DisruptorAltFire(gentity_t *ent)
 	qboolean	ghoul2 = qfalse;
 
 
-	if (JK2O_PROJG2COLLISION)
+	if ( G_CampaignIsAcademy() || JK2O_PROJG2COLLISION )
 		ghoul2 = qtrue;
 
 	//VectorCopy( muzzle, muzzle2 ); // making a backup copy
@@ -1201,7 +1231,7 @@ void WP_DisruptorAltFire(gentity_t *ent)
 			continue;
 		}
 
-		if (Jedi_DodgeEvasion(traceEnt, ent, &tr, G_GetHitLocation(traceEnt, tr.endpos)))
+		if ( SPW_RifleDodge( traceEnt, ent, &tr, qfalse ) )
 		{
 			skip = tr.entityNum;
 			VectorCopy(tr.endpos, start);
@@ -4807,7 +4837,6 @@ static void SPW_ConcussionAim( const gentity_t *ent )
 	AngleVectors( angles, forward, NULL, NULL );
 }
 
-extern qboolean G_CampaignIsAcademy( void );
 
 // SP players use the full-strength rifle with no NPC aim spread.
 // Keep the existing campaign NPC difficulty table and vehicle handling.
@@ -4855,7 +4884,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 
 //[JAPRO - Serverside - Weapons - Tweak weapons Buff Conc alt - End]
 
-	if (JK2O_PROJG2COLLISION)
+	if ( G_CampaignIsAcademy() || JK2O_PROJG2COLLISION )
 		ghoul2 = qtrue;
 
 	//Shove us backwards for half a second
@@ -4980,11 +5009,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 			break;
 		}
 
-		if ( traceEnt->s.weapon == WP_SABER )//&& traceEnt->NPC
-		{//FIXME: need a more reliable way to know we hit a jedi?
-			hitDodged = Jedi_DodgeEvasion( traceEnt, ent, &tr, HL_NONE );
-			//acts like we didn't even hit him
-		}
+		hitDodged = SPW_RifleDodge( traceEnt, ent, &tr, qtrue );
 		if ( !hitDodged )
 		{
 			if ( render_impact )

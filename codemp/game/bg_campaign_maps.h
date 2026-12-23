@@ -1,4 +1,4 @@
-// Stock campaign order. Only the UI and campaign game module consume this list.
+// Stock campaigns shared by the UI and both game modules.
 #ifndef NICJK_CAMPAIGN_MAPS_H
 #define NICJK_CAMPAIGN_MAPS_H
 typedef struct { const char *map, *title; } campaignMap_t;
@@ -66,4 +66,43 @@ static const campaignMap_t outcastMaps[] = {
 	{ "yavin_courtyard", "Yavin Courtyard" },
 	{ "yavin_final", "Yavin Finale" },
 };
+
+#if defined(_GAME) || defined(_CGAME)
+// Shared by game and cgame. Pickups, the mission menu, movement prediction
+// and the ammo meter must see the same capacities before the first snapshot.
+static qboolean BG_ConfigureCampaignAmmo( int gametype, const char *map ) {
+	// Only the entries that differ in Academy's ext_data/weapons.dat.
+	static const struct { int ammo, capacity; } limits[] = {
+		{ AMMO_METAL_BOLTS, 400 }, { AMMO_ROCKETS, 10 }, { AMMO_EMPLACED, 999 },
+		{ AMMO_TRIPMINE, 5 }, { AMMO_DETPACK, 5 }
+	};
+	static int original[ARRAY_LEN( limits )];
+	static qboolean active;
+	qboolean academy = qfalse;
+
+	if ( gametype == GT_SINGLE_PLAYER && map && *map ) {
+		// CG_ParseServerinfo prefixes rawmapname with "maps/".
+		if ( !Q_stricmpn( map, "maps/", 5 ) ) map += 5;
+		for ( int i = 0; i < ARRAY_LEN( academyMaps ); ++i ) {
+			if ( !Q_stricmp( map, academyMaps[i].map ) ) {
+				academy = qtrue;
+				break;
+			}
+		}
+	}
+	// A module can survive a map restart. Keep its original limits, including
+	// any custom MP values, and restore them when leaving the campaign.
+	for ( int i = 0; i < ARRAY_LEN( limits ); ++i ) {
+		const int slot = limits[i].ammo;
+		if ( academy ) {
+			if ( !active ) original[i] = ammoData[slot].max;
+			ammoData[slot].max = limits[i].capacity;
+		} else if ( active ) {
+			ammoData[slot].max = original[i];
+		}
+	}
+	active = academy;
+	return academy;
+}
+#endif
 #endif

@@ -489,16 +489,31 @@ NicJK campaign: completing the ICARUS tasks MP started but never finished (SP g_
 bg_panimate.cpp) - without this a script waiting on a voice line or an animation waits forever.
 ==============================================================================
 */
+extern qboolean G_CampaignIsAcademy( void );
 static int icarusVoiceDoneTime[MAX_ENTITIESTOTAL];	// (logical entities too: script runners play lines)
+
+// The single-player mixer signals completion on the tick following
+// the last audio frame, both in cinematics and during ordinary dialogue.
+// sound/null is the explicit request to stop a voice channel.
+static int G_CampaignVoiceWait( const char *path, int ms, qboolean academy, qboolean inCamera )
+{
+	if ( academy && !Q_stricmp( path, "sound/null" ) )
+		return 50;
+	if ( ms <= 0 )
+		return 500;
+	return ( ( ms + 49 ) / 50 + ( academy || inCamera ? 1 : 2 ) ) * 50;
+}
 
 // Dialogue is variable-rate Layer III. Raven's Xing headers can report zero
 // frames. Walk complete frames, and use the mono PCM byte count written by
 // the game's encoder when it agrees to within one frame of decoder padding.
-static int G_VoiceMp3Ms( const byte *data, int len ) {
+static int G_VoiceMp3Ms( const byte *data, int len, qboolean streamVoice ) {
 	static const int rates[] = { 44100, 48000, 32000 };
 	static const int bitrates[2][16] = {
 		{ 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 },
 		{ 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0 } };
+	const int encodedBytes = len;
+	qboolean mono = qtrue;
 	int i = 0, hz = 0, samples = 0, pcm = 0;
 	if ( len >= 128 && !memcmp( data + len - 128, "TAG", 3 ) ) {
 		const byte *album = data + len - 128 + 63;
@@ -524,13 +539,22 @@ static int G_VoiceMp3Ms( const byte *data, int len ) {
 		const int frameHz = rates[rate] >> ( version == 3 ? 0 : version == 2 ? 1 : 2 );
 		const int bytes = ( version == 3 ? 144000 : 72000 ) * kbps / frameHz + ( ( data[i+2] >> 1 ) & 1 );
 		if ( bytes > len - i || ( hz && frameHz != hz ) ) break;
+		if ( ( data[i+3] & 0xc0 ) != 0xc0 ) mono = qfalse;
 		hz = frameHz;
 		samples += version == 3 ? 1152 : 576;
 		i += bytes;
 	}
 	if ( !hz ) return 0;
-	if ( pcm > 0 && !( pcm & 1 ) && abs( pcm / 2 - samples ) <= 1152 )
+	if ( pcm > 0 && !( pcm & 1 ) && abs( pcm / 2 - samples ) <= 1152 ) {
 		samples = pcm / 2;
+		// OpenJK SP's x64 sound loader reserves another 2304 PCM bytes
+		// for streamed dialogue. Short clips decoded to WAV have no tail.
+		// Only Raven's tagged mono 44.1 kHz character files use this path.
+		if ( streamVoice && mono && hz == 44100 && encodedBytes + 31776 < pcm + 2304 ) {
+			samples += 1152;
+			return (int)ceil( samples * 1000.0 / hz );
+		}
+	}
 	return (int)( samples * 1000.0 / hz + 0.5 );
 }
 
@@ -551,7 +575,7 @@ static int G_SoundFileLengthMs( const char *name ) {
 				// The legacy syscall wrapper returns zero even after a successful read.
 				const int bytes = trap->FS_Read( data, len, f );
 				if ( bytes == 0 || bytes == len )
-					ms = G_VoiceMp3Ms( data, len );
+					ms = G_VoiceMp3Ms( data, len, G_CampaignIsAcademy() && !Q_stricmpn( name, "sound/chars/", 12 ) );
 				free( data );
 			}
 		}
@@ -752,11 +776,8 @@ int Q3_PlaySound( int taskID, int entID, const char *name, const char *channel )
 		{//NicJK: when the line ends (G_ICARUS_CheckTasksCompleted); unknown length: half a second
 			if ( voiceMs < 0 )
 				voiceMs = G_SoundFileLengthMs( finalName );
-			// SP sees mixer completion one script tick after the rounded
-			// clip duration. The next actor may consume a signal one tick
-			// later still. ICARUS scheduling already accounts for that.
-			if ( level.gametype == GT_SINGLE_PLAYER && voiceMs > 0 )
-				voiceMs = ( ( voiceMs + 49 ) / 50 + ( g_inCamera ? 1 : 2 ) ) * 50;
+			if ( level.gametype == GT_SINGLE_PLAYER )
+				voiceMs = G_CampaignVoiceWait( finalName, voiceMs, G_CampaignIsAcademy(), g_inCamera );
 			icarusVoiceDoneTime[ent->s.number] = level.time + ( voiceMs > 0 ? voiceMs : 500 );
 		}
 
@@ -2903,7 +2924,6 @@ Sets the upper animation of an entity
 =============
 */
 extern qboolean G_CampaignIsOutcast( void );
-extern qboolean G_CampaignIsAcademy( void );
 
 // The Academy rig omits Outcast's numbered talk gestures. A successful
 // ICARUS task on a missing clip can leave the prior infinite hold in place.

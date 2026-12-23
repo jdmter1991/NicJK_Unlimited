@@ -480,6 +480,8 @@ static float NPC_CampaignGoalSpeed( const gentity_t *ent, const usercmd_t *cmd, 
 	return speed;
 }
 
+extern qboolean G_CampaignIsAcademy( void );
+
 // SP STEER::DeActivate constrains each change in velocity, then sends a
 // world-space direction to Pmove. Keep the existing collision-aware route.
 static void NPC_SteerCinematicPoint( gentity_t *self, usercmd_t *cmd, vec3_t dir )
@@ -508,8 +510,12 @@ static void NPC_SteerCinematicPoint( gentity_t *self, usercmd_t *cmd, vec3_t dir
 		speed = 0.0f;
 		VectorClear( dir );
 	}
-	self->NPC->desiredSpeed = (int)speed;
 	G_UcmdMoveForDir( self, cmd, dir );
+	// SP STEER::DeActivate reduces the integer speed for a backward
+	// command while an actor turns to face a scripted destination.
+	self->NPC->desiredSpeed = (int)speed;
+	if ( cmd->forwardmove < 0 && G_CampaignIsAcademy() )
+		self->NPC->desiredSpeed = (int)(self->NPC->desiredSpeed * 0.75f);
 	if ( speed > 0.0f )
 	{
 		vectoangles( dir, self->NPC->lastPathAngles );

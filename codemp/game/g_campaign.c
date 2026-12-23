@@ -63,17 +63,9 @@ From G_InitGame, before the entities spawn.
 ==================
 */
 void G_CampaignInit( void ) {
-	campaignAcademy = qfalse;
-	if ( level.gametype == GT_SINGLE_PLAYER ) {
-		char name[MAX_QPATH];
-		trap->Cvar_VariableStringBuffer( "mapname", name, sizeof( name ) );
-		for ( int i = 0; i < ARRAY_LEN( academyMaps ); i++ ) {
-			if ( !Q_stricmp( name, academyMaps[i].map ) ) {
-				campaignAcademy = qtrue;
-				break;
-			}
-		}
-	}
+	char name[MAX_QPATH] = { 0 };
+	if ( level.gametype == GT_SINGLE_PLAYER ) trap->Cvar_VariableStringBuffer( "mapname", name, sizeof( name ) );
+	campaignAcademy = BG_ConfigureCampaignAmmo( level.gametype, name );
 	Campaign_MenuReset();
 	memset( campaignKeys, 0, sizeof( campaignKeys ) );
 	memset( campaignSpotFired, 0, sizeof( campaignSpotFired ) );
@@ -1047,7 +1039,8 @@ static void Campaign_Apply( gentity_t *ent, const campaignLoadout_t *l ) {
 			client->ps.stats[STAT_HOLDABLE_ITEM] = l->holdable;
 	}
 	for ( int i = 0; i < AMMO_MAX; i++ ) {
-		client->ps.ammo[i] = l->ammo[i];
+		client->ps.ammo[i] = campaignAcademy && i >= AMMO_BLASTER ?
+			Com_Clampi( 0, ammoData[i].max, l->ammo[i] ) : l->ammo[i];
 	}
 	Campaign_SetForceRanks( client, l->forceLevel, l->forceKnown );
 	client->ps.fd.forcePower = Com_Clampi( 0, client->ps.fd.forcePowerMax, l->forcePower );
@@ -1290,6 +1283,7 @@ static struct {
 	char		choices[CAMPAIGN_MAX_CHOICES][MAX_QPATH];
 	qboolean	tierMission[CAMPAIGN_MAX_CHOICES];	// a tier mission: SP's Force point and weapon select come first
 	qboolean	weaponSelect;		// ingameWpnSelect: the weapon select only
+	int			primaryCount;
 	int			chosen;				// -1: none yet
 	int			openTime, goTime;
 	int			forcePick[MAX_CLIENTS];		// campaignForceChoices index + 1
@@ -1299,6 +1293,21 @@ static struct {
 	qboolean	ready[MAX_CLIENTS];
 	unsigned	participants;
 } campaignMenu;
+
+// The single-player weapon menu adds the repeater and flechette at
+// tier_storyinfo 7, then concussion and rockets at 13. A weapon-only
+// screen uses weapon_menu 1..3 for the corresponding story mission.
+static int Campaign_PrimaryCount( int tier, int weaponMenu )
+{
+	const int row = tier >= 0 ? tier : weaponMenu - 1;
+	return row >= 2 ? 8 : row == 1 ? 6 : 4;
+}
+
+static qboolean Campaign_WeaponAllowed( int index )
+{
+	if ( index < 0 || index >= (int)ARRAY_LEN( campaignWeaponChoices ) ) return qfalse;
+	return campaignWeaponChoices[index].thrown || index < campaignMenu.primaryCount ? qtrue : qfalse;
+}
 
 static void Campaign_MenuReset( void ) {
 	memset( &campaignMenu, 0, sizeof( campaignMenu ) );
@@ -1383,6 +1392,7 @@ static void Campaign_MenuInfo( char *info ) {
 	Info_SetValueForKey( info, "maps", maps );
 	Info_SetValueForKey( info, "tier", va( "%d", mask ) );
 	Info_SetValueForKey( info, "guns", campaignMenu.weaponSelect ? "1" : "0" );
+	Info_SetValueForKey( info, "primaries", va( "%d", campaignMenu.primaryCount ) );
 	Info_SetValueForKey( info, "pick", va( "%d", campaignMenu.chosen ) );
 	Info_SetValueForKey( info, "go", va( "%d", campaignMenu.goTime ) );
 	Info_SetValueForKey( info, "ranks", ranks );
@@ -1445,7 +1455,9 @@ static void Campaign_MenuPrint( int clientNum ) {
 		trap->SendServerCommand( clientNum, "print \"  /forcepoint <absorb|heal|mindtrick|protect|drain|grip|lightning|rage>: one Force level\n\"" );
 	}
 	if ( Campaign_MenuHasTierMission() || campaignMenu.weaponSelect ) {
-		trap->SendServerCommand( clientNum, "print \"  /loadout <up to two of blaster disruptor bowcaster demp2 repeater flechette concussion rocket> [thermal|detpack|tripmine]: saber and pistol always\n\"" );
+		const char *extra = campaignMenu.primaryCount == 8 ? " repeater flechette concussion rocket" :
+			campaignMenu.primaryCount == 6 ? " repeater flechette" : "";
+		trap->SendServerCommand( clientNum, va( "print \"  /loadout <up to two of blaster disruptor bowcaster demp2%s> [thermal|detpack|tripmine] with saber and pistol\n\"", extra ) );
 	}
 }
 
@@ -1484,6 +1496,7 @@ static void Campaign_MenuOpen( const char *menu ) {
 			return;
 		}
 		campaignMenu.weaponSelect = qtrue;
+		campaignMenu.primaryCount = Campaign_PrimaryCount( -1, w );
 		Campaign_MenuAdd( campaignWeaponStory[w - 1], qfalse );
 	} else if ( !Q_stricmp( menu, "saberstyleMenu" ) ) {
 		campaignMenu.training = 1;
@@ -1501,6 +1514,7 @@ static void Campaign_MenuOpen( const char *menu ) {
 	}
 
 	if ( tier >= 0 ) {
+		campaignMenu.primaryCount = Campaign_PrimaryCount( tier, 0 );
 		Campaign_MenuAddTier( tier );
 		if ( ( story == 5 || story == 11 || story == 17 ) && campaignMenu.tierMission[0] ) {
 			Campaign_MenuAdd( campaignTierStory[tier], qfalse );	// or go on with the story
@@ -1732,7 +1746,7 @@ static void Campaign_MenuReady( gentity_t *ent ) {
 	}
 	for ( int k = 2; k <= 4; ++k ) {
 		const int w = values[k];
-		if ( w && ((!tier && !campaignMenu.weaponSelect) || w > ARRAY_LEN( campaignWeaponChoices ) ||
+		if ( w && ((!tier && !campaignMenu.weaponSelect) || !Campaign_WeaponAllowed( w - 1 ) ||
 			campaignWeaponChoices[w-1].thrown != (k == 4)) ) {
 			return;
 		}
@@ -1845,6 +1859,11 @@ qboolean G_CampaignClientCommand( gentity_t *ent, const char *cmd ) {
 			}
 			if ( c == (int)ARRAY_LEN( campaignWeaponChoices ) ) {
 				trap->SendServerCommand( n, va( "print \"Unknown weapon %s.\n\"", arg ) );
+				Campaign_MenuPrint( n );
+				return qtrue;
+			}
+			if ( !Campaign_WeaponAllowed( c ) ) {
+				trap->SendServerCommand( n, "print \"That weapon is unavailable in this tier.\n\"" );
 				Campaign_MenuPrint( n );
 				return qtrue;
 			}

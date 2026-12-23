@@ -1019,6 +1019,7 @@ static struct {
 	char reply[1024];
 	int count, tier, locked, goTime, map, rank[8];
 	int focus, force, gear[3], mx, my, hover, numButtons;
+	int primaryCount;
 	int training, known, style, form, hilt[2], blade[2];
 	qboolean keepHilt;
 	struct {
@@ -1115,6 +1116,9 @@ static void Mission_Parse( const char *cs ) {
 	}
 	ms.tier = atoi( Info_ValueForKey( cs, "tier" ) );
 	ms.guns = atoi( Info_ValueForKey( cs, "guns" ) ) != 0;
+	ms.primaryCount = atoi( Info_ValueForKey( cs, "primaries" ) );
+	// Older servers advertise all weapons without a tier limit.
+	if ( ms.primaryCount != 4 && ms.primaryCount != 6 ) ms.primaryCount = 8;
 	ms.locked = atoi( Info_ValueForKey( cs, "pick" ) );
 	ms.goTime = atoi( Info_ValueForKey( cs, "go" ) );
 	if ( !ms.count || ms.locked >= ms.count || ms.locked < -1 ) {
@@ -1192,6 +1196,10 @@ static void Mission_Adjust( int id, int dir ) {
 	*v = first + (*v - first + dir + count) % count;
 }
 
+static qboolean Mission_GearAvailable( int id ) {
+	return id >= 0 && id < 11 && (id >= 8 || id < ms.primaryCount) ? qtrue : qfalse;
+}
+
 static void Mission_Act( int id ) {
 	if ( !ms.open || ms.page == MS_READY ) return;
 	if ( id == MS_BACK ) {
@@ -1254,7 +1262,7 @@ static void Mission_Act( int id ) {
 	} else if ( ms.page == MS_FORCE && id < 8 ) {
 		ms.focus = id;
 		if ( ms.rank[id] < 3 ) ms.force = ms.force == id + 1 ? 0 : id + 1;
-	} else if ( ms.page == MS_GUNS && id < 11 ) {
+	} else if ( ms.page == MS_GUNS && Mission_GearAvailable( id ) ) {
 		int w = id + 1;
 		ms.focus = id;
 		if ( id >= 8 ) ms.gear[2] = ms.gear[2] == w ? 0 : w;
@@ -1318,7 +1326,8 @@ qboolean CG_MissionKey( int key, qboolean down ) {
 	if ( step ) {
 		do {
 			ms.focus = (ms.focus + count + step) % count;
-		} while ( ms.page == MS_STYLE && !Mission_CanLearn( ms.focus + SS_FAST ) );
+		} while ( (ms.page == MS_STYLE && !Mission_CanLearn( ms.focus + SS_FAST )) ||
+			(ms.page == MS_GUNS && !Mission_GearAvailable( ms.focus )) );
 		if ( ms.page == MS_STYLE ) ms.style = ms.focus + SS_FAST;
 	}
 	return qtrue;
@@ -1697,8 +1706,10 @@ static void Mission_Guns( void ) {
 	Mission_Text( 24, 183, 592, 0.61f, msBlue, "CHOOSE TWO WEAPONS", qtrue );
 	Mission_Text( 24, 359, 592, 0.61f, msBlue, "CHOOSE ONE EXPLOSIVE", qtrue );
 	for ( int i = 0; i < 11; ++i ) {
-		const int x = i < 8 ? 26 + 148 * (i%4) : 26 + 197 * (i-8);
-		const int y = i < 8 ? 206 + 72 * (i/4) : 380;
+		if ( !Mission_GearAvailable( i ) ) continue;
+		const int inset = ms.primaryCount == 6 && i >= 4 && i < 8 ? 148 : 0;
+		const int x = i < 8 ? 26 + inset + 148 * (i%4) : 26 + 197 * (i-8);
+		const int y = i < 8 ? (ms.primaryCount == 4 ? 242 : 206 + 72 * (i/4)) : 380;
 		const int w = i < 8 ? 144 : 193, h = i < 8 ? 69 : 37;
 		const qboolean picked = ms.gear[0] == i+1 || ms.gear[1] == i+1 || ms.gear[2] == i+1;
 		Mission_Button( i, x, y, w, h );

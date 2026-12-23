@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 // cg_main.c -- initialization and primary entry point for cgame
 #include "cg_local.h"
+#include "game/bg_campaign_maps.h"
 
 #include "ui/ui_shared.h"
 
@@ -3382,6 +3383,7 @@ Ghoul2 Insert End
 	cgs.levelStartTime = atoi( s );
 
 	CG_ParseServerinfo();
+	BG_ConfigureCampaignAmmo( cgs.gametype, cgs.rawmapname );
 	if ( cgs.gametype == GT_SINGLE_PLAYER )
 		BG_LoadCampaignAnimations( cgs.rawmapname );
 
