@@ -19,6 +19,7 @@ extern qboolean	WP_SaberBlockLightning( gentity_t *self, gentity_t *attacker, in
 extern void		WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean missileBlock );
 extern int		WP_AbsorbConversion( gentity_t *attacked, int atdAbsLevel, gentity_t *attacker, int atPower, int atPowerLevel, int atForceSpent );
 extern void		Jedi_Decloak( gentity_t *self );
+extern qboolean	G_ThereIsAMaster( void );
 
 typedef enum { ECS_FREE, ECS_CAST, ECS_CHANNEL, ECS_TRAVEL, ECS_ACTIVE, ECS_DONE } castState_t;
 
@@ -43,6 +44,7 @@ typedef struct expCast_s {
 typedef struct expStatus_s {				// what a power left on somebody
 	int				net;					// 0 = none
 	int				start, end, value;		// value: percent of the speed, or what a shield still takes
+	int				health;					// stun and root: his, when it was last looked at
 	int				caster, casterGen, serial;
 	expForceClock_t	clock;					// EST_OVER
 } expStatus_t;
@@ -59,7 +61,7 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 	int					waiting;			// the buttons of a press that waits for his hands, 0 = none
 	expStatus_t			status[EST_NUM];
 	int					guard, shieldLock;	// not before then: the next stun or root, the next shield
-	int					lastHealth, shieldSound, stunAnim;
+	int					shieldSound, stunAnim;
 } expEnt_t;
 
 #define MAX_CASTS			192
@@ -484,6 +486,7 @@ static void Give( const expCast_t *c, gentity_t *victim, expStatusKind_t kind, i
 	s->caster = c->caster;
 	s->casterGen = c->casterGen;
 	s->serial = c->serial;
+	s->health = victim->health;		// the hit that brings it does not end it
 	if ( kind == EST_OVER )
 	{
 		s->clock.now = level.time;
@@ -491,7 +494,6 @@ static void Give( const expCast_t *c, gentity_t *victim, expStatusKind_t kind, i
 		s->clock.left = d->overMs / d->overTickMs;
 		s->clock.tickMs = d->overTickMs;
 	}
-	ents[victim->s.number].lastHealth = victim->health;		// the hit that brings a stun does not end it
 }
 
 /* what the target has from this cast, for the clients */
@@ -879,14 +881,54 @@ qboolean ExpForce_Friends( gentity_t *a, gentity_t *b )
 		&& !( a->s.eType == ET_NPC && a->enemy == b ) && !( b->s.eType == ET_NPC && b->enemy == a ) ) ? qtrue : qfalse;
 }
 
+/* G_Damage would do nothing to him now. Then a power without damage does nothing either */
+static qboolean Spared( const gentity_t *self, const gentity_t *other )
+{
+	const gclient_t *client = other->client;
+
+	return ( ( ( client->ps.eFlags & EF_INVULNERABLE ) && client->invulnerableTimer > level.time ) || client->invincibleTime > level.time
+		|| ( ( other->flags & FL_GODMODE ) && other->s.eType != ET_NPC )
+		|| ( level.gametype == GT_JEDIMASTER && !g_friendlyFire.value && !client->ps.isJediMaster && !self->client->ps.isJediMaster
+		&& G_ThereIsAMaster() ) ) ? qtrue : qfalse;
+}
+
+static qboolean Races( const gentity_t *ent )
+{
+	return ( ent->client->sess.raceMode && !ent->client->ps.duelInProgress ) ? qtrue : qfalse;
+}
+
+/* Under the JK2 1.02 saber system ForcePowerUsableOn asks for less (w_force_jk2.c). The powers here have the same rules under all three, so the
+   rest of it stands here once more */
+static qboolean UsableOn( gentity_t *self, gentity_t *other, forcePowers_t power )
+{
+	const playerState_t *ps = &other->client->ps;
+
+	if ( !ForcePowerUsableOn( self, other, power ) )
+	{
+		return qfalse;
+	}
+	if ( !JK2SABER() )
+	{
+		return qtrue;
+	}
+	if ( self->client->noclip || other->client->noclip || Races( self ) || Races( other )
+		|| ( power == FP_GRIP && ( ( ps->fd.forcePowersActive & ( 1 << FP_ABSORB ) ) || ( ps->weapon == WP_SABER && BG_SaberInSpecial( ps->saberMove ) ) ) )
+		|| ( ( power == FP_PUSH || power == FP_PULL ) && BG_InKnockDown( ps->legsAnim ) && !g_pushPullKnockDown.integer
+		&& !( g_tweakForce.integer & FT_PUSHPULLKD ) ) )
+	{
+		return qfalse;
+	}
+	return ( other->s.eType != ET_NPC || ( other->s.NPC_class == CLASS_VEHICLE ? power == FP_LIGHTNING : level.gametype != GT_SIEGE ) ) ? qtrue : qfalse;
+}
+
 static qboolean MayHurt( gentity_t *self, gentity_t *other, const expForceDef_t *d )
 {
-	if ( other == self || !other->inuse || !other->client || !other->takedamage || other->health <= 0 || Watches( other )
+	if ( other == self || !other->inuse || !other->client || !other->takedamage || other->health <= 0 || Watches( other ) || Spared( self, other )
 		|| ( ExpForce_Friends( self, other ) && !( g_expandedforcepowers_friendlyfire.integer && g_friendlyFire.integer ) ) )
 	{
 		return qfalse;
 	}
-	return ForcePowerUsableOn( self, other, (forcePowers_t)d->power ) ? qtrue : qfalse;
+	return UsableOn( self, other, (forcePowers_t)d->power );
 }
 
 static qboolean MayHelp( gentity_t *self, gentity_t *other )
@@ -964,6 +1006,21 @@ static qboolean Reaches( const gentity_t *self, const gentity_t *other, const ex
 	return ( ( degrees >= 180.0f || cosine >= cosf( DEG2RAD( degrees ) ) ) && InSight( self, other ) ) ? qtrue : qfalse;
 }
 
+/* the distance only, and that nothing protects him now: cheap enough for a bot to ask it of all his powers */
+qboolean ExpForce_InRange( const gentity_t *ent, int net, const gentity_t *target )
+{
+	const expForceDef_t	*d = on ? BG_ExpForce_Net( net ) : NULL;
+	vec3_t				eye, at;
+
+	if ( !d || !target || !target->client )
+	{
+		return qfalse;
+	}
+	Eye( ent, eye );
+	Chest( target, at );
+	return ( Distance( eye, at ) <= Range( d ) && !TooNear( ent, target, d ) && !Spared( ent, target ) ) ? qtrue : qfalse;
+}
+
 qboolean ExpForce_Reaches( gentity_t *ent, int net, gentity_t *target )
 {
 	const expForceDef_t *d = on ? BG_ExpForce_Net( net ) : NULL;
@@ -1007,6 +1064,15 @@ static gentity_t *FindTarget( gentity_t *self, const expForceDef_t *d )
 /*
 	damage and healing
 */
+/* his saber would take it now. Not JK2O_LIGHTNINGBLOCK: that is 0 under the JK2 1.02 saber system */
+qboolean ExpForce_SaberBlocks( const gentity_t *victim )
+{
+	playerState_t *ps = &victim->client->ps;
+
+	return ( g_lightningBlockEnabled.integer && ps->weapon == WP_SABER && !BG_SabersOff( ps ) && ps->saberBlocking
+		&& ps->fd.forcePower >= g_lightningBlockCost.integer ) ? qtrue : qfalse;
+}
+
 /* The game's saber takes lightning (g_lightningBlockEnabled), but WP_SaberBlockLightning says no under the JK2 1.02 saber system. The powers
    here have the same rules under all three, so for that one its steps stand here once more */
 static void SaberBlock( gentity_t *victim, gentity_t *attacker, int *damage )
@@ -1014,17 +1080,13 @@ static void SaberBlock( gentity_t *victim, gentity_t *attacker, int *damage )
 	playerState_t	*ps = &victim->client->ps;
 	vec3_t			from;
 
-	if ( ps->weapon != WP_SABER || BG_SabersOff( ps ) )
+	if ( !ExpForce_SaberBlocks( victim ) )
 	{
 		return;
 	}
 	if ( !JK2SABER() )
 	{
 		WP_SaberBlockLightning( victim, attacker, damage );
-		return;
-	}
-	if ( !g_lightningBlockEnabled.integer || !ps->saberBlocking || ps->fd.forcePower < g_lightningBlockCost.integer )
-	{
 		return;
 	}
 	ps->fd.forcePower = Q_max( 0, ps->fd.forcePower - g_lightningBlockCost.integer );
@@ -1084,7 +1146,7 @@ static qboolean Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d
 	VectorNormalize( dir );
 	if ( damage > 0 && !harmless )
 	{	// (G_Damage makes 1 of 0)
-		G_Damage( victim, self, self, dir, at, damage, quiet ? DAMAGE_NO_KNOCKBACK : 0, MOD_FORCE_DARK );
+		G_Damage( victim, self, self, dir, at, damage, quiet || Marked( victim ) ? DAMAGE_NO_KNOCKBACK : 0, MOD_FORCE_DARK );
 	}
 	if ( quiet )
 	{
@@ -1300,14 +1362,16 @@ static void StatusFrame( gentity_t *ent )
 	}
 	for ( k = 0; k < EST_NUM; k++ )
 	{
-		const expStatus_t	*s = &e->status[k];
+		expStatus_t			*s = &e->status[k];
 		const expForceDef_t	*d = BG_ExpForce_Net( s->net );
 
 		if ( d && ( level.time >= s->end || ( k == EST_SHIELD && s->value <= 0 )
-			|| ( ( k == EST_STUN || k == EST_ROOT ) && d->statusBreakMs && ent->health < e->lastHealth && level.time - s->start >= d->statusBreakMs ) ) )
+			|| ( ( k == EST_STUN || k == EST_ROOT ) && d->statusBreakMs && ent->health < s->health && level.time - s->start >= d->statusBreakMs ) ) )
 		{
 			Take( ent, (expStatusKind_t)k );
+			continue;
 		}
+		s->health = ent->health;
 	}
 	if ( e->status[EST_STUN].net )
 	{
@@ -1319,7 +1383,6 @@ static void StatusFrame( gentity_t *ent )
 			ps->forceHandExtendTime = level.time + 1000;
 		}
 	}
-	e->lastHealth = ent->health;
 }
 
 /* the effect on its target, and on who is near it */

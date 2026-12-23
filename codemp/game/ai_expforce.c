@@ -101,9 +101,9 @@ qboolean ExpForce_NPCThink( gentity_t *npc, float enemyDist )
 	return d->move == EFM_STOP ? qtrue : qfalse;
 }
 
-typedef enum { BEW_BEGINS, BEW_OFF, BEW_NO_ENEMY, BEW_SIGHT, BEW_HANDS, BEW_SEQUENCE, BEW_CLOSE, BEW_NOTHING, BEW_CHANCE, BEW_AIM, BEW_NUM } botExpForceWhy_t;
-static const char *const botExpForceWhy[BEW_NUM] = { "begins", "off or dead", "no enemy", "out of sight", "hands busy", "in a sequence", "too close", "nothing fits",
-	"not this time", "looks elsewhere" };
+typedef enum { BEW_BEGINS, BEW_OFF, BEW_NO_ENEMY, BEW_SIGHT, BEW_HANDS, BEW_SEQUENCE, BEW_CLOSE, BEW_RANGE, BEW_NOTHING, BEW_CHANCE, BEW_AIM, BEW_NUM } botExpForceWhy_t;
+static const char *const botExpForceWhy[BEW_NUM] = { "begins", "off or dead", "no enemy", "out of sight", "hands busy", "in a sequence", "too close",
+	"out of reach", "nothing fits", "not this time", "looks elsewhere" };
 
 typedef struct botExpForce_s {
 	int			net;				// the key it holds, 0 = none
@@ -113,6 +113,11 @@ typedef struct botExpForce_s {
 	int			last;
 } botExpForce_t;
 static botExpForce_t	plans[MAX_CLIENTS];
+
+static qboolean AtEnemy( const expForceDef_t *d )
+{
+	return ( d->target == EFT_ENEMY || d->target == EFT_AIM ) ? qtrue : qfalse;
+}
 
 /* is it worth it now: 0 = no */
 static float Bot_ExpandedForceValue( bot_state_t *bs, gentity_t *self, int net )
@@ -135,8 +140,7 @@ static float Bot_ExpandedForceValue( bot_state_t *bs, gentity_t *self, int net )
 		return value;
 	}
 	if ( ( enemy->client->ps.fd.forcePowersActive & ( 1 << FP_ABSORB ) )
-		|| ( d->saberBlock && JK2O_LIGHTNINGBLOCK && enemy->client->ps.weapon == WP_SABER && enemy->client->ps.saberBlocking
-		&& enemy->client->ps.fd.forcePower >= g_lightningBlockCost.integer ) )
+		|| ( d->saberBlock && ExpForce_SaberBlocks( enemy ) ) )
 	{
 		value *= 0.2f;
 	}
@@ -159,6 +163,7 @@ void Bot_ExpandedForce( bot_state_t *bs )
 	gentity_t		*self = &g_entities[bs->client], *enemy = bs->currentEnemy;
 	int				net, best = 0;
 	float			bestValue = 0;
+	qboolean		away = qfalse;
 	vec3_t			forward, dir;
 
 	if ( level.time < plan->since )
@@ -196,7 +201,11 @@ void Bot_ExpandedForce( bot_state_t *bs )
 	for ( net = 1; net <= BG_ExpForce_Count(); net++ )
 	{
 		const float value = Bot_ExpandedForceValue( bs, self, net );
-		if ( value > bestValue )
+		if ( value > 0 && AtEnemy( BG_ExpForce_Net( net ) ) && !ExpForce_InRange( self, net, enemy ) )
+		{
+			away = qtrue;
+		}
+		else if ( value > bestValue )
 		{
 			best = net;
 			bestValue = value;
@@ -204,19 +213,20 @@ void Bot_ExpandedForce( bot_state_t *bs )
 	}
 	if ( !best || Q_irand( 1, 100 ) > bestValue )
 	{
-		plan->last = best ? BEW_CHANCE : bs->frame_Enemy_Len < 160 ? BEW_CLOSE : BEW_NOTHING;
+		plan->last = best ? BEW_CHANCE : away ? BEW_RANGE : bs->frame_Enemy_Len < 160 ? BEW_CLOSE : BEW_NOTHING;
 		plan->counts[plan->last]++;
 		return;
 	}
-	if ( BG_ExpForce_Net( best )->target == EFT_ENEMY || BG_ExpForce_Net( best )->target == EFT_AIM )
+	if ( AtEnemy( BG_ExpForce_Net( best ) ) )
 	{	// it goes where he looks, as with a player
 		VectorSubtract( enemy->client->ps.origin, self->client->ps.origin, dir );
 		VectorNormalize( dir );
 		AngleVectors( self->client->ps.viewangles, forward, NULL, NULL );
-		if ( DotProduct( forward, dir ) < cosf( DEG2RAD( BG_ExpForce_Net( best )->aim ) ) || !ExpForce_Reaches( self, best, enemy ) )
+		plan->last = DotProduct( forward, dir ) < cosf( DEG2RAD( BG_ExpForce_Net( best )->aim ) ) ? BEW_AIM
+			: !ExpForce_Reaches( self, best, enemy ) ? BEW_RANGE : BEW_BEGINS;		// (something is in between, or a rule of the game's own power)
+		if ( plan->last != BEW_BEGINS )
 		{
-			plan->last = BEW_AIM;
-			plan->counts[BEW_AIM]++;
+			plan->counts[plan->last]++;
 			return;
 		}
 	}

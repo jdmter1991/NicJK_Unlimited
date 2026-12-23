@@ -154,7 +154,7 @@ static void ShareCooldowns( void )
 		const int net = cooldowns.item[i].net, left = net ? BG_ExpForce_CooldownLeft( &cooldowns, net, cg.time ) : 0;
 		if ( net )
 		{	// (one with charges has a use ready long before all of them are back)
-			cooldownsEnd = Q_max( cooldownsEnd, cooldowns.item[i].start + cooldowns.item[i].ms );
+			cooldownsEnd = Q_max( cooldownsEnd, Q_max( cooldowns.item[i].start + cooldowns.item[i].ms, cooldowns.item[i].lockStart + cooldowns.item[i].lockMs ) );
 		}
 		if ( left > 0 )
 		{
@@ -513,6 +513,21 @@ static void GiveParams( const expForceVisual_t *vis, int slot, int fx, int seed 
 	}
 }
 
+/* there is no native effect for the slot: may one of the game stand in */
+static qboolean StandsIn( const xfShown_t *s, int slot )
+{
+	if ( slot != EFV_IMPACT )
+	{	// (Show draws the way of a projectile)
+		return slot != EFV_PROJECTILE ? qtrue : qfalse;
+	}
+	if ( s->fx[EFV_PROJECTILE] && !s->vis->hostMoves )
+	{	// it flew by itself and brings an impact of its own
+		return qfalse;
+	}
+	// a visual that names none for the impact shows the hit with another one, if it can
+	return ( s->vis->fx[slot][0] || !( s->fx[EFV_ARC] || ( There( s->target ) && Effect( s->vis, EFV_TARGET ) ) ) ) ? qtrue : qfalse;
+}
+
 static void Play( xfShown_t *s, int slot, const swfxAnchor_t *caster, const swfxAnchor_t *target, int time, const vec3_t at, const vec3_t dir )
 {
 	const int fx = Effect( s->vis, slot ), stop = s->vis->stop[slot];
@@ -528,11 +543,7 @@ static void Play( xfShown_t *s, int slot, const swfxAnchor_t *caster, const swfx
 			LetPlay( s->fx[slot], Q_min( Q_max( time, cg.time ), cg.time + LONGEST ) + ( stop ? stop : LONGEST ) );
 		}
 	}
-	else if ( slot == EFV_IMPACT && s->fx[EFV_PROJECTILE] && !s->vis->hostMoves )
-	{	// it flew by itself and brings an impact of its own: nothing to stand in for
-		return;
-	}
-	else if ( Fallback( s->vis, slot ) && slot != EFV_PROJECTILE )
+	else if ( StandsIn( s, slot ) && Fallback( s->vis, slot ) )
 	{
 		vec3_t org, way;
 		VectorCopy( at, org );

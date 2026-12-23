@@ -16,7 +16,7 @@ or "Powers of Other Games" in the NicJK Expanded Options of the advanced server 
 | `g_expandedforcepowers` | 0 | 1 = on. 0 takes effect at once; 1 with the next map or `expforce reload` |
 | `g_expandedforcepowers_mode` | 0 | 0 = Jedi Academy's balance, 1 = closer to the source, 2 = also the values of the profile. Read as above |
 | `g_expandedforcepowers_profile` | default | which powers there are: `default`, `sorcerer`, `warrior`, `jedi`, `nocontrol`, `npc`, `cinematic`, `sandbox`, or your own. Read as above |
-| `g_expandedforcepowers_control` | 1 | 0: no power stuns, roots or slows a player. NPCs still are |
+| `g_expandedforcepowers_control` | 1 | 0: no power stuns or roots a player. NPCs still are. Slows stay: the profile `nocontrol` leaves out Force Slow, but the powers that slow beside their damage (Chain Lightning, Telekinetic Throw and Wave) go only with `deny` |
 | `g_expandedforcepowers_bots`, `_npcs` | 1 | bots and NPCs use them too |
 | `g_expandedforcepowers_alignment` | 1 | dark powers for the dark side only, light ones for the light side |
 | `g_expandedforcepowers_classrestrictions` | 0 | a power with `class` only for who has it (`expforce class`) |
@@ -41,8 +41,11 @@ What lasts on somebody:
 - A shield takes damage before his armor does. It does not take falling, water, slime, lava, crushing or triggers. For 20 s from its
   beginning he gets no other, from nobody; such a cast costs nothing.
 - Death, a duel, joining the watchers and `expforce stop` end all of it. A caster who leaves the server takes his with him.
-- All three saber systems have the same rules. A fighter under the rules of ROTS takes the damage, but is never stunned, rooted, slowed,
-  healed or shielded.
+- Who cannot be hurt now gets nothing else either, and no power can be aimed at him: just after he has spawned (`g_spawnInvulnerability`), in god
+  mode, and in a game with a Jedi Master those who are not the master from one another.
+- All three saber systems have the same rules, also where JK2 1.02's own Force powers ask for less (somebody in a race, on the ground, in a
+  special move, with Absorb). Private duels under JK2 1.02's are always without Force powers, so without these too.
+- A fighter under the rules of ROTS takes the damage, but it does not push him, and he is never stunned, rooted, slowed, healed or shielded.
 
 | Command | |
 |---|---|
@@ -52,6 +55,7 @@ What lasts on somebody:
 | `expforce give <who> <power>`, `take <who> <power>` | allow one that needs a grant, or forbid it |
 | `expforce class <who> <classes\|none>` | |
 | `expforce cast <who> <power> [at whom]`, `stop <who\|all>` | `cast` needs `sv_cheats` |
+| `expforce bots` | for each bot what its looks for a power came to |
 | `expforce reload`, `expforce validate` | read the files again; check animations, visuals, effects and sounds |
 
 `<who>` is a number, a player's name, an NPC's targetname or `me`.
@@ -85,6 +89,8 @@ At least 500 ms lie between two beginnings. A key that goes down while the last 
 Blocking with the saber ends what the hands do. A projectile that has left them flies on, also when its caster blocks, dies or is teleported.
 
 Bots and NPCs heal below 60 % of their health, put a shield on themselves when an enemy is near, and do not hold or burn who is held or burns.
+Bots choose among the powers that reach as far as the enemy is away. `expforce bots` says what their looks came to: "out of reach" is too far, too near,
+protected or behind something, "looks elsewhere" that he is not at the crosshair.
 
 ### Pictures
 
@@ -198,11 +204,11 @@ from it) or `nicjk` (ours). One without it is an error.
 | `group` | a word: powers with the same one share a cooldown, the one last used says how long |
 | `resets "<ids>"` | when it takes effect, the cooldowns of these end; of one with `charges`, one use comes back |
 | `gain` | so much Force comes back when somebody was hit: once for each release and each tick, however many were hit |
-| `interrupt_ms` | ends what the victim casts, and that power waits at least so long; also ends his own Grip, Lightning and Drain. Bots use a power without damage only for that |
+| `interrupt_ms` | ends what the victim casts, and that power waits at least so long, with all its `charges`; what was ready before is ready again then. Also ends his own Grip, Lightning and Drain. Bots use a power without damage only for that |
 | `cost`, `cost_tick`, `damage`, `damage_tick`, `heal`, `heal_tick` | |
 | `stun_ms`, `root_ms` | he can do nothing; he cannot walk. 15 s at most |
 | `slow`, `slow_ms` | what is left of his speed in percent, 1 to 99, and for how long |
-| `status_break_ms` | damage ends the stun and the root when they are older than this. Without it nothing does |
+| `status_break_ms` | damage ends the stun and the root when they are older than this, also that of a hit which leaves something itself. Without it nothing does |
 | `over_ms`, `over_tick_ms`, `damage_over`, `heal_over` | after the hit, in every tick, 64 ticks at most. No knockback, no saber, and his death ends it |
 | `shield`, `shield_ms`, `shield_lock_ms` | how much damage it takes and for how long; so long after its beginning he gets no other |
 | `range`, `radius`, `speed` | units, units per second |
@@ -219,7 +225,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | Key | |
 |---|---|
 | `caster`, `projectile`, `impact`, `target`, `end`, `release`, `arc` | a native effect: its path or a short name of `ext_data/swtorfx.cfg`, then a delay in ms if it has one |
-| `fallback <one of these> "<effect>"` | an effect of the game where the native one is not installed |
+| `fallback <one of these> "<effect>"` | an effect of the game where the native one is not installed. For an `impact` that names no native one: where nothing native shows the hit, that is no `arc`, no `target` and no projectile that flies by itself |
 | `again <caster, projectile or target> <ms>` | that effect starts again each time so long after its beginning: for one that ends by itself before the power does |
 | `stop <place> <ms>` | that effect ends so long after its beginning |
 | `from <caster or arc> target` | that effect runs from the target to the caster |
@@ -269,6 +275,9 @@ The kind, the name and the `power` cannot be changed.
 - In the same way: charges, shared and ended cooldowns, on the server, in the bar and in the menus; `interrupt_ms`, `gain`, `range_min`;
   that a saber takes the powers marked so alike under all three saber systems, and none with `g_lightningBlockEnabled 0`; that values reach
   the effect layer when an effect begins, and are the same for the same cast.
+- In the same way, each compared with the same program without its rule: an interrupted power with stored uses counts the same for the server and
+  the player, whatever he did before; no shipped power shows an effect of the game while its native ones are there; who cannot be hurt gets nothing;
+  who may be touched is the same under all three saber systems; bots do not choose what is too short, and weigh a saber that blocks alike.
 - In the same way: several victims, the nearest first, not through walls, one place in the entity list for each (ten casters with eight
   victims each: 80 hits, 62 pictures); `release` and `arc`.
 - In the same way, under all three saber systems: every shipped power against one enemy, what lasts with frames of 8, 50 and 700 ms, what ends

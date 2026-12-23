@@ -1770,6 +1770,11 @@ static int TimeLeft( int start, int ms, int now )
 	return ( gone < 0 || gone >= ms ) ? 0 : ms - gone;		// (gone < 0: the level's time started again)
 }
 
+static int LockLeft( const expForceCooldowns_t *cd, int item, int now )
+{
+	return item < 0 ? 0 : TimeLeft( cd->item[item].lockStart, cd->item[item].lockMs, now );
+}
+
 int BG_ExpForce_CooldownKey( int net )
 {
 	return net < 1 || net > numNet ? net : netKey[net];
@@ -1808,7 +1813,7 @@ static int TakeItem( expForceCooldowns_t *cd, int net, int now )
 	}
 	for ( i = 0; i < EXPFORCE_COOLDOWNS; i++ )
 	{
-		const int left = TimeLeft( cd->item[i].start, cd->item[i].ms, now );
+		const int left = Q_max( TimeLeft( cd->item[i].start, cd->item[i].ms, now ), LockLeft( cd, i, now ) );
 		if ( left < bestLeft )
 		{
 			best = i;
@@ -1832,10 +1837,10 @@ void BG_ExpForce_SetCooldown( expForceCooldowns_t *cd, int net, int now, int ms 
 
 void BG_ExpForce_LockCooldown( expForceCooldowns_t *cd, int net, int now, int ms )
 {
-	const int	i = TakeItem( cd, net, now ), left = TimeLeft( cd->item[i].start, cd->item[i].ms, now );
+	const int i = TakeItem( cd, net, now );
 
-	cd->item[i].ms = Q_max( left, ( ChargesOf( net ) - 1 ) * cd->item[i].each + Q_max( 0, ms ) );
-	cd->item[i].start = now;
+	cd->item[i].lockMs = Q_max( ms, LockLeft( cd, i, now ) );
+	cd->item[i].lockStart = now;
 }
 
 void BG_ExpForce_Resets( expForceCooldowns_t *cd, int net, int now )
@@ -1850,6 +1855,7 @@ void BG_ExpForce_Resets( expForceCooldowns_t *cd, int net, int now )
 			const int each = ChargesOf( n ) > 1 ? cd->item[i].each : 0;
 			cd->item[i].ms = each ? Q_max( 0, TimeLeft( cd->item[i].start, cd->item[i].ms, now ) - each ) : 0;
 			cd->item[i].start = now;
+			cd->item[i].lockMs = 0;
 		}
 	}
 }
@@ -1858,7 +1864,7 @@ int BG_ExpForce_Charges( const expForceCooldowns_t *cd, int net, int now )
 {
 	const int	i = CooldownItem( cd, net ), all = ChargesOf( net ), left = i < 0 ? 0 : TimeLeft( cd->item[i].start, cd->item[i].ms, now );
 
-	return !left ? all : cd->item[i].each <= 0 ? 0 : Q_max( 0, all - ( left + cd->item[i].each - 1 ) / cd->item[i].each );
+	return LockLeft( cd, i, now ) ? 0 : !left ? all : cd->item[i].each <= 0 ? 0 : Q_max( 0, all - ( left + cd->item[i].each - 1 ) / cd->item[i].each );
 }
 
 void BG_ExpForce_SetGlobal( expForceCooldowns_t *cd, int now, int ms )
@@ -1872,7 +1878,7 @@ int BG_ExpForce_CooldownLeft( const expForceCooldowns_t *cd, int net, int now )
 	const int	i = CooldownItem( cd, net ), global = TimeLeft( cd->globalStart, cd->globalMs, now );
 	const int	own = i < 0 ? 0 : TimeLeft( cd->item[i].start, cd->item[i].ms, now ) - ( ChargesOf( net ) - 1 ) * cd->item[i].each;
 
-	return Q_max( own, global );
+	return Q_max( Q_max( own, LockLeft( cd, i, now ) ), global );
 }
 
 int BG_ExpForce_Scale( int value, float scale )

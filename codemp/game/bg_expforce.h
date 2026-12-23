@@ -184,13 +184,14 @@ typedef struct expForceCooldowns_s {
 	struct {
 		int		net, start, ms;
 		int		each;				// of these ms, for one use of a power with charges
+		int		lockStart, lockMs;	// he was interrupted: not before then, however many uses there are
 	} item[EXPFORCE_COOLDOWNS];
 	int		globalStart, globalMs;
 } expForceCooldowns_t;
 
 void						BG_ExpForce_SetCooldown( expForceCooldowns_t *cd, int net, int now, int ms );
 void						BG_ExpForce_SetGlobal( expForceCooldowns_t *cd, int now, int ms );
-void						BG_ExpForce_LockCooldown( expForceCooldowns_t *cd, int net, int now, int ms );	// not before this time, however many uses it has
+void						BG_ExpForce_LockCooldown( expForceCooldowns_t *cd, int net, int now, int ms );	// not for so long, beside its own cooldown and uses
 void						BG_ExpForce_Resets( expForceCooldowns_t *cd, int net, int now );		// ends those that this power's "resets" names
 int							BG_ExpForce_CooldownKey( int net );										// the number under which it is kept: one for a whole "group"
 int							BG_ExpForce_CooldownLeft( const expForceCooldowns_t *cd, int net, int now );	// until the next use
@@ -229,6 +230,8 @@ void		SP_target_expandedforce( struct gentity_s *self );
 const char *ExpForce_Refuse( struct gentity_s *ent, int net );									// why not now, NULL = may. Without its target
 const char *ExpForce_Cast( struct gentity_s *ent, int net, qboolean held, struct gentity_s *target );	// target: NULL = where it looks. NULL = began
 qboolean	ExpForce_Reaches( struct gentity_s *ent, int net, struct gentity_s *target );		// range and line of sight
+qboolean	ExpForce_InRange( const struct gentity_s *ent, int net, const struct gentity_s *target );	// of these the range alone, and he is not protected now
+qboolean	ExpForce_SaberBlocks( const struct gentity_s *victim );							// a power that a saber blocks
 expForceDef_t *ExpForce_Casting( const struct gentity_s *ent );									// NULL = nothing
 qboolean	ExpForce_Friends( struct gentity_s *a, struct gentity_s *b );
 qboolean	ExpForce_HasStatus( const struct gentity_s *ent, expStatusKind_t kind );
