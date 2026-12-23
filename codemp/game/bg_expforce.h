@@ -23,14 +23,18 @@
 // (trTime), how long it takes and the path, apos = the aim (trBase) and a seed (trTime), torsoAnim = bits, eventParm = one of these
 #define EXPFORCE_CARRIER		201
 #define EXPFORCE_ECHO			1			// bit 0: shows the same cast on one more victim. Nothing of the caster's own
+#define EXPFORCE_KIND( status )	( 2 << ( status ) )		// the bits after it: what the target has of it now, EST_...
 typedef enum {
 	EFS_NONE,
 	EFS_CAST,			// the wind-up
 	EFS_CHANNEL,
 	EFS_TRAVEL,			// from trBase to the target, or along trDelta without one, in trDuration
 	EFS_HIT,			// arrived, at trBase
-	EFS_GONE			// ended without a hit
+	EFS_GONE,			// ended without a hit, or what lasted is over
+	EFS_ACTIVE			// arrived as EFS_HIT, and it lasts for trDuration
 } expForceState_t;
+
+typedef enum { EST_STUN, EST_ROOT, EST_SLOW, EST_OVER, EST_SHIELD, EST_NUM } expStatusKind_t;	// what a power leaves on somebody (append only)
 
 typedef enum {
 	EFK_INSTANT,		// the effect at once (or after "cast", the moment of the animation where it leaves the hand)
@@ -80,6 +84,9 @@ typedef struct expForceDef_s {
 	int		kind, target, power, side, classes, users, wheel, boss, needsGrant, move, homing, saberBlock, maxTargets, breakHit;
 	int		castMs, channelMs, tickMs, firstTickMs, recoveryMs, cooldownMs, globalMs;
 	int		costStart, costTick, damage, damageTick, heal, healTick;
+	int		stunMs, rootMs, slow, slowMs, statusBreakMs;
+	int		overMs, overTickMs, damageOver, healOver;
+	int		shield, shieldMs, shieldLockMs;
 	float	range, arc, aim, radius, speed;
 	char	animCast[EXPFORCE_ID], animLoop[EXPFORCE_ID], animRelease[EXPFORCE_ID];
 	int		animCastMs;
@@ -95,7 +102,7 @@ typedef struct expForceDef_s {
 typedef struct expForceVisual_s {
 	char	name[EXPFORCE_ID];
 	char	fx[EFV_NUM][EXPFORCE_FX], fallback[EFV_NUM][MAX_QPATH];
-	int		delay[EFV_NUM];
+	int		delay[EFV_NUM], again[EFV_NUM];	// again: ms after which it starts anew while the state lasts, 0 = never
 	int		hostMoves;				// the projectile effect has no motion of its own: it is carried along the path
 	int		beam;
 	char	file[32];
@@ -206,6 +213,11 @@ const char *ExpForce_Cast( struct gentity_s *ent, int net, qboolean held, struct
 qboolean	ExpForce_Reaches( struct gentity_s *ent, int net, struct gentity_s *target );		// range and line of sight
 expForceDef_t *ExpForce_Casting( const struct gentity_s *ent );									// NULL = nothing
 qboolean	ExpForce_Friends( struct gentity_s *a, struct gentity_s *b );
+qboolean	ExpForce_HasStatus( const struct gentity_s *ent, expStatusKind_t kind );
+qboolean	ExpForce_ShieldReady( const struct gentity_s *ent );							// he may get one
+qboolean	ExpForce_Held( const struct gentity_s *ent );									// stunned
+void		ExpForce_Speed( struct gentity_s *ent );										// the speed that his state leaves him
+int			ExpForce_Absorb( struct gentity_s *targ, int take, int dflags, int mod );		// what his shield leaves of the damage
 #define MAX_EXPFORCE_NPC	4			// powers of one NPC
 void		ExpForce_NPCGive( struct gentity_s *npc, int net, int weight );
 int			ExpForce_NPCPowers( const struct gentity_s *npc, int *nets, int *weights );
@@ -217,4 +229,11 @@ void		Bot_ExpandedForce( struct bot_state_s *bs );
 void		Bot_ExpandedForceCmd( struct bot_state_s *bs, usercmd_t *cmd );
 const char	*Bot_ExpandedForceWhy( int client );						// NULL = no bot
 const char	*ExpForce_Tally( int client );								// casts, refused presses and the last reason
+#endif
+
+// for the movement that game and cgame share
+#ifdef _GAME
+#define EXPFORCE_IS_ON		ExpForce_On()
+#elif defined(_CGAME)
+#define EXPFORCE_IS_ON		cgs.expForce
 #endif

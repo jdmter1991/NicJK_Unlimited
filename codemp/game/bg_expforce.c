@@ -115,6 +115,18 @@ static const field_t fields[] = {
 	{ "damage_tick",		FT_INT,		OFS( damageTick ),	0, 10000, NULL,		FF_RULE },
 	{ "heal",				FT_INT,		OFS( heal ),		0, 10000, NULL,		FF_RULE },
 	{ "heal_tick",			FT_INT,		OFS( healTick ),	0, 10000, NULL,		FF_RULE },
+	{ "stun_ms",			FT_INT,		OFS( stunMs ),		0, 15000, NULL,		FF_RULE },
+	{ "root_ms",			FT_INT,		OFS( rootMs ),		0, 15000, NULL,		FF_RULE },
+	{ "slow",				FT_INT,		OFS( slow ),		0, 99, NULL,		FF_RULE },	// percent of his speed that is left
+	{ "slow_ms",			FT_INT,		OFS( slowMs ),		0, 60000, NULL,		FF_RULE },
+	{ "status_break_ms",	FT_INT,		OFS( statusBreakMs ),	0, 60000, NULL,	FF_RULE },	// damage ends stun and root after this long, 0 = never
+	{ "over_ms",			FT_INT,		OFS( overMs ),		0, 60000, NULL,		FF_RULE },
+	{ "over_tick_ms",		FT_INT,		OFS( overTickMs ),	0, 60000, NULL,		FF_RULE },
+	{ "damage_over",		FT_INT,		OFS( damageOver ),	0, 10000, NULL,		FF_RULE },	// each tick
+	{ "heal_over",			FT_INT,		OFS( healOver ),	0, 10000, NULL,		FF_RULE },
+	{ "shield",				FT_INT,		OFS( shield ),		0, 10000, NULL,		FF_RULE },	// the damage that it takes
+	{ "shield_ms",			FT_INT,		OFS( shieldMs ),	0, 600000, NULL,	FF_RULE },
+	{ "shield_lock_ms",		FT_INT,		OFS( shieldLockMs ),	0, 600000, NULL,	FF_RULE },	// so long nobody gives him the next
 	{ "range",				FT_FLOAT,	OFS( range ),		0, 16384, NULL,		FF_RULE },
 	{ "arc",				FT_FLOAT,	OFS( arc ),			1, 360, NULL,		FF_RULE },
 	{ "aim",				FT_FLOAT,	OFS( aim ),			1, 360, NULL,		FF_RULE },
@@ -532,6 +544,9 @@ static const char *SetField( expForceDef_t *def, const field_t *f, const char *v
 /* do its values fit together */
 static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 {
+	const qboolean	hostile = d->damage || d->damageTick || d->damageOver || d->stunMs || d->rootMs || d->slowMs ? qtrue : qfalse;
+	const qboolean	kindly = d->heal || d->healTick || d->healOver || d->shield ? qtrue : qfalse;
+
 	if ( !d->name[0] )
 	{
 		ParseMsg( ps, qtrue, "%s has no name", d->id );
@@ -543,7 +558,7 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	}
 	if ( d->kind == EFK_CINEMATIC )
 	{
-		if ( d->costStart || d->costTick || d->damage || d->damageTick || d->heal || d->healTick || d->cooldownMs )
+		if ( d->costStart || d->costTick || hostile || kindly || d->cooldownMs )
 		{
 			ParseMsg( ps, qtrue, "%s is cinematic: it cannot have a cost, a cooldown, damage or healing", d->id );
 		}
@@ -596,9 +611,30 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	{
 		ParseMsg( ps, qtrue, "%s has no cast_ms", d->id );
 	}
-	if ( ( d->target == EFT_ENEMY || d->target == EFT_AIM ) ? ( d->heal || d->healTick ) : ( d->damage || d->damageTick ) )
+	if ( ( d->target == EFT_ENEMY || d->target == EFT_AIM ) ? kindly : hostile )
 	{
 		ParseMsg( ps, qtrue, "%s would hurt a friend or heal an enemy", d->id );
+	}
+	else if ( !hostile && !kindly )
+	{
+		ParseMsg( ps, qfalse, "%s neither hurts nor helps anybody", d->id );
+	}
+	if ( d->overMs ? ( d->overTickMs < 100 || d->overTickMs > d->overMs || !( d->damageOver || d->healOver ) || d->overMs / d->overTickMs > MAX_EXPFORCE_TICKS )
+		: ( d->overTickMs || d->damageOver || d->healOver ) )
+	{
+		ParseMsg( ps, qtrue, "%s: over_ms, over_tick_ms (100 or more) and damage_over or heal_over belong together, with %d ticks at most", d->id, MAX_EXPFORCE_TICKS );
+	}
+	if ( !d->slow != !d->slowMs )
+	{
+		ParseMsg( ps, qtrue, "%s: slow and slow_ms belong together", d->id );
+	}
+	if ( !d->shield != !d->shieldMs || ( d->shieldLockMs && !d->shield ) )
+	{
+		ParseMsg( ps, qtrue, "%s: shield and shield_ms belong together, shield_lock_ms needs them", d->id );
+	}
+	if ( d->statusBreakMs && !d->stunMs && !d->rootMs )
+	{
+		ParseMsg( ps, qtrue, "%s: status_break_ms needs stun_ms or root_ms", d->id );
 	}
 }
 
@@ -843,6 +879,26 @@ static void ParseVisual( parser_t *ps, const char *name )
 				continue;
 			}
 			*( beam ? &v.beam : &v.hostMoves ) = i;
+			EndLine( ps );
+			continue;
+		}
+		if ( !Q_stricmp( key, "again" ) )
+		{
+			double n = 0;
+			slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
+			if ( slot != EFV_CASTER && slot != EFV_PROJECTILE && slot != EFV_TARGET )
+			{
+				ParseMsg( ps, qtrue, "again is followed by caster, projectile or target, not by '%s'", ps->tok );
+				SkipLine( ps );
+				continue;
+			}
+			if ( !ParseNumber( Token( ps, qfalse ), &n ) || n < 100 || n > 60000 )
+			{
+				ParseMsg( ps, qtrue, "again %s needs a number from 100 to 60000", bgExpForceSlotNames[slot] );
+				SkipLine( ps );
+				continue;
+			}
+			v.again[slot] = (int)n;
 			EndLine( ps );
 			continue;
 		}

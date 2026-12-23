@@ -4364,6 +4364,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 
 			//ent->client->ps.speed = ent->client->ps.basespeed = NPC_GetRunSpeed( ent );
 		}
+		ExpForce_Speed( ent );	// NicJK: stunned, rooted, slowed (g_expforce.c)
 		client->ps.basespeed = client->ps.speed;
 	}
 	else if (!client->ps.m_iVehicleNum &&
@@ -4417,6 +4418,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 			client->ps.speed *= 0.2f;
 		}
 
+		ExpForce_Speed( ent );	// NicJK: stunned, rooted, slowed (g_expforce.c)
 		client->ps.basespeed = client->ps.speed;
 	}
 

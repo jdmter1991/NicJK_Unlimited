@@ -32,6 +32,38 @@ void ExpForce_NPCKey( gentity_t *npc, const char *value )
 	ExpForce_NPCGive( npc, net, weight > 0 ? weight : BG_ExpForce_Net( net )->botWeight );
 }
 
+/* does it make sense now, against him at this distance: 0 = no, more than 1 = very much so. For bots and NPCs alike */
+static float Sense( const gentity_t *self, const gentity_t *enemy, const expForceDef_t *d, float dist )
+{
+	const int max = Q_max( self->client->ps.stats[STAT_MAX_HEALTH], 1 );
+
+	if ( d->target == EFT_SELF || d->target == EFT_ALLY )
+	{
+		if ( d->shield && ExpForce_ShieldReady( self ) && enemy && dist < 1200 )
+		{
+			return 1;
+		}
+		if ( !( d->heal || d->healOver || d->healTick ) || self->health * 100 >= max * 60 || ( d->castMs > 1000 && enemy && dist <= 300 ) )
+		{
+			return 0;
+		}
+		return self->health * 100 < max * 35 ? 2.0f : 1.0f;
+	}
+	if ( !enemy || dist < d->botMin )
+	{	// in reach of his saber the hands are needed for something else
+		return 0;
+	}
+	if ( ( d->stunMs || d->rootMs >= 1000 ) && ( ExpForce_HasStatus( enemy, EST_STUN ) || ExpForce_HasStatus( enemy, EST_ROOT ) ) )
+	{
+		return 0;
+	}
+	if ( d->overMs && ExpForce_HasStatus( enemy, EST_OVER ) )
+	{
+		return 0;
+	}
+	return 1;
+}
+
 qboolean ExpForce_NPCThink( gentity_t *npc, float enemyDist )
 {
 	int					nets[MAX_EXPFORCE_NPC], weights[MAX_EXPFORCE_NPC], n, i;
@@ -54,7 +86,7 @@ qboolean ExpForce_NPCThink( gentity_t *npc, float enemyDist )
 	TIMER_Set( npc, "expandedForce", Q_irand( 500, 1200 ) );
 	i = Q_irand( 0, n - 1 );
 	d = BG_ExpForce_Net( nets[i] );
-	if ( !d || Q_irand( 1, 100 ) > weights[i] || enemyDist < d->botMin || ExpForce_Refuse( npc, nets[i] )
+	if ( !d || Q_irand( 1, 100 ) > weights[i] || Sense( npc, npc->enemy, d, enemyDist ) <= 0 || ExpForce_Refuse( npc, nets[i] )
 		|| ( d->target == EFT_AIM && !ExpForce_Reaches( npc, nets[i], npc->enemy ) )	// (it would go off without a target, at nothing)
 		|| ExpForce_Cast( npc, nets[i], qfalse, d->target == EFT_ENEMY || d->target == EFT_AIM ? npc->enemy : NULL ) )
 	{
@@ -84,21 +116,18 @@ static float Bot_ExpandedForceValue( bot_state_t *bs, gentity_t *self, int net )
 	const playerState_t	*ps = &self->client->ps;
 	gentity_t			*enemy = bs->currentEnemy;
 	const int			max = Q_max( ps->stats[STAT_MAX_HEALTH], 1 );
+	const float			sense = d ? Sense( self, enemy, d, bs->frame_Enemy_Len ) : 0;
 	int					cost;
 	float				value;
 
-	if ( !d || !d->botWeight || !( d->users & EFU_BOT ) || ExpForce_Refuse( self, net ) )
+	if ( sense <= 0 || !d->botWeight || !( d->users & EFU_BOT ) || ExpForce_Refuse( self, net ) )
 	{
 		return 0;
 	}
-	value = d->botWeight;
+	value = d->botWeight * sense;
 	if ( d->target == EFT_SELF || d->target == EFT_ALLY )
 	{
-		return self->health * 100 < max * 60 ? value : 0;
-	}
-	if ( bs->frame_Enemy_Len < d->botMin )
-	{	// in reach of his saber the hands are needed for something else
-		return 0;
+		return value;
 	}
 	if ( ( enemy->client->ps.fd.forcePowersActive & ( 1 << FP_ABSORB ) )
 		|| ( d->saberBlock && JK2O_LIGHTNINGBLOCK && enemy->client->ps.weapon == WP_SABER && enemy->client->ps.saberBlocking
@@ -127,6 +156,10 @@ void Bot_ExpandedForce( bot_state_t *bs )
 	float			bestValue = 0;
 	vec3_t			forward, dir;
 
+	if ( level.time < plan->since )
+	{	// a new map
+		memset( plan, 0, sizeof( *plan ) );
+	}
 	if ( !ExpForce_On() || !g_expandedforcepowers_bots.integer || !self->client || self->health <= 0 )
 	{
 		plan->net = 0;
@@ -135,7 +168,7 @@ void Bot_ExpandedForce( bot_state_t *bs )
 	}
 	if ( plan->net )
 	{
-		if ( level.time > plan->until || level.time < plan->since || !enemy || enemy->health <= 0
+		if ( level.time > plan->until || !enemy || enemy->health <= 0
 			|| ( level.time > plan->since + 250 && !ExpForce_Casting( self ) ) )
 		{
 			plan->net = 0;

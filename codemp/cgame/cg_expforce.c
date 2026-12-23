@@ -33,6 +33,9 @@ typedef struct xfShown_s {
 	vec3_t					from, delta, angles;
 	int						fx[EFV_NUM];		// what is playing
 	qboolean				done[EFV_NUM];		// was started
+	int						played[EFV_NUM];	// when, of what may start anew
+	qboolean				lasted;				// was in EFS_ACTIVE
+	int						seen;				// when the target was last there, in EFS_ACTIVE
 	qboolean				counted;			// its cooldown is noted
 	int						nextShot;			// of the game's own projectile effect
 	int						stopAt;				// 0 = not yet
@@ -538,7 +541,7 @@ static void NewState( xfShown_t *s, const entityState_t *es )
 	{
 		s->left = s->time;
 	}
-	if ( s->caster == cg.snap->ps.clientNum && d && d->kind != EFK_CINEMATIC && s->state >= EFS_CHANNEL && s->state <= EFS_HIT && !s->counted && !s->echo )
+	if ( s->caster == cg.snap->ps.clientNum && d && d->kind != EFK_CINEMATIC && s->state >= EFS_CHANNEL && s->state != EFS_GONE && !s->counted && !s->echo )
 	{	// the cooldown runs from the effect on; the server's own count is what decides
 		s->counted = qtrue;
 		BG_ExpForce_SetCooldown( &cooldowns, s->net, s->time, BG_ExpForce_Scale( d->cooldownMs, cooldownScale ) );
@@ -568,13 +571,66 @@ static void Leave( xfShown_t *s, const swfxAnchor_t *caster, const vec3_t up )
 	Play( s, EFV_RELEASE, caster, &to, s->left + wait, s->from, up );
 }
 
+/* May one that runs with the state start now: once, or anew with "again". played = from when on */
+static qboolean Due( xfShown_t *s, int slot, int since )
+{
+	const int	from = since + s->vis->delay[slot], again = s->vis->again[slot];
+	const int	latest = again && cg.time > from ? from + ( cg.time - from ) / again * again : from;
+
+	if ( cg.time < from || ( s->done[slot] && ( !again || latest == s->played[slot] ) ) )
+	{
+		return qfalse;
+	}
+	LetPlay( s->fx[slot], cg.time + LONGEST );
+	s->fx[slot] = 0;
+	s->played[slot] = latest;
+	return qtrue;
+}
+
+/* It hit: the wind-up ends, and what belongs to the hit is shown when it is not too old. dir: where it came from */
+static void Arrive( xfShown_t *s, const swfxAnchor_t *caster, vec3_t at, vec3_t dir )
+{
+	swfxAnchor_t	target;
+	vec3_t			up = { 0, 0, 1 };
+
+	Stop( s, EFV_CASTER );
+	VectorScale( s->delta, -1, dir );
+	if ( VectorNormalize( dir ) < 0.5f )
+	{
+		VectorCopy( up, dir );
+	}
+	VectorCopy( s->from, at );
+	if ( There( s->target ) )
+	{
+		AtEntity( &target, s->target );
+		Chest( s->target, at );
+	}
+	else
+	{	// a wall: that is where one that flies by itself ends now, with its own impact
+		AtPoint( &target, s->from, s->angles );
+		CG_SwtorFx_Move( s->fx[EFV_PROJECTILE], qtrue, &target );
+	}
+	if ( s->vis->hostMoves )
+	{
+		Stop( s, EFV_PROJECTILE );
+	}
+	if ( cg.time - s->time > STALE )
+	{
+		return;
+	}
+	if ( There( s->target ) )
+	{
+		Play( s, EFV_ARC, caster, &target, s->time + s->vis->delay[EFV_ARC], at, dir );
+	}
+	Play( s, EFV_IMPACT, &target, &target, s->time, at, dir );
+}
+
 /* what the state asks for, in every frame */
 static void Show( xfShown_t *s )
 {
 	const expForceDef_t	*d = BG_ExpForce_Net( s->net );
 	swfxAnchor_t		caster, target;
 	vec3_t				at, end, dir, up = { 0, 0, 1 };
-	const int			age = cg.time - s->start;
 
 	if ( !d )
 	{
@@ -588,7 +644,7 @@ static void Show( xfShown_t *s )
 	{
 		AtPoint( &caster, s->from, s->angles );
 	}
-	if ( s->state >= EFS_CHANNEL && s->state <= EFS_HIT )
+	if ( s->state >= EFS_CHANNEL && s->state != EFS_GONE )
 	{
 		Leave( s, &caster, up );
 	}
@@ -607,15 +663,15 @@ static void Show( xfShown_t *s )
 			VectorMA( s->from, 256, forward, end );
 			AtPoint( &target, end, s->angles );
 		}
-		if ( !s->done[EFV_CASTER] && age >= s->vis->delay[EFV_CASTER] && There( s->caster ) )
+		if ( There( s->caster ) && Due( s, EFV_CASTER, s->start ) )
 		{
 			Chest( s->caster, at );
-			Play( s, EFV_CASTER, &caster, &target, s->start + s->vis->delay[EFV_CASTER], at, up );
+			Play( s, EFV_CASTER, &caster, &target, s->played[EFV_CASTER], at, up );
 		}
-		if ( s->state == EFS_CHANNEL && !s->done[EFV_TARGET] && cg.time - s->time >= s->vis->delay[EFV_TARGET] && There( s->target ) )
+		if ( s->state == EFS_CHANNEL && There( s->target ) && Due( s, EFV_TARGET, s->time ) )
 		{
 			Chest( s->target, at );
-			Play( s, EFV_TARGET, &target, &target, s->time + s->vis->delay[EFV_TARGET], at, up );
+			Play( s, EFV_TARGET, &target, &target, s->played[EFV_TARGET], at, up );
 		}
 		break;
 	case EFS_TRAVEL:
@@ -635,9 +691,9 @@ static void Show( xfShown_t *s )
 			vectoangles( dir, caster.angles );
 			AtPoint( &caster, at, caster.angles );
 		}
-		if ( !s->done[EFV_PROJECTILE] )
+		if ( Due( s, EFV_PROJECTILE, s->time - s->vis->delay[EFV_PROJECTILE] ) )
 		{
-			Play( s, EFV_PROJECTILE, &caster, &target, s->time, at, dir );
+			Play( s, EFV_PROJECTILE, &caster, &target, s->played[EFV_PROJECTILE], at, dir );
 		}
 		else if ( s->vis->hostMoves && s->fx[EFV_PROJECTILE] )
 		{
@@ -650,55 +706,67 @@ static void Show( xfShown_t *s )
 		}
 		break;
 	case EFS_HIT:
-	case EFS_GONE:
 		if ( s->stopAt )
 		{
 			break;
 		}
 		// one that flies by itself may still be a frame away: it ends with its own impact
-		s->stopAt = cg.time + ( s->state == EFS_HIT ? STALE : 0 ) + 1;
-		Stop( s, EFV_CASTER );
+		s->stopAt = cg.time + STALE + 1;
 		Stop( s, EFV_TARGET );
-		if ( s->state == EFS_HIT && !There( s->target ) )
-		{	// a wall: that is where it ends now, with its own impact
-			AtPoint( &target, s->from, s->angles );
-			CG_SwtorFx_Move( s->fx[EFV_PROJECTILE], qtrue, &target );
+		Arrive( s, &caster, at, dir );
+		if ( There( s->target ) && cg.time - s->time <= STALE )
+		{
+			AtEntity( &target, s->target );
+			Play( s, EFV_TARGET, &target, &target, s->time + s->vis->delay[EFV_TARGET], at, dir );
 		}
-		if ( s->state == EFS_GONE || s->vis->hostMoves )
+		break;
+	case EFS_ACTIVE:
+		if ( !s->lasted )
+		{
+			s->lasted = qtrue;
+			s->seen = cg.time;
+			Arrive( s, &caster, at, dir );
+		}
+		if ( cg.time - s->time > STALE )
 		{
 			Stop( s, EFV_PROJECTILE );
 		}
+		if ( There( s->target ) )
+		{
+			s->seen = cg.time;
+			if ( Due( s, EFV_TARGET, s->time ) )
+			{
+				AtEntity( &target, s->target );
+				Chest( s->target, at );
+				Play( s, EFV_TARGET, &target, &target, s->played[EFV_TARGET], at, up );
+			}
+		}
+		else if ( s->done[EFV_TARGET] && cg.time - s->seen > STALE )
+		{	// out of sight: it starts again when he comes back
+			Stop( s, EFV_TARGET );
+			s->done[EFV_TARGET] = qfalse;
+		}
+		break;
+	case EFS_GONE:
+		if ( s->stopAt )
+		{
+			break;
+		}
+		s->stopAt = cg.time + 1;
+		Stop( s, EFV_CASTER );
+		Stop( s, EFV_TARGET );
+		Stop( s, EFV_PROJECTILE );
 		if ( cg.time - s->time > STALE )
 		{
 			break;
 		}
-		if ( s->state == EFS_HIT )
-		{
-			VectorScale( s->delta, -1, dir );
-			if ( VectorNormalize( dir ) < 0.5f )
-			{
-				VectorCopy( up, dir );
-			}
-			if ( There( s->target ) )
-			{
-				AtEntity( &target, s->target );
-				Chest( s->target, at );
-			}
-			else
-			{
-				VectorCopy( s->from, at );
-			}
-			if ( There( s->target ) )
-			{
-				Play( s, EFV_ARC, &caster, &target, s->time + s->vis->delay[EFV_ARC], at, dir );
-			}
-			Play( s, EFV_IMPACT, &target, &target, s->time, at, dir );
-			if ( There( s->target ) )
-			{
-				Play( s, EFV_TARGET, &target, &target, s->time + s->vis->delay[EFV_TARGET], at, dir );
-			}
+		if ( s->lasted && There( s->target ) )
+		{	// it was on him
+			AtEntity( &target, s->target );
+			Chest( s->target, at );
+			Play( s, EFV_END, &target, NULL, s->time, at, up );
 		}
-		else if ( s->done[EFV_CASTER] && There( s->caster ) )
+		else if ( ( s->lasted || s->done[EFV_CASTER] ) && There( s->caster ) )
 		{
 			Chest( s->caster, at );
 			Play( s, EFV_END, &caster, NULL, s->time, at, up );

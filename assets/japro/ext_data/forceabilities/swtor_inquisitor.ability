@@ -129,6 +129,9 @@ ability swtor_chain_lightning
 	aim				25		nicjk
 	move			free	nicjk
 	saber_block		1		nicjk
+	root_ms			500		src	// from its description, the record has no such action
+	slow			50		src	// the same
+	slow_ms			6000	src	// the same
 
 	cost			35		nicjk
 	damage			24		nicjk
@@ -213,6 +216,206 @@ visual swtor_thundering_blast
 	projectile		"abilities/sith_inquisitor/si_thundering_blast_projectile"	// with an impact of its own
 	fallback		projectile "concussion/shot"
 	fallback		impact "concussion/explosion"
+}
+
+ability swtor_crushing_darkness
+{
+	name			"Crushing Darkness"
+	source			"abl.sith_inquisitor.crushing_darkness" 16140984273554168527
+	provenance		"whether its ticks are 6 or 7 is not known: 6 here, the first after one second"
+	visual			swtor_crushing_darkness
+
+	kind			cast
+	target			enemy
+	power			grip	// it holds him with the Force: not while he absorbs
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			2000	src
+	recovery_ms		400		nicjk
+	cooldown_ms		15000	src
+	range			930		calc
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	over_ms			6000	src
+	over_tick_ms	1000	src
+
+	cost			30		nicjk
+	damage			15		nicjk
+	damage_over		3		calc	// 0.028 of a standard health in each tick, without the coefficient 0.28
+
+	mode 1
+	{
+		cost		40		src
+		damage		12		calc	// 0.097 to 0.137, without the coefficient 1.17
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast_ms	150
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/grip"
+
+	bot_weight		40
+	bot_min			250
+}
+
+visual swtor_crushing_darkness
+{
+	caster			"abilities/sith_inquisitor/si_crushing_darkness_hand_cast"
+	impact			"abilities/sith_inquisitor/si_crushing_darkness_cast"
+	target			"abilities/sith_inquisitor/si_crushing_darkness"	// as long as it hurts
+}
+
+ability swtor_force_slow
+{
+	name			"Force Slow"
+	source			"abl.sith_inquisitor.force_slow" 16140966357717894462
+	provenance		"the Jedi's is abl.jedi_consular.force_slow 16141056234338097164 with the same numbers"
+	visual			swtor_force_slow
+
+	kind			instant
+	target			enemy
+	power			grip
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			667		src:16141182148438177353	// note 12
+	recovery_ms		300		nicjk
+	cooldown_ms		12000	src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	slow			50		src	// what is left of his speed, in percent
+	slow_ms			6000	src
+
+	cost			15		nicjk
+	damage			8		nicjk
+
+	mode 1
+	{
+		cost		10		src
+		damage		10		calc	// 0.081 to 0.121, without the coefficient 1.01
+	}
+
+	anim_cast		BOTH_FORCEGRIP1
+	anim_cast_ms	667
+	sound_start		"sound/weapons/force/grip"
+
+	bot_weight		30
+	bot_min			60
+}
+
+visual swtor_force_slow
+{
+	caster			"abilities/sith_inquisitor/si_hand_cast_particle_trail"
+	target			"abilities/sith_inquisitor/si_force_slow_target" 500	// the delay is in its record
+}
+
+ability swtor_electrocute
+{
+	name			"Electrocute"
+	source			"abl.sith_inquisitor.electrocution" 16141126266975399417
+	provenance		"SWTOR's resolve, which shortens a chain of stuns, is on its server: the time without a stun afterwards is ours"
+	visual			swtor_electrocute
+
+	kind			instant
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			229		src:16141160391543435978	// note 12
+	recovery_ms		500		nicjk
+	cooldown_ms		30000	nicjk
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+	stun_ms			1500	nicjk
+
+	cost			30		nicjk
+	damage			10		nicjk
+
+	mode 1
+	{
+		cooldown_ms	60000	src
+		stun_ms		4000	src
+		cost		10		src
+		damage		7		calc	// 0.049 to 0.089, without the coefficient 0.69
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast_ms	229
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		35
+	bot_min			0
+}
+
+visual swtor_electrocute
+{
+	arc				"abilities/sith_inquisitor/si_electrocute_01"
+	target			"abilities/sith_inquisitor/si_electrocute_target_01"
+	beam			lightning
+}
+
+ability swtor_static_barrier
+{
+	name			"Static Barrier"
+	source			"abl.sith_inquisitor.static_barrier" 16141167235160990715
+	provenance		"Backlash, Forbidding Fervor and the healing of its talents are left out"
+	visual			swtor_static_barrier
+
+	kind			instant
+	target			ally	// nobody at the crosshair: himself
+	power			protect
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			930		calc
+	arc				360		src
+	aim				15		nicjk
+	move			free	nicjk
+	shield_ms		30000	src
+	shield_lock_ms	20000	src	// so long nobody can give him another one, Force Armor included
+
+	cost			35		nicjk
+	shield			25		nicjk
+
+	mode 1
+	{
+		cost		55		src
+		shield		13		calc	// 0.134 of a standard health, without the coefficient 2.68
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
+	anim_cast_ms	0
+	sound_start		"sound/weapons/force/protect"
+
+	bot_weight		40
+}
+
+visual swtor_static_barrier
+{
+	target			"abilities/sith_inquisitor/si_static_barrier"
+	again			target 3000	// the effect ends by itself after 3 s
 }
 
 ability swtor_dark_heal

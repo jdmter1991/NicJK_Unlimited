@@ -10,12 +10,18 @@ profile default
 
 profile sorcerer
 {
-	allow	"swtor_force_lightning swtor_shock swtor_lightning_strike swtor_chain_lightning swtor_thundering_blast swtor_dark_heal swtor_unnatural_preservation"
+	allow	"swtor_force_lightning swtor_shock swtor_lightning_strike swtor_chain_lightning swtor_thundering_blast swtor_crushing_darkness swtor_force_slow swtor_electrocute swtor_static_barrier swtor_dark_heal swtor_unnatural_preservation"
 }
 
 profile jedi			// nothing of the dark side
 {
-	allow	"swtor_disturbance swtor_telekinetic_throw swtor_benevolence swtor_force_mend swtor_telekinetic_wave"
+	allow	"swtor_disturbance swtor_telekinetic_throw swtor_benevolence swtor_force_mend swtor_telekinetic_wave swtor_mind_crush swtor_force_stun swtor_force_armor"
+}
+
+profile nocontrol		// nothing that holds somebody or only slows him
+{
+	allow	"*"
+	deny	"swtor_electrocute swtor_force_stun swtor_force_slow"
 }
 
 profile npc				// for NPCs and scripts only

@@ -5639,6 +5639,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	else if (damage < 1)
 		damage = 1;
 	take = damage;
+	take = ExpForce_Absorb( targ, take, dflags, mod );	// NicJK: a shield of the expanded Force powers (g_expforce.c)
 
 	// save some from armor
 	if ( targ->client && targ->client->NPC_class == CLASS_ASSASSIN_DROID )

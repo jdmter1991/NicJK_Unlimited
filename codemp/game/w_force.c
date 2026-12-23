@@ -740,6 +740,7 @@ qboolean WP_ForcePowerInUse( gentity_t *self, forcePowers_t forcePower )
 
 qboolean WP_ForcePowerUsable( gentity_t *self, forcePowers_t forcePower )
 {
+	if ( ExpForce_Held( self ) ) return qfalse;	// NicJK: stunned (g_expforce.c)
 	if ( JK2SABER() && !self->NPC ) { return WP_ForcePowerUsable_JK2(self, forcePower); } // JK2 1.02 (w_force_jk2.c)
 	if (self->client && self->client->sess.raceMode && !self->client->ps.duelInProgress)
 		return qfalse;

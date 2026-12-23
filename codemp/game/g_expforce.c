@@ -19,7 +19,7 @@ extern qboolean	WP_SaberBlockLightning( gentity_t *self, gentity_t *attacker, in
 extern int		WP_AbsorbConversion( gentity_t *attacked, int atdAbsLevel, gentity_t *attacker, int atPower, int atPowerLevel, int atForceSpent );
 extern void		Jedi_Decloak( gentity_t *self );
 
-typedef enum { ECS_FREE, ECS_CAST, ECS_CHANNEL, ECS_TRAVEL, ECS_DONE } castState_t;
+typedef enum { ECS_FREE, ECS_CAST, ECS_CHANNEL, ECS_TRAVEL, ECS_ACTIVE, ECS_DONE } castState_t;
 
 typedef struct expCast_s {
 	castState_t		state;
@@ -35,7 +35,16 @@ typedef struct expCast_s {
 	expForceClock_t	clock;
 	vec3_t			origin, end, pos;		// a projectile's way
 	int				carrier, carrierEnd;	// 0 = none
+	int				serial;					// what lasts knows by it which cast it is from
+	qboolean		echo;					// shows one more victim
 } expCast_t;
+
+typedef struct expStatus_s {				// what a power left on somebody
+	int				net;					// 0 = none
+	int				start, end, value;		// value: percent of the speed, or what a shield still takes
+	int				caster, casterGen, serial;
+	expForceClock_t	clock;					// EST_OVER
+} expStatus_t;
 
 typedef struct expEnt_s {					// by entity number, for as long as that is the same one
 	int					gen;
@@ -47,6 +56,9 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 	int					told;				// when he was last told why not
 	int					begun;				// when he last began one
 	int					waiting;			// the buttons of a press that waits for his hands, 0 = none
+	expStatus_t			status[EST_NUM];
+	int					guard, shieldLock;	// not before then: the next stun or root, the next shield
+	int					lastHealth, shieldSound, stunAnim;
 } expEnt_t;
 
 #define MAX_CASTS			192
@@ -59,6 +71,7 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 #define LINGER				400				// how long the entity stays after the end, so everybody gets it
 #define BETWEEN_CASTS		500				// from one beginning to the next. A wind-up that is given up costs nothing else, but it has a sound and an entity
 #define PRESS_WAITS			1000			// a press waits this long at most for the end of the last cast's animation
+#define HOLD_GUARD			6000			// after a stun or a root nobody can hold him for this long. Ours: SWTOR's rule for it is on its server
 #define MAX_OWN_SOUNDS		32				// the map needs the game's numbers for sounds and effects too, and when they run out the game
 #define MAX_OWN_EFFECTS		8				// ends with an error (G_FindConfigstringIndex)
 #define SPARE_NUMBERS		8
@@ -71,7 +84,9 @@ static void						SendRules( void );
 static const expForceProfile_t	*profile;
 static expCast_t				casts[MAX_CASTS];
 static expEnt_t					ents[MAX_GENTITIES];
-static int						numCarriers, sequence;
+static int						numCarriers, sequence, serials;
+static int						shieldHitSound;
+static vmCvar_t					control;		// g_expandedforcepowers_control
 static qboolean					canSee[MAX_CLIENTS];		// this client's cgame draws the casts
 static char						stateSent[MAX_CLIENTS][MAX_EXPFORCE + 1];	// what he was told about his powers, "" = nothing yet
 static int						classesSent[MAX_CLIENTS];
@@ -223,6 +238,8 @@ static void NewCarrier( expCast_t *c, int seed )
 	c->carrier = ent->s.number;
 }
 
+static int Kinds( const expCast_t *c );
+
 static void ShowState( expCast_t *c, expForceState_t state, int time )
 {
 	gentity_t *ent = &g_entities[c->carrier];
@@ -231,6 +248,7 @@ static void ShowState( expCast_t *c, expForceState_t state, int time )
 	{
 		return;
 	}
+	ent->s.torsoAnim = Kinds( c );
 	ent->s.eventParm = state;
 	ent->s.otherEntityNum2 = c->target;
 	ent->s.pos.trType = state == EFS_TRAVEL ? TR_LINEAR : TR_STATIONARY;
@@ -296,7 +314,7 @@ static expCast_t *Posed( const gentity_t *ent )
 expForceDef_t *ExpForce_Casting( const gentity_t *ent )
 {
 	const expCast_t *c = on ? Posed( ent ) : NULL;
-	return c && c->state != ECS_DONE && c->state != ECS_TRAVEL ? BG_ExpForce_Net( c->net ) : NULL;
+	return c && ( c->state == ECS_CAST || c->state == ECS_CHANNEL ) ? BG_ExpForce_Net( c->net ) : NULL;
 }
 
 static void SetPose( gentity_t *ent, expCast_t *c, int anim )
@@ -389,6 +407,230 @@ static void Finish( expCast_t *c, expForceState_t state )
 	ShowState( c, state, 0 );
 }
 
+/* it has arrived: over at once, or it stays for a while */
+static void Land( expCast_t *c, int lasts )
+{
+	if ( lasts <= 0 )
+	{
+		Finish( c, EFS_HIT );
+		return;
+	}
+	c->state = ECS_ACTIVE;
+	c->stateStart = level.time;
+	c->stateEnd = level.time + lasts;
+	ShowState( c, EFS_ACTIVE, lasts );
+}
+
+/*
+	what lasts: stun, root, slow, damage and healing over time, a shield
+*/
+/* A fighter under the ROTS rules: they have Force powers, states and an exact health of their own. He takes damage and nothing else */
+static qboolean Marked( const gentity_t *ent )
+{
+	return ( ent->client->ps.eFlags & ( 1 << 12 ) ) ? qtrue : qfalse;
+}
+
+static expStatus_t *Has( const gentity_t *ent, expStatusKind_t kind )
+{
+	expStatus_t *s;
+
+	if ( !on || !ent || ent - g_entities >= MAX_GENTITIES || !ent->client )
+	{
+		return NULL;
+	}
+	s = &ents[ent - g_entities].status[kind];
+	return s->net && level.time < s->end ? s : NULL;
+}
+
+static void Take( gentity_t *victim, expStatusKind_t kind )
+{
+	expEnt_t *e = &ents[victim->s.number];
+
+	if ( kind == EST_STUN && e->status[kind].net && victim->client->ps.forceHandExtend == HANDEXTEND_TAUNT && victim->client->ps.forceDodgeAnim == e->stunAnim )
+	{
+		victim->client->ps.forceHandExtend = HANDEXTEND_NONE;
+		victim->client->ps.forceHandExtendTime = 0;
+	}
+	memset( &e->status[kind], 0, sizeof( e->status[kind] ) );
+}
+
+static void TakeAll( gentity_t *victim )
+{
+	int k;
+
+	for ( k = 0; k < EST_NUM; k++ )
+	{
+		Take( victim, (expStatusKind_t)k );
+	}
+}
+
+static void Give( const expCast_t *c, gentity_t *victim, expStatusKind_t kind, int ms, int value )
+{
+	const expForceDef_t	*d = BG_ExpForce_Net( c->net );
+	const expStatus_t	*old = Has( victim, kind );
+	expStatus_t			*s = &ents[victim->s.number].status[kind];
+
+	if ( ms <= 0 || ( Marked( victim ) && kind != EST_OVER ) || ( kind == EST_SLOW && old && old->value < value )
+		|| ( ( kind == EST_STUN || kind == EST_ROOT ) && old && old->end > level.time + ms ) )
+	{	// (what holds him more stays)
+		return;
+	}
+	Take( victim, kind );
+	s->net = c->net;
+	s->start = level.time;
+	s->end = level.time + ms;
+	s->value = value;
+	s->caster = c->caster;
+	s->casterGen = c->casterGen;
+	s->serial = c->serial;
+	if ( kind == EST_OVER )
+	{
+		s->clock.now = level.time;
+		s->clock.next = level.time + d->overTickMs;
+		s->clock.left = d->overMs / d->overTickMs;
+		s->clock.tickMs = d->overTickMs;
+	}
+	ents[victim->s.number].lastHealth = victim->health;		// the hit that brings a stun does not end it
+}
+
+/* what the target has from this cast, for the clients */
+static int Kinds( const expCast_t *c )
+{
+	const gentity_t	*victim = Entity( c->target, c->targetGen );
+	int				k, bits = c->echo ? EXPFORCE_ECHO : 0;
+
+	for ( k = 0; k < EST_NUM && victim; k++ )
+	{
+		const expStatus_t *s = Has( victim, (expStatusKind_t)k );
+		if ( s && s->serial == c->serial )
+		{
+			bits |= EXPFORCE_KIND( k );
+		}
+	}
+	return bits;
+}
+
+/* ms of the longest that he has from this cast */
+static int Lasts( const expCast_t *c, const gentity_t *victim )
+{
+	int k, ms = 0;
+
+	for ( k = 0; k < EST_NUM; k++ )
+	{
+		const expStatus_t *s = Has( victim, (expStatusKind_t)k );
+		if ( s && s->serial == c->serial )
+		{
+			ms = Q_max( ms, s->end - level.time );
+		}
+	}
+	return ms;
+}
+
+static qboolean CanHold( const gentity_t *victim )
+{
+	const playerState_t *ps = &victim->client->ps;
+
+	return ( !Marked( victim ) && BG_KnockDownable( &victim->client->ps ) && !ps->saberLockFrame && ps->saberLockTime <= level.time && !victim->client->sess.raceMode
+		&& ( victim->s.eType == ET_NPC || control.integer ) && victim->s.NPC_class != CLASS_VEHICLE
+		&& !( victim->NPC && ( victim->NPC->aiFlags & NPCAI_BOSS_CHARACTER ) ) && !Rosh_BeingHealed( &g_entities[victim->s.number] ) ) ? qtrue : qfalse;
+}
+
+/* stun and root. The next one has to wait, but for a root shorter than a second: that is only the weight of a hit */
+static void Restrain( const expCast_t *c, gentity_t *victim, const expForceDef_t *d )
+{
+	static const forcePowers_t	hands[] = { FP_GRIP, FP_LIGHTNING, FP_DRAIN };
+	expEnt_t					*e = &ents[victim->s.number];
+	const qboolean				brief = !d->stunMs && d->rootMs < 1000 ? qtrue : qfalse;
+	int							i;
+
+	if ( ( !d->stunMs && !d->rootMs ) || !CanHold( victim ) || ( !brief && level.time < e->guard ) )
+	{
+		return;
+	}
+	if ( d->stunMs )
+	{
+		ExpForce_Cancel( victim, qfalse );
+		for ( i = 0; i < (int)ARRAY_LEN( hands ); i++ )
+		{
+			if ( victim->client->ps.fd.forcePowersActive & ( 1 << hands[i] ) )
+			{
+				WP_ForcePowerStop( victim, hands[i] );
+			}
+		}
+		e->stunAnim = BG_HasAnimation( victim->localAnimIndex, BOTH_SONICPAIN_HOLD ) ? BOTH_SONICPAIN_HOLD : BOTH_CHOKE3;
+	}
+	Give( c, victim, EST_STUN, d->stunMs, 0 );
+	Give( c, victim, EST_ROOT, d->rootMs, 0 );
+	if ( !brief )
+	{
+		e->guard = level.time + Q_max( d->stunMs, d->rootMs ) + HOLD_GUARD;
+	}
+}
+
+qboolean ExpForce_HasStatus( const gentity_t *ent, expStatusKind_t kind )
+{
+	return Has( ent, kind ) ? qtrue : qfalse;
+}
+
+qboolean ExpForce_ShieldReady( const gentity_t *ent )
+{
+	return level.time >= ents[ent->s.number].shieldLock ? qtrue : qfalse;
+}
+
+qboolean ExpForce_Held( const gentity_t *ent )
+{
+	return Has( ent, EST_STUN ) && !Marked( ent ) ? qtrue : qfalse;
+}
+
+/* ps.basespeed is made of it and goes to the client, so the client's prediction follows */
+void ExpForce_Speed( gentity_t *ent )
+{
+	const expStatus_t *s;
+
+	if ( !on || !ent->client || Marked( ent ) )
+	{
+		return;
+	}
+	if ( Has( ent, EST_STUN ) || Has( ent, EST_ROOT ) )
+	{
+		ent->client->ps.speed = 0;
+		return;
+	}
+	s = Has( ent, EST_SLOW );
+	if ( s )
+	{
+		ent->client->ps.speed = ent->client->ps.speed * s->value / 100;
+	}
+}
+
+/* from G_Damage, before armour and the game's own Protect */
+int ExpForce_Absorb( gentity_t *targ, int take, int dflags, int mod )
+{
+	expStatus_t	*s = take > 0 && !( dflags & DAMAGE_NO_PROTECTION ) ? Has( targ, EST_SHIELD ) : NULL;
+	int			part;
+
+	if ( !s || Marked( targ ) )
+	{
+		return take;
+	}
+	switch ( mod )
+	{	// the world's, not an enemy's
+	case MOD_WATER: case MOD_SLIME: case MOD_LAVA: case MOD_CRUSH: case MOD_TELEFRAG: case MOD_FALLING: case MOD_SUICIDE:
+	case MOD_TRIGGER_HURT: case MOD_TEAM_CHANGE:
+		return take;
+	default:
+		break;
+	}
+	part = Q_min( take, s->value );
+	s->value -= part;
+	if ( shieldHitSound && part && ( level.time - ents[targ->s.number].shieldSound >= 200 || level.time < ents[targ->s.number].shieldSound ) )
+	{
+		ents[targ->s.number].shieldSound = level.time;
+		G_Sound( targ, CHAN_ITEM, shieldHitSound );
+	}
+	return take - part;
+}
+
 /* the same cast, shown on one more victim */
 static void Echo( const expCast_t *c, gentity_t *victim )
 {
@@ -405,14 +647,15 @@ static void Echo( const expCast_t *c, gentity_t *victim )
 	e->target = victim->s.number;
 	e->targetGen = ents[e->target].gen;
 	e->start = c->start;
+	e->serial = c->serial;
+	e->echo = qtrue;
 	e->anim = -1;
 	VectorCopy( c->pos, e->origin );
 	Chest( victim, e->pos );
 	NewCarrier( e, Seed() );
 	if ( e->carrier )
 	{	// (else it stays a free one)
-		g_entities[e->carrier].s.torsoAnim = EXPFORCE_ECHO;
-		Finish( e, EFS_HIT );
+		Land( e, Lasts( e, victim ) );
 	}
 }
 
@@ -437,12 +680,16 @@ void ExpForce_Cancel( gentity_t *ent, qboolean flying )
 	if ( ent - g_entities < MAX_GENTITIES )
 	{
 		ents[ent - g_entities].waiting = 0;
+		if ( flying && ent->client )
+		{	// (a duel, another team)
+			TakeAll( ent );
+		}
 	}
 	for ( i = 0; i < MAX_CASTS; i++ )
 	{
 		if ( casts[i].state != ECS_FREE && casts[i].caster == ent->s.number && ( casts[i].posed || flying ) )
 		{
-			if ( casts[i].state == ECS_TRAVEL && !flying )
+			if ( casts[i].state == ECS_ACTIVE || ( casts[i].state == ECS_TRAVEL && !flying ) )
 			{	// it has left his hands
 				EndPose( &casts[i] );
 				continue;
@@ -467,6 +714,13 @@ void ExpForce_CancelAll( void )
 			Drop( &casts[i] );
 			FreeCarrier( &casts[i] );
 			casts[i].state = ECS_FREE;
+		}
+	}
+	for ( i = 0; i < MAX_GENTITIES; i++ )
+	{
+		if ( g_entities[i].inuse && g_entities[i].client )
+		{
+			TakeAll( &g_entities[i] );
 		}
 	}
 }
@@ -555,11 +809,11 @@ static const char *Forbidden( gentity_t *ent, const expForceDef_t *d )
 	{
 		return "cannot be used now";
 	}
-	if ( ps->eFlags & ( 1 << 12 ) )
-	{	// the mark of a player under the ROTS rules: they have Force powers of their own
+	if ( Marked( ent ) )
+	{
 		return "cannot be used under the ROTS rules";
 	}
-	if ( ( g_forcePowerDisable.integer & bit ) || ( !ps->duelInProgress && ( JK2O_FORCEDISABLEFFA & bit ) )
+	if ( ( g_forcePowerDisable.integer & bit ) || ps->saberLockFrame || ( !ps->duelInProgress && ( JK2O_FORCEDISABLEFFA & bit ) )
 		|| ( client->sess.raceMode && !ps->duelInProgress ) || !BG_CanUseFPNow( level.gametype, &ent->client->ps, level.time, (forcePowers_t)d->power ) )
 	{
 		return "is not allowed here";
@@ -602,7 +856,7 @@ static qboolean MayHurt( gentity_t *self, gentity_t *other, const expForceDef_t 
 
 static qboolean MayHelp( gentity_t *self, gentity_t *other )
 {
-	return ( other->inuse && other->client && other->health > 0 && ExpForce_Friends( self, other )
+	return ( other->inuse && other->client && !Marked( other ) && other->health > 0 && ExpForce_Friends( self, other )
 		&& ( other == self || ( !self->client->ps.duelInProgress && !other->client->ps.duelInProgress && !Watches( other ) ) ) ) ? qtrue : qfalse;
 }
 
@@ -699,16 +953,20 @@ static gentity_t *FindTarget( gentity_t *self, const expForceDef_t *d )
 /*
 	damage and healing
 */
-/* qfalse: nothing got through. A power without damage is weighed as if it had a little: a saber and Absorb stop it in the same way */
-static qboolean Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d, int net, int damage, int spent )
+/* qfalse: nothing got through. A power without damage is weighed as if it had a little: a saber and Absorb stop it in the same way.
+   quiet: a tick of what it left behind, no saber stops that */
+static qboolean Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d, int net, int damage, int spent, qboolean quiet )
 {
 	gclient_t	*client = victim->client;
 	qboolean	harmless;
 	vec3_t		dir, at;
 
-	self->client->dangerTime = level.time;
-	self->client->ps.eFlags &= ~EF_INVULNERABLE;
-	self->client->invulnerableTimer = 0;
+	if ( !quiet )
+	{
+		self->client->dangerTime = level.time;
+		self->client->ps.eFlags &= ~EF_INVULNERABLE;
+		self->client->invulnerableTimer = 0;
+	}
 	if ( !MayHurt( self, victim, d ) || client->noLightningTime >= level.time )
 	{
 		return qfalse;
@@ -723,7 +981,7 @@ static qboolean Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d
 	{	// a boss of the campaign lets a third through, as with the game's own lightning
 		damage /= 3;
 	}
-	else if ( d->saberBlock && !JK2SABER() && client->ps.weapon == WP_SABER && !BG_SabersOff( &client->ps ) )
+	else if ( d->saberBlock && !quiet && !JK2SABER() && client->ps.weapon == WP_SABER && !BG_SabersOff( &client->ps ) )
 	{
 		WP_SaberBlockLightning( victim, self, &damage );
 	}
@@ -740,7 +998,11 @@ static qboolean Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d
 	VectorNormalize( dir );
 	if ( damage > 0 && !harmless )
 	{	// (G_Damage makes 1 of 0)
-		G_Damage( victim, self, self, dir, at, damage, 0, MOD_FORCE_DARK );
+		G_Damage( victim, self, self, dir, at, damage, quiet ? DAMAGE_NO_KNOCKBACK : 0, MOD_FORCE_DARK );
+	}
+	if ( quiet )
+	{
+		return damage > 0 ? qtrue : qfalse;
 	}
 	if ( hitSound[net] )
 	{
@@ -821,12 +1083,139 @@ static int Gather( gentity_t *self, const expForceDef_t *d, const vec3_t from, c
 /* all that the power does to one of them. qfalse: nothing got through */
 static qboolean Strike( expCast_t *c, gentity_t *self, const expForceDef_t *d, gentity_t *other, int damage, int heal, int spent )
 {
+	expEnt_t	*e = &ents[other->s.number];
+	const int	gen = e->gen;
+
 	if ( Helps( d ) )
 	{
+		if ( !MayHelp( self, other ) )
+		{
+			return qfalse;
+		}
 		Heal( self, other, heal );
-		return MayHelp( self, other );
+		Give( c, other, EST_OVER, d->overMs, 0 );
+		if ( d->shield && level.time >= e->shieldLock )
+		{
+			Give( c, other, EST_SHIELD, d->shieldMs, BG_ExpForce_Scale( d->shield, g_expandedforcepowers_healingScale.value ) );
+			e->shieldLock = level.time + d->shieldLockMs;
+		}
+		return qtrue;
 	}
-	return Hurt( self, other, d, c->net, damage, spent );
+	if ( !Hurt( self, other, d, c->net, damage, spent, qfalse ) )
+	{
+		return qfalse;
+	}
+	if ( Entity( other->s.number, gen ) && other->health > 0 )
+	{
+		Restrain( c, other, d );
+		Give( c, other, EST_SLOW, d->slowMs, d->slow );
+		Give( c, other, EST_OVER, d->overMs, 0 );
+	}
+	return qtrue;
+}
+
+static void ActiveFrame( expCast_t *c )
+{
+	gentity_t *target = Entity( c->target, c->targetGen );
+
+	if ( level.time >= c->stateEnd || !target || Lasts( c, target ) <= 0 )
+	{
+		Finish( c, EFS_GONE );
+		return;
+	}
+	Chest( target, c->pos );		// (Viewers asks for it)
+	if ( c->carrier )
+	{
+		g_entities[c->carrier].s.torsoAnim = Kinds( c );
+	}
+}
+
+static void StatusFrame( gentity_t *ent )
+{
+	expEnt_t	*e = &ents[ent->s.number];
+	qboolean	any = qfalse;
+	int			k;
+
+	for ( k = 0; k < EST_NUM; k++ )
+	{
+		if ( e->status[k].net && !Entity( e->status[k].caster, e->status[k].casterGen ) )
+		{
+			Take( ent, (expStatusKind_t)k );
+		}
+		any |= e->status[k].net ? qtrue : qfalse;
+	}
+	if ( !any )
+	{
+		return;
+	}
+	if ( ent->health <= 0 || ( ent->client->ps.eFlags & EF_DEAD ) || Watches( ent ) || level.intermissiontime || level.pause.state != PAUSE_NONE )
+	{
+		TakeAll( ent );
+		return;
+	}
+	if ( Marked( ent ) )
+	{	// he may have changed to those rules just now
+		for ( k = 0; k < EST_NUM; k++ )
+		{
+			if ( k != EST_OVER )
+			{
+				Take( ent, (expStatusKind_t)k );
+			}
+		}
+	}
+	if ( e->status[EST_OVER].net )
+	{	// (first: its last tick comes at its end)
+		const expStatus_t	s = e->status[EST_OVER];
+		const expForceDef_t	*d = BG_ExpForce_Net( s.net );
+		gentity_t			*caster = &g_entities[s.caster];
+		const int			gen = e->gen;
+		int					ticks = BG_ExpForce_RunClock( &e->status[EST_OVER].clock, level.time );
+
+		if ( Helps( d ) ? !MayHelp( caster, ent ) : !MayHurt( caster, ent, d ) )
+		{
+			Take( ent, EST_OVER );
+			ticks = 0;
+		}
+		for ( ; ticks > 0; ticks-- )
+		{
+			if ( d->healOver )
+			{
+				Heal( caster, ent, d->healOver );
+				continue;
+			}
+			Hurt( caster, ent, d, s.net, d->damageOver, 0, qtrue );
+			if ( !Entity( ent - g_entities, gen ) || ent->health <= 0 )
+			{
+				if ( Entity( ent - g_entities, gen ) )
+				{
+					TakeAll( ent );
+				}
+				return;
+			}
+		}
+	}
+	for ( k = 0; k < EST_NUM; k++ )
+	{
+		const expStatus_t	*s = &e->status[k];
+		const expForceDef_t	*d = BG_ExpForce_Net( s->net );
+
+		if ( d && ( level.time >= s->end || ( k == EST_SHIELD && s->value <= 0 )
+			|| ( ( k == EST_STUN || k == EST_ROOT ) && d->statusBreakMs && ent->health < e->lastHealth && level.time - s->start >= d->statusBreakMs ) ) )
+		{
+			Take( ent, (expStatusKind_t)k );
+		}
+	}
+	if ( e->status[EST_STUN].net )
+	{
+		playerState_t *ps = &ent->client->ps;
+		if ( ps->forceHandExtend == HANDEXTEND_NONE || ( ps->forceHandExtend == HANDEXTEND_TAUNT && ps->forceDodgeAnim == e->stunAnim ) )
+		{	// (a knockdown or a choke goes first)
+			ps->forceHandExtend = HANDEXTEND_TAUNT;
+			ps->forceDodgeAnim = e->stunAnim;
+			ps->forceHandExtendTime = level.time + 1000;
+		}
+	}
+	e->lastHealth = ent->health;
 }
 
 /* the effect on its target, and on who is near it */
@@ -875,6 +1264,10 @@ const char *ExpForce_Refuse( gentity_t *ent, int net )
 	if ( !why )
 	{
 		why = Forbidden( ent, d );
+	}
+	if ( !why && Has( ent, EST_STUN ) )
+	{
+		why = "cannot be used now";
 	}
 	if ( !why && BG_ExpForce_CooldownLeft( &ents[ent->s.number].cooldowns, net, level.time ) )
 	{
@@ -955,7 +1348,7 @@ static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 		target = NULL;
 		c->target = ENTITYNUM_NONE;
 	}
-	if ( ( !target && ( d->target == EFT_ENEMY || d->target == EFT_ALLY ) )
+	if ( ( !target && ( d->target == EFT_ENEMY || d->target == EFT_ALLY ) ) || ( d->shield && target && !ExpForce_ShieldReady( target ) )
 		|| self->client->ps.fd.forcePower < BG_ExpForce_StartCost( d, g_expandedforcepowers_costScale.value ) )
 	{
 		Drop( c );
@@ -1031,7 +1424,7 @@ static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 		}
 		Recover( c, d );
 		Affect( c, self, d, target, d->damage, d->heal, cost );
-		Finish( c, EFS_HIT );
+		Land( c, target ? Lasts( c, target ) : 0 );
 		OthersSeeHit( c );
 		return;
 	}
@@ -1092,10 +1485,15 @@ const char *ExpForce_Cast( gentity_t *ent, int net, qboolean held, gentity_t *ta
 	{
 		return "needs a target";
 	}
+	if ( d->shield && target && !ExpForce_ShieldReady( target ) )
+	{
+		return target == ent ? "cannot protect you again yet" : "cannot protect him again yet";
+	}
 
 	memset( c, 0, sizeof( *c ) );
 	c->state = ECS_CAST;
 	c->net = net;
+	c->serial = ++serials;
 	c->caster = ent->s.number;
 	c->casterGen = ents[c->caster].gen;
 	ents[c->caster].begun = level.time;
@@ -1154,6 +1552,10 @@ static void ChannelFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d 
 		if ( c->state != ECS_CHANNEL )
 		{	// (what the damage set off has ended it)
 			return;
+		}
+		if ( c->carrier )
+		{
+			g_entities[c->carrier].s.torsoAnim = Kinds( c );
 		}
 		if ( target->health <= 0 )
 		{
@@ -1412,7 +1814,7 @@ static void Travel( expCast_t *c )
 	Affect( c, self, d, target, d->damage, d->heal, BG_ExpForce_Scale( d->costStart, g_expandedforcepowers_costScale.value ) );
 	if ( c->state == ECS_TRAVEL )
 	{
-		Finish( c, EFS_HIT );
+		Land( c, target ? Lasts( c, target ) : 0 );
 		OthersSeeHit( c );
 	}
 }
@@ -1585,6 +1987,7 @@ void ExpForce_RunFrame( void )
 		TurnOff();
 		return;
 	}
+	trap->Cvar_Update( &control );
 	if ( scalesSeen != Scales() )
 	{
 		scalesSeen = Scales();
@@ -1600,7 +2003,7 @@ void ExpForce_RunFrame( void )
 		}
 		if ( c->posed && ( c->frame < level.framenum - 1 || !Entity( c->caster, c->casterGen ) || g_entities[c->caster].health <= 0 ) )
 		{	// his powers are no longer looked at: he watches, is dead or away
-			if ( c->state == ECS_TRAVEL )
+			if ( c->state == ECS_TRAVEL || c->state == ECS_ACTIVE )
 			{
 				EndPose( c );
 			}
@@ -1617,6 +2020,10 @@ void ExpForce_RunFrame( void )
 		{
 			Travel( c );
 		}
+		else if ( c->state == ECS_ACTIVE )
+		{
+			ActiveFrame( c );
+		}
 		if ( c->state == ECS_DONE && level.time >= c->carrierEnd )
 		{
 			FreeCarrier( c );
@@ -1628,6 +2035,13 @@ void ExpForce_RunFrame( void )
 		else if ( c->carrier && ( level.framenum + i ) % 8 == 0 )
 		{	// who came near, and who joined
 			Viewers( c, &g_entities[c->carrier], qfalse );
+		}
+	}
+	for ( i = 0; i < level.num_entities; i++ )
+	{
+		if ( g_entities[i].inuse && g_entities[i].client )
+		{
+			StatusFrame( &g_entities[i] );
 		}
 	}
 	SendState( level.framenum % level.maxclients );
@@ -1731,7 +2145,8 @@ void ExpForce_Init( void )
 	memset( hitSound, 0, sizeof( hitSound ) );
 	memset( hitEffect, 0, sizeof( hitEffect ) );
 	memset( beams, 0, sizeof( beams ) );
-	numCarriers = 0;
+	numCarriers = shieldHitSound = 0;
+	trap->Cvar_Register( &control, "g_expandedforcepowers_control", "1", CVAR_ARCHIVE );		// stuns and roots on players too, 0 = NPCs only
 	mode = g_expandedforcepowers_mode.integer < 0 || g_expandedforcepowers_mode.integer > 2 ? 0 : g_expandedforcepowers_mode.integer;
 	BG_ExpForce_LoadFiles();
 	if ( !BG_ExpForce_Activate( mode, g_expandedforcepowers_profile.string ) )
@@ -1756,6 +2171,10 @@ void ExpForce_Init( void )
 		hitEffect[net] = v ? OwnNumber( d, v->fallback[EFV_IMPACT], CS_EFFECTS, MAX_FX, &impacts ) : 0;
 		beams[net] = v ? v->beam : EFB_NONE;
 		onEach[net] = v && ( v->fx[EFV_ARC][0] || v->fx[EFV_IMPACT][0] || v->fx[EFV_TARGET][0] ) ? qtrue : qfalse;
+		if ( d->shield && !shieldHitSound )
+		{
+			shieldHitSound = OwnNumber( d, "sound/weapons/force/protecthit", CS_SOUNDS, MAX_SOUNDS, &sounds );
+		}
 	}
 	on = qtrue;
 	scalesSeen = Scales();
@@ -2010,11 +2429,11 @@ static void Reload( void )
 
 static void Command( void )
 {
-	static const char usage[] = "expforce list | inspect <power> | casts | give <who> <power> | take <who> <power> | class <who> <classes|none> |\n"
+	static const char usage[] = "expforce list | inspect <power> | casts | states | give <who> <power> | take <who> <power> | class <who> <classes|none> |\n"
 		"         cast <who> <power> [at whom] | stop <who|all> | reload | validate";
 	char		what[32], a[MAX_TOKEN_CHARS], b[MAX_TOKEN_CHARS], c[MAX_TOKEN_CHARS];
 	gentity_t	*ent, *at = NULL;
-	int			net, i;
+	int			net, i, n;
 
 	trap->Argv( 1, what, sizeof( what ) );
 	trap->Argv( 2, a, sizeof( a ) );
@@ -2067,7 +2486,7 @@ static void Command( void )
 	}
 	else if ( !Q_stricmp( what, "casts" ) )
 	{
-		static const char *const states[] = { "", "cast", "channel", "travel", "done" };
+		static const char *const states[] = { "", "cast", "channel", "travel", "active", "done" };
 		for ( i = 0; i < MAX_CASTS; i++ )
 		{
 			if ( casts[i].state != ECS_FREE )
@@ -2077,6 +2496,33 @@ static void Command( void )
 			}
 		}
 		Reply( "%d entities", numCarriers );
+	}
+	else if ( !Q_stricmp( what, "states" ) )
+	{
+		static const char *const kinds[EST_NUM] = { "stun", "root", "slow", "over time", "shield" };
+		for ( i = 0; i < level.num_entities; i++ )
+		{
+			if ( !g_entities[i].inuse || !g_entities[i].client )
+			{
+				continue;
+			}
+			if ( Marked( &g_entities[i] ) )
+			{
+				Reply( "%d: ROTS rules, only damage reaches him", i );
+			}
+			for ( n = 0; n < EST_NUM; n++ )
+			{
+				const expStatus_t *s = Has( &g_entities[i], (expStatusKind_t)n );
+				if ( s )
+				{
+					Reply( "%d: %s of %s by %d, %d ms left, value %d", i, kinds[n], BG_ExpForce_NetName( s->net ), s->caster, s->end - level.time, s->value );
+				}
+			}
+			if ( ents[i].guard > level.time || ents[i].shieldLock > level.time )
+			{
+				Reply( "%d: cannot be held for %d ms, no other shield for %d ms", i, Q_max( ents[i].guard - level.time, 0 ), Q_max( ents[i].shieldLock - level.time, 0 ) );
+			}
+		}
 	}
 	else if ( !Q_stricmp( what, "bots" ) )
 	{

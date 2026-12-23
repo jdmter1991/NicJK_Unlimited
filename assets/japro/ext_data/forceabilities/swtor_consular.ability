@@ -80,6 +80,8 @@ ability swtor_telekinetic_throw
 	arc				270		src
 	aim				25		nicjk
 	move			free	nicjk
+	slow			50		src	// for stronger enemies than standard, the others are rooted there
+	slow_ms			3000	src	// again with each tick
 
 	cost_tick		10		src
 	damage_tick		12		nicjk	// as swtor_force_lightning
@@ -223,6 +225,9 @@ ability swtor_telekinetic_wave
 	arc				270		src
 	aim				25		nicjk
 	move			free	nicjk
+	root_ms			500		src	// from its description, the record has no such action
+	slow			50		src	// the same
+	slow_ms			6000	src	// the same
 
 	cost			35		nicjk
 	damage			24		nicjk
@@ -250,4 +255,153 @@ visual swtor_telekinetic_wave
 	caster			"abilities/jedi_consular/jc_telekineticblast_cast"
 	arc				"abilities/jedi_consular/jc_telekinetic_wave_target"
 	fallback		impact "concussion/explosion"
+}
+
+ability swtor_mind_crush
+{
+	name			"Mind Crush"
+	source			"abl.jedi_consular.mind_blast" 16141001562404555545
+	provenance		"whether its ticks are 6 or 7 is not known: 6 here, the first after one second"
+	visual			swtor_mind_crush
+
+	kind			cast
+	target			enemy
+	power			telepathy
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			2000	src
+	recovery_ms		400		nicjk
+	cooldown_ms		15000	src
+	range			930		calc
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	over_ms			6000	src
+	over_tick_ms	1000	src
+
+	cost			30		nicjk
+	damage			15		nicjk
+	damage_over		3		calc	// 0.028 in each tick, without the coefficient 0.28
+
+	mode 1
+	{
+		cost		40		src
+		damage		12		calc	// 0.097 to 0.137, without the coefficient 1.17
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCEGRIP1
+	anim_cast_ms	650
+	anim_loop		BOTH_FORCEGRIP_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/distract"
+
+	bot_weight		40
+	bot_min			250
+}
+
+visual swtor_mind_crush
+{
+	caster			"abilities/jedi_consular/jc_mindblast_cast"
+	arc				"abilities/jedi_consular/jc_mindcrush_instant_cast_01"
+	target			"abilities/jedi_consular/jc_mindcrush_target"	// at the head, as long as it hurts
+}
+
+ability swtor_force_stun
+{
+	name			"Force Stun"
+	source			"abl.jedi_consular.force_stun" 16140914397994638723
+	provenance		"SWTOR's resolve is on its server: the time without a stun afterwards is ours"
+	visual			swtor_force_stun
+
+	kind			instant
+	target			enemy
+	power			grip
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			400		src:16141040295257212201	// note 12
+	recovery_ms		400		nicjk
+	cooldown_ms		30000	nicjk
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	stun_ms			1500	nicjk
+
+	cost			30		nicjk
+	damage			10		nicjk
+
+	mode 1
+	{
+		cooldown_ms	60000	src
+		stun_ms		4000	src
+		cost		10		src
+		damage		7		calc	// 0.049 to 0.089, without the coefficient 0.69
+	}
+
+	anim_cast		BOTH_FORCEGRIP1
+	anim_cast_ms	400
+	sound_start		"sound/weapons/force/grip"
+
+	bot_weight		35
+	bot_min			0
+}
+
+visual swtor_force_stun
+{
+	caster			"abilities/jedi_consular/jc_force_slow_cast"
+	target			"199"	// the effect has only a number for a name
+}
+
+ability swtor_force_armor
+{
+	name			"Force Armor"
+	source			"abl.jedi_consular.force_armor" 16141160411403862478
+	provenance		"Kinetic Collapse, Resonating Restitution and the healing of its talents are left out"
+	visual			swtor_force_armor
+
+	kind			instant
+	target			ally	// nobody at the crosshair: himself
+	power			protect
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			defense
+
+	cast_ms			467		src:16141046091986241996	// note 12
+	recovery_ms		300		nicjk
+	cooldown_ms		0		src
+	range			930		calc
+	arc				360		src
+	aim				15		nicjk
+	move			free	nicjk
+	shield_ms		30000	src
+	shield_lock_ms	20000	src	// so long nobody can give him another one, Static Barrier included
+
+	cost			35		nicjk
+	shield			25		nicjk
+
+	mode 1
+	{
+		cost		55		src
+		shield		13		calc	// 0.134, without the coefficient 2.68
+	}
+
+	anim_cast		BOTH_FORCEPULL
+	anim_cast_ms	467
+	sound_start		"sound/weapons/force/protect"
+
+	bot_weight		40
+}
+
+visual swtor_force_armor
+{
+	arc				"abilities/jedi_consular/jc_forcearmor_cast_01"
+	target			"abilities/jedi_consular/jc_forcearmor_cast_bubble_02"
 }
