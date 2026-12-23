@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // cg_players.c -- handle the media and animation for player entities
 #include "cg_local.h"
 #include "game/bg_campaign.h"
+#include "game/bg_campaign_maps.h"
 #include "ghoul2/G2.h"
 #include "game/bg_saga.h"
 #include "game/bg_animremap.h"
@@ -16075,6 +16076,54 @@ static void CG_CampaignHandModel( centity_t *cent )
 		trap->G2API_CleanGhoul2Models( &prop );
 }
 
+// SP loops force/heal2 on the chest for up to three seconds. The MP
+// effect API has no matching stop call, so issue one burst per repeat
+// while the power is active. This also handles a remote player cancelling.
+typedef struct {
+	int end, next;
+} campaignHealPulse_t;
+static campaignHealPulse_t campaignHealPulse[MAX_GENTITIES];
+
+static void CG_CampaignHeal( centity_t *cent )
+{
+	const entityState_t *state = &cent->currentState;
+	campaignHealPulse_t *pulse = &campaignHealPulse[state->number];
+	int bolt, effect;
+
+	if ( !(state->forcePowersActive & (1 << FP_HEAL)) || (state->eFlags & EF_DEAD) )
+	{
+		pulse->end = 0;
+		return;
+	}
+	if ( !pulse->end || cg.time < pulse->end - 3000 )
+	{
+		const char *map = cgs.rawmapname;
+		int i;
+		if ( !Q_stricmpn( map, "maps/", 5 ) )
+			map += 5;
+		for ( i = 0; i < ARRAY_LEN( academyMaps ); i++ )
+		{
+			if ( !Q_stricmp( map, academyMaps[i].map ) )
+				break;
+		}
+		if ( i == ARRAY_LEN( academyMaps ) )
+			return;
+		pulse->next = cg.time;
+		pulse->end = cg.time + 3000;
+	}
+	if ( cg.time < pulse->next || cg.time >= pulse->end || !cent->ghoul2 )
+		return;
+
+	// Retain the cadence from heal2.efx without replaying missed bursts.
+	pulse->next += ( ( cg.time - pulse->next ) / 300 + 1 ) * 300;
+	bolt = trap->G2API_AddBolt( cent->ghoul2, 0, "thoracic" );
+	if ( bolt < 0 )
+		return;
+	effect = trap->FX_RegisterEffect( "force/heal2" );
+	if ( effect > 0 )
+		trap->FX_PlayBoltedEffectID( effect, cent->lerpOrigin, cent->ghoul2, bolt, state->number, 0, 0, qtrue );
+}
+
 void CG_Player( centity_t *cent ) {
 	clientInfo_t	*ci;
 	refEntity_t		legs;
@@ -19620,6 +19669,9 @@ stillDoSaber:
 
 		trap->R_AddRefEntityToScene( &legs );
 	}
+	if ( cgs.gametype == GT_SINGLE_PLAYER )
+		CG_CampaignHeal( cent );
+
 	//For now, these two are using the old shield shader. This is just so that you
 	//can tell it apart from the JM/duel shaders, but it's still very obvious.
 	if (cent->currentState.forcePowersActive & (1 << FP_PROTECT))
@@ -19879,6 +19931,8 @@ void CG_ResetPlayerEntity( centity_t *cent )
 	clientInfo_t *ci;
 	int i = 0;
 	int j = 0;
+
+	campaignHealPulse[cent->currentState.number].end = 0;
 
 //	cent->errorTime = -99999;		// guarantee no error decay added
 //	cent->extrapolated = qfalse;

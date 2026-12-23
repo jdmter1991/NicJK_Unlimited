@@ -2570,12 +2570,34 @@ int Pickup_Weapon (gentity_t *ent, gentity_t *other) {
 
 //======================================================================
 
+extern qboolean G_CampaignIsAcademy( void );
+
+// SP's ext_data/items.dat has different supplies from MP. Keep the
+// shared item table intact for other modes and for client prediction.
+static int AcademySupplyAmount( const gitem_t *item )
+{
+	if ( G_CampaignIsAcademy() && item->classname )
+	{
+		if ( !Q_stricmp( item->classname, "item_medpak_instant" ) )
+			return 20;
+		if ( !Q_stricmp( item->classname, "item_shield_lrg_instant" ) )
+			return 50;
+	}
+	return item->quantity;
+}
+
+static qboolean AcademyConsumable( const gitem_t *item )
+{
+	return item && G_CampaignIsAcademy() && ( item->giType == IT_ARMOR ||
+		item->giType == IT_HEALTH || item->giType == IT_AMMO ) ? qtrue : qfalse;
+}
+
 int Pickup_Health (gentity_t *ent, gentity_t *other) {
 	int			max;
 	int			quantity;
 
 	// small and mega healths will go over the max
-	if ( ent->item->quantity != 5 && ent->item->quantity != 100 ) {
+	if ( G_CampaignIsAcademy() || ( ent->item->quantity != 5 && ent->item->quantity != 100 ) ) {
 		max = other->client->ps.stats[STAT_MAX_HEALTH];
 	} else {
 		max = other->client->ps.stats[STAT_MAX_HEALTH] * 2;
@@ -2584,7 +2606,7 @@ int Pickup_Health (gentity_t *ent, gentity_t *other) {
 	if ( ent->count ) {
 		quantity = ent->count;
 	} else {
-		quantity = ent->item->quantity;
+		quantity = AcademySupplyAmount( ent->item );
 	}
 
 	other->health += quantity;
@@ -2609,10 +2631,12 @@ int Pickup_Health (gentity_t *ent, gentity_t *other) {
 
 int Pickup_Armor( gentity_t *ent, gentity_t *other )
 {
-	other->client->ps.stats[STAT_ARMOR] += ent->item->quantity;
-	if ( other->client->ps.stats[STAT_ARMOR] > other->client->ps.stats[STAT_MAX_HEALTH] * ent->item->giTag )
+	const int limit = other->client->ps.stats[STAT_MAX_HEALTH] *
+		( G_CampaignIsAcademy() ? 1 : ent->item->giTag );
+	other->client->ps.stats[STAT_ARMOR] += AcademySupplyAmount( ent->item );
+	if ( other->client->ps.stats[STAT_ARMOR] > limit )
 	{
-		other->client->ps.stats[STAT_ARMOR] = other->client->ps.stats[STAT_MAX_HEALTH] * ent->item->giTag;
+		other->client->ps.stats[STAT_ARMOR] = limit;
 	}
 
 	if (g_showHealth.integer)
@@ -2779,6 +2803,12 @@ void Touch_Item(gentity_t *ent, gentity_t *other, trace_t *trace) {
 			}
 		}
 	}
+
+	// The JK2 rules can allow overshields. Never spend an Academy
+	// pickup when the player already has full protection.
+	if ( ent->item->giType == IT_ARMOR && G_CampaignIsAcademy() &&
+		other->client->ps.stats[STAT_ARMOR] >= other->client->ps.stats[STAT_MAX_HEALTH] )
+		return;
 
 	// the same pickup rules are used for client side and server side
 	if (!BG_CanItemBeGrabbed(level.gametype, &ent->s, &other->client->ps)) {
@@ -2958,6 +2988,21 @@ void Touch_Item(gentity_t *ent, gentity_t *other, trace_t *trace) {
 
 	// fire item targets
 	G_UseTargets (ent, other);
+
+	// An Academy pickup is consumed once. Keep its event for the
+	// snapshot, then release the slot instead of starting an MP timer.
+	if ( !ent->inuse )
+		return;
+	if ( AcademyConsumable( ent->item ) )
+	{
+		ent->r.svFlags |= SVF_NOCLIENT;
+		ent->s.eFlags |= EF_NODRAW;
+		ent->r.contents = 0;
+		ent->freeAfterEvent = qtrue;
+		ent->nextthink = 0;
+		ent->think = NULL;
+		return;
+	}
 
 	// wait of -1 will not respawn
 	if ( ent->wait == -1 ) {

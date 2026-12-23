@@ -1,0 +1,5 @@
+"Animations","From","To","Opening menu","Screens visited","Profile","Guarded hilt","3D preview","Learned style","Protect at menu","Protect on arrival","Metal bolts","Power cells","Thermals","Stock ammo matched","Arrival cameras","Destination result","Health at exit"
+"Vanilla","yavin2","t1_sour","+ingameGotoTier","map / brief / force / gear","verified","saber_sidious_hd","n/a","n/a","0","1","300","300","10","no","23 / 24 / 25 / 26","+ingameMissionSelect","73"
+"Model","academy3","t2_rogue","+saberstyleMenu","style / map / brief / force / gear","verified","saber_sidious_hd","n/a","1","1","2","300","300","10","no","53 / 55 / 54","+ingameMissionSelect","66"
+"Model","academy5","t3_bounty","+saberMenu","saber / style / map / brief / force / gear","verified","saber_sidious_hd","loaded","1","1","2","300","300","10","no","77 / 78","+ingameMissionSelect","100"
+"Vanilla","academy5","t3_bounty","+saberMenu","saber / style / map / brief / force / gear","verified","saber_sidious_hd","loaded","1","1","2","300","300","10","no","77 / 78","+ingameMissionSelect","100"

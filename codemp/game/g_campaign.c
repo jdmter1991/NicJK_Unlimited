@@ -1332,6 +1332,17 @@ static int Campaign_KnownStyles( int n ) {
 	return Campaign_Saber( n ).known | (1 << SS_MEDIUM);
 }
 
+// A zero hilt already means "use the player's configured saber" in saves.
+// Offer it for custom single blades only. An earlier campaign override is
+// independent of userinfo and must not silently revert to another hilt.
+static qboolean Campaign_KeepCustomHilt( int n ) {
+	const gclient_t *cl = g_entities[n].client;
+	if ( !cl || G_CampaignHilt( n, 0 ) || cl->saber[1].model[0] ) return qfalse;
+	const saberInfo_t *s = &cl->saber[0];
+	return s->name[0] && s->model[0] && s->type == SABER_SINGLE && s->numBlades == 1 &&
+		!(s->stylesForbidden & CAMPAIGN_SINGLE_STYLES) && Q_stricmpn( s->name, "single_", 7 ) ? qtrue : qfalse;
+}
+
 static void Campaign_MenuInfo( char *info ) {
 	char maps[192] = "", ranks[8 * MAX_CLIENTS + 1], ready[MAX_CLIENTS + 1];
 	int mask = 0;
@@ -1362,6 +1373,12 @@ static void Campaign_MenuInfo( char *info ) {
 		known[level.maxclients] = 0;
 		Info_SetValueForKey( info, "learn", va( "%d", campaignMenu.training ) );
 		Info_SetValueForKey( info, "styles", known );
+		if ( campaignMenu.training == 2 ) {
+			char keep[MAX_CLIENTS + 1];
+			for ( int i = 0; i < level.maxclients; ++i ) keep[i] = Campaign_KeepCustomHilt( i ) ? '1' : '0';
+			keep[level.maxclients] = 0;
+			Info_SetValueForKey( info, "keep", keep );
+		}
 	}
 	Info_SetValueForKey( info, "maps", maps );
 	Info_SetValueForKey( info, "tier", va( "%d", mask ) );
@@ -1676,7 +1693,7 @@ static qboolean Campaign_TrainingPick( gentity_t *ent, const int *args, campaign
 	pick->hilt[0] = args[1]; pick->color[0] = args[2];
 	pick->hilt[1] = args[3]; pick->color[1] = args[4];
 	if ( !Campaign_ValidSaber( pick ) ) return qfalse;
-	if ( campaignMenu.training == 2 ) return pick->hilt[0] ? qtrue : qfalse;
+	if ( campaignMenu.training == 2 ) return pick->hilt[0] ? qtrue : Campaign_KeepCustomHilt( n );
 	if ( pick->hilt[0] ) return qfalse;
 	// A dual/staff MP profile cannot express Academy 3's single-saber lesson.
 	if ( ent->client->saber[1].model[0] || ent->client->saber[0].numBlades > 1 ) {

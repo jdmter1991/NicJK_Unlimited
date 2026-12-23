@@ -686,12 +686,32 @@ int ForcePowerUsableOn(gentity_t *attacker, gentity_t *other, forcePowers_t forc
 	return 1;
 }
 
+extern qboolean G_CampaignIsAcademy( void );
+
+// Academy charges once when Protect starts. Rank changes the casting
+// animation and duration. Absorb may stay up, but Rage must stop.
+static int AcademyProtectCost( int overrideAmt )
+{
+	return overrideAmt ? overrideAmt : 30;
+}
+
+static int AcademyProtectDuration( int rank )
+{
+	return rank == FORCE_LEVEL_3 ? 20000 : rank == FORCE_LEVEL_2 ? 15000 : 10000;
+}
+
 qboolean WP_ForcePowerAvailable( gentity_t *self, forcePowers_t forcePower, int overrideAmt )
 {
+	if ( forcePower == FP_PROTECT && G_CampaignIsAcademy() )
+		return self->client->ps.fd.forcePower >= AcademyProtectCost( overrideAmt ) ? qtrue : qfalse;
 	if ( JK2SABER() && !self->NPC ) { return WP_ForcePowerAvailable_JK2(self, forcePower); } // JK2 1.02 (w_force_jk2.c)
 	int drain = overrideAmt ? overrideAmt :
 				forcePowerNeeded[self->client->ps.fd.forcePowerLevel[forcePower]][forcePower];
 
+	if ( forcePower == FP_HEAL && G_CampaignIsAcademy() )
+	{
+		return self->client->ps.fd.forcePower >= ( overrideAmt ? overrideAmt : 20 ) ? qtrue : qfalse;
+	}
 	if (self->client->ps.stats[STAT_RESTRICTIONS] & JAPRO_RESTRICT_BHOP) {
 		if ((forcePower == FP_SPEED) || (forcePower == FP_RAGE))
 			return qfalse;
@@ -1152,7 +1172,9 @@ void WP_ForcePowerStart( gentity_t *self, forcePowers_t forcePower, int override
 	case FP_PROTECT:
 		hearable = qtrue;
 		hearDist = 256;
-		if (JK2O_TWEAKWEAPONS & WT_TRIBES)
+		if ( G_CampaignIsAcademy() )
+			duration = AcademyProtectDuration( self->client->ps.fd.forcePowerLevel[FP_PROTECT] );
+		else if (JK2O_TWEAKWEAPONS & WT_TRIBES)
 			duration = 60000; //unlimited length in tribes?
 		else
 			duration = 20000;
@@ -1231,7 +1253,19 @@ void WP_ForcePowerStart( gentity_t *self, forcePowers_t forcePower, int override
 		self->client->ps.otherSoundTime = level.time + 100;
 	}
 
+	// An Academy heal spends Force once per tick. Repeated casts keep
+	// the previous tick deadline and do not pay an MP activation charge.
+	if ( forcePower == FP_HEAL && G_CampaignIsAcademy() )
+	{
+		return;
+	}
 	self->client->ps.fd.forcePowerDebounce[forcePower] = 0;
+	if ( forcePower == FP_PROTECT && G_CampaignIsAcademy() )
+	{
+		if ( !self->NPC )
+			self->client->ps.fd.forcePower -= AcademyProtectCost( overrideAmt );
+		return;
+	}
 
 	if ((int)forcePower == FP_SPEED && self->client->sess.raceMode) {
 		BG_ForcePowerDrain(&self->client->ps, forcePower, 75);
@@ -1562,6 +1596,114 @@ static gentity_t *G_SithKissHolder( gentity_t *victim )
 	return NULL;
 }
 
+// Academy uses a sustained power. The MP and Outcast paths keep their
+// existing activation cost, immediate healing and saber animation.
+static int AcademyHealLimit( const gentity_t *self )
+{
+	if ( self->s.number >= MAX_CLIENTS )
+	{
+		return 25;
+	}
+	return g_npcspskill.integer == 0 ? 75 : g_npcspskill.integer == 1 ? 50 : 25;
+}
+
+static void AcademyHealPose( gentity_t *self, int parts, int anim )
+{
+	playerState_t *ps = &self->client->ps;
+	G_SetAnim( self, &self->client->pers.cmd, parts, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, 0 );
+	ps->saberMove = LS_READY;
+	ps->saberBlocked = BLOCKED_NONE;
+}
+
+static void AcademyStartHeal( gentity_t *self )
+{
+	playerState_t *ps = &self->client->ps;
+	if ( self->painDebounceTime > level.time || ( ps->weaponTime && ps->weapon != WP_NONE )
+		|| ps->saberLockTime > level.time || ps->fd.forcePower < 20 )
+	{
+		return;
+	}
+	WP_ForcePowerStart( self, FP_HEAL, 0 );
+	if ( !( ps->fd.forcePowersActive & (1 << FP_HEAL) ) )
+	{
+		return;
+	}
+	ps->fd.forceHealAmount = 0;
+	if ( ps->fd.forcePowerLevel[FP_HEAL] == FORCE_LEVEL_1 )
+	{
+		AcademyHealPose( self, SETANIM_BOTH, BOTH_FORCEHEAL_START );
+		ps->legsTimer = ps->torsoTimer = 200 * AcademyHealLimit( self ) + 2000;
+		G_SPSaberOff( self );
+	}
+	G_Sound( self, CHAN_ITEM, G_SoundIndex( "sound/weapons/force/heal.mp3" ) );
+}
+
+static void AcademyEndHeal( gentity_t *self )
+{
+	playerState_t *ps = &self->client->ps;
+	if ( ps->fd.forcePowerLevel[FP_HEAL] == FORCE_LEVEL_1 )
+	{
+		int parts = 0;
+		if ( ps->legsAnim == BOTH_FORCEHEAL_START )
+			parts |= SETANIM_LEGS;
+		if ( ps->torsoAnim == BOTH_FORCEHEAL_START )
+			parts |= SETANIM_TORSO;
+		if ( parts )
+			AcademyHealPose( self, parts, BOTH_FORCEHEAL_STOP );
+	}
+}
+
+static void AcademyRunHeal( gentity_t *self, const usercmd_t *cmd )
+{
+	playerState_t *ps = &self->client->ps;
+	const int rank = ps->fd.forcePowerLevel[FP_HEAL];
+	const int remaining = ps->stats[STAT_MAX_HEALTH] - self->health;
+
+	if ( self->health <= 0 || !rank )
+	{
+		WP_ForcePowerStop( self, FP_HEAL );
+		return;
+	}
+	if ( remaining <= 0 || ps->fd.forceHealAmount >= AcademyHealLimit( self ) )
+	{
+		// Avoid replacing the current ICARUS line with a recovery sound.
+		if ( self->s.number < MAX_CLIENTS && !trap->ICARUS_TaskIDPending( (sharedEntity_t *)self, TID_CHAN_VOICE ) )
+		{
+			char info[MAX_INFO_STRING];
+			trap->GetUserinfo( self->s.number, info, sizeof( info ) );
+			const char sex = Info_ValueForKey( info, "sex" )[0];
+			G_Sound( self, CHAN_VOICE, G_SoundIndex( va( "sound/weapons/force/heal%d_%c.mp3",
+				Q_irand( 1, 4 ), sex == 'f' || sex == 'F' ? 'f' : 'm' ) ) );
+		}
+		WP_ForcePowerStop( self, FP_HEAL );
+		return;
+	}
+	if ( ( rank < FORCE_LEVEL_3 && ( (cmd->buttons & (BUTTON_ATTACK|BUTTON_ALT_ATTACK))
+		|| self->painDebounceTime > level.time || (ps->weaponTime && ps->weapon != WP_NONE) ) )
+		|| ( rank == FORCE_LEVEL_1 && (cmd->rightmove || cmd->forwardmove || cmd->upmove > 0) ) )
+	{
+		WP_ForcePowerStop( self, FP_HEAL );
+		return;
+	}
+	// The SP scheduler tests strictly after the deadline, even at rank 3.
+	if ( ps->fd.forcePowerDebounce[FP_HEAL] < level.time )
+	{
+		if ( ps->fd.forcePower < 4 )
+		{
+			WP_ForcePowerStop( self, FP_HEAL );
+			return;
+		}
+		int amount = AcademyHealLimit( self ) / 25;
+		if ( amount > remaining )
+			amount = remaining;
+		self->health += amount;
+		ps->fd.forceHealAmount += amount;
+		ps->fd.forcePowerDebounce[FP_HEAL] = level.time + (rank > FORCE_LEVEL_2 ? 50 : 200);
+		if ( !self->NPC )
+			ps->fd.forcePower -= 4;
+	}
+}
+
 void ForceHeal( gentity_t *self )
 {
 	if ( JK2SABER() && !self->NPC ) { ForceHeal_JK2(self); return; } // JK2 1.02 (w_force_jk2.c)
@@ -1580,6 +1722,11 @@ void ForceHeal( gentity_t *self )
 		return;
 	}
 
+	if ( G_CampaignIsAcademy() )
+	{
+		AcademyStartHeal( self );
+		return;
+	}
 	if (self->client->ps.fd.forcePowerLevel[FP_HEAL] == FORCE_LEVEL_3)
 	{
 		self->health += 25; //This was 50, but that angered the Balance God.
@@ -2011,6 +2158,47 @@ void ForceSeeing( gentity_t *self )
 	G_Sound( self, TRACK_CHANNEL_5, seeLoopSound );
 }
 
+static void AcademyStartProtect( gentity_t *self )
+{
+	playerState_t *ps = &self->client->ps;
+	const int rank = ps->fd.forcePowerLevel[FP_PROTECT];
+	const int otherPowers = (1 << FP_SPEED) | (1 << FP_ABSORB) | (1 << FP_SEE);
+
+	if ( ps->fd.forcePowersActive & (1 << FP_RAGE) )
+		WP_ForcePowerStop( self, FP_RAGE );
+	ps->forceAllowDeactivateTime = level.time + ( (ps->fd.forcePowersActive & otherPowers) ? 500 : 1500 );
+	WP_ForcePowerStart( self, FP_PROTECT, 0 );
+	if ( !(ps->fd.forcePowersActive & (1 << FP_PROTECT)) )
+		return;
+
+	G_Sound( self, CHAN_ITEM, G_SoundIndex( "sound/weapons/force/protect.mp3" ) );
+	G_Sound( self, TRACK_CHANNEL_3, protectLoopSound );
+	if ( ps->saberLockTime >= level.time || rank >= FORCE_LEVEL_3 )
+		return;
+	if ( rank == FORCE_LEVEL_1 && ps->groundEntityNum != ENTITYNUM_NONE )
+	{
+		VectorClear( ps->velocity );
+		if ( self->NPC )
+		{
+			VectorClear( ps->moveDir );
+			ps->speed = 0;
+		}
+	}
+	G_SetAnim( self, &self->client->pers.cmd, rank == FORCE_LEVEL_1 ? SETANIM_BOTH : SETANIM_TORSO,
+		rank == FORCE_LEVEL_1 ? BOTH_FORCE_PROTECT : BOTH_FORCE_PROTECT_FAST,
+		SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, 0 );
+	ps->weaponTime = ps->torsoTimer;
+	if ( rank == FORCE_LEVEL_1 )
+	{
+		ps->pm_flags |= PMF_TIME_KNOCKBACK;
+		ps->pm_time = ps->torsoTimer;
+		if ( self->NPC )
+			self->painDebounceTime = level.time + ps->torsoTimer;
+		else
+			self->aimDebounceTime = level.time + ps->torsoTimer;
+	}
+}
+
 void ForceProtect( gentity_t *self )
 {
 	if ( self->health <= 0 )
@@ -2022,7 +2210,7 @@ void ForceProtect( gentity_t *self )
 		(self->client->ps.fd.forcePowersActive & (1 << FP_PROTECT)) )
 	{
 		WP_ForcePowerStop( self, FP_PROTECT );
-		if (JK2O_TWEAKWEAPONS & WT_TRIBES) {
+		if (!G_CampaignIsAcademy() && (JK2O_TWEAKWEAPONS & WT_TRIBES)) {
 			self->client->ps.fd.forcePowerDebounce[FP_PROTECT] = level.time + 1000; //fix that?
 		}
 		return;
@@ -2030,6 +2218,11 @@ void ForceProtect( gentity_t *self )
 
 	if ( !WP_ForcePowerUsable( self, FP_PROTECT ) )
 	{
+		return;
+	}
+	if ( G_CampaignIsAcademy() )
+	{
+		AcademyStartProtect( self );
 		return;
 	}
 
@@ -2221,7 +2414,37 @@ void ForceLightning( gentity_t *self )
 	WP_ForcePowerStart( self, FP_LIGHTNING, 500 );
 }
 
-void ForceLightningDamage(gentity_t* self, gentity_t* traceEnt, vec3_t dir, vec3_t impactPoint) // Niksata Edit
+// OpenJK wp_saber.cpp measures range to the target bounds and aim
+// to their center. Lower ranks use the direct trace instead.
+static int AcademyLightningDamage( const playerState_t *ps, float dist, float dot )
+{
+	int damage;
+	if ( ps->fd.forcePowerLevel[FP_LIGHTNING] <= FORCE_LEVEL_2 )
+		return Q_irand( 1, 3 );
+
+	damage = 1;
+	damage += dist < 100.0f ? 2 : dist < 200.0f ? 1 : 0;
+	damage += dot > 0.9f ? 2 : dot > 0.7f ? 1 : 0;
+	if ( ps->torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING ||
+		ps->torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START ||
+		ps->torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD ||
+		ps->torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE )
+		damage *= 2;
+	return damage;
+}
+
+static int AcademyLightningAfterAbsorb( int damage, int rank )
+{
+	switch ( rank )
+	{
+	case 0: return 0;
+	case 1: return damage / 4;
+	case 2: return damage / 2;
+	default: return damage;
+	}
+}
+
+static void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, float dist, float dot, vec3_t impactPoint )
 {
 	self->client->dangerTime = level.time;
 	self->client->ps.eFlags &= ~EF_INVULNERABLE;
@@ -2252,8 +2475,11 @@ void ForceLightningDamage(gentity_t* self, gentity_t* traceEnt, vec3_t dir, vec3
 				//[JAPRO - Serverside - Saber - Tweak force lightning - Start]
 				int	dmg;
 				int modPowerLevel = -1;
+				const qboolean academy = !self->NPC && traceEnt->s.eType == ET_NPC && G_CampaignIsAcademy();
 
-				if (JK2O_FIXLIGHTNING > 1)//2,3 has nerfed dmg
+				if ( academy )
+					dmg = AcademyLightningDamage( &self->client->ps, dist, dot );
+				else if (JK2O_FIXLIGHTNING > 1)//2,3 has nerfed dmg
 					dmg = 1;
 				else
 					dmg = Q_irand(1, 2);
@@ -2274,7 +2500,9 @@ void ForceLightningDamage(gentity_t* self, gentity_t* traceEnt, vec3_t dir, vec3
 					modPowerLevel = WP_AbsorbConversion(traceEnt, traceEnt->client->ps.fd.forcePowerLevel[FP_ABSORB], self, FP_LIGHTNING, self->client->ps.fd.forcePowerLevel[FP_LIGHTNING], 1);
 				}
 
-				if (modPowerLevel != -1)
+				if ( academy )
+					dmg = AcademyLightningAfterAbsorb( dmg, modPowerLevel );
+				else if (modPowerLevel != -1)
 				{
 					if (!modPowerLevel)
 					{
@@ -2309,7 +2537,8 @@ void ForceLightningDamage(gentity_t* self, gentity_t* traceEnt, vec3_t dir, vec3
 				if (dmg && !blocked)
 				{
 					//rww - Shields can now absorb lightning too.
-					G_Damage(traceEnt, self, self, dir, impactPoint, dmg, 0, MOD_FORCE_DARK);
+					G_Damage( traceEnt, self, self, dir, impactPoint, dmg,
+						academy ? DAMAGE_JA_LIGHTNING : 0, MOD_FORCE_DARK );
 				}
 
 				if (traceEnt->client)
@@ -2440,7 +2669,7 @@ void ForceShootLightning( gentity_t *self )
 			}
 
 			// ok, we are within the radius, add us to the incoming list
-			ForceLightningDamage( self, traceEnt, dir, ent_org );
+			ForceLightningDamage( self, traceEnt, dir, dist, dot, ent_org );
 		}
 	}
 	else
@@ -2454,7 +2683,7 @@ void ForceShootLightning( gentity_t *self )
 		}
 
 		traceEnt = &g_entities[tr.entityNum];
-		ForceLightningDamage( self, traceEnt, forward, tr.endpos );
+		ForceLightningDamage( self, traceEnt, forward, 0, 0, tr.endpos );
 	}
 }
 
@@ -4660,6 +4889,10 @@ void WP_ForcePowerStop( gentity_t *self, forcePowers_t forcePower )
 	switch( (int)forcePower )
 	{
 	case FP_HEAL:
+		if ( G_CampaignIsAcademy() && (self->client->ps.fd.forcePowersActive & (1 << FP_HEAL)) )
+		{
+			AcademyEndHeal( self );
+		}
 		self->client->ps.fd.forceHealAmount = 0;
 		self->client->ps.fd.forceHealTime = 0;
 		break;
@@ -5179,6 +5412,11 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 	switch( (int)forcePower )
 	{
 	case FP_HEAL:
+		if ( G_CampaignIsAcademy() )
+		{
+			AcademyRunHeal( self, cmd );
+			break;
+		}
 		if (self->client->ps.fd.forcePowerLevel[FP_HEAL] == FORCE_LEVEL_1)
 		{
 			if (self->client->ps.velocity[0] || self->client->ps.velocity[1] || self->client->ps.velocity[2])
@@ -5416,6 +5654,8 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 	case FP_SABERTHROW:
 		break;
 	case FP_PROTECT:
+		if ( G_CampaignIsAcademy() )
+			break;
 		if (self->client->ps.fd.forcePowerDebounce[forcePower] < level.time)
 		{
 			BG_ForcePowerDrain( &self->client->ps, forcePower, 1 );
@@ -6177,7 +6417,6 @@ void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 	}
 
 	// Yavin removes Force Jump until the training script restores it.
-	extern qboolean G_CampaignIsAcademy( void );
 	if ( level.gametype != GT_SIEGE && ( self->NPC || !G_CampaignIsAcademy() ) )
 	{
 		if (!(self->client->ps.fd.forcePowersKnown & (1 << FP_LEVITATION)))

@@ -1764,6 +1764,7 @@ extern int gGAvoidDismember;
 #define DAMAGE_SABER_KNOCKBACK2		0x00020000	// Check the attacker's second saber for a knockbackScale
 #define DAMAGE_SABER_KNOCKBACK1_B2	0x00040000	// Check the attacker's first saber for a knockbackScale2
 #define DAMAGE_SABER_KNOCKBACK2_B2	0x00080000	// Check the attacker's second saber for a knockbackScale2
+#define DAMAGE_JA_LIGHTNING			0x00100000	// Separate SP lightning from grip without changing network MOD values
 //
 // g_exphysics.c
 //
@@ -2294,7 +2295,7 @@ void		NPC_TavionScepter_Precache( void );
 void		NPC_TavionSithSword_Precache( void );
 // NicJK campaign: SP's other classes
 void		AssassinDroid_ShieldOff( gentity_t *self );
-int			AssassinDroid_CheckArmor( gentity_t *ent, int damage, int mod );
+int			AssassinDroid_CheckArmor( gentity_t *ent, int damage, int mod, int dflags );
 void		SandCreature_ReleaseVictim( gentity_t *self );
 void		NPC_Rancor_Precache( void );
 void		NPC_MutantRancor_Precache( void );

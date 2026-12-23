@@ -4612,6 +4612,98 @@ void G_CheckForDismemberment(gentity_t *ent, gentity_t *enemy, vec3_t point, int
 	G_Dismember(ent, enemy, boltPoint, hitLocUse, 90, 0, deathAnim, postDeath);
 }
 
+extern qboolean G_CampaignIsAcademy( void );
+
+// SP breakables can reserve damage for an actor's targetname. Check the
+// attacker (the projectile owner), not the projectile or the activator.
+// The shield, saber-only and heavy-weapon checks run before this filter.
+static qboolean G_BreakableDamageAllowed( const gentity_t *target, gentity_t *attacker, int mod )
+{
+	const qboolean brush = (target->flags & FL_BBRUSH) ? qtrue : qfalse;
+	if ( !brush && (target->client || !target->NPC_targetname || !target->classname
+		|| Q_stricmp( target->classname, "misc_model_breakable" )) )
+		return qtrue;
+
+	if ( G_CampaignIsAcademy() )
+	{
+		if ( target->NPC_targetname && ( !attacker || !attacker->targetname
+			|| Q_stricmp( target->NPC_targetname, attacker->targetname ) ) )
+			return qfalse;
+		return qtrue;
+	}
+
+	// Multiplayer permits heavy Siege melee, but excludes ordinary melee,
+	// DEMP and pistol fire from breakable brushes.
+	if ( brush )
+	{
+		if ( mod == MOD_MELEE )
+			return G_HeavyMelee( attacker );
+		if ( mod == MOD_DEMP2 || mod == MOD_DEMP2_ALT
+			|| mod == MOD_BRYAR_PISTOL || mod == MOD_BRYAR_PISTOL_ALT )
+			return qfalse;
+	}
+	return qtrue;
+}
+
+// SP protects the incoming hit before armor. An alternate fire mode or
+// explosion may have a separate means of death in the MP protocol.
+static int G_AcademyProtectDamage( const gentity_t *target, const gentity_t *attacker, int damage, int mod )
+{
+	const int rank = target->client->ps.fd.forcePowerLevel[FP_PROTECT];
+	if ( damage <= 0 || !rank )
+		return damage;
+
+	switch ( mod )
+	{
+	case MOD_CRUSH:
+		if ( attacker && attacker->client )
+			return damage;
+		break;
+	case MOD_FALLING:
+		if ( target->NPC && (target->NPC->aiFlags & NPCAI_DIE_ON_IMPACT) )
+			return damage;
+		break;
+	case MOD_MELEE:
+	case MOD_SABER:
+	case MOD_BRYAR_PISTOL:
+	case MOD_BRYAR_PISTOL_ALT:
+	case MOD_BLASTER:
+	case MOD_TURBLAST:
+	case MOD_DISRUPTOR:
+	case MOD_DISRUPTOR_SPLASH:
+	case MOD_DISRUPTOR_SNIPER:
+	case MOD_BOWCASTER:
+	case MOD_REPEATER:
+	case MOD_REPEATER_ALT:
+	case MOD_REPEATER_ALT_SPLASH:
+	case MOD_DEMP2:
+	case MOD_DEMP2_ALT:
+	case MOD_FLECHETTE:
+	case MOD_FLECHETTE_ALT_SPLASH:
+	case MOD_ROCKET:
+	case MOD_ROCKET_SPLASH:
+	case MOD_ROCKET_HOMING:
+	case MOD_ROCKET_HOMING_SPLASH:
+	case MOD_THERMAL:
+	case MOD_THERMAL_SPLASH:
+	case MOD_TRIP_MINE_SPLASH:
+	case MOD_TIMED_MINE_SPLASH:
+	case MOD_DET_PACK_SPLASH:
+	case MOD_CONC:
+	case MOD_CONC_ALT:
+	case MOD_WATER:
+	case MOD_SLIME:
+	case MOD_LAVA:
+		break;
+	default:
+		return damage;
+	}
+
+	if ( damage == 1 || rank >= FORCE_LEVEL_4 )
+		return 0;
+	return (int)ceil( damage * ( (4 - rank) * 0.25f ) );
+}
+
 // OpenJK applies the blaster hit location to the damage left after
 // shields. Concussion blasts have no location multiplier in SP.
 static int G_CampaignBlasterDamage( int damage, int hitLoc )
@@ -4973,20 +5065,8 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 		}
 	}
 
-	if (targ->flags & FL_BBRUSH)
-	{
-		if (mod == MOD_DEMP2 ||
-			mod == MOD_DEMP2_ALT ||
-			mod == MOD_BRYAR_PISTOL ||
-			mod == MOD_BRYAR_PISTOL_ALT ||
-			mod == MOD_MELEE)
-		{ //these don't damage bbrushes.. ever
-			if ( mod != MOD_MELEE || !G_HeavyMelee( attacker ) )
-			{ //let classes with heavy melee ability damage breakable brushes with fists
-				return;
-			}
-		}
-	}
+	if ( !G_BreakableDamageAllowed( targ, attacker, mod ) )
+		return;
 
 //JAPRO - Fix dueling so falling to death dosnt loop - Start
 	if (mod != MOD_FALLING) {
@@ -5236,6 +5316,21 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 		dflags |= DAMAGE_NO_KNOCKBACK;
 	} else {
 		VectorNormalize(dir);
+	}
+
+	if ( client && (client->ps.fd.forcePowersActive & (1 << FP_PROTECT)) && G_CampaignIsAcademy() )
+	{
+		if ( !(dflags & DAMAGE_NO_PROTECTION) )
+		{
+			const int reduced = G_AcademyProtectDamage( targ, attacker, damage, mod );
+			if ( reduced < damage && !Q_irand( 0, 4 ) )
+				G_Sound( targ, CHAN_ITEM, G_SoundIndex( "sound/weapons/force/protecthit.wav" ) );
+			if ( damage > 0 && !reduced )
+				return;
+			damage = reduced;
+		}
+		if ( client->ps.fd.forcePowerLevel[FP_PROTECT] == FORCE_LEVEL_3 )
+			dflags |= DAMAGE_NO_KNOCKBACK;
 	}
 
 	knockback = damage;
@@ -5702,7 +5797,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	// save some from armor
 	if ( targ->client && targ->client->NPC_class == CLASS_ASSASSIN_DROID )
 	{// NicJK campaign: SP's CheckArmor for the assassin droid (NPC_AI_AssassinDroid.c)
-		asave = AssassinDroid_CheckArmor( targ, take, mod );
+		asave = AssassinDroid_CheckArmor( targ, take, mod, dflags );
 	}
 	else
 	asave = CheckArmor (targ, take, dflags);
@@ -6075,7 +6170,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 
 	if ( !(dflags & DAMAGE_NO_PROTECTION) )
 	{//protect overridden by no_protection
-		if (take && targ->client && (targ->client->ps.fd.forcePowersActive & (1 << FP_PROTECT)))
+		if (take && targ->client && (targ->client->ps.fd.forcePowersActive & (1 << FP_PROTECT)) && !G_CampaignIsAcademy())
 		{
 			if (targ->client->ps.fd.forcePower)
 			{

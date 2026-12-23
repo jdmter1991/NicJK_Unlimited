@@ -1020,6 +1020,7 @@ static struct {
 	int count, tier, locked, goTime, map, rank[8];
 	int focus, force, gear[3], mx, my, hover, numButtons;
 	int training, known, style, form, hilt[2], blade[2];
+	qboolean keepHilt;
 	struct {
 		void *model;
 		char path[MAX_QPATH];
@@ -1136,7 +1137,10 @@ static void Mission_Parse( const char *cs ) {
 		ms.known = (int)strlen( styles ) > n ? (Com_Clampi( 0, 7, styles[n]-'0' ) << 1) : 0;
 		ms.known |= 1 << SS_MEDIUM;
 		ms.style = (ms.known & (1 << SS_FAST)) ? SS_STRONG : SS_FAST;
-		ms.hilt[0] = ms.hilt[1] = 1;
+		const char *keep = Info_ValueForKey( cs, "keep" );
+		ms.keepHilt = ms.training == 2 && (int)strlen( keep ) > n && keep[n] == '1';
+		ms.hilt[0] = ms.keepHilt ? 0 : 1;
+		ms.hilt[1] = 1;
 		ms.blade[0] = SABER_BLUE;
 		ms.blade[1] = SABER_GREEN;
 		Mission_Page( ms.training == 1 ? MS_STYLE : ms.training == 2 ? MS_SABER : ms.guns ? MS_GUNS : MS_MAP );
@@ -1162,7 +1166,7 @@ static void Mission_Commit( void ) {
 	if ( ms.training ) {
 		const int style = ms.form == MS_DUAL ? SS_DUAL : ms.form == MS_STAFF ? SS_STAFF : ms.style;
 		Com_sprintf( saber, sizeof( saber ), " %d %d %d %d %d", style,
-			ms.training == 2 ? ms.hilt[0] : 0, ms.training == 2 ? ms.blade[0] : 0,
+			ms.training == 2 ? ms.hilt[0] : 0, ms.training == 2 && ms.hilt[0] ? ms.blade[0] : 0,
 			ms.form == MS_DUAL ? ms.hilt[1] : 0, ms.form == MS_DUAL ? ms.blade[1] : 0 );
 	}
 	trap->SendClientCommand( va( "campaignready %d %d %d %d %d%s", ms.map + 1,
@@ -1170,7 +1174,7 @@ static void Mission_Commit( void ) {
 }
 
 static int Mission_FieldCount( void ) {
-	return ms.form == MS_DUAL ? 7 : 5;
+	return ms.form == MS_DUAL ? 7 : ms.hilt[0] ? 5 : 4;
 }
 
 static qboolean Mission_CanLearn( int style ) {
@@ -1182,9 +1186,10 @@ static void Mission_Adjust( int id, int dir ) {
 	if ( id < 3 || id >= Mission_FieldCount() ) return;
 	ms.focus = id;
 	const int hand = (id - 3) / 2;
-	const int count = ms.form == MS_STAFF || !(id & 1) ? 5 : 9;
+	const int first = id == 3 && ms.form == MS_SINGLE && ms.keepHilt ? 0 : 1;
+	const int count = (ms.form == MS_STAFF || !(id & 1) ? 5 : 9) + 1 - first;
 	int *v = id & 1 ? &ms.hilt[hand] : &ms.blade[hand];
-	*v = 1 + (*v - 1 + dir + count) % count;
+	*v = first + (*v - first + dir + count) % count;
 }
 
 static void Mission_Act( int id ) {
@@ -1239,6 +1244,7 @@ static void Mission_Act( int id ) {
 	} else if ( ms.page == MS_SABER ) {
 		if ( id < 3 ) {
 			ms.focus = ms.form = id;
+			if ( ms.form != MS_SINGLE && !ms.hilt[0] ) ms.hilt[0] = 1;
 			if ( ms.form == MS_STAFF && ms.hilt[0] > 5 ) ms.hilt[0] = 1;
 		} else if ( id >= MS_PREV_FIELD ) Mission_Adjust( id - MS_PREV_FIELD, -1 );
 		else Mission_Adjust( id, 1 );
@@ -1497,9 +1503,14 @@ extern void CG_DoSaber( vec3_t origin, vec3_t dir, float length, float lengthMax
 // to the blade bolt so the different model pivots do not shift the preview.
 static void Mission_Preview( int hand, int x, int y, int w, int h ) {
 	const qboolean staff = ms.form == MS_STAFF ? qtrue : qfalse;
-	const char *base = va( "saber_%s%d", staff ? "dual_" : "", ms.hilt[hand] );
+	const saberInfo_t *current = &cgs.clientinfo[cg.clientNum].saber[0];
 	char path[MAX_QPATH];
-	Com_sprintf( path, sizeof( path ), "models/weapons2/%s/%s.glm", base, base );
+	if ( !ms.hilt[hand] ) {
+		Q_strncpyz( path, current->model, sizeof( path ) );
+	} else {
+		const char *base = va( "saber_%s%d", staff ? "dual_" : "", ms.hilt[hand] );
+		Com_sprintf( path, sizeof( path ), "models/weapons2/%s/%s.glm", base, base );
+	}
 	if ( Q_stricmp( path, ms.preview[hand].path ) ) {
 		if ( ms.preview[hand].model ) trap->G2API_CleanGhoul2Models( &ms.preview[hand].model );
 		Q_strncpyz( ms.preview[hand].path, path, sizeof( ms.preview[hand].path ) );
@@ -1552,7 +1563,7 @@ static void Mission_Preview( int hand, int x, int y, int w, int h ) {
 	trap->R_ClearScene();
 	trap->R_AddRefEntityToScene( &ent );
 	for ( int i = 0; i <= (int)staff; ++i ) {
-		CG_DoSaber( pos[i], dir[i], length, length, 1.7f, (saber_colors_t)ms.blade[hand], 0, qfalse, cg.clientNum, hand );
+		CG_DoSaber( pos[i], dir[i], length, length, 1.7f, ms.hilt[hand] ? (saber_colors_t)ms.blade[hand] : current->blade[0].color, 0, qfalse, cg.clientNum, hand );
 	}
 	trap->R_RenderScene( &rd );
 	trap->R_SetColor( NULL );
@@ -1604,12 +1615,17 @@ static void Mission_Saber( void ) {
 	for ( int hand = 0; hand <= (int)dual; ++hand ) {
 		const int y = 110 + hand * 140;
 		char name[128];
-		Mission_String( va( "MENUS_%s_HILT%d", ms.form == MS_STAFF ? "STAFF" : "SINGLE", ms.hilt[hand] ),
+		if ( !ms.hilt[hand] ) Q_strncpyz( name, "Equipped", sizeof( name ) );
+		else Mission_String( va( "MENUS_%s_HILT%d", ms.form == MS_STAFF ? "STAFF" : "SINGLE", ms.hilt[hand] ),
 			va( "Hilt %d", ms.hilt[hand] ), name, sizeof( name ) );
 		CG_FillRect( 49, y, 542, 114, msShade );
 		Mission_Text( 64, y+5, 193, 0.53f, msBlue, dual ? (hand ? "LEFT HAND" : "RIGHT HAND") : "HILT AND BLADE", qfalse );
 		for ( int row = 0; row < 2; ++row ) {
 			const int id = 3 + hand * 2 + row, by = y + 27 + row * 39;
+			if ( row && !ms.hilt[hand] ) {
+				Mission_Text( 64, by+4, 192, 0.60f, msMuted, "Keep blade color", qtrue );
+				continue;
+			}
 			Mission_Button( MS_PREV_FIELD + id, 63, by, 29, 34 );
 			Mission_Button( id, 92, by, 167, 34 );
 			const float *ink = ms.focus == id || ms.hover == MS_PREV_FIELD + id ? msGold : msWhite;

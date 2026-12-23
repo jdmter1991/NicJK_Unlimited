@@ -1207,8 +1207,21 @@ qboolean G_CampaignScriptFrame( void )
 
 void G_MaintainIcarus( int entNum )
 {
+	extern qboolean G_CampaignIsAcademy( void );
 	if ( G_CampaignScriptFrame() )
+	{
+		// NPC movement may have expired a track since the frame's initial
+		// task check. SP signals this before the NPC runs its next script.
+		if ( level.gametype == GT_SINGLE_PLAYER && entNum >= 0 && entNum < MAX_GENTITIES )
+		{
+			gentity_t *ent = &g_entities[entNum];
+			if ( ent->s.eType == ET_NPC && ent->client &&
+				( ent->taskID[TID_ANIM_LOWER] >= 0 || ent->taskID[TID_ANIM_UPPER] >= 0 ) &&
+				G_CampaignIsAcademy() )
+				G_ICARUS_CheckTasksCompleted( ent );
+		}
 		trap->ICARUS_MaintainTaskManager( entNum );
+	}
 }
 
 /*

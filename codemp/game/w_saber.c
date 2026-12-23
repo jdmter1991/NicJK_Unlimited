@@ -9112,6 +9112,23 @@ static void G_GrabSomeMofos(gentity_t *self)
 	}
 }
 
+// SP samples damage every half of its 100 ms game frame. Keep the last
+// traced trail for interpolation, while still updating the pose, hit box
+// and missile blocking on every server frame. One decision for all blades.
+static qboolean SaberCampaignTraceDue( const gentity_t *self, int firstSaber )
+{
+	const int interval = 50;
+	int previous;
+
+	if ( !G_CampaignIsAcademy() || !self->client->hasCurrentPosition )
+	{
+		return qtrue;
+	}
+
+	previous = self->client->saber[firstSaber].blade[0].trail.lastTime;
+	return (level.time < previous || level.time - previous >= interval) ? qtrue : qfalse;
+}
+
 void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd );
 void WP_SaberPositionUpdate( gentity_t *self, usercmd_t *ucmd ) {
 	GPZ_PUSH( GPZ_SABERPOS );
@@ -9137,6 +9154,7 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 	gentity_t *vehEnt = NULL;
 	int rSaberNum = 0;
 	int rBladeNum = 0;
+	qboolean traceDue;
 
 #ifdef _DEBUG
 	if (g_disableServerG2.integer)
@@ -9861,6 +9879,7 @@ nextStep:
 
 		WP_SaberClearDamage();
 		saberDoClashEffect = qfalse;
+		traceDue = SaberCampaignTraceDue( self, rSaberNum );
 
 		if (g_jk2_102sabersystem.integer)
 		{ // JK2 1.02 saber system: one blade (blade 0 of saber 0, 40 units), 1.02 damage traces
@@ -9979,6 +9998,12 @@ nextStep:
 				}
 
 				self->client->saber[rSaberNum].blade[rBladeNum].storageTime = level.time;
+
+				if ( !traceDue )
+				{
+					rBladeNum++;
+					continue;
+				}
 
 				if (self->client->hasCurrentPosition && d_saberInterpolate.integer)
 				{

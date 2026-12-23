@@ -2903,6 +2903,7 @@ Sets the upper animation of an entity
 =============
 */
 extern qboolean G_CampaignIsOutcast( void );
+extern qboolean G_CampaignIsAcademy( void );
 
 // The Academy rig omits Outcast's numbered talk gestures. A successful
 // ICARUS task on a missing clip can leave the prior infinite hold in place.
@@ -2953,6 +2954,17 @@ static int Q3_CampaignAnim( int entID, const char *name, int *duration )
 	unsigned int i;
 
 	*duration = 0;
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->client && anim >= 0 &&
+		anim < MAX_ANIMATIONS && ent->localAnimIndex >= 0 && ent->localAnimIndex < MAX_ANIM_FILES &&
+		bgAllAnims[ent->localAnimIndex].anims && G_CampaignIsAcademy() )
+	{
+		// SP holds a scripted clip over the intervals between frames. Read
+		// the actor's table so per-model overrides keep their own timing.
+		const animation_t *clip = &bgAllAnims[ent->localAnimIndex].anims[anim];
+		if ( clip->numFrames > 1 )
+			*duration = ( clip->numFrames - 1 ) * abs( clip->frameLerp );
+		return anim;
+	}
 	if ( level.gametype != GT_SINGLE_PLAYER || !ent->client ||
 		Q_stricmpn( name, "BOTH_TALKGESTURE", sizeof( "BOTH_TALKGESTURE" ) - 1 ) || !G_CampaignIsOutcast() ||
 		( anim >= 0 && BG_HasAnimation( ent->localAnimIndex, anim ) ) )
