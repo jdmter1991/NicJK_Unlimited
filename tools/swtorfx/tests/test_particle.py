@@ -59,6 +59,58 @@ class Draw(unittest.TestCase):
     def test_most_at_once(self):
         self.assertEqual(max(self.counts(self.one(), dict(EmitFrequency="0.01", MaxActiveEmissions="4")).values()), 4)
 
+    def test_the_next_one_comes_when_the_last_dies(self):
+        for life in ("0.2", "0.35"):
+            for step in ("0.05", "0.03", "0.3"):
+                c = self.counts(self.one(), dict(EmitFrequency=life, MaxActiveEmissions="1"), dict(LifeSpan=life), "step=" + step)
+                self.assertEqual(set(c.values()), {1}, (life, step))
+
+    def test_run_up(self):
+        # one born every 0.05 s that lives for half a second; the emitter itself lives for a tenth, counted from the beginning of the effect
+        for step in ("0.05", "0.025"):
+            c = self.counts(self.one(), dict(RunUp="true", LifeSpan="0.1", EmitFrequency="0.05"), dict(LifeSpan="0.5"), "step=" + step)
+            self.assertEqual([c.get(t, 0) for t in (0.05, 0.1, 0.3, 0.5, 0.55)], [9, 9, 5, 1, 0], step)        # one born on the edge of a frame shows in the next
+            # as many as there may be: the next three when the first three die
+            c = self.counts(self.one(), dict(RunUp="true", LifeSpan="0.1", EmitFrequency="0.05", NumberToEmit="3", MaxActiveEmissions="3"), dict(LifeSpan="0.5"), "step=" + step)
+            self.assertEqual([c.get(t, 0) for t in (0.05, 0.3, 0.45, 0.55)], [3, 3, 3, 0], step)
+            # one that emits more seldom than its particles live begins with an emission, and so does one that emits once
+            for gap in ("0.6", "0.5", "999"):
+                c = self.counts(self.one(), dict(RunUp="true", LifeSpan="0.1", EmitFrequency=gap), dict(LifeSpan="0.5"), "step=" + step)
+                self.assertEqual([c.get(t, 0) for t in (0.05, 0.45, 0.55)], [1, 1, 0], (step, gap))
+
+    def test_the_clock_of_an_emitter_begins_after_the_run_up(self):
+        # its own curves run over its own life, so all of the run-up has the values of its beginning
+        still = dict(EmitterShape="Spray", SprayAngle="0", EmitFrequency="0.1", LifeSpan="0.5")
+        bit = dict(LifeSpan="0.5")
+        z = lambda **kw: {t: sorted(round(s["z"], 2) for s in f) for t, f in self.draw(self.one(), {**still, **kw}, bit).items()}
+        slower = "[0:(0,0,4):L][1:(0,0,0):L]O"
+        a, b = z(InitialParticleVelocity=slower), z(InitialParticleVelocity=slower, RunUp="true")
+        self.assertEqual(b[0.05], [0.2, 0.6, 1.0, 1.4, 1.8])                                                      # the four from before all fly at 4 a second
+        for t, f in a.items():
+            self.assertTrue(set(f) <= set(b.get(t, ())), (t, f, b.get(t)))                                         # those born since then fly as without it
+        # and its frequency stays that of the beginning, so that an emission falls on the beginning itself
+        faster = "[0:0.1:L][1:0.02:L]O"
+        a, b = (z(EmitFrequency=faster, InitialParticleVelocity="(0,0,1)", RunUp=r) for r in ("false", "true"))
+        self.assertEqual(b[0.05], [0.05, 0.15, 0.25, 0.35, 0.45])
+        for t, f in a.items():
+            self.assertTrue(set(f) <= set(b.get(t, ())), (t, f, b.get(t)))
+        # one that nothing ends has no such beginning: it has been running, and its curves with it
+        for own in ("", "0"):
+            self.assertEqual(z(InitialParticleVelocity=slower + ";0.4", RunUp="true", LifeSpan=own)[0.05], [0, 0, 0.25, 0.7, 1.35])       # born with 0, 0, 1, 2 and 3 a second
+
+    def test_a_share_of_the_births(self):
+        bit = dict(LifeSpan="0.3", InitialVelocity="<1,2>")
+        full = self.draw(self.one(), dict(EmitFrequency="0.02"), bit)
+        for share, part in (("0.5", 0.5), ("0.75", 0.75)):
+            some = self.draw(self.one(), dict(EmitFrequency="0.02"), bit, "share=" + share)
+            for t in (0.3, 0.6, 0.9):
+                self.assertTrue(all(x in full[t] for x in some[t]))             # those that are left look and move as before
+                self.assertAlmostEqual(len(some[t]), len(full[t]) * part, delta=1)
+        # emitters that never have more than four are cues, and keep all
+        for emit in (dict(EmitFrequency="0.02", MaxActiveEmissions="4"), dict(EmitFrequency="999", NumberToEmit="4")):
+            self.assertEqual(self.draw(self.one(), emit, bit, "share=0.5"), self.draw(self.one(), emit, bit))
+        self.assertEqual(self.counts(self.one(), dict(EmitFrequency="999", NumberToEmit="5"), bit, "share=0.5")[0.05], 3)
+
     def test_life_of_an_emitter(self):
         # 0 and nothing both mean "until it is stopped"
         self.assertGreater(self.counts(self.one(), dict(LifeSpan="0"))[0.95], 0)
@@ -277,6 +329,17 @@ class Moves(unittest.TestCase):
             s, = f[1.0]["sprites"]
             self.assertEqual((round(s[9], 3), round(s[5][1], 3)), (wide, high), more)
 
+    def test_values_for_fields(self):
+        on = dict(extra=table(AT_size="_fxScale", AT_bone="_fxAttachBone", AT_fast="_fxSpeed"), _fxCheckDynData="true")
+        go = [self.part(_fxScale="(2,2,2)", **on)]
+        size = lambda *a: round(self.frames(go, None, None, None, *a)[0.1]["sprites"][0][9], 3)
+        self.assertEqual((size(), size("@size=(3,3,3)"), size("@size=.5,.5,.5,\r\n"), size("@Size=(3,3,3)")), (4, 6, 1, 4))
+        hand = "bone=hand:0,1,0"
+        self.assertEqual([self.place(self.frames(go, None, None, None, hand, *a)[0.1]) for a in ((), ("@bone=hand",), ("@bone=claw,hand\r\n",), ("@bone=claw",))],
+                         [[0, 0, 0], [0, 1, 0], [0, 1, 0], [0, 0, 0]])
+        fly = [self.part(_fxAttachTo="NOTHING", _fxStartLoc="CASTER", _fxTargetName="TARGET", _fxSpeed="1", _fxTolerance="0", **on)]        # read before anything runs
+        self.assertEqual([self.place(self.frames(fly, None, None, None, *a)[0.5]) for a in ((), ("@fast=2",))], [[0, 0, 0.5], [0, 0, 1]])
+
     def test_attacher(self):
         to = lambda where: {"_fxAttacherList": [item("a", sdelay="0:00:00.200", _fxAttachThis="e", _fxAttachTo=where)],
                             "_fxTransformerList": [self.change(asset="d", _trIgnorePosition="false", _trTargetPosition="(0,0,1)")]}
@@ -290,6 +353,15 @@ class Moves(unittest.TestCase):
         f = self.frames([self.part(), self.part("top", start="ONTRANSFORMARCAPEX", of="arc", sof="M"), self.part("end", start="ONTARGETACHIEVED", of="arc", sof="M")], arc)
         self.assertEqual([self.place({"sprites": f[t]["sprites"][:1]}) for t in (0.1, 0.2, 0.4)], [[0, 0.375, 0.5], [0, 0.5, 1], [0, 0, 2]])
         self.assertEqual([len(f[t]["sprites"]) for t in (0.1, 0.25, 0.45)], [1, 2, 3])
+
+    def test_an_arc_turns_the_part(self):
+        # what hangs a metre in front of it lies along the arc: at a quarter of the way (0,1,2), at the end (0,-2,2), where it stays
+        def ahead(**kw):
+            arc = {"_fxTransformArcList": [item("arc", _fxAssetName="e", _fxStartLoc="CASTER", _fxTargetLoc="TARGET", _fxDuration="0:00:00.400", _fxArcSize="0.5", **kw)]}
+            f = self.frames([self.part(), self.part("k", _fxAttachTo="e", _fxAttachPosition="(0,0,1)")], arc)
+            return [[round(b - a, 3) for a, b in zip(*(s[5] for s in f[t]["sprites"]))] for t in (0.1, 0.4, 0.9)]
+        self.assertEqual(ahead(_fxRotateWithArc="true"), [[0, 0.447, 0.894], [0, -0.707, 0.707], [0, -0.707, 0.707]])
+        self.assertEqual(ahead(_fxRotateWithArc="false"), [[0, 0, 1]] * 3)
 
     def test_pivot(self):
         # -1 stands on the lower edge, as the strikes of SWTOR's Dark Force Blast do in its cutscene: half a height up, not a whole one
@@ -508,6 +580,25 @@ class Moves(unittest.TestCase):
         self.assertEqual(places([hang("t", "TARGET"), dummy], arc), [(0, 0, 2)] * 4)                              # over what it aims at
         self.assertEqual(places([dummy, hang("m", "NOTHING", _fxTargetName="d", **fly)]), [(0, 1, 2)] * 4)
 
+    def test_an_effect_goes_with_the_particle_that_started_it(self):
+        self.addCleanup(self.__dict__.pop, "more", None)
+        self.more = {"seen": {**BIT, "LifeSpan": "9"}, "look": {**EMIT, **STILL, "EmitSpec": "/art/fx/particles/seen.prt"},
+                     "in": effect(emitters=[item("c", _fxResourceName="/art/fx/particles/look.prt", _fxAttachTo="CASTER", _fxAttachPosition="(1,0,0)")])}
+        part = {"_fxTransformerList": [self.change(_trIgnorePosition="false", _trTargetPosition="(0,0,4)", _trIgnoreRotation="false", _trTargetRotation="(0,90,0)")]}
+        start = dict(ParticleType="FXSPEC", EmitFXSpec="/art/fx/fxspec/in.fxspec", LifeSpan="0.5")
+        def places(emit, lists=part, **kw):
+            f = self.frames([self.part(**kw)], lists, dict(EmitFrequency="999", **emit), start)
+            return [self.place(f[t]) for t in (0.2, 0.4, 1.0)]
+        # where the file links the particle it goes along with its part and turns with it, else it stays where it was born
+        self.assertEqual(places(dict(LinkChildren="true")), [[0.707, 0, 1.293], [0, 0, 3], [0, 0, 3]])
+        self.assertEqual(places(dict(LinkChildren="false")), [[1, 0, 0]] * 3)
+        # it flies as fast as other particles, for half a second
+        fly = dict(EmitterShape="Spray", SprayAngle="0", InitialParticleVelocity="(0,0,2)")
+        self.assertEqual(places(dict(LinkChildren="false", **fly), None), [[1, 0, 0.4], [1, 0, 0.8], [1, 0, 1]])
+        self.assertEqual(places(dict(LinkChildren="true", **fly), None, _fxAttachRotation="(0,90,0)"), [[0.4, 0, -1], [0.8, 0, -1], [1, 0, -1]])
+        # the emitter is over long before the effect that it started
+        self.assertEqual(places(dict(LinkChildren="true", LifeSpan="0.1"))[1], [0, 0, 3])
+
     def test_directions_between_two_frames(self):
         # one turn in a second and a hundred particles: a hundred directions at every frame rate, not one a frame
         throw = dict(EmitFrequency="0.01", UpdateRate="HIGH", DeltaRotation3D="(0,6.28318531,0)")
@@ -581,10 +672,39 @@ class Moves(unittest.TestCase):
         a = {t: [round(x[7][3], 3) for x in f[t]["meshes"]] for t in f}
         self.assertEqual([a.get(t) for t in (0.1, 0.4, 0.6, 0.7)], [[0.5], [1], [0.75], [0.5]])
         self.assertFalse(a.get(0.95))
-        n, _, at, *_, scale, _ = f[0.4]["meshes"][0]
+        n, _, at, *_, scale, _, _ = f[0.4]["meshes"][0]
         self.assertEqual((n, at, scale), ("%016x" % tor.key("/art/x.gr2"), [0, 1, 0], [1, 2, 3]))
         f = self.frames([], {"_fxModelList": [item("m", _fxResourceName="/art/x.gr2", _fxAttachTo="CASTER")], "_fxModelFaderList": [item("f", _fxAssetName="m", _mfDuration="0:00:00.400")]})
         self.assertEqual([[round(x[7][3], 3) for x in f[t]["meshes"]] for t in (0.1, 0.3, 0.8)], [[0.75], [0.25], []])
+
+    def test_a_model_as_a_particle(self):
+        # its tint, and whether it is added to what is behind it
+        for color, want in (("#0,0,0,0.5", [1, 1, 1, 0.5]), ("[0:#0,0,0,0:L][1:#0,0,0,1:L]O", [1, 1, 1, 0.5]), ("#0.5,0.25,0,1", [0.5, 0.25, 0, 1]), ("[0:#0,0,0,1:L][1:#1,0,0,1:L]O", [0.5, 0, 0, 1])):
+            f = self.frames([self.part()], None, dict(EmitFrequency="999"), dict(ParticleType="GRANNY", GrannyFileName="/art/x.gr2", LifeSpan="1", DiffuseColor=color), "step=0.05")
+            np.testing.assert_allclose(f[0.5]["meshes"][0][7], want, atol=0.06, err_msg=color)
+        for src, dst, want in (("SRCALPHA", "ONE", 1), ("ONE", "ONE", 1), ("SRCALPHA", "INVSRCALPHA", 0), ("SRCALPHA", "ZERO", 0), ("ZERO", "ONE", 0), ("SRCCOLOR", "ONE", 0)):
+            f = self.frames([self.part()], None, dict(EmitFrequency="999"), dict(ParticleType="GRANNY", GrannyFileName="/art/x.gr2", LifeSpan="1", SourceBlend="D3DBLEND_" + src, DestBlend="D3DBLEND_" + dst))
+            self.assertEqual(f[0.5]["meshes"][0][8], want, (src, dst))
+        f = self.frames([self.part()], None, dict(EmitFrequency="999"), dict(ParticleType="GRANNY", GrannyFileName="/art/x.gr2", LifeSpan="1", SourceBlend="", DestBlend=""))
+        self.assertEqual(f[0.5]["meshes"][0][8], 0)                                            # not a word about it: as its material says
+
+    def test_what_a_lower_quality_leaves_alone(self):
+        # models, effects and what invisible particles carry come in full, also when sprites have taken all their places
+        seen = {**BIT, "LifeSpan": "9"}
+        rock = {**seen, "ParticleType": "GRANNY", "GrannyFileName": "/art/x.gr2"}
+        emits = lambda what, gap="0.05": {**EMIT, "EmitSpec": f"/art/fx/particles/{what}.prt", "EmitFrequency": gap, "LinkChildren": "true"}
+        inner = effect(top="<f name='_fxModelList'><e>" + item("m", _fxResourceName="/art/x.gr2", _fxAttachTo="CASTER") + "</e></f>")
+        for name, more in (("models", {"cue": emits("rock")}),
+                           ("effects", {"cue": emits("starts"), "starts": {"ParticleType": "FXSPEC", "EmitFXSpec": "/art/fx/fxspec/inner.fxspec", "LifeSpan": "9"}, "inner": inner}),
+                           ("carried models", {"cue": emits("carrier"), "carrier": {**seen, "DiffuseColor": "#0,0,0,0", "DoChildEmitter": "true", "EmitSpec": "/art/fx/particles/kid.prt"}, "kid": emits("rock", "999")})):
+            self.more = {"rock": rock, **more}
+            parts = [self.part(), self.part("cue", _fxResourceName="/art/fx/particles/cue.prt")]
+            full, less = (self.frames(parts, None, dict(EmitFrequency="0.002", MaxActiveEmissions="1000"), None, *a)[0.9] for a in ((), ("share=0.5", "most=100")))
+            self.assertGreater(len(full["sprites"]), 200, name)
+            self.assertLessEqual(len(less["sprites"]), 100, name)
+            self.assertGreater(len(full["meshes"]), 15, name)
+            self.assertEqual(less["meshes"], full["meshes"], name)
+        del self.more
 
     def test_quarters_of_a_sheet(self):
         # 1 top left, 2 bottom left, 4 top right, 8 bottom right; cells are counted row by row
@@ -595,6 +715,10 @@ class Moves(unittest.TestCase):
         for size, cells in ((dict(), 1), (dict(TextureNumber="15", RowSize="8", ColumnSize="8"), 64)):             # the whole picture; a flipbook of its own
             s, = self.frames([self.part()], None, None, size)[0.1]["sprites"]
             self.assertEqual((s[3] * s[4], s[15]), (cells, 0))
+
+
+SOFT = [dict(UseSoftParticles="true", SoftParticle_MaxDepth=a, SoftParticle_Sharpness=b)
+        for a, b in (("0.02", "1"), ("", ""), ("0.00015", "0.58"), ("0.5", "x"), ("0.5", "0"), ("-1", "2"), ("0", "1"), ("0.5m", "0.01"))]
 
 
 class Materials(unittest.TestCase):
@@ -609,7 +733,7 @@ class Materials(unittest.TestCase):
     @unittest.skipUnless(TOOL, "SWFX_TOOL is not set")
     def test_same_names_in_the_core(self):
         cases = [("/a.prt", particle(BIT, **kw)) for kw in ({}, dict(UseParticleHueing="true", ParticleHueColors=" [0:#0,0,0,1:L][1:#1,0,0,1:L]O "),
-                 dict(BloomMode="FULLBASE_MEDIUM", BackFace="false"), dict(DestBlend="D3DBLEND_INVSRCALPHA", TextureName="Art/FX/y.PSD"), dict(SourceBlend="D3DBLEND_ONE"), RIBBON,
+                 dict(BloomMode="FULLBASE_MEDIUM", BackFace="false"), dict(DestBlend="D3DBLEND_INVSRCALPHA", TextureName="Art/FX/y.PSD"), dict(SourceBlend="D3DBLEND_ONE"), *SOFT, RIBBON,
                  dict(RIBBON, DestBlend="D3DBLEND_INVSRCALPHA"), dict(RIBBON, SourceBlend="D3DBLEND_ONE"), dict(RIBBON, SourceBlend="D3DBLEND_ZERO", DestBlend="D3DBLEND_ZERO"),
                  dict(RIBBON, TrailTexture="", BackFace="false", UseParticleHueing="true", ParticleHueColors="[0:#0,0,0,1:L][1:#1,0,0,1:L]O"), dict(RIBBON, TrailDecay="0"),
                  *(dict(RIBBON, TrailDecay=d) for d in ("<0.1,0.2,1,0>", "<-0.02,0.1,1,0.167>", "[0:1:L][1:0:L]O;1", "", "-1", "0.5x", "P(1)<1,2>")))]
@@ -620,9 +744,40 @@ class Materials(unittest.TestCase):
         for name, d in cases:
             n = struct.unpack_from("<I", r)[0]
             got, r = r[4:4 + n].decode().split(), r[4 + n:]
-            m = [pack.of_particle(prt.Prt(d)), pack.of_ribbon(prt.Prt(d))] if name.endswith("prt") else [pack.of_zap(x) for x in graph.build(FxSpec(d)).nodes if x.kind == "zap"]
-            self.assertEqual(got, ["%016x" % tor.key(name)] + [x.key for x in m if x])
+            if name.endswith("prt"):
+                p = prt.Prt(d)
+                m, soft = pack.of_particle(p), pack.softness(p)
+                want = [m and m.key, pack.soft_name(m, soft) if m and soft else None, getattr(pack.of_ribbon(p), "key", None)]
+            else:
+                want = [pack.of_zap(x).key for x in graph.build(FxSpec(d)).nodes if x.kind == "zap"]
+            self.assertEqual(got, ["%016x" % tor.key(name)] + [x for x in want if x])
         self.assertEqual([pack.of_ribbon(prt.Prt(d)) is not None for n, d in cases[-8:-1]], [True, True, True, False, False, False, True])
+
+    def test_soft_particles(self):
+        """The same picture twice: the second with the word that only a renderer with soft particles knows. Those that are not soft have the same text as ever."""
+        plain = pack.of_particle(prt.Prt(particle(BIT)))
+        of = lambda kw: pack.softness(prt.Prt(particle(BIT, **kw)))
+        self.assertEqual([of(x) for x in SOFT], [(2000, 1000), (3000, 2000), (15, 580), (50000, 2000), None, None, None, (50000, 10)])
+        self.assertIsNone(of({}))
+        text = pack.shader(plain, soft=(2000, 1000))
+        self.assertIn("\tcull\ttwosided\n\tq3map_nicSoft 124 1\n\t{\n", text)
+        self.assertEqual(text.replace("\tq3map_nicSoft 124 1\n", "").replace("_s2000_1000", ""), pack.shader(plain))
+        self.assertIn("q3map_nicSoft 0.93 0.58\n", pack.shader(plain, soft=(15, 580)))
+        im = io.BytesIO()
+        Image.new("RGBA", (4, 4), (255, 0, 0, 128)).save(im, "PNG")
+        have = {"/art/fx/texture/x.dds": im.getvalue()}
+        for i, kw in enumerate(({}, SOFT[0], SOFT[1])):                                                     # one picture, one plain material, two soft ones
+            have[f"/art/fx/fxspec/x{i}.fxspec"] = effect(emitters=[item("e", _fxResourceName=f"/art/fx/particles/bit{i}.prt")])
+            have[f"/art/fx/particles/bit{i}.prt"] = particle(BIT, **kw)
+        def text(*which):
+            p = pack.Pack(have.get, "t")
+            for i in which:
+                p.add(f"x{i}")
+            self.assertEqual(p.notes, [])
+            return p.finish("b")["shaders/swtorfx_t.shader"].decode()
+        self.assertEqual(text(0), pack.shader(plain))
+        self.assertEqual((text(0, 1, 2).count("nicSoft"), text(0, 1, 2).count("swtorfx/m/")), (2, 3))
+        self.assertEqual(text(1), pack.shader(plain) + "\n" + pack.shader(plain, soft=(2000, 1000)))
 
     def test_a_ribbon_is_always_added(self):
         """The rocks of Telekinetic Throw cover what is behind them; their ribbon has a picture on black and no alpha."""
@@ -644,6 +799,18 @@ class Materials(unittest.TestCase):
         Image.fromarray(np.array([[[255, 255, 255, 40], [0, 0, 0, 255]]], np.uint8), "RGBA").save(im, "PNG")
         out = np.asarray(Image.open(io.BytesIO(pack.bake(im.getvalue(), "[0:#0,0,1,1:L][1:#1,0,0,1:L]O")[0])))
         self.assertEqual(out.tolist(), [[[255, 0, 0, 40], [0, 0, 255, 255]]])
+
+    def test_icons(self):
+        im = io.BytesIO()
+        Image.new("RGBA", (52, 52), (10, 20, 30, 255)).save(im, "PNG")
+        p = pack.Pack({"/resources/gfx/icons/some_icon.dds": im.getvalue()}.get, "t")
+        for name, icon in (("swtor_x", "Some_Icon"), ("gone", "none"), ("../x", "some_icon"), ("x", "../some_icon"), ("Big", "some_icon")):
+            p.icon(name, icon)
+        files = p.finish("b")
+        self.assertEqual([n for n in files if n.startswith("gfx/")], ["gfx/expforce/swtor_x.png"])
+        out = Image.open(io.BytesIO(files["gfx/expforce/swtor_x.png"]))
+        self.assertEqual((out.size, out.getpixel((9, 9))), ((64, 64), (10, 20, 30)))
+        self.assertEqual((json.loads(files["swtorfx/t.json"])["icons"], len(p.notes)), ({"swtor_x": "some_icon"}, 4))
 
     def test_package(self):
         im = io.BytesIO()

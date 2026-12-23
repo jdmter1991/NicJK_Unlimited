@@ -89,8 +89,10 @@ struct Instance::Child {
 	};
 	Anchor		anchor;
 	Instance	run;
-	ticks_t		end;							// when the particle dies; 0 = it lives as long as its effect
-	Child( const Graph &g, Library &l, Host &h, const Frame &at, uint32_t seed, int depth ) : anchor( h, at ), run( g, l, anchor, seed, depth ), end( 0 ) {
+	uint32_t	from;							// the emitter that its particle goes along with, or 0
+	Vec3		pos, vel;						// of the particle at its birth, as in Bit
+	ticks_t		born, end;						// end: when the particle dies; 0 = it lives as long as its effect
+	Child( const Graph &g, Library &l, Host &h, const Frame &at, uint32_t seed, int depth ) : anchor( h, at ), run( g, l, anchor, seed, depth ), from( 0 ), born( 0 ), end( 0 ) {
 		anchor.spans = run.Run().Spans();
 	}
 };
@@ -103,8 +105,10 @@ struct Instance::Source {
 	int			node;							// the part it belongs to, or -1 for one that began with a particle
 	const Prt	*def, *what;					// the emitter and what it emits; def is NULL when the part names a particle itself
 	Frame		at;								// at the end of the last step
-	ticks_t		begin, last, end;				// end: when it stopped emitting
+	ticks_t		start, begin, last, end;		// begin: before its start when it runs up; end: when it stopped emitting
 	double		next;							// seconds since begin of the next emission
+	// Where its own clock begins, for its curves: a run-up lies before its LifeSpan and has the values of its beginning; one without a LifeSpan has been running all the time.
+	ticks_t Zero() const { return life > 0 ? start : begin; }
 	float		life, travel;
 	bool		stopped, once, begun, uniform;
 	uint32_t	seed, emissions;
@@ -115,6 +119,9 @@ struct Instance::Source {
 	void Trail( float scale );
 	void HandOn( Source &to ) const;
 	bool Linked() const { return def ? def->linked : true; }
+	bool Few() const {							// never more than FEW particles at once
+		return !def || def->maxActive <= FEW || ( def->number <= FEW && def->perMeter <= 0 && !def->frequency.Moves() && !def->frequency.HasRandom() && def->frequency.Num( 0, 1, 0, 0 ) >= ONCE );
+	}
 	Value		tint;
 	std::vector<Bit> bits, gone;				// gone: dead, but their ribbons are still fading
 };
@@ -236,7 +243,7 @@ Instance::Source *Instance::AddSource( int node, const Prt *def, const Frame &at
 	s->what = what;
 	s->at = s->aim = at;
 	if ( node < 0 ) s->turner.Set( s->def );
-	s->begin = s->last = when;
+	s->start = s->begin = s->last = when;
 	s->end = 0;
 	s->next = 0;
 	s->travel = 0;
@@ -295,15 +302,22 @@ Instance::Source *Instance::FindSource( uint32_t id ) const {
 void Instance::Begin( Source &s ) {
 	s.begun = true;
 	SizeUp( s );
-	if ( s.def && s.def->runUp ) {					// as if it had been running for as long as one particle lives
-		float back = s.what->life.Num( 0, 1, s.seed, 0 );
-		if ( back > RUN_UP_LIMIT ) back = RUN_UP_LIMIT;
-		if ( back > 0 ) {
-			const ticks_t when = s.begin;
-			s.begin = s.last = when - (ticks_t)( back * TICKS_PER_SECOND );
-			Step( s, s.begin, when );
+	if ( s.def && s.def->runUp ) {
+		// As if it had been running for as long as one particle lives. This comes before its own life, and in step with its first emission
+		// (both inferred: docs/swtorfx.md).
+		const float	back = std::min( s.what->life.Num( 0, 1, s.seed, 0 ) * s.lifeScale, RUN_UP_LIMIT ), gap = Gap( s );
+		const int	earlier = gap < ONCE ? (int)( back / gap + 0.001f ) : 0;
+		if ( earlier > 0 ) {
+			s.begin = s.last = s.start - (ticks_t)( (double)gap * earlier * TICKS_PER_SECOND );
+			Step( s, s.begin, s.start );
 		}
 	}
+}
+
+// Seconds to the next emission.
+float Instance::Gap( const Source &s ) const {
+	const float gap = s.def->frequency.Num( std::max( 0.0f, (float)( s.next - Sec( s.Zero() - s.begin ) ) ), s.life, Mix( s.seed, F_FREQ + s.emissions * 31u ), 0 );
+	return gap > 1.0f / 240 ? gap : gap > 0 ? 1.0f / 240 : 1.0f / s.def->updates;
 }
 
 void Instance::SizeUp( Source &s ) const {
@@ -631,14 +645,22 @@ void Instance::Sounds( std::vector<Noise> &out ) {
 bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &speed ) {
 	const Prt		*def = s.def, *what = s.what;
 	const uint32_t	id = Mix( s.seed, ++s.emissions * 16777619u );
-	const float		age = Sec( when - s.begin );
+	const float		age = Sec( std::max( when - s.Zero(), (ticks_t)0 ) );
 	Random			r( Mix( id, F_SHAPE ) );
 	Vec3			off, out( 0, 1, 0 );
 
 	if ( !def ? !s.bits.empty() : (int)s.bits.size() >= def->maxActive ) {
-		return false;
+		int alive = 0;									// Live has not yet taken away those that died since the last step (a tick counts as nothing)
+		for ( size_t i = 0; def && i < s.bits.size(); i++ ) alive += Sec( when - s.bits[i].born ) + 0.0001f < s.bits[i].life;
+		if ( !def || alive >= def->maxActive ) return false;
 	}
-	if ( Particles() >= limits.particles ) {
+	// a lower quality takes sprites and ribbons away, but no cues, and nothing that carries something: Force Storm's strikes hang on sprites that are not seen.
+	// One that is left out is still counted, so the others look and move as they would with it
+	const bool		spare = what->type == PT_BILLBOARD && !what->childEmitter && !s.Few();
+	if ( spare && limits.share < 1 && ceilf( s.emissions * limits.share ) == ceilf( ( s.emissions - 1 ) * limits.share ) ) {
+		return true;
+	}
+	if ( Particles() >= ( spare ? limits.particles : Limits().particles ) ) {
 		dropped++;
 		return false;
 	}
@@ -718,6 +740,11 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 		c.run.tuning = tuning;
 		c.run.limits = limits;
 		if ( weapon >= 0 ) c.run.effect.SetParam( "WEAPONCOLOR", effect.Param( "WEAPONCOLOR" ) );
+		c.from = s.Linked() ? s.id : 0;
+		c.pos = c.from ? off : f.pos;
+		c.vel = c.from ? vel : Turn( at, Each( vel, s.space ) );
+		if ( def && def->momentum && !c.from ) c.vel = Add( c.vel, speed );
+		c.born = when;
 		c.end = when + (ticks_t)( (double)what->life.Num( 0, 1, Mix( id, F_LIFE ), 0 ) * TICKS_PER_SECOND );
 		if ( c.end == when ) c.end = 0;
 		c.run.Start();
@@ -748,6 +775,18 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 	s.bits.push_back( b );
 	if ( what->childEmitter ) Carry( s, when );
 	return true;
+}
+
+// An effect goes with the particle that started it, until that dies.
+void Instance::Follow( Child &c, ticks_t to ) const {
+	if ( c.end && to > c.end ) to = c.end;
+	const Vec3	pos = Add( c.pos, Mul( c.vel, Sec( to - c.born ) ) );
+	if ( !c.from ) {
+		c.anchor.f.pos = pos;
+	} else if ( const Source *s = FindSource( c.from ) ) {
+		c.anchor.f = s->at;
+		c.anchor.f.pos = s->at.Point( Each( pos, s->space ) );
+	}
 }
 
 // The newest particle takes an emitter along (DoChildEmitter). That it begins and ends with the particle is inferred.
@@ -793,12 +832,12 @@ void Instance::Step( Source &s, ticks_t from, ticks_t to ) {
 	const Frame	a = s.at;
 	Frame		b = s.node >= 0 ? effect.Where( s.node ) : s.aim;
 	ticks_t		until = s.stopped && s.end < to ? s.end : to;
-	if ( s.turner.def ) b = b.Turned( s.turner.At( s.seed, to - s.begin ) );
+	if ( s.turner.def ) b = b.Turned( s.turner.At( s.seed, to - s.Zero() ) );
 	SizeUp( s );
 	const float	span = Sec( until - from );
 
-	if ( s.life > 0 && Sec( until - s.begin ) > s.life ) {
-		until = s.begin + (ticks_t)( (double)s.life * TICKS_PER_SECOND );
+	if ( s.life > 0 && Sec( until - s.start ) > s.life ) {
+		until = s.start + (ticks_t)( (double)s.life * TICKS_PER_SECOND );
 	}
 	if ( !def ) {											// the part names a particle: it shows one for as long as it runs
 		if ( !s.stopped && s.bits.empty() && s.emissions == 0 ) Birth( s, from, b, Vec3() );
@@ -807,15 +846,15 @@ void Instance::Step( Source &s, ticks_t from, ticks_t to ) {
 		int			made = 0;
 		while ( def->number > 0 && !s.once ) {
 			ticks_t at = s.begin + (ticks_t)( s.next * TICKS_PER_SECOND );
-			if ( at > until || ( at == until && s.life > 0 && at > s.begin ) || made >= MAX_BIRTHS_PER_STEP ) break;
+			if ( at > until || ( at == until && s.life > 0 && at > s.start ) || made >= MAX_BIRTHS_PER_STEP ) break;
 			if ( at < from ) at = from;							// one that the last step had no room for
 			const Frame f = span > 0 ? Between( a, b, Sec( at - from ) / span ) : b;
 			for ( int i = 0; i < def->number && made < MAX_BIRTHS_PER_STEP; i++, made++ ) {
 				if ( !Birth( s, at, f, speed ) ) break;
 			}
-			float gap = def->frequency.Num( (float)s.next, s.life, Mix( s.seed, F_FREQ + s.emissions * 31u ), 0 );
+			const float gap = Gap( s );
 			if ( gap >= ONCE ) s.once = true;
-			s.next += gap > 1.0f / 240 ? gap : gap > 0 ? 1.0f / 240 : 1.0f / def->updates;
+			s.next += gap;
 		}
 		if ( def->perMeter > 0 ) {							// at least this many along the way
 			s.travel += Len( way ) * tuning.metersPerUnit * def->perMeter;
@@ -894,6 +933,7 @@ void Instance::DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &
 		Ribbon		rb;
 		for ( int i = 0; i < 2; i++ ) Vec( edge[i], 0, b.life, Mix( b.seed, F_TRAIL + 1 + 2 * r + i ), e[i] );
 		rb.def = w;
+		rb.few = s.Few();
 		rb.order = s.node >= 0 ? (int)FieldNum( effect.GetGraph().nodes[s.node], "_fxDrawOrder", 0 ) : 0;
 		for ( size_t i = way.size(); i-- > 0; ) {
 			const Bit::Piece &p = way[i];
@@ -989,8 +1029,11 @@ void Instance::Live( Source &s, ticks_t to ) {
 
 bool Instance::Over( const Source &s ) const {
 	if ( !s.bits.empty() || !s.gone.empty() ) return false;
+	for ( size_t i = 0; s.what->type == PT_EFFECT && i < children.size(); i++ ) {
+		if ( children[i]->from == s.id ) return false;			// an effect goes along with it
+	}
 	if ( s.stopped || ( !s.def && s.emissions ) ) return true;
-	return s.life > 0 && Sec( s.last - s.begin ) >= s.life;
+	return s.life > 0 && Sec( s.last - s.start ) >= s.life;
 }
 
 void Instance::Advance( ticks_t dt ) {
@@ -1045,6 +1088,7 @@ void Instance::Advance( ticks_t dt ) {
 		i++;
 	}
 	for ( size_t i = 0; i < children.size(); ) {
+		if ( !children[i]->end || children[i]->end > last ) Follow( *children[i], to );
 		if ( children[i]->end && children[i]->end <= to ) children[i]->run.Stop();
 		children[i]->run.Advance( dt );
 		if ( children[i]->run.Done() ) {
@@ -1191,6 +1235,7 @@ void Instance::Draw( DrawList &out ) const {
 			float		color[4] = { 1, 1, 1, 1 }, tint[4];
 
 			w->color.Eval( age, b.life, Mix( b.seed, F_COLOR ), color, 4 );
+			if ( w->untinted ) color[0] = color[1] = color[2] = 1;
 			float		dye[3];
 			if ( weapon >= 0 && w->weapon[weapon].Eval( age, b.life, Mix( b.seed, F_WEAPON ), dye, 3 ) ) Dye( dye, color );
 			if ( s.tint.Eval( age, b.life, b.seed, tint, 4 ) ) {
@@ -1208,6 +1253,7 @@ void Instance::Draw( DrawList &out ) const {
 				Vec( w->scale3d, age, b.life, Mix( b.seed, F_SCALE ), z );
 				g.scale[0] = z.x * u * along.x; g.scale[1] = z.y * u * along.y; g.scale[2] = z.z * u * along.z;
 				memcpy( g.color, color, sizeof( color ) );
+				g.adds = w->adds;
 				out.meshes.push_back( g );
 				continue;
 			}
@@ -1224,6 +1270,7 @@ void Instance::Draw( DrawList &out ) const {
 			p.height = size * high * w->scaleY.Num( scaleAge, b.life, Mix( b.seed, F_SY ), 1 );
 			if ( ( p.width == 0 || p.height == 0 ) || color[3] <= 0 ) continue;
 			p.def = w;
+			p.few = s.Few();
 			p.pos = pos;
 			p.facing = w->facing;
 			p.roll = b.roll;
@@ -1268,6 +1315,7 @@ void Instance::Draw( DrawList &out ) const {
 		const Vec3	&k = effect.Size( m.node );
 		Mesh g;
 		g.def = NULL;
+		g.adds = false;
 		g.model = m.model.c_str();
 		g.at = effect.Where( m.node );
 		g.order = (int)FieldNum( effect.GetGraph().nodes[m.node], "_fxDrawOrder", 0 );

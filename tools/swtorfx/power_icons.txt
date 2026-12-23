@@ -1,0 +1,29 @@
+# The icon that SWTOR's own record of each power names (its last part under gfx/icons in the game). Names only: the pictures come out of the
+# user's own installation. The two cinematic Dark Blasts have no record and take the icon of Dark Blast.
+icon:dark_blast_npc=lightningstrike
+icon:dark_blast_playable=lightningstrike
+icon:dark_blast_cinematic_playable=lightningstrike
+icon:dark_blast_cinematic_projectile=lightningstrike
+icon:swtor_force_lightning=sithsorcerer
+icon:swtor_disturbance=disturbance
+icon:swtor_telekinetic_throw=jediconsular
+icon:swtor_benevolence=sharedbenevolence
+icon:swtor_force_mend=prioritymedevac2
+icon:swtor_telekinetic_wave=telekineticblast
+icon:swtor_mind_crush=mindcrush
+icon:swtor_force_stun=forcestun
+icon:swtor_force_armor=forcearmor
+icon:swtor_project=pileofrubble
+icon:swtor_shock=shock
+icon:swtor_lightning_strike=lightningstrike
+icon:swtor_chain_lightning=chainlightning
+icon:swtor_thundering_blast=shadowtechnique
+icon:swtor_crushing_darkness=dark_embrace
+icon:swtor_force_slow=movementslowed
+icon:swtor_electrocute=taserjolt
+icon:swtor_static_barrier=electricshield
+icon:swtor_dark_heal=darkgift
+icon:swtor_unnatural_preservation=prioritymedevac2
+icon:swtor_volt_rush=volt_rush_6_0
+icon:swtor_force_scream=forcestream
+icon:swtor_disruption=abl_sw_disruption

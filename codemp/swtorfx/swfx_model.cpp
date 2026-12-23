@@ -40,7 +40,7 @@ bool Model::Read( const std::string &data, Model &out, std::string &error ) {
 	char	id[4] = { 0 };
 	out.surfaces.clear();
 	r.Take( id, 4 );
-	if ( !r.ok || memcmp( id, "SWM1", 4 ) ) {
+	if ( !r.ok || memcmp( id, "SWM", 3 ) || ( id[3] != '1' && id[3] != '2' ) ) {			// 2: a layer names a second material. Both are read alike
 		error = "not a model of this version";
 		return false;
 	}
@@ -77,7 +77,10 @@ bool Model::Read( const std::string &data, Model &out, std::string &error ) {
 				m.how = (int)r.Count( 15 );
 				l.masks.push_back( m );
 			}
-			if ( r.Count( 1 ) ) {
+			const uint32_t more = r.Count( 7 );
+			l.warped = ( more & 2 ) != 0;
+			l.solid = ( more & 4 ) != 0;
+			if ( more & 1 ) {
 				l.grid.resize( GRID * GRID * 4 );
 				r.Take( &l.grid[0], l.grid.size() );
 			}

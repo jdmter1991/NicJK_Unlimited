@@ -3,7 +3,9 @@
 usage: python -m swtorfx.pack <Assets folder> <output: folder or .pk3> <package name> [--source] [--studio <folder>] effect...
 
 An effect is its path, "alias=path" to give it a short name as well, or "path@file" for an effect that is a loose file on the disk (its
-dependencies still come from the archives). "ground:<alias>=<bone>" lets an effect that ends on the target's ground point end at that bone instead,
+dependencies still come from the archives). "icon:<file name>=<icon name>" adds the picture of a Force power as gfx/expforce/<file name>.png,
+for example icon:swtor_force_lightning=sithsorcerer; "@<file>" reads such words from a list, and @tools/swtorfx/power_icons.txt has the icons of
+all powers of the game. "ground:<alias>=<bone>" lets an effect that ends on the target's ground point end at that bone instead,
 for example ground:dark_blast_marr=vfx_aim01. --source adds the effects as the game has them, for tests of the compiled form.
 --studio names the user's Durasteel Studio, whose decoder the sounds need; without it the package is silent.
 
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import re
 import struct
@@ -34,6 +37,7 @@ DST = {"ZERO": "GL_ZERO", "ONE": "GL_ONE", "SRCCOLOR": "GL_SRC_COLOR", "INVSRCCO
        "INVSRCALPHA": "GL_ONE_MINUS_SRC_ALPHA", "DESTALPHA": "GL_DST_ALPHA", "INVDESTALPHA": "GL_ONE_MINUS_DST_ALPHA"}
 LUMA = np.array([0.33, 0.34, 0.33], np.float32)         # the weights of the game's own hue shader
 MAX_SIDE = 2048
+SOFT_LENGTH = 20 * 310      # JA units for a SoftParticle_MaxDepth of 1. The 20 is inferred (docs/swtorfx.md)
 
 
 class Material(NamedTuple):
@@ -70,6 +74,12 @@ def _number(s: str) -> float:
         return 0.0
 
 
+def _float(s: str, otherwise: float) -> float:
+    """as Float in codemp/swtorfx: what the text begins with"""
+    m = re.match(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", s)
+    return float(m.group(0)) if m else otherwise
+
+
 def _blend(s: str, default: str) -> str:
     s = s.strip().upper()
     s = s[len("D3DBLEND_"):] if s.startswith("D3DBLEND_") else s
@@ -85,6 +95,20 @@ def of_particle(p: prt.Prt) -> Optional[Material]:
         return None
     return Material(vpath.texture(p.text("TextureName")).path, hue, src, dst,
                     p.text("BloomMode") not in ("", "NONE"), _true(p.text("BackFace"), True))
+
+
+def softness(p: prt.Prt) -> Optional[Tuple[int, int]]:
+    """How a billboard fades where it meets a surface: SoftParticle_MaxDepth in 100000ths and its sharpness in 1000ths, or None.
+    Without a number it has what the client's own shader begins with."""
+    if not _true(p.text("UseSoftParticles"), False):
+        return None
+    depth, sharp = _float(p.text("SoftParticle_MaxDepth"), 0.03), _float(p.text("SoftParticle_Sharpness"), 2)
+    depth, sharp = math.floor(depth * 100000 + 0.5), math.floor(sharp * 1000 + 0.5)
+    return (depth, sharp) if 0 < depth < 1e7 and 0 < sharp < 1e6 else None
+
+
+def soft_name(m: Material, soft: Tuple[int, int]) -> str:       # the same as Prt::softMaterial in codemp/swtorfx
+    return f"{m.key}_s{soft[0]}_{soft[1]}"
 
 
 def _lasts(decay: str) -> bool:
@@ -170,8 +194,10 @@ def bake(dds: bytes, hue: str) -> Tuple[bytes, str]:
     return out.getvalue(), note
 
 
-def shader(m: Material, decal: bool = False) -> str:
-    return (f"swtorfx/{'d' if decal else 'm'}/{m.key}\n{{\n\tcull\ttwosided\n{chr(9) + 'polygonOffset' + chr(10) if decal else ''}\t{{\n\t\tmap swtorfx/t/{m.image}.png\n\t\tblendFunc {SRC[m.src]} {DST[m.dst]}\n"
+def shader(m: Material, decal: bool = False, soft: Optional[Tuple[int, int]] = None) -> str:
+    """soft: a second material of its own, with a word that renderers without soft particles skip, as every one that begins with q3map"""
+    word = f"\tq3map_nicSoft {soft[0] * SOFT_LENGTH / 1e5:g} {soft[1] / 1000:g}\n" if soft else "\tpolygonOffset\n" if decal else ""
+    return (f"swtorfx/{'d' if decal else 'm'}/{soft_name(m, soft) if soft else m.key}\n{{\n\tcull\ttwosided\n{word}\t{{\n\t\tmap swtorfx/t/{m.image}.png\n\t\tblendFunc {SRC[m.src]} {DST[m.dst]}\n"
             f"\t\trgbGen vertex\n\t\talphaGen vertex\n{chr(9) * 2 + 'glow' + chr(10) if m.glow else ''}\t}}\n}}\n")
 
 
@@ -183,9 +209,10 @@ class Pack:
         self.aliases: Dict[str, str] = {}
         self.grounds: Dict[str, str] = {}               # alias: bone
         self.materials: Dict[str, Material] = {}
-        self.shaders: Dict[str, str] = {}               # of models and projectors
+        self.shaders: Dict[str, str] = {}               # of models and projectors, and the soft ones of particles
         self.decals: set = set()
         self.models: Dict[str, bool] = {}
+        self.icons: Dict[str, str] = {}
         self.notes: List[str] = []
 
     def note(self, s: str):
@@ -263,7 +290,10 @@ class Pack:
             base = "swtorfx/%016x" % tor.key(p)
             if f.kind == "prt":
                 self.files[base + ".prt"] = d
-                self.material(of_particle(prt.Prt(d, p)), p)
+                m, soft = of_particle(prt.Prt(d, p)), softness(prt.Prt(d, p))
+                self.material(m, p)
+                if soft and m and m.key in self.materials:
+                    self.shaders["m/" + soft_name(m, soft)] = shader(m, soft=soft)
                 self.material(of_ribbon(prt.Prt(d, p)), p)
                 if prt.Prt(d, p).type == "GRANNY":
                     self.model(prt.Prt(d, p).text("GrannyFileName"), p)
@@ -284,13 +314,30 @@ class Pack:
                         self.sound(n, f"{p}/{n.name}")
                 self.effects[p] = {"key": base[8:], "sha256": f.sha256, "size": f.size, "root": p == path}
 
+    def icon(self, name: str, icon: str):
+        """The picture of a Force power. name: its id, or the last part of its "icon" key."""
+        if not re.fullmatch(r"[a-z0-9_]{1,47}", name) or not re.fullmatch(r"[\w.-]+", icon, re.ASCII):
+            return self.note(f"icon:{name}={icon}: only letters, digits and _, the first name in small letters")
+        d = self.read(f"/resources/gfx/icons/{icon.lower()}.dds")
+        if d is None:
+            return self.note(f"{name}: missing icon {icon}")
+        try:
+            im = Image.open(io.BytesIO(bake(d, "")[0])).resize((64, 64), Image.LANCZOS)
+        except (ValueError, OSError, NotImplementedError) as e:
+            return self.note(f"{name}: icon {icon}: {e}")
+        out = io.BytesIO()
+        im.save(out, "PNG", compress_level=6)
+        self.files[f"gfx/expforce/{name}.png"] = out.getvalue()
+        self.icons[name] = icon.lower()
+
     def finish(self, build: str) -> Dict[str, bytes]:
         out = dict(self.files)
         out[f"shaders/swtorfx_{self.name}.shader"] = "\n".join([shader(m) for _, m in sorted(self.materials.items())] + [s for _, s in sorted(self.shaders.items())]).encode()
         out[f"swtorfx/{self.name}.index"] = "".join(f"{e['key']} {p}\n" for p, e in sorted(self.effects.items())).encode()
-        out["ext_data/swtorfx.cfg"] = "".join(f'{a} "{p}"' + (f" target_ground={self.grounds[a]}" if a in self.grounds else "") + "\n" for a, p in sorted(self.aliases.items())).encode()
+        if self.aliases:            # an empty table would hide the names of another package
+            out["ext_data/swtorfx.cfg"] = "".join(f'{a} "{p}"' + (f" target_ground={self.grounds[a]}" if a in self.grounds else "") + "\n" for a, p in sorted(self.aliases.items())).encode()
         out[f"swtorfx/{self.name}.json"] = json.dumps({"format": 1, "source_build": build, "effects": self.effects, "aliases": self.aliases,
-            "materials": {k: m._asdict() for k, m in sorted(self.materials.items())}, "models": self.models, "notes": self.notes,
+            "materials": {k: m._asdict() for k, m in sorted(self.materials.items())}, "models": self.models, "icons": self.icons, "notes": self.notes,
             "files": sorted(out)}, indent=1).encode()        # (who packs them again can tell whether one was lost on the way)
         return out
 
@@ -309,6 +356,12 @@ def write(out: str, files: Dict[str, bytes]):
             f.write(d)
 
 
+def words(path: str) -> List[str]:
+    """A list of effects and icons, one on each line; "#" begins a comment."""
+    with open(path, encoding="utf-8") as f:
+        return [w for w in (line.partition("#")[0].strip() for line in f) if w]
+
+
 def main(argv: List[str]) -> int:
     source = "--source" in argv
     argv = [a for a in argv if a != "--source"]
@@ -317,6 +370,7 @@ def main(argv: List[str]) -> int:
         i = argv.index("--studio")
         studio = argv[i + 1]
         del argv[i:i + 2]
+    argv = argv[:3] + [w for a in argv[3:] for w in (words(a[1:]) if a.startswith("@") else [a])]
     if len(argv) < 4:
         print(__doc__)
         return 2
@@ -336,6 +390,9 @@ def main(argv: List[str]) -> int:
                 raise SystemExit(f"{a}: no bone")
             pack.grounds[alias] = bone
             continue
+        if a.startswith("icon:"):
+            pack.icon(*a[5:].partition("=")[::2])
+            continue
         alias, eq, rest = a.rpartition("=")
         path, at, disk = rest.partition("@")
         try:
@@ -348,7 +405,7 @@ def main(argv: List[str]) -> int:
             raise SystemExit(f"ground:{alias}: no effect with this name")
     files = pack.finish(arch.build())
     write(argv[1], files)
-    print(f"{argv[1]}: {len(pack.effects)} effects, {len(pack.materials)} materials, {sum(pack.models.values())} models, {len(files)} files, {sum(map(len, files.values())) / 1e6:.1f} MB")
+    print(f"{argv[1]}: {len(pack.effects)} effects, {len(pack.materials)} materials, {sum(pack.models.values())} models, {len(pack.icons)} icons, {len(files)} files, {sum(map(len, files.values())) / 1e6:.1f} MB")
     for n in pack.notes:
         print("  " + n)
     return 0

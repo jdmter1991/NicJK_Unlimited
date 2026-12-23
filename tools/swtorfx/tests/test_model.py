@@ -127,6 +127,24 @@ class Convert(unittest.TestCase):
         k = self.vfx("Full", Layer1TintOnly="True", Layer1AlphaInvert="True", Layer1TintDistortionStrength="0,1,0,0", **kw)
         np.testing.assert_allclose(k.layers[0].image[0, 0], [0, 1, 0, 0.75], atol=0.01)
 
+    def test_noise_that_bends_the_layers(self):
+        bend = dict(DistortionEnable="True", RotationMap1="b", DistortionPan="0.25,0.5,1,2", DistortionRot="0.5,0.25,180,0.5", Layer3Tile="1,1,3,0.5", Layer1TintDistortionStrength="1,1,1,0.2")
+        one, two = self.vfx(Layer1Pan="0,0,1,0", LayerBlendModes="2,1,1,1", **bend).layers
+        noise, strength, move = one.warp
+        np.testing.assert_allclose(noise[0, 0], [128 / 255, 102 / 255, 0, 1], atol=1e-6)                        # x is in the alpha of the noise, y in its green
+        np.testing.assert_allclose(move, (3, 0.5, 0.25, -0.5, 0.5, 0.25, math.pi, math.pi, 1, -2))
+        self.assertEqual((strength, two.warp), (0.2, None))
+        plain, _ = self.vfx(Layer1Pan="0,0,1,0", LayerBlendModes="2,1,1,1").layers
+        self.assertEqual((one.move, one.image.tolist(), plain.warp), (plain.move, plain.image.tolist(), None))
+        # layers that stand still are one picture, which can be bent only when they all bend alike
+        self.assertIsNotNone(self.vfx(Layer2TintDistortionStrength="1,1,1,0.2", **bend).layers[0].warp)
+        for more in ({}, dict(Layer2TintDistortionStrength="1,1,1,0.2", Layer1Tile="2,1,1,1")):
+            k = self.vfx(**bend, **more)
+            self.assertEqual((k.layers[0].warp, "without its distortion" in k.note), (None, True))
+        for more in (dict(TextureProjectionModes="1,1,1,4"), dict(RotationMap1="gone")):                        # laid on in another way; no picture
+            k = self.vfx(Layer1Pan="0,0,1,0", **{**bend, **more})
+            self.assertEqual((k.layers[0].warp, "without its distortion" in k.note), (None, True))
+
     def test_kinds(self):
         for derived, alpha, blend, lit in (("Uber", "None", model.SOLID, True), ("Uber", "Test", model.TEST, True), ("EmissiveOnly", "Add", model.LIGHT, False), ("DiffuseFlat", "Full", model.OVER, True)):
             k = self.look(mat(derived, alpha, DiffuseMap="a"), a=(255, 0, 0, 100))
@@ -175,6 +193,50 @@ class Engine(unittest.TestCase):
         ramp = np.dstack([np.arange(64.0)[None].repeat(64, 0) / 64, np.arange(64.0)[:, None].repeat(64, 1) / 64, np.zeros((64, 64)), np.ones((64, 64))])
         got = model._sample(ramp, (3, 2, 0.25, -0.5, 0.5, 0.25, math.radians(30), 0, 0, 0), np.zeros((1, 1)), np.zeros((1, 1)))[0, 0, :2]
         np.testing.assert_allclose((np.array(at) - got) % 1, [0.5 / 64] * 2, atol=1e-3)                          # a pixel's middle is half a pixel in
+
+    def test_the_word_for_the_noise(self):
+        kw = dict(DiffuseMap="/a", AnimatedTexture1="/b", Layer2Enable="True", LayerBlendModes="2,1,1,1", Layer1Pan="0,0,0.1,0.05", Layer1Tile="1,0.5,1,1")
+        bend = dict(DistortionEnable="True", RotationMap1="/n", DistortionPan="0,0,0,-0.25", DistortionRot="0.5,0.05,0,0", Layer3Tile="1,1,2,1", Layer1TintDistortionStrength="1,1,1,0.2")
+        pics = dict(a=(128, 128, 128, 255), b=(51, 102, 204, 255), n=(1, 200, 3, 90))
+        plain, said, _ = self.files(mat("AnimatedVFX", **kw), **pics)
+        f, s, notes = self.files(mat("AnimatedVFX", **kw, **bend), **pics)
+        self.assertEqual((len(said), len(s), notes, "".join(said.values()).count("q3map")), (2, 3, [], 0))
+        warped, = [n for n in s if n.endswith("_w")]
+        line, = [x for x in s[warped].splitlines() if "q3map_nicWarp" in x]
+        word, picture, *numbers = line.split()
+        self.assertEqual([float(x) for x in numbers], [0.2, 1, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0.1, -0.05, 2, 1, 0, 0, 0.5, 0.05, 0, 0, 0, 0.25])
+        self.assertEqual(Image.open(io.BytesIO(f[picture])).getpixel((0, 0)), (90, 200, 0))
+        self.assertEqual(s[warped].replace(line + "\n", "").replace("_w\n", "\n"), s[warped[:-2]])                                # the same without it
+        self.assertLess(s[warped].index(line), s[warped].index("{", s[warped].index("{") + 1))                                # before the first stage
+        self.assertEqual(len(set(said) & set(s)), 1)                                                                        # the layer that is not bent has its old name
+        d, = [v for k, v in f.items() if k.endswith(".swmdl")]
+        out = self.read(d).stdout.decode().splitlines()[1]
+        self.assertEqual([x.split()[0:3:2] for x in out.split(" | ")[1:]], [[warped[:-2], "warped"], [*(set(said) & set(s)), "at"]])
+        self.assertEqual(self.read(d, "damage").returncode, 0)
+
+    def test_solid_ones_can_be_added(self):
+        for alpha, more in (("None", True), ("Add", False), ("Full", False), ("Test", False)):
+            f, s, _ = self.files(mat("Uber", alpha, DiffuseMap="/a"), a=(200, 100, 50, 255))
+            plain, *extra = sorted(s)
+            self.assertEqual(extra, [plain + "_a"] if more else [], alpha)
+            d, = [v for k, v in f.items() if k.endswith(".swmdl")]
+            self.assertEqual(" solid " in self.read(d).stdout.decode(), more, alpha)
+        f, s, _ = self.files(mat("Uber", "None", DiffuseMap="/a"), a=(200, 100, 50, 255))
+        plain, extra = (s[k] for k in sorted(s))
+        self.assertEqual(extra, plain.replace("\n{", "_a\n{", 1).replace("GL_ONE_MINUS_SRC_ALPHA\n\t\tdepthWrite", "GL_ONE"))
+
+    def test_the_version_of_the_file(self):
+        # 2 = a layer names a second material: an engine from before that says that the version is wrong, not that the file is damaged
+        noise = dict(DistortionEnable="True", RotationMap1="/n", Layer1TintDistortionStrength="1,1,1,0.2")
+        a = (200, 100, 50, 255)
+        for m, want in ((mat("Uber", "Add", DiffuseMap="/a"), b"SWM1"), (mat("Uber", "None", DiffuseMap="/a"), b"SWM2"),
+                        (mat("AnimatedVFX", DiffuseMap="/a"), b"SWM1"), (mat("AnimatedVFX", DiffuseMap="/a", **noise), b"SWM2")):
+            d, = [v for k, v in self.files(m, a=a, n=(1, 200, 3, 90))[0].items() if k.endswith(".swmdl")]
+            self.assertEqual(d[:4], want)
+            told = [self.read(v + d[4:]) for v in (b"SWM1", b"SWM2", b"SWM3")]
+            self.assertEqual([r.returncode for r in told], [0, 0, 1])                                                        # there are packages with a 1 that have such layers too
+            self.assertEqual(told[0].stdout.split(b"\n", 1)[1], told[1].stdout.split(b"\n", 1)[1])
+            self.assertIn(b"not a model of this version", told[2].stdout)
 
     def test_damaged_and_empty(self):
         f, _, _ = self.files(mat("Uber", "None", DiffuseMap="/a"), a=(255, 255, 255, 0))

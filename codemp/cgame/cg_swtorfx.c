@@ -130,6 +130,21 @@ static qboolean CG_SwtorFx_EngineHas( int level ) {
 }
 static qboolean CG_SwtorFx_Engine( void ) { return CG_SwtorFx_EngineHas( 2 ); }
 
+// cg_swtorFX is a cvar of the engine, and with cg_noFX 5 no effect is drawn at all. Nothing remembers the answer, so both can change within a map.
+qboolean CG_SwtorFx_On( void ) {
+	char buf[16];
+	if ( !CG_SwtorFx_Engine() || cg_noFX.integer == 5 ) return qfalse;
+	trap->Cvar_VariableStringBuffer( "cg_swtorFX", buf, sizeof( buf ) );
+	return atoi( buf ) ? qtrue : qfalse;
+}
+
+const swfxShare_t *CG_SwtorFx_Share( void ) {
+	static const swfxShare_t shares[] = { { 0, 0, 1000 }, { 3000, 1, 1000 }, { 5000, 2, 1500 }, { 8000, 3, 2500 }, { 10000, 4, 4000 } };
+	char buf[16];
+	trap->Cvar_VariableStringBuffer( "cg_swtorFXQuality", buf, sizeof( buf ) );
+	return &shares[Com_Clampi( 0, ARRAY_LEN( shares ) - 1, atoi( buf ) )];
+}
+
 // ---------------------------------------------------------------- names
 static void CG_SwtorFx_ReadAliases( void ) {			// lines of "name path [target_ground=bone]"
 	static char		text[65536];
@@ -171,7 +186,7 @@ static void CG_SwtorFx_ReadAliases( void ) {			// lines of "name path [target_gr
 
 int CG_SwtorFx_Register( const char *name ) {
 	int i, fx;
-	if ( !CG_SwtorFx_Engine() || !name || !*name ) return 0;
+	if ( !name || !*name || !CG_SwtorFx_On() ) return 0;
 	if ( swfxAliases < 0 ) CG_SwtorFx_ReadAliases();
 	for ( i = 0; i < swfxAliases; i++ ) {
 		if ( !Q_stricmp( swfxAlias[i].name, name ) ) {
@@ -326,7 +341,7 @@ int CG_SwtorFx_Play( int fx, const swfxAnchor_t *caster, const swfxAnchor_t *tar
 	swfxSlot_t	*s;
 	int			i;
 
-	if ( !fx || !caster || !CG_SwtorFx_Engine() || caster->entity >= MAX_GENTITIES || ( target && target->entity >= MAX_GENTITIES ) ) return 0;
+	if ( !fx || !caster || !CG_SwtorFx_On() || caster->entity >= MAX_GENTITIES || ( target && target->entity >= MAX_GENTITIES ) ) return 0;
 	for ( i = 0; i < SWFX_MAX_ACTIVE && swfxSlots[i].inst; i++ );
 	if ( i == SWFX_MAX_ACTIVE ) return 0;
 	s = &swfxSlots[i];
@@ -347,6 +362,12 @@ int CG_SwtorFx_Play( int fx, const swfxAnchor_t *caster, const swfxAnchor_t *tar
 		s->side[1].at = *target;
 	}
 	return s->serial;
+}
+
+int CG_SwtorFx_Free( void ) {
+	int i, n = 0;
+	for ( i = 0; i < SWFX_MAX_ACTIVE; i++ ) if ( !swfxSlots[i].inst ) n++;
+	return n;
 }
 
 void CG_SwtorFx_Stop( int handle ) {
@@ -395,10 +416,12 @@ void CG_SwtorFx_EntityGone( int entity ) {
 }
 
 void CG_SwtorFx_Frame( void ) {
-	int i, k;
+	const qboolean	on = CG_SwtorFx_On();
+	int				i, k;
 	for ( i = 0; i < SWFX_MAX_ACTIVE; i++ ) {
 		swfxSlot_t *s = &swfxSlots[i];
 		if ( !s->inst ) continue;
+		if ( !on ) trap->ext.SWTORFX_Stop( s->inst, qtrue );	// with cg_noFX 5 nobody draws them, so their time would stand still and they would go on later
 		if ( !trap->ext.SWTORFX_Alive( s->inst ) ) {
 			s->inst = 0;
 			continue;
@@ -458,20 +481,38 @@ static void CG_SwtorFx_TellBones( const swfxSlot_t *s ) {
 	}
 }
 
-// fx_swtor_runner <effect> [self|point|carry] [speed]    fx_swtor_runner stop    fx_swtor_runner bones
+// What stands behind the effect: words, and values of the form name=value that go to the effect.
+static void CG_SwtorFx_Words( char words[2][16], int handle ) {
+	char	arg[MAX_STRING_CHARS], *value;
+	int		i, n = 0;
+
+	memset( words, 0, 2 * sizeof( words[0] ) );
+	for ( i = 2; i < trap->Cmd_Argc(); i++ ) {
+		Q_strncpyz( arg, CG_Argv( i ), sizeof( arg ) );
+		value = strchr( arg, '=' );
+		if ( value ) {
+			*value++ = 0;
+			CG_SwtorFx_Param( handle, arg, value );
+		} else if ( n < 2 ) {
+			Q_strncpyz( words[n++], arg, sizeof( words[0] ) );
+		}
+	}
+}
+
+// fx_swtor_runner <effect> [self|point|carry] [speed] [name=value ...]    fx_swtor_runner stop    fx_swtor_runner bones
 void CG_SwtorFxRunner_f( void ) {
 	static int		started[16], count;
 	swfxAnchor_t	caster, target;
 	trace_t			tr;
 	vec3_t			end, eye, ahead;
 	matrix3_t		axis;
-	char			name[MAX_QPATH * 2], cheats[8];
+	char			name[MAX_QPATH * 2], cheats[8], words[2][16];
 	int				i, fx, handle, me = cg.snap ? cg.snap->ps.clientNum : 0;
 
 	Q_strncpyz( name, CG_Argv( 1 ), sizeof( name ) );
 	trap->Cvar_VariableStringBuffer( "sv_cheats", cheats, sizeof( cheats ) );
 	if ( !name[0] ) {
-		trap->Print( "usage: fx_swtor_runner <effect> [self|point|carry] [speed], fx_swtor_runner stop, fx_swtor_runner bones\n" );
+		trap->Print( "usage: fx_swtor_runner <effect> [self|point|carry] [speed] [name=value ...], fx_swtor_runner stop, fx_swtor_runner bones\n" );
 		return;
 	}
 	if ( !cg.snap || ( !atoi( cheats ) && !cg.demoPlayback ) ) {
@@ -494,10 +535,11 @@ void CG_SwtorFxRunner_f( void ) {
 	}
 	fx = CG_SwtorFx_Register( name );
 	if ( !fx ) {
-		trap->Print( "%s is not installed, or this engine has no SWTOR effects\n", name );
+		trap->Print( CG_SwtorFx_On() ? "%s is not installed\n" : "SWTOR effects are switched off, or this engine has none: %s\n", name );
 		return;
 	}
-	Q_strncpyz( name, CG_Argv( 2 ), sizeof( name ) );
+	CG_SwtorFx_Words( words, 0 );
+	Q_strncpyz( name, words[0], sizeof( name ) );
 	memset( &caster, 0, sizeof( caster ) );
 	caster.entity = me;
 	target = caster;
@@ -515,7 +557,7 @@ void CG_SwtorFxRunner_f( void ) {
 	} else if ( !Q_stricmp( name, "self" ) ) {
 		handle = CG_SwtorFx_Play( fx, &caster, &caster, cg.time, cg.time );
 	} else if ( !Q_stricmp( name, "carry" ) ) {
-		float speed = atof( CG_Argv( 3 ) );
+		float speed = atof( words[1] );
 		caster.entity = -1;
 		if ( !CG_SwtorFx_Bone( me, "vfx_hand_right", caster.origin, axis ) ) VectorCopy( eye, caster.origin );
 		VectorSubtract( target.origin, caster.origin, end );
@@ -533,5 +575,6 @@ void CG_SwtorFxRunner_f( void ) {
 	} else {
 		handle = CG_SwtorFx_Play( fx, &caster, &target, cg.time, cg.time );
 	}
+	CG_SwtorFx_Words( words, handle );
 	if ( handle ) started[count++ % ARRAY_LEN( started )] = handle;
 }

@@ -276,7 +276,7 @@ void Effect::Start() {
 	changes.clear();
 	unsettled = turning = false;
 	for ( size_t i = 0; i < parts.size(); i++ ) {
-		parts[i].running = parts[i].moving = parts[i].flown = parts[i].fresh = parts[i].pinned = false;
+		parts[i].running = parts[i].moving = parts[i].flown = parts[i].fresh = parts[i].pinned = parts[i].along = false;
 		parts[i].hang = -1;
 		parts[i].run = 0;
 	}
@@ -452,11 +452,12 @@ void Effect::Locate( int node, bool first ) {
 	}
 	Hang( node, false );
 	if ( p.pinned ) p.frame.pos = p.pin;
-	if ( p.facing && MoverTarget( node, to ) ) {
+	const bool target = !p.along && p.facing && MoverTarget( node, to );
+	if ( p.along || target ) {
 		p.frame.ax = p.base.ax;
 		p.frame.ay = p.base.ay;
 		p.frame.az = p.base.az;
-		Look( p.frame, Minus( to, p.frame.pos ) );
+		Look( p.frame, target ? Minus( to, p.frame.pos ) : p.way );
 		p.frame = p.frame.Child( Vec3(), p.turn );
 	}
 }
@@ -502,7 +503,7 @@ void Effect::Begin( int node ) {
 		ParseVec3( n.Value( "_fxAttachRotation" ), p.turn );
 		ParseVec3( n.Value( "_fxScale" ), p.scale );
 		p.fade = 1;
-		p.pinned = false;
+		p.pinned = p.along = false;
 		p.hang = -1;
 		for ( size_t i = 0; i < changes.size(); i++ ) {		// one that began just before it acts on the new life of the part
 			if ( changes[i].asset == node ) {
@@ -528,7 +529,7 @@ void Effect::Begin( int node ) {
 			a.base = a.unturned;
 			for ( int k = 0; k < 3; k++ ) (&a.baseSize.x)[k] = (&a.scale.x)[k] ? (&a.size.x)[k] / (&a.scale.x)[k] : 1;
 		}
-		a.moving = a.flown = a.pinned = false;
+		a.moving = a.flown = a.pinned = a.along = false;
 		movers.erase( std::remove( movers.begin(), movers.end(), asset ), movers.end() );
 		return;
 	}
@@ -651,7 +652,8 @@ bool Effect::Apply( Change &c ) {
 			a.moving = false;
 			movers.erase( std::remove( movers.begin(), movers.end(), c.asset ), movers.end() );
 		}
-		if ( c.tangent ) Look( a.frame, Vec3( way.x, way.y + c.arc * 4 * ( 1 - 2 * x ), way.z ) );
+		a.along = c.tangent;
+		if ( c.tangent ) a.way = Vec3( way.x, way.y + c.arc * 4 * ( 1 - 2 * x ), way.z );
 	}
 	return !over;
 }
@@ -787,10 +789,10 @@ void Effect::Advance( ticks_t dt ) {
 			case W_STOP: StopPart( p.node ); break;
 			case W_TIMEOUT:
 				if ( q.running && q.run == p.run ) {
-					const ticks_t set = g.nodes[p.node].timeout;
+					const Node &n = g.nodes[p.node];
 					const size_t before = queue.size();
 					Fire( p.node, EV_TIMEOUT );
-					if ( p.node == 0 || ( queue.size() == before && set != EDITOR_TIMEOUT ) ) Push( now, p.node, W_STOP );
+					if ( p.node == 0 || ( queue.size() == before && ( n.timeoutGiven || n.timeout != EDITOR_TIMEOUT ) ) ) Push( now, p.node, W_STOP );
 				}
 				break;
 			case W_SPENT:

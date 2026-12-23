@@ -281,12 +281,6 @@ def files_of(request: dict, read: Callable[[str], Optional[bytes]], build: str, 
             p.note(f"left out: {path}: {e}")
             p.aliases.pop(alias, None)
     files = p.finish(build)
-    if not p.aliases:
-        # the game reads only one such file: an empty one would hide the short names of another package
-        del files["ext_data/swtorfx.cfg"]
-        o = json.loads(files[f"swtorfx/{p.name}.json"])
-        o["files"].remove("ext_data/swtorfx.cfg")
-        files[f"swtorfx/{p.name}.json"] = json.dumps(o, indent=1).encode()
     return files, p
 
 

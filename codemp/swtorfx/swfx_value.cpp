@@ -252,6 +252,20 @@ float Value::Most() const {
 	return most;
 }
 
+bool Value::Dark() const {
+	bool any = false;
+	for ( size_t i = 0; i < parts.size(); i++ ) {
+		if ( count < 3 || (int)( i % count ) > 2 ) continue;	// (the fourth is alpha)
+		if ( parts[i].v[0] > 0.02f || ( parts[i].random && parts[i].v[1] > 0.02f ) ) return false;
+		any = true;
+	}
+	for ( size_t i = 0; i < inner.size(); i++ ) {
+		if ( !inner[i].Dark() ) return false;
+		any = true;
+	}
+	return any;
+}
+
 // ---------------------------------------------------------------- paths
 std::string CanonicalPath( const std::string &raw ) {
 	std::string out;
@@ -355,8 +369,8 @@ Prt::Prt() : type( PT_DUMMY ), number( 1 ), maxActive( 1000 ), perMeter( 0 ), up
 	runUp( false ), momentum( false ), alignNormal( false ), resize( false ), rescale( false ), useHue( false ), twoSided( true ), ignoreFog( false ),
 	sort( false ), trail( false ), soft( false ), facing( FA_CAMERA ), src( BL_SRCALPHA ), dst( BL_ONE ), bloom( BM_NONE ), across( 1 ), down( 1 ),
 	startFrame( 0 ), direction( 1 ), frameSeconds( 0 ), depthBias( 1 ), blur( 0 ), nearDist( 0 ), farDist( 0 ), nearFade( 0 ), farFade( 0 ),
-	softDepth( 0 ), softSharp( 1 ), id( -1 ) {
-	localSpin = childEmitter = false;
+	softDepth( 0 ), softSharp( 0 ), id( -1 ) {
+	localSpin = childEmitter = untinted = adds = false;
 	trailSeconds = trailStep = 0;
 	trailMost = 1;
 	trails = sheet = 0;
@@ -490,6 +504,10 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 	if ( facing == FA_CAMERA && Bool( t, "AlignToTrajectory", false ) ) facing = FA_FLIGHT;
 	src = (Blend)Find( blends, Get( t, "SourceBlend" ), BL_SRCALPHA, "SourceBlend", problems );
 	dst = (Blend)Find( blends, Get( t, "DestBlend" ), BL_ONE, "DestBlend", problems );
+	if ( type == PT_MODEL ) {
+		untinted = color.Dark();
+		adds = !Get( t, "DestBlend" ).empty() && dst == BL_ONE && ( src == BL_SRCALPHA || src == BL_ONE );
+	}
 	bloom = (Bloom)Find( blooms, Get( t, "BloomMode" ), BM_NONE, "BloomMode", problems );
 	across = Int( t, "RowSize", 1 );
 	down = Int( t, "ColumnSize", 1 );
@@ -507,8 +525,8 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 	farDist = Float( t, "MaxDistanceFromCamera", 0 );
 	nearFade = Float( t, "AlphaFalloff", 0 );
 	farFade = Float( t, "FarAlphaFalloff", 0 );
-	softDepth = Float( t, "SoftParticle_MaxDepth", 0 );
-	softSharp = Float( t, "SoftParticle_Sharpness", 1 );
+	softDepth = Float( t, "SoftParticle_MaxDepth", 0.03f );				// (what the client's own shader begins with)
+	softSharp = Float( t, "SoftParticle_Sharpness", 2 );
 	for ( int i = 0; i < WEAPON_COLORS && Bool( t, "UseWeaponColor", false ); i++ ) {
 		weapon[i].Parse( Get( t, ( std::string( "WeaponColor_" ) + WEAPONS[i] ).c_str() ).c_str(), NULL );
 	}
@@ -518,6 +536,8 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 		while ( !ramp.empty() && strchr( " \t\r", ramp[ramp.size() - 1] ) ) ramp.erase( ramp.size() - 1 );
 		ramp.erase( 0, ramp.find_first_not_of( " \t" ) == std::string::npos ? 0 : ramp.find_first_not_of( " \t" ) );
 		material = MaterialKey( texture, ramp, src, dst, bloom != BM_NONE, twoSided );
+		const double depth = floor( softDepth * 100000.0 + 0.5 ), sharp = floor( softSharp * 1000.0 + 0.5 );
+		if ( soft && depth > 0 && sharp > 0 && depth < 1e7 && sharp < 1e6 ) softMaterial = material + "_s" + std::to_string( (int)depth ) + "_" + std::to_string( (int)sharp );
 	}
 	if ( trail && type == PT_BILLBOARD ) {
 		static const char *const edges[2][2] = { { "TrailVertex1", "TrailVertex2" }, { "SecondaryTrailVertex1", "SecondaryTrailVertex2" } };

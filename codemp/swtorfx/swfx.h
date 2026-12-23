@@ -52,6 +52,7 @@ struct Node {
 	std::vector<int>	owner;
 	When				start, stop;
 	ticks_t				timeout;
+	bool				timeoutGiven;		// by a caller, not by the file
 	std::string			timer;
 	ticks_t				rate;
 	std::vector<Ref>	refs;
@@ -60,7 +61,7 @@ struct Node {
 	Pairs				fields;				// fields that differ from the dictionary
 	std::vector<std::string> absent;
 	Pairs				unresolved;
-	Node() : kind( K_MASTER ), timeout( 0 ), timer( "NEVERFIRE" ), rate( 0 ), paramsOff( false ) {}
+	Node() : kind( K_MASTER ), timeout( 0 ), timeoutGiven( false ), timer( "NEVERFIRE" ), rate( 0 ), paramsOff( false ) {}
 
 	const char	*Value( const char *field ) const;		// as the source wrote it, NULL when it has no such field
 	const Ref	*FindRef( const char *field ) const;
@@ -90,6 +91,14 @@ bool GraphFromSource( const char *path, const void *data, size_t len, Graph &g, 
 // The compiled .swfx text.
 void GraphToText( const Graph &g, std::string &out );
 bool GraphFromText( const char *data, size_t len, Graph &g, std::string &error );
+
+/*
+Who plays an effect can give values for "@name" (Node::params). to: a copy of the graph with each of them in the fields that its name leads to, so
+that they act in every place where a field is read. False when none of them does, then to is left alone. A name with an empty field leads nowhere,
+a time that is none is left out, and names that differ in their letters' case are not the same. No name in the archive leads to another part, to an
+event or to an owner; such ones do nothing.
+*/
+bool ApplyParams( const Graph &from, const Pairs &given, Graph &to );
 
 // h:mm:ss.fffffff. False when it is not a time.
 bool ParseTicks( const std::string &raw, ticks_t &out );
@@ -141,7 +150,7 @@ One running effect. Rules, with what they rest on (counts over all 23,158 effect
 - A stop does nothing to a part that is not running; it does not cancel a start that is still waiting.
 - At the same moment stops come before starts.
 - _fxTimeOut raises ONFXTIMEOUT and ends the master group. It ends another group when nothing listens to it and it is not the
-  editor's default of 10 s, which scenery that stays for good also has (inferred).
+  editor's default of 10 s, which scenery that stays for good also has (inferred). One that a caller gives is never that default.
 - A ONESHOT group stops after its _fxFireRate when that is not 0; a TICKER group raises ONFXTICK every _fxFireRate.
 - A mover raises ONTARGETACHIEVED and then ONTARGETINGCOMPLETE when it is within its tolerance of the target.
 - A transformer changes the place, turn or scale of another part in that part's own space, or moves it between two places of the world.
@@ -206,8 +215,11 @@ private:
 		bool		facing, fresh;			// fresh: started at this very moment, its place may still be put right
 		bool		pinned;					// a transformer or an arc gives its place in the world
 		Vec3		pin;
+		bool		along;					// an arc turns it: its z axis has the direction way
+		Vec3		way;
 		Part() : running( false ), moving( false ), flown( false ), placed( 0 ), run( 0 ), started( 0 ), speed( 0 ), tolerance( 0 ), legStart( 0 ), leg( false ),
-			scale( 1, 1, 1 ), size( 1, 1, 1 ), baseSize( 1, 1, 1 ), fade( 1 ), hang( -1 ), attach( NULL ), from( NULL ), target( NULL ), influence( 1 ), facing( false ), fresh( false ), pinned( false ) {}
+			scale( 1, 1, 1 ), size( 1, 1, 1 ), baseSize( 1, 1, 1 ), fade( 1 ), hang( -1 ), attach( NULL ), from( NULL ), target( NULL ), influence( 1 ), facing( false ), fresh( false ), pinned( false ),
+			along( false ) {}
 	};
 	struct Change {							// a transformer, an arc or a fader at work
 		int			node, asset;
@@ -300,6 +312,7 @@ public:
 	bool Eval( float age, float life, uint32_t seed, float *out, int n ) const;
 	float Num( float age, float life, uint32_t seed, float otherwise ) const;
 	float Most() const;										// the largest first number it can give; 0 when it is not set
+	bool Dark() const;										// a colour that is black at every age
 
 private:
 	struct Key {
@@ -349,6 +362,8 @@ struct Prt {								// one .prt file
 	Value		trajectory, motion, drag, buoyancy, spin2d, spin3d;		// spin: radians per second; an emitter turns itself with it
 	bool		localSpin;					// an emitter turns about its own axes as they were turned at its start
 	Value		size, scaleX, scaleY, pivotU, pivotV, scale3d, uniform3d, color, hue;
+	bool		untinted;					// its colour is black at every age: only the alpha counts (93 of the 896 mesh particles, rings, swirls and rocks among them)
+	bool		adds;						// a model that is added to what is behind it, whatever its material says when that has no AlphaMode
 	bool		resize, rescale, useHue, twoSided, ignoreFog, sort, trail, soft;
 	bool		childEmitter;				// each of its particles carries the emitter that emit names
 	Value		weapon[WEAPON_COLORS];		// its colour by that of the caster's weapon; none is set when it does not take part
@@ -367,6 +382,7 @@ struct Prt {								// one .prt file
 	std::string	trailMaterial;
 	float		frameSeconds, depthBias, blur, nearDist, farDist, nearFade, farFade, softDepth, softSharp;
 	std::string	material;					// see MaterialKey; empty when it draws nothing itself
+	std::string	softMaterial;				// the same for a renderer that fades it where it meets a surface; empty when it is not soft
 	int			id;							// its place in the library; free for the host to hang its material on
 	std::vector<std::string> problems;
 	Prt();
@@ -415,6 +431,8 @@ private:
 };
 
 // ---------------------------------------------------------------- what to draw
+enum { FEW = 4 };
+
 struct Sprite {
 	const Prt	*def;
 	Vec3		pos;
@@ -427,6 +445,7 @@ struct Sprite {
 	int			cell0, cell1;				// flipbook cells, row by row, and how far cell1 has faded in
 	float		blend;
 	int			order;
+	bool		few;						// its emitter has at most FEW at once: a flash, a glow, an icon. These are never left out
 };
 
 struct Mesh {								// a model: a part of the effect or a particle
@@ -435,6 +454,7 @@ struct Mesh {								// a model: a part of the effect or a particle
 	Frame		at;
 	float		scale[3], color[4];
 	int			order;
+	bool		adds;						// is light: its particle adds itself to what is behind it
 };
 
 // What a model looks like (swfx_model.cpp).
@@ -444,6 +464,8 @@ struct Model {
 	struct Mask { int layer, how; };
 	struct Layer {							// one texture, drawn over the ones before it
 		std::string	material;				// its shader; empty = it only changes others
+		bool		warped;					// there is a second one, material + "_w", whose texture is bent at each pixel (q3map_nicWarp)
+		bool		solid;					// and one that is added, material + "_a"
 		int			uv;						// which coordinates it uses
 		std::vector<Mask> masks;			// what other layers do to this one
 		float		tile[2], offset[2], pivot[2], angle, turn, scroll[2];		// radians and seconds
@@ -490,6 +512,7 @@ struct Ribbon {								// what a particle leaves behind; the picture's left side
 	};
 	std::vector<Point> points;				// from the particle backwards
 	int			order;
+	bool		few;						// as in Sprite
 };
 struct Lamp {
 	Vec3	pos;
@@ -569,8 +592,9 @@ struct Tuning {
 };
 
 struct Limits {
-	int		particles, emitters, effects;
-	Limits() : particles( 4096 ), emitters( 512 ), effects( 32 ) {}
+	int		particles, emitters, effects;	// particles: for billboards; what is a cue or carries something always has the default
+	float	share;							// of the births of billboards that are kept, with the same exceptions
+	Limits() : particles( 4096 ), emitters( 512 ), effects( 32 ), share( 1 ) {}
 };
 
 // An effect with everything it shows: particles, lightning, lights and the effects that it starts itself.
@@ -641,7 +665,9 @@ private:
 	Source *AddSource( int node, const Prt *def, const Frame &at, ticks_t when, int level );
 	Source *FindSource( uint32_t id ) const;
 	void Carry( Source &s, ticks_t when );
+	void Follow( Child &c, ticks_t to ) const;
 	void Begin( Source &s );
+	float Gap( const Source &s ) const;
 	void SizeUp( Source &s ) const;
 	bool Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &speed );
 	void Step( Source &s, ticks_t from, ticks_t to );

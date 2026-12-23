@@ -32,16 +32,34 @@ static bool ReadFile( const char *path, std::string &out ) {
 	return true;
 }
 
-// A caster at the origin and a target straight ahead; every bone is the entity itself.
+struct Bone {
+	std::string	name;
+	swfx::Vec3	at;
+};
+
+// A caster at the origin and a target straight ahead. A bone is the entity itself, unless "bone=<name>:x,y,z" puts it somewhere on both of them.
 class TestHost : public swfx::Host {
 public:
 	float distance;
-	TestHost( float d ) : distance( d ) {}
-	bool Place( bool target, const char *, swfx::Frame &out ) {
+	const std::vector<Bone> &bones;
+	TestHost( float d, const std::vector<Bone> &b ) : distance( d ), bones( b ) {}
+	bool Place( bool target, const char *names, swfx::Frame &out ) {
 		out = swfx::Frame();
-		if ( target ) out.pos.z = distance;
+		for ( std::string rest = names; !rest.empty(); ) {		// "RightHand,vfx_hand_right": the first that there is
+			const std::string one = rest.substr( 0, rest.find( ',' ) );
+			rest.erase( 0, one.size() + 1 );
+			for ( size_t i = 0; i < bones.size(); i++ ) {
+				if ( bones[i].name != one ) continue;
+				out.pos = bones[i].at;
+				rest.clear();
+				break;
+			}
+		}
+		if ( target ) out.pos.z += distance;
 		return true;
 	}
+private:
+	TestHost &operator=( const TestHost & );
 };
 
 static bool Load( const std::string &name, const std::string &data, swfx::Graph &g, std::string &error ) {
@@ -50,15 +68,23 @@ static bool Load( const std::string &name, const std::string &data, swfx::Graph 
 }
 
 struct Run {
-	float		distance, seconds, stopAt, step;
-	std::vector< std::pair<std::string, std::string> > params;
-	Run() : distance( 0.7f ), seconds( 10 ), stopAt( 5 ), step( 0.05f ) {}
+	float		distance, seconds, stopAt, step, share;
+	int			most;
+	swfx::Pairs	params;
+	std::vector<Bone> bones;
+	Run() : distance( 0.7f ), seconds( 10 ), stopAt( 5 ), step( 0.05f ), share( 1 ), most( swfx::Limits().particles ) {}
 };
+
+// The values for "@name" among the parameters.
+static void Give( const Run &r, swfx::Graph &g ) {
+	swfx::Graph own;
+	if ( swfx::ApplyParams( g, r.params, own ) ) std::swap( g, own );
+}
 
 static bool Trace( const swfx::Graph &g, const Run &r, std::string &out ) {
 	static const char *what[] = { "start", "stop", "", "not started" };
 	const swfx::ticks_t S = swfx::TICKS_PER_SECOND;
-	TestHost host( r.distance );
+	TestHost host( r.distance, r.bones );
 	swfx::Effect e( g, host );
 	std::vector<swfx::TraceEntry> t;
 	bool stopped = false;
@@ -133,9 +159,9 @@ static void Json( const swfx::DrawList &d, double t ) {
 	printf( "],\"meshes\":[" );
 	for ( size_t i = 0; i < d.meshes.size(); i++ ) {
 		const swfx::Mesh &m = d.meshes[i];
-		printf( "%s[\"%s\",%d,[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g,%g]]", i ? "," : "", swfx::KeyText( swfx::PathKey( m.model ) ).c_str(), m.order,
+		printf( "%s[\"%s\",%d,[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g,%g],%d]", i ? "," : "", swfx::KeyText( swfx::PathKey( m.model ) ).c_str(), m.order,
 			m.at.pos.x, m.at.pos.y, m.at.pos.z, m.at.ax.x, m.at.ax.y, m.at.ax.z, m.at.ay.x, m.at.ay.y, m.at.ay.z, m.at.az.x, m.at.az.y, m.at.az.z,
-			m.scale[0], m.scale[1], m.scale[2], m.color[0], m.color[1], m.color[2], m.color[3] );
+			m.scale[0], m.scale[1], m.scale[2], m.color[0], m.color[1], m.color[2], m.color[3], m.adds );
 	}
 	printf( "],\"lamps\":[" );
 	for ( size_t i = 0; i < d.lamps.size(); i++ ) {
@@ -169,10 +195,13 @@ static int Show( const std::string &name, const Run &r, const std::string &dir, 
 	FolderFiles files;
 	files.dir = dir;
 	if ( !ReadFile( name.c_str(), src ) || !Load( name, src, g, error ) ) { fprintf( stderr, "%s: %s\n", name.c_str(), error.c_str() ); return 1; }
+	Give( r, g );
 	swfx::Library lib( files );
-	TestHost host( r.distance );
+	TestHost host( r.distance, r.bones );
 	swfx::Instance e( g, lib, host, 1 );
 	for ( size_t i = 0; i < r.params.size(); i++ ) e.Run().SetParam( r.params[i].first, r.params[i].second );
+	e.limits.share = r.share;
+	e.limits.particles = r.most;
 	e.Start();
 	swfx::DrawList d;
 	std::vector<swfx::Noise> heard;
@@ -221,7 +250,8 @@ static bool Fine( float x ) { return x > -1e7f && x < 1e7f; }		// false for NaN 
 // One effect at 30 frames per second, stopped after 2 of 4 seconds: what it shows at most, and whether every number is usable.
 static std::string DrawOne( const swfx::Graph &g, swfx::Library &lib ) {
 	const swfx::ticks_t step = swfx::TICKS_PER_SECOND / 30;
-	TestHost host( 1 );
+	const std::vector<Bone> none;
+	TestHost host( 1, none );
 	swfx::Instance e( g, lib, host, 1 );
 	swfx::DrawList d;
 	size_t most[4] = { 0, 0, 0, 0 }, points = 0, wild = 0;
@@ -318,6 +348,7 @@ int main( int argc, char **argv ) {
 			if ( path.size() > 4 && !path.compare( path.size() - 4, 4, ".prt" ) ) {
 				if ( prt.Parse( src.data(), src.size(), error ) ) {
 					out += " " + prt.material;
+					if ( !prt.softMaterial.empty() ) out += " " + prt.softMaterial;
 					if ( prt.trails ) out += " " + prt.trailMaterial;
 				}
 			} else if ( swfx::GraphFromSource( path.c_str(), src.data(), src.size(), one, error ) ) {
@@ -347,7 +378,7 @@ int main( int argc, char **argv ) {
 					float at[2], c[4], x = s.Slope( 0.5f );
 					swfx::Model::Motion( l, 0.25 ).Of( &s.uv[l.uv][0], at );
 					l.At( at[0], at[1], c );
-					printf( " | %s uv%d", l.material.empty() ? "-" : l.material.c_str(), l.uv );
+					printf( " | %s uv%d%s", l.material.empty() ? "-" : l.material.c_str(), l.uv, l.warped ? " warped" : l.solid ? " solid" : "" );
 					for ( size_t n = 0; n < l.masks.size(); n++ ) printf( " mask%d/%d", l.masks[n].layer, l.masks[n].how );
 					printf( " at %g,%g grid %g,%g,%g,%g hue", at[0], at[1], c[0], c[1], c[2], c[3] );
 					for ( int n = 0; n < 4; n++ ) printf( "%c%g", n ? ',' : ' ', l.hue[0][n] + ( l.hue[1][n] - l.hue[0][n] ) * x );
@@ -453,16 +484,26 @@ int main( int argc, char **argv ) {
 			else if ( k == "seconds" ) r.seconds = (float)atof( eq + 1 );
 			else if ( k == "stop" ) r.stopAt = (float)atof( eq + 1 );
 			else if ( k == "step" ) r.step = (float)atof( eq + 1 );
+			else if ( k == "share" ) r.share = (float)atof( eq + 1 );
+			else if ( k == "most" ) r.most = atoi( eq + 1 );
 			else if ( k == "files" ) dir = eq + 1;
 			else if ( k == "all" ) full = atoi( eq + 1 );
+			else if ( k == "bone" ) {
+				const char *at = strchr( eq, ':' );
+				Bone b;
+				if ( !at || !swfx::ParseVec3( at + 1, b.at ) ) { fprintf( stderr, "bone=<name>:x,y,z\n" ); return 2; }
+				b.name.assign( eq + 1, at - eq - 1 );
+				r.bones.push_back( b );
+			}
 			else r.params.push_back( std::make_pair( k, std::string( eq + 1 ) ) );
 		}
 		if ( !strcmp( argv[1], "draw" ) ) return Show( argv[2], r, dir, full );
 		if ( !ReadFile( argv[2], src ) || !Load( "", src, g, error ) ) { fprintf( stderr, "%s: %s\n", argv[2], error.c_str() ); return 1; }
+		Give( r, g );
 		bool ok = Trace( g, r, text );
 		fwrite( text.data(), 1, text.size(), stdout );
 		return ok ? 0 : 1;
 	}
-	fprintf( stderr, "swfx_tool trace <file> [distance= seconds= stop= step= NAME=value]\nswfx_tool draw <file> files=<folder> [all=1|2 ...]\nswfx_tool compile <file.fxspec> [virtual path] | bulk\n" );
+	fprintf( stderr, "swfx_tool trace <file> [distance= seconds= stop= step= bone=name:x,y,z NAME=value @name=value]\nswfx_tool draw <file> files=<folder> [all=1|2 share=0..1 most=<particles> ...]\nswfx_tool compile <file.fxspec> [virtual path] | bulk\n" );
 	return 2;
 }

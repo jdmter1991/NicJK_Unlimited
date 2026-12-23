@@ -123,6 +123,36 @@ class Run(unittest.TestCase):
         self.assertEqual(first("WEAPONHAND=RIGHT")["right"], "start")
         self.assertEqual(first("WEAPONHAND=LEFT")["right"], "not started")
 
+    def test_values_for_fields(self):
+        # "@name" leads to a field, which then has the value that the caller gives; the delays and timers are read in another place than the rest
+        late = table(AT_fxStartDelay="_fxStartDelay", AT_end="_fxStopDelay", AT_none="")
+        e = [item("late", sdelay="0:00:00.650", extra=late, _fxCheckDynData="true"), item("off", sdelay="0:00:00.650", extra=late, _fxCheckDynData="false"),
+             item("puff", "clock", start="ONFXTICK", of="clock")]
+        g = [item("clock", _fxTimerType="TICKER", _fxFireRate="0:00:01.000", extra=table(AT_fxFireRate="_fxFireRate"), _fxCheckDynData="true"),
+             item("short", _fxTimeOut="0:00:05", extra=table(AT_fxTimeOut="_fxTimeOut"), _fxCheckDynData="true")]
+        run = lambda *a: self.trace(effect(groups=g, emitters=e), "stop=2.5", *a)
+        starts = lambda name, *a: [t for t, w in self.of(run(*a), name) if w == "start"]
+        self.assertEqual(starts("late"), [0.65])
+        self.assertEqual((starts("late", "@fxStartDelay=0:00:00"), starts("off", "@fxStartDelay=0:00:00")), ([0.0], [0.65]))
+        self.assertEqual(starts("late", "@fxStartDelay= 0:00:00.400,\r\n\r\n"), [0.4])                                    # as the records have it
+        for nothing in ("@fxStartDelay=delay", "@fxStartDelay=", "@fxstartdelay=0:00:00", "fxStartDelay=0:00:00", "@none=0:00:00"):
+            self.assertEqual(run(nothing), run(), nothing)
+        self.assertEqual(self.of(run("@end=0:00:00.25"), "late")[-1], (2.75, "stop"))
+        self.assertEqual(starts("puff", "@fxFireRate=0:00:00.750"), [0.75, 1.5, 2.25])
+        self.assertEqual(self.of(run("@fxTimeOut=0:00:01.5"), "short")[-1], (1.5, "stop"))
+        # the kind of a timer is a field like any other
+        g = [item("clock", _fxTimerType="NONE", _fxFireRate="0:00:01.000", extra=table(AT_kind="_fxTimerType"), _fxCheckDynData="true")]
+        self.assertEqual((starts("puff"), starts("puff", "@kind=TICKER")), ([], [1.0, 2.0]))
+
+    def test_a_time_out_that_is_given_always_counts(self):
+        # ten seconds are the editor's default when the file has them, but not when somebody asks for them
+        for own in ("0:00:10", "0:00:05", ""):
+            g = [item("group", _fxTimeOut=own, extra=table(AT_fxTimeOut="_fxTimeOut"), _fxCheckDynData="true")]
+            run = lambda *a: self.of(self.trace(effect(groups=g), "stop=20", "seconds=30", *a), "group")[-1][0]
+            self.assertEqual([run(f"@fxTimeOut=0:00:{s}") for s in ("09", "10", "11")], [9.0, 10.0, 11.0], own)
+            self.assertEqual(run(), 5.0 if own == "0:00:05" else 20.0)
+            self.assertEqual(run("@fxTimeOut=0:00:00"), 20.0)
+
     def test_parts_that_start_each_other_end(self):
         t = self.trace(effect(emitters=[item("a", of="b"), item("b", of="a"), item("c", of="c"), item("d")]), "stop=1")
         self.assertEqual(self.of(t, "a") + self.of(t, "c"), [])

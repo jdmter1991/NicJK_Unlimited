@@ -24,6 +24,10 @@ python -m swtorfx.pack "<SWTOR>\Assets" swtorfx_mine.pk3 mine dark_blast=art/fx/
 An effect is given by its path, with `name=` in front for a short name, or `path@file` when it is a loose file on the disk. The packer follows
 everything the effect needs. It lists what is missing or cannot be used; without such lines the package is complete.
 
+`icon:<file name>=<icon name>` among the effects adds a picture for the menu of the expanded Force powers, for example
+`icon:swtor_force_lightning=sithsorcerer`. The file name is the id of the power, or the last part of its `icon` key.
+`@tools/swtorfx/power_icons.txt` adds the icons of all powers that the game has: the ones that SWTOR's own records name.
+
 Sounds need `--studio <Durasteel Studio folder>`: they are in Wwise's own Vorbis form, and the decoder is the one in the user's Studio. Its code
 is not part of this repository. Without it the package is silent, and the packer says so.
 
@@ -34,11 +38,12 @@ A package contains:
 | `swtorfx/<key>.swfx` | a compiled effect. `<key>` is the hash of the path that the SWTOR archives use themselves |
 | `swtorfx/<key>.fxspec` | the same effect as the game has it, only with `--source` |
 | `swtorfx/<key>.prt` | a particle definition, unchanged |
-| `swtorfx/<key>.swmdl` | a model: its triangles and the layers of its materials |
-| `swtorfx/t/<image>.png` | a texture with the particle's hue ramp, or a layer of a model's material |
+| `swtorfx/<key>.swmdl` | a model: its triangles and the layers of its materials. Version 2 when a layer has a second material (bent, or solid and added) |
+| `swtorfx/t/<image>.png` | a texture with the particle's hue ramp, a layer of a model's material, or the noise that bends one (x in red, y in green) |
+| `gfx/expforce/<file name>.png` | the picture of a power, 64 by 64 |
 | `swtorfx/<key>.snd` | a sound event: whether it goes on, and its files |
 | `swtorfx/s/*.wav` | its variants, or one seamless loop |
-| `shaders/swtorfx_<name>.shader` | one material per texture, ramp, blend mode and glow |
+| `shaders/swtorfx_<name>.shader` | one material per texture, ramp, blend mode and glow, and a second one where it is soft or bent, see below |
 | `swtorfx/<name>.index`, `swtorfx/<name>.json` | the effects by path; the origin, hashes and remarks |
 | `ext_data/swtorfx.cfg` | the short names, `name "path"` |
 
@@ -46,22 +51,48 @@ A package contains:
 
 | Command | |
 |---|---|
-| `fx_swtor_runner <effect> [self\|point\|carry] [speed]` | plays an effect: from yourself to what the player looks at, at that point, or carried there. Needs cheats or a demo |
+| `fx_swtor_runner <effect> [self\|point\|carry] [speed] [name=value ...]` | plays an effect: from yourself to what the player looks at, at that point, or carried there. What has a `=` is a value for it, see below. Needs cheats or a demo |
 | `fx_swtor_runner stop` | ends all that it started, the way the effects themselves end |
 | `fx_swtor_runner bones` | where the bones that they ask for are on the figure: units forwards, left and up from its ground point |
 | `swtorfx_list [text]` | the installed effects |
-| `swtorfx_info [effect]` | what plays now, or the parts of one effect |
+| `swtorfx_info [effect]` | what plays now, what the last view cost and what was left out of it, or the parts of one effect |
 | `swtorfx_reload` | forgets what was loaded |
 
 | Cvar | Default | |
 |---|---|---|
-| `cg_swtorFX` | 1 | native effects on or off |
-| `cg_swtorFXQuality` | 2 | 0 = fewer particles, no fading between flipbook cells |
+| `cg_swtorFX` | 1 | native effects on or off, also in the middle of a map. 0 ends what plays at once, and so does `cg_noFX 5` |
+| `cg_swtorFXQuality` | 3 | 0 to 4, see below. 2 is what there was before soft particles and bent textures |
 | `cl_swtorfxStrict` | 0 | 1 = an effect with missing or unsupported parts is refused and the reason is printed |
 | `cl_swtorfxSource` | 0 | 1 = plays the `.fxspec` instead of the compiled `.swfx` when both are there |
 
 `carry` is for effects that have no way of their own, such as a missile that the game's own projectile system carries. The way is then
 supplied by the preview, and the command says so. It is not the movement of the original.
+
+## Quality and cost
+
+| `cg_swtorFXQuality` | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| Particles of one effect, at which sprites are no longer born | 512 | 1500 | 4096 | 4096 | 4096 |
+| Births of sprites that are kept | 1/2 | 3/4 | all | all | all |
+| Quads in a view, at which sprites and ribbons end | 3000 | 6000 | 12000 | 12000 | 14000 |
+| Sprites, ribbons and lights are seen up to (JA units; they fade over the last 500) | 3000 | 5000 | any distance | any distance | any distance |
+| Lights, the nearest ones | 0 | 4 | 8 | 8 | 12 |
+| Ribbons, fading between flipbook cells | no | yes | yes | yes | yes |
+| Triangles of a figure that a projector shines on | 1500 | 3000 | 6000 | 6000 | 6000 |
+| Times that light brighter than 1 is laid on | 1 | 2 | 4 | 4 | 4 |
+| Soft particles, bent textures, where the renderer has them | no | no | no | yes | yes |
+
+- The numbers for 0, 1 and 4 are ours and not measured yet.
+- Some parts are cues that an attack is read by, and no level leaves any of them out: projectors (rings and circles on the ground), arcs, models,
+  sounds, and emitters that never have more than 4 particles at once (flashes, glows, icons). The same goes for particles that are models or start an
+  effect, and for sprites that carry an emitter: Force Storm's lightning strikes hang on sprites that are not seen themselves. Such particles are
+  born until the effect has 4,096.
+- All effects together have at most 14,000 quads and triangles in one view and 28,000 in all views of a frame. The renderers keep 32,000. Only this ends
+  cues as well. They are drawn first; of the rest the nearest are drawn.
+- With fewer births, those that are left look and move as they do with all, and the first one of an emitter is always among them. Where an emitter
+  comes up to its `MaxActiveEmissions`, others may be the ones that are left.
+- A new level counts at once for all that is drawn, and for the number of particles from the next effect on.
+- `CG_SwtorFx_Share` says how much of the room is for the looks of the game's own Force powers, and how far away they are shown.
 
 ## Units and axes
 
@@ -78,7 +109,8 @@ bodies).
 
 The flight in `cine_vfx_dark_force_blast` ends at the target's `bip01`, in the cutscene the ground point of a stand-in. Its arcs stray up to 0.76 m
 from their line, so on level ground half of them run below the floor. `target_ground` gives such an effect another place for the target's ground
-point: `param projectile target_ground "vfx_aim01"` in a power, or `<alias> "<path>" target_ground=vfx_aim01` in `ext_data/swtorfx.cfg`. `vfx_aim01` is the point that SWTOR's abilities aim at. That
+point: `param projectile target_ground "vfx_aim01"` in a power, `<alias> "<path>" target_ground=vfx_aim01` in `ext_data/swtorfx.cfg`, or
+`target_ground=vfx_aim01` behind `fx_swtor_runner <effect>`. `vfx_aim01` is the point that SWTOR's abilities aim at. That
 the cinematic Dark Blast ends there is a deliberate difference from its file, and so is the hand: `param projectile caster_hand "left"` takes the
 caster's hand places of an effect from the other hand (hand, wrist and fingers), here because the cast animation stretches out the left one.
 
@@ -91,6 +123,11 @@ Read from the data or from the game's shaders:
 - Events, delays, owners and conditions; stops come before starts at the same moment.
 - The hue ramp is looked up by the brightness of the texture (0.33, 0.34, 0.33), then multiplied with the particle's colour. The alpha is the texture's.
 - `RowSize` counts the flipbook's cells across and `ColumnSize` the rows. `AnimationSpeed` is the time of one cell.
+- A soft particle fades where it comes near what stands behind it: by `(distance / length) ^ SoftParticle_Sharpness`, along the line of sight. With
+  `ONE ONE` the colour fades, with `SRCALPHA INVSRCALPHA` the alpha, with `SRCALPHA ONE` both. From 15 to 19 units away (4,650 to 5,890 JA units) this
+  goes back to nothing.
+- `DistortionEnable` of an `AnimatedVFX` material bends its layers: a noise (`RotationMap1`: x in its alpha, y in its green) with a movement of its own
+  shifts each layer's coordinates by up to the strength in `Layer<n>TintDistortionStrength`, after the layer's own movement.
 - An arc runs along the height of its texture, and the columns of a "4x1" texture are its animation. `_fxTextureTileDist` is a distance: over the
   7,739 arcs of the archive it grows with the arc's width.
 - The start and the range of a lightning's hue ramp and the width of its envelope are curves over time: 1,911 of 2,082 such starts have a time of
@@ -111,6 +148,9 @@ Read from the data or from the game's shaders:
 - A transformer moves, turns and scales a part in the space of what it hangs on: from start to target, or by an offset on top.
   `_trRepeatCount` counts passes, every other one runs back with `_trReverse`, and what it did stays.
 - An attacher hangs a part on another one, on the caster or the target; on `NOTHING` it stays where it is at that moment.
+- `_fxRotateWithArc` of an arc turns the part with its z axis along the way (238 of the 318 arcs): grenades, missiles, bombers that dive. That it is
+  the z axis is inferred from the bombers, whose models look along z and hang on such a part without a turn of their own; that the part keeps its
+  last direction when the arc is over, is assumed.
 - A model's bounds, coordinates and materials. The formulas of the `AnimatedUV` and `AnimatedVFX` materials are in `tools/swtorfx/model.py`; they
   come from the client's own shaders, with the table of its seven blend modes.
 - A sound event is a tree of sounds, containers and layers. Volumes, pitches, orders and cross-fades are taken from it.
@@ -145,11 +185,26 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
   557 put something on the target: explosions, impacts, lightning strikes. Force Storm scatters its strikes over a radius of 0.8, which would be of
   no use if every bolt hit the one target, and `sc_death_explode_light` hangs its fire on the caster and its light on the target. Whether the client
   has such a rule is not known. Bones named inside such an effect are not looked for.
+- That place goes on with the particle until it dies: with its emitter where the file links the two (`LinkChildren`, 486 of the 793 emitters that emit
+  effects), or by its own speed. Afterwards the effect ends where the particle was.
 - A random `TrailDecay`, edge or colour of a ribbon is chosen once for each particle, and each field by itself: in 27 files both edges have the same
   random text, which would leave no width if they shared a number. The colours run over the life of the particle. The edges do too, and each piece
   keeps the width that it had when it was laid; it is not known whether they run along the ribbon instead.
 - A `LifeSpan` of 0 or nothing means that an emitter runs until it is stopped.
-- `_fxTimeOut` ends a group only when nothing listens to it and it is not the editor's default of 10 seconds.
+- `RunUp` (862 emitters): the effect begins as if the emitter had been running for as long as one of its particles lives. That time lies before its own
+  `LifeSpan`, and an emission falls on the beginning itself. 50 of them have a `LifeSpan` that is no longer than the life of their particles, such as the
+  trails of the life steals (0.1 and 1 second): counted from the run-up they would be over before the effect begins. 130 emit no more often than one
+  particle lives, among them muzzle flashes and things called `initial_flash_runup`: without an emission at the beginning nothing would be seen of them.
+  With a frequency that is random (119 of them) or changes, the last emission of the run-up can miss the beginning by part of an interval.
+- The curves of such an emitter (velocity, frequency, size of the shape) begin after the run-up when it has a `LifeSpan`, for they run over that; the
+  run-up has their first value. Without a `LifeSpan` they have been running along with the emitter. One emitter of the archive is of the first kind
+  (`fx_oss_egg_empowered_core_impact`), 11 are of the second, such as dripping water that begins fast and settles.
+- The particles that count for `MaxActiveEmissions` are those alive at the moment of the emission. So an emitter with one particle at a time that emits as
+  often as that particle lives shows it without a gap.
+- The length over which a soft particle fades: `SoftParticle_MaxDepth` times 20 units, so 6,200 JA units for 1 and 186 for the usual 0.03. The shader
+  multiplies its own number by 20 units; that the client hands it the one of the file as it stands is inferred. Without the 20 it would look natural
+  too, so a picture of SWTOR has to settle it. It is one constant, `SOFT_LENGTH` in `pack.py`.
+- `_fxTimeOut` ends a group only when nothing listens to it and it is not the editor's default of 10 seconds. One that a caller gives is never the default.
 - The shape of lightning between its control points. They stand `_fxCPointSpacing` apart and travel towards the target with
   `_fxCPointTravelDistPerSec`. An arc to something that flies away gets more of them as it grows. What `_fxCPointSimulationInfluence` does is
   not known: it is 0 in about 1,950 of the 2,770 arcs whose points travel.
@@ -169,10 +224,42 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
 - A part takes over the scale of what it hangs on, as far as `_fxOffsetScaleInfluence` and `_fxParticleScaleInfluence` let it. Particles that
   do not hang on their emitter keep the scale from their birth.
 - The path of an arc is a parabola, with `_fxArcSize` as its height at half the way.
+- Models as particles (896 of the archive), from what their files have in common: a `DiffuseColor` that is black at every key is no tint, only its alpha
+  counts (93 of them, among them rings, swirls and rocks); any other one tints. When the material has no `AlphaMode`, a particle with `SRCALPHA` or `ONE`
+  over `ONE` is added to what is behind it and takes no light of the map; every other pair leaves it solid, because ships, fish and rocks carry pairs
+  that would make them vanish. A material with an `AlphaMode` keeps it. The model's file marks the layers that have a second, additive material (`_a`).
 - Additive models add their colour without regard to alpha: none of the 126 additive `AnimatedVFX` materials changes only its alpha, while
   blended ones often do.
 - A sound with a `Stop_` event is cut when its part stops. The original fades it out.
 - A random order of sounds is mixed once and is the same at every repeat. Distance curves are JA's.
+
+## Values for an effect
+
+An ability of SWTOR hands values to its effect: how long it takes, how wide its circle is, which bone it hangs on. The effect says itself what a value
+is for: a table in each of its parts (`_fxStartIF`) leads from names to fields. There are two kinds of names in it, and `CG_SwtorFx_Param` takes both:
+
+- `@fxTimeOut`, `@AttachBone` ...: the value takes the place of the field that the table names. Read from the data: 2,252 parts give their scale
+  a name in this way and 2,584 their bone.
+- A plain name, such as `WEAPONCOLOR` or `ROCK`: a condition. The part starts only when the value is the one in the table.
+
+The rules for the first kind (inferred, unless something else is said):
+
+- The values go into a copy of the effect before its first moment, so that everything sees them: delays, timers, the choice of the bones, movers.
+  An effect that gets none runs from the original, and one whose values lead nowhere as well.
+- `_fxCheckDynData` false takes a part's whole table away, for both kinds.
+- The letters of a name count as they are written. The last of several values with the same name wins.
+- Blanks, ends of lines and commas at the end of a value are cut: records of abilities have `fx_saber\r\n` and `(0.5,0.5,0.5),`. A bone may be a
+  list, `chest,vfx_chest,root`: the first that the figure has.
+- A name that leads to no field is skipped (146 effects have such names), and so is a value for a time that is not one. An empty value changes nothing.
+- A value can set any field with text or numbers, the delays, `_fxTimeOut`, `_fxFireRate` and the kind of a timer (`_fxTimerType`; no effect of the
+  archive has a name for that one). A value that would lead to another part, an event or the part's own name is not used. The archive has names only
+  for the last of these, in 25 places; what the client does with them is not known.
+- A time-out that is given always counts, also one of 10 seconds: only in a file does that number stand for the editor's default.
+- An effect that a particle starts gets none of the values, only `WEAPONCOLOR`.
+
+One name is ours: `@quiet`, with any value, plays the effect without its sounds.
+
+`swfx_tool draw` and `trace` take the values as they stand, `"@fxStartDelay=0:00:00"`, and `bone=vfx_chest:0,1.3,0` puts a bone somewhere on both figures.
 
 ## The colour of the weapon
 
@@ -185,7 +272,7 @@ the alpha stays. Multiplying would make `jk_ripost_flash_01`, which is dark blue
 black. A colour that is left empty (often white) changes nothing. In 9 of the 21 the hue ramp still multiplies the result. An effect that
 a particle starts gets the parameter as well (our choice). The pictures for each colour (`SpecifyTexturePerWeaponColor`) are not used.
 
-Nothing sets the parameter in the game yet; `swfx_tool draw` and the preview take it as `WEAPONCOLOR=RED`.
+`swfx_tool draw`, the preview and `fx_swtor_runner` take it as `WEAPONCOLOR=RED`.
 
 ## Compared with SWTOR's own pictures
 
@@ -202,15 +289,27 @@ The engine names these when an effect uses them, and strict mode refuses the eff
 
 - Followers. No Force power has them: they belong to ships, squads and companions.
 - `CYLINDER` projectors (4 in effects of Force users) are taken as flat ones.
-- Models: distortion, projections other than the coordinates of the model, more than 8,000 triangles. Layers that move apart multiply or hide
+- Models: projections other than the coordinates of the model, more than 8,000 triangles. Layers that move apart multiply or hide
   each other at the vertices instead of at each pixel. The packer names each case. Models with bones keep the pose they were saved in.
-- Soft particles, distortion, noise (`P(n)<...>`) and `~SINE` values.
+- Bent textures: noise that is not laid on by the model's coordinates (`TextureProjectionModes` other than 1), the noise of the edge's colour, and layers
+  that stand still but bend in different ways. The packer names these. A layer that acts on another one at the vertices does so unbent.
+- Materials of the kind `Distortion`, which bend the picture behind them (16 in the game, none on a Force power). Noise (`P(n)<...>`) and `~SINE` values.
 - Moving hue ramps of lightning: only their brightness follows.
 - `DepthBias`, `BlurFactor` and the fading by camera distance are read but not used. Attractors are not read: the unit of their strength is not known.
 - `LinkChildren` of a particle that carries an emitter is ignored (8 of the 122 have it, all of them beams); the one of the emitter itself counts.
 
+Soft particles and bent textures are the work of the renderer at each pixel; only the Vulkan one does it. The packer writes a second material beside the
+plain one, `<material>_s<depth>_<sharpness>` with the line `q3map_nicSoft <JA units> <sharpness>` or `<material>_w` with
+`q3map_nicWarp <noise> <strength> <movement of the texture> <movement of the noise>`. A movement is ten numbers: tile, offset, pivot (two each), angle,
+turn a second (radians), scroll a second (two). Every renderer skips a word that begins with `q3map` and that it does not know. The engine asks for the
+second material only when the renderer says in `r_nicFxCaps` that it can do it (1 = soft, 2 = bent), and takes the plain one when a package has no other.
+Arcs, ribbons and projectors have no soft material.
+
+Old packages work with this engine, but new ones need it: many of their models are of version 2, and an engine that knows only version 1 refuses those
+as "not a model of this version". Install the engine before the packages, or both together.
+
 How projectors are drawn: the engine cuts the map's surfaces out of the box, and for bodies it lets the renderer pose the figure once more on the
-processor and takes its triangles (the finest level of detail with up to 6,000). Both are lit at their vertices.
+processor and takes its triangles (the finest level of detail with up to 6,000, or fewer with a lower quality). Both are lit at their vertices.
 
 - The pieces of the map are kept until the projector moves. One that only turns about its own axis, on a part that spins, gets a box that holds it at
   every angle, so that they need not be cut anew in every frame.
@@ -231,7 +330,7 @@ python -m unittest discover -s tools/swtorfx/tests
 ```
 
 `SWTORFX_FIXTURE` names a private folder with the Dark Blast fixture; without it those tests are skipped. `swfx_tool` also compiles
-(`compile`), prints the events of an effect (`trace`), what it would draw (`draw`) and what a model file holds (`model`).
+(`compile`), prints the events of an effect (`trace`), what it would draw (`draw`, with `share=0.5 most=512` for a lower quality) and what a model file holds (`model`).
 
 `python -m swtorfx.preview <swfx_tool> <unpacked package> <effect> out.png times=0.1,0.5` draws those particles, ribbons and arcs without the game. It is a
 quick check of an effect's look, not of the engine. It leaves models out.

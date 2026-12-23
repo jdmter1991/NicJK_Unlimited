@@ -23,13 +23,36 @@
 #include <set>
 
 static const float	UNITS = 310.0f;					// JA units in one SWTOR unit
-static const int	MAX_INSTANCES = 128;
-static const int	MAX_QUADS = 12000;				// per view: a third of what the renderers keep for polygons
+static const int	MAX_INSTANCES = 256;				// as SWFX_MAX_ACTIVE of the cgame
+static const int	MAX_POLYS = 14000;				// quads and triangles for one view; the renderers keep 32000 for all views of a frame,
+static const int	MAX_FRAME = 28000;				// and other effects want some of them
 static const int	CATCH_UP = 10000;				// ms: an effect that began longer ago than this starts here
 static const int	STEP = 100;						// ms at most in one step
 static const size_t	MAX_FILE = 1 << 20, MAX_MODEL = 8 << 20;
 
 static cvar_t	*cg_swtorFX, *cg_swtorFXQuality, *cl_swtorfxStrict, *cl_swtorfxSource;
+
+// What each step of cg_swtorFXQuality gives. Projectors, arcs, models, sounds and emitters with few particles are the cues that an attack is read by:
+// they only end with the room for polygons.
+struct Quality {
+	int		particles;									// of one effect, at which sprites are no longer born
+	float	share;										// of the births of sprites that are kept
+	int		quads;										// in a view, at which other sprites and ribbons end
+	float	reach;										// JA units, for these too and for lamps; 0 = without an end
+	int		lamps;
+	bool	ribbons, fade;								// fade: from one cell of a flipbook to the next
+	int		body;										// triangles of a figure that a projector shines on
+	int		layers;										// how often light may be laid on when it is brighter than one can be
+	bool	soft, warp;									// where the renderer can do it
+};
+static const Quality qualities[] = {
+	{ 512, 0.5f, 3000, 3000, 0, false, false, 1500, 1, false, false },
+	{ 1500, 0.75f, 6000, 5000, 4, true, true, 3000, 2, false, false },
+	{ 4096, 1, 12000, 0, 8, true, true, 6000, 4, false, false },
+	{ 4096, 1, 12000, 0, 8, true, true, 6000, 4, true, true },
+	{ 4096, 1, MAX_POLYS, 0, 12, true, true, 6000, 4, true, true }
+};
+static const Quality &Level( void ) { return qualities[Com_Clampi( 0, (int)ARRAY_LEN( qualities ) - 1, cg_swtorFXQuality->integer )]; }
 
 // SWTOR has y up and characters that look along z; x, y, z there are x, z, -y here.
 static swfx::Vec3 In( const vec3_t v, float k ) { return swfx::Vec3( v[0] * k, v[2] * k, -v[1] * k ); }
@@ -91,13 +114,15 @@ struct Playing : public swfx::Host {
 	~Playing() { for ( size_t i = 0; i < voices.size(); i++ ) if ( !voices[i].loop ) S_MoveSound( voices[i].sfx, voices[i].at, NULL ); }
 	std::vector<Voice>	voices;
 	int					fx, serial, time;			// time: the moment it has reached, in ms
-	bool				begun, stopped, stopSent;
+	uint32_t			seed;
+	bool				begun, stopped, stopSent, quiet;
 	Anchor				anchor[2];
 	Figure				*figure[2];							// valid when its time is that of the frame
 	bool				bodies[2];							// in the last frame it shone on the caster's or the target's body
-	Playing() : fx( 0 ), serial( 0 ), time( 0 ), begun( false ), stopped( false ), stopSent( false ) { figure[0] = figure[1] = NULL; bodies[0] = bodies[1] = false; }
-	std::unique_ptr<swfx::Instance> run;
-	std::vector<std::pair<std::string, std::string> > params;
+	Playing() : fx( 0 ), serial( 0 ), time( 0 ), seed( 0 ), begun( false ), stopped( false ), stopSent( false ), quiet( false ) { figure[0] = figure[1] = NULL; bodies[0] = bodies[1] = false; }
+	std::unique_ptr<swfx::Graph> own;					// with the values that it was given, when it has any for its fields
+	std::unique_ptr<swfx::Instance> run;				// (refers to it, so it stands behind it)
+	swfx::Pairs			params;
 
 	bool Place( bool target, const char *names, swfx::Frame &out ) {
 		Anchor &a = anchor[target];
@@ -105,8 +130,8 @@ struct Playing : public swfx::Host {
 		for ( const char *s = names; *s; ) {						// "RightHand,vfx_hand_right": the first that there is
 			const char *e = strchr( s, ',' );
 			std::string one( s, e ? e - s : strlen( s ) );
-			while ( !one.empty() && one[0] == ' ' ) one.erase( 0, 1 );
-			while ( !one.empty() && one[one.size() - 1] == ' ' ) one.erase( one.size() - 1 );
+			while ( !one.empty() && isspace( (byte)one[0] ) ) one.erase( 0, 1 );
+			while ( !one.empty() && isspace( (byte)one[one.size() - 1] ) ) one.erase( one.size() - 1 );
 			if ( const swfx::Frame *f = Find( a, one ) ) {
 				out = *f;
 				return true;
@@ -142,7 +167,8 @@ private:
 
 struct Shape {
 	swfx::Model			model;
-	std::vector<std::vector<qhandle_t> > shaders;		// of each layer of each surface
+	std::vector<std::vector<qhandle_t> > shaders, light;	// of each layer of each surface, and for particles that add themselves
+	bool				adds;							// one of these uses it
 };
 
 struct Cutting {											// the pieces of the map inside a projector's box
@@ -205,7 +231,7 @@ struct World {
 	std::map<std::string, qhandle_t> materials;
 	std::vector<qhandle_t> ofPrt;							// by Prt::id; -1 = not asked yet
 	std::map<std::string, std::unique_ptr<swfx::Small> > smalls;	// by the name of the picture; NULL when there is none
-	std::map<std::string, Body> bodies;						// by the file of the model
+	std::map<std::string, Body> bodies;						// by the most triangles that were allowed and the file of the model
 	std::map<const void *, std::unique_ptr<Figure> > figures;	// by their ghoul2
 	std::map<int, Cutting> cuts;							// by Shine::id
 	std::map<uint64_t, Shape> shapes;						// by the key of the model
@@ -217,8 +243,13 @@ struct World {
 	int					serial;
 	swfx::DrawList		list;
 	std::vector<Playing *> owners, meshOwners;				// of its shines and meshes
-	int					quads, dropped, particles, most, triangles;
-	World() : lib( files ), heard( -1 ), problems( 0 ), serial( 0 ), quads( 0 ), dropped( 0 ), particles( 0 ), most( 0 ), triangles( 0 ) {}
+	int					quads, triangles, lamps, particles;		// of the last view
+	int					full, away;								// left out of it: no room for them, too far away
+	int					most;									// quads and triangles in any view
+	int					room, frame, spent;						// what this view may still have; the frame, and what its views have had
+	const Quality		*level;									// for which the materials were chosen
+	World() : lib( files ), heard( -1 ), problems( 0 ), serial( 0 ), quads( 0 ), triangles( 0 ), lamps( 0 ), particles( 0 ), full( 0 ), away( 0 ), most( 0 ), room( MAX_POLYS ),
+		frame( -1 ), spent( 0 ), level( NULL ) {}
 };
 static World	*world;
 static bool S_Started( void ) { return Cvar_VariableIntegerValue( "s_initsound" ) != 0; }
@@ -234,13 +265,41 @@ static void TellProblems( void ) {
 }
 
 // kind: m for what stands in the air, d for what lies on a surface
-static qhandle_t Material( const std::string &key, char kind = 'm' ) {
+static qhandle_t Material( const std::string &key, char kind = 'm', bool extra = false ) {
 	const std::string name = std::string( "swtorfx/" ) + kind + "/" + key;
 	std::map<std::string, qhandle_t>::iterator it = world->materials.find( name );
 	if ( it != world->materials.end() ) return it->second;
 	const qhandle_t h = re->RegisterShader( name.c_str() );
-	if ( !h ) Tell( "no material " + name );
+	if ( !h && !extra ) Tell( "no material " + name );
 	return world->materials[name] = h;
+}
+
+enum { CAN_SOFT = 1, CAN_WARP = 2 };							// r_nicFxCaps: the renderer sets it when it starts
+
+// The material with a word that only some renderers know, or the plain one: packages of before have no other.
+static qhandle_t Better( bool wanted, int can, const std::string &better, const std::string &plain ) {
+	const qhandle_t h = wanted && ( Cvar_VariableIntegerValue( "r_nicFxCaps" ) & can ) ? Material( better, 'm', true ) : 0;
+	return h ? h : Material( plain );
+}
+
+static void ChooseShaders( Shape &s ) {
+	s.shaders.assign( s.model.surfaces.size(), std::vector<qhandle_t>() );
+	s.light = s.shaders;
+	for ( size_t i = 0; i < s.shaders.size(); i++ ) {
+		const std::vector<swfx::Model::Layer> &l = s.model.surfaces[i].layers;
+		for ( size_t k = 0; k < l.size(); k++ ) {
+			s.shaders[i].push_back( l[k].material.empty() ? 0 : Better( l[k].warped && Level().warp, CAN_WARP, l[k].material + "_w", l[k].material ) );
+			s.light[i].push_back( l[k].solid && s.adds ? Material( l[k].material + "_a" ) : 0 );
+		}
+	}
+}
+
+// Another quality has other materials.
+static void Adapt( void ) {
+	if ( world->level == &Level() ) return;
+	world->level = &Level();
+	world->ofPrt.clear();
+	for ( std::map<uint64_t, Shape>::iterator it = world->shapes.begin(); it != world->shapes.end(); ++it ) ChooseShaders( it->second );
 }
 
 static const swfx::Small *SmallOf( const std::string &image ) {
@@ -259,23 +318,26 @@ static const swfx::Small *SmallOf( const std::string &image ) {
 static qhandle_t MaterialOf( const swfx::Prt *p ) {
 	if ( p->id >= (int)world->ofPrt.size() ) world->ofPrt.resize( p->id + 64, -1 );
 	qhandle_t &h = world->ofPrt[p->id];
-	if ( h < 0 ) h = p->material.empty() ? 0 : Material( p->material );
+	if ( h < 0 ) h = p->material.empty() ? 0 : Better( Level().soft && !p->softMaterial.empty(), CAN_SOFT, p->softMaterial, p->material );
 	return h;
 }
 
-static const Shape &ShapeOf( const char *name ) {
+static const Shape &ShapeOf( const char *name, bool adds = false ) {
 	const uint64_t key = swfx::PathKey( name );
 	std::map<uint64_t, Shape>::iterator it = world->shapes.find( key );
-	if ( it != world->shapes.end() ) return it->second;
+	if ( it != world->shapes.end() ) {
+		if ( adds && !it->second.adds ) {
+			it->second.adds = true;
+			ChooseShaders( it->second );
+		}
+		return it->second;
+	}
 	Shape		&s = world->shapes[key];
+	s.adds = adds;
 	std::string	data, error;
 	if ( !world->files.Load( "swtorfx/" + swfx::KeyText( key ) + ".swmdl", data, MAX_MODEL ) ) Tell( std::string( "no model " ) + name );
 	else if ( !swfx::Model::Read( data, s.model, error ) ) Tell( std::string( name ) + ": " + error );
-	for ( size_t i = 0; i < s.model.surfaces.size(); i++ ) {
-		s.shaders.push_back( std::vector<qhandle_t>() );
-		const std::vector<swfx::Model::Layer> &l = s.model.surfaces[i].layers;
-		for ( size_t k = 0; k < l.size(); k++ ) s.shaders.back().push_back( l[k].material.empty() ? 0 : Material( l[k].material ) );
-	}
+	ChooseShaders( s );
 	return s;
 }
 
@@ -319,7 +381,7 @@ static void Precache( const swfx::Graph &g, int depth ) {
 			for ( int level = 0; p && level < 6; level++ ) {			// (the longest chain of the archive)
 				MaterialOf( p );
 				if ( p->trails ) Material( p->trailMaterial );
-				if ( p->type == swfx::PT_MODEL && !p->model.empty() ) ShapeOf( p->model.c_str() );
+				if ( p->type == swfx::PT_MODEL && !p->model.empty() ) ShapeOf( p->model.c_str(), p->adds );
 				if ( p->type == swfx::PT_EFFECT && depth < 4 ) {
 					const swfx::Graph *inner = world->lib.Spec( p->effect );
 					if ( inner ) Precache( *inner, depth + 1 );
@@ -354,6 +416,7 @@ int CL_SwtorFx_Register( const char *name ) {
 		return 0;
 	}
 	if ( !world ) world = new World;
+	Adapt();
 	const std::string path = swfx::EffectPath( name );
 	std::map<std::string, int>::iterator it = world->names.find( path );
 	if ( it != world->names.end() ) return it->second;
@@ -378,6 +441,14 @@ static Playing *Get( int inst ) {
 	return p && p->serial == inst ? p : NULL;
 }
 
+static const char *const boneFields[] = { "_fxAttachBone", "_fxStartLocBone", "_fxTargetBoneName", "_fxTargetLocBone" };
+
+static void NewRun( Playing &p, const swfx::Graph &g ) {
+	p.run.reset( new swfx::Instance( g, world->lib, p, p.seed ) );
+	p.run->limits.particles = Level().particles;
+	p.run->limits.share = Level().share;
+}
+
 int CL_SwtorFx_Play( int fx, int startTime, int seed ) {
 	if ( !world || fx <= 0 || fx > (int)world->fx.size() ) return 0;
 	for ( int i = 0; i < MAX_INSTANCES; i++ ) {
@@ -388,19 +459,15 @@ int CL_SwtorFx_Play( int fx, int startTime, int seed ) {
 		p->serial = world->serial * MAX_INSTANCES + i + 1;
 		p->fx = fx;
 		p->time = startTime;
-		p->begun = p->stopped = p->stopSent = false;
+		p->seed = (uint32_t)seed;
 		const swfx::Graph &g = *world->fx[fx - 1].graph;
-		static const char *const fields[] = { "_fxAttachBone", "_fxStartLocBone", "_fxTargetBoneName", "_fxTargetLocBone" };
 		for ( size_t n = 0; n < g.nodes.size(); n++ ) {
-			for ( size_t f = 0; f < ARRAY_LEN( fields ); f++ ) {
-				const char *b = g.nodes[n].Value( fields[f] );
+			for ( size_t f = 0; f < ARRAY_LEN( boneFields ); f++ ) {
+				const char *b = g.nodes[n].Value( boneFields[f] );
 				if ( b && *b ) p->Ask( b );
 			}
 		}
-		p->run.reset( new swfx::Instance( g, world->lib, *p, (uint32_t)seed ) );
-		if ( cg_swtorFXQuality->integer <= 0 ) {
-			p->run->limits.particles = 512;
-		}
+		NewRun( *p, g );
 		return p->serial;
 	}
 	Tell( "too many effects at once" );
@@ -444,7 +511,33 @@ void CL_SwtorFx_Place( int inst, qboolean target, int index, const vec3_t origin
 
 void CL_SwtorFx_Param( int inst, const char *name, const char *value ) {
 	Playing *p = Get( inst );
-	if ( p && name && value ) p->params.push_back( std::make_pair( std::string( name ), std::string( value ) ) );
+	if ( !p || p->begun || !name || !value ) return;
+	if ( !strcmp( name, "@quiet" ) ) {						// our own: it plays without its sounds
+		p->quiet = true;
+		return;
+	}
+	p->params.push_back( std::make_pair( std::string( name ), std::string( value ) ) );
+	if ( name[0] != '@' ) return;
+	const swfx::Graph &g = *world->fx[p->fx - 1].graph;		// bones have to be asked for now, so that they are known in the first frame
+	for ( size_t i = 0; i < g.nodes.size(); i++ ) {
+		const swfx::Node &n = g.nodes[i];
+		for ( size_t k = 0; k < n.params.size() && !n.paramsOff; k++ ) {
+			if ( n.params[k].first != name ) continue;
+			for ( size_t f = 0; f < ARRAY_LEN( boneFields ); f++ ) if ( n.params[k].second == boneFields[f] ) p->Ask( value );
+		}
+	}
+}
+
+// The first moment, once all of its values are there.
+static void Begin( Playing &p ) {
+	std::unique_ptr<swfx::Graph> own( new swfx::Graph );
+	if ( swfx::ApplyParams( *world->fx[p.fx - 1].graph, p.params, *own ) ) {
+		p.own.swap( own );
+		NewRun( p, *p.own );
+	}
+	for ( size_t i = 0; i < p.params.size(); i++ ) p.run->Run().SetParam( p.params[i].first, p.params[i].second );
+	p.run->Start();
+	p.begun = true;
 }
 
 static inline swfx::Vec3 operator+( const swfx::Vec3 &a, const swfx::Vec3 &b ) { return swfx::Vec3( a.x + b.x, a.y + b.y, a.z + b.z ); }
@@ -453,10 +546,10 @@ static inline swfx::Vec3 operator*( const swfx::Vec3 &a, float k ) { return swfx
 static inline float Dot( const swfx::Vec3 &a, const swfx::Vec3 &b ) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
 static const Body &BodyOf( const char *name ) {
-	std::map<std::string, Body>::iterator it = world->bodies.find( name );
+	const std::string	key = va( "%d %s", Level().body, name );
+	std::map<std::string, Body>::iterator it = world->bodies.find( key );
 	if ( it != world->bodies.end() ) return it->second;
-	static const int	MOST = 6000;							// triangles
-	Body				&b = world->bodies[name];
+	Body				&b = world->bodies[key];
 	std::string			data;
 	if ( !world->files.Load( name, data, 64 << 20 ) || data.size() < sizeof( mdxmHeader_t ) ) {
 		Tell( std::string( "cannot read the body of " ) + name );
@@ -485,7 +578,7 @@ static const Body &BodyOf( const char *name ) {
 			count += s->numTriangles;
 		}
 		b.lod = lod;
-		if ( count <= MOST ) break;
+		if ( count <= Level().body ) break;
 		lodAt += ( (const mdxmLOD_t *)( base + lodAt ) )->ofsEnd;
 	}
 
@@ -634,15 +727,29 @@ static void Corner( polyVert_t &v, const vec3_t at, const vec3_t right, const ve
 	v.modulate[3] = Byte( rgba[3] * fade );
 }
 
-static bool Room( void ) {
-	if ( (int)quads.size() < MAX_QUADS ) return true;
-	world->dropped++;
+static int Left( void ) { return world->room - (int)quads.size() - world->triangles; }
+
+static bool Room( bool cue ) {
+	if ( Left() > 0 && ( cue || (int)quads.size() < Level().quads ) ) return true;
+	world->full++;
 	return false;
 }
 
-static void DrawSprite( const swfx::Sprite &s, const refdef_t *rd ) {
+static float Away( const swfx::Vec3 &p, const refdef_t *rd ) {
+	vec3_t at;
+	Out( p, UNITS, at );
+	return Distance( at, rd->vieworg );
+}
+
+// 1, and in the last 500 units of this level's reach down to 0
+static float Near( float away ) {
+	const float reach = Level().reach;
+	return reach > 0 ? Com_Clamp( 0, 1, ( reach - away ) / 500 ) : 1;
+}
+
+static void DrawSprite( const swfx::Sprite &s, const refdef_t *rd, float seen ) {
 	const qhandle_t h = MaterialOf( s.def );
-	if ( !h || !Room() ) return;
+	if ( !h ) return;
 	vec3_t at, right, up, view;
 	Out( s.pos, UNITS, at );
 	VectorSubtract( at, rd->vieworg, view );
@@ -668,12 +775,12 @@ static void DrawSprite( const swfx::Sprite &s, const refdef_t *rd ) {
 	const float w = s.width * UNITS, l = -w * ( 0.5f + s.pivotU ), t = s.height * UNITS, b = -t * ( 0.5f + s.pivotV );
 	const float depth = DotProduct( view, rd->viewaxis[0] );
 	const bool byAlpha = s.def->src == swfx::BL_SRCALPHA, byColor = s.def->src == swfx::BL_ONE && s.def->dst != swfx::BL_ZERO;
-	const bool fades = s.blend > 0 && s.cell1 != s.cell0 && cg_swtorFXQuality->integer > 0 && ( byAlpha || byColor );
+	const bool fades = s.blend > 0 && s.cell1 != s.cell0 && Level().fade && ( byAlpha || byColor );
 
-	for ( int pass = 0; pass < ( fades ? 2 : 1 ) && Room(); pass++ ) {	// neighbouring cells fade into each other
+	for ( int pass = 0; pass < ( fades ? 2 : 1 ) && Room( s.few ); pass++ ) {	// neighbouring cells fade into each other
 		const int cell = pass ? s.cell1 : s.cell0, cx = cell % s.def->across, cy = cell / s.def->across;
 		const float s0 = (float)cx / s.def->across, s1 = (float)( cx + 1 ) / s.def->across, t0 = (float)cy / s.def->down, t1 = (float)( cy + 1 ) / s.def->down;
-		const float part = !fades ? 1 : pass ? s.blend : 1 - s.blend, dim = byColor ? part : 1;
+		const float part = seen * ( !fades ? 1 : pass ? s.blend : 1 - s.blend ), dim = byColor ? part : 1;
 		const float color[4] = { s.color[0] * dim, s.color[1] * dim, s.color[2] * dim, s.color[3] };
 		Quad q;
 		q.material = h;
@@ -710,7 +817,7 @@ static void DrawStrip( const swfx::Strip &s, const refdef_t *rd ) {
 		for ( int k = 0; k < 4; k++ ) c[k] = p.color[k] * ( k < 3 ? ramp : 1 );
 		Corner( b[0], at, side, none, -p.width * UNITS * 0.5f, 0, s0, p.along, c, 1 );
 		Corner( b[1], at, side, none, p.width * UNITS * 0.5f, 0, s1, p.along, c, 1 );
-		if ( i && Room() ) {
+		if ( i && Room( true ) ) {
 			Quad q;
 			q.material = h;
 			q.order = 0;
@@ -726,7 +833,7 @@ static void DrawStrip( const swfx::Strip &s, const refdef_t *rd ) {
 	}
 }
 
-static void DrawRibbon( const swfx::Ribbon &r, const refdef_t *rd ) {
+static void DrawRibbon( const swfx::Ribbon &r, const refdef_t *rd, float seen ) {
 	const qhandle_t h = Material( r.def->trailMaterial );
 	vec3_t a, b, middle;
 	static const vec3_t none = { 0, 0, 0 };
@@ -736,9 +843,9 @@ static void DrawRibbon( const swfx::Ribbon &r, const refdef_t *rd ) {
 		const swfx::Ribbon::Point &p = r.points[i];
 		Out( p.a, UNITS, a );
 		Out( p.b, UNITS, b );
-		Corner( now[0], a, none, none, 0, 0, p.s, 0, p.colorA, 1 );
-		Corner( now[1], b, none, none, 0, 0, p.s, 1, p.colorB, 1 );
-		if ( i && Room() ) {
+		Corner( now[0], a, none, none, 0, 0, p.s, 0, p.colorA, seen );
+		Corner( now[1], b, none, none, 0, 0, p.s, 1, p.colorB, seen );
+		if ( i && Room( r.few ) ) {
 			Quad q;
 			VectorSubtract( a, rd->vieworg, middle );
 			q.material = h;
@@ -762,7 +869,7 @@ static std::vector<polyVert_t>	triangles;
 
 // The game's shader does this for each pixel; here it is done at the vertices, so that every renderer can show it.
 static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
-	const Shape &shape = ShapeOf( m.model );
+	const Shape &shape = ShapeOf( m.model, m.adds );
 	if ( shape.model.surfaces.empty() || m.color[3] <= 0 ) return;
 	const swfx::Vec3 eye = In( rd->vieworg, 1 / UNITS );
 	const double seconds = rd->time * 0.001;
@@ -772,7 +879,8 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 	for ( size_t i = 0; i < shape.model.surfaces.size(); i++ ) {
 		const swfx::Model::Surface &s = shape.model.surfaces[i];
 		const size_t n = s.pos.size() / 3;
-		if ( s.lit && !lit ) {
+		const bool shaded = s.lit && !m.adds;
+		if ( shaded && !lit ) {
 			vec3_t at;
 			Out( m.at.pos, UNITS, at );
 			re->LightForPoint( at, ambient, directed, lightDir );
@@ -782,7 +890,7 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 		points.resize( n );
 		facing.resize( n );
 		slopes.resize( n );
-		if ( s.lit ) shades.resize( n * 3 );
+		if ( shaded ) shades.resize( n * 3 );
 		for ( size_t v = 0; v < n; v++ ) {
 			const float *p = &s.pos[v * 3], *q = &s.normal[v * 3];
 			points[v] = m.at.pos + m.at.ax * ( p[0] * m.scale[0] ) + m.at.ay * ( p[1] * m.scale[1] ) + m.at.az * ( p[2] * m.scale[2] );
@@ -790,7 +898,7 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 			const float	far2 = Dot( view, view ), size = Dot( normal, normal );
 			facing[v] = far2 > 0 && size > 0 ? Dot( normal, view ) / sqrtf( far2 * size ) : 1;
 			slopes[v] = s.Slope( facing[v] );
-			if ( !s.lit ) continue;
+			if ( !shaded ) continue;
 			const float shine = size > 0 ? Q_max( 0.0f, Dot( normal, sun ) / sqrtf( size ) ) : 0;
 			for ( int k = 0; k < 3; k++ ) shades[v * 3 + k] = Q_min( 1.0f, ( ambient[k] + directed[k] * shine ) / 255 );
 		}
@@ -807,7 +915,7 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 				move.Of( &s.uv[l.uv][v * 2], o.st );
 				float c[4], uv[2], g[4];
 				for ( int a = 0; a < 4; a++ ) c[a] = ( l.hue[0][a] + ( l.hue[1][a] - l.hue[0][a] ) * slopes[v] ) * m.color[a];
-				if ( s.lit ) for ( int a = 0; a < 3; a++ ) c[a] *= shades[v * 3 + a];
+				if ( shaded ) for ( int a = 0; a < 3; a++ ) c[a] *= shades[v * 3 + a];
 				for ( size_t q = 0; q < l.masks.size(); q++ ) {
 					const swfx::Model::Layer &other = s.layers[l.masks[q].layer];
 					const int how = l.masks[q].how;
@@ -827,14 +935,14 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 			for ( size_t t = 0; t + 2 < s.tris.size(); t += 3 ) {
 				const unsigned short *a = &s.tris[t];
 				if ( !s.two && facing[a[0]] < 0 && facing[a[1]] < 0 && facing[a[2]] < 0 ) continue;		// seen from behind
-				if ( world->triangles >= MAX_QUADS ) {
-					world->dropped++;
+				if ( Left() <= 0 ) {
+					world->full++;
 					break;
 				}
 				world->triangles++;
 				for ( int c = 0; c < 3; c++ ) triangles.push_back( verts[a[c]] );
 			}
-			if ( !triangles.empty() ) re->AddPolyToScene( shape.shaders[i][k], 3, &triangles[0], (int)( triangles.size() / 3 ) );
+			if ( !triangles.empty() ) re->AddPolyToScene( m.adds && shape.light[i][k] ? shape.light[i][k] : shape.shaders[i][k], 3, &triangles[0], (int)( triangles.size() / 3 ) );
 		}
 	}
 }
@@ -902,7 +1010,7 @@ static bool Same( const swfx::Vec3 &a, const swfx::Vec3 &b, float most ) { retur
 
 // Lays the pictures over pieces of a surface. corners: which points a piece has, or NULL when they follow each other. lift: in JA units.
 static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spot> &spots, const int *counts, const int *corners, size_t pieces, float lift, bool bothSides ) {
-	enum { MOST = 12, BRIGHTEST = 4 };
+	enum { MOST = 12 };
 	static std::vector<polyVert_t> lit, piles[MOST + 1];
 	static std::vector<float>	colors;								// may be brighter than a vertex can be
 	static std::vector<char>	seen;
@@ -931,7 +1039,7 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 			for ( int k = 0; k < 3; k++ ) colors[i * 3 + k] = rgba[k];
 			if ( seen[i] ) bright = Q_max( bright, Q_max( rgba[0], Q_max( rgba[1], rgba[2] ) ) );
 		}
-		const int times = s.additive ? Com_Clampi( 1, BRIGHTEST, (int)ceilf( bright - 0.01f ) ) : 1;
+		const int times = s.additive ? Com_Clampi( 1, Level().layers, (int)ceilf( bright - 0.01f ) ) : 1;
 		for ( size_t i = 0; i < spots.size(); i++ ) for ( int k = 0; k < 3; k++ ) lit[i].modulate[k] = Byte( colors[i * 3 + k] / times );
 		for ( int k = 3; k <= MOST; k++ ) piles[k].clear();
 		for ( size_t i = 0, first = 0; i < pieces; i++ ) {
@@ -950,8 +1058,8 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 				}
 				if ( !front ) continue;
 			}
-			if ( world->triangles >= MAX_QUADS ) {
-				world->dropped++;
+			if ( Left() < times ) {
+				world->full++;
 				continue;
 			}
 			world->triangles += times;
@@ -1017,6 +1125,7 @@ static void Hear( Playing &p ) {
 	static const vec3_t still = { 0, 0, 0 };
 	world->noises.clear();
 	p.run->Sounds( world->noises );
+	if ( p.quiet ) return;
 	for ( size_t i = 0; i < p.voices.size(); i++ ) p.voices[i].seen = false;
 
 	for ( size_t i = 0; i < world->noises.size(); i++ ) {
@@ -1057,11 +1166,72 @@ static void Hear( Playing &p ) {
 	}
 }
 
-// Called for every view that shows effects. The time only moves on for the first of a frame.
+// The cues first, then all others; the nearest of them when there is no room for all.
+static void DrawParticles( const swfx::DrawList &d, const refdef_t *rd ) {
+	struct Rest {
+		float				away;
+		const swfx::Sprite	*sprite;
+		const swfx::Ribbon	*ribbon;
+		bool operator<( const Rest &o ) const { return away < o.away; }
+	};
+	static std::vector<Rest> rest;
+	int wanted = 0;
+
+	rest.clear();
+	for ( size_t i = 0; i < d.sprites.size(); i++ ) {
+		const swfx::Sprite &s = d.sprites[i];
+		if ( s.few ) {
+			DrawSprite( s, rd, 1 );
+			continue;
+		}
+		const Rest r = { Away( s.pos, rd ), &s, NULL };
+		rest.push_back( r );
+		wanted += s.blend > 0 ? 2 : 1;
+	}
+	for ( size_t i = 0; i < d.ribbons.size(); i++ ) {
+		const swfx::Ribbon &b = d.ribbons[i];
+		if ( b.few ) {
+			DrawRibbon( b, rd, 1 );
+		} else if ( Level().ribbons ) {
+			const Rest r = { Away( b.points[0].a, rd ), NULL, &b };
+			rest.push_back( r );
+			wanted += (int)b.points.size() - 1;
+		}
+	}
+	if ( wanted > Left() || wanted > Level().quads - (int)quads.size() ) std::stable_sort( rest.begin(), rest.end() );
+	for ( size_t i = 0; i < rest.size(); i++ ) {
+		const float seen = Near( rest[i].away );
+		if ( !( seen > 0 ) ) world->away++;
+		else if ( rest[i].sprite ) DrawSprite( *rest[i].sprite, rd, seen );
+		else DrawRibbon( *rest[i].ribbon, rd, seen );
+	}
+}
+
+// The renderers take few lights for a surface: the nearest ones.
+static void DrawLamps( const swfx::DrawList &d, const refdef_t *rd ) {
+	static std::vector<std::pair<float, size_t> > near;
+	near.clear();
+	for ( size_t i = 0; i < d.lamps.size(); i++ ) near.push_back( std::make_pair( Away( d.lamps[i].pos, rd ), i ) );
+	std::sort( near.begin(), near.end() );
+	world->lamps = 0;
+	for ( size_t i = 0; i < near.size() && world->lamps < Level().lamps; i++ ) {
+		vec3_t at;
+		const swfx::Lamp &l = d.lamps[near[i].second];
+		const float seen = Near( near[i].first ), *c = l.color, bright = seen / Q_max( 1.0f, Q_max( c[0], Q_max( c[1], c[2] ) ) );
+		if ( !( seen > 0 ) ) break;
+		Out( l.pos, UNITS, at );
+		re->AddLightToScene( at, l.range * UNITS, c[0] * bright, c[1] * bright, c[2] * bright );
+		world->lamps++;
+	}
+}
+
+// Called for every view that shows effects. The time only moves on for the first of a frame. The view of a sky portal shows none: it comes before
+// the figures have their poses, so everything would take its step in the places of the frame before.
 void CL_SwtorFx_Render( void ) {
 	const refdef_t *rd = theFxHelper.refdef;
-	if ( !world || !rd ) return;
+	if ( !world || !rd || ( rd->rdflags & RDF_SKYBOXPORTAL ) ) return;
 	const int now = theFxHelper.GetTime();
+	Adapt();
 	world->list.Clear();
 	world->owners.clear();
 	world->meshOwners.clear();
@@ -1076,11 +1246,7 @@ void CL_SwtorFx_Render( void ) {
 		}
 		if ( !p->anchor[0].known ) continue;
 		if ( now - p->time > CATCH_UP ) p->time = now - CATCH_UP;
-		if ( !p->begun ) {
-			for ( size_t k = 0; k < p->params.size(); k++ ) p->run->Run().SetParam( p->params[k].first, p->params[k].second );
-			p->run->Start();
-			p->begun = true;
-		}
+		if ( !p->begun ) Begin( *p );
 		while ( p->time < now ) {
 			const int dt = now - p->time < STEP ? now - p->time : STEP;
 			p->run->Advance( (swfx::ticks_t)dt * ( swfx::TICKS_PER_SECOND / 1000 ) );
@@ -1106,7 +1272,12 @@ void CL_SwtorFx_Render( void ) {
 
 	const swfx::DrawList &d = world->list;
 	quads.clear();
-	world->triangles = 0;
+	if ( world->frame != cls.framecount ) {
+		world->frame = cls.framecount;
+		world->spent = 0;
+	}
+	world->room = Q_min( MAX_POLYS, MAX_FRAME - world->spent );
+	world->triangles = world->full = world->away = 0;
 	for ( size_t i = 0; i < d.shines.size(); i++ ) DrawShine( d.shines[i], *world->owners[i], rd );
 	for ( std::map<const void *, std::unique_ptr<Figure> >::iterator it = world->figures.begin(); it != world->figures.end(); ) {
 		if ( abs( now - it->second->time ) < 2000 ) {
@@ -1124,9 +1295,8 @@ void CL_SwtorFx_Render( void ) {
 	}
 	for ( size_t i = 0; i < d.meshes.size(); i++ ) DrawMesh( d.meshes[i], rd );
 	for ( size_t i = 0; i < d.shines.size(); i++ ) if ( d.shines[i].onto & swfx::Shine::MODELS ) DrawShineOnModels( d.shines[i], *world->owners[i], rd );
-	for ( size_t i = 0; i < d.sprites.size(); i++ ) DrawSprite( d.sprites[i], rd );
 	for ( size_t i = 0; i < d.strips.size(); i++ ) DrawStrip( d.strips[i], rd );
-	for ( size_t i = 0; i < d.ribbons.size(); i++ ) DrawRibbon( d.ribbons[i], rd );
+	DrawParticles( d, rd );
 	std::sort( quads.begin(), quads.end() );
 	for ( size_t i = 0, e; i < quads.size(); i = e ) {
 		verts.clear();
@@ -1135,14 +1305,10 @@ void CL_SwtorFx_Render( void ) {
 		}
 		re->AddPolyToScene( quads[i].material, 4, &verts[0], (int)( e - i ) );
 	}
-	for ( size_t i = 0; i < d.lamps.size() && i < 8; i++ ) {
-		vec3_t at;
-		const float *c = d.lamps[i].color, top = Q_max( 1.0f, Q_max( c[0], Q_max( c[1], c[2] ) ) );
-		Out( d.lamps[i].pos, UNITS, at );
-		re->AddLightToScene( at, d.lamps[i].range * UNITS, c[0] / top, c[1] / top, c[2] / top );
-	}
+	DrawLamps( d, rd );
 	world->quads = (int)quads.size();
-	if ( world->quads > world->most ) world->most = world->quads;
+	world->spent += world->quads + world->triangles;
+	world->most = Q_max( world->most, world->quads + world->triangles );
 }
 
 // ---------------------------------------------------------------- commands
@@ -1179,8 +1345,17 @@ static void Info_f( void ) {
 			active++;
 			Com_Printf( "%d: %s, %d particles%s\n", p->serial, world->fx[p->fx - 1].path.c_str(), p->run->Particles(), p->stopped ? ", stopping" : "" );
 		}
-		Com_Printf( "%d effects playing, %d particles, %d quads (most %d), %d triangles of models, %d left out; %d effects and %d particle files loaded, %d materials\n", active, world->particles,
-			world->quads, world->most, world->triangles, world->dropped, (int)world->fx.size(), (int)world->lib.Particles().size(), (int)world->materials.size() );
+		static const char *const able[] = { "neither", "soft ones", "warped ones", "both" };
+		int better[2] = { 0, 0 };								// those with a word for the renderer: "<key>_s<depth>_<sharpness>", "<key>_w"
+		for ( std::map<std::string, qhandle_t>::iterator it = world->materials.begin(); it != world->materials.end(); ++it ) {
+			const size_t tail = it->first.find( '_' );
+			if ( it->second && tail != std::string::npos ) better[it->first[tail + 1] == 'w']++;
+		}
+		Com_Printf( "%d of %d effects playing, %d particles\n", active, MAX_INSTANCES, world->particles );
+		Com_Printf( "last view: %d quads and %d triangles (room for %d, most so far %d), %d of %d lamps; left out %d for want of room, %d too far away\n", world->quads, world->triangles,
+			MAX_POLYS, world->most, world->lamps, (int)world->list.lamps.size(), world->full, world->away );
+		Com_Printf( "cg_swtorFXQuality %d; loaded: %d effects, %d particle files, %d materials, %d of them soft and %d warped (the renderer can do %s)\n", (int)( &Level() - qualities ),
+			(int)world->fx.size(), (int)world->lib.Particles().size(), (int)world->materials.size(), better[0], better[1], able[Cvar_VariableIntegerValue( "r_nicFxCaps" ) & 3] );
 		return;
 	}
 	if ( !world ) world = new World;
@@ -1202,7 +1377,7 @@ static void Reload_f( void ) {
 
 void CL_SwtorFx_Init( void ) {
 	cg_swtorFX = Cvar_Get( "cg_swtorFX", "1", CVAR_ARCHIVE, "Native SWTOR effects" );
-	cg_swtorFXQuality = Cvar_Get( "cg_swtorFXQuality", "2", CVAR_ARCHIVE, "0 = fewer particles, 1 = normal, 2 = full" );
+	cg_swtorFXQuality = Cvar_Get( "cg_swtorFXQuality", "3", CVAR_ARCHIVE, "0 = only what is needed to read an attack, 1 = low, 2 = normal, 3 = high: soft particles and warped textures, 4 = highest" );
 	cl_swtorfxStrict = Cvar_Get( "cl_swtorfxStrict", "0", CVAR_TEMP, "Refuse SWTOR effects with missing or unsupported parts" );
 	cl_swtorfxSource = Cvar_Get( "cl_swtorfxSource", "0", CVAR_TEMP, "Use .fxspec files where there is a compiled one too" );
 	Cmd_AddCommand( "swtorfx_list", List_f, "Lists the installed SWTOR effects: swtorfx_list [part of the name]" );

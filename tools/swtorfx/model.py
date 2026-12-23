@@ -5,8 +5,10 @@ A material becomes a few layers of texture that are drawn over each other. What 
                 c *= lerp(hue0, hue1, gradient(dot(N, V)^2))
   AnimatedVFX   three layers with a tint, brightness and a movement each; the second, the third and the colour of the edge
                 lerp(hue0, hue1, ((1 - |dot(N, V)| + x) / (z - x))^y) are put on top by one of seven blend modes, colour and alpha apart
+                each uv is moved by noise(uvD).ag * 2 - 1 times the layer's strength, where uvD has a tile and a movement of its own
 Layers that do not move are put together here, exactly. JA cannot multiply, mask or subtract one moving texture by another, so there the
-other layer acts at the vertices, from a small picture of it. Distortion and unusual projections are left out; the remarks say so.
+other layer acts at the vertices, from a small picture of it. The noise is a second material, <name>_w, for renderers that know
+q3map_nicWarp. Unusual projections are left out; the remarks say so.
 Everything else is drawn as its plain texture.
 """
 from __future__ import annotations
@@ -57,6 +59,7 @@ class Layer(NamedTuple):
     move: Tuple[float, ...] = (1, 1, 0, 0, 0.5, 0.5, 0, 0, 0, 0)        # tile, offset, pivot, angle, turn, scroll
     hue: List[float] = FLAT                     # rgba at the one end of the ramp and at the other
     grid: Optional[np.ndarray] = None
+    warp: Optional[Tuple[np.ndarray, float, Tuple[float, ...]]] = None      # noise (x, y, 0, 1), strength, movement of the noise
 
 
 class Look(NamedTuple):
@@ -151,12 +154,29 @@ def look_uv(m: Mat, texture, base: np.ndarray, kind: str) -> Optional[Look]:
     return Look(False, m.two, light, slope, layers, "; ".join(notes)) if layers else None
 
 
+def _noise(m: Mat, texture, notes: List[str]) -> Optional[Tuple[np.ndarray, Tuple[float, ...]]]:
+    """What moves the coordinates of the layers, and how it moves itself."""
+    if m.inputs.get("distortionenable", "").lower() != "true":
+        return None
+    if m.floats("FresnelParams", [0.0, 2.0, 1.0, 0.0])[3]:
+        notes.append("the edge without its distortion")
+    if not any(m.floats(f"Layer{i}TintDistortionStrength", [1.0, 1.0, 1.0, 0.0])[3] for i in (1, 2, 3)):
+        return None
+    im = texture(m.inputs.get("rotationmap1", "")) if m.floats("TextureProjectionModes", [1.0] * 4)[3] == 1 else None
+    if im is None:
+        notes.append("without its distortion")
+        return None
+    pan, rot, tile = m.floats("DistortionPan", [0.0] * 4), m.floats("DistortionRot", [0.5, 0.5, 0.0, 0.0]), m.floats("Layer3Tile", [1.0] * 4)[2:]
+    return (_with(np.dstack([im[..., 3], im[..., 1], np.zeros(im.shape[:2])]), np.ones(im.shape[:2])),
+            (tile[0], tile[1], pan[0], -pan[1], rot[0], rot[1], float(np.radians(rot[2])), rot[3] * 2 * np.pi, pan[2], -pan[3]))
+
+
 def look_vfx(m: Mat, texture, base: np.ndarray, kind: str, whole: bool) -> Optional[Look]:
     """whole: the model stays inside its picture, so that pictures can be put together whatever their tiles are."""
     light, notes = kind == LIGHT, []
     on = lambda k: m.inputs.get(k.lower(), "").lower() == "true"
     modes, edge = [_mode(x) for x in m.floats("LayerBlendModes", [1.0] * 4)], [_mode(x) for x in m.floats("FresnelBlendModes", [1.0] * 4)]
-    pics, moves, how = [], [], []
+    pics, moves, how, bends = [], [], [], []
     for i, name in enumerate(("diffusemap", "animatedtexture1", "animatedtexture2"), 1):
         if i > 1 and not on(f"Layer{i}Enable"):
             continue
@@ -178,10 +198,10 @@ def look_vfx(m: Mat, texture, base: np.ndarray, kind: str, whole: bool) -> Optio
         tile = tile[2:] if i == 2 else tile[:2]
         moves.append((tile[0], tile[1], pan[0], -pan[1], rot[0], rot[1], float(np.radians(rot[2])), rot[3] * 2 * np.pi, pan[2], -pan[3]))
         how.append(None if i == 1 else modes[(i - 2) * 2:(i - 2) * 2 + 2])
+        bends.append(m.floats(f"Layer{i}TintDistortionStrength", [1.0, 1.0, 1.0, 0.0])[3])
         if m.floats("TextureProjectionModes", [1.0] * 4)[i - 1] != 1:
             notes.append(f"layer {i} is not laid on in its own way")
-    if on("DistortionEnable") and any(m.floats(f"Layer{i}TintDistortionStrength", [1.0, 1.0, 1.0, 0.0])[3] for i in (1, 2, 3)):
-        notes.append("without its distortion")
+    noise = _noise(m, texture, notes)
 
     if len(pics) > 1:                                                   # everything that stands still relative to the first is put together
         fits = lambda v: whole or (v[0] % 1 == v[1] % 1 == 0 and v[6] % (np.pi / 2) < 1e-6)
@@ -191,6 +211,9 @@ def look_vfx(m: Mat, texture, base: np.ndarray, kind: str, whole: bool) -> Optio
             all_ = _sample(pics[0], moves[0], u, v)
             for p, mv, h in zip(pics[1:], moves[1:], how[1:]):
                 all_ = _put(all_, _sample(p, mv, u, v), *h)
+            if noise and (len(set(bends)) > 1 or any(v[:2] != (1, 1) or v[6] for v in moves)):
+                noise = None                                            # one picture cannot be bent in several ways
+                notes.append("without its distortion")
             pics, moves, how = [all_.astype(np.float32)], [Layer(None, "").move], [None]
 
     n = len(pics)
@@ -246,7 +269,8 @@ def look_vfx(m: Mat, texture, base: np.ndarray, kind: str, whole: bool) -> Optio
             if i == 0 and light:
                 c = np.where(shown[..., 3:] < 2 / 255, 0, c)
             im = _with(c, np.ones(shown.shape[:2]) if kind == SOLID and i == 0 or blend == LIGHT else shown[..., 3])
-        layers.append(Layer(im, blend if im is not None else kind, 0, tuple(masks), moves[i], hue, _grid(pics[i]) if grids[i] else None))
+        bend = (noise[0], bends[i], noise[1]) if noise and im is not None and bends[i] and moves[i][0] and moves[i][1] else None
+        layers.append(Layer(im, blend if im is not None else kind, 0, tuple(masks), moves[i], hue, _grid(pics[i]) if grids[i] else None, bend))
     if rest and max(rest[0][:3] + rest[1][:3]) > 0.004:
         k = max(1.0, *rest[0][:3], *rest[1][:3])
         if not light and layers[0].grid is None:
@@ -280,9 +304,9 @@ def look(m: Mat, texture: Callable[[str], Optional[np.ndarray]], whole: bool = F
                 "" if m.derived in ("EmissiveOnly", "DiffuseFlat", "Uber") else f"{m.derived}: only its texture")
 
 
-def shader(name: str, image: str, blend: str) -> str:
+def shader(name: str, image: str, blend: str, word: str = "") -> str:
     how = {SOLID: f"blendFunc {OVER}\n\t\tdepthWrite", TEST: f"alphaFunc GE128\n\t\tblendFunc {OVER}\n\t\tdepthWrite"}.get(blend, f"blendFunc {blend}")
-    return f"swtorfx/m/{name}\n{{\n\tcull\ttwosided\n\t{{\n\t\tmap swtorfx/t/{image}.png\n\t\t{how}\n\t\trgbGen vertex\n\t\talphaGen vertex\n\t}}\n}}\n"
+    return f"swtorfx/m/{name}\n{{\n\tcull\ttwosided\n{word}\t{{\n\t\tmap swtorfx/t/{image}.png\n\t\t{how}\n\t\trgbGen vertex\n\t\talphaGen vertex\n\t}}\n}}\n"
 
 
 def png(im: np.ndarray, solid: bool) -> bytes:
@@ -325,7 +349,7 @@ def convert(path: str, read: Callable[[str], Optional[bytes]], key: Callable[[st
     files: Dict[str, bytes] = {}
     shaders: Dict[str, str] = {}
     looks: Dict[Tuple[str, bool], Optional[Look]] = {}
-    surfaces, total = [], 0
+    surfaces, total, second = [], 0, False                              # second: a layer has a second material, which readers of version 1 do not know
     for m in meshes:
         if not m.uvs or not len(m.normal):
             continue                                                    # without a picture: the shape used for collisions
@@ -357,15 +381,27 @@ def convert(path: str, read: Callable[[str], Optional[bytes]], key: Callable[[st
                 if x.image is not None:
                     pic = png(x.image, x.blend in (SOLID, LIGHT))
                     image = key(f"model|{tor.hashes([pic])[0]}")
-                    name = key(f"model|{image}|{x.blend}")
                     files[f"swtorfx/t/{image}.png"] = pic
+                    word = ""
+                    if x.warp:
+                        pic = png(x.warp[0], True)
+                        noise = key(f"noise|{tor.hashes([pic])[0]}")
+                        files[f"swtorfx/t/{noise}.png"] = pic
+                        word = f"\tq3map_nicWarp swtorfx/t/{noise}.png " + " ".join(f"{v + 0:g}" for v in (x.warp[1], *x.move, *x.warp[2])) + "\n"
+                    name = key(f"model|{image}|{x.blend}{word}")
                     shaders[name] = shader(name, image, x.blend)
+                    if x.blend == SOLID:                                # for a particle that adds itself
+                        shaders[name + "_a"] = shader(name + "_a", image, OVER_LIGHT)
+                    if word:
+                        shaders[name + "_w"] = shader(name + "_w", image, x.blend, word)
+                more = (x.grid is not None) | (x.warp is not None) << 1 | (x.blend == SOLID and x.image is not None) << 2
+                second |= more > 1
                 out.append(struct.pack("<16sI18fI", name.encode(), min(x.uv, len(sets) - 1), *x.move, *x.hue, len(x.masks)) + b"".join(struct.pack("<II", *k) for k in x.masks)
-                           + struct.pack("<I", x.grid is not None))
+                           + struct.pack("<I", more))
                 if x.grid is not None:
                     out.append(x.grid.astype(np.uint8).tobytes())
             surfaces.append(b"".join(out))
     if total > MAX_TRIANGLES:
         return {}, {}, notes + [f"{path}: {total} triangles are too many"]
-    files["swtorfx/%016x.swmdl" % tor.key(path)] = b"SWM1" + struct.pack("<I", len(surfaces)) + b"".join(surfaces)     # an empty one is known to show nothing
+    files["swtorfx/%016x.swmdl" % tor.key(path)] = (b"SWM2" if second else b"SWM1") + struct.pack("<I", len(surfaces)) + b"".join(surfaces)     # an empty one is known to show nothing
     return files, shaders, notes

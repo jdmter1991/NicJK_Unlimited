@@ -585,6 +585,60 @@ bool GraphFromSource( const char *path, const void *data, size_t len, Graph &g, 
 	return true;
 }
 
+// ---------------------------------------------------------------- values that a caller gives
+// The records' own values are written by hand: "0:00:00.400\r\n", "#.5,.75,1.0,0.3,\r\n".
+static std::string Clean( const std::string &s ) {
+	const size_t a = s.find_first_not_of( " \t\r\n\v\f" ), b = s.find_last_not_of( " \t\r\n\v\f," );
+	return a == std::string::npos || b == std::string::npos || b < a ? std::string() : s.substr( a, b - a + 1 );
+}
+
+static void SetField( Node &n, const std::string &field, const std::string &value ) {
+	for ( size_t i = 0; i < n.fields.size(); i++ ) {
+		if ( n.fields[i].first == field ) {
+			n.fields[i].second = value;
+			return;
+		}
+	}
+	n.fields.push_back( std::make_pair( field, value ) );
+}
+
+bool ApplyParams( const Graph &from, const Pairs &given, Graph &to ) {
+	bool changed = false;
+	for ( size_t i = 0; i < from.nodes.size(); i++ ) {
+		const Node &n = from.nodes[i];
+		for ( size_t k = 0; k < n.params.size() && !n.paramsOff; k++ ) {
+			const std::string &name = n.params[k].first, &field = n.params[k].second;
+			std::string value;
+			if ( name.empty() || name[0] != '@' || field.empty() || In( refFields, field ) ) {
+				continue;
+			}
+			for ( size_t q = 0; q < given.size(); q++ ) {			// the last one counts, as with Effect::SetParam
+				if ( given[q].first == name ) value = Clean( given[q].second );
+			}
+			ticks_t		time = 0;
+			const bool	timed = field == "_fxStartDelay" || field == "_fxStopDelay" || field == "_fxTimeOut" || field == "_fxFireRate";
+			if ( value.empty() || ( timed && !ParseTicks( value, time ) ) || ( !timed && field != "_fxTimerType" && In( typedFields, field ) ) ) {
+				continue;
+			}
+			if ( !changed ) {
+				to = from;
+				changed = true;
+			}
+			Node &m = to.nodes[i];
+			if ( field == "_fxStartDelay" ) m.start.delay = time;
+			else if ( field == "_fxStopDelay" ) m.stop.delay = time;
+			else if ( field == "_fxTimeOut" ) {
+				m.timeout = time;
+				m.timeoutGiven = true;
+			}
+			else if ( field == "_fxFireRate" ) m.rate = time;
+			else if ( field == "_fxTimerType" ) m.timer = value;
+			else SetField( m, field, value );
+		}
+	}
+	return changed;
+}
+
 // ---------------------------------------------------------------- the .swfx text
 static void Quote( std::string &out, const std::string &s ) {
 	out += '"';
