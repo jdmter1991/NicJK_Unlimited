@@ -17,7 +17,7 @@ from . import RESERVED, Refused, ability, catalog, library
 UNIT = 310                              # game units in a SWTOR unit (docs/swtorfx.md)
 ID = re.compile(r"[a-z0-9_]+\Z")
 MARK = re.compile(r"src:[0-9]{1,20}\Z")
-_ENTRY = re.compile(r'\{\s*"(\w+)"\s*,\s*FT_(\w+)\s*,\s*OFS\(\s*\w+\s*\)\s*,\s*(?:STR\(\s*(\w+)\s*\)|([-\w.]+)\s*,\s*([-\w.]+)\s*,\s*(\w+))\s*,\s*([\w |]+?)\s*\}')
+_ENTRY = re.compile(r'\{\s*"(\w+)"\s*,\s*FT_(\w+)\s*,\s*OFS\(\s*\w+(?:\[\s*\d+\s*\])?\s*\)\s*,\s*(?:STR\(\s*(\w+)\s*\)|([-\w.]+)\s*,\s*([-\w.]+)\s*,\s*(\w+))\s*,\s*([\w |]+?)\s*\}')
 _NAMES = re.compile(r"const char \*const\s+(\w+)\[\w*\]\s*=\s*\{(.*?)\}\s*;", re.S)
 _TOKEN = re.compile(r'(?P<space>[ \t\r]+|//[^\n]*|/\*.*?\*/)|(?P<line>\n)|(?P<brace>[{}])|"(?P<quoted>[^"\n]*)"|(?P<word>(?:(?!//|/\*)[^\s{}"])+)|(?P<bad>.)', re.S)
 
@@ -65,6 +65,7 @@ class Rules:
         table = _body(source, "static const field_t fields[]")
         self.unread = len(re.findall(r'\{\s*"', table)) - len(self.fields)
         self.slots, self.beams, self.moves = names.get("bgExpForceSlotNames", ()), names.get("beamNames", ()), names.get("moveNames", ("self", "host"))
+        self.hands = names.get("bgExpForceHandNames", ())
         self.cosmetics = names.get("cosmeticNames", ())
         marks = set(re.findall(r'"(\w+)"', _body(source, "static qboolean IsMark")))
         self.marks = tuple(m for m in ("src", "calc", "nicjk") if m in marks) + tuple(sorted(marks - {"src", "calc", "nicjk"}))
@@ -99,7 +100,7 @@ class Rules:
 
     def unchecked(self) -> List[str]:
         """The rules of the game that this file does not know."""
-        return [c for c in self.checks if c not in CHECKS] + [f"'{w}' in a visual" for w in sorted(self.look - {"beam", "moves", "again", "stop", "param", "fallback"})]
+        return [c for c in self.checks if c not in CHECKS] + [f"'{w}' in a visual" for w in sorted(self.look - {"beam", "moves", "hand", "again", "stop", "param", "fallback"})]
 
     def wrong(self, f: Field, value: str) -> str:
         """What is wrong with a value, "" when the game takes it."""
@@ -234,8 +235,9 @@ def read(text: str, rules: Rules) -> Tuple[List[Block], List[Tuple[int, str]]]:
 
     def visual(b: Block, row):
         line, low = row[0][2], row[0][1].lower()
-        if low in ("beam", "moves"):
-            if len(row) != 2 or row[1][1].lower() not in (rules.beams if low == "beam" else rules.moves):
+        words = {"beam": rules.beams, "moves": rules.moves, "hand": rules.hands}.get(low)
+        if words:
+            if len(row) != 2 or row[1][1].lower() not in words:
                 say(line, f"{low} cannot be '{row[1][1] if len(row) > 1 else ''}'")
             else:
                 b.values[low] = row[1][1]
@@ -341,7 +343,7 @@ CHECKS: Dict[str, Callable[[_Values], bool]] = {
     "%s has no kind": lambda d: not d.w("kind"),
     "%s is cinematic: it cannot have a cost, a cooldown, damage or healing":
         lambda d: d.w("kind") == "cinematic" and any(d.n(k) for k in ("cost", "cost_tick", "cooldown_ms", *d.rules.hurts, *d.rules.helps)),
-    "%s has no speed": lambda d: d.w("kind") in ("cinematic", "projectile") and d.n("speed") <= 0,
+    "%s has no speed": lambda d: d.w("kind") in ("cinematic", "projectile") and d.n("speed") <= 0 and not d.n("flight_ms"),
     "%s has no users": lambda d: _real(d) and not d.users,
     "%s has no power: whose rules does it follow (duels, absorb, forbidden powers)": lambda d: _real(d) and not d.w("power"),
     "%s has no range": lambda d: _real(d) and d.w("target", "enemy") != "self" and d.n("range") <= 0,

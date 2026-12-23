@@ -75,6 +75,17 @@ class Ability(data.Case):
         self.assertIsNone(s[3]["do"][0]["effect"])                                   # not in the archives
         self.assertEqual(self.line()["appearances"][1]["steps"][0]["do"], [{"what": "sound", "events": ["Play_a", "Play_b"], "delay": 0.0, "caster": "", "target": ""}])
 
+    def test_a_sound_does_not_hide_its_effect(self):
+        what = lambda path, *data_, **more: ability._do({"action": "PlayFX", "params": {"DynamicData": list(data_)}, "fx": {"path": path}, **more}, self.app.catalog, mock.Mock())
+        dummy = "/art/fx/fxspec/audio_ability_general_dummy.fxspec"
+        with mock.patch.object(ability, "cat_item", lambda cat, db, path: {}):
+            storm = what(data.STORM, "@audio", "Play_a,Stop_a", audio=["Play_a,Stop_a"])
+            self.assertEqual((storm["what"], storm["path"], storm["params"]), ("effect", data.STORM, [["@audio", "Play_a,Stop_a"]]))
+            said = what(dummy, "@audio", "Play_a,Stop_a", "@audiostartdelay", "0:00:01.200", audio=["Play_a,Stop_a"])
+            self.assertEqual((said["what"], said["events"], said["delay"]), ("sound", ["Play_a", "Stop_a"], 1.2))
+            self.assertEqual(what(dummy, "//@audio", "Play_b", "@audio", "Play_a", audio=["Play_b", "Play_a"])["events"], ["Play_a"])     # switched off
+            self.assertEqual(what(dummy, "//@audio", "Play_b", audio=["Play_b"])["events"], [])
+
     def test_when_an_appearance_begins(self):
         a, b, c = self.line()["appearances"]
         self.assertEqual([(x["text"], x["at"], x["sure"]) for x in a["begins"]], [("with the ability", [0.0], True)])

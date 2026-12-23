@@ -5,7 +5,8 @@ usage: python -m swtorfx.pack <Assets folder> <output: folder or .pk3> <package 
 An effect is its path, "alias=path" to give it a short name as well, or "path@file" for an effect that is a loose file on the disk (its
 dependencies still come from the archives). "icon:<file name>=<icon name>" adds the picture of a Force power as gfx/expforce/<file name>.png,
 for example icon:swtor_force_lightning=sithsorcerer; "@<file>" reads such words from a list, and @tools/swtorfx/power_icons.txt has the icons of
-all powers of the game. "ground:<alias>=<bone>" lets an effect that ends on the target's ground point end at that bone instead,
+all powers of the game. "sound:<event>" adds a sound event that the record of a power names itself (the lines "sound" of the .ability files), and
+the effect of the game that plays such a one; @tools/swtorfx/power_sounds.txt has those of all powers. "ground:<alias>=<bone>" lets an effect that ends on the target's ground point end at that bone instead,
 for example ground:dark_blast_marr=vfx_aim01. --source adds the effects as the game has them, for tests of the compiled form.
 --studio names the user's Durasteel Studio, whose decoder the sounds need; without it the package is silent.
 
@@ -30,6 +31,7 @@ from PIL import Image
 from . import graph, model, nodexml, prt, resolve, sound, tor, values, vpath
 from .fxspec import FxSpec
 
+SPEAKER = "audio_ability_general_dummy"         # nothing but one sound, whose name it is given: with it the records play their events
 BLENDS = ("ZERO", "ONE", "SRCCOLOR", "INVSRCCOLOR", "SRCALPHA", "INVSRCALPHA", "DESTALPHA", "INVDESTALPHA", "DESTCOLOR", "INVDESTCOLOR")
 SRC = {"ZERO": "GL_ZERO", "ONE": "GL_ONE", "SRCALPHA": "GL_SRC_ALPHA", "INVSRCALPHA": "GL_ONE_MINUS_SRC_ALPHA", "DESTALPHA": "GL_DST_ALPHA",
        "INVDESTALPHA": "GL_ONE_MINUS_DST_ALPHA", "DESTCOLOR": "GL_DST_COLOR", "INVDESTCOLOR": "GL_ONE_MINUS_DST_COLOR"}
@@ -265,6 +267,15 @@ class Pack:
         event = (n.value("_fxResourceName") or "").split(",")[0].strip()
         if not event or not event.lower().startswith("play_"):
             return self.note(f"{where}: no event to play ({event})") if event else None
+        self.event(event)
+
+    def power_sound(self, event: str):
+        if not re.fullmatch(r"play_\w{1,74}", event, re.ASCII | re.IGNORECASE):
+            return self.note(f"sound:{event}: an event is one word that begins with Play_")
+        self.add(SPEAKER)
+        self.event(event)
+
+    def event(self, event: str):
         if self.sounds is None:
             return self.note("the sounds are left out (no --studio)")
         if f"swtorfx/{sound.file_key(event)}.snd" not in self.files:
@@ -357,7 +368,7 @@ def write(out: str, files: Dict[str, bytes]):
 
 
 def words(path: str) -> List[str]:
-    """A list of effects and icons, one on each line; "#" begins a comment."""
+    """A list of effects, icons and sounds, one on each line; "#" begins a comment."""
     with open(path, encoding="utf-8") as f:
         return [w for w in (line.partition("#")[0].strip() for line in f) if w]
 
@@ -389,6 +400,9 @@ def main(argv: List[str]) -> int:
             if not re.fullmatch(r"\w{1,31}", bone, re.ASCII):
                 raise SystemExit(f"{a}: no bone")
             pack.grounds[alias] = bone
+            continue
+        if a.startswith("sound:"):
+            pack.power_sound(a[6:])
             continue
         if a.startswith("icon:"):
             pack.icon(*a[5:].partition("=")[::2])

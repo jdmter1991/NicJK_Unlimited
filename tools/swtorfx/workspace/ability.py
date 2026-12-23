@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import subprocess
 import threading
@@ -19,6 +20,7 @@ from .. import fxspec, tor
 from . import Refused, jobs
 
 SECONDS = 180
+SPEAKER = "audio_ability_general_dummy"             # an effect that is nothing but one sound
 SCALE = 10                  # metres in a unit of the game
 # field, what it is, unit
 FACTS = (("ablCastingTime", "cast", "s"), ("ablChannelingTime", "channel", "s"), ("ablCooldownTime", "cooldown", "s"), ("ablGlobalCooldownTime", "global cooldown", "s"),
@@ -153,9 +155,11 @@ def _do(a: dict, cat, db) -> dict:
     params = [[pairs[k], pairs[k + 1]] for k in range(0, len(pairs) - 1, 2)]
     who = {"caster": p.get("fxCaster", ""), "target": p.get("fxTarget", "")}
     name = a["action"]
-    if a.get("audio"):
+    said = [(k.strip().lower(), v) for k, v in params if k.strip().lower().endswith("@audio")]     # "//" before a name switches it off
+    if (a.get("audio") or said) and (not path or posixpath.splitext(posixpath.basename(path))[0].lower() == SPEAKER):       # (another effect that has a sound is still seen)
+        audio = [v for k, v in said if k == "@audio"] if said else a["audio"]
         delay = next((fxspec.seconds(v) for k, v in params if k.lower() == "@audiostartdelay"), None)
-        return {"what": "sound", "events": [x.strip() for s in a["audio"] for x in s.split(",") if x.strip()], "delay": delay or 0.0, **who}
+        return {"what": "sound", "events": [x.strip() for s in audio for x in s.split(",") if x.strip()], "delay": delay or 0.0, **who}
     if "Projectile" in name:
         return {"what": "projectile", "name": p.get("ProjectileName", ""), "path": path, **row, "from": p.get("FromBone", ""), "to": p.get("ToBone", ""), "speed": number(p.get("Speed")),
                 "near": number(p.get("NearDistance")), "time": number(p.get("ConstantTime")), "way": p.get("ProjectileTrajectory", ""), "model": p.get("ModelSpec", "")}

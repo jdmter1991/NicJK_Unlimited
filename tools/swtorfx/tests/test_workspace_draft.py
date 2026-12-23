@@ -39,8 +39,8 @@ class TheFormat(unittest.TestCase):
 
     def test_a_new_key_is_known_at_once(self):
         r = draft.Rules('static const char *const newNames[] = { "a", "b" };\nstatic const field_t fields[] = {\n{ "shiny", FT_NAME, OFS( shiny ), 0, 0, newNames, FF_FIXED },\n'
-                        '{ "glow_ms", FT_INT, OFS( glowMs ), 1, 50, NULL, FF_RULE },\n{ "odd", FT_X( 5 ) },\n};', "")
-        self.assertEqual((list(r.fields), r.unread, r.fields["shiny"].names), (["shiny", "glow_ms"], 1, ("a", "b")))
+                        '{ "glow_ms", FT_INT, OFS( glowMs ), 1, 50, NULL, FF_RULE },\n{ "part", FT_INT, OFS( part[2] ), 0, 9, NULL, 0 },\n{ "odd", FT_X( 5 ) },\n};', "")
+        self.assertEqual((list(r.fields), r.unread, r.fields["shiny"].names), (["shiny", "glow_ms", "part"], 1, ("a", "b")))
         self.assertEqual((r.wrong(r.fields["shiny"], "b"), r.wrong(r.fields["shiny"], "c")), ("", "shiny cannot be 'c'"))
         self.assertEqual((r.wrong(r.fields["glow_ms"], "50"), r.wrong(r.fields["glow_ms"], "51")), ("", "glow_ms is 51, it must be from 1 to 50"))
         with self.assertRaises(Refused):
@@ -55,6 +55,10 @@ class TheFormat(unittest.TestCase):
         self.assertEqual(draft.read("visual x\n{\nglitter much 5\n}\n", r)[1], [])
         self.assertIn("'glitter' in a visual", r.unchecked())
         self.assertIn("unknown key 'glitter'", self.wrong("visual x\n{\nglitter much 5\n}\n"))
+
+    def test_the_hand_of_a_visual(self):
+        self.assertEqual(self.wrong("visual x\n{\nhand left\n}\n"), [])
+        self.assertIn("hand cannot be 'foot'", self.wrong("visual x\n{\nhand foot\n}\n"))
 
     def test_the_shipped_files_are_right(self):
         files = glob.glob(os.path.join(config.DEFAULTS["abilities_folder"], "*.ability"))
