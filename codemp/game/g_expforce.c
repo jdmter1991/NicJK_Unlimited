@@ -89,7 +89,6 @@ static expCast_t				casts[MAX_CASTS];
 static expEnt_t					ents[MAX_GENTITIES];
 static int						numCarriers, sequence, serials;
 static int						shieldHitSound;
-static vmCvar_t					control;		// g_expandedforcepowers_control
 static qboolean					canSee[MAX_CLIENTS];		// this client's cgame draws the casts
 static char						stateSent[MAX_CLIENTS][MAX_EXPFORCE + 1];	// what he was told about his powers, "" = nothing yet
 static int						classesSent[MAX_CLIENTS];
@@ -539,7 +538,7 @@ static qboolean CanHold( const gentity_t *victim )
 	const playerState_t *ps = &victim->client->ps;
 
 	return ( !Marked( victim ) && BG_KnockDownable( &victim->client->ps ) && !ps->saberLockFrame && ps->saberLockTime <= level.time && !victim->client->sess.raceMode
-		&& ( victim->s.eType == ET_NPC || control.integer ) && victim->s.NPC_class != CLASS_VEHICLE
+		&& ( victim->s.eType == ET_NPC || g_expandedforcepowers_control.integer ) && victim->s.NPC_class != CLASS_VEHICLE
 		&& !Boss( victim ) && !Rosh_BeingHealed( &g_entities[victim->s.number] ) ) ? qtrue : qfalse;
 }
 
@@ -2167,7 +2166,6 @@ void ExpForce_RunFrame( void )
 		TurnOff();
 		return;
 	}
-	trap->Cvar_Update( &control );
 	if ( scalesSeen != Scales() )
 	{
 		scalesSeen = Scales();
@@ -2326,7 +2324,6 @@ void ExpForce_Init( void )
 	memset( hitEffect, 0, sizeof( hitEffect ) );
 	memset( beams, 0, sizeof( beams ) );
 	numCarriers = shieldHitSound = 0;
-	trap->Cvar_Register( &control, "g_expandedforcepowers_control", "1", CVAR_ARCHIVE );		// stuns and roots on players too, 0 = NPCs only
 	mode = g_expandedforcepowers_mode.integer < 0 || g_expandedforcepowers_mode.integer > 2 ? 0 : g_expandedforcepowers_mode.integer;
 	BG_ExpForce_LoadFiles();
 	if ( !BG_ExpForce_Activate( mode, g_expandedforcepowers_profile.string ) )

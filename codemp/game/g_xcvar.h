@@ -346,6 +346,7 @@ XCVAR_DEF( g_expandedforcepowers_mode,		"0",			NULL,				CVAR_ARCHIVE            
 XCVAR_DEF( g_expandedforcepowers_profile,	"default",		NULL,				CVAR_ARCHIVE                ,					qfalse )
 XCVAR_DEF( g_expandedforcepowers_bots,		"1",			NULL,				CVAR_ARCHIVE                ,					qfalse )
 XCVAR_DEF( g_expandedforcepowers_npcs,		"1",			NULL,				CVAR_ARCHIVE                ,					qfalse )
+XCVAR_DEF( g_expandedforcepowers_control,	"1",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// stuns and roots on players too, 0 = NPCs only
 XCVAR_DEF( g_expandedforcepowers_alignment,	"1",			NULL,				CVAR_ARCHIVE                ,					qfalse )	// dark powers for the dark side, light ones for the light side
 XCVAR_DEF( g_expandedforcepowers_classrestrictions,	"0",	NULL,				CVAR_ARCHIVE                ,					qfalse )
 XCVAR_DEF( g_expandedforcepowers_bossabilities,	"0",		NULL,				CVAR_ARCHIVE                ,					qfalse )	// players may use those of bosses
