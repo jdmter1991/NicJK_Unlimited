@@ -4953,6 +4953,9 @@ static const char *g_bindCommands[] = {
 	"+back",
 	"+block",		// NicJK: the Manual Block Button (Controls > Attack)
 	"+button2",
+	"+rots_target",	// NicJK: fighters of Revenge of the Sith
+	"rots_target_next",
+	"rots_target_prev",
 	"+force_drain",
 	"+force_grip",
 	"+force_lightning",

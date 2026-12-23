@@ -1,0 +1,65 @@
+name: rots
+
+# The rules of the fighters of Revenge of the Sith (docs/rots/README.md) without the engine and without any file of the game:
+# a made-up fighter, wild input, damaged files, and the tests of the tools. The tests that need the game are left out by themselves.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ROTS, NicJK_Unlimited]
+    paths:
+      - "codemp/game/bg_rots*"
+      - "codemp/game/ai_rots.c"
+      - "tests/rots/**"
+      - "tools/rots/**"
+      - ".github/workflows/rots.yml"
+  pull_request:
+    paths:
+      - "codemp/game/bg_rots*"
+      - "codemp/game/ai_rots.c"
+      - "tests/rots/**"
+      - "tools/rots/**"
+      - ".github/workflows/rots.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    name: Rules ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: gcc, os: ubuntu-latest, options: "-DCMAKE_C_COMPILER=gcc"}
+          - {name: clang with sanitizers, os: ubuntu-latest, options: "-DCMAKE_C_COMPILER=clang -DROTS_SANITIZE=ON"}
+          - {name: Visual Studio, os: windows-latest, options: ""}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy
+      - run: cmake -S tests/rots -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=${{ github.workspace }}/bin -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${{ github.workspace }}/bin
+        shell: bash
+      - run: cmake --build build --config Release --parallel 4
+      - run: python tests/rots/run.py bin
+
+  tools:
+    name: Tools with Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install numpy pillow
+      - run: python -m unittest discover tests
+        working-directory: tools/rots

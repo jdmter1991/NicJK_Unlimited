@@ -113,6 +113,7 @@ These are our own. `tools/rots` writes them, and they can be changed by hand.
 | `hilts rots_dooku_red` | up to four sabers from `ext_data/sabers`, the right hand first |
 | `standin jedi_hm` | the ordinary model for players and servers without `rots.dat` |
 | `bone head head_dooku` | this body has its own copy of a bone in the shared skeleton |
+| `cape ec_cape_01_g` | the body wears a cape on this bone and those below it: the cape's own animations play there |
 
 **`clips.txt`** beside a `.gla` says where the original animations lie in it. `step 2` means two ticks (60 a second) from one frame to
 the next. Then one clip a line: name, first frame, number of frames, length in ticks.
@@ -121,6 +122,38 @@ the next. Then one clip a line: name, first frame, number of frames, length in t
 Force, target, open counter windows, active blades and limbs, saber lock, and keys. **`NAME_events.csv`** has a line for each blow
 (`hit`, `blocked`) and for each bolt that reached a fighter (`shot`; the column `attack` then says `hits`, `turned aside`, `back`, `perfect` or
 `super`).
+
+**`rootmotion.cfg`** beside the `_humanoid.gla` of a character's Jedi Academy version: the way that an animation makes over the ground or
+through the air, for the engine to move the player along. Any skeleton of its own can have one:
+
+    rootmotion 1
+    anim NAME SECONDS KEYS [ground] [up] [yaw] [physics] [reach UNITS]
+    PART FORWARD LEFT UP YAW
+
+One line for each key, as many as `KEYS` says. `PART` runs from 0, the start of the animation, to 1, its end, however long the game plays it.
+`FORWARD`, `LEFT` and `UP` are units from the place at the start, `YAW` is in degrees to the left; between two keys the way is straight.
+The words say what the way contains. `physics` marks an animation in which the game's own code moves the player (running, jumping):
+the way is only information then. `reach` is the distance that Jedi Academy itself would cover. A way that is left in the bones is not
+listed, so that nothing is moved twice.
+
+**`rootway.txt`** beside it: the complete way of every clip as the original has it, tick for tick (60 a second), with the class of the clip.
+The engine does not read it. It is there so that nothing of the original is lost, and for programs that need another division.
+
+**`profiles/ja_moves.json`** in `tools/rots/rots_core`: which clip each move of Jedi Academy gets, for each set of bodies. `clip` is the
+name, `from` and `to` cut it (in ticks of the original), `loop` and `back` play it round or backwards, `speed` changes its pace, `steps` puts
+sounds under its steps, and `why` says how the choice was made. Three more say who carries the player: `physics` (the game's own code), `lifted`
+(the frames are free of the height of the leap) and `way` (the way stays in the bones). `own` lists the clips that are added under their own names. `python -m rots_core.ja_choose` makes the file again.
+
+**`profiles/ja_bones.json`**: which bones of the original belong to which bone of Jedi Academy's humanoid, written for the left side: the right
+side is the same with `R`. `joints` gives the places of the joints, `turns` the turns of the body, `limbs` arms and legs, `fingers` the three
+fingers of the humanoid, `weights` where the skin of every original bone goes, `regions` the parts that can be cut off.
+
+**`profiles/port_parts.json` and `port_checks.json`**: how the porting tool knows a bone by its name and place, and which moves of each fighter
+its checks play.
+
+**`port.json`** in every ported model: how it was made, so that `rots.py port again` can repeat it. `source` (name, pack, SHA-256 of the
+model, skeleton), `class`, `skeleton`, `settings` (everything the user changed), `mapping` (each bone with its target, how sure that is and why),
+`facts` (size, angles that were taken out of the pose), `checks`, `files`.
 
 ## Not known
 

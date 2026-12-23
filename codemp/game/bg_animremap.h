@@ -67,5 +67,6 @@ struct gentity_s;
 void G_AnimRemap_SetClientModel( int clientNum, const char *modelSkin );
 const animation_t *G_AnimRemap_Visual( struct gentity_s *ent );
 animation_t *G_AnimRemap_Pmove( struct gentity_s *ent );
+const struct bgRootSet_s *G_AnimRemap_RootMotion( struct gentity_s *ent );
 void G_AnimRemap_ListClients( void );
 #endif

@@ -1,0 +1,91 @@
+/*
+===========================================================================
+Copyright (C) 2026, NicJK contributors
+
+This file is part of the NicJK source code, based on OpenJK.
+
+OpenJK is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License version 2 as
+published by the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, see <http://www.gnu.org/licenses/>.
+===========================================================================
+*/
+
+
+#pragma once
+
+// Filename:-	bg_rootmotion.h
+//
+// Ways that an animation makes over the ground and through the air.
+//
+// Jedi Academy's animations stand on the spot and the game's code moves the player. A skeleton of its own
+// (models/players/_humanoid_*/_humanoid.gla) may bring animations that need their own way: a leap that has to land where
+// its feet do. The way lies in rootmotion.cfg beside the .gla. tools/rots writes it for the fighters of "Revenge of the
+// Sith"; any other skeleton can have one:
+//
+//	rootmotion 1
+//	anim NAME SECONDS KEYS [ground] [up] [yaw] [physics] [reach UNITS]
+//	PART FORWARD LEFT UP YAW		one line for each key, KEYS of them
+//
+// PART runs from 0, the start of the animation, to 1, its end, however long the game plays it. FORWARD, LEFT and UP are
+// units from the place at the start, forward is where the body looked then. YAW is in degrees to the left. Between two keys
+// the way is straight. SECONDS is the length of the original. The words say what the way contains; "physics" means that the
+// game's own code moves the player while this animation plays (running, jumping), the way is only information then.
+// "reach" is how far Jedi Academy's own code would carry the player in this move, 0 if he stays, for hosts who want its
+// distances (g_rootMotion 2). A way that is in the bones is not listed: nothing may be moved twice.
+//
+// This module only reads and measures. It keeps no state of a player, so the server and the prediction of the client get the
+// same step from the same times. PM_RootMotion (bg_pmove.c) moves the player. docs/rots/JA_VERSIONS.md has the whole story.
+
+#include "qcommon/q_shared.h"
+
+#define ROOTMOTION_GROUND	1		// forward and left
+#define ROOTMOTION_UP		2		// the height of a flight; gravity has to rest meanwhile
+#define ROOTMOTION_YAW		4		// the body turns to another heading
+#define ROOTMOTION_PHYSICS	8		// the game moves the player itself
+
+typedef struct bgRootKey_s {
+	float	part, forward, left, up, yaw;
+} bgRootKey_t;
+
+typedef struct bgRootMove_s {
+	int					anim;		// BOTH_*
+	int					flags;		// ROOTMOTION_*
+	float				seconds;	// length of the original
+	float				stretch;	// what forward and left have to be multiplied by for Jedi Academy's distance, 1 without "reach"
+	float				flightEnd;	// part at which the last flight of the way is over, 0 without one
+	int					numKeys;
+	const bgRootKey_t	*keys;
+} bgRootMove_t;
+
+// All ways of one skeleton. The pointers below stay valid until BG_RootMotion_Reset.
+typedef struct bgRootSet_s bgRootSet_t;
+
+// The ways of a skeleton (its .gla or its animation.cfg, with or without the ending), NULL if it brings none.
+const bgRootSet_t *BG_RootMotion_Set( const char *gla );
+
+// The same for a player's model ("model/skin"), remembered for each client until the name changes, and for an animation set
+// of its own (bgAllAnims, computer-controlled characters), so that both may be asked for every command.
+const bgRootSet_t *BG_RootMotion_ClientSet( int clientNum, const char *modelSkin );
+const bgRootSet_t *BG_RootMotion_AnimSet( int animIndex );
+
+// The way of an animation, NULL if there is none.
+const bgRootMove_t *BG_RootMotion_Find( const bgRootSet_t *set, int anim );
+
+// The step from one part of the animation to a later one, seen from where the body stands and looks at "from":
+// forward, left, up; yaw (may be NULL) in degrees. to < from: a loop that started again in between.
+void BG_RootMotion_Step( const bgRootMove_t *move, float from, float to, vec3_t step, float *yaw );
+
+// The same for player movement: the step while a timer (legsTimer) of an animation that lasts length milliseconds ran down
+// from before to after, turned to the world by the yaw of the body.
+void BG_RootMotion_TimerStep( const bgRootMove_t *move, int length, int before, int after, float bodyYaw, vec3_t step, float *yaw );
+
+// Forget all tables; they are read again when they are needed (new map, new files).
+void BG_RootMotion_Reset( void );

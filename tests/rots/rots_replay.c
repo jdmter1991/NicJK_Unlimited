@@ -23,14 +23,16 @@ One fighter of Revenge of the Sith without the engine: the interpreter (bg_rots.
 floor. The input comes from a file, the result is a table that can be laid beside a recording of the original.
 
 	rots_replay rots.dat check						what every class lacks: sequences and rules that need functions nobody has written
-	rots_replay rots.dat play FILE [N]				the file below; N: after every N ticks the state is packed for the network and made
-													anew from the packed values alone, as a client does it
+	rots_replay rots.dat play FILE [N [BACK]]		the file below; N: after every N ticks the state is packed for the network and made
+													anew from the packed values and the state of BACK ticks ago, as a client does it. BACK less than
+													0: of so many ticks later
 	rots_replay rots.dat wild CLASS SEED TICKS		wild input; the same twice must end the same
 
 The file, one word and its numbers a line (units of the game, axes of Jedi Academy, degrees):
 	fighter CLASS / other CLASS			who plays; who stands there (may be left out)
 	at X Y Z YAW						where the fighter stands
 	enter SEQUENCE FRAME				plays already
+	points HEALTH FORCE
 	set OFFSET NUMBER					a variable of the scripts, by its place in the original (hexadecimal)
 	quiet								in the next tick nothing may start; what starts all the same is told on stderr
 	expect SEQUENCE BLEND WAITS FRAME X Y Z YAW LATE [VX VY VZ]
@@ -63,6 +65,8 @@ typedef struct body_s {
 	qboolean	used;
 } body_t;
 
+#define KEPT	64
+
 typedef struct replay_s {
 	rotsData_t	*data;
 	body_t		bodies[2];
@@ -72,6 +76,9 @@ typedef struct replay_s {
 	uint16_t	down;
 	int64_t		tick;
 	int			renew;			// ticks between two states made from the network's values
+	int			back;			// ticks from there to the state that is known, less than 0 = it is of a later tick
+	rotsPad_t	pad;			// of the last tick
+	rotsSim_t	kept[KEPT];		// of the last ticks
 	int			renewed, refused;
 	qboolean	silent;
 	qboolean	quiet;
@@ -209,6 +216,30 @@ static void Count_Frame( body_t *body, const rotsSim_t *before ) {
 	body->counted = sim->inPhase && sim->frame == sim->cursor ? sim->cursor + sim->phase : sim->frame;
 }
 
+static void Fighter_Tick( rotsPad_t *pad );
+
+// The state that a client knows when the values of this tick come: an older one, or one that it has run ahead.
+static rotsSim_t Known_State( void ) {
+	static replay_t	now;
+	const int		back = replay.back;
+	rotsSim_t		known;
+	int				i;
+
+	if ( back >= 0 ) {
+		return replay.kept[Q_max( replay.tick - back, 0 ) % KEPT];
+	}
+	now = replay;
+	replay.renew = 0;
+	for ( i = back; i < 0; i++ ) {
+		rotsPad_t	pad = now.pad;
+
+		Fighter_Tick( &pad );
+	}
+	known = replay.bodies[FIGHTER].sim;
+	replay = now;
+	return known;
+}
+
 // The state goes over the network and comes back.
 static void Renew( body_t *body ) {
 	const rotsSim_t	old = body->sim;
@@ -216,6 +247,8 @@ static void Renew( body_t *body ) {
 
 	BG_RotsPack( replay.data, &old, words );
 	replay.renewed++;
+	body->sim = Known_State();
+	body->sim.input = old.input;
 	if ( !BG_RotsRebuild( replay.data, &body->sim, &body->env, words, old.tick ) ) {
 		body->sim = old;
 		replay.refused++;
@@ -252,6 +285,7 @@ static void Fighter_Tick( rotsPad_t *pad ) {
 
 	pad->pressed = pad->down & ~replay.down;
 	replay.down = pad->down;
+	replay.pad = *pad;
 	memset( &move, 0, sizeof( move ) );
 	BG_RotsTick( replay.data, &body->sim, &body->env, pad, &move, &replay.record );
 	if ( replay.quiet && body->sim.starts != old.starts ) {
@@ -276,6 +310,7 @@ static void Fighter_Tick( rotsPad_t *pad ) {
 	}
 	BG_RotsEndTick( replay.data, &body->sim, body->origin, onGround, &replay.record );
 	replay.tick++;
+	replay.kept[replay.tick % KEPT] = body->sim;
 	if ( replay.renew && replay.tick % replay.renew == 0 ) {
 		Renew( body );
 	}
@@ -361,15 +396,25 @@ static int Class_Named( const char *name ) {
 }
 
 static void Set_Var( const char *offset, const char *number ) {
-	rotsCell_t	*var = BG_RotsVarAt( replay.data, &replay.bodies[FIGHTER].sim, (int)strtol( offset, NULL, 16 ) );
+	const int		place = (int)strtol( offset, NULL, 16 );
+	const int32_t	whole = (int32_t)strtoll( number, NULL, 10 );
+	rotsCell_t		*var = BG_RotsVarAt( replay.data, &replay.bodies[FIGHTER].sim, place );
+	int				i;
 
-	if ( !var ) {
-		return;							// the recording knows more places than the scripts use
-	}
-	if ( strchr( number, '.' ) ) {
-		var->f = (float)atof( number );
-	} else {
-		var->i = (int32_t)strtoll( number, NULL, 10 );
+	for ( i = 0; var && i < replay.data->num[ROTSL_VARS]; i++ ) {
+		if ( replay.data->vars[i].offset != place ) {
+			continue;
+		}
+		switch ( replay.data->vars[i].type ) {
+		case ROTST_F32:
+			var->f = (float)atof( number );
+			break;
+		case ROTST_I32:
+			var->i = abs( whole ) < 0x100000 ? whole : var->i;		// more: a place in the original's memory
+			break;
+		default:
+			var->i = whole & 0xff;									// the recording holds its neighbours too
+		}
 	}
 }
 
@@ -432,6 +477,9 @@ static void Do_Line( char *line ) {
 		body->sim.yaw = body->sim.yawBefore = body->sim.stickYaw = n[3];
 	} else if ( !strcmp( word, "enter" ) ) {
 		Start( name, 0, atoi( rest ) );
+	} else if ( !strcmp( word, "points" ) ) {
+		body->sim.health = (float)atof( name );
+		body->sim.force = (float)atof( rest );
 	} else if ( !strcmp( word, "expect" ) ) {
 		Expect( line );
 	} else if ( !strcmp( word, "quiet" ) ) {
@@ -610,7 +658,7 @@ int main( int argc, char **argv ) {
 	int			result = 0;
 
 	if ( argc < 3 ) {
-		printf( "rots_replay rots.dat check | play FILE [ticks between two rebuilds] | wild CLASS SEED TICKS\n" );
+		printf( "rots_replay rots.dat check | play FILE [ticks between two rebuilds [ticks back]] | wild CLASS SEED TICKS\n" );
 		return 2;
 	}
 	replay.data = Load( argv[1] );
@@ -618,6 +666,7 @@ int main( int argc, char **argv ) {
 		result = Print_Missing();
 	} else if ( !strcmp( mode, "play" ) && argc > 3 ) {
 		replay.renew = argc > 4 ? atoi( argv[4] ) : 0;
+		replay.back = argc > 5 ? Com_Clampi( 1 - KEPT, KEPT - 1, atoi( argv[5] ) ) : 0;
 		Play( argv[3] );
 		result = replay.refused ? 1 : 0;
 	} else if ( !strcmp( mode, "wild" ) && argc > 5 ) {

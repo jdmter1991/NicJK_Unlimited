@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "game/bg_rots_body.h"
 #include "game/bg_pmove_rots.h"
 #include "ghoul2/G2.h"
+#include "cg_rots_show.h"
 
 #define KEPT				1024	// states of the own fighter, one for each millisecond of command time
 #define PAST_FRAMES			64
@@ -33,6 +34,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define PAST_STEP			8		// ms between two of them
 #define SHOWN_SIMS			16
 #define STANDS_STILL		0.0001f	// as a speed: 0 would divide by zero, and every frame is set by hand
+#define TWIN_STAYS			2000	// msec
+#define TWIN_MODELS			8		// so many parts a body has at most, with hilts and jetpack
 #define RIG_SPEED( rig, speed )	( 3.0f * ( speed ) / ( rig )->step )	// from ticks in a tick to Ghoul2's frames in 50 ms
 #define GLIDE_MSEC			100		// a corrected direction fades in over so long
 
@@ -99,7 +102,26 @@ static struct {
 	qboolean	layered;			// arms and torso have an animation of their own
 	int		layer;					// number of the layer they show, -1 = the same as the legs, -2 = nobody knows
 	int		layerEnds;				// of its blending
+	const char	*cape;				// bone of his cape, which has an animation of its own; NULL = he wears none
+	int		capePose;
 } drawn[MAX_GENTITIES];
+
+static struct {						// bodies that are only asked: CG_RotsTwin
+	void	*ghoul2;
+	void	*of;					// the one that is drawn
+	const rotsBody_t	*wears;
+	int		serial;
+	int		asked;					// time
+} twins[MAX_GENTITIES];
+
+static void Twin_Free( int number )
+{
+	if ( twins[number].ghoul2 )
+	{
+		trap->G2API_CleanGhoul2Models( &twins[number].ghoul2 );
+		twins[number].ghoul2 = NULL;
+	}
+}
 
 /*
 ===============================================================================
@@ -180,11 +202,14 @@ void CG_RotsRestart( void )
 		files.kept[i].time = 0;
 	}
 	memset( past, 0, sizeof( past ) );
+	CG_RotsForgetCapes();
+	CG_RotsShowRestart();
 	for ( i = 0; i < MAX_GENTITIES; i++ )
 	{	// the players keep their bodies, and those bodies the animations of their upper halves
 		void			*ghoul2 = drawn[i].ghoul2 == cg_entities[i].ghoul2 ? drawn[i].ghoul2 : NULL;
 		const qboolean	layered = (qboolean)( ghoul2 && drawn[i].layered );
 
+		Twin_Free( i );
 		memset( &drawn[i], 0, sizeof( drawn[i] ) );
 		drawn[i].ghoul2 = ghoul2;
 		drawn[i].layered = layered;
@@ -194,6 +219,7 @@ void CG_RotsRestart( void )
 
 void CG_RotsShutdown( void )
 {
+	CG_RotsArmsShutdown();
 	CG_RotsRestart();
 	memset( drawn, 0, sizeof( drawn ) );
 	BG_RotsFree( files.data );
@@ -210,12 +236,10 @@ THE OTHERS, AS THE OWN FIGHTER SEES THEM
 ===============================================================================
 */
 
-static int Class_Of( const centity_t *cent )
+// cg_forceModel changes the body that is shown, not the one that says how he fights.
+static const rotsBody_t *Body_Of( const centity_t *cent, qboolean shown )
 {
-	const rotsData_t	*data = Data();
-	const rotsBody_t	*body;
-
-	if ( data && cent->currentState.eType == ET_NPC )
+	if ( cent->currentState.eType == ET_NPC )
 	{	// models/players/<name>/model.glm
 		const char	*path = CG_ConfigString( CS_MODELS + cent->currentState.modelindex );
 		char		name[MAX_QPATH];
@@ -223,7 +247,7 @@ static int Class_Of( const centity_t *cent )
 
 		if ( Q_stricmpn( path, "models/players/", 15 ) )
 		{
-			return -1;
+			return NULL;
 		}
 		Q_strncpyz( name, path + 15, sizeof( name ) );
 		end = strchr( name, '/' );
@@ -231,15 +255,25 @@ static int Class_Of( const centity_t *cent )
 		{
 			*end = '\0';
 		}
-		body = BG_RotsBody( name );
-		return body ? BG_RotsClassByName( data, body->className ) : -1;
+		return BG_RotsBody( name );
 	}
-	if ( !data || cent->currentState.eType != ET_PLAYER || cent->currentState.number >= MAX_CLIENTS )
+	if ( cent->currentState.eType != ET_PLAYER || cent->currentState.number >= MAX_CLIENTS )
 	{
-		return -1;
+		return NULL;
 	}
-	// cg_forceModel changes modelName: only the body, not how he fights
-	body = BG_RotsBody( cgs.clientinfo[cent->currentState.number].rotsModel );
+	return BG_RotsBody( shown ? cgs.clientinfo[cent->currentState.number].modelName : cgs.clientinfo[cent->currentState.number].rotsModel );
+}
+
+const rotsBody_t *CG_RotsBodyOf( const centity_t *cent )
+{
+	return Body_Of( cent, qtrue );
+}
+
+static int Class_Of( const centity_t *cent )
+{
+	const rotsData_t	*data = Data();
+	const rotsBody_t	*body = data ? Body_Of( cent, qfalse ) : NULL;
+
 	return body ? BG_RotsClassByName( data, body->className ) : -1;
 }
 
@@ -309,15 +343,24 @@ static qboolean Is_Enemy( const centity_t *cent )
 	{
 		return qfalse;
 	}
+	if ( s->eType == ET_NPC && !( cgs.rotsRules & ROTS_RULE_FRIENDLY_FIRE ) )
+	{
+		const int	mine = cgs.gametype == GT_SIEGE && ps->persistant[PERS_TEAM] == TEAM_RED ? NPCTEAM_ENEMY : NPCTEAM_PLAYER;
+
+		return (qboolean)( s->teamowner != mine || s->NPC_class == CLASS_VEHICLE );
+	}
 	return (qboolean)( cgs.gametype < GT_TEAM || s->number >= MAX_CLIENTS || ( cgs.rotsRules & ROTS_RULE_FRIENDLY_FIRE )
 		|| cgs.clientinfo[s->number].team != ps->persistant[PERS_TEAM] );
 }
+
+static void Ask_Server( void );
 
 // At the end of a picture: where everybody was drawn. The server goes back to the same places (Trail_At).
 void CG_RotsEndFrame( void )
 {
 	int	slot, i;
 
+	Ask_Server();
 	if ( !own.on || ( past[pastNewest].time <= cg.time && cg.time - past[pastNewest].time < PAST_STEP ) )
 	{
 		return;
@@ -635,7 +678,7 @@ static void Own_Layer( const playerState_t *ps )
 {
 	rotsLayer_t	layer;
 
-	BG_RotsUnpackLayer( ps->rocketTargetTime, &layer );
+	BG_RotsUnpackLayer( BG_RotsLayerFromState( ps ), &layer );
 	if ( layer.starts == ( own.sim.layerStarts & 31 ) && ( layer.clip >= 0 ) == ( own.sim.layerClip != ROTS_NONE ) )
 	{
 		return;
@@ -691,6 +734,10 @@ void CG_RotsSetPrediction( pmove_t *move )
 	own.sim.health = ps->stats[STAT_HEALTH] * 10.0f;
 	own.sim.dead = ps->stats[STAT_HEALTH] <= 0;
 	Own_Layer( ps );
+	if ( result == ROTSCMP_REBUILD )
+	{	// only orders of the past tell it
+		BG_RotsReadShow( data, &own.sim, BG_RotsShowFromState( ps ) );
+	}
 	move->rots = &own.pm;
 	CG_RotsKeepPrediction();
 }
@@ -1019,11 +1066,11 @@ static void Layer_Find( const rotsData_t *data, const centity_t *cent, rotsLayer
 		out->frame = own.sim.layerFrame + own.sim.layerSpeed * BG_RotsTickPart( &own.sim, cg.predictedPlayerState.commandTime );
 		return;
 	}
-	BG_RotsUnpackLayer( mine ? cg.snap->ps.rocketTargetTime : cent->currentState.apos.trDuration, &a );
+	BG_RotsUnpackLayer( mine ? BG_RotsLayerFromState( &cg.snap->ps ) : cent->currentState.apos.trDuration, &a );
 	if ( cg.nextSnap && cg.nextSnap->serverTime > cg.snap->serverTime
 		&& ( mine ? !cg.nextFrameTeleport && BG_IsRots( &cg.nextSnap->ps ) : cent->interpolate ) )
 	{
-		BG_RotsUnpackLayer( mine ? cg.nextSnap->ps.rocketTargetTime : cent->nextState.apos.trDuration, &b );
+		BG_RotsUnpackLayer( mine ? BG_RotsLayerFromState( &cg.nextSnap->ps ) : cent->nextState.apos.trDuration, &b );
 		Layer_Between( data, &a, &b, Com_Clamp( 0.0f, 1.0f, cg.frameInterpolation ),
 			( cg.nextSnap->serverTime - cg.snap->serverTime ) * ROTS_TICKS / 1000.0f, out );
 		return;
@@ -1037,10 +1084,60 @@ static void Layer_Find( const rotsData_t *data, const centity_t *cent, rotsLayer
 static void Bone_Play( const centity_t *cent, const char *bone, const rotsRigClip_t *clip, float frame, int msec, float speed )
 {
 	const qboolean	back = (qboolean)( msec > 0 && speed < 0.0f );
+	void			*const twin = twins[cent->currentState.number].ghoul2;
+	int				i;
 
-	trap->G2API_SetBoneAnim( cent->ghoul2, 0, bone, back ? clip->first + clip->count - 1 : clip->first,
-		back ? clip->first - 1 : clip->first + clip->count, BONE_ANIM_OVERRIDE_FREEZE | ( msec > 0 ? BONE_ANIM_BLEND : 0 ),
-		msec > 0 ? speed : STANDS_STILL, cg.time, frame, msec );
+	for ( i = 0; i < ( twin ? 2 : 1 ); i++ )
+	{
+		trap->G2API_SetBoneAnim( i ? twin : cent->ghoul2, 0, bone, back ? clip->first + clip->count - 1 : clip->first,
+			back ? clip->first - 1 : clip->first + clip->count, BONE_ANIM_OVERRIDE_FREEZE | ( msec > 0 ? BONE_ANIM_BLEND : 0 ),
+			msec > 0 ? speed : STANDS_STILL, cg.time, frame, msec );
+	}
+}
+
+/*
+==================
+CG_RotsTwin
+
+A second body of a fighter tells where his bones are in this picture. It has no hilts, is never drawn and plays what the
+first one plays. The first one cannot be asked: of a body that it draws, the Vulkan renderer knows the bones of the last
+picture, and the cloth has turned those of a cape. It exists from the first question until nobody has asked for a while.
+serial: another one has another, and its bolts have to be added again.
+==================
+*/
+void *CG_RotsTwin( const centity_t *cent, int *serial )
+{
+	static int			made;
+	const int			number = cent->currentState.number;
+	const rotsBody_t	*wears = Body_Of( cent, qtrue );
+	int					i;
+
+	if ( twins[number].of != cent->ghoul2 || twins[number].wears != wears )
+	{
+		Twin_Free( number );
+	}
+	if ( !twins[number].ghoul2 && cent->ghoul2 )
+	{
+		trap->G2API_DuplicateGhoul2Instance( cent->ghoul2, &twins[number].ghoul2 );
+		if ( !twins[number].ghoul2 )
+		{
+			return NULL;
+		}
+		for ( i = 1; i < TWIN_MODELS; i++ )
+		{
+			if ( trap->G2API_HasGhoul2ModelOnIndex( &twins[number].ghoul2, i ) )
+			{
+				trap->G2API_RemoveGhoul2Model( &twins[number].ghoul2, i );
+			}
+		}
+		trap->G2API_ClearSkinGore( twins[number].ghoul2 );
+		twins[number].of = cent->ghoul2;
+		twins[number].wears = wears;
+		twins[number].serial = ++made;
+	}
+	twins[number].asked = cg.time;
+	*serial = twins[number].serial;
+	return twins[number].ghoul2;
 }
 
 /*
@@ -1119,6 +1216,39 @@ static void Layer_Set( const centity_t *cent, const rotsRig_t *rig, const rotsDa
 
 /*
 ==================
+Cape_Set
+
+The animations of the bodies leave the bones of a cape alone, it has animations of its own. Such a clip has no clock: it
+always shows the tick of the body's, so it also waits while that one waits, and blends in over the same time. For moves
+without one the bones rest and cloth takes over (cg_rots_cape.c).
+==================
+*/
+static void Cape_Set( centity_t *cent, const char *bone, const rotsRig_t *rig, const rotsData_t *data, const rotsSlot_t *slot,
+	const rotsRigClip_t *base, float tick, int msec, qboolean plays )
+{
+	const int			number = cent->currentState.number;
+	const rotsRigClip_t	*clip = slot->cape != ROTS_NONE ? BG_RotsRigClip( rig, ROTS_STRING( data, data->clips[slot->cape].name ) ) : NULL;
+	float				frame;
+
+	if ( !clip )
+	{
+		clip = base;
+	}
+	else if ( slot->capeFromEnd )
+	{
+		tick = clip->ticks - 1 - tick;
+	}
+	frame = clip->first + Com_Clamp( 0.0f, clip->count - 1.0f, tick / rig->step );
+	if ( plays )
+	{
+		Bone_Play( cent, bone, clip, frame, msec, STANDS_STILL );
+	}
+	drawn[number].cape = bone;
+	drawn[number].capePose = (int)frame;
+}
+
+/*
+==================
 Pose_Set
 
 Every picture sets the frame by hand, so the animation cannot drift away from the rules. Only a change to another clip is
@@ -1127,9 +1257,10 @@ speed: from Shown_Speed.
 ==================
 */
 static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t *clip, const shown_t *shown, float speed,
-	const rotsData_t *data, const rotsLayer_t *layer )
+	const rotsData_t *data, const rotsSlot_t *slot, const rotsLayer_t *layer )
 {
 	const int		number = cent->currentState.number;
+	const rotsBody_t	*body = Body_Of( cent, qtrue );
 	const float		frame = clip->first + Com_Clamp( 0.0f, clip->count - 1.0f, shown->frame / rig->step );
 	const qboolean	known = (qboolean)( drawn[number].ghoul2 == cent->ghoul2 && cg.time - drawn[number].time < 500
 						&& drawn[number].time <= cg.time );
@@ -1137,6 +1268,11 @@ static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t 
 	const int		msec = known && begins ? (int)( shown->blendLeft * 1000.0f / ROTS_TICKS ) : 0;
 	const qboolean	plays = (qboolean)( msec > 0 || !known || shown->blendLeft <= 0.0f || cg.time >= drawn[number].blendEnds );
 
+	if ( twins[number].ghoul2 && ( twins[number].of != cent->ghoul2 || twins[number].wears != body
+		|| abs( cg.time - twins[number].asked ) > TWIN_STAYS ) )
+	{
+		Twin_Free( number );
+	}
 	if ( plays )
 	{
 		Bone_Play( cent, "model_root", clip, frame, msec, STANDS_STILL );
@@ -1146,6 +1282,13 @@ static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t 
 		}
 	}
 	Layer_Set( cent, rig, data, layer, clip, frame, msec, plays, shown->blendLeft > 0.0f ? STANDS_STILL : RIG_SPEED( rig, speed ) );
+	drawn[number].cape = NULL;
+	if ( body && body->cape[0] )
+	{
+		Cape_Set( cent, body->cape, rig, data, slot, clip, shown->frame, msec, plays );
+		CG_RotsCape( cent, body, (qboolean)( slot->cape != ROTS_NONE ), (qboolean)( !known || begins || drawn[number].slot != shown->slot ),
+			shown->blendLeft / ROTS_TICKS, (qboolean)( data->seqs[slot->seq].flags[0] >> ROTSQ_IDLE & 1 ) );
+	}
 	drawn[number].ghoul2 = cent->ghoul2;
 	drawn[number].slot = shown->slot;
 	drawn[number].time = cg.time;
@@ -1159,51 +1302,11 @@ static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t 
 
 SOUNDS
 
-The original's animations say when a foot comes down, a blade swings or cloth flaps. What is heard then is Jedi Academy's.
+The original's animations say when a foot comes down, a blade swings or cloth flaps. What is heard then is Jedi Academy's:
+the table is in cg_rots_show.c.
 
 ===============================================================================
 */
-
-typedef struct cueSound_s {
-	const char	*name;				// beginning of the original's name
-	const char	*sound;				// NULL = nothing here is like it
-	int			first, last;		// for the number in the name
-	int			channel;
-} cueSound_t;
-
-static const cueSound_t cueSounds[] = {		// the first that fits
-	{ "wep_ls_swing_med",		"sound/weapons/saber/saberhup%d.wav", 4, 6, CHAN_WEAPON },
-	{ "wep_ls_swing_slow",		"sound/weapons/saber/saberhup%d.wav", 7, 9, CHAN_WEAPON },
-	{ "wep_ls_swing",			"sound/weapons/saber/saberhup%d.wav", 1, 3, CHAN_WEAPON },
-	{ "wep_ls_dble_swing",		"sound/weapons/saber/saberspin%d.wav", 1, 3, CHAN_WEAPON },
-	{ "wep_ls_attack",			"sound/weapons/saber/saberhup%d.wav", 7, 9, CHAN_WEAPON },
-	{ "wep_ls_drag",			"sound/weapons/saber/saberhitwall%d.wav", 1, 3, CHAN_AUTO },
-	{ "wep_ls_plunge",			"sound/weapons/saber/saberhit%d.wav", 1, 3, CHAN_AUTO },
-	{ "wep_ls_hit",				"sound/weapons/saber/saberhit%d.wav", 1, 3, CHAN_AUTO },
-	{ "wep_ls_prjctl_deflect",	"sound/weapons/saber/saberblock%d.wav", 1, 9, CHAN_AUTO },
-	{ "wep_grevbg_zap",			"sound/weapons/saber/saberblock%d.wav", 1, 9, CHAN_AUTO },
-	{ "drd_grevbg_swish",		"sound/weapons/melee/swing%d.wav", 1, 4, CHAN_AUTO },
-	{ "jedi_whoosh",			"sound/weapons/melee/swing%d.wav", 1, 4, CHAN_AUTO },
-	{ "jedi_kick",				"sound/weapons/melee/punch%d.mp3", 1, 4, CHAN_AUTO },
-	{ "jedi_punch",				"sound/weapons/melee/punch%d.mp3", 1, 4, CHAN_AUTO },
-	{ "jedi_ls_hilt_bash",		"sound/weapons/melee/punch%d.mp3", 1, 4, CHAN_AUTO },
-	{ "jedi_flap",				"sound/player/roll1.wav", 0, 0, CHAN_BODY },
-	{ "jedi_bodyfall",			"sound/player/bodyfall_human%d.wav", 1, 3, CHAN_BODY },
-	{ "fly_bipd_bdyfll",		"sound/player/bodyfall_human%d.wav", 1, 3, CHAN_BODY },
-	{ "force_push",				"sound/weapons/force/push.wav", 0, 0, CHAN_AUTO },
-	{ "for_force_shockwave",	"sound/weapons/force/push.wav", 0, 0, CHAN_AUTO },
-	{ "for_force_throw",		"sound/weapons/force/push.wav", 0, 0, CHAN_AUTO },
-	{ "for_force_draw",			"sound/weapons/force/pull.wav", 0, 0, CHAN_AUTO },
-	{ "for_force_charge",		"sound/weapons/force/jumpbuild.wav", 0, 0, CHAN_AUTO },
-	{ "for_force_heal",			"sound/weapons/force/heal.wav", 0, 0, CHAN_AUTO },
-	{ "for_force_stun",			"sound/weapons/force/distract.wav", 0, 0, CHAN_AUTO },
-	{ "for_force_defend",		"sound/weapons/force/protecthit.mp3", 0, 0, CHAN_AUTO },
-	{ "for_block_force",		"sound/weapons/force/protecthit.mp3", 0, 0, CHAN_AUTO },
-	{ "force_jump",				"sound/weapons/force/jump.wav", 0, 0, CHAN_AUTO },
-	{ "for_speed",				"sound/weapons/force/speed.wav", 0, 0, CHAN_AUTO },
-	{ "force_lightning",		"sound/weapons/force/lightning.wav", 0, 0, CHAN_AUTO },
-	{ "for_lightning",			"sound/weapons/force/lightning.wav", 0, 0, CHAN_AUTO },
-};
 
 void CG_PlayerAnimEventDo( centity_t *cent, animevent_t *animEvent );
 
@@ -1219,12 +1322,8 @@ static void Cue_Step( centity_t *cent, qboolean left, qboolean heavy )
 
 static void Cue_Do( centity_t *cent, const rotsCue_t *cue, const char *name )
 {
-	const int		number = cent->currentState.number;
 	const size_t	length = strlen( name );
 	const qboolean	droid = (qboolean)!Q_stricmpn( name, "grievous_fs_", 12 );
-	const clientInfo_t	*ci = cent->currentState.eType == ET_NPC ? cent->npcClient : number < MAX_CLIENTS ? &cgs.clientinfo[number] : NULL;
-	sfxHandle_t		sound = 0;
-	size_t			i;
 
 	if ( cue->kind == ROTSCUE_STEP_LEFT || cue->kind == ROTSCUE_STEP_RIGHT )
 	{
@@ -1240,28 +1339,7 @@ static void Cue_Do( centity_t *cent, const rotsCue_t *cue, const char *name )
 		Cue_Step( cent, (qboolean)( length > 2 && !Q_stricmp( name + length - 2, "_l" ) ), droid );
 		return;
 	}
-	for ( i = 0; i < ARRAY_LEN( cueSounds ); i++ )
-	{
-		const cueSound_t	*one = &cueSounds[i];
-
-		if ( Q_stricmpn( name, one->name, (int)strlen( one->name ) ) )
-		{
-			continue;
-		}
-		if ( !strncmp( one->name, "wep_ls_swing", 12 ) && ci && ci->infoValid && ci->saber[0].swingSound[0] )
-		{
-			sound = ci->saber[0].swingSound[Q_irand( 0, 2 )];
-		}
-		else if ( one->sound )
-		{
-			sound = trap->S_RegisterSound( one->last ? va( one->sound, Q_irand( one->first, one->last ) ) : one->sound );
-		}
-		if ( sound )
-		{
-			trap->S_StartSound( NULL, number, one->channel, sound );
-		}
-		return;
-	}
+	CG_RotsSound( cent, name );
 }
 
 // In a private duel only the two are heard, as with Jedi Academy's own events.
@@ -1321,6 +1399,89 @@ static void Cues_Run( centity_t *cent, const rotsData_t *data, const rotsClip_t 
 	}
 }
 
+// For the scripts that ask whom they strike: everybody as he is drawn.
+static qboolean Env_Seen( void *user, int entity, rotsOther_t *out )
+{
+	const qboolean	mine = (qboolean)( entity == cg.predictedPlayerState.clientNum );
+	const centity_t	*cent;
+	int				cls;
+
+	if ( entity < 0 || entity >= ENTITYNUM_WORLD || ( !mine && !Is_Body( &cg_entities[entity] ) ) )
+	{
+		return qfalse;
+	}
+	if ( mine && own.on )
+	{
+		Env_Self( entity, out );
+		return qtrue;
+	}
+	cent = &cg_entities[entity];
+	memset( out, 0, sizeof( *out ) );
+	out->entity = entity;
+	VectorCopy( cent->lerpOrigin, out->origin );
+	out->origin[2] += MINS_Z;
+	out->yaw = cent->lerpAngles[YAW];
+	out->radius = ROTS_BOX;
+	out->alive = !( cent->currentState.eFlags & EF_DEAD );
+	cls = ( cent->currentState.eFlags & EF_ROTS_COMBAT ) ? Class_Of( cent ) : -1;
+	out->sim = cls >= 0 ? Others_Sim( cent, cls, out->yaw ) : NULL;
+	return qtrue;
+}
+
+// Which arms, weapons and blades he shows (ROTS_SHOW_*). 0 = nobody has said it.
+int CG_RotsLooks( const centity_t *cent )
+{
+	if ( cent->currentState.number != cg.predictedPlayerState.clientNum )
+	{
+		return cent->currentState.apos.trTime;
+	}
+	return own.on ? BG_RotsPackShow( own.pm.data, &own.sim ) : BG_RotsShowFromState( &cg.snap->ps );
+}
+
+// Which way his script went (ROTS_SHOW_*), as far as it is about the sequence that is drawn.
+static int Show_WordOf( const rotsData_t *data, const centity_t *cent, int slot )
+{
+	shown_t	at;
+	int		word = 0;
+
+	if ( cent->currentState.number == cg.predictedPlayerState.clientNum )
+	{
+		return CG_RotsLooks( cent );
+	}
+	Shown_FromWord( cent->currentState.pos.trDuration, &at );
+	if ( at.slot == slot )
+	{
+		word = cent->currentState.apos.trTime;
+	}
+	if ( cent->interpolate )
+	{
+		Shown_FromWord( cent->nextState.pos.trDuration, &at );
+		word |= at.slot == slot ? cent->nextState.apos.trTime : 0;
+	}
+	return word;
+}
+
+// Effects, trails and the glow of the blades, up to the frame that is drawn (cg_rots_show.c).
+static void Orders_Run( centity_t *cent, const rotsData_t *data, int cls, const shown_t *shown, float speed, qboolean looped )
+{
+	const int	target = cent->currentState.lookTarget;
+	rotsSeen_t	seen;
+
+	memset( &seen, 0, sizeof( seen ) );
+	seen.data = data;
+	seen.other = Env_Seen;
+	seen.cls = cls;
+	seen.slot = shown->slot;
+	seen.frame = shown->blendLeft > 0.0f ? -1.0f : shown->frame;
+	seen.speed = speed;
+	seen.looped = looped;
+	seen.word = Show_WordOf( data, cent, shown->slot );
+	seen.target = target >= 0 && target < ENTITYNUM_WORLD ? target : -1;
+	seen.force = cent->currentState.number == cg.predictedPlayerState.clientNum && own.on ? own.sim.force : 1500.0f;
+	seen.silent = Silent( cent );
+	CG_RotsShowRun( cent, &seen );
+}
+
 // CG_Player lets lightning leave the left hand along the angles of the upper body. Here they lead to the target.
 static void Aim_Lightning( centity_t *cent )
 {
@@ -1375,10 +1536,11 @@ qboolean CG_RotsAnimate( centity_t *cent )
 	if ( clip )
 	{
 		const float	speed = Shown_Speed( data, cls, shown.slot, shown.frame, NULL );
-		const int	frame = Pose_Set( cent, rig, clip, &shown, speed, data, &layer );
+		const int	frame = Pose_Set( cent, rig, clip, &shown, speed, data, slot, &layer );
 
 		cent->pe.legs.frame = cent->pe.legs.oldFrame = cent->pe.torso.frame = cent->pe.torso.oldFrame = frame;
 		Cues_Run( cent, data, &data->clips[slot->clip], &shown, speed, Is_Looped( &data->seqs[slot->seq] ) );
+		Orders_Run( cent, data, cls, &shown, speed, Is_Looped( &data->seqs[slot->seq] ) );
 	}
 	return qtrue;
 }
@@ -1399,10 +1561,41 @@ qboolean CG_RotsCorpse( centity_t *corpse, int clientNum )
 	{
 		trap->G2API_SetBoneAnim( corpse->ghoul2, 0, bones[i], pose, pose + 1, BONE_ANIM_OVERRIDE_FREEZE, STANDS_STILL, cg.time, (float)pose, 0 );
 	}
+	if ( drawn[clientNum].cape )
+	{
+		trap->G2API_SetBoneAnim( corpse->ghoul2, 0, drawn[clientNum].cape, drawn[clientNum].capePose, drawn[clientNum].capePose + 1,
+			BONE_ANIM_OVERRIDE_FREEZE, STANDS_STILL, cg.time, (float)drawn[clientNum].capePose, 0 );
+	}
 	return qtrue;
 }
 
-// The combat rating above the right part of the HUD, for the player in view. Full = masterful: no block stops them now.
+static struct {						// cg_rotsDebug: lines of the server (g_rots_log.c), parted by |
+	int		asked;
+	int		time;
+	char	text[1024];
+} told;
+
+void CG_RotsNews_f( void )
+{
+	told.time = cg.time;
+	Q_strncpyz( told.text, CG_Argv( 1 ), sizeof( told.text ) );
+}
+
+// Tells the server whether cg_rotsDebug is on. After a new map or vid_restart everything here begins again with 0.
+static void Ask_Server( void )
+{
+	const int	wanted = cg_rotsDebug.integer != 0;
+
+	if ( wanted != told.asked && cg.snap && !cg.demoPlayback )
+	{
+		told.asked = wanted;
+		told.time = 0;
+		trap->SendClientCommand( va( "rots_watch %d", wanted ) );
+	}
+}
+
+// What the client works out itself about the own fighter, and below it what the server says about the fighter in view. In a
+// paired move, for somebody else and in a demo only one of the two is there.
 static void Draw_State( void )		// cg_rotsDebug
 {
 	const rotsData_t	*data = Own_File();
@@ -1416,6 +1609,22 @@ static void Draw_State( void )		// cg_rotsDebug
 	int					i;
 
 #define LINE( ... )		( CG_Text_Paint( 8.0f * cgs.widthRatioCoef, y, 0.42f, colour, va( __VA_ARGS__ ), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_SMALL ), y += 9.0f )
+	if ( told.time && cg.time - told.time < 1000 && cg.time >= told.time )
+	{
+		const char	*from = told.text;
+
+		while ( *from )
+		{
+			for ( i = 0; from[i] && from[i] != '|' && i < (int)sizeof( names ) - 1; i++ )
+			{
+				names[i] = from[i];
+			}
+			names[i] = 0;
+			LINE( "%s", names );
+			from += from[i] == '|' ? i + 1 : i;
+		}
+		y += 5.0f;
+	}
 	if ( !data || !own.on )
 	{
 		return;
@@ -1425,6 +1634,7 @@ static void Draw_State( void )		// cg_rotsDebug
 	LINE( "%s, state %d, tick %d", ROTS_STRING( data, data->classes[sim->cls].name ), sim->state, (int)( sim->tick % 100000 ) );
 	LINE( "%s by %s, frame %.1f of %d, blends %d", BG_RotsSequenceName( data, sim->cls, sim->slot ), BG_RotsLinkName( sim->startedBy ),
 		sim->frame, clip ? clip->ticks : 0, sim->blendLeft );
+	LINE( "animation %s, sequence number %d", clip ? ROTS_STRING( data, clip->name ) : "-", sim->starts );
 	LINE( "attack %s, blades %d, limbs %X, recovery %d", sim->attack != ROTS_NONE ? ROTS_STRING( data, data->attacks[sim->attack] ) : "-",
 		sim->bladesOn, sim->limbsOn, sim->recovery );
 	LINE( "buttons %s", BG_RotsButtonNames( sim->input.down[sim->input.at], names, sizeof( names ) ) );
@@ -1461,6 +1671,7 @@ static void Draw_State( void )		// cg_rotsDebug
 #undef LINE
 }
 
+// The combat rating above the right part of the HUD, for the player in view. Full = masterful: no block stops them now.
 void CG_RotsDrawHud( void )
 {
 	static const struct { int least; const char *name; } grades[] = { { 100, "Masterful" }, { 70, "Impressive" }, { 35, "Good" }, { 0, "Fair" } };
@@ -1472,7 +1683,7 @@ void CG_RotsDrawHud( void )
 	rotsWire_t			wire;
 	int					percent, i;
 
-	if ( !( ps->eFlags & EF_ROTS_COMBAT ) || ps->stats[STAT_HEALTH] <= 0 || !cg.snap || cg.snap->ps.pm_type == PM_INTERMISSION )
+	if ( !BG_IsRots( ps ) || ps->stats[STAT_HEALTH] <= 0 || !cg.snap || cg.snap->ps.pm_type == PM_INTERMISSION )
 	{
 		return;
 	}
@@ -1493,6 +1704,21 @@ void CG_RotsDrawHud( void )
 	CG_FillRect( x - 1.0f, y - 1.0f, width + 2.0f, height + 2.0f, back );
 	CG_FillRect( x, y, width * percent / 100.0f, height, colour );
 	CG_Text_Paint( x, y - 14.0f, 0.5f, colour, grades[i].name, 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_SMALL );
+}
+
+// What the scripts of the fighters let see and hear, and what of Jedi Academy it is: rots_shows
+void CG_RotsShows_f( void )
+{
+	const rotsData_t	*data = Own_File();
+
+	if ( data )
+	{
+		CG_RotsShows( data );
+	}
+	else
+	{
+		trap->Print( "%s is missing.\n", ROTS_DAT_PATH );
+	}
 }
 
 // What the own fighter does, for tests: rots_state

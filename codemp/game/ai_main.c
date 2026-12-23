@@ -5657,7 +5657,7 @@ static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercm
 		ucmd->forcesel = (byte)g_entities[bs->client].client->ps.fd.forcePowerSelected;
 	}
 
-	if (useTime < level.time && Q_irand(1, 10) < 5)
+	if (useTime < level.time && Q_irand(1, 10) < 5 && !BG_IsRots(&g_entities[bs->client].client->ps)) // NicJK: for a Revenge of the Sith fighter it is an attack
 	{ //for now just hit use randomly in case there's something useable around
 		ucmd->buttons |= BUTTON_USE;
 	}

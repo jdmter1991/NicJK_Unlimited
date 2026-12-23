@@ -48,7 +48,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define THROW_ARC			120.0f
 
 #define STICK_LEAST			0.1f		// 0x1F5400: a shorter push has no direction
-#define STICK_SIDE			0.25f		// our own number: the thresholds of the original's four directions are not known
+#define STICK_SIDE			0.0f		// 0x178BC0: each of the four directions counts as soon as the dead zone leaves something of it
 #define CIRCLE_LEAST		0.5f		// 0x268BF0
 
 /*
@@ -97,7 +97,13 @@ static float Yaw_To( const vec3_t from, const vec3_t to ) {
 
 // Where an entry of the ring points to in the world. A push of some ticks ago follows the camera of now, as in the original.
 static float Pushed_Yaw( const rotsSim_t *sim, int entry ) {
-	return sim->cameraYaw + sim->input.yaw[entry] * ( 360.0f / 65536.0f );
+	return sim->cameraYaw + RAD2DEG( atan2f( sim->input.stick[entry][1], sim->input.stick[entry][0] ) );
+}
+
+static float Pushed_Size( const rotsSim_t *sim, int entry ) {
+	const float	ahead = sim->input.stick[entry][0], left = sim->input.stick[entry][1];
+
+	return sqrtf( ahead * ahead + left * left ) / ROTS_STICK_ONE;
 }
 
 // Distance over the ground in game units.
@@ -105,6 +111,20 @@ static float Way_To( const vec3_t from, const vec3_t to ) {
 	const float	x = to[0] - from[0], y = to[1] - from[1];
 
 	return sqrtf( x * x + y * y ) / ROTS_UNIT;
+}
+
+// Context+0x2A0: what the scripts are told of the body's direction is from the beginning of the tick, before it turned.
+static float Facing( const rotsRun_t *run ) {
+	return run->pad && !run->turned ? run->sim->yawBefore : run->sim->yaw;
+}
+
+// The original takes angles from the arc cosine of a product in single precision: below 0.014 degrees there are none, and a push
+// that is longer than 1 has none near the axis. Turns, and with them the start of ForceRun, hang on that.
+static float From_Cosine( float angle, float length ) {
+	const float	part = (float)( length * cos( DEG2RAD( (double)angle ) ) );
+	const float	size = RAD2DEG( acosf( Com_Clamp( -1.0f, 1.0f, part ) ) );
+
+	return angle < 0.0f ? -size : size;
 }
 
 // Angle of somebody against the body, positive to the right.
@@ -160,10 +180,16 @@ static qboolean Is_Critical( const rotsRun_t *run, const rotsSim_t *sim ) {
 	return (qboolean)( sim->health <= Class_Of( run, sim )->criticalLimit + 0.001f );
 }
 
-static int State_Priority( const rotsRun_t *run ) {
+static const rotsState_t *State_Now( const rotsRun_t *run ) {
 	const rotsClass_t	*cls = Class_Of( run, run->sim );
 
-	return run->sim->state < cls->numStates ? run->data->states[cls->firstState + run->sim->state].priority : 0;
+	return run->sim->state < cls->numStates ? &run->data->states[cls->firstState + run->sim->state] : NULL;
+}
+
+static int State_Priority( const rotsRun_t *run ) {
+	const rotsState_t	*state = State_Now( run );
+
+	return state ? state->priority : 0;
 }
 
 static float Condition_Score( const rotsRun_t *run, const rotsSim_t *other ) {
@@ -186,7 +212,7 @@ static float Condition_Score( const rotsRun_t *run, const rotsSim_t *other ) {
 
 // 0x1A8000: how good a target somebody is; the lowest score wins.
 static float Target_Score( const rotsRun_t *run, const rotsOther_t *self, const rotsOther_t *other ) {
-	const rotsTracker_t	*input = &run->sim->input;
+	const int			entry = run->sim->input.at;
 	const float			distance = Distance( self->origin, other->origin ) / ROTS_UNIT;
 	const float			bearing = Yaw_To( self->origin, other->origin );
 	float				score = distance * distance;
@@ -198,8 +224,8 @@ static float Target_Score( const rotsRun_t *run, const rotsOther_t *self, const 
 		score += fabsf( BG_RotsAngle( bearing - run->sim->yaw ) ) * 5000.0f;
 		return other->entity == Var( run, VAR_BLOCK_TARGET )->i ? score - 2000.0f : score;
 	}
-	if ( !run->sim->ai && input->size[input->at] ) {
-		const float	part = cosf( DEG2RAD( Pushed_Yaw( run->sim, input->at ) - bearing ) );
+	if ( Pushed_Size( run->sim, entry ) > 0.0f ) {
+		const float	part = cosf( DEG2RAD( Pushed_Yaw( run->sim, entry ) - bearing ) );
 
 		if ( part > 0.0f ) {
 			return score - 8000.0f - 8000.0f * part;
@@ -285,11 +311,11 @@ static uint32_t Category_Of( const rotsData_t *data, const rotsSim_t *sim ) {
 Target_Answer
 
 0x174F20: may this attack go to somebody. "home": are they also so near that the attack turns and draws the fighter to them.
-A bot's attack may go to a target that is too far away, a player's may not. extra: more range for the second look, which asks for
-no least distance either.
+A bot's counter (lucky) may go to a target that is too far away, anything else may not. extra: more range for the second look,
+which asks for no least distance either.
 ==================
 */
-static qboolean Target_Answer( rotsRun_t *run, const rotsRow_t *row, int target, float extra, qboolean *home ) {
+static qboolean Target_Answer( rotsRun_t *run, const rotsRow_t *row, int target, float extra, qboolean lucky, qboolean *home ) {
 	const qboolean	anyHeight = (qboolean)( !row->height[0] && !row->height[1] );
 	rotsOther_t		self, other;
 	float			distance, height;
@@ -308,13 +334,13 @@ static qboolean Target_Answer( rotsRun_t *run, const rotsRow_t *row, int target,
 	height = ( other.origin[2] - self.origin[2] ) / ROTS_UNIT;
 	*home = (qboolean)( distance >= ( extra > 0.0f ? 0 : row->range[0] ) && ( row->range[1] < 0 || distance <= row->range[1] + extra )
 		&& height >= ( anyHeight ? LOWEST_TARGET : row->height[0] ) && height <= ( anyHeight ? HIGHEST_TARGET : row->height[1] ) );
-	return (qboolean)( *home || run->sim->ai );
+	return (qboolean)( *home || lucky );
 }
 
 qboolean BG_RotsTargetFits( rotsRun_t *run, const rotsRow_t *row, int target ) {
 	qboolean	home;
 
-	return (qboolean)( Target_Answer( run, row, target, 0.0f, &home ) && home );
+	return (qboolean)( Target_Answer( run, row, target, 0.0f, qfalse, &home ) && home );
 }
 
 /*
@@ -334,7 +360,7 @@ static void Link_Clear( rotsLink_t *link, rotsLinkKind_t kind, int slot, int ble
 }
 
 // Whom the attack goes to. qfalse = the offer does not count.
-static qboolean Offer_Target( rotsRun_t *run, const rotsRow_t *row, int flags, rotsLink_t *link ) {
+static qboolean Offer_Target( rotsRun_t *run, const rotsRow_t *row, int flags, qboolean lucky, rotsLink_t *link ) {
 	const int	most = ( flags & ROTSLF_FIRST_ONLY ) && run->numTargets > 1 ? 1 : run->numTargets;
 	qboolean	home;
 	int			i;
@@ -344,16 +370,16 @@ static qboolean Offer_Target( rotsRun_t *run, const rotsRow_t *row, int flags, r
 		return qtrue;
 	}
 	for ( i = 0; i < most; i++ ) {
-		if ( Target_Answer( run, row, run->targets[i], 0.0f, &home ) ) {
+		if ( Target_Answer( run, row, run->targets[i], 0.0f, lucky, &home ) ) {
 			link->target = run->targets[i];
 			link->flags |= home ? ROTSLF_HOME : 0;
 			return qtrue;
 		}
 	}
-	if ( run->sim->ai || !( flags & ROTSLF_NO_TARGET ) ) {
+	if ( lucky || !( flags & ROTSLF_NO_TARGET ) ) {
 		return qfalse;
 	}
-	if ( run->numTargets && Target_Answer( run, row, run->targets[0], 120.0f, &home ) ) {
+	if ( run->numTargets && Target_Answer( run, row, run->targets[0], 120.0f, qfalse, &home ) ) {
 		link->target = run->targets[0];
 		link->flags |= home ? ROTSLF_HOME : 0;
 	}
@@ -397,39 +423,43 @@ static qboolean Counter_Allowed( rotsRun_t *run, uint16_t slot, int target ) {
 	return qfalse;
 }
 
-// 0x1757C0. A bot does not have to fulfil the input, but its attack needs a line in the table and a target.
-static void Offer( rotsRun_t *run, const rotsCell_t *args, int flags ) {
+// 0x1757C0. In the original a bot fulfils no input: every move that fits is offered, and it chooses by weights (0x17C9D0).
+// Here it presses keys like a player (ai_rots.c) and is one for the scripts too. Only its counters come by luck, as there:
+// they need no input, but a line in the table and a target.
+// Answers whether the offer was taken: the partner's part of a grab follow-up stands behind it.
+static qboolean Offer( rotsRun_t *run, const rotsCell_t *args, int flags ) {
 	const rotsSim_t		*sim = run->sim;
 	const rotsSlot_t	*slot = BG_RotsSlot( run->data, sim->cls, args[1].i );
 	const rotsRow_t		*row = slot && slot->row != ROTS_NONE ? &run->data->rows[slot->row] : NULL;
+	const rotsState_t	*state = State_Now( run );
+	const qboolean		lucky = (qboolean)( sim->ai && slot && Mask_Has( run->data->seqs[slot->seq].flags, ROTSQ_COUNTER ) );
 	rotsLink_t			link;
 
-	if ( !slot || run->silent || !Mask_Has( run->data->seqs[slot->seq].flags, ROTSQ_ATTACK ) || ( sim->ai ? !row : !args[0].i ) ) {
-		return;
+	if ( !slot || run->silent || !Mask_Has( run->data->seqs[slot->seq].flags, ROTSQ_ATTACK ) || ( lucky ? !row : !args[0].i ) ) {
+		return qfalse;
 	}
 	if ( row && sim->force < row->forceCost ) {
-		return;
+		return qfalse;
 	}
-	if ( row && !sim->ai && row->states && !BG_RotsHasFlag( sim, ROTSQ_COMMITTED )
-		&& !( row->states & (uint32_t)BG_RotsVarInt( run->data, sim, ROTSR_STATE_MASK ) ) ) {
-		return;
+	if ( row && !lucky && row->states && !BG_RotsHasFlag( sim, ROTSQ_COMMITTED ) && !( state && ( row->states & state->mask ) ) ) {
+		return qfalse;
 	}
 	Targets_Find( run );
 	Link_Clear( &link, ROTSLINK_OFFER, args[1].i, args[2].i, args[3].i );
-	if ( Offer_Target( run, row, sim->ai ? 0 : flags, &link )
+	if ( Offer_Target( run, row, lucky ? 0 : flags, lucky, &link )
 		&& ( !Mask_Has( run->data->seqs[slot->seq].flags, ROTSQ_COUNTER ) || Counter_Allowed( run, (uint16_t)args[1].i, link.target ) ) ) {
 		BG_RotsOffer( run, &link );
+		return qtrue;
 	}
+	return qfalse;
 }
 
 SCRIPT( Offer_Short ) {				// 0x175D20: input, to, blend, start
-	(void)result;
-	Offer( run, args, 0 );
+	result->i = Offer( run, args, 0 );
 }
 
 SCRIPT( Offer_Long ) {				// 0x175D60, 0x1757C0: input, to, blend, start, flags, a number that nobody uses
-	(void)result;
-	Offer( run, args, args[4].i );
+	result->i = Offer( run, args, args[4].i );
 }
 
 SCRIPT( Branch ) {					// 0x173DD0: to, blend, start
@@ -569,6 +599,12 @@ SCRIPT( Get_Anim_Speed ) {
 	result->f = run->sim->speed;
 }
 
+// 0x172E20: from here on he plays alone, though his sequence was made for two. The rules do the same for the other one.
+SCRIPT( Grapple_Release ) {
+	run->sim->flags[0] &= ~( 1u << ROTSQ_GRAB | 1u << ROTSQ_GRAB_REACT );
+	BG_RotsOrder( run, 0x172E20, args, 0 );
+}
+
 SCRIPT( Set_State_Flag ) {			// 0x172980
 	const int	flag = args[0].i;
 
@@ -612,9 +648,11 @@ SCRIPT( Square_Root ) {
 	result->f = args[0].f > 0.0f ? sqrtf( args[0].f ) : 0.0f;
 }
 
-SCRIPT( Set_Attack_Name ) {			// 0x176C00
+// 0x176C00. Damage and power go with the name (0x15A12B): second blows and charged ones have rows of their own.
+SCRIPT( Set_Attack_Name ) {
 	(void)result;
 	run->sim->attack = (uint16_t)args[0].i;
+	run->sim->row = BG_RotsRowByAttack( run->data, run->sim->cls, run->sim->attack );
 }
 
 SCRIPT( Once ) {					// 0x177910: qtrue the first time in a sequence
@@ -677,17 +715,17 @@ static int Pad_Entry( const rotsTracker_t *input, int back ) {
 	return ( input->at + ROTS_PAD_TICKS - Com_Clampi( 0, ROTS_PAD_TICKS - 1, back ) ) % ROTS_PAD_TICKS;
 }
 
-static void Read_Stick( const rotsSim_t *sim, int back, rotsStick_t *stick ) {
-	const rotsTracker_t	*input = &sim->input;
-	const int			entry = Pad_Entry( input, back );
-	const float			way = DEG2RAD( input->yaw[entry] * ( 360.0f / 65536.0f ) );
+static void Read_Stick( const rotsRun_t *run, int back, rotsStick_t *stick ) {
+	const int	entry = Pad_Entry( &run->sim->input, back );
+	const float	length = Pushed_Size( run->sim, entry );
 
 	memset( stick, 0, sizeof( *stick ) );
-	if ( input->size[entry] ) {
-		stick->size = input->size[entry] / 255.0f;
-		stick->right = -sinf( way ) * stick->size;
-		stick->ahead = cosf( way ) * stick->size;
-		stick->angle = BG_RotsAngle( sim->yaw - Pushed_Yaw( sim, entry ) );
+	if ( length > 0.0f ) {
+		stick->size = Q_min( length, 1.0f );
+		stick->right = -run->sim->input.stick[entry][1] / (float)ROTS_STICK_ONE;
+		stick->ahead = run->sim->input.stick[entry][0] / (float)ROTS_STICK_ONE;
+		// a short push is brought to the length 1 before, a longer one stays as it is (0x178250)
+		stick->angle = From_Cosine( BG_RotsAngle( Facing( run ) - Pushed_Yaw( run->sim, entry ) ), Q_max( length, 1.0f ) );
 	}
 }
 
@@ -705,12 +743,12 @@ SCRIPT( Read_Sticks ) {				// 0x178BC0: the stick as it was some ticks ago, and 
 	int					i;
 
 	(void)result;
-	Read_Stick( sim, args[0].i, &stick );
+	Read_Stick( run, args[0].i, &stick );
 	BG_RotsSetVarFloat( data, sim, ROTSR_MOVE_X, stick.right );
 	BG_RotsSetVarFloat( data, sim, ROTSR_MOVE_Y, stick.ahead );
 	BG_RotsSetVarFloat( data, sim, ROTSR_MOVE, stick.size );
 	BG_RotsSetVarFloat( data, sim, ROTSR_MOVE_ANGLE, stick.angle );
-	Read_Stick( sim, 0, &stick );
+	Read_Stick( run, 0, &stick );
 	BG_RotsSetVarFloat( data, sim, ROTSR_STICK_X, stick.right );
 	BG_RotsSetVarFloat( data, sim, ROTSR_STICK_Y, stick.ahead );
 	BG_RotsSetVarFloat( data, sim, ROTSR_STICK, stick.size );
@@ -730,14 +768,14 @@ SCRIPT( Read_Sticks ) {				// 0x178BC0: the stick as it was some ticks ago, and 
 SCRIPT( Stick_Axis ) {				// 0x178740: how many ticks ago
 	rotsStick_t	stick;
 
-	Read_Stick( run->sim, args[0].i, &stick );
+	Read_Stick( run, args[0].i, &stick );
 	result->f = stick.right;
 }
 
 SCRIPT( Stick_Axis_Ahead ) {		// 0x178900
 	rotsStick_t	stick;
 
-	Read_Stick( run->sim, args[0].i, &stick );
+	Read_Stick( run, args[0].i, &stick );
 	result->f = stick.ahead;
 }
 
@@ -753,13 +791,13 @@ SCRIPT( Dir_From_Stick ) {			// 0x177DB0
 SCRIPT( Stick_Across ) {			// 0x1781B0: the part of the push to the right of the body
 	const qboolean	pushed = (qboolean)( args[0].f != 0.0f || args[1].f != 0.0f );
 
-	result->f = pushed ? sinf( DEG2RAD( run->sim->yaw - Stick_Yaw( run, args[0].f, args[1].f ) ) ) : 0.0f;
+	result->f = pushed ? sinf( DEG2RAD( Facing( run ) - Stick_Yaw( run, args[0].f, args[1].f ) ) ) : 0.0f;
 }
 
 SCRIPT( Stick_Ahead ) {				// 0x178200
 	const qboolean	pushed = (qboolean)( args[0].f != 0.0f || args[1].f != 0.0f );
 
-	result->f = pushed ? cosf( DEG2RAD( run->sim->yaw - Stick_Yaw( run, args[0].f, args[1].f ) ) ) : 0.0f;
+	result->f = pushed ? cosf( DEG2RAD( Facing( run ) - Stick_Yaw( run, args[0].f, args[1].f ) ) ) : 0.0f;
 }
 
 // 0x1F5400 to 0x1F5640: is the stick pushed into a part of the circle around the body
@@ -893,7 +931,7 @@ SCRIPT( Stick_Tap_Count ) {			// the same for a side of the stick
 	int			i;
 
 	for ( i = 0; i < ROTS_PAD_TICKS; i++ ) {
-		Read_Stick( run->sim, ROTS_PAD_TICKS - 1 - i, &stick );
+		Read_Stick( run, ROTS_PAD_TICKS - 1 - i, &stick );
 		states[i] = Stick_Side( &stick, args[0].i, STICK_SIDE ) ? PAD_DOWN : PAD_UP;
 	}
 	result->i = Count_Taps( states, args + 1 );
@@ -901,17 +939,19 @@ SCRIPT( Stick_Tap_Count ) {			// the same for a side of the stick
 
 SCRIPT( Stick_Flicks ) {			// 0x178150: angle against the body, width, strength, length, ticks, does the last push count, ticks ago
 	const rotsTracker_t	*input = &run->sim->input;
-	const float			middle = run->sim->yaw + args[0].f;
+	const float			middle = run->sim->yaw + args[0].f;		// here the direction of now: 0x89324
+	const int			end = Pad_Entry( input, args[6].i - 1 );
+	float				beside;
 	int					held = 0, up = 0, count = 0, back, i;
-	qboolean			seenUp = qfalse, flick = qfalse, inside = qfalse;
+	qboolean			seenUp = qfalse, flick = qfalse, inside;
 
 	for ( i = args[4].i; i >= 0; i-- ) {
 		back = args[6].i + i;
-		inside = (qboolean)( fabsf( BG_RotsAngle( Pushed_Yaw( run->sim, Pad_Entry( input, back ) ) - middle ) ) < args[1].f );
-		if ( input->size[Pad_Entry( input, back )] > 0.9f * 255.0f && inside ) {
+		inside = (qboolean)( fabsf( BG_RotsAngle( input->way[Pad_Entry( input, back )] * ( 360.0f / 65536.0f ) - middle ) ) < args[1].f );
+		if ( Pushed_Size( run->sim, Pad_Entry( input, back ) ) > 0.9f && inside ) {
 			held += seenUp;
 			flick |= seenUp && held >= args[2].i;
-		} else if ( input->size[Pad_Entry( input, back )] >= 0.8f * 255.0f ) {
+		} else if ( Pushed_Size( run->sim, Pad_Entry( input, back ) ) >= 0.8f ) {
 			count = 0;						// pushed elsewhere: the original begins to count anew
 		} else {
 			seenUp = qtrue;
@@ -921,7 +961,9 @@ SCRIPT( Stick_Flicks ) {			// 0x178150: angle against the body, width, strength,
 			}
 		}
 	}
-	result->i = count + ( args[5].i && flick && inside && input->size[Pad_Entry( input, args[6].i )] > 2 );
+	// the push that still lasts is asked one tick later, and only to one side: from 0x8951E the difference is 0 to 360
+	beside = BG_RotsAngle( input->way[end] * ( 360.0f / 65536.0f ) - middle );
+	result->i = count + ( args[5].i && flick && Pushed_Size( run->sim, end ) > 0.01f && beside >= 0.0f && beside < args[1].f );
 }
 
 SCRIPT( Stick_Circle ) {			// 0x2BBB00: has the stick touched all four sides within so many ticks. left, else the right stick
@@ -933,7 +975,7 @@ SCRIPT( Stick_Circle ) {			// 0x2BBB00: has the stick touched all four sides wit
 		return;
 	}
 	for ( back = 0; back < args[0].i && back < ROTS_PAD_TICKS; back++ ) {
-		Read_Stick( run->sim, back, &stick );
+		Read_Stick( run, back, &stick );
 		for ( i = 0; i < 4; i++ ) {
 			sides |= Stick_Side( &stick, i, CIRCLE_LEAST ) << i;
 		}
@@ -966,7 +1008,7 @@ SCRIPT( Want_Own_Dir ) {			// 0x178B90
 }
 
 SCRIPT( Angle_To ) {				// 0x177EB0: positive to the left
-	result->f = BG_RotsAngle( args[0].f - run->sim->yaw );
+	result->f = From_Cosine( BG_RotsAngle( args[0].f - Facing( run ) ), 1.0f );
 }
 
 SCRIPT( Circle_Start ) {			// 0x174600: the way of clips with ROTSQ_STALK goes around the target from now on
@@ -1000,7 +1042,6 @@ SCRIPT( Turn_To ) {					// 0x1739D0: direction, degrees a second, only to the ri
 	sim->wantYaw = args[0].f;
 	sim->turnRate = args[1].f / ROTS_TICKS;
 	sim->turnSide = args[2].i ? -1 : args[3].i ? 1 : 0;
-	sim->numHomingTicks = 0;
 }
 
 SCRIPT( Set_Heading ) {				// 0x172CB0: only with WallAngle; turns the body so that the wall lies there
@@ -1046,7 +1087,7 @@ SCRIPT( Turn_To_Who ) {				// 0x2BB590: who, ticks, angle beside them
 }
 
 SCRIPT( Turn_To_Force_Target ) {	// 0x2BC940: ticks, angle, somebody else than the target of the Force. Always answers no
-	const int	who = args[2].i > 0 ? args[2].i : Var( run, VAR_FORCE_TARGET )->i;
+	const int	who = args[2].i >= 0 ? args[2].i : Var( run, VAR_FORCE_TARGET )->i;
 
 	result->i = 0;
 	if ( who >= 0 ) {
@@ -1284,12 +1325,12 @@ SCRIPT( Target_Is_Class ) {			// 0x1770F0
 
 SCRIPT( Is_Player ) {
 	(void)args;
-	result->i = !run->sim->ai;
+	result->i = 1;			// bots play on the same pad (Offer)
 }
 
 SCRIPT( Is_AI ) {
 	(void)args;
-	result->i = run->sim->ai != 0;
+	result->i = 0;
 }
 
 SCRIPT( Model_Is ) {				// 0x179080: in a match every class wears the body of its own name
@@ -1364,7 +1405,7 @@ static void Launch_Velocity( rotsRun_t *run, const rotsCell_t *args, vec3_t velo
 		VectorScale( velocity, args[3].f, velocity );
 		return;
 	}
-	To_World( run->sim->yaw, args[0].f, args[1].f, args[2].f, velocity );
+	To_World( Facing( run ), args[0].f, args[1].f, args[2].f, velocity );
 	VectorScale( velocity, length > 0.0f ? args[3].f / length : 0.0f, velocity );
 	run->sim->launched |= args[1].f > 0.0f;
 }
@@ -1384,11 +1425,11 @@ SCRIPT( Launch_Along ) {			// 0x17A160: instead of what was there
 
 SCRIPT( Scale_Velocity ) {			// 0x17A510: right, up, ahead
 	rotsSim_t	*sim = run->sim;
-	const float	c = cosf( DEG2RAD( sim->yaw ) ), s = sinf( DEG2RAD( sim->yaw ) );
+	const float	yaw = Facing( run ), c = cosf( DEG2RAD( yaw ) ), s = sinf( DEG2RAD( yaw ) );
 	const float	ahead = sim->velocity[0] * c + sim->velocity[1] * s, right = sim->velocity[0] * s - sim->velocity[1] * c;
 
 	(void)result;
-	To_World( sim->yaw, right * args[0].f, sim->velocity[2] * args[1].f, ahead * args[2].f, sim->velocity );
+	To_World( yaw, right * args[0].f, sim->velocity[2] * args[1].f, ahead * args[2].f, sim->velocity );
 }
 
 SCRIPT( Extra_Step ) {				// 0x17A5E0: right, up, ahead, once in this tick
@@ -1396,7 +1437,7 @@ SCRIPT( Extra_Step ) {				// 0x17A5E0: right, up, ahead, once in this tick
 
 	(void)result;
 	if ( run->move ) {
-		To_World( run->sim->yaw, args[0].f, args[1].f, args[2].f, step );
+		To_World( Facing( run ), args[0].f, args[1].f, args[2].f, step );
 		VectorMA( run->move->step, ROTS_UNIT, step, run->move->step );
 	}
 }
@@ -1502,9 +1543,10 @@ SCRIPT( Look_At_Ground ) {			// 0x17AA10: is the ground so near that this still 
 	if ( !sim->airborne ) {
 		result->i = 1;
 	} else if ( BG_RotsSelf( run, &self ) && run->env->ground ) {
-		const float	height = run->env->ground( run->env->user, self.origin, args[0].f * ROTS_UNIT );
+		const float	reach = ( args[0].f + 0.01f ) * ROTS_UNIT;		// Grievous comes down to exactly 2.0 above it
+		const float	height = run->env->ground( run->env->user, self.origin, reach );
 
-		result->i = height >= 0.0f && height < args[0].f * ROTS_UNIT;
+		result->i = height >= 0.0f && height < reach;
 	}
 }
 
@@ -1545,9 +1587,9 @@ SCRIPT( Set_Body_Size ) {			// 0x2BB9C0: radius, height
 	run->sim->bodyHeight = args[1].f;
 }
 
-SCRIPT( Set_Resistance ) {			// 0x2BBBB0: type, part of the damage that counts. The third number leaves bots out
+SCRIPT( Set_Resistance ) {			// 0x2BBBB0: type, part of the damage that counts. The third number would leave out the original's bots
 	(void)result;
-	if ( args[0].i >= 0 && args[0].i < (int)ARRAY_LEN( run->sim->resist ) && ( !args[2].i || !run->sim->ai ) ) {
+	if ( args[0].i >= 0 && args[0].i < (int)ARRAY_LEN( run->sim->resist ) ) {
 		run->sim->resist[args[0].i] = args[1].f;
 	}
 }
@@ -1561,6 +1603,7 @@ static void Blade_Switch( rotsSim_t *sim, int hand, int on ) {
 	if ( on & 0xFF ) {
 		sim->bladesFresh |= ~sim->bladesOn & 1 << hand;
 		sim->bladesOn |= 1 << hand;
+		sim->bladeAttack[hand] = sim->attack;
 	} else {
 		sim->bladesOn &= ~( 1 << hand );
 	}
@@ -1639,6 +1682,34 @@ SCRIPT( All_Blades_In ) {			// 0x389E70
 	(void)args;
 	(void)result;
 	run->sim->bladesOut = 0;
+}
+
+SCRIPT( Weapon_Away ) {				// 0x2BC5E0: hand
+	(void)result;
+	run->sim->weaponsAway |= 1 << ( args[0].i & 3 );
+}
+
+SCRIPT( Weapon_Back ) {				// 0x2BC640
+	(void)result;
+	run->sim->weaponsAway &= ~( 1 << ( args[0].i & 3 ) );
+}
+
+// 0x179020, 0x179050: parts of the model by the names of their materials. Only Grievous has such orders. Of his gun there
+// is one at the hip and one in the hand (..GunH..); the variable of his arms says more than the names of their parts.
+static void Show_Part( rotsRun_t *run, const char *name, int on ) {
+	if ( !Q_stricmpn( name, "grievousGunH", 12 ) ) {
+		run->sim->gunInHand = (uint8_t)on;
+	}
+}
+
+SCRIPT( Part_Away ) {				// 0x179020: name
+	(void)result;
+	Show_Part( run, ROTS_STRING( run->data, args[0].u ), 0 );
+}
+
+SCRIPT( Part_Back ) {				// 0x179050
+	(void)result;
+	Show_Part( run, ROTS_STRING( run->data, args[0].u ), 1 );
 }
 
 SCRIPT( Enable_Capsule ) {			// 0x17A730: limb, on
@@ -1781,11 +1852,6 @@ SCRIPT( Force_Points ) {
 	result->f = run->sim->force;
 }
 
-SCRIPT( Max_Force ) {
-	(void)args;
-	result->f = run->sim->forceMax;
-}
-
 SCRIPT( Add_Force_Points ) {		// 0x177B20
 	(void)result;
 	if ( !run->silent ) {
@@ -1801,10 +1867,14 @@ SCRIPT( Set_Force ) {				// 0x177AE0: points, most
 	}
 }
 
-SCRIPT( Set_Max_Force ) {
+SCRIPT( Set_Heal_Limit ) {			// 0x2BCF20: Grievous has none, a boss may not heal back into the stage before
 	(void)result;
-	run->sim->forceMax = args[0].f;
-	run->sim->force = Q_min( run->sim->force, run->sim->forceMax );		// as the next tick would
+	run->sim->healLimit = args[0].f;
+}
+
+SCRIPT( Heal_Limit ) {				// 0x2BCF60
+	(void)args;
+	result->f = run->sim->healLimit;
 }
 
 SCRIPT( Add_Rating ) {				// 0x2BBEE0: a gain starts the clock anew after which the rating falls
@@ -1841,11 +1911,15 @@ static qboolean May_Take( const rotsRun_t *run, int who, rotsOther_t *other ) {
 	return (qboolean)( who != run->sim->entity && BG_RotsOther( run, who, other ) && other->alive );
 }
 
-SCRIPT( May_Grasp ) {
+static qboolean Graspable( const rotsRun_t *run, int who ) {
 	rotsOther_t	other;
 
-	result->i = May_Take( run, args[0].i, &other ) && ( !other.sim
-		|| !( Mask_Has( other.sim->flags, ROTSQ_IN_AIR ) || Mask_Has( other.sim->flags, ROTSQ_SUSPENDED ) || other.sim->heldBy >= 0 ) );
+	return (qboolean)( May_Take( run, who, &other ) && ( !other.sim
+		|| !( Mask_Has( other.sim->flags, ROTSQ_IN_AIR ) || Mask_Has( other.sim->flags, ROTSQ_SUSPENDED ) || other.sim->heldBy >= 0 ) ) );
+}
+
+SCRIPT( May_Grasp ) {
+	result->i = Graspable( run, args[0].i );
 }
 
 SCRIPT( May_Stun ) {				// also 0x2BC7D0, for the thrown saber
@@ -1854,32 +1928,27 @@ SCRIPT( May_Stun ) {				// also 0x2BC7D0, for the thrown saber
 	result->i = May_Take( run, args[0].i, &other );
 }
 
-static qboolean Force_Reaches( const rotsRun_t *run, int who ) {
-	rotsOther_t	self, other;
+// 0x283490: the nearest one there who can be taken hold of. The target means nothing here: who stands beside it grips nobody.
+int BG_RotsGraspTarget( const rotsRun_t *run, float angle ) {
+	int			victims[8], i;
+	const int	count = BG_RotsForceVictims( run->env, run->sim->entity, run->sim->yaw, angle, FORCE_ARC, FORCE_RANGE, victims, ARRAY_LEN( victims ) );
 
-	return (qboolean)( BG_RotsSelf( run, &self ) && May_Take( run, who, &other ) && other.enemy
-		&& Distance( self.origin, other.origin ) <= FORCE_RANGE * ROTS_UNIT );
+	for ( i = 0; i < count; i++ ) {
+		if ( Graspable( run, victims[i] ) ) {
+			return victims[i];
+		}
+	}
+	return -1;
 }
 
-// First the one the player has chosen, then the target, then whoever stands there.
-static int Force_Find( const rotsRun_t *run, float angle, float arc ) {
+SCRIPT( Find_Grasp_Target ) {		// 0x2BCBC0: angle
+	result->i = BG_RotsGraspTarget( run, args[0].f );
+}
+
+SCRIPT( Find_Throw_Target ) {		// 0x2BCC40: the same, 0x283310
 	int	victim;
 
-	if ( Force_Reaches( run, run->sim->chosenTarget ) ) {
-		return run->sim->chosenTarget;
-	}
-	if ( Force_Reaches( run, run->sim->target ) ) {
-		return run->sim->target;
-	}
-	return BG_RotsForceVictims( run->env, run->sim->entity, run->sim->yaw, angle, arc, FORCE_RANGE, &victim, 1 ) ? victim : -1;
-}
-
-SCRIPT( Find_Force_Target ) {		// 0x2BCBC0, 0x2BCC00: angle
-	result->i = Force_Find( run, args[0].f, FORCE_ARC );
-}
-
-SCRIPT( Find_Throw_Target ) {		// 0x2BCC40
-	result->i = Force_Find( run, args[0].f, THROW_ARC );
+	result->i = BG_RotsForceVictims( run->env, run->sim->entity, run->sim->yaw, args[0].f, THROW_ARC, FORCE_RANGE, &victim, 1 ) ? victim : -1;
 }
 
 SCRIPT( Find_Push_Targets ) {		// 0x2BC990: is there anybody; the push itself asks again
@@ -1887,15 +1956,6 @@ SCRIPT( Find_Push_Targets ) {		// 0x2BC990: is there anybody; the push itself as
 
 	run->sim->pushAngle = args[0].f;
 	result->i = BG_RotsForceVictims( run->env, run->sim->entity, run->sim->yaw, args[0].f, FORCE_ARC, FORCE_RANGE, &victim, 1 ) > 0;
-}
-
-SCRIPT( Push_Everybody ) {			// 0x2BC9D0
-	rotsCell_t	angle;
-
-	(void)args;
-	(void)result;
-	angle.f = run->sim->pushAngle;
-	BG_RotsOrder( run, 0x2BC9D0, &angle, 1 );
 }
 
 SCRIPT( Grasp ) {					// 0x2BCA00. The server has the last word on who is held
@@ -1965,7 +2025,7 @@ const rotsNative_t rotsNatives[] = {
 	{ 0x172DB0, "Grapple172DB0", 0, 1, 0, No },
 	{ 0x172DC0, "PartnerId", 0, 1, 0, Partner_Id },
 	{ 0x172E00, "Grapple_Grab", 0, 0, 0, NULL },
-	{ 0x172E20, "Grapple_Release", 0, 0, 0, NULL },
+	{ 0x172E20, "Grapple_Release", 0, 0, 0, Grapple_Release },
 	{ 0x173260, "Distance", 4, 1, 0, Get_Distance },
 	{ 0x1733B0, "DistanceSquared", 4, 1, 0, Distance_Squared },
 	{ 0x173590, "AngleToWho", 1, 1, 0, Angle_To_Who },
@@ -1990,9 +2050,9 @@ const rotsNative_t rotsNatives[] = {
 	{ 0x174960, "HomeOnTarget", 6, 0, 0, Home_On_Target },
 	{ 0x174B40, "PartnerPlay", 5, 0, 1, NULL },
 	{ 0x175590, "TakeNearestEnemy", 0, 1, 0, Take_Nearest_Enemy },
-	{ 0x1757C0, "OfferEx", 6, 0, 0, Offer_Long },
-	{ 0x175D20, "OfferNoWhiff", 4, 0, 0, Offer_Short },
-	{ 0x175D60, "Offer", 6, 0, 0, Offer_Long },
+	{ 0x1757C0, "OfferEx", 6, 1, 0, Offer_Long },
+	{ 0x175D20, "OfferNoWhiff", 4, 1, 0, Offer_Short },
+	{ 0x175D60, "Offer", 6, 1, 0, Offer_Long },
 	{ 0x176A90, "IsPlayer", 0, 1, 0, Is_Player },
 	{ 0x176B90, "LimbGroup", 2, 0, 0, Nothing },
 	{ 0x176BB0, "Random", 2, 1, 0, Random_Number },
@@ -2035,6 +2095,8 @@ const rotsNative_t rotsNatives[] = {
 	{ 0x178D50, "BladeScale", 2, 0, 0, Set_Blade_Scale },
 	{ 0x178D80, "WeaponAttack", 2, 0, 0, Weapon_Attack },
 	{ 0x178DD0, "BladeRestart", 0, 0, 0, Blade_Restart },
+	{ 0x179020, "HideGun", 1, 0, 0, Part_Away },
+	{ 0x179050, "ShowGun", 1, 0, 0, Part_Back },
 	{ 0x179080, "ModelIs", 1, 1, 0, Model_Is },
 	{ 0x179240, "WallAngle", 0, 1, 0, Wall_Angle },
 	{ 0x179270, "SetRunFlag", 1, 0, 0, Set_Run_Flag },
@@ -2083,7 +2145,7 @@ const rotsNative_t rotsNatives[] = {
 	{ 0x2BB2B0, "AirControl", 3, 0, 0, Air_Control },
 	{ 0x2BB460, "Damage", 2, 0, 0, NULL },
 	{ 0x2BB590, "TurnToWho", 3, 0, 0, Turn_To_Who },
-	{ 0x2BB5F0, "StunSuccess", 0, 1, 0, BG_RotsForceIsStunned },
+	{ 0x2BB5F0, "CharacterKind", 0, 1, 0, No },			// 1 = a trooper, 2 = who falls at once; none of the ten
 	{ 0x2BB600, "SetStunSuccess", 1, 0, 0, BG_RotsForceSetStunned },
 	{ 0x2BB620, "SetAttackType", 2, 0, 0, Set_Attack_Type },
 	{ 0x2BB6C0, "AngleBeside", 1, 1, 0, Angle_Beside },
@@ -2109,6 +2171,8 @@ const rotsNative_t rotsNatives[] = {
 	{ 0x2BC4F0, "SaberIsOn", 1, 1, 0, Saber_Is_On },
 	{ 0x2BC540, "BladeOut", 2, 0, 0, Blade_Out },
 	{ 0x2BC590, "BladeIn", 2, 0, 0, Blade_In },
+	{ 0x2BC5E0, "Blade5E0", 1, 0, 0, Weapon_Away },
+	{ 0x2BC640, "Blade640", 1, 0, 0, Weapon_Back },
 	{ 0x2BC690, "AttackWindowHand", 2, 0, 0, Weapon_Attack_Hand },
 	{ 0x2BC720, "BladeScaleHand", 3, 0, 0, Set_Blade_Scale_Hand },
 	{ 0x2BC780, "MayGrasp", 1, 1, 0, May_Grasp },
@@ -2118,14 +2182,14 @@ const rotsNative_t rotsNatives[] = {
 	{ 0x2BC900, "GraspedTarget", 0, 1, 0, BG_RotsForceHeld },
 	{ 0x2BC940, "TurnToForceTarget", 3, 1, 0, Turn_To_Force_Target },
 	{ 0x2BC990, "FindPushTargets", 1, 1, 0, Find_Push_Targets },
-	{ 0x2BC9D0, "PushEverybody", 0, 0, 0, Push_Everybody },
+	{ 0x2BC9D0, "PushEverybody", 0, 0, 0, Nothing },		// whom 0x2BC990 has found; only Yoda's scripts call it, and they look for nobody
 	{ 0x2BCA00, "Grasp", 1, 1, 0, Grasp },
 	{ 0x2BCA40, "SetGrasped", 1, 1, 0, Remember_Grasped },
-	{ 0x2BCA80, "SetThrowVictim", 0, 0, 0, Nothing },
+	{ 0x2BCA80, "SetThrowDirection", 0, 0, 0, BG_RotsForceFlingAngle },
 	{ 0x2BCAD0, "GraspedId", 0, 1, 0, BG_RotsForceHeld },
 	{ 0x2BCB10, "GraspedIsCharacter", 0, 1, 0, Grasped_Is_Character },
 	{ 0x2BCB80, "ThrowGrasped", 3, 0, 0, BG_RotsForceFling },
-	{ 0x2BCBC0, "FindGraspTarget", 1, 1, 0, Find_Force_Target },
+	{ 0x2BCBC0, "FindGraspTarget", 1, 1, 0, Find_Grasp_Target },
 	{ 0x2BCC40, "FindThrowTarget", 1, 1, 0, Find_Throw_Target },
 	{ 0x2BCC80, "ThrowSaber", 2, 0, 0, NULL },
 	{ 0x2BCCC0, "CallSaberBack", 0, 0, 0, NULL },
@@ -2137,8 +2201,8 @@ const rotsNative_t rotsNatives[] = {
 	{ 0x2BCE70, "StartStun", 2, 1, 0, BG_RotsForceStun },
 	{ 0x2BCEB0, "StopStun", 0, 0, 0, NULL },
 	{ 0x2BCEE0, "HasStun", 0, 1, 0, BG_RotsForceStunLives },
-	{ 0x2BCF20, "SetMaxForce", 1, 0, 0, Set_Max_Force },
-	{ 0x2BCF60, "MaxForce", 0, 1, 0, Max_Force },
+	{ 0x2BCF20, "SetHealLimit", 1, 0, 0, Set_Heal_Limit },
+	{ 0x2BCF60, "HealLimit", 0, 1, 0, Heal_Limit },
 	{ 0x2BD0B0, "IsGrasped", 0, 1, 0, Is_Grasped },
 	{ 0x2BD0F0, "AllowGraspBreak", 0, 0, 0, NULL },
 	{ 0x2BD120, "AllowStunBreak", 0, 0, 0, NULL },

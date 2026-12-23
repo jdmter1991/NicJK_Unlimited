@@ -472,14 +472,14 @@ static void Rots_Trace( trace_t *trace, const vec3_t start, const vec3_t end )
 	}
 }
 
-// After the move: not nearer to a round body than the sum of the two radii, or than before if it was nearer already.
-static void Rots_LeaveBodies( void )
+// Before the move: the other fighters who are in the way.
+static void Rots_KeepApart( vec3_t velocity )
 {
 	const rotsPm_t		*rots = pm->rots;
 	const rotsClass_t	*cls = &rots->data->classes[rots->sim->cls];
 	const float			unit = ROTS_UNIT * cls->scale;
 	int					list[ROTS_MAX_NEIGHBOURS], count, i;
-	vec3_t				floor;
+	vec3_t				floor, way;
 
 	if ( !rots->mover->collides )
 	{
@@ -491,9 +491,6 @@ static void Rots_LeaveBodies( void )
 	for ( i = 0; i < count; i++ )
 	{
 		rotsOther_t	other;
-		vec3_t		away, before;
-		float		distance, wanted;
-		trace_t		trace;
 
 		if ( list[i] == rots->sim->partner || !rots->env->other( rots->env->user, list[i], &other ) || !other.sim || !other.alive
 			|| !other.sim->collides || other.sim->partner == pm->ps->clientNum
@@ -501,27 +498,14 @@ static void Rots_LeaveBodies( void )
 		{
 			continue;
 		}
-		VectorSubtract( pm->ps->origin, other.origin, away );
-		VectorSubtract( pml.previous_origin, other.origin, before );
-		away[2] = before[2] = 0.0f;
-		wanted = rots->sim->bodyRadius * unit + other.radius;
-		distance = VectorLength( before );
-		if ( distance < wanted )
+		VectorScale( velocity, pml.frametime, way );
+		if ( BG_RotsKeepApart( way, floor, other.origin, rots->sim->bodyRadius * unit + other.radius, pml.frametime,
+			(qboolean)( VectorLengthSquared( other.velocity ) > 1.0f ) ) )
 		{
-			wanted = distance;
+			velocity[0] = way[0] / pml.frametime;
+			velocity[1] = way[1] / pml.frametime;
+			PM_AddTouchEnt( list[i] );
 		}
-		distance = VectorNormalize( away );
-		if ( distance >= wanted || distance <= 0.0f )
-		{
-			continue;
-		}
-		VectorMA( pm->ps->origin, wanted - distance, away, away );
-		Rots_Trace( &trace, pm->ps->origin, away );
-		if ( !trace.allsolid )
-		{
-			VectorCopy( trace.endpos, pm->ps->origin );
-		}
-		PM_AddTouchEnt( list[i] );
 	}
 }
 
@@ -718,6 +702,7 @@ static qboolean Rots_Move( vec3_t wall )
 	{
 		walks = qfalse;
 	}
+	Rots_KeepApart( velocity );
 	if ( walks )
 	{
 		const float	*floor = pml.groundTrace.plane.normal;
@@ -735,7 +720,6 @@ static qboolean Rots_Move( vec3_t wall )
 	{
 		blocked = qfalse;
 	}
-	Rots_LeaveBodies();
 	if ( walks )
 	{
 		Rots_StayOnGround();
@@ -870,7 +854,8 @@ void BG_RotsWriteState( const rotsPm_t *rots, playerState_t *ps )
 	const rotsSim_t	*sim = rots->sim;
 
 	BG_RotsPack( rots->data, sim, &ps->ammo[ROTS_WIRE_FIRST] );
-	ps->rocketTargetTime = BG_RotsPackLayer( sim );
+	BG_RotsLayerToState( BG_RotsPackLayer( sim ), ps );
+	BG_RotsShowToState( BG_RotsPackShow( rots->data, sim ), ps );
 	ps->lookTarget = sim->target >= 0 ? sim->target : ENTITYNUM_NONE;
 	ps->hasLookTarget = qfalse;		// the head follows the animation, not the target
 	ps->userInt3 = BG_RotsVarInt( rots->data, sim, ROTSR_BLOCK_UP ) ? 1 : 0;
@@ -894,6 +879,7 @@ void BG_RotsSendState( const playerState_t *ps, entityState_t *s )
 		s->pos.trDuration = BG_RotsPackObserver( sim->slot, (qboolean)sim->critical, sim->blend,
 			BG_RotsShownFrame( rots->data, sim, part ), sim->blendLeft );
 		s->apos.trDuration = BG_RotsPackLayer( sim );
+		s->apos.trTime = BG_RotsPackShow( rots->data, sim );
 		s->apos.trBase[YAW] = AngleNormalize180( BG_RotsShownYaw( sim, part ) );
 	}
 	else
@@ -902,7 +888,8 @@ void BG_RotsSendState( const playerState_t *ps, entityState_t *s )
 
 		BG_RotsUnpackWire( &ps->ammo[ROTS_WIRE_FIRST], &wire );
 		s->pos.trDuration = BG_RotsPackObserver( wire.slot, (qboolean)wire.critical, 0, wire.frame, wire.blendLeft );
-		s->apos.trDuration = ps->rocketTargetTime;
+		s->apos.trDuration = BG_RotsLayerFromState( ps );
+		s->apos.trTime = BG_RotsShowFromState( ps );
 		s->apos.trBase[YAW] = AngleNormalize180( wire.yaw * ( 360.0f / 65536.0f ) );
 	}
 	s->apos.trBase[PITCH] = s->apos.trBase[ROLL] = 0.0f;

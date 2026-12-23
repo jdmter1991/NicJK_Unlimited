@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "qcommon/q_shared.h"
 #include "bg_public.h"
 #include "bg_local.h"
+#include "bg_rootmotion.h"
 #include "ghoul2/G2.h"
 
 #ifdef _GAME
@@ -7606,6 +7607,21 @@ static qboolean PM_CrouchFixActive( void )
 #endif
 }
 
+// jaPRO's Tribes classes have other heights as well, but keep the usual eyes. The fighters of "Revenge of the Sith" have
+// their own movement.
+qboolean BG_HasModelBox( const playerState_t *ps ) {
+	return ( ps->standheight != DEFAULT_MAXS_2 && ps->clientNum < MAX_CLIENTS && IsJaPRO()
+		&& ps->stats[STAT_MOVEMENTSTYLE] != MV_TRIBES && !BG_IsRots( ps ) ) ? qtrue : qfalse;
+}
+
+static int PM_StandingEyes( void ) {
+	return BG_HasModelBox( pm->ps ) ? pm->ps->standheight + STANDARD_VIEWHEIGHT_OFFSET : DEFAULT_VIEWHEIGHT;
+}
+
+static int PM_CrouchingEyes( void ) {
+	return BG_HasModelBox( pm->ps ) ? pm->ps->crouchheight + STANDARD_VIEWHEIGHT_OFFSET : CROUCH_VIEWHEIGHT;
+}
+
 /*
 ==============
 PM_CheckDuck
@@ -7725,7 +7741,7 @@ static void PM_CheckDuck (void)
 		if (BG_InRoll(pm->ps, pm->ps->legsAnim) && !BG_KickingAnim(pm->ps->legsAnim))
 		{
 			pm->maxs[2] = pm->ps->crouchheight; //CROUCH_MAXS_2;
-			pm->ps->viewheight = DEFAULT_VIEWHEIGHT;
+			pm->ps->viewheight = PM_StandingEyes();
 			pm->ps->pm_flags &= ~PMF_DUCKED;
 			pm->ps->pm_flags |= PMF_ROLLING;
 			return;
@@ -7824,17 +7840,17 @@ static void PM_CheckDuck (void)
 	if (pm->ps->pm_flags & PMF_DUCKED)
 	{
 		pm->maxs[2] = pm->ps->crouchheight;//CROUCH_MAXS_2;
-		pm->ps->viewheight = CROUCH_VIEWHEIGHT;
+		pm->ps->viewheight = PM_CrouchingEyes();
 	}
 	else if (pm->ps->pm_flags & PMF_ROLLING)
 	{
 		pm->maxs[2] = pm->ps->crouchheight;//CROUCH_MAXS_2;
-		pm->ps->viewheight = DEFAULT_VIEWHEIGHT;
+		pm->ps->viewheight = PM_StandingEyes();
 	}
 	else
 	{
 		pm->maxs[2] = pm->ps->standheight;//DEFAULT_MAXS_2;
-		pm->ps->viewheight = DEFAULT_VIEWHEIGHT;
+		pm->ps->viewheight = PM_StandingEyes();
 	}
 }
 
@@ -8825,7 +8841,7 @@ static void PM_Footsteps( void ) {
 			PM_SetAnim(SETANIM_BOTH,rolled,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD);
 			PM_AddEventWithParm( EV_ROLL, 0 );
 			pm->maxs[2] = pm->ps->crouchheight;//CROUCH_MAXS_2;
-			pm->ps->viewheight = DEFAULT_VIEWHEIGHT;
+			pm->ps->viewheight = PM_StandingEyes();
 			pm->ps->pm_flags &= ~PMF_DUCKED;
 			pm->ps->pm_flags |= PMF_ROLLING;
 		}
@@ -11935,6 +11951,105 @@ static void PM_Animate( void ) {
 	}
 }
 
+
+/*
+===================
+PM_RootMotion
+
+An animation that brings its own way (rootmotion.cfg beside the model's skeleton) moves the player instead of walking and
+falling, so that a lunge or a leap lands where its feet do. Returns qfalse when the usual movement is to go on.
+===================
+*/
+// moves in which the game itself writes the movement keys; in all others keys that are left are the player's
+static qboolean PM_KeysAreTheGames( void ) {
+	const int anim = pm->ps->legsAnim;
+
+	if ( anim == BOTH_ROLL_F && pm->cmd.forwardmove < 0 )
+		return qfalse;	// jaPRO's roll that is taken back
+	return ( BG_InRoll( pm->ps, anim ) || BG_InKataAnim( anim ) || anim == BOTH_LUNGE2_B__T_ ) ? qtrue : qfalse;
+}
+
+static const bgRootMove_t *PM_RootMotionNow( void ) {
+	const bgRootMove_t *move;
+
+	if ( pml.legsTimerBefore <= 0 || pm->ps->pm_type != PM_NORMAL || pm->ps->m_iVehicleNum || IsRacemode( pm->ps ) )
+		return NULL;
+	if ( pm->ps->saberLockTime >= pm->cmd.serverTime || pm->ps->heldByClient || pm->ps->fd.forceGripCripple )
+		return NULL;
+	if ( pm->ps->pm_flags & PMF_TIME_KNOCKBACK )
+		return NULL;	// struck: the blow carries him
+	move = BG_RootMotion_Find( pm->rootMotion, pm->ps->legsAnim );
+	if ( !move || ( move->flags & ROOTMOTION_PHYSICS ) )
+		return NULL;
+	if ( ( pm->cmd.forwardmove || pm->cmd.rightmove || pm->cmd.upmove ) && !PM_KeysAreTheGames() )
+		return NULL;
+	return move;
+}
+
+// Milliseconds that legsTimer counts for the whole animation. The timers of HOLDLESS animations are one frame shorter; the
+// way is at most that frame early. A saber with a speed of its own changes only those (BG_SetAnimFinal).
+static int PM_RootMotionLength( int anim ) {
+	const animation_t	*a = &pm->animations[anim];
+	const int			lerp = abs( a->frameLerp );
+	float				speed = 1.0f;
+
+	BG_SaberStartTransAnim( pm->ps->clientNum, pm->ps->fd.saberAnimLevel, pm->ps->weapon, anim, &speed, pm->ps->brokenLimbs );
+	if ( speed == 1.0f || JK2SABER() )
+		return a->numFrames * lerp;
+	return (int)( ( a->numFrames - 1 ) * lerp * ( 2.0f - speed ) );
+}
+
+static qboolean PM_RootMotion( void ) {
+	const bgRootMove_t	*move = PM_RootMotionNow();
+	vec3_t				step, angles;
+	float				yaw, up, speed;
+	int					length;
+	qboolean			gravity = qfalse;
+
+	if ( !move || !pm->animations )
+		return qfalse;
+	length = PM_RootMotionLength( pm->ps->legsAnim );
+	BG_RootMotion_TimerStep( move, length, pml.legsTimerBefore, pm->ps->legsTimer, pm->ps->viewangles[YAW], step, &yaw );
+	if ( NJK_ROOTMOTION() == 2 ) {
+		step[0] *= move->stretch;
+		step[1] *= move->stretch;
+	}
+	up = ( move->flags & ROOTMOTION_UP ) ? step[2] / pml.frametime : 0.0f;
+	PM_SetMovementDir();
+
+	if ( pml.walking || !( move->flags & ROOTMOTION_UP ) || length - pml.legsTimerBefore < move->flightEnd * length ) {
+		pm->ps->velocity[0] = step[0] / pml.frametime;
+		pm->ps->velocity[1] = step[1] / pml.frametime;
+	} // else the leap of the animation is over but he still falls, from a ledge for example: he keeps the speed he has
+
+	if ( up > 0.0f ) { // the way owns the height only while it rises
+		if ( pml.walking )
+			PM_SetForceJumpZStart( pm->ps->origin[2] );	// no damage for landing at the same height
+		pm->ps->velocity[2] = up;
+	}
+	else if ( pml.walking ) { // on the ground, as fast on a slope as PM_WalkMove
+		speed = sqrtf( pm->ps->velocity[0] * pm->ps->velocity[0] + pm->ps->velocity[1] * pm->ps->velocity[1] );
+		pm->ps->velocity[2] = 0.0f;
+		PM_ClipVelocity( pm->ps->velocity, pml.groundTrace.plane.normal, pm->ps->velocity, OVERCLIP );
+		VectorNormalize( pm->ps->velocity );
+		VectorScale( pm->ps->velocity, speed, pm->ps->velocity );
+	}
+	else if ( ( move->flags & ROOTMOTION_UP ) && up < pm->ps->velocity[2] - 0.5f * pm->ps->gravity * pml.frametime )
+		pm->ps->velocity[2] = up;	// the way falls faster than gravity would let him
+	else
+		gravity = qtrue;
+	if ( !pml.walking && pml.groundPlane )	// too steep to stand on
+		PM_ClipVelocity( pm->ps->velocity, pml.groundTrace.plane.normal, pm->ps->velocity, OVERCLIP );
+	if ( pm->ps->velocity[0] || pm->ps->velocity[1] || !pml.walking || up > 0.0f )
+		PM_StepSlideMove( gravity );
+
+	if ( move->flags & ROOTMOTION_YAW ) {
+		VectorCopy( pm->ps->viewangles, angles );
+		angles[YAW] += yaw;
+		PM_SetPMViewAngle( pm->ps, angles, &pm->cmd );
+	}
+	return qtrue;
+}
 
 /*
 ================
@@ -15948,6 +16063,7 @@ void PmoveSingle (pmove_t *pmove) {
 		}
 	}
 
+	pml.legsTimerBefore = pm->ps->legsTimer;
 	PM_DropTimers();
 
 #ifdef _TESTING_VEH_PREDICTION
@@ -16289,6 +16405,8 @@ void PmoveSingle (pmove_t *pmove) {
 			} else if ( pm->waterlevel > 1 ) {
 				// swimming
 				PM_WaterMove();
+			} else if ( pm->rootMotion && NJK_ROOTMOTION() && PM_RootMotion() ) {
+				// the animation has moved the player
 			} else if ( pml.walking ) {
 				// walking on ground
 				PM_WalkMove();

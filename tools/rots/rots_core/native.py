@@ -17,7 +17,7 @@ import os
 
 import numpy as np
 
-from . import attach, ban, bnm, coords, ghoul2, msh, stx
+from . import attach, ban, bnm, coords, ghoul2, msh, provenance, stx
 from .bnm import LEFT_HAND, LOWER_LEFT, LOWER_RIGHT, RIGHT_HAND
 from .common import FormatError
 from .skeleton import Pose, Skeleton
@@ -64,7 +64,7 @@ BODIES = {
     'darthvader': Body('Darth Vader', 'Vader', [('lsaberanakin', 'red')], 'cultist1', 'desann'),
     'serra': Body('Serra Keto', 'Serra', [('lsaberknight', 'green')] * 2, 'jaden_fmle', 'jedi_hf'),
     'yoda': Body('Yoda', 'Yoda', [('lsaberyoda', 'green')], 'luke', 'luke'),
-    'grievous': Body('General Grievous', 'Grievous', [('lsaberknight', 'green')] * 2 + [('lsaberknight', 'blue')] * 2,
+    'grievous': Body('General Grievous', 'Grievous', [('lsaberknight', 'green'), ('lsaberknight', 'blue')] * 2,
                      'cultist1', 'desann'),
 }
 
@@ -481,11 +481,24 @@ def saber_entry(name, title, hilt, colour, blades):
 
 
 # --------------------------------------------------------------------------------------------------------------- export
+# A body with a cape names the bone on which it hangs; the game then plays the "_ck" animations from there on.
+CAPE = 'ec_cape_01_g'
+CAPE_LINE = 'cape %s\n' % CAPE
 # Beside a model it says that the skeleton is its own; the engine reads the upper body from the one beside animation.cfg.
 BEHAVIOR = '// NicJK: this model keeps its own skeleton\ninherit default\nmask upperbody spine1_g\n'
 
 
-def body_files(body, made):
+def wears_cape(model):
+    """Whether something of a body hangs on the bones that the "_ck" animations move. Yoda's robe has other bones."""
+    names = [bone.name.lower() for bone in model.bones]
+    if CAPE not in names:
+        return False
+    cape = [i for i, name in enumerate(names) if name.startswith('ec_cape')]
+    skins = [group.skin for mesh in model.meshes if not mesh.is_shadow for group in mesh.groups]
+    return any((np.isin(bones, cape) & (weights > 0)).any() for bones, weights in filter(None, skins))
+
+
+def body_files(body, made, cape=False):
     """Small text files of a player model."""
     info = BODIES[body]
     copies = ''.join('bone %s %s\n' % (bone, made.names[number])        # bones of which this body has its own copy in the rig
@@ -494,87 +507,104 @@ def body_files(body, made):
     return {
         'behavior.beh': BEHAVIOR,
         'sounds.cfg': '%s\n%s\n' % (info.voice, 'f' if body == 'serra' else 'm'),
-        'rots.cfg': '// NicJK: a fighter of "Revenge of the Sith"\nname "%s"\nclass %s\nhilts %s\nstandin %s\n%s' % (
-            info.title, info.rules, ' '.join(hilts), info.stand_in, copies),
+        'rots.cfg': '// NicJK: a fighter of "Revenge of the Sith"\nname "%s"\nclass %s\nhilts %s\nstandin %s\n%s%s' % (
+            info.title, info.rules, ' '.join(hilts), info.stand_in, CAPE_LINE if cape else '', copies),
     }
 
 
 def npc_file(body):
-    """The character as an NPC: an enemy of the players, and with "_ally" a friend. Health and Force come from the rules."""
-    info = BODIES[body]
-    sabers = [hilt_name(hilt) + '_' + colour for hilt, colour in info.hilts[:2]]
+    return npc_text('rots_' + body, BODIES[body].title, BODIES[body].hilts, BODIES[body].voice)
+
+
+def npc_text(model, title, hilts, voice, skin=''):
+    """A fighter as an NPC: an enemy of the players, and with "_ally" a friend. Health and Force come from the rules."""
+    sabers = [hilt_name(hilt) + '_' + colour for hilt, colour in hilts[:2]]
     entries = []
     for ending, team, enemy, kind in (('', 'TEAM_ENEMY', 'TEAM_PLAYER', 'CLASS_REBORN'), ('_ally', 'TEAM_PLAYER', 'TEAM_ENEMY', 'CLASS_JEDI')):
-        lines = ['playerModel\trots_' + body, 'fullName\t"%s"' % info.title, 'weapon\t\tWP_SABER']
+        lines = ['playerModel\t' + model] + ['customSkin\t"%s"' % skin] * bool(skin) + ['fullName\t"%s"' % title, 'weapon\t\tWP_SABER']
         lines += ['saber%s\t\t%s' % ('2' if i else '', name) for i, name in enumerate(sabers)]
         lines += ['rank\t\tcaptain', 'playerTeam\t' + team, 'enemyTeam\t' + enemy, 'class\t\t' + kind, 'health\t\t100',
                   'hfov\t\t160', 'vfov\t\t160', 'yawSpeed\t120', 'walkSpeed\t55', 'runSpeed\t200'] + [
-                  '%s\t%s' % (key, info.voice) for key in ('snd\t', 'sndcombat', 'sndjedi')]
-        entries.append('rots_%s%s\n{\n\t%s\n}\n' % (body, ending, '\n\t'.join(lines)))
-    return '// written by tools/rots of NicJK: npc spawn rots_%s\n\n%s' % (body, '\n'.join(entries))
+                  '%s\t%s' % (key, voice) for key in ('snd\t', 'sndcombat', 'sndjedi')]
+        entries.append('%s%s\n{\n\t%s\n}\n' % (model, ending, '\n\t'.join(lines)))
+    return '// written by tools/rots of NicJK: npc spawn %s\n\n%s' % (model, '\n'.join(entries))
 
 
 def bot_file(body):
-    """The character for "addbot" and the menu of bots. "ROTS" keeps the name apart from other bots of that person."""
-    info = BODIES[body]
-    sabers = [hilt_name(hilt) + '_' + colour for hilt, colour in info.hilts[:2]]
+    return bot_text('rots_' + body, BODIES[body].title, BODIES[body].hilts)
+
+
+def bot_text(model, title, hilts, first='ROTS'):
+    """A fighter for "addbot" and the menu of bots. The first word keeps the name apart from other bots of that person."""
+    sabers = [hilt_name(hilt) + '_' + colour for hilt, colour in hilts[:2]]
     colours = ['red', 'orange', 'yellow', 'green', 'blue', 'purple']
-    lines = ['name\t\t"ROTS %s"' % info.title, 'model\t\trots_' + body]
-    lines += ['color%d\t\t%d' % (i + 1, colours.index(info.hilts[min(i, len(info.hilts) - 1)][1])) for i in range(2)]
+    lines = ['name\t\t"%s %s"' % (first, title), 'model\t\t' + model]
+    lines += ['color%d\t\t%d' % (i + 1, colours.index(hilts[min(i, len(hilts) - 1)][1])) for i in range(2)]
     lines += ['saber%d\t\t"%s"' % (i + 1, sabers[i] if i < len(sabers) else 'none') for i in range(2)]
     return '// written by tools/rots of NicJK\n\n{\n%s\npersonality\t/botfiles/Jedi.jkb\n}\n' % '\n'.join(lines)
 
 
-def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print, with_rigs=True):
+def finish(write, name, materials):
+    write('shaders/%s.shader' % name, '\n'.join(text for _, text in sorted(materials.shaders.items())).encode())
+    for path, data in sorted(materials.files.items()):
+        write(path, data)
+
+
+def export_hilts(game, bodies, recorded):
+    """The hilts of these bodies as lightsabers of Jedi Academy. recorded: provenance.Recorder. Returns lines for a report."""
+    report = []
+    for hilt in sorted({hilt for body in bodies for hilt, _ in BODIES[body].hilts}):
+        materials, name = Materials(game), hilt_name(hilt)
+        with recorded('models/weapons2/%s/' % name) as write:
+            data, blades = build_hilt(game, hilt, materials)
+            write('models/weapons2/%s/saber_w.glm' % name, data)
+            finish(write, name.replace('rots_', 'rots_hilt_'), materials)
+            entries = [saber_entry('%s_%s' % (name, colour), '%s (Episode III, %s)' % (hilt[6:].capitalize(), colour), hilt, colour, blades)
+                       for colour in sorted({colour for info in BODIES.values() for other, colour in info.hilts if other == hilt})]
+            write('ext_data/sabers/%s.sab' % name, '\n'.join(['// written by tools/rots of NicJK\n'] + entries).encode())
+        report.append('hilt %s: blades %s' % (hilt, ', '.join('%.1f' % blade for blade in blades)))
+    return report
+
+
+def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print, with_rigs=True, options=None):
     """write(path, bytes) gets every file. lod: makes the lower levels of detail of a .glm. Returns lines for a report.
     Bodies and hilts have shader and saber files of their own, so that a part can be exported again alone.
-    with_rigs=False leaves out the skeletons and their animations."""
-    report = []
+    with_rigs=False leaves out the skeletons and their animations. options: what the user chose, for provenance.py"""
+    report, recorded = [], provenance.Recorder(game, write, 'native', options or {})
     wanted = [body for rig in RIGS for body in rig.bodies if bodies is None or body in bodies]
-
-    def finish(name, materials):
-        write('shaders/%s.shader' % name, '\n'.join(text for _, text in sorted(materials.shaders.items())).encode())
-        for path, data in sorted(materials.files.items()):
-            write(path, data)
     for rig in RIGS:
         mine = [body for body in rig.bodies if body in wanted]
         if not mine:
             continue
-        skeleton, clips, made = build_rig(game, rig, step, only if with_rigs else lambda clip: False, progress)
-        if with_rigs:
-            folder = PLAYERS + rig.name
-            data = skeleton.write()
-            write('%s/%s.gla' % (folder, rig.name), data)
-            write(folder + '/animation.cfg', animation_cfg(rig, clips, step).encode())
-            write(folder + '/clips.txt', clips_txt(clips, step).encode())
-            write(folder + '/behavior.beh', BEHAVIOR.encode())
+        folder = PLAYERS + rig.name
+        if not with_rigs:
+            _, _, made = build_rig(game, rig, step, lambda clip: False, progress)
+        else:
+            with recorded(folder + '/') as write:
+                skeleton, clips, made = build_rig(game, rig, step, only, progress)
+                data = skeleton.write()
+                write('%s/%s.gla' % (folder, rig.name), data)
+                write(folder + '/animation.cfg', animation_cfg(rig, clips, step).encode())
+                write(folder + '/clips.txt', clips_txt(clips, step).encode())
+                write(folder + '/behavior.beh', BEHAVIOR.encode())
             report.append('%s: %d bones, %d clips, %d frames, %.1f MB' % (rig.name, len(made.names), len(clips), len(skeleton.packed), len(data) / 1e6))
         for body in mine:
-            materials = Materials(game)
-            data, skins = build_body(game, body, rig.name, made, materials)
-            data = lod(data) if lod else data
-            model = ghoul2.ModelFile(data)
-            folder = '%srots_%s/' % (PLAYERS, body)
-            write(folder + 'model.glm', data)
-            for name, text in skins.items():
-                write('%smodel_%s.skin' % (folder, name), text.encode())
-            for name, text in body_files(body, made).items():
-                write(folder + name, text.encode())
-            write('ext_data/npcs/rots_%s.npc' % body, npc_file(body).encode())
-            write('scripts/rots_%s.bot' % body, bot_file(body).encode())
-            portrait = stx.png(materials.picture('interfc\\hud_b\\hud_face_%s.stx' % PORTRAITS.get(body, 'anakin01')))
-            for name in skins:
-                write('%sicon_%s.png' % (folder, name), portrait)
-            finish('rots_' + body, materials)
+            materials, folder = Materials(game), '%srots_%s/' % (PLAYERS, body)
+            with recorded(folder) as write:
+                data, skins = build_body(game, body, rig.name, made, materials)
+                data = lod(data) if lod else data
+                model = ghoul2.ModelFile(data)
+                write(folder + 'model.glm', data)
+                for name, text in skins.items():
+                    write('%smodel_%s.skin' % (folder, name), text.encode())
+                for name, text in body_files(body, made, wears_cape(body_mesh(game, body))).items():
+                    write(folder + name, text.encode())
+                write('ext_data/npcs/rots_%s.npc' % body, npc_file(body).encode())
+                write('scripts/rots_%s.bot' % body, bot_file(body).encode())
+                portrait = stx.png(materials.picture('interfc\\hud_b\\hud_face_%s.stx' % PORTRAITS.get(body, 'anakin01')))
+                for name in skins:
+                    write('%sicon_%s.png' % (folder, name), portrait)
+                finish(write, 'rots_' + body, materials)
             report.append('  %s: %d surfaces, triangles %s' % (body, len(model.surfaces), ' / '.join(
                 str(sum(len(s.lods[level].triangles) for s in model.surfaces if not s.flags)) for level in range(len(model.surfaces[0].lods)))))
-    for hilt in sorted({hilt for body in wanted for hilt, _ in BODIES[body].hilts}):
-        materials, name = Materials(game), hilt_name(hilt)
-        data, blades = build_hilt(game, hilt, materials)
-        write('models/weapons2/%s/saber_w.glm' % name, data)
-        finish(name.replace('rots_', 'rots_hilt_'), materials)
-        entries = [saber_entry('%s_%s' % (name, colour), '%s (Episode III, %s)' % (hilt[6:].capitalize(), colour), hilt, colour, blades)
-                   for colour in sorted({colour for info in BODIES.values() for other, colour in info.hilts if other == hilt})]
-        write('ext_data/sabers/%s.sab' % name, '\n'.join(['// written by tools/rots of NicJK\n'] + entries).encode())
-        report.append('hilt %s: blades %s' % (hilt, ', '.join('%.1f' % blade for blade in blades)))
-    return report
+    return report + export_hilts(game, wanted, recorded)

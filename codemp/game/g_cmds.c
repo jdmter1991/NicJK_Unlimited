@@ -9395,6 +9395,7 @@ command_t commands[] = {
 	{ "whois",				Cmd_ACWhois_f,				0 },
 	{ "ysal",				Cmd_Ysal_f,					CMD_NOINTERMISSION },
 	{ "crouchjump",			Cmd_ToggleCrouchJump_f,		CMD_NOINTERMISSION },
+	{ "rots_watch",			Cmd_RotsWatch_f,			0 },	// NicJK: asked by cg_rotsDebug (g_rots_log.c)
 };
 static const size_t numCommands = ARRAY_LEN( commands );
 

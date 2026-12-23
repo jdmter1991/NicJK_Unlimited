@@ -29,6 +29,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "cg_local.h"
 
 animation_t *CG_AnimRemapPmove( int entNum, int animIndex );
+const struct bgRootSet_s *CG_AnimRemapRootMotion( int entNum, int animIndex );
 
 static	pmove_t		cg_pmove;
 
@@ -1460,6 +1461,7 @@ void CG_PredictPlayerState( void ) {
 			if ( remapped )
 				cg_pmove.animations = remapped;
 		}
+		cg_pmove.rootMotion = CG_AnimRemapRootMotion( cg.predictedPlayerState.clientNum, pEnt->localAnimIndex );
 		cg_pmove.gametype = cgs.gametype;
 
 		cg_pmove.debugMelee = cgs.debugMelee;

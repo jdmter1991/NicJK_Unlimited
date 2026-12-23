@@ -55,6 +55,10 @@ static void Body_ParseLine( rotsBody_t *body, const char *line )
 	{
 		Q_strncpyz( body->standIn, COM_ParseExt( &p, qfalse ), sizeof( body->standIn ) );
 	}
+	else if ( !Q_stricmp( word, "cape" ) )
+	{
+		Q_strncpyz( body->cape, COM_ParseExt( &p, qfalse ), sizeof( body->cape ) );
+	}
 	else if ( !Q_stricmp( word, "hilts" ) )
 	{
 		while ( body->numHilts < ROTS_BODY_HILTS && ( word = COM_ParseExt( &p, qfalse ) )[0] )

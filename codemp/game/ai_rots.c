@@ -28,8 +28,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "b_local.h"
 #include "bg_pmove_rots.h"
 
-#define SEES_RANGE		700.0f		// game units
+#define SEES_RANGE		1400.0f		// game units
 #define NEAR_RANGE		95.0f		// attacks reach this far with their own steps
+#define BLADE_HEIGHT	80.0f		// map units: so much higher or lower they still hit
 #define FORCE_NEAR		170.0f
 #define PRESS_MSEC		60
 #define MAX_COMBO		5
@@ -39,35 +40,47 @@ typedef struct character_s {
 	float		block;				// chance for each swing
 	float		blockRange;
 	float		aggression;
+	int			grab;				// the keys of the move that takes hold of somebody who blocks
 } character_t;
 
 static const character_t characters[] = {
-	{ "OldObiWan",		0.7f, 100.0f, 1.0f },
-	{ "ObiWan",			1.0f, 100.0f, 0.9f },
-	{ "Grievous",		0.0f, 250.0f, 1.0f },
-	{ "",				1.0f, 100.0f, 1.0f },
+	{ "OldObiWan",		0.7f, 100.0f, 1.0f, BUTTON_ATTACK | BUTTON_ALT_ATTACK },
+	{ "ObiWan",			1.0f, 100.0f, 0.9f, BUTTON_ATTACK | BUTTON_ALT_ATTACK },
+	{ "Grievous",		0.0f, 250.0f, 1.0f, BUTTON_ATTACK | BUTTON_ALT_ATTACK },
+	{ "Yoda",			1.0f, 100.0f, 1.0f, BUTTON_FORCE_LIGHTNING },		// no grab: his blast goes through a block
+	{ "",				1.0f, 100.0f, 1.0f, BUTTON_ATTACK | BUTTON_ALT_ATTACK },
 };
 
+typedef enum {
+	COMBO_PLAIN,
+	COMBO_OPENS,		// good against a block
+	COMBO_STARTS,		// good after a time without an attack
+	COMBO_KILLS			// only on a target that can be finished
+} comboKind_t;
+
 typedef struct combo_s {
-	const char	*keys;				// f fast, s strong, c critical, g both: grab, b block and towards: shunt
+	const char	*keys;				// f fast, s strong, S strong and held: the charged attack, c critical, g both: grab, j jump forward
 	float		weight;
-	qboolean	opens;				// against a block
+	comboKind_t	kind;
 } combo_t;
 
 static const combo_t combos[] = {
-	{ "f",		1.0f, qfalse },
-	{ "ff",		2.0f, qfalse },
-	{ "fff",	3.0f, qfalse },
-	{ "ffff",	2.0f, qfalse },
-	{ "ffs",	2.0f, qfalse },
-	{ "fs",		2.0f, qtrue },
-	{ "fffs",	2.0f, qfalse },
-	{ "s",		1.0f, qtrue },
-	{ "ss",		2.0f, qtrue },
-	{ "sf",		1.0f, qfalse },
-	{ "sss",	1.0f, qtrue },
-	{ "c",		1.0f, qtrue },
-	{ "g",		1.0f, qtrue },
+	{ "f",		1.0f, COMBO_PLAIN },
+	{ "ff",		2.0f, COMBO_PLAIN },
+	{ "fff",	3.0f, COMBO_PLAIN },
+	{ "ffff",	2.0f, COMBO_PLAIN },
+	{ "ffs",	2.0f, COMBO_PLAIN },
+	{ "fs",		2.0f, COMBO_OPENS },
+	{ "fffs",	2.0f, COMBO_PLAIN },
+	{ "s",		1.0f, COMBO_OPENS },
+	{ "S",		1.0f, COMBO_OPENS },
+	{ "ss",		2.0f, COMBO_OPENS },
+	{ "sf",		1.0f, COMBO_PLAIN },
+	{ "sss",	1.0f, COMBO_OPENS },
+	{ "g",		1.0f, COMBO_OPENS },
+	{ "rjf",	0.5f, COMBO_STARTS },
+	{ "rjs",	0.5f, COMBO_STARTS },
+	{ "c",		1.0f, COMBO_KILLS },
 };
 
 typedef struct rotsBot_s {
@@ -85,6 +98,20 @@ typedef struct rotsBot_s {
 	qboolean	willBlock;
 	int			parried;			// own blows in a row that were blocked
 	int			lastState;			// of the target, to count them
+	int			attackTime;			// the last own attack
+	qboolean	forceComes;			// the target uses the Force against this one
+	int			forceSeen;
+	qboolean	willDefend;
+	int			healUntil;
+	float		health;
+	int			runEnd;
+	int			jumpEnd;
+	int			aroundUntil;		// straight ahead is no way: until then the paths of the map
+	vec3_t		walkFrom;
+	int			walkTime;
+	qboolean	reaches;			// what Reaches said last
+	float		edge;				// map units to where the floor ends on the way to the enemy
+	int			reachTime;
 	int			forceTime;
 	int			holdButtons;		// a Force key that stays down
 	int			holdEnds;
@@ -138,8 +165,24 @@ static qboolean Hostile( const gentity_t *self, gentity_t *other )
 	{
 		return NPC_ValidEnemy( other );		// NPCS.NPC is this one: G_RotsNpcThink
 	}
-	return (qboolean)( other->s.eType != ET_NPC || other->enemy == self || other->client->enemyTeam == NPCTEAM_PLAYER
-		|| other->client->playerTeam == NPCTEAM_FREE );
+	if ( other->s.eType != ET_NPC )
+	{	// friendly fire makes nobody an enemy
+		return (qboolean)!OnSameTeam( (gentity_t *)self, other );
+	}
+	if ( other->m_pVehicle )
+	{	// it is as good or bad as who sits in it
+		gentity_t	*pilot = (gentity_t *)other->m_pVehicle->m_pPilot;
+
+		return (qboolean)( pilot && pilot != self && !OnSameTeam( (gentity_t *)self, pilot ) );
+	}
+	return (qboolean)( other->enemy == self || other->client->enemyTeam == NPCTEAM_PLAYER || other->client->playerTeam == NPCTEAM_FREE );
+}
+
+#define SEES_HEIGHT		300.0f		// map units
+
+static float Height( const gentity_t *self, const gentity_t *other )
+{
+	return fabsf( other->client->ps.origin[2] - self->client->ps.origin[2] );
 }
 
 // The nearest one, with a liking for the one that is fought already and for who can be finished.
@@ -157,11 +200,11 @@ static gentity_t *Enemy( const gentity_t *self, const rotsPm_t *me )
 
 		if ( !other->inuse || !other->client || other == self || other->health <= 0 || ( other->s.eType != ET_PLAYER && other->s.eType != ET_NPC )
 			|| ( i < MAX_CLIENTS && other->client->sess.sessionTeam == TEAM_SPECTATOR )
-			|| fabsf( other->client->ps.origin[2] - self->client->ps.origin[2] ) > 150.0f || !G_RotsMayHurt( self, other ) || !Hostile( self, other ) )
+			|| Height( self, other ) > SEES_HEIGHT || !G_RotsMayHurt( self, other ) || !Hostile( self, other ) )
 		{
 			continue;
 		}
-		value = Range( self, other );
+		value = Range( self, other ) + Height( self, other );
 		if ( value > SEES_RANGE )
 		{
 			continue;
@@ -182,6 +225,84 @@ static gentity_t *Enemy( const gentity_t *self, const rotsPm_t *me )
 		}
 	}
 	return best;
+}
+
+#define SAME_FLOOR		60.0f		// map units, as all in this function
+#define WAY_STEP		32.0f
+#define WAY_STEPS		16
+#define STEP_UP			40.0f		// a slope of 45 degrees, or two stairs
+#define DROP			100.0f
+#define EDGE_NEAR		100.0f		// the attacks of the Force carry their user forward
+#define NO_EDGE			100000.0f
+
+// Can the enemy be walked to straight ahead? Follows the floor over stairs and slopes; an edge or another floor ends the way.
+// What stands in the way shows by itself (Walk_Check).
+static qboolean Reaches( const gentity_t *self, const gentity_t *enemy, float *edge )
+{
+	trace_t	trace;
+	vec3_t	way, at, from, to, mins, maxs;
+	float	left;
+	int		i;
+
+	VectorSubtract( enemy->client->ps.origin, self->client->ps.origin, way );
+	way[2] = 0.0f;
+	left = VectorNormalize( way ) - 40.0f;
+	VectorCopy( self->r.mins, mins );
+	VectorCopy( self->r.maxs, maxs );
+	maxs[2] = mins[2] + 8.0f;
+	VectorCopy( self->client->ps.origin, at );
+	*edge = NO_EDGE;
+	for ( i = 0; i < WAY_STEPS && left > 0.0f; i++, left -= WAY_STEP )
+	{
+		VectorMA( at, Q_min( left, WAY_STEP ), way, at );
+		VectorCopy( at, from );
+		VectorCopy( at, to );
+		from[2] += STEP_UP;
+		to[2] -= DROP;
+		trap->Trace( &trace, from, mins, maxs, to, self->s.number, MASK_PLAYERSOLID & ~CONTENTS_BODY, qfalse, 0, 0 );
+		if ( !trace.startsolid )
+		{
+			if ( trace.fraction >= 1.0f )
+			{
+				*edge = i * WAY_STEP;
+				return qfalse;
+			}
+			at[2] = trace.endpos[2];
+		}
+	}
+	return (qboolean)( enemy->client->ps.groundEntityNum == ENTITYNUM_NONE
+		|| fabsf( enemy->client->ps.origin[2] - at[2] ) <= SAME_FLOOR + Q_max( left, 0.0f ) * 0.8f );
+}
+
+// Not in every frame, and not while the bot itself jumps or is thrown.
+static qboolean Way_Is_Free( rotsBot_t *bot, const gentity_t *self, const gentity_t *enemy )
+{
+	if ( !bot->reachTime )
+	{
+		bot->reaches = qtrue;
+		bot->edge = NO_EDGE;
+	}
+	if ( self->client->ps.groundEntityNum != ENTITYNUM_NONE && ( !bot->reachTime || level.time - bot->reachTime >= 100 ) )
+	{
+		bot->reachTime = level.time;
+		bot->reaches = Reaches( self, enemy, &bot->edge );
+	}
+	return bot->reaches;
+}
+
+// Who wants to walk and stays where he is has something before him that he does not see.
+static void Walk_Check( rotsBot_t *bot, const gentity_t *self, qboolean walks )
+{
+	if ( !walks || DistanceSquared( self->client->ps.origin, bot->walkFrom ) > 16.0f * 16.0f )
+	{
+		VectorCopy( self->client->ps.origin, bot->walkFrom );
+		bot->walkTime = level.time;
+	}
+	else if ( level.time - bot->walkTime > 700 )
+	{
+		bot->aroundUntil = level.time + 1500;
+		bot->walkTime = level.time;
+	}
 }
 
 static void Look( usercmd_t *cmd, vec3_t viewangles, const gentity_t *self, const gentity_t *at )
@@ -216,47 +337,82 @@ static int Swing_Of( const gentity_t *ent, const rotsPm_t *fighter )
 	return fighter ? fighter->sim->starts : ent->client->ps.saberMove;
 }
 
-// 0x17C9D0: moves that open a block count twice against one, ten times once it has held four blows.
-static void Choose_Combo( rotsBot_t *bot, qboolean blocking, float force )
+static qboolean Plays( const rotsPm_t *fighter, const char *name )
 {
-	const float	opens = blocking ? ( bot->parried >= 4 ? 10.0f : 2.0f ) : 1.0f;
+	return (qboolean)!Q_stricmpn( ROTS_STRING( fighter->data, BG_RotsSeq( fighter->data, fighter->sim->cls, fighter->sim->slot )->name ), name,
+		(int)strlen( name ) );
+}
+
+static qboolean Can_Finish( const gentity_t *ent, const rotsPm_t *fighter )
+{
+	return fighter ? (qboolean)( fighter->sim->critical != 0 ) : (qboolean)( ent->health <= 10 );
+}
+
+// 0x17C9D0: moves that open a block count twice against one, ten times once it has held four blows; an opening counts ten
+// times after four seconds without an attack; a finisher comes before everything, and never on a target that is not ready.
+// A block turns every finisher aside but that of Grievous (Choose_Combo): then it is one move among others.
+static float Combo_Weight( const combo_t *combo, const rotsBot_t *bot, qboolean blocking, float finish )
+{
+	switch ( combo->kind )
+	{
+	case COMBO_OPENS:	return combo->weight * ( blocking ? ( bot->parried >= 4 ? 10.0f : 2.0f ) : 1.0f );
+	case COMBO_STARTS:	return combo->weight * ( level.time - bot->attackTime >= 4000 ? 10.0f : 1.0f );
+	case COMBO_KILLS:	return combo->weight * finish;
+	default:			return combo->weight;
+	}
+}
+
+static void Choose_Combo( rotsBot_t *bot, const rotsPm_t *me, qboolean blocking, qboolean ready )
+{
+	const float	finish = !ready ? 0.0f : blocking && me->sim->healLimit > 0.0f ? 1.0f : 100000.0f;
 	float		sum = 0.0f, pick;
 	int			i;
 
 	for ( i = 0; i < (int)ARRAY_LEN( combos ); i++ )
 	{
-		sum += combos[i].weight * ( combos[i].opens ? opens : 1.0f );
+		sum += Combo_Weight( &combos[i], bot, blocking, finish );
 	}
 	pick = flrand( 0.0f, sum );
 	for ( i = 0; i < (int)ARRAY_LEN( combos ) - 1; i++ )
 	{
-		pick -= combos[i].weight * ( combos[i].opens ? opens : 1.0f );
-		if ( pick <= 0.0f )
+		pick -= Combo_Weight( &combos[i], bot, blocking, finish );
+		if ( pick < 0.0f )
 		{
 			break;
 		}
 	}
-	Q_strncpyz( bot->combo, combos[i].keys[0] == 'c' && force < 300.0f ? "ff" : combos[i].keys, sizeof( bot->combo ) );
+	Q_strncpyz( bot->combo, combos[i].kind == COMBO_KILLS && !ready ? "ff" : combos[i].keys, sizeof( bot->combo ) );
 	bot->at = 0;
 }
 
-static void Play_Combo( rotsBot_t *bot )
+static void Play_Combo( rotsBot_t *bot, const rotsPm_t *me )
 {
-	int	buttons;
+	int	msec = PRESS_MSEC;
 
 	if ( !bot->combo[bot->at] || level.time < bot->keyTime )
 	{
 		return;
 	}
+	if ( ( bot->combo[bot->at] == 'S' || bot->combo[bot->at] == 'r' ) && BG_RotsHasFlag( me->sim, ROTSQ_ATTACK ) )
+	{	// a charged or a jump attack comes only after the last one has ended
+		return;
+	}
 	switch ( bot->combo[bot->at++] )
 	{
-	case 's':	buttons = BUTTON_ALT_ATTACK;					break;
-	case 'c':	buttons = BUTTON_USE;							break;
-	case 'g':	buttons = BUTTON_ATTACK | BUTTON_ALT_ATTACK;	break;
-	default:	buttons = BUTTON_ATTACK;						break;
+	case 's':	Press( bot, BUTTON_ALT_ATTACK, msec );						break;
+	case 'S':	Press( bot, BUTTON_ALT_ATTACK, msec = 350 );				break;
+	case 'c':	Press( bot, BUTTON_USE, msec );								break;
+	case 'g':	Press( bot, Character( me )->grab, msec );		break;
+	case 'r':	bot->keyTime = bot->runEnd = level.time + 100;				return;		// only who runs has an attack in the jump
+	case 'j':	bot->jumpEnd = level.time + msec;							break;
+	default:	Press( bot, BUTTON_ATTACK, msec );							break;
 	}
-	Press( bot, buttons, PRESS_MSEC );
-	bot->keyTime = level.time + Q_irand( 240, 360 );
+	bot->keyTime = level.time + msec + Q_irand( 180, 300 );
+}
+
+static int Reaction_Msec( float skill )
+{
+	return 320 - 45 * (int)skill;
 }
 
 // 0x17BFF0: one roll for each swing of the target, seen after the time a player would need.
@@ -268,22 +424,83 @@ static void Think_Block( rotsBot_t *bot, const character_t *character, float ski
 		bot->swingTime = level.time;
 		bot->willBlock = (qboolean)( flrand( 0.0f, 1.0f ) < character->block * ( 0.35f + 0.13f * skill ) );
 	}
-	if ( attacking && bot->willBlock && range <= character->blockRange * 1.3f && level.time - bot->swingTime >= 320 - 45 * (int)skill )
+	if ( attacking && bot->willBlock && range <= character->blockRange * 1.3f && level.time - bot->swingTime >= Reaction_Msec( skill ) )
 	{
 		bot->blockUntil = level.time + 150;
 	}
 }
 
-static void Think_Force( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, float range, float force )
+// A held block is the answer to the powers of the Force too, from any distance. One roll for the whole attack, which is made
+// of several sequences. The defence counts as a Force attack itself: two who defend against each other would never stop.
+static void Think_Defence( rotsBot_t *bot, const character_t *character, float skill, const rotsPm_t *me, const rotsPm_t *other )
 {
-	if ( level.time < bot->forceTime || force < 350.0f )
+	const qboolean	comes = (qboolean)( other && BG_RotsHasFlag( other->sim, ROTSQ_FORCE_ATTACK ) && !Plays( other, "ForceDefense" )
+		&& other->sim->target == me->sim->entity );
+
+	if ( comes && !bot->forceComes )
+	{
+		bot->forceSeen = level.time;
+		bot->willDefend = (qboolean)( character->block > 0.0f && flrand( 0.0f, 1.0f ) < 0.35f + 0.13f * skill );
+	}
+	bot->forceComes = comes;
+	if ( comes && bot->willDefend && level.time - bot->forceSeen >= Reaction_Msec( skill ) )
+	{
+		bot->blockUntil = level.time + 150;
+	}
+}
+
+#define HEAL_RANGE	380.0f
+#define HEAL_ENDS	250.0f
+
+// Nobody is near: whoever has lost much stands still and heals. Any other key would end it.
+static qboolean Rest( rotsBot_t *bot, usercmd_t *cmd, const gentity_t *self, const rotsPm_t *me )
+{
+	const rotsSim_t		*sim = me->sim;
+	const playerState_t	*ps = &self->client->ps;
+
+	if ( Plays( me, "ForceHeal" ) || level.time < bot->healUntil )
+	{
+		return qtrue;
+	}
+	if ( sim->force < 350.0f || sim->health >= sim->healLimit || sim->health >= sim->healthMax * 0.6f || level.time < bot->forceTime
+		|| ps->groundEntityNum == ENTITYNUM_NONE || ps->powerups[PW_REDFLAG] || ps->powerups[PW_BLUEFLAG] || ps->powerups[PW_NEUTRALFLAG] )
+	{
+		return qfalse;
+	}
+	cmd->generic_cmd = GENCMD_FORCE_HEAL;
+	bot->healUntil = level.time + 500;
+	bot->forceTime = level.time + Q_irand( 2500, 4000 );
+	return qtrue;
+}
+
+static void Think_Force( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, float range )
+{
+	if ( level.time < bot->forceTime )
+	{
+		return;
+	}
+	if ( me->sim->healLimit <= 0.0f )
+	{	// Grievous has no Force powers; the key held down makes him roll at his enemy
+		if ( range > 150.0f && range < 500.0f )
+		{
+			bot->holdButtons = BUTTON_FORCE_LIGHTNING;
+			bot->holdEnds = level.time + Q_irand( 900, 1300 );
+			bot->forceTime = level.time + Q_irand( 2500, 7000 );
+		}
+		return;
+	}
+	if ( me->sim->force < 350.0f )
 	{
 		return;
 	}
 	bot->forceTime = level.time + Q_irand( 2500, 7000 );
-	if ( range > 380.0f && me->sim->health < me->sim->healthMax * 0.55f )
-	{
+	if ( range > HEAL_RANGE && me->sim->health < me->sim->healthMax * 0.55f )
+	{	// only who presses nothing else heals
 		cmd->generic_cmd = GENCMD_FORCE_HEAL;
+		cmd->forwardmove = 0;
+		bot->healUntil = level.time + 2500;
+		bot->combo[0] = '\0';
+		bot->at = 0;
 	}
 	else if ( range > FORCE_NEAR && range < 560.0f )
 	{
@@ -311,12 +528,18 @@ static void Think_Force( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, flo
 	}
 }
 
+// Blade against blade. Only the first sequence has the flag; the break has follow-ups that are pressed once.
+static qboolean In_Lock( const rotsPm_t *me )
+{
+	return (qboolean)( BG_RotsHasFlag( me->sim, ROTSQ_SABER_LOCK ) || ( Plays( me, "SaberLock" ) && !Plays( me, "SaberLockBreak" ) ) );
+}
+
 // Held, stunned or blade against blade: whoever presses faster gets out. On the ground: up again after a moment.
 static qboolean Think_Trouble( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, float skill )
 {
 	const rotsSim_t	*sim = me->sim;
 
-	if ( sim->heldBy >= 0 || sim->stunned || BG_RotsHasFlag( sim, ROTSQ_SABER_LOCK ) )
+	if ( sim->heldBy >= 0 || sim->stunned || In_Lock( me ) )
 	{
 		if ( level.time >= bot->mashTime )
 		{
@@ -351,27 +574,332 @@ static qboolean Think_Trouble( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *m
 }
 
 /*
+===============================================================================
+
+KEYS FROM A LIST
+
+"rots keys 41 60 strong, 64 +block, 90 -block, 100 stick 0" lets a computer fighter press these keys at these ticks (60 a
+second, from the command on) and do nothing else until "rots keys 41". The notation is that of tests/rots/duel.c, so that
+the same scene can be played there and in the game.
+
+===============================================================================
+*/
+
+#define MAX_KEYS	64
+#define TAP_TICKS	4		// a key without + or -
+#define NO_STICK	-1000.0f
+
+enum {
+	KEY_NONE = -4,
+	KEY_WEAK,				// from here on almost dead
+	KEY_LIES,				// falls down here
+	KEY_STICK
+};
+
+typedef struct rotsKey_s {
+	int		tick;
+	int		button;			// rotsButton_t or one of these
+	int		way;			// 1 down, 0 up, 2 a tap
+	float	angle;			// of the stick, 0 = towards the target, positive = right; NO_STICK = let go
+} rotsKey_t;
+
+typedef struct rotsKeys_s {
+	int64_t		begins;
+	int			last;			// tick
+	int			count;
+	rotsKey_t	keys[MAX_KEYS];
+} rotsKeys_t;
+
+static rotsKeys_t	*lists[MAX_GENTITIES];
+static qboolean		standStill;		// "rots scene": nobody does anything without a list
+
+void G_RotsStandStill( qboolean still )
+{
+	standStill = still;
+}
+
+qboolean G_RotsScene( void )
+{
+	return standStill;
+}
+
+static int Key_Button( const char *name )
+{
+	char	known[32];
+	int		i;
+
+	for ( i = 0; i < ROTSB_COUNT; i++ )
+	{
+		if ( !Q_stricmp( name, BG_RotsButtonNames( 1u << i, known, sizeof( known ) ) ) )
+		{
+			return i;
+		}
+	}
+	return !Q_stricmp( name, "stick" ) ? KEY_STICK : !Q_stricmp( name, "weak" ) ? KEY_WEAK : !Q_stricmp( name, "lies" ) ? KEY_LIES : KEY_NONE;
+}
+
+qboolean G_RotsKeys( int entity, const char *text )
+{
+	rotsKeys_t	*list;
+
+	free( lists[entity] );
+	lists[entity] = NULL;
+	if ( !text[0] )
+	{
+		return qtrue;
+	}
+	list = (rotsKeys_t *)calloc( 1, sizeof( *list ) );
+	if ( !list )
+	{
+		return qfalse;
+	}
+	list->begins = BG_RotsTickAt( level.time );
+	list->last = -1;
+	while ( text && list->count < MAX_KEYS )
+	{
+		rotsKey_t	*key = &list->keys[list->count];
+		char		word[32];
+		int			length = 0;
+
+		if ( sscanf( text, " %d %31[^ ,]%n", &key->tick, word, &length ) < 2 )
+		{
+			break;
+		}
+		key->way = word[0] == '+' ? 1 : word[0] == '-' ? 0 : 2;
+		key->button = Key_Button( key->way == 2 ? word : word + 1 );
+		key->angle = NO_STICK;
+		if ( key->button == KEY_STICK )
+		{
+			sscanf( text + length, " %f", &key->angle );
+		}
+		if ( key->button == KEY_NONE )
+		{
+			trap->Print( "There is no key %s.\n", word );
+			free( list );
+			return qfalse;
+		}
+		list->count++;
+		text = strchr( text, ',' );
+		text = text ? text + 1 : NULL;
+	}
+	lists[entity] = list;
+	return qtrue;
+}
+
+static void Play_Keys( int entity, rotsKeys_t *list, usercmd_t *cmd )
+{
+	static const int	buttons[ROTSB_COUNT] = { BUTTON_ATTACK, BUTTON_ALT_ATTACK, 0, BUTTON_BLOCK, BUTTON_FORCEGRIP, BUTTON_USE, 0,
+		BUTTON_FORCE_LIGHTNING };
+	const int			now = (int)( BG_RotsTickAt( level.time ) - list->begins );
+	uint32_t			down = 0;
+	float				angle = NO_STICK;
+	int					i;
+
+	for ( i = 0; i < list->count; i++ )
+	{
+		const rotsKey_t	*key = &list->keys[i];
+
+		if ( key->tick > now )
+		{
+			continue;
+		}
+		if ( key->button == KEY_STICK )
+		{
+			angle = key->angle;
+		}
+		else if ( key->button < 0 )
+		{
+			if ( key->tick > list->last )
+			{
+				G_RotsBringDown( entity, (qboolean)( key->button == KEY_LIES ) );
+			}
+		}
+		else if ( key->way == 1 || ( key->way == 2 && now < key->tick + TAP_TICKS ) )
+		{
+			down |= 1u << key->button;
+		}
+		else if ( key->way == 0 )
+		{
+			down &= ~( 1u << key->button );
+		}
+	}
+	list->last = now;
+	cmd->buttons = 0;
+	for ( i = 0; i < ROTSB_COUNT; i++ )
+	{
+		cmd->buttons |= ( down >> i & 1 ) ? buttons[i] : 0;
+	}
+	cmd->generic_cmd = ( down >> ROTSB_THROW & 1 ) ? GENCMD_SABERATTACKCYCLE : 0;
+	cmd->upmove = ( down >> ROTSB_JUMP & 1 ) ? 127 : 0;
+	cmd->forwardmove = (signed char)( angle > NO_STICK ? 127.0f * cosf( DEG2RAD( angle ) ) : 0.0f );
+	cmd->rightmove = (signed char)( angle > NO_STICK ? 127.0f * sinf( DEG2RAD( angle ) ) : 0.0f );
+}
+
+static void Count_Parries( rotsBot_t *bot, const rotsPm_t *me, const rotsPm_t *other, qboolean blocking )
+{
+	if ( other )
+	{
+		if ( other->sim->starts != bot->lastState )
+		{
+			bot->lastState = other->sim->starts;
+			bot->parried = !BG_RotsHasFlag( other->sim, ROTSQ_REACTION ) ? bot->parried : blocking ? bot->parried + 1 : 0;
+		}
+		return;
+	}
+	if ( blocking && !bot->lastState && BG_RotsHasFlag( me->sim, ROTSQ_ATTACK ) )
+	{
+		bot->parried++;
+	}
+	else if ( !blocking && BG_RotsHasFlag( me->sim, ROTSQ_ATTACK ) )
+	{
+		bot->parried = 0;
+	}
+	bot->lastState = blocking;
+}
+
+static void Add_Pressed( const rotsBot_t *bot, usercmd_t *cmd )
+{
+	if ( level.time < bot->holdEnds )
+	{
+		cmd->buttons |= bot->holdButtons;
+	}
+	if ( level.time < bot->buttonsEnd )
+	{
+		cmd->buttons |= bot->buttons;
+	}
+	if ( level.time < bot->jumpEnd )
+	{
+		cmd->upmove = cmd->forwardmove = 127;
+	}
+	else if ( level.time < bot->runEnd )
+	{
+		cmd->forwardmove = 127;
+		cmd->rightmove = 0;
+	}
+}
+
+// Everything a fighter does while he sees an enemy he can reach.
+static void Fight( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, const gentity_t *enemy, float skill, float range )
+{
+	const character_t	*character = Character( me );
+	const rotsPm_t		*other = BG_RotsFighter( enemy->s.number );
+	const qboolean		blocking = Is_Blocking( enemy, other ), finish = Can_Finish( enemy, other );
+	const qboolean		attacks = (qboolean)( BG_RotsHasFlag( me->sim, ROTSQ_ATTACK ) && !Plays( me, "ForceDefense" ) );
+
+	if ( level.time >= bot->phaseEnds )
+	{	// 0x18D740
+		bot->attacks = (qboolean)!bot->attacks;
+		bot->phaseEnds = level.time + 300 + (int)( flrand( 0.0f, 8000.0f ) * ( bot->attacks ? character->aggression : 1.0f - character->aggression ) );
+	}
+	if ( attacks || !bot->attackTime )
+	{
+		bot->attackTime = level.time;
+	}
+	Count_Parries( bot, me, other, blocking );
+	if ( range < HEAL_ENDS || me->sim->health < bot->health )
+	{
+		bot->healUntil = 0;
+	}
+	bot->health = me->sim->health;
+	if ( Think_Trouble( bot, cmd, me, skill ) )
+	{
+		bot->combo[0] = '\0';
+		bot->at = 0;
+		bot->healUntil = 0;
+		return;
+	}
+	Think_Block( bot, character, skill, range, Is_Attacking( enemy, other ), Swing_Of( enemy, other ) );
+	Think_Defence( bot, character, skill, me, other );
+	if ( level.time < bot->blockUntil && !attacks )
+	{
+		cmd->buttons |= BUTTON_BLOCK;
+		bot->combo[0] = '\0';
+		bot->at = 0;
+		bot->healUntil = bot->buttonsEnd = bot->runEnd = bot->jumpEnd = 0;
+		return;
+	}
+	if ( level.time < bot->healUntil )
+	{
+		return;
+	}
+	if ( range > NEAR_RANGE )
+	{
+		cmd->forwardmove = 127;
+		Think_Force( bot, cmd, me, range );
+		if ( range < NEAR_RANGE * 1.6f && bot->attacks && !bot->combo[bot->at] && level.time >= bot->keyTime )
+		{
+			Choose_Combo( bot, me, blocking, finish );
+		}
+	}
+	else
+	{
+		cmd->forwardmove = (signed char)( range < 45.0f ? 0 : 64 );
+		Think_Force( bot, cmd, me, range );
+		if ( bot->attacks )
+		{
+			if ( !bot->combo[bot->at] && level.time >= bot->keyTime + 150 )
+			{
+				Choose_Combo( bot, me, blocking, finish );
+			}
+		}
+		else
+		{	// goes round the target while it waits
+			if ( level.time >= bot->sideTime )
+			{
+				bot->side = Q_irand( -1, 1 );
+				bot->sideTime = level.time + Q_irand( 500, 1500 );
+			}
+			cmd->forwardmove = 0;
+			cmd->rightmove = (signed char)( bot->side * 100 );
+		}
+	}
+	Play_Combo( bot, me );
+}
+
+// The enemy is in sight, but there is no straight way to him: block, defend and use the Force from here. qfalse: go on on
+// the paths of the map.
+static qboolean Fight_From_Afar( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, const gentity_t *enemy, float skill, float range )
+{
+	const character_t	*character = Character( me );
+	const rotsPm_t		*other = BG_RotsFighter( enemy->s.number );
+
+	Think_Block( bot, character, skill, range, Is_Attacking( enemy, other ), Swing_Of( enemy, other ) );
+	Think_Defence( bot, character, skill, me, other );
+	if ( level.time < bot->blockUntil )
+	{
+		cmd->buttons |= BUTTON_BLOCK;
+		bot->healUntil = bot->holdEnds = 0;
+		return qtrue;
+	}
+	if ( level.time >= bot->healUntil && level.time >= bot->holdEnds && bot->edge > EDGE_NEAR )
+	{
+		Think_Force( bot, cmd, me, range );
+	}
+	return (qboolean)( cmd->generic_cmd || level.time < bot->healUntil || level.time < bot->holdEnds );
+}
+
+/*
 ==================
 G_RotsBotCommand
 
-Called with the finished command of a bot. Out of a fight only the buttons that would swing at nothing are taken away.
+Called with the finished command of a bot. qfalse: there is nobody to fight, or no straight way to him. Then the command
+stays as it is but for the buttons that would swing at nothing.
 ==================
 */
-void G_RotsBotCommand( int clientNum, float skill, usercmd_t *cmd, vec3_t viewangles )
+qboolean G_RotsBotCommand( int clientNum, float skill, usercmd_t *cmd, vec3_t viewangles )
 {
-	gentity_t			*self = &g_entities[clientNum];
-	const rotsPm_t		*me = BG_RotsFighter( clientNum );
-	rotsBot_t			*bot = &bots[clientNum];
-	const character_t	*character;
-	const rotsPm_t		*other;
-	gentity_t			*enemy;
-	float				range, force;
-	qboolean			attacking, blocking;
+	gentity_t		*self = &g_entities[clientNum];
+	const rotsPm_t	*me = BG_RotsFighter( clientNum );
+	rotsBot_t		*bot = &bots[clientNum];
+	gentity_t		*enemy;
+	usercmd_t		press;
+	float			range;
+	qboolean		reaches, near;
 
 	if ( !me || self->health <= 0 )
 	{	// a dead one presses attack to come back: that stays with the normal code
 		memset( bot, 0, sizeof( *bot ) );
-		return;
+		return qfalse;
 	}
 	if ( bot->lastTime > level.time || level.time - bot->lastTime > 2000 )
 	{
@@ -385,131 +913,151 @@ void G_RotsBotCommand( int clientNum, float skill, usercmd_t *cmd, vec3_t viewan
 
 	enemy = Enemy( self, me );
 	self->enemy = self->s.eType == ET_NPC && enemy ? enemy : self->enemy;
-	if ( !enemy )
+	me->sim->ai = lists[clientNum] || standStill ? 0 : 1;		// who plays a list plays it like a player: no counter by chance
+	if ( lists[clientNum] || standStill )
 	{
-		bot->combo[0] = '\0';
-		return;
-	}
-	character = Character( me );
-	other = BG_RotsFighter( enemy->s.number );
-	skill = Com_Clamp( 1.0f, 5.0f, skill );
-	range = Range( self, enemy );
-	force = me->sim->force;
-	attacking = Is_Attacking( enemy, other );
-	blocking = Is_Blocking( enemy, other );
-	cmd->buttons &= ~BUTTON_USE;
-	cmd->upmove = 0;
-	cmd->rightmove = 0;
-	Look( cmd, viewangles, self, enemy );
-
-	if ( level.time >= bot->phaseEnds )
-	{	// 0x18D740
-		bot->attacks = (qboolean)!bot->attacks;
-		bot->phaseEnds = level.time + 300 + (int)( flrand( 0.0f, 8000.0f ) * ( bot->attacks ? character->aggression : 1.0f - character->aggression ) );
-	}
-	if ( blocking && !bot->lastState && BG_RotsHasFlag( me->sim, ROTSQ_ATTACK ) )
-	{
-		bot->parried++;
-	}
-	else if ( !blocking && BG_RotsHasFlag( me->sim, ROTSQ_ATTACK ) )
-	{
-		bot->parried = 0;
-	}
-	bot->lastState = blocking;
-
-	if ( Think_Trouble( bot, cmd, me, skill ) )
-	{
-		bot->combo[0] = '\0';
-	}
-	else
-	{
-		Think_Block( bot, character, skill, range, attacking, Swing_Of( enemy, other ) );
-		if ( level.time < bot->blockUntil && !BG_RotsHasFlag( me->sim, ROTSQ_ATTACK ) )
+		if ( enemy )
 		{
-			cmd->buttons |= BUTTON_BLOCK;
-			cmd->forwardmove = 0;
-			bot->combo[0] = '\0';
+			Look( cmd, viewangles, self, enemy );
 		}
-		else if ( range > NEAR_RANGE )
+		if ( lists[clientNum] )
 		{
-			cmd->forwardmove = 127;
-			Think_Force( bot, cmd, me, range, force );
-			if ( range < NEAR_RANGE * 1.6f && bot->attacks && !bot->combo[bot->at] && level.time >= bot->keyTime )
+			Play_Keys( clientNum, lists[clientNum], cmd );
+		}
+		else
+		{
+			cmd->forwardmove = cmd->rightmove = cmd->upmove = 0;
+		}
+		return qtrue;
+	}
+	skill = Com_Clamp( 1.0f, 5.0f, skill );
+	range = enemy ? Range( self, enemy ) : 0.0f;
+	press = *cmd;
+	press.buttons &= ~BUTTON_USE;
+	press.upmove = press.forwardmove = press.rightmove = 0;
+	reaches = (qboolean)( enemy && Way_Is_Free( bot, self, enemy ) );
+	near = (qboolean)( enemy && range <= NEAR_RANGE && Height( self, enemy ) <= BLADE_HEIGHT );
+	if ( enemy && !reaches )
+	{
+		bot->aroundUntil = level.time + 500;
+	}
+	if ( !near && ( !reaches || level.time < bot->aroundUntil ) )
+	{
+		qboolean	busy = Think_Trouble( bot, &press, me, skill );		// gets up or free, whoever is near
+
+		bot->combo[0] = '\0';
+		bot->at = 0;
+		Walk_Check( bot, self, qfalse );
+		if ( busy )
+		{
+			bot->healUntil = 0;
+		}
+		else if ( enemy )
+		{
+			busy = Fight_From_Afar( bot, &press, me, enemy, skill, range );
+			if ( busy )
 			{
-				Choose_Combo( bot, blocking, force );
+				Look( &press, viewangles, self, enemy );
 			}
 		}
 		else
 		{
-			cmd->forwardmove = (signed char)( range < 45.0f ? 0 : 64 );
-			Think_Force( bot, cmd, me, range, force );
-			if ( bot->attacks )
-			{
-				if ( !bot->combo[bot->at] && level.time >= bot->keyTime + 150 )
-				{
-					Choose_Combo( bot, blocking, force );
-				}
-			}
-			else
-			{	// goes round the target while it waits
-				if ( level.time >= bot->sideTime )
-				{
-					bot->side = Q_irand( -1, 1 );
-					bot->sideTime = level.time + Q_irand( 500, 1500 );
-				}
-				cmd->forwardmove = 0;
-				cmd->rightmove = (signed char)( bot->side * 100 );
-			}
+			busy = Rest( bot, &press, self, me );
 		}
-		Play_Combo( bot );
+		if ( busy )
+		{
+			Add_Pressed( bot, &press );
+			*cmd = press;
+		}
+		return busy;
 	}
-	if ( level.time < bot->holdEnds )
+	Look( &press, viewangles, self, enemy );
+	Fight( bot, &press, me, enemy, skill, range );
+	if ( !reaches )
+	{	// he stands on a box, or behind a gap: strike from here
+		press.forwardmove = press.rightmove = 0;
+		bot->jumpEnd = bot->runEnd = 0;
+	}
+	Walk_Check( bot, self, (qboolean)( press.forwardmove == 127 && !BG_RotsHasFlag( me->sim, ROTSQ_ATTACK )
+		&& !BG_RotsHasFlag( me->sim, ROTSQ_REACTION ) && !BG_RotsHasFlag( me->sim, ROTSQ_FORCE_ATTACK ) && !Plays( me, "Force" ) ) );
+	Add_Pressed( bot, &press );
+	*cmd = press;
+	return qtrue;
+}
+
+// Out of a fight: after the enemy it does not see any more, to the goal a script has set, or after its leader.
+static void Npc_Walk( gentity_t *self, usercmd_t *cmd )
+{
+	gentity_t	*goal = self->enemy, *leader = self->client->leader;
+
+	if ( goal )
 	{
-		cmd->buttons |= bot->holdButtons;
+		if ( NPCS.NPCInfo->goalEntity && NPCS.NPCInfo->goalEntity != goal )
+		{	// NPC_ClearGoal comes back to it when the enemy is dead
+			NPCS.NPCInfo->lastGoalEntity = NPCS.NPCInfo->goalEntity;
+		}
+		NPCS.NPCInfo->goalEntity = goal;
+		NPCS.NPCInfo->goalRadius = 48;
 	}
-	if ( level.time < bot->buttonsEnd )
+	else
 	{
-		cmd->buttons |= bot->buttons;
+		goal = UpdateGoal();		// tells the script when it is reached
+		if ( !goal && leader && leader->inuse && leader->client && leader->health > 0 && Range( self, leader ) > 100.0f )
+		{
+			NPCS.NPCInfo->goalEntity = goal = leader;
+			NPCS.NPCInfo->goalRadius = 80;
+		}
 	}
+	if ( !goal )
+	{
+		return;
+	}
+	NPC_MoveToGoal( qtrue );
+	NPC_UpdateAngles( qtrue, qtrue );
+	cmd->forwardmove = NPCS.ucmd.forwardmove;
+	cmd->rightmove = NPCS.ucmd.rightmove;
+	cmd->upmove = NPCS.ucmd.upmove;
+	cmd->angles[YAW] = NPCS.ucmd.angles[YAW];
 }
 
 /*
 ==================
 G_RotsNpcThink
 
-Takes the place of the behaviour states of an NPC. It fights like the bots; whom it does not see any more it follows on the
-paths of the map. qfalse: not such a fighter.
+Takes the place of the behaviour states of an NPC. It fights like the bots. qfalse: not such a fighter.
 ==================
 */
 qboolean G_RotsNpcThink( gentity_t *self )
 {
 	const float	skill = Com_Clamp( 1.0f, 5.0f, 1.0f + 2.0f * g_npcspskill.integer );
+	gentity_t	*before = self->enemy;
 	usercmd_t	cmd;
 	vec3_t		angles;
+	qboolean	busy;
 
 	if ( !BG_RotsFighter( self->s.number ) || self->health <= 0 )
 	{
 		return qfalse;
 	}
 	self->nextthink = level.time + 1;		// in every frame of the server, like a player
-	if ( self->enemy && !NPC_ValidEnemy( self->enemy ) )
+	if ( self->enemy && ( !NPC_ValidEnemy( self->enemy ) || !G_RotsMayHurt( self, self->enemy ) ) )
 	{
 		self->enemy = NULL;
 	}
 	memset( &cmd, 0, sizeof( cmd ) );
 	VectorCopy( self->client->ps.viewangles, angles );
 	cmd.angles[YAW] = ANGLE2SHORT( angles[YAW] ) - self->client->ps.delta_angles[YAW];
-	G_RotsBotCommand( self->s.number, skill, &cmd, angles );
-	if ( self->enemy && !cmd.buttons && !cmd.forwardmove && !cmd.rightmove && Range( self, self->enemy ) > NEAR_RANGE * 2.0f )
+	busy = G_RotsBotCommand( self->s.number, skill, &cmd, angles );
+	// the client asks this number who is a friend; "npc spawn" leaves it empty
+	self->s.teamowner = standStill || ( self->enemy && self->enemy->client && self->enemy->client->playerTeam == self->client->playerTeam )
+		? NPCTEAM_FREE : self->client->playerTeam;
+	if ( before && self->enemy != before && NPCS.NPCInfo->goalEntity == before )
 	{
-		NPCS.NPCInfo->goalEntity = self->enemy;
-		NPCS.NPCInfo->goalRadius = 48;
-		NPC_MoveToGoal( qtrue );
-		NPC_UpdateAngles( qtrue, qtrue );
-		cmd.forwardmove = NPCS.ucmd.forwardmove;
-		cmd.rightmove = NPCS.ucmd.rightmove;
-		cmd.upmove = NPCS.ucmd.upmove;
-		cmd.angles[YAW] = NPCS.ucmd.angles[YAW];
+		NPC_ClearGoal();		// back to where it was going
+	}
+	if ( !busy )
+	{
+		Npc_Walk( self, &cmd );
 	}
 	cmd.weapon = WP_SABER;
 	cmd.serverTime = level.time;

@@ -27,10 +27,14 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_saga.h"
 #include "bg_rots_body.h"
 #include "bg_pmove_rots.h"
+#include "bg_local.h"
 #include "ghoul2/G2.h"
+
+char *ConcatArgs( int start );
 
 #define TRAIL_FRAMES		16
 #define TRAIL_MSEC			200		// how far back the others are taken to where a player saw them
+#define SAME_CLOCK			4		// ticks: so far apart are two fighters at most who move in the same server frame
 #define STRUCK_KEPT			4
 
 void WP_SaberAddG2Model( gentity_t *saberent, const char *saberModel, qhandle_t saberSkin );	// w_saber.c
@@ -39,7 +43,9 @@ qboolean G_RotsLogs( void );
 void G_RotsLogBegin( const char *name );
 void G_RotsLogTick( const rotsData_t *data, const rotsFight_t *fight, const rotsTick_t *tick );
 void G_RotsLogHit( const rotsData_t *data, const rotsHit_t *hit, int64_t tick, const rotsFight_t *attacker, const rotsFight_t *victim, float left );
+void G_RotsLogShot( const char *answer, int shooter, int target, int64_t tick, const char *plays, const vec3_t point );
 void G_RotsLogEnd( void );
+void G_RotsWatchFrame( const rotsData_t *data );
 
 typedef struct rotsFighter_s {
 	rotsFight_t			fight;		// with the state of the interpreter
@@ -71,6 +77,8 @@ static rotsData_t		*rotsData;
 static qboolean			rotsDataTried;
 static rotsFighter_t	*fighters[MAX_GENTITIES];		// made when first needed, kept until the map ends
 static rotsTrail_t		trails[MAX_GENTITIES][TRAIL_FRAMES];
+static int				numOn;							// fighters with a life; without one no frame costs anything
+static int				standInTold[MAX_CLIENTS];		// the reason a player has read already
 
 /*
 ===============================================================================
@@ -141,10 +149,12 @@ void G_RotsShutdown( void )
 	{
 		free( fighters[i] );
 		fighters[i] = NULL;
+		G_RotsKeys( i, "" );
 	}
 	BG_RotsFree( rotsData );
 	rotsData = NULL;
 	rotsDataTried = qfalse;
+	numOn = 0;
 	BG_RotsFreeRigs();
 }
 
@@ -292,9 +302,7 @@ void G_RotsBeforeSpawn( gentity_t *ent, char *userinfo )
 // What the player's own game says about itself. Without the same rots.dat it could not predict the moves.
 void G_RotsUserinfo( gentity_t *ent, const char *userinfo )
 {
-	const int	flags = atoi( Info_ValueForKey( userinfo, "taystJKcgflags" ) );
-
-	ent->client->pers.rotsSupport = (qboolean)( ( flags & TAYSTJK_CGFLAG_ROTS ) && G_RotsData()
+	ent->client->pers.rotsSupport = (qboolean)( G_RotsData()
 		&& atoi( Info_ValueForKey( userinfo, "rotsdat" ) ) == G_RotsDataSum() );
 }
 
@@ -314,6 +322,13 @@ static rotsFighter_t *Fighter( const gentity_t *ent )
 	rotsFighter_t	*fighter = fighters[ent->s.number];
 
 	return fighter && fighter->on ? fighter : NULL;
+}
+
+const rotsFight_t *G_RotsFight( int entity )
+{
+	const rotsFighter_t	*fighter = entity >= 0 && entity < MAX_GENTITIES ? fighters[entity] : NULL;
+
+	return fighter && fighter->on ? &fighter->fight : NULL;
 }
 
 const rotsPm_t *BG_RotsFighter( int entity )
@@ -392,6 +407,19 @@ static qboolean Is_ThereAMaster( void )
 	return qfalse;
 }
 
+// With an NPC on one side the teams of the NPCs count, in every mode of the game: a friend is as safe as somebody of the own
+// team. The game itself knows teams of players only. Who has made an NPC his enemy is no friend any more. In a scene of
+// "rots scene" everybody is an opponent.
+static qboolean Are_Friends( const gentity_t *one, const gentity_t *other )
+{
+	if ( G_RotsScene() || ( one->s.eType != ET_NPC && other->s.eType != ET_NPC ) || one->m_pVehicle || other->m_pVehicle
+		|| ( one->s.eType == ET_NPC && one->enemy == other ) || ( other->s.eType == ET_NPC && other->enemy == one ) )
+	{
+		return qfalse;
+	}
+	return (qboolean)( one->client->playerTeam == other->client->playerTeam && one->client->playerTeam != NPCTEAM_FREE );
+}
+
 // May one hurt the other by the modes of the game: duels, teams, protection after a spawn?
 qboolean G_RotsMayHurt( const gentity_t *attacker, const gentity_t *target )
 {
@@ -418,7 +446,24 @@ qboolean G_RotsMayHurt( const gentity_t *attacker, const gentity_t *target )
 	{
 		return qfalse;
 	}
-	return (qboolean)( g_friendlyFire.value != 0.0f || !OnSameTeam( (gentity_t *)attacker, (gentity_t *)target ) );
+	return (qboolean)( g_friendlyFire.value != 0.0f
+		|| ( !OnSameTeam( (gentity_t *)attacker, (gentity_t *)target ) && !Are_Friends( attacker, target ) ) );
+}
+
+// Where another fighter stood when his last tick ended. The original knows no place between two ticks: somebody who is just
+// being pulled to his partner would seem to be halfway, and the pair would turn to a wrong side. qfalse: another clock.
+static qboolean Place_AtTick( const rotsFighter_t *fighter, int64_t tick, rotsTrail_t *out )
+{
+	const int64_t		now = fighter->fight.sim.tick, last = ( now < tick ? now : tick ) - 1;
+	const rotsTick_t	*ticks = fighter->fight.ticks, *ended = &ticks[(uint64_t)last % ROTS_KEPT_TICKS];
+
+	if ( now > tick + SAME_CLOCK || now < tick - SAME_CLOCK || ended->tick != last )
+	{
+		return qfalse;
+	}
+	VectorCopy( ended->origin, out->origin );
+	out->yaw = now > tick ? ticks[(uint64_t)tick % ROTS_KEPT_TICKS].yaw : fighter->fight.sim.yaw;
+	return qtrue;
 }
 
 static qboolean Env_Other( void *user, int entity, rotsOther_t *out )
@@ -434,6 +479,7 @@ static qboolean Env_Other( void *user, int entity, rotsOther_t *out )
 		return qfalse;
 	}
 	ent = &g_entities[entity];
+	fighter = Fighter( ent );
 	// himself and the partner of a paired move: where they are now
 	if ( ( g_entities[world->entity].r.svFlags & SVF_BOT ) || entity == world->entity || ( asks && asks->fight.sim.partner == entity )
 		|| !Trail_At( entity, Com_Clampi( level.time - TRAIL_MSEC, level.time, world->time ), &place ) )
@@ -442,8 +488,11 @@ static qboolean Env_Other( void *user, int entity, rotsOther_t *out )
 		place.origin[2] += ent->r.mins[2];
 		VectorCopy( ent->client->ps.velocity, place.velocity );
 		place.yaw = ent->s.apos.trBase[YAW];
+		if ( fighter && entity != world->entity )
+		{
+			Place_AtTick( fighter, BG_RotsTickAt( world->time ), &place );
+		}
 	}
-	fighter = Fighter( ent );
 	memset( out, 0, sizeof( *out ) );
 	out->entity = entity;
 	VectorCopy( place.origin, out->origin );
@@ -627,9 +676,48 @@ static void Life_End( gentity_t *ent )
 		Ball_Remove( ent, fighter, i );
 	}
 	fighter->on = qfalse;
+	numOn--;
 }
 
 // The end of ClientSpawn and of NPC_Begin: from here on the player is a ROTS fighter, or none any more.
+// Whoever asked for such a body and got the ordinary one is told why, once for each reason.
+static void Explain_StandIn( gentity_t *ent )
+{
+	static const char *const	reasons[] = {
+		"", "they are switched off here (g_rotsCombat)", "the server has no " ROTS_DAT_PATH, "your game has no " ROTS_DAT_PATH "; tools/rots makes it from your copy",
+		"your " ROTS_DAT_PATH " is not the same as the server's; both need the same version of tools/rots", "this game mode does not allow them" };
+	const int	client = ent->s.number;
+	char		userinfo[MAX_INFO_STRING];
+	int			reason;
+
+	if ( client >= MAX_CLIENTS || ( ent->r.svFlags & SVF_BOT ) || ent->client->sess.sessionTeam == TEAM_SPECTATOR )
+	{
+		return;
+	}
+	trap->GetUserinfo( client, userinfo, sizeof( userinfo ) );
+	if ( !BG_RotsBody( Info_ValueForKey( userinfo, "model" ) ) )
+	{
+		reason = 0;
+	}
+	else if ( !G_RotsData() )
+	{
+		reason = g_rotsCombat.integer ? 2 : 1;
+	}
+	else if ( !ent->client->pers.rotsSupport )
+	{
+		reason = atoi( Info_ValueForKey( userinfo, "rotsdat" ) ) ? 4 : 3;
+	}
+	else
+	{
+		reason = 5;
+	}
+	if ( reason && reason != standInTold[client] )
+	{
+		trap->SendServerCommand( client, va( "print \"" S_COLOR_YELLOW "You play this body as an ordinary character, without the moves of Revenge of the Sith: %s.\n\"", reasons[reason] ) );
+	}
+	standInTold[client] = reason;
+}
+
 void G_RotsSpawn( gentity_t *ent )
 {
 	const rotsBody_t	*body = ent->client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime ? G_RotsBody( ent ) : NULL;
@@ -652,12 +740,20 @@ void G_RotsSpawn( gentity_t *ent )
 		fighter->fight.done = fighter->fight.sim.tick;
 		BG_RotsFightInit( &fighter->fight );
 		fighter->on = qtrue;
+		if ( !numOn++ )
+		{	// what is written there is from the last time somebody fought
+			memset( trails, 0, sizeof( trails ) );
+		}
 		G_RotsWriteHealth( ent, fighter );
 	}
 	G_RotsSetFlag( ent );
 	if ( fighter )
 	{
 		BG_RotsWriteState( &fighter->pm, &ent->client->ps );
+	}
+	else
+	{
+		Explain_StandIn( ent );
 	}
 }
 
@@ -684,8 +780,8 @@ void G_RotsSetFlag( gentity_t *ent )
 		}
 		ps->userInt3 = 0;
 		ps->activeForcePass = 0;
-		ps->rocketTargetTime = 0;
-		ent->s.pos.trDuration = ent->s.apos.trDuration = 0;
+		ps->rocketTargetTime = ps->rocketLockTime = 0;
+		ent->s.pos.trDuration = ent->s.apos.trDuration = ent->s.apos.trTime = 0;
 		if ( fighters[ent->s.number] && fighters[ent->s.number]->saberShown )
 		{
 			fighters[ent->s.number]->saberShown = qfalse;
@@ -699,6 +795,8 @@ void G_RotsDisconnect( int clientNum )
 {
 	Life_End( &g_entities[clientNum] );
 	Trail_Forget( clientNum );
+	G_RotsKeys( clientNum, "" );
+	standInTold[clientNum] = 0;
 }
 
 // A player who watches a ROTS fighter without the files for it sees the stand-in, and no numbers that mean nothing to them.
@@ -968,7 +1066,7 @@ static void Other_Pushed( gentity_t *attacker, gentity_t *target, int strength, 
 }
 
 // A player or NPC who fights by other rules: he defends himself by his own. qtrue: he has parried.
-static qboolean Rules_HitOther( void *user, const rotsHit_t *hit )
+static qboolean Hit_Other( const rotsHit_t *hit )
 {
 	gentity_t	*attacker = &g_entities[hit->attacker], *target = &g_entities[hit->victim];
 	vec3_t		point, dir;
@@ -1019,6 +1117,22 @@ static qboolean Rules_HitOther( void *user, const rotsHit_t *hit )
 		G_Knockdown( target );
 	}
 	return qfalse;
+}
+
+static qboolean Rules_HitOther( void *user, const rotsHit_t *hit )
+{
+	const rotsFighter_t	*attacker = Fighter( &g_entities[hit->attacker] );
+	const qboolean		parried = Hit_Other( hit );
+
+	(void)user;
+	if ( G_RotsLogs() && attacker )
+	{	// the victim's health is Jedi Academy's here
+		rotsHit_t	shown = *hit;
+
+		shown.blocked = parried;
+		G_RotsLogHit( rotsData, &shown, judged ? judged : attacker->fight.sim.tick - 1, &attacker->fight, NULL, g_entities[hit->victim].health );
+	}
+	return parried;
 }
 
 // The wave of a push, as Jedi Academy draws it.
@@ -1184,6 +1298,10 @@ int G_RotsBlocks( gentity_t *self, const vec3_t point, qboolean projectile, int 
 	{
 		return 0;
 	}
+	if ( attackStrength <= 0 )
+	{	// a blade that only touches is stopped, but starts no parry
+		return 1;
+	}
 	return Struck( self, ENTITYNUM_NONE, point, Com_Clampi( 1, 3, attackStrength ), 0.0f, qtrue );
 }
 
@@ -1191,6 +1309,20 @@ static qboolean Is_Bolt( int means )
 {
 	return (qboolean)( means == MOD_BRYAR_PISTOL || means == MOD_BRYAR_PISTOL_ALT || means == MOD_BLASTER || means == MOD_BOWCASTER
 		|| means == MOD_REPEATER || means == MOD_FLECHETTE );
+}
+
+// A blade that rests against somebody or comes back from its swing takes some health in the systems of Jedi Academy and
+// Jedi Knight 2. Many times a second: with a reaction for each touch the fighter could not move any more.
+static qboolean Only_Touches( const gentity_t *attacker, int means )
+{
+	const playerState_t	*ps = &attacker->client->ps;
+
+	if ( means != MOD_SABER || ps->saberInFlight )
+	{
+		return qfalse;
+	}
+	return g_jk2_102sabersystem.integer ? (qboolean)!BG_SaberInAttack_JK2( ps->saberMove )
+		: (qboolean)( !BG_SaberInAttack( ps->saberMove ) && !BG_SaberInSpecial( ps->saberMove ) );
 }
 
 /*
@@ -1213,7 +1345,7 @@ int G_RotsTakes( gentity_t *target, const gentity_t *attacker, int take, int mea
 	}
 	scaled = take * g_rotsDamageFromOthers.value;
 	power = take >= 80 ? 4 : take >= 45 ? 3 : take >= 20 ? 2 : 1;
-	if ( means != MOD_FORCE_DARK && Struck( target, attacker->s.number, attacker->client->ps.origin, power, scaled, Is_Bolt( means ) ) )
+	if ( means != MOD_FORCE_DARK && !Only_Touches( attacker, means ) && Struck( target, attacker->s.number, attacker->client->ps.origin, power, scaled, Is_Bolt( means ) ) )
 	{	// a bolt that comes through a held block does nothing in the original
 		return 0;
 	}
@@ -1353,12 +1485,23 @@ qboolean G_RotsShotTouches( gentity_t *target, gentity_t *shot, const vec3_t nor
 	rotsShot_t		mode;
 	gentity_t		*te;
 
-	if ( !fighter || !( word & SHOT_ASKED ) || SHOT_BY( word ) != target->s.number || SHOT_MODE( word ) == ROTSSHOT_HITS )
+	if ( !fighter )
 	{
 		return qfalse;
 	}
 	rules = Rules_Env();
-	mode = BG_RotsShot( rotsData, &rules, &fighter->fight, qtrue, SHOT_MODE( word ), shot->s.pos.trDelta );
+	mode = ROTSSHOT_HITS;
+	if ( ( word & SHOT_ASKED ) && SHOT_BY( word ) == target->s.number && SHOT_MODE( word ) != ROTSSHOT_HITS )
+	{
+		mode = BG_RotsShot( rotsData, &rules, &fighter->fight, qtrue, SHOT_MODE( word ), shot->s.pos.trDelta );
+	}
+	if ( G_RotsLogs() )
+	{
+		static const char	*const	answers[] = { "hits", "turned aside", "back", "perfect", "super" };
+
+		G_RotsLogShot( mode < (int)ARRAY_LEN( answers ) ? answers[mode] : "?", shot->r.ownerNum, target->s.number, fighter->fight.sim.tick,
+			BG_RotsSequenceName( rotsData, fighter->fight.sim.cls, fighter->fight.sim.slot ), shot->r.currentOrigin );
+	}
 	if ( mode == ROTSSHOT_HITS || ( mode != ROTSSHOT_SUPER && Shot_Kind( shot ) == SHOT_HEAVY ) )
 	{
 		return qfalse;
@@ -1649,6 +1792,25 @@ float G_RotsYaw( const gentity_t *ent )
 	return fighter ? fighter->fight.sim.yaw : ent->client->ps.viewangles[YAW];
 }
 
+// Somebody has been put elsewhere: he looks where the new place turns him, lets go of everybody, and his blades cut nothing
+// on the way there.
+void G_RotsTeleported( gentity_t *ent )
+{
+	rotsFighter_t	*fighter = Fighter( ent );
+
+	if ( fighter && rotsData )
+	{
+		const rotsRulesEnv_t	rules = Rules_Env();
+		rotsSim_t				*sim = &fighter->fight.sim;
+
+		BG_RotsFightLeave( rotsData, &rules, &fighter->fight );
+		sim->yaw = sim->yawBefore = sim->stickYaw = sim->wantYaw = ent->client->ps.viewangles[YAW];
+		sim->bladesFresh |= sim->bladesOn;
+		sim->limbsFresh |= sim->limbsOn;
+		Trail_Forget( ent->s.number );
+	}
+}
+
 // Who strikes gives up the protection he has had since he appeared, as with the weapons of Jedi Academy.
 static void Protection_End( gentity_t *ent, const rotsSim_t *sim )
 {
@@ -1665,8 +1827,9 @@ void G_RotsEndFrame( void )
 {
 	int	i;
 
-	if ( !rotsData )
+	if ( !rotsData || !numOn )
 	{
+		numFighting = 0;
 		return;
 	}
 	for ( i = 0; i < level.num_entities; i++ )
@@ -1696,6 +1859,7 @@ void G_RotsEndFrame( void )
 			G_RotsWriteHealth( &g_entities[i], fighter );
 		}
 	}
+	G_RotsWatchFrame( rotsData );
 }
 
 /*
@@ -1744,22 +1908,44 @@ static void List_Fighters( void )
 	}
 }
 
-// Starts a sequence for a player, to look at it. Needs cheats.
-static void Play_Sequence( int entity, const char *name )
+// The fighter a command is meant for: a player number, or the type of an NPC. The commands that need one need cheats too.
+static rotsFighter_t *Fighter_Named( const char *name )
 {
-	rotsFighter_t	*fighter = entity >= 0 && entity < MAX_GENTITIES ? fighters[entity] : NULL;
-	const int		number = BG_RotsNameByText( rotsData, name );
-	rotsRulesEnv_t	rules;
-	int				slot;
+	int	entity = atoi( name ), i;
 
 	if ( !sv_cheats.integer )
 	{
 		trap->Print( "This needs cheats (devmap).\n" );
-		return;
+		return NULL;
 	}
-	if ( !fighter || !fighter->on || number < 0 )
+	for ( i = MAX_CLIENTS; i < level.num_entities && !Q_isanumber( name ); i++ )
 	{
-		trap->Print( fighter && fighter->on ? "There is no sequence %s.\n" : "%s: that player is no ROTS fighter.\n", name );
+		if ( g_entities[i].inuse && g_entities[i].client && g_entities[i].health > 0 && g_entities[i].NPC_type
+			&& !Q_stricmp( g_entities[i].NPC_type, name ) )
+		{
+			entity = i;
+			break;
+		}
+	}
+	if ( !name[0] || i == level.num_entities || entity < 0 || entity >= MAX_GENTITIES || !fighters[entity] || !fighters[entity]->on
+		|| g_entities[entity].health <= 0 )
+	{
+		trap->Print( "%s is no ROTS fighter.\n", name );
+		return NULL;
+	}
+	return fighters[entity];
+}
+
+// Starts a sequence, to look at it.
+static void Play_Sequence( rotsFighter_t *fighter, const char *name )
+{
+	const int		number = BG_RotsNameByText( rotsData, name );
+	rotsRulesEnv_t	rules;
+	int				slot;
+
+	if ( number < 0 )
+	{
+		trap->Print( "There is no sequence %s.\n", name );
 		return;
 	}
 	slot = BG_RotsSlotByName( rotsData, fighter->fight.sim.cls, number );
@@ -1770,7 +1956,74 @@ static void Play_Sequence( int entity, const char *name )
 	}
 }
 
-// rots | rots incomplete [class] | rots play <player number> <sequence> | rots log [name]
+// For scenes: the fighter lies on the back, or one more blow ends this life.
+void G_RotsBringDown( int entity, qboolean lies )
+{
+	rotsFighter_t	*fighter = fighters[entity];
+
+	if ( !fighter || !fighter->on )
+	{
+		return;
+	}
+	if ( lies )
+	{
+		Play_Sequence( fighter, "Fall_Land_OnBack" );
+	}
+	else
+	{
+		fighter->fight.sim.health = 1.0f;
+		G_RotsWriteHealth( &g_entities[entity], fighter );
+	}
+}
+
+// A new life on the floor at this place, for scenes that shall begin alike.
+static void Place_Fighter( int entity, float x, float y, float yaw )
+{
+	gentity_t	*ent = &g_entities[entity];
+	vec3_t		origin, below, angles;
+	trace_t		trace;
+
+	VectorSet( origin, x, y, ent->client->ps.origin[2] + 32.0f );
+	VectorSet( below, x, y, origin[2] - 1024.0f );
+	VectorSet( angles, 0.0f, yaw, 0.0f );
+	trap->Trace( &trace, origin, ent->r.mins, ent->r.maxs, below, entity, MASK_PLAYERSOLID, qfalse, 0, 0 );
+	if ( trace.startsolid || trace.fraction >= 1.0f )
+	{
+		trap->Print( "There is no room at %.0f %.0f.\n", x, y );
+		return;
+	}
+	trap->UnlinkEntity( (sharedEntity_t *)ent );
+	VectorCopy( trace.endpos, ent->client->ps.origin );
+	ent->client->ps.eFlags ^= EF_TELEPORT_BIT;
+	SetClientViewAngle( ent, angles );
+	G_RotsSpawn( ent );
+	BG_PlayerStateToEntityState( &ent->client->ps, &ent->s, qtrue );
+	ent->s.eType = entity < MAX_CLIENTS ? ET_PLAYER : ET_NPC;
+	VectorCopy( ent->client->ps.origin, ent->r.currentOrigin );
+	trap->LinkEntity( (sharedEntity_t *)ent );
+}
+
+// Everybody but the players goes away at once, bodies too, and who comes from now on does nothing without keys.
+static void Set_Scene( qboolean on )
+{
+	int	i;
+
+	if ( !sv_cheats.integer )
+	{
+		trap->Print( "This needs cheats (devmap).\n" );
+		return;
+	}
+	for ( i = MAX_CLIENTS; i < level.num_entities; i++ )
+	{
+		if ( g_entities[i].inuse && g_entities[i].client && g_entities[i].s.eType == ET_NPC && !g_entities[i].m_pVehicle )
+		{
+			G_FreeEntity( &g_entities[i] );
+		}
+	}
+	G_RotsStandStill( on );
+}
+
+// rots | rots incomplete [class] | rots log [name] | rots play <who> <sequence> | rots place <who> <x> <y> <yaw> | rots keys <who> [keys] | rots scene [0]
 void Svcmd_Rots_f( void )
 {
 	char	what[MAX_TOKEN_CHARS], first[MAX_TOKEN_CHARS], second[MAX_TOKEN_CHARS];
@@ -1789,7 +2042,38 @@ void Svcmd_Rots_f( void )
 	}
 	else if ( !Q_stricmp( what, "play" ) )
 	{
-		Play_Sequence( atoi( first ), second );
+		rotsFighter_t	*fighter = Fighter_Named( first );
+
+		if ( fighter )
+		{
+			Play_Sequence( fighter, second );
+		}
+	}
+	else if ( !Q_stricmp( what, "place" ) )
+	{
+		const rotsFighter_t	*fighter = Fighter_Named( first );
+
+		if ( fighter )
+		{
+			char	y[MAX_TOKEN_CHARS], yaw[MAX_TOKEN_CHARS];
+
+			trap->Argv( 4, y, sizeof( y ) );
+			trap->Argv( 5, yaw, sizeof( yaw ) );
+			Place_Fighter( fighter->fight.sim.entity, atof( second ), atof( y ), atof( yaw ) );
+		}
+	}
+	else if ( !Q_stricmp( what, "keys" ) )
+	{
+		const rotsFighter_t	*fighter = Fighter_Named( first );
+
+		if ( fighter )
+		{
+			G_RotsKeys( fighter->fight.sim.entity, ConcatArgs( 3 ) );
+		}
+	}
+	else if ( !Q_stricmp( what, "scene" ) )
+	{
+		Set_Scene( (qboolean)( !first[0] || atoi( first ) ) );
 	}
 	else if ( !Q_stricmp( what, "log" ) )
 	{

@@ -26,12 +26,14 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "ghoul2/G2.h"
 #include "bg_saga.h"
 #include "bg_animremap.h"
+#include "bg_rootmotion.h"
 
 // g_client.c -- client functions that don't happen every frame
 
 typedef struct { // Niksata Edit
 	char modelName[MAX_QPATH];
 	float scale;
+	float box;	// height of the box as a share of the usual one, 0: the file does not say
 } modelScaleEntry_t;
 
 static modelScaleEntry_t scaleEntries[256];
@@ -2447,11 +2449,12 @@ void LoadModelScaleConfig(void) {
 					// Skip comments and empty lines
 					if (lineBuffer[0] != '/' && lineBuffer[0] != '#' && lineBuffer[0] != '\0' && lineBuffer[0] != ' ') {
 						char modelNameToken[MAX_QPATH];
-						float scale;
+						float scale, box = 0.0f;
 
-						if (sscanf(lineBuffer, "%s %f", modelNameToken, &scale) == 2) {
+						if (sscanf(lineBuffer, "%63s %f %f", modelNameToken, &scale, &box) >= 2) {
 							Q_strncpyz(scaleEntries[numScaleEntries].modelName, modelNameToken, MAX_QPATH);
 							scaleEntries[numScaleEntries].scale = scale;
+							scaleEntries[numScaleEntries].box = box > 0.0f ? Com_Clamp(0.4f, 2.0f, box) : 0.0f;
 							Com_Printf("ModelScale: Loaded %s with scale %.2f\n", modelNameToken, scale);
 							numScaleEntries++;
 						}
@@ -2495,6 +2498,34 @@ float GetModelScale(const char* modelName) {
 	return 1.0f; // Default scale
 }
 
+// Second number of a line: how high the player's box and his eyes are, 1 = as every player's, whatever size the model is
+// drawn in. 0 without it.
+static float GetModelBox(const char *modelName) {
+	int i;
+
+	if (!scaleConfigLoaded)
+		LoadModelScaleConfig();
+	for (i = 0; i < numScaleEntries; i++) {
+		if (Q_stricmp(scaleEntries[i].modelName, modelName) == 0)
+			return scaleEntries[i].box;
+	}
+	return 0.0f;
+}
+
+// The box counts from the floor (DEFAULT_MINS_2), its width stays. Not in races, not for Tribes classes, not under the rules
+// of JK2 1.02. The heights go to the client in the player state, so he predicts them.
+static qboolean G_ModelBoxHeights( gentity_t *ent, const char *model, int *stand, int *crouch ) {
+	const float box = GetModelBox( model );
+
+	if ( box <= 0.0f || JK2SABER() || ent->client->sess.raceMode || ent->client->pers.tribesClass || BG_IsRots( &ent->client->ps ) )
+		return qfalse;
+	*stand = (int)( ( DEFAULT_MAXS_2 - DEFAULT_MINS_2 ) * box + 0.5f ) + DEFAULT_MINS_2;
+	*crouch = (int)( ( CROUCH_MAXS_2 - DEFAULT_MINS_2 ) * box + 0.5f ) + DEFAULT_MINS_2;
+	if ( *crouch < 0 )
+		*crouch = 0;	// the network sends no negative heights
+	return qtrue;
+}
+
 // modelscale.cfg for a player: the scale the client draws (iModelScale) and the server's box. Used at spawn
 // and when the model changes in game. The config names models without a skin, so "kyle/default" looks
 // up "kyle". A live player whose bigger box would not fit where he stands gets it on a later frame.
@@ -2502,6 +2533,8 @@ void G_ApplyPlayerModelScale( gentity_t *ent, const char *modelWithSkin, qboolea
 	char model[MAX_QPATH];
 	char *slash;
 	float scale;
+	int stand = DEFAULT_MAXS_2, crouch = CROUCH_MAXS_2;
+	qboolean ownBox;
 	vec3_t mins, maxs;
 	if ( !ent || !ent->client ) {
 		return;
@@ -2513,8 +2546,12 @@ void G_ApplyPlayerModelScale( gentity_t *ent, const char *modelWithSkin, qboolea
 	}
 	scale = GetModelScale( model ); // also with the JK2 1.02 saber system (the user's modelscale.cfg is not part of the 1.02 rules)
 	ent->client->ps.iModelScale = (int)( scale * 100.0f );
-	VectorScale( playerMins, scale, mins );
-	VectorScale( playerMaxs, scale, maxs );
+	ownBox = G_ModelBoxHeights( ent, model, &stand, &crouch );
+	VectorScale( playerMins, ownBox ? 1.0f : scale, mins );
+	VectorScale( playerMaxs, ownBox ? 1.0f : scale, maxs );
+	if ( ownBox ) {
+		maxs[2] = stand;
+	}
 	if ( !setBoxNow && ent->client->sess.sessionTeam != TEAM_SPECTATOR && ent->health > 0 && !ent->client->ps.m_iVehicleNum ) {
 		trace_t tr;
 		trap->Trace( &tr, ent->client->ps.origin, mins, maxs, ent->client->ps.origin, ent->s.number, ent->clipmask ? ent->clipmask : MASK_PLAYERSOLID, qfalse, 0, 0 );
@@ -2525,6 +2562,11 @@ void G_ApplyPlayerModelScale( gentity_t *ent, const char *modelWithSkin, qboolea
 	}
 	VectorCopy( mins, ent->r.mins );
 	VectorCopy( maxs, ent->r.maxs );
+	if ( ownBox || ent->client->modelScaleOwnBox ) { // (back to the usual heights with a model that says nothing)
+		ent->client->ps.standheight = stand;
+		ent->client->ps.crouchheight = crouch;
+	}
+	ent->client->modelScaleOwnBox = ownBox;
 	ent->client->modelScaleBoxPending = qfalse;
 	if ( ent->r.linked ) {
 		trap->LinkEntity( (sharedEntity_t *)ent );
@@ -2960,6 +3002,8 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 	Q_strcat(buf, sizeof(buf), va("t\\%i\\", client->sess.sessionTeam));
 	Q_strcat(buf, sizeof(buf), va("model\\%s\\", model));
 	G_AnimRemap_SetClientModel(clientNum, model);
+	if (BG_RootMotion_ClientSet(clientNum, model))
+		Q_strcat(buf, sizeof(buf), "rm\\1\\"); // this server has the ways of the model's animations: the client may predict them
 	if (gender == GENDER_FEMALE)	Q_strcat(buf, sizeof(buf), va("ds\\%c\\", 'f'));
 	else							Q_strcat(buf, sizeof(buf), va("ds\\%c\\", 'm'));
 	Q_strcat(buf, sizeof(buf), va("st\\%s\\", client->pers.saber1));
@@ -3673,6 +3717,18 @@ animation_t *G_AnimRemap_Pmove(gentity_t *ent)
 {
 	animRemapCache_t *c = G_AnimRemap_Cached(ent);
 	return c ? c->pmove : bgAllAnims[ent->localAnimIndex].anims;
+}
+
+// Ways that the animations of this character's own skeleton bring (rootmotion.cfg), NULL for all others
+const bgRootSet_t *G_AnimRemap_RootMotion(gentity_t *ent)
+{
+	if (!g_rootMotion.integer || !ent->client)
+		return NULL;
+	if (ent->localAnimIndex > 0) // computer-controlled characters play their own animation set
+		return BG_RootMotion_AnimSet(ent->localAnimIndex);
+	if (!g_permodelanims.integer || ent->s.number >= MAX_CLIENTS)
+		return NULL;
+	return BG_RootMotion_ClientSet(ent->s.number, g_animRemapModel[ent->s.number]);
 }
 
 void G_UpdateClientAnims(gentity_t *self, float animSpeedScale)

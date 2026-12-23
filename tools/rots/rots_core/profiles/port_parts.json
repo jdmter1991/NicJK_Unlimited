@@ -1,0 +1,42 @@
+{
+  "about": "Parts of a body for 'rots.py port'. A part has the name of the bone of Jedi Academy's humanoid; {s} is l or r, {S} is L or R. to: bones of the game, the first one there takes the part. also: further bones that turn with it; how the weights are shared is in port_skin.py. words: how other skeletons call it. late: words that count only when nothing better is there.",
+  "parts": {
+    "pelvis":        {"to": ["root_pelvis_g", "root_g"], "also": ["root_g"], "words": ["pelvis", "hips"], "late": ["hip", "rootpelvis"]},
+    "lower_lumbar":  {"to": ["root_g"], "also": ["spine1_g"], "words": ["lowerlumbar", "lowerback", "abdomen", "waist"]},
+    "upper_lumbar":  {"to": ["spine2_g"], "words": ["upperlumbar"]},
+    "thoracic":      {"to": ["spine3_g"], "words": ["thoracic", "upperchest", "ribcage"], "late": []},
+    "cervical":      {"to": ["neck_g"], "words": ["cervical", "neck"]},
+    "cranium":       {"to": ["head_g"], "words": ["cranium", "head", "skull", "face"]},
+    "ceyebrow":      {"to": ["head_g"], "words": ["ceyebrow", "eyebrow"]},
+    "jaw":           {"to": ["f_jaw_g", "head_g"], "words": ["jaw", "chin", "fcjaw"]},
+    "{s}eye":        {"to": ["f_eye_{S}_g", "head_g"], "words": ["eye", "fceye"]},
+    "{s}blip2":      {"to": ["f_lowerLip_{S}_g", "f_jaw_g", "head_g"], "words": ["blip"]},
+    "{s}tlip2":      {"to": ["f_upperLip_{S}_g", "head_g"], "words": ["tlip"]},
+
+    "{s}clavical":   {"to": ["clav_{S}_g", "spine3_g"], "words": ["clavical", "clavicle", "collar", "clav", "collarbone"], "late": ["shoulder"]},
+    "{s}humerus":    {"to": ["shoulder_{S}_g"], "words": ["humerus", "humerous", "upperarm", "armupper", "uparm", "bicep"], "late": ["shoulder", "arm"]},
+    "{s}humerusX":   {"to": ["shoulder_{S}_g"], "words": ["humerusx", "shouldertwist", "upperarmtwist", "blendshoulder"]},
+    "{s}radius":     {"to": ["elbow_{S}_g"], "words": ["radius", "lowerarm", "armlower", "forearm", "elbow", "loarm"]},
+    "{s}radiusX":    {"to": ["forearmTwist_{S}_g", "elbow_{S}_g"], "words": ["radiusx", "forearmtwist", "ulna", "foretwist"]},
+    "{s}hand":       {"to": ["wrist_{S}_g"], "words": ["hand", "wrist", "carpal"]},
+
+    "{s}femurYZ":    {"to": ["hip_{S}_g"], "words": ["femuryz", "femur", "femer", "thigh", "upleg", "upperleg", "legupper"], "late": ["hip"]},
+    "{s}femurX":     {"to": ["hip_{S}_g"], "words": ["femurx", "hiptwist", "thightwist"]},
+    "{s}tibia":      {"to": ["knee_{S}_g"], "words": ["tibia", "knee", "calf", "calve", "shin", "lowerleg", "leglower"], "late": ["leg"]},
+    "{s}talus":      {"to": ["ankle_{S}_g"], "also": ["toe_{S}_g", "foot_{S}_g"], "words": ["talus", "ankle"], "late": ["foot", "feet"]},
+    "{s}tarsal":     {"to": ["toe_{S}_g", "toe_01_{S}_g", "ankle_{S}_g"], "words": ["tarsal", "toe", "ball"], "late": ["heel", "foot"]},
+    "{s}tail":       {"to": ["hip_{S}_g"], "words": []}
+  },
+  "fingers": {
+    "d1": {"to": ["thumb{n}_{S}_g"], "words": ["thumb"]},
+    "d2": {"to": ["index{n}_{S}_g"], "words": ["index", "top"]},
+    "d4": {"to": ["middle{n}_{S}_g", "index{n}_{S}_g"], "words": ["middle", "ring", "pinky", "pink", "little", "fingers", "inside", "outside"]}
+  },
+  "digits": {"d1": "d1", "d2": "d2", "d3": "d4", "d4": "d4", "d5": "d4"},
+  "same": {"face": "cranium", "head_tag": "cranium", "motion": "pelvis", "rhang_tag_bone": "rhand", "lhang_tag_bone": "lhand",
+           "mc7": "rhand", "mc5": "lhand", "leftwristx": "lhand", "leftwristy": "lradiusX"},
+  "trunk": ["spine", "back", "chest", "torso", "rootspine", "stomach", "body", "upperbody"],
+  "noise": ["bone", "bip", "biped", "valvebiped", "mixamorig", "g", "jnt", "joint", "base", "end", "mid", "finger"],
+  "needed": ["lhumerus", "lradius", "rhumerus", "rradius", "rhand", "lfemurYZ", "ltibia", "ltalus", "rfemurYZ", "rtibia", "rtalus"],
+  "wished": {"cranium": "no bone for the head: it moves with the chest", "lhand": "no bone for the left hand: it moves with the forearm"}
+}

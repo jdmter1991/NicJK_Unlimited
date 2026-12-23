@@ -53,6 +53,7 @@ typedef struct
 	int			previous_waterlevel;
 
 	qboolean	clipped;
+	int			legsTimerBefore;	// legsTimer at the start of this move (PM_RootMotion)
 } pml_t;
 
 
@@ -215,6 +216,14 @@ void BG_CycleInven(playerState_t *ps, int direction);
 #define NJK_MANUALBLOCK_ALLOWED() ( g_manualBlock.integer != 0 )
 #else
 #define NJK_MANUALBLOCK_ALLOWED() ( cgs.manualBlock != 0 )
+#endif
+
+// Ways of animations (bg_rootmotion.h): 0 off, 1 as the animation has them, 2 at Jedi Academy's distance where its own code
+// moves the player (g_rootMotion, clients: the server info)
+#ifdef _GAME
+#define NJK_ROOTMOTION()		( g_rootMotion.integer )
+#else
+#define NJK_ROOTMOTION()		( cgs.rootMotion )
 #endif
 typedef enum {
 	SABER_BLOCK_INPUT_SHARED,

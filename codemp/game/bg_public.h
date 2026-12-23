@@ -79,6 +79,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define	MINS_Z				-24
 #define	DEFAULT_VIEWHEIGHT	(DEFAULT_MAXS_2+STANDARD_VIEWHEIGHT_OFFSET)//26
 #define CROUCH_VIEWHEIGHT	(CROUCH_MAXS_2+STANDARD_VIEWHEIGHT_OFFSET)//12
+
+// a player whose model has a box of its own (second number in modelscale.cfg): his eyes are at its height too
+qboolean BG_HasModelBox( const struct playerState_s *ps );
 #define	DEAD_VIEWHEIGHT		-16
 
 #define MAX_CLIENT_SCORE_SEND 20
@@ -656,7 +659,6 @@ extern int bgForcePowerCost[NUM_FORCE_POWERS][NUM_FORCE_POWER_LEVELS];
 // TaystJK cgame capabilities advertised to the game through userinfo.
 // Third-party cgame forks MUST use their own userinfo cvar and bit namespace.
 #define TAYSTJK_CGFLAG_SCORE_DEATHS         (1<<0)
-#define TAYSTJK_CGFLAG_ROTS                 (1<<1)	// NicJK: can play and predict ROTS fighters, its rots.dat is userinfo "rotsdat"
 
 #define _SPPHYSICS 1
 #define _COOP 1
@@ -771,6 +773,7 @@ typedef struct pmove_s {
 	int			noSpecMove;
 
 	animation_t	*animations;
+	const struct bgRootSet_s	*rootMotion;	// ways that the animations of the model's own skeleton bring, else NULL (bg_rootmotion.h)
 
 	float		xyspeed;
 

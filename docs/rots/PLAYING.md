@@ -44,14 +44,17 @@ The fighter turns to the target by itself. Directions count from the camera.
   flies back to the shooter.
 * **On the ground:** any key gets you up; press attack while you rise for a cut.
 * **An enemy with little health** can be finished with the critical attack.
-* **The rating** (red bar) grows with hits and shrinks with time. When it is full you break every block for 20 seconds.
+* **General Grievous** has two more arms. The key for throwing the saber parts them: four blades, but his Force runs down, and when it is
+  empty he folds them again.
+* **The rating** (the thin bar with a word above it, on the right) grows with hits and shrinks with time. When it is full it turns orange, and you
+  break every block for 20 seconds.
 
-The blue bar is the Force, which fills up again by itself.
+The Force fills up again by itself.
 
 ## Computer opponents
 
     npc spawn rots_obi                    an enemy
-    npc spawn rots_obi_ally               a friend
+    npc spawn rots_obi_ally               a friend: neither hurts the other, unless the host allows it (`g_friendlyFire 1`)
     addbot "ROTS Obi-Wan Kenobi" 5        a bot; the last number is its skill, 1 to 5
 
 All characters are in the menu of bots too; their names begin with "ROTS". A bot with another name fights with these rules when it
@@ -68,9 +71,13 @@ With cheats (`devmap`), on the server's console. `WHO` is a player number or the
     rots keys WHO 20 fast, 45 fast, 70 strong, 90 +block, 150 -block, 160 stick 180
                                   a computer opponent presses these keys at these ticks (60 a second) and nothing else;
                                   "rots keys WHO" gives the control back
-    rots scene                    takes all NPCs away; new ones stand still until "rots keys" or "rots scene 0"
-    rots log NAME                 writes every tick and every blow into tables, until "rots log"
+    rots scene                    takes all NPCs away; new ones stand still until "rots keys" or "rots scene 0",
+                                  and everybody is an opponent of everybody
+    rots log NAME                 writes every tick and every blow into tables, until "rots log";
+                                  the window of the tools shows them (README.md, "Fighters")
     cg_rotsDebug 1                shows the state of your fighter and of the target
+    cg_rotsDebug 2                prints every effect and sound that a move orders
+    rots_shows                    lists the effects and sounds of the original that look different here, or are left out
 
 The keys are `fast`, `strong`, `jump`, `block`, `grasp`, `critical`, `stun`, `throw`, `stick` with an angle (0 = towards the target, 90 = right,
 -1000 = let go), and for tests `weak` (almost dead) and `lies` (falls down).

@@ -40,6 +40,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define FORCE_RANGE				600.0f		// game units
 #define FORCE_ARC				90.0f		// degrees, whole
 #define HOLD_RANGE				612.0f
+#define FLING_GRAVITY			192.0f		// half of it: the thrown one is counted to come down at the end, but falls earlier
+#define HELD_DROP				36.0f		// from the height he is held at
 #define TENTH					( ROTS_TICKS / 10 )
 
 typedef enum {
@@ -49,7 +51,8 @@ typedef enum {
 	TYPE_THIRD,
 	TYPE_SHOT,
 	TYPE_FIFTH,
-	TYPE_PAIR
+	TYPE_PAIR,
+	TYPE_BALL			// a shock wave or a flying ball; 0 in the original
 } damageType_t;
 
 typedef struct rotsBlast_s {	// a spawned volume whose move has no row of its own
@@ -65,6 +68,7 @@ typedef struct rotsBlast_s {	// a spawned volume whose move has no row of its ow
 #define ORDER_PARTNER_PLAY	0x174B40
 #define DEEPEST_ORDER		4			// a sequence can start the partner's, and that one something of its own
 #define PAIR_FRESH			2			// ticks: his own sequence may be ordered a moment after the grab
+#define PAIR_ALONE			5			// ticks that somebody plays one half of a pair without the other
 
 typedef struct rotsRules_s {	// what every step needs
 	const rotsData_t		*data;
@@ -81,6 +85,15 @@ SMALL HELPERS
 
 static qboolean Flag( const uint32_t flags[2], int flag ) {
 	return flags[flag >> 5] >> ( flag & 31 ) & 1 ? qtrue : qfalse;
+}
+
+// He plays one half of a sequence made for two and nobody has let go.
+static qboolean In_Pair( const rotsFight_t *fight ) {
+	return Flag( fight->sim.flags, ROTSQ_GRAB ) || Flag( fight->sim.flags, ROTSQ_GRAB_REACT ) ? qtrue : qfalse;
+}
+
+static void Goes_On_Alone( rotsFight_t *fight ) {
+	fight->sim.flags[0] &= ~( 1u << ROTSQ_GRAB | 1u << ROTSQ_GRAB_REACT );
 }
 
 static qboolean Victim_Listed( const uint32_t *victims, int entity ) {
@@ -223,6 +236,7 @@ static qboolean Start( const rotsRules_t *rules, rotsFight_t *fight, int slot, i
 	if ( slot < 0 || slot == ROTS_NONE ) {
 		return qfalse;
 	}
+	fight->sim.numQueued = 0;		// what he has asked for before would still come first (0x49D860): this has the last word
 	memset( &link, 0, sizeof( link ) );
 	link.slot = (uint16_t)slot;
 	link.kind = ROTSLINK_REACTION;
@@ -235,6 +249,8 @@ static qboolean Start( const rotsRules_t *rules, rotsFight_t *fight, int slot, i
 		return qfalse;
 	}
 	Rewrite( rules, fight );
+	fight->begunFor = (int16_t)target;
+	fight->begunTick = rules->tick;
 	Asked_Run( rules, fight, &asked );
 	return qtrue;
 }
@@ -436,15 +452,14 @@ static float Table_Damage( int value, const rotsBlow_t *blow ) {
 	return value == -1 ? normal : normal * -( value + 1 ) * 0.01f;		// below -1: percent
 }
 
-// 0x158930, 0x269A90. Versus sets the resistance against the types 1 to 6 to -1, so they count twice; what a script
-// makes immune stays immune.
+// 0x269A90
 static float Resisted_Damage( const rotsSim_t *victim, int type, float damage ) {
 	const float	resistance = type >= 0 && type < (int)ARRAY_LEN( victim->resist ) ? victim->resist[type] : 0.0f;
 
 	if ( damage <= 0.0f || resistance >= 1.0f ) {
 		return 0.0f;
 	}
-	return type >= TYPE_SABER && type <= TYPE_PAIR ? damage * 2.0f : damage * ( 1.0f - resistance );
+	return damage * ( 1.0f - resistance );
 }
 
 static qboolean Move_Fits( const rotsData_t *data, const rotsReactSet_t *set, int attack, int number ) {
@@ -460,7 +475,7 @@ static qboolean Move_Fits( const rotsData_t *data, const rotsReactSet_t *set, in
 	return qfalse;
 }
 
-static qboolean Rule_Fits( const rotsData_t *data, const rotsBlow_t *blow, const rotsReactSet_t *set, const rotsReact_t *rule, qboolean body, uint32_t category, const rotsAnswer_t *answer ) {
+static qboolean Rule_Fits( const rotsData_t *data, const rotsBlow_t *blow, const rotsReactSet_t *set, const rotsReact_t *rule, qboolean body, uint32_t category ) {
 	if ( body ) {
 		if ( rule->levels && !( rule->levels >> Com_Clampi( 1, 15, blow->power ) & 1 ) ) {
 			return qfalse;
@@ -493,12 +508,10 @@ static qboolean Rule_Fits( const rotsData_t *data, const rotsBlow_t *blow, const
 	if ( ( rule->conditions & ROTSW_CRITICAL ) && !blow->victim->critical ) {
 		return qfalse;
 	}
-	if ( rule->conditions & ROTSW_ZERO_HEALTH ) {
-		const int	value = answer->damage != -1 ? answer->damage : rule->damage;
-
-		if ( blow->victim->health - Resisted_Damage( blow->victim, blow->damageType, Table_Damage( value, blow ) ) > 0.0f ) {
-			return qfalse;
-		}
+	// 0x1539B0, 0x346430: the damage as the row or the rule has it, not what the resistance makes of it. In a duel, where blows
+	// count twice, many a deadly one has the reaction of any other, and he falls when that is over.
+	if ( ( rule->conditions & ROTSW_ZERO_HEALTH ) && blow->victim->health - Table_Damage( rule->damage, blow ) > 0.0f ) {
+		return qfalse;
 	}
 	return qtrue;
 }
@@ -555,7 +568,7 @@ static void Sets_Ask( const rotsData_t *data, const rotsBlow_t *blow, int first,
 		for ( j = 0; j < set->numRules; j++ ) {
 			const rotsReact_t	*rule = &data->rules[set->firstRule + j];
 
-			if ( Rule_Fits( data, blow, set, rule, body, category, answer ) ) {
+			if ( Rule_Fits( data, blow, set, rule, body, category ) ) {
 				Answer_Fill( answer, set, rule );
 				return;
 			}
@@ -720,13 +733,23 @@ static int Reaction_Name( const rotsRules_t *rules, const rotsReact_t *rule, int
 	return rules->data->shorts[rule->firstReaction + pick];
 }
 
-// Homing of a reaction: the victim turns to the attacker, or by 180 away from him, within some ticks.
-static void Reaction_Turn( rotsSim_t *victim, const rotsAnswer_t *answer, const vec3_t from, const vec3_t to ) {
-	if ( answer->timing.homing[0] > 0 ) {
-		victim->wantYaw = AngleNormalize360( YawTo( from, to ) + answer->timing.homing[2] );
-		victim->turnRate = answer->timing.homing[1] * TICK_SECONDS;
-		victim->numHomingTicks = (uint8_t)Q_min( answer->timing.homing[0], 255 );
+// Homing of a reaction (0x158BF5): the victim turns to the attacker, or by 180 away from him, within some ticks. As for the
+// attacks the original does not read the degrees a second of the row.
+static void Reaction_Turn( rotsSim_t *victim, const rotsAnswer_t *answer, int attacker, const vec3_t from, const vec3_t to ) {
+	rotsHoming_t	*homing = &victim->homing;
+
+	if ( answer->timing.homing[0] <= 0 || attacker < 0 || attacker == victim->entity ) {
+		return;
 	}
+	memset( homing, 0, sizeof( *homing ) );
+	homing->target = victim->target = (int16_t)attacker;
+	homing->ticks = homing->left = answer->timing.homing[0];
+	homing->offset = answer->timing.homing[2];
+	homing->distance = -1.0f;
+	homing->bearing = YawTo( from, to );
+	homing->turn = BG_RotsAngle( homing->bearing + homing->offset - victim->yaw );
+	homing->place[0] = to[0];
+	homing->place[1] = to[1];
 }
 
 static void Victim_React( const rotsRules_t *rules, rotsFight_t *fight, const rotsAnswer_t *answer, rotsHit_t *hit, const rotsTick_t *body, const vec3_t from ) {
@@ -756,7 +779,7 @@ static void Victim_React( const rotsRules_t *rules, rotsFight_t *fight, const ro
 		return;
 	}
 	victim->varLength = (int16_t)Q_max( length, 0 );
-	Reaction_Turn( victim, answer, body->origin, from );
+	Reaction_Turn( victim, answer, hit->attacker, body->origin, from );
 }
 
 static void Attacker_React( const rotsRules_t *rules, rotsFight_t *fight, const rotsAnswer_t *answer, rotsHit_t *hit ) {
@@ -778,10 +801,38 @@ static void Hit_Clear( rotsHit_t *hit, int attacker, int victim ) {
 	hit->victimSlot = hit->attackerSlot = ROTS_NONE;
 }
 
-static void Strike_Fighter( const rotsRules_t *rules, rotsFight_t *attacker, rotsFight_t *victim, const rotsTick_t *swing, const rotsTick_t *body, rotsHit_t *hit ) {
+typedef struct rotsCut_s {		// one volume of one attacker in this tick
+	const rotsVolume_t	*before;
+	const rotsVolume_t	*now;
+	uint32_t			*victims;
+	int					attack;
+	int					row;
+	int					type;
+	int					only;		// grabs reach the target and nobody else, -1 = everybody
+} rotsCut_t;
+
+// 0x11B7E0: everything strikes from where he stands, but the blades beside the one in his right hand from where they come. That
+// is their way through the last five pictures (0x114E20), against a tenth of the place that they hit.
+static void Blow_Side( const rotsRules_t *rules, rotsFight_t *attacker, const rotsVolume_t *volume, const vec3_t body, const vec3_t point, vec3_t from ) {
+	const rotsTick_t	*first = Record( attacker, rules->tick - 10 );
+	const rotsTick_t	*last = Record( attacker, rules->tick - 2 );
+	vec3_t				start, end;
+	int					i;
+
+	if ( volume->kind != ROTSV_BLADE || !volume->index || !first || !last
+		|| !BG_RotsHiltAt( rules->data, attacker->sim.cls, first, volume->index, start )
+		|| !BG_RotsHiltAt( rules->data, attacker->sim.cls, last, volume->index, end ) ) {
+		return;
+	}
+	for ( i = 0; i < 2; i++ ) {
+		from[i] = body[i] - ( end[i] - start[i] ) * ( ROTS_TICKS / 8.0f ) + ( point[i] - body[i] ) * 0.1f;
+	}
+}
+
+static void Strike_Fighter( const rotsRules_t *rules, rotsFight_t *attacker, rotsFight_t *victim, const rotsTick_t *swing, const rotsTick_t *body, const rotsVolume_t *volume, rotsHit_t *hit ) {
 	const uint32_t	swingFlags[2] = { swing->flags[0], swing->flags[1] };
 	const rotsTick_t	stood = *body;		// the reactions write over the record
-	vec3_t			from;
+	vec3_t			from, side;
 	rotsBlow_t		blow;
 	rotsAnswer_t	answer;
 
@@ -794,9 +845,11 @@ static void Strike_Fighter( const rotsRules_t *rules, rotsFight_t *attacker, rot
 		return;
 	}
 	VectorCopy( swing->origin, from );
+	VectorCopy( from, side );
+	Blow_Side( rules, attacker, volume, stood.origin, hit->point, side );
 
 	hit->blocked = Flag( stood.flags, ROTSQ_BLOCK ) && !Is_Masterful( rules, &attacker->sim );		// 0x268F40
-	hit->location = BG_RotsLocation( &stood, from, hit->blocked );
+	hit->location = BG_RotsLocation( &stood, side, hit->blocked );
 	if ( hit->location & ROTSLOC_BACK ) {
 		hit->blocked = qfalse;		// the tables name BLOCK only with front, left and right; for the rating
 	}
@@ -864,31 +917,30 @@ static void Strike_Other( const rotsRules_t *rules, rotsFight_t *attacker, const
 	Rating_Change( rules, attacker, Rating_ForHit( swingFlags, hit->blocked, qtrue ) );
 }
 
-static void Strike( const rotsRules_t *rules, rotsFight_t *attacker, const rotsTick_t *swing, int entity, const rotsTick_t *body, int attack, int row, int type, const vec3_t point ) {
+static void Strike( const rotsRules_t *rules, rotsFight_t *attacker, const rotsTick_t *swing, int entity, const rotsTick_t *body, const rotsCut_t *cut, const vec3_t point ) {
 	rotsFight_t	*victim = Fighter( rules, entity );
 	rotsHit_t	hit;
 
 	Hit_Clear( &hit, attacker->sim.entity, entity );
-	hit.attack = (uint16_t)attack;
-	hit.row = (uint16_t)row;
-	hit.damageType = type;
+	hit.attack = (uint16_t)cut->attack;
+	hit.row = (uint16_t)cut->row;
+	hit.damageType = cut->type;
 	VectorCopy( point, hit.point );
 	if ( victim ) {
-		Strike_Fighter( rules, attacker, victim, swing, body, &hit );
+		Strike_Fighter( rules, attacker, victim, swing, body, cut->now, &hit );
 	} else {
 		Strike_Other( rules, attacker, swing, body, &hit );
 	}
 }
 
-// A blow from another combat system lands on a fighter: only the table of the body is asked. damage is final, of 1000;
-// the caller takes it off. qtrue = blocked.
-qboolean BG_RotsStruck( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight, int attacker, const vec3_t from, int power, float damage, qboolean blockable ) {
-	const rotsRules_t	rules = { data, env, fight->sim.tick - 1 };		// the running tick is not over yet
+// A blow without an attack of ours: only the table of the body is asked. from NULL = right in front of him.
+static qboolean Struck( const rotsRules_t *rules, rotsFight_t *fight, int attacker, const vec3_t from, int power, float damage, qboolean blockable ) {
 	const rotsTick_t	*body = Newest( fight );
 	rotsTick_t			stood;
 	rotsHit_t			hit;
 	rotsBlow_t			blow;
 	rotsAnswer_t		answer;
+	vec3_t				ahead;
 
 	if ( !body || fight->sim.dead || BG_RotsHasFlag( &fight->sim, ROTSQ_LOCKED ) ) {
 		return qfalse;
@@ -899,18 +951,31 @@ qboolean BG_RotsStruck( const rotsData_t *data, const rotsRulesEnv_t *env, rotsF
 	stood.yaw = fight->sim.yaw;
 	stood.flags[0] = fight->sim.flags[0];
 	stood.flags[1] = fight->sim.flags[1];
+	if ( !from ) {
+		ahead[0] = stood.origin[0] + cosf( DEG2RAD( stood.yaw ) );
+		ahead[1] = stood.origin[1] + sinf( DEG2RAD( stood.yaw ) );
+		ahead[2] = stood.origin[2];
+		from = ahead;
+	}
 	Hit_Clear( &hit, attacker, fight->sim.entity );
 	hit.damage = damage;
 	hit.damageType = TYPE_OTHER;
 	hit.power = Com_Clampi( 1, 255, power );
 	hit.location = BG_RotsLocation( &stood, from, blockable && Flag( stood.flags, ROTSQ_BLOCK ) );
 	hit.blocked = ( hit.location & ROTSLOC_BLOCK ) && !( hit.location & ROTSLOC_BACK );
-	Blow_FromHit( data, NULL, &fight->sim, &hit, &blow );
+	Blow_FromHit( rules->data, NULL, &fight->sim, &hit, &blow );
 	fight->struckBy = attacker >= 0 && attacker < ENTITYNUM_WORLD ? (int16_t)attacker : -1;
-	if ( Tables_Ask( data, &blow, &answer ) ) {
-		Victim_React( &rules, fight, &answer, &hit, &stood, from );
+	if ( Tables_Ask( rules->data, &blow, &answer ) ) {
+		Victim_React( rules, fight, &answer, &hit, &stood, from );
 	}
 	return hit.blocked ? qtrue : qfalse;
+}
+
+// A blow from another combat system lands on a fighter. damage is final, of 1000; the caller takes it off. qtrue = blocked.
+qboolean BG_RotsStruck( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight, int attacker, const vec3_t from, int power, float damage, qboolean blockable ) {
+	const rotsRules_t	rules = { data, env, fight->sim.tick - 1 };		// the running tick is not over yet
+
+	return Struck( &rules, fight, attacker, from, power, damage, blockable );
 }
 
 // From outside, for the console and the tests: with everything the sequence orders where it starts.
@@ -920,7 +985,13 @@ qboolean BG_RotsFightStart( const rotsData_t *data, const rotsRulesEnv_t *env, r
 	if ( target >= 0 ) {
 		fight->sim.target = (int16_t)target;		// whom it may grab
 	}
-	return Start( &rules, fight, slot, ROTS_BY_DEFAULT, ROTS_BY_DEFAULT, target );
+	if ( !Start( &rules, fight, slot, ROTS_BY_DEFAULT, ROTS_BY_DEFAULT, target ) ) {
+		return qfalse;
+	}
+	if ( In_Pair( fight ) ) {
+		fight->alone = INT16_MIN;		// one half of a pair is to be looked at
+	}
+	return qtrue;
 }
 
 /*
@@ -942,16 +1013,6 @@ static const rotsVolume_t *Volume_Before( const rotsTick_t *record, const rotsVo
 	}
 	return NULL;
 }
-
-typedef struct rotsCut_s {		// one volume of one attacker in this tick
-	const rotsVolume_t	*before;
-	const rotsVolume_t	*now;
-	uint32_t			*victims;
-	int					attack;
-	int					row;
-	int					type;
-	int					only;		// grabs reach the target and nobody else, -1 = everybody
-} rotsCut_t;
 
 static void Volume_Test( const rotsRules_t *rules, rotsFight_t *attacker, const rotsTick_t *swing, const rotsCut_t *cut ) {
 	const rotsEnv_t	*world = World( rules, attacker->sim.entity );
@@ -977,7 +1038,7 @@ static void Volume_Test( const rotsRules_t *rules, rotsFight_t *attacker, const 
 			continue;
 		}
 		Victim_List( cut->victims, entity );
-		Strike( rules, attacker, swing, entity, body, cut->attack, cut->row, cut->type, point );
+		Strike( rules, attacker, swing, entity, body, cut, point );
 	}
 }
 
@@ -1003,8 +1064,8 @@ static void Swing_Test( const rotsRules_t *rules, rotsFight_t *attacker ) {
 		memset( &cut, 0, sizeof( cut ) );
 		cut.now = volume;
 		cut.before = Volume_Before( before, volume );
-		cut.attack = swing.attack;
-		cut.row = swing.row;
+		cut.attack = volume->attack;
+		cut.row = volume->attack == swing.attack ? swing.row : BG_RotsRowByAttack( rules->data, attacker->sim.cls, volume->attack );
 		cut.only = -1;
 		if ( volume->kind == ROTSV_BLADE ) {
 			cut.type = TYPE_SABER;
@@ -1176,7 +1237,7 @@ static void Spawned_Test( const rotsRules_t *rules, rotsFight_t *owner ) {
 		cut.victims = spawned->victims;
 		cut.attack = spawned->attack;
 		cut.row = spawned->row;
-		cut.type = TYPE_SHOT;
+		cut.type = TYPE_BALL;
 		cut.only = -1;
 		with.blast = spawned->row == ROTS_NONE ? Blast_ForType( object->type ) : NULL;
 		Volume_Test( &with, owner, &swing, &cut );
@@ -1278,8 +1339,9 @@ static void Push_Arrive( const rotsRules_t *rules, rotsFight_t *owner, const rot
 	if ( row->speed ) {
 		VectorScale( way, row->speed, victim->sim.velocity );
 		victim->sim.knockedBack = 1;
+		victim->sim.friction = 100.0f;			// 0x267FDF
+		victim->sim.ownFriction = 1;
 	}
-	Rating_Change( rules, victim, -5.0f );
 }
 
 static void Pushes_Run( const rotsRules_t *rules, rotsFight_t *owner ) {
@@ -1332,13 +1394,54 @@ static void Pair_Check( const rotsRules_t *rules, rotsFight_t *fight ) {
 	}
 }
 
+// 0x1A72C0 at its end: whoever plays his half without the other one is taken out of it by a light blow from the front that
+// costs nothing (0x0A6720). So ends, for example, the wrong answer to a kick out of a block shunt. Only a pair that plays
+// together clears the count: who is left alone again before that falls out at once.
+static void Pair_Alone( const rotsRules_t *rules, rotsFight_t *fight ) {
+	const rotsFight_t	*partner = Fighter( rules, fight->sim.partner );
+
+	if ( !In_Pair( fight ) ) {
+		fight->alone = Q_max( fight->alone, 0 );
+		return;
+	}
+	if ( fight->begunTick == rules->tick ) {				// what somebody else began for him plays from the next tick on
+		return;
+	}
+	if ( partner && partner->sim.partner == fight->sim.entity && In_Pair( partner ) ) {
+		fight->alone = 0;
+		return;
+	}
+	if ( fight->alone < PAIR_ALONE ) {
+		fight->alone++;
+	}
+	if ( fight->alone == PAIR_ALONE ) {
+		Struck( rules, fight, -1, NULL, 1, 0.0f, qfalse );
+	}
+}
+
+// 0x1A7620 asks for his partner, his target and the one who struck him, in this order, and knows only two fighters. Here
+// a third one may be his target. What two have begun they do with each other.
+static rotsFight_t *Grab_Whom( const rotsRules_t *rules, const rotsFight_t *fight ) {
+	const int	asked[] = { fight->begunTick == rules->tick ? fight->begunFor : -1, fight->sim.partner, fight->letGoTick == rules->tick ? fight->letGo : -1, fight->sim.target, fight->struckBy };
+	size_t		i;
+
+	for ( i = 0; i < ARRAY_LEN( asked ); i++ ) {
+		rotsFight_t	*other = Fighter( rules, asked[i] );
+
+		if ( other && other != fight ) {
+			return other;
+		}
+	}
+	return NULL;
+}
+
 static void Order_Grab( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight, const rotsTick_t *tick, const rotsCell_t *args ) {
 	const rotsRules_t	rules = { data, env, tick->tick };
-	rotsFight_t			*victim = Fighter( &rules, fight->sim.target );
+	rotsFight_t			*victim = Grab_Whom( &rules, fight );
 
 	(void)args;
-	if ( !victim || victim == fight || ( fight->sim.partner == victim->sim.entity && fight->sim.leads )
-		|| !env->mayHurt( env->env.user, fight->sim.entity, victim->sim.entity ) ) {
+	if ( !victim || ( fight->sim.partner == victim->sim.entity && fight->sim.leads )		// whom the first blow has killed is held as well
+		|| ( !victim->sim.dead && !env->mayHurt( env->env.user, fight->sim.entity, victim->sim.entity ) ) ) {
 		return;
 	}
 	Pair_End( &rules, fight );
@@ -1351,10 +1454,19 @@ static void Order_Grab( const rotsData_t *data, const rotsRulesEnv_t *env, rotsF
 	fight->pairTick = victim->pairTick = tick->tick;
 }
 
+// 0x1A7590: he who has just begun something new with him is not let go.
 static void Order_Release( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight, const rotsTick_t *tick, const rotsCell_t *args ) {
 	const rotsRules_t	rules = { data, env, tick->tick };
+	rotsFight_t			*partner = Fighter( &rules, fight->sim.partner );
 
 	(void)args;
+	if ( partner && partner->sim.partner == fight->sim.entity && partner->sim.ticks > 0 ) {
+		Goes_On_Alone( partner );
+	}
+	if ( partner ) {
+		fight->letGo = fight->sim.partner;
+		fight->letGoTick = tick->tick;
+	}
 	Pair_End( &rules, fight );
 }
 
@@ -1362,7 +1474,7 @@ static void Order_Release( const rotsData_t *data, const rotsRulesEnv_t *env, ro
 static void Order_PartnerPlay( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight, const rotsTick_t *tick, const rotsCell_t *args ) {
 	const rotsRules_t	rules = { data, env, tick->tick };
 	rotsFight_t			*partner = Fighter( &rules, args[4].i > 0 ? args[4].i : fight->sim.partner );
-	int					name;
+	int					name, wait;
 
 	if ( !partner ) {
 		partner = Fighter( &rules, fight->sim.target );
@@ -1371,8 +1483,9 @@ static void Order_PartnerPlay( const rotsData_t *data, const rotsRulesEnv_t *env
 		return;
 	}
 	name = BG_RotsNameByText( data, ROTS_STRING( data, args[0].u ) );
+	wait = partner->sim.tick < tick->tick;		// his own tick is still to come: both are to stay at the same frame
 	if ( name >= 0 ) {
-		Start( &rules, partner, BG_RotsSlotByName( data, partner->sim.cls, name ), args[1].i, args[2].i, fight->sim.entity );
+		Start( &rules, partner, BG_RotsSlotByName( data, partner->sim.cls, name ), Q_max( args[1].i, wait ), args[2].i, fight->sim.entity );
 	}
 }
 
@@ -1446,21 +1559,45 @@ static qboolean Force_Meets( const rotsRules_t *rules, const rotsFight_t *fight,
 }
 
 // 0x2BC9D0: angle
+// 0x2697C0: nobody waits for a second push
+static qboolean Push_Pending( const rotsRules_t *rules, int victim ) {
+	int	i, k;
+
+	for ( i = 0; i < ENTITYNUM_WORLD; i++ ) {
+		const rotsFight_t	*owner = rules->env->fighter( rules->env->env.user, i );
+
+		for ( k = 0; owner && k < ROTS_MAX_PUSHES; k++ ) {
+			if ( owner->pushes[k].victim == victim ) {
+				return qtrue;
+			}
+		}
+	}
+	return qfalse;
+}
+
 static void Order_Push( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight, const rotsTick_t *tick, const rotsCell_t *args ) {
 	const rotsRules_t	rules = { data, env, tick->tick };
 	const rotsEnv_t		*world = World( &rules, fight->sim.entity );
 	int					victims[ROTS_MAX_PUSHES];
 	const int			count = BG_RotsForceVictims( world, fight->sim.entity, tick->yaw, args[0].f, FORCE_ARC, FORCE_RANGE, victims, ROTS_MAX_PUSHES );
-	int					i, k;
+	int					i, k, wait;
 
 	if ( env->pushes ) {
 		env->pushes( env->env.user, fight->sim.entity );
 	}
 	for ( i = 0; i < count; i++ ) {
+		rotsFight_t	*victim = Fighter( &rules, victims[i] );
 		rotsOther_t	other;
 		float		distance;
 
 		if ( !env->mayHurt( env->env.user, fight->sim.entity, victims[i] ) || !world->other( world->user, victims[i], &other ) ) {
+			continue;
+		}
+		if ( victim ) {		// 0x282C70: now, not when it reaches him
+			Rating_Change( &rules, victim, -5.0f );
+			victim->struckBy = (int16_t)fight->sim.entity;
+		}
+		if ( Push_Pending( &rules, victims[i] ) ) {
 			continue;
 		}
 		distance = Distance( tick->origin, other.origin ) / ROTS_UNIT;
@@ -1469,30 +1606,37 @@ static void Order_Push( const rotsData_t *data, const rotsRulesEnv_t *env, rotsF
 		if ( k < ROTS_MAX_PUSHES ) {
 			fight->pushes[k].victim = (int16_t)victims[i];
 			fight->pushes[k].step = distance < 120.0f ? 0 : distance < 240.0f ? 1 : distance < 360.0f ? 2 : 3;
-			fight->pushes[k].tick = tick->tick + 1 + (int)( distance / PUSH_SPEED * ROTS_TICKS );
+			wait = (int)( distance / PUSH_SPEED * ROTS_TICKS );		// this tick counts too
+			fight->pushes[k].tick = tick->tick + ( env->arrives ? env->arrives( env->env.user, wait ) : wait );
 		}
 	}
 }
 
-// 0x282140 and 0x268440. how: 0 = thrown, 2 = dropped, 3 = torn away
-static void Hold_End( const rotsRules_t *rules, rotsFight_t *holder, int how, float speed, float yaw ) {
-	rotsFight_t	*victim = Fighter( rules, holder->sim.held );
-	rotsCell_t	params[2];
+// 0x282140 and 0x268440. how: 0 = thrown, 1 = thrown on his face, 2 = dropped, 3 = torn away
+static void Hold_End( const rotsRules_t *rules, rotsFight_t *holder, int how, float distance, float yaw ) {
+	static const float	fast[4] = { 720.0f, 600.0f, 360.0f, 360.0f };
+	rotsFight_t			*victim = Fighter( rules, holder->sim.held );
+	rotsCell_t			params[2];
+	float				speed, time;
 
 	holder->sim.held = -1;
 	holder->sim.heldTicks = 0;
 	if ( victim && victim->sim.heldBy == holder->sim.entity ) {
 		victim->sim.heldBy = -1;
+		victim->struckBy = (int16_t)holder->sim.entity;
 		params[0].i = how;
 		params[1].i = FORCE_LEVEL;
 		Send( rules, victim, ROTSH_FORCE_THROWN, params, 2 );
-		if ( speed > 0.0f ) {
+		if ( distance > 0.0f ) {			// 0x284200, 0x0F2BC0
+			speed = fast[rules->data->classes[victim->sim.cls].forceClass & 3];
+			time = distance / speed;
 			victim->sim.velocity[0] = cosf( DEG2RAD( yaw ) ) * speed;
 			victim->sim.velocity[1] = sinf( DEG2RAD( yaw ) ) * speed;
+			victim->sim.velocity[2] = 0.5f * FLING_GRAVITY * time - HELD_DROP / time;
 			victim->sim.knockedBack = 1;
 		}
 	}
-	if ( how ) {
+	if ( how > 1 ) {
 		Send( rules, holder, how == 3 ? ROTSH_FORCE_GRASP_BROKEN : ROTSH_FORCE_GRASP_LOST_TARGET, NULL, 0 );
 	}
 }
@@ -1513,14 +1657,16 @@ static void Order_Hold( const rotsData_t *data, const rotsRulesEnv_t *env, rotsF
 	fight->sim.held = (int16_t)args[0].i;
 	fight->sim.heldTicks = 0;
 	victim->sim.heldBy = (int16_t)fight->sim.entity;
+	victim->sim.heldTicks = 0;
 	from.i = fight->sim.entity;
 	Send( &rules, victim, ROTSH_FORCE_GRASPED, &from, 1 );
 	Rating_Change( &rules, victim, -30.0f );
 }
 
-// 0x2BCB80: speed, direction in the world. The hand of the thrower is free already.
+// 0x2BCB80: distance, direction in the world, may he fly face first. The hand of the thrower is free already.
 static void Order_Fling( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight, const rotsTick_t *tick, const rotsCell_t *args ) {
 	const rotsRules_t	rules = { data, env, tick->tick };
+	rotsFight_t			*victim;
 	int					i;
 
 	for ( i = 0; fight->sim.held < 0 && i < ENTITYNUM_WORLD; i++ ) {
@@ -1530,7 +1676,8 @@ static void Order_Fling( const rotsData_t *data, const rotsRulesEnv_t *env, rots
 			fight->sim.held = (int16_t)i;
 		}
 	}
-	Hold_End( &rules, fight, 0, args[0].f, args[1].f );
+	victim = Fighter( &rules, fight->sim.held );
+	Hold_End( &rules, fight, victim && args[2].i && fabsf( AngleDelta( args[1].f, victim->sim.yaw ) ) < 45.0f, args[0].f, args[1].f );
 }
 
 // 0x2BD0F0: the held one breaks free
@@ -1563,13 +1710,14 @@ static void Hold_Run( const rotsRules_t *rules, rotsFight_t *fight, const rotsTi
 		Hold_End( rules, fight, 3, 0.0f, 0.0f );
 		return;
 	}
-	if ( ++fight->sim.heldTicks <= ROTS_TICKS / 2 ) {
+	fight->sim.heldTicks++;
+	if ( victim->sim.ticks > ROTS_TICKS / 2 && victim->sim.ticks % TENTH == 0 ) {		// 0x26AD57, the ticks of his own sequence
+		Damage_Give( rules, fight->sim.entity, victim, strength[rules->data->classes[victim->sim.cls].forceClass & 3] * 2.0f, TYPE_OTHER );
+	}
+	if ( fight->sim.heldTicks <= ROTS_TICKS / 2 ) {
 		return;
 	}
 	fight->sim.force = Q_max( 0.0f, fight->sim.force - 200.0f * TICK_SECONDS );
-	if ( fight->sim.heldTicks % TENTH == 0 ) {
-		Damage_Give( rules, fight->sim.entity, victim, strength[rules->data->classes[victim->sim.cls].forceClass & 3] * 2.0f, TYPE_OTHER );
-	}
 	if ( fight->sim.force <= 0.0f || victim->sim.dead || !Force_Meets( rules, fight, fight->sim.held, HOLD_RANGE )
 		|| !rules->env->mayHurt( rules->env->env.user, fight->sim.entity, fight->sim.held ) ) {
 		Hold_End( rules, fight, 2, 0.0f, 0.0f );
@@ -1665,29 +1813,32 @@ static void Lightning_Run( const rotsRules_t *rules, rotsFight_t *fight, const r
 	}
 }
 
-// 0x2BCE70: how many
+// 0x2BCE70: how many, who first
 static void Order_Stun( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight, const rotsTick_t *tick, const rotsCell_t *args ) {
 	const rotsRules_t	rules = { data, env, tick->tick };
 	rotsForce_t			*force = &fight->force;
-	int					victims[ROTS_MAX_STUNNED];
-	const int			count = BG_RotsForceVictims( World( &rules, fight->sim.entity ), fight->sim.entity, tick->yaw, 0.0f, FORCE_ARC, FORCE_RANGE,
-							victims, Com_Clampi( 1, ROTS_MAX_STUNNED, args[0].i ) );
+	int					victims[1 + ROTS_MAX_STUNNED];
+	const int			most = Com_Clampi( 1, ROTS_MAX_STUNNED, args[0].i );
+	const int			count = 1 + BG_RotsForceVictims( World( &rules, fight->sim.entity ), fight->sim.entity, tick->yaw, 0.0f, FORCE_ARC, FORCE_RANGE,
+							victims + 1, ROTS_MAX_STUNNED );
 	int					i;
 
+	victims[0] = args[1].i;
 	force->numStunned = 0;
-	for ( i = 0; i < count; i++ ) {
+	for ( i = 0; i < count && force->numStunned < most; i++ ) {
 		rotsFight_t	*victim = Fighter( &rules, victims[i] );
 
-		if ( !env->mayHurt( env->env.user, fight->sim.entity, victims[i] ) ) {
+		if ( ( i && victims[i] == victims[0] ) || ( victim && victim->sim.stunned ) || !env->mayHurt( env->env.user, fight->sim.entity, victims[i] ) ) {
 			continue;
 		}
 		force->stunned[force->numStunned] = (int16_t)victims[i];
 		force->stunTicks[force->numStunned++] = 0;
-		if ( victim && !( victim->sim.immune & ROTSIMMUNE_STUN ) && !victim->sim.stunned ) {
+		if ( victim && !( victim->sim.immune & ROTSIMMUNE_STUN ) ) {
 			Send( &rules, victim, ROTSH_FORCE_STUN_HIT, NULL, 0 );
 			Rating_Change( &rules, victim, -30.0f );
 		}
 	}
+	fight->sim.stunDone = !force->numStunned;
 }
 
 static void Stun_End( const rotsRules_t *rules, rotsFight_t *fight ) {
@@ -1696,7 +1847,7 @@ static void Stun_End( const rotsRules_t *rules, rotsFight_t *fight ) {
 	for ( i = 0; i < fight->force.numStunned; i++ ) {
 		rotsFight_t	*victim = Fighter( rules, fight->force.stunned[i] );
 
-		if ( victim && !victim->sim.dead && !victim->sim.stunned && fight->force.stunTicks[i] >= 0 ) {
+		if ( victim && !victim->sim.dead && !victim->sim.stunned && !( victim->sim.immune & ROTSIMMUNE_STUN ) && fight->force.stunTicks[i] >= 0 ) {
 			Send( rules, victim, ROTSH_FORCE_STUN_RELEASE, NULL, 0 );
 		}
 	}
@@ -1715,7 +1866,7 @@ static void Order_StunStop( const rotsData_t *data, const rotsRulesEnv_t *env, r
 static void Stun_Run( const rotsRules_t *rules, rotsFight_t *fight, const rotsTick_t *record ) {
 	static const float	patience[4] = { 1.5f, 2.0f, 2.5f, 1.5f };
 	rotsForce_t			*force = &fight->force;
-	int					i;
+	int					left = 0, i;
 
 	if ( !force->numStunned ) {
 		return;
@@ -1732,7 +1883,7 @@ static void Stun_Run( const rotsRules_t *rules, rotsFight_t *fight, const rotsTi
 			|| !rules->env->mayHurt( rules->env->env.user, fight->sim.entity, force->stunned[i] ) ) {
 			continue;
 		}
-		if ( ++force->stunTicks[i] <= ROTS_TICKS / 2 ) {
+		if ( ++force->stunTicks[i] < ROTS_TICKS / 2 ) {
 			continue;
 		}
 		if ( !victim || victim->sim.health > cls->criticalLimit ) {
@@ -1745,6 +1896,10 @@ static void Stun_Run( const rotsRules_t *rules, rotsFight_t *fight, const rotsTi
 			}
 		}
 	}
+	for ( i = 0; i < force->numStunned; i++ ) {
+		left += force->stunTicks[i] >= 0;
+	}
+	fight->sim.stunDone = !left;
 }
 
 // 0x2BD120: the stunned one is free again
@@ -1773,6 +1928,7 @@ rules of r_projectile.csv for it are written out here.
 #define SABER_HEIGHT			50.0f
 #define SABER_NEXT_ARC			90.0f
 #define SABER_CAUGHT			40.0f
+#define SABER_FREE				120.0f		// the way that costs no Force: 0x2B867A
 
 static void Saber_Aim( vec3_t direction, const vec3_t from, const vec3_t to, float degrees ) {
 	vec3_t	want;
@@ -1891,9 +2047,12 @@ static void Saber_Run( const rotsRules_t *rules, rotsFight_t *fight, const rotsT
 	VectorCopy( record->origin, hand );
 	hand[2] += SABER_HEIGHT * ROTS_UNIT;
 	VectorCopy( force->saberOrigin, before );
-	fight->sim.force = Q_max( 0.0f, fight->sim.force - step / 6.0f );
+	if ( force->saberWay + step > SABER_FREE ) {
+		fight->sim.force = Q_max( 0.0f, fight->sim.force - step / 6.0f );
+	}
 
 	if ( force->saber == ROTSSABER_RETURNS ) {
+		force->saberWay += step;
 		if ( Distance( before, hand ) <= ( step + SABER_CAUGHT ) * ROTS_UNIT ) {
 			Saber_Caught( rules, fight );
 			return;
@@ -2191,8 +2350,12 @@ void BG_RotsFightInit( rotsFight_t *fight ) {
 	}
 	fight->sim.partner = fight->sim.held = fight->sim.heldBy = -1;
 	fight->struckBy = -1;
+	fight->startsSeen = fight->sim.starts;
 	fight->secondHand = 0;
 	fight->pairTick = 0;
+	fight->alone = 0;
+	fight->begunFor = fight->letGo = -1;
+	fight->begunTick = fight->letGoTick = -1;
 }
 
 void BG_RotsFightLeave( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight ) {
@@ -2218,6 +2381,9 @@ void BG_RotsFightLeave( const rotsData_t *data, const rotsRulesEnv_t *env, rotsF
 			Hold_End( &rules, other, 2, 0.0f, 0.0f );
 		}
 		if ( other->sim.partner == entity ) {
+			if ( fight->sim.dead ) {
+				Goes_On_Alone( other );		// whoever has killed him ends his move in peace
+			}
 			Pair_End( &rules, other );
 		}
 		if ( other->struckBy == entity ) {
@@ -2238,9 +2404,12 @@ void BG_RotsResolveTick( const rotsData_t *data, const rotsRulesEnv_t *env, cons
 		if ( !record ) {
 			continue;
 		}
-		if ( !BG_RotsHasFlag( &fight->sim, ROTSQ_REACTION ) && ( fight->sim.partner < 0 || fight->sim.leads ) ) {		// 0x1582EF
-			fight->struckBy = -1;
-			fight->secondHand = 0;
+		if ( fight->startsSeen != fight->sim.starts ) {
+			fight->startsSeen = fight->sim.starts;
+			if ( !BG_RotsHasFlag( &fight->sim, ROTSQ_REACTION ) && ( fight->sim.partner < 0 || fight->sim.leads ) ) {		// 0x1582EF
+				fight->struckBy = -1;
+				fight->secondHand = 0;
+			}
 		}
 		Pair_Check( &rules, fight );
 		Rating_Tick( &rules, fight );
@@ -2258,6 +2427,13 @@ void BG_RotsResolveTick( const rotsData_t *data, const rotsRulesEnv_t *env, cons
 			Swing_Test( &rules, fight );
 			Spawned_Test( &rules, fight );
 			fight->done = tick;
+		}
+	}
+	for ( i = 0; i < count; i++ ) {
+		rotsFight_t	*fight = Fighter( &rules, entities[i] );
+
+		if ( fight ) {
+			Pair_Alone( &rules, fight );
 		}
 	}
 }

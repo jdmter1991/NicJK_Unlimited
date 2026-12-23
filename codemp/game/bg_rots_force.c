@@ -37,7 +37,6 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #define FORCE_RANGE			600.0f		// game units
 #define FORCE_ARC			90.0f		// degrees, whole
-#define THROW_ARC			120.0f
 #define PRICE				250.0f		// Versus: push, grip, lightning, stun, throw
 
 static rotsCell_t *Var( rotsRun_t *run, int offset )
@@ -160,7 +159,7 @@ Arguments without the script's own instance and class.
 ===========================================================================
 */
 
-// 0x409530, every frame of a push: frame of the hit, angle. Five frames before it the window opens.
+// 0x409530, every frame of a push: frame of the push, angle. With it the window opens: it can be held off from then on.
 void BG_RotsForcePush( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
 {
 	const int	frame = BG_RotsVarInt( run->data, run->sim, ROTSR_FRAME );
@@ -170,7 +169,7 @@ void BG_RotsForcePush( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *resul
 	(void)result;
 	if ( frame == args[0].i - 5 )
 	{
-		Force_Window( run, qtrue );
+		Force_Window( run, qfalse );
 		if ( run->sim->force >= PRICE )
 		{
 			ready->i = 1;
@@ -179,7 +178,7 @@ void BG_RotsForcePush( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *resul
 	if ( frame == args[0].i && ready->i )
 	{
 		angle.f = Angle_To( run, Var( run, VAR_FORCE_TARGET )->i, args[1].f );
-		Force_Window( run, qfalse );
+		Force_Window( run, qtrue );
 		Force_Spend( run, PRICE );
 		BG_RotsOrder( run, 0x2BC9D0, &angle, 1 );
 	}
@@ -188,7 +187,8 @@ void BG_RotsForcePush( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *resul
 // 0x3ED2F0, start of the grip: angle
 void BG_RotsForceGraspStart( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
 {
-	const int	victim = Force_Victim( run, args[0].f, FORCE_ARC );
+	const int	victim = Force_Reaches( run, run->sim->chosenTarget, FORCE_RANGE ) ? run->sim->chosenTarget : BG_RotsGraspTarget( run, args[0].f );
+	rotsCell_t	order[2];
 
 	(void)result;
 	Var( run, VAR_FORCE_TARGET )->i = victim;
@@ -197,6 +197,9 @@ void BG_RotsForceGraspStart( rotsRun_t *run, const rotsCell_t *args, rotsCell_t 
 	if ( Var( run, VAR_FORCE_READY )->i )
 	{
 		Force_Window( run, qtrue );
+		order[0].f = 25.0f;			// 0x3ED46D: the third level of the grip in Versus
+		order[1].i = 0;
+		BG_RotsOrder( run, 0x2BBC10, order, 2 );
 		Force_Spend( run, PRICE );
 	}
 }
@@ -233,43 +236,52 @@ void BG_RotsForceHeld( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *resul
 	result->i = run->sim->held;
 }
 
-// 0x2BCB80: the held one flies. Speed in game units a second; the left stick gives the way, else straight ahead.
+// 0x2BCA80: which way the held one will fly. The left stick says it (0x40AD60), else the side the move is made for; the two
+// moves that pull him in (0x3F5838, 0x3F5C28) do not ask the stick.
+void BG_RotsForceFlingAngle( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
+{
+	static const char	thrown[] = "ForceGrasp_Throw";
+	const char			*name = ROTS_STRING( run->data, BG_RotsSeq( run->data, run->sim->cls, run->sim->slot )->name );
+	const float			stick = BG_RotsVarFloat( run->data, run->sim, ROTSR_STICK );
+	const char			side = Q_stricmpn( name, thrown, sizeof( thrown ) - 1 ) ? 'B' : name[sizeof( thrown ) - 1];
+
+	(void)args;
+	(void)result;
+	run->sim->pushAngle = side == 'B' ? 180.0f : side == 'L' ? -90.0f : side == 'R' ? 90.0f : 0.0f;
+	if ( stick >= 0.3f && !Q_stricmpn( name, thrown, sizeof( thrown ) - 1 ) )
+	{
+		run->sim->pushAngle = BG_RotsVarFloat( run->data, run->sim, ROTSR_STICK_ANGLE );
+	}
+}
+
+// 0x2BCB80: the held one flies. How far, in game units; does he turn his back if he flies that way
 void BG_RotsForceFling( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
 {
-	rotsCell_t	order[2];
+	rotsCell_t	order[3];
 
 	(void)result;
 	order[0].f = args[0].f;
-	order[1].f = run->sim->yaw;
-	if ( BG_RotsVarFloat( run->data, run->sim, ROTSR_STICK ) >= 0.3f )
-	{
-		order[1].f = AngleMod( run->sim->yaw - BG_RotsVarFloat( run->data, run->sim, ROTSR_STICK_ANGLE ) );
-	}
+	order[1].f = AngleMod( run->sim->yaw - run->sim->pushAngle );
+	order[2].i = args[2].i;
 	run->sim->held = -1;
-	BG_RotsOrder( run, 0x2BCB80, order, 2 );
+	BG_RotsOrder( run, 0x2BCB80, order, 3 );
 }
 
-// 0x3EEF90: how fast. By the strength of the victim; the third level of the grip, which Versus gives everybody.
+// 0x3EEF90: how far. By the strength of the victim; the third level of the grip, which Versus gives everybody.
 void BG_RotsForceFlingSpeed( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
 {
 	rotsOther_t	other;
 
 	(void)args;
-	result->f = 720.0f;
+	result->f = 360.0f;
 	if ( run->sim->held >= 0 && run->env->other( run->env->user, run->sim->held, &other ) && other.sim
 		&& run->data->classes[other.sim->cls].forceClass == 2 )
 	{
-		result->f = 480.0f;
+		result->f = 180.0f;
 	}
 }
 
-// 0x2BB5F0, 0x2BB600: this fighter is stunned
-void BG_RotsForceIsStunned( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
-{
-	(void)args;
-	result->i = run->sim->stunned;
-}
-
+// 0x2BB600: this fighter is stunned
 void BG_RotsForceSetStunned( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
 {
 	(void)result;
@@ -325,28 +337,51 @@ void BG_RotsForceLightningLives( rotsRun_t *run, const rotsCell_t *args, rotsCel
 	result->i = Var( run, VAR_LIGHTNING )->i != 0;
 }
 
+// 0x284A40: as Force_Victim, but who stands stunned already counts for nothing
+static int Stun_Victim( const rotsRun_t *run )
+{
+	int	victims[8] = { run->sim->chosenTarget, run->sim->target };
+	int	count = 2 + BG_RotsForceVictims( run->env, run->sim->entity, run->sim->yaw, 0.0f, FORCE_ARC, FORCE_RANGE, victims + 2, ARRAY_LEN( victims ) - 2 );
+	int	i;
+
+	for ( i = 0; i < count; i++ )
+	{
+		rotsOther_t	other;
+
+		if ( Force_Reaches( run, victims[i], FORCE_RANGE ) && run->env->other( run->env->user, victims[i], &other ) && !( other.sim && other.sim->stunned ) )
+		{
+			return victims[i];
+		}
+	}
+	return -1;
+}
+
 // 0x2BCE30: is somebody there to be stunned
 void BG_RotsForceStunLook( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
 {
 	(void)args;
-	result->i = Force_Victim( run, 0.0f, FORCE_ARC ) >= 0;
+	result->i = Stun_Victim( run ) >= 0;
 }
 
-// 0x2BCE70: stuns as many as the level allows
+// 0x2BCE70: stuns as many as the level allows, him first
 void BG_RotsForceStun( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
 {
-	result->i = Force_Victim( run, 0.0f, FORCE_ARC ) >= 0;
+	rotsCell_t	order[2];
+
+	order[0] = args[0];
+	order[1].i = Stun_Victim( run );
+	result->i = order[1].i >= 0;
 	if ( result->i )
 	{
-		BG_RotsOrder( run, 0x2BCE70, args, 1 );
+		BG_RotsOrder( run, 0x2BCE70, order, 2 );
 	}
 }
 
-// 0x2BCEE0
+// 0x2BCEE0: until all of them stand stunned
 void BG_RotsForceStunLives( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
 {
 	(void)args;
-	result->i = Var( run, VAR_STUN )->i && Force_Victim( run, 0.0f, 360.0f ) >= 0;
+	result->i = Var( run, VAR_STUN )->i && !run->sim->stunDone;
 }
 
 // 0x2BD190: the strength of somebody against the Force
@@ -359,15 +394,6 @@ void BG_RotsForceClass( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *resu
 	{
 		result->i = (int)run->data->classes[other.sim->cls].forceClass;
 	}
-}
-
-// 0x2BCC40: a victim for the thrown saber
-void BG_RotsForceThrowTarget( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result )
-{
-	const float	stick = BG_RotsVarFloat( run->data, run->sim, ROTSR_STICK );
-
-	(void)args;
-	result->i = Force_Victim( run, stick > 0.0f ? BG_RotsVarFloat( run->data, run->sim, ROTSR_STICK_ANGLE ) : 0.0f, THROW_ARC );
 }
 
 // 0x3F1390, every frame of a throw: frame in which it leaves the hand, angle

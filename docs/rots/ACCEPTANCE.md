@@ -1,10 +1,18 @@
 # Combat acceptance table for the Revenge of the Sith fighters
 
-Status **in the game** (PASS, FAIL, BLOCKED, NOT RUN, or PARTLY with what was seen) counts only what was seen in the running NicJK. The column "test program"
-says what `tests/rots/duel.c` showed: the same rules and the same data as in the game, but without the engine. It is no
-substitute for a game test. "Original" is the comparison with the original program.
+Every part of the original's combat, with what was really seen of it. There are four words: **PASS** was tested and is right, **FAIL** was
+tested and has the fault that is named, **BLOCKED** cannot be tested here for the reason that is named, **NOT RUN** was not tested.
 
-Last change: 22 December 2026, 23:05. `tests/rots/pairs.py` holds the times of the original's recordings.
+**In the game** is NicJK itself: `tests/rots/scenes.py` played the scenes named in the last column at 1280x720 and at 1920x1080 on `mp/duel1`,
+two fighters with fixed keys. PASS: the game's own table (`rots log`) shows these moves and this damage at both sizes, everything
+at the same tick as in the test program (3 ticks apart at most), and both fighters in the same places (2 units and 5 degrees at most).
+
+**Original** lays recordings of the original program beside our rules (`tests/rots/replay.py`): the same keys at the same ticks. A recording is the
+same when both fighters play the same moves with the same frames and have the same health at every tick; for attacks to the side,
+strafing, hops and root motion place and direction count instead of the health. PASS: all recordings of the line are the same. One that parts from
+ours in a single tick makes a FAIL; the numbers say how many do. What differs, and why, is listed under the table.
+
+*The table below is that of 22 December. It is replaced when the comparison and the game tests of the final build are done.*
 
 | # | Mechanic | In the game | Test program | Original | Evidence, remarks |
 |---|---|---|---|---|---|

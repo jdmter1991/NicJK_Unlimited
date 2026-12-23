@@ -454,6 +454,7 @@ typedef struct clientInfo_s {
 	vec3_t		rgb1, rgb2;//rgb sabers, use different ones for strafetrails. oh no.
 
 	unsigned int	cosmetics;
+	qboolean		rootMotion;		// the server has the ways of this model's animations (rm)
 	cosmeticItem_t	*hat;
 	cosmeticItem_t	*cape;
 
@@ -2396,6 +2397,7 @@ typedef struct cgs_s {
 	int         manualBlock;	// server's g_manualBlock: the Manual Block Button is allowed (for predicting it)
 	int         rotsRules;		// NicJK server's rules for the fighters of "Revenge of the Sith", 0 = none (G_RotsRules)
 	int         rotsDataSum;	// and the sum of its rots.dat
+	int         rootMotion;		// server's g_rootMotion: ways of animations (for predicting them)
 	int         jk2_102sabersystem;	// server's g_jk2_102sabersystem (JK2 1.02 saber system)
 	int			exLedgeGrab;		// NicJK server's g_ledgeGrab (the ledge grab)
 	int			exSPAttacks;	// NicJK server's g_spAttacks (the Single Player attacks)
@@ -2974,7 +2976,25 @@ void CG_RotsGlide( vec3_t origin );
 void CG_RotsEndFrame( void );
 qboolean CG_RotsAnimate( centity_t *cent );
 void CG_RotsState_f( void );
+void CG_RotsShows_f( void );
+float CG_RotsBladeGlow( const centity_t *cent, int saberNum );		// cg_rots_show.c
+qboolean CG_RotsBladeOff( const centity_t *cent, int saberNum );
+int CG_RotsTrailMove( const centity_t *cent, int saberNum );
+void CG_RotsBladeDrawn( const centity_t *cent, int saberNum, const vec3_t base, const vec3_t dir, float length, const vec3_t rgb );
+qboolean CG_RotsRushes( const centity_t *cent );
+void CG_RotsNews_f( void );
 void CG_RotsDrawHud( void );
+struct rotsBody_s;
+void CG_RotsCape( centity_t *cent, const struct rotsBody_s *body, qboolean played, qboolean fresh, float blend, qboolean idle );	// cg_rots_cape.c
+void CG_RotsForgetCapes( void );
+const struct rotsBody_s *CG_RotsBodyOf( const centity_t *cent );
+void *CG_RotsTwin( const centity_t *cent, int *serial );
+int CG_RotsLooks( const centity_t *cent );
+void CG_RotsArms( centity_t *cent, const refEntity_t *body, vec3_t angles );		// cg_rots_arms.c
+void CG_RotsArmsShutdown( void );
+void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, int renderfx, int modelIndex, int saberNum, int bladeNum, vec3_t origin, vec3_t angles, qboolean fromSaber, qboolean dontDraw );
+void CG_AxisToAnglesNJ( vec3_t axis[3], vec3_t angles );
+int CG_RotsHand( const centity_t *cent, int saberNum );
 int CG_TorsoAnimShown( centity_t *cent );
 int CG_DualLightningAnim( centity_t *cent, int anim );
 int CG_LegsAnimShown( centity_t *cent );				// NicJK: the legs' animation drawn (cg_players.c)

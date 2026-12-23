@@ -51,7 +51,7 @@ static const uint16_t	lumpSizes[ROTSL_COUNT] = {
 	sizeof( rotsClip_t ), sizeof( rotsRoot_t ), sizeof( rotsTrack_t ), 2, sizeof( rotsCue_t ), sizeof( rotsSeq_t ),
 	sizeof( rotsStep_t ), sizeof( rotsClass_t ), sizeof( rotsSlot_t ), 2, sizeof( rotsSub_t ), sizeof( rotsState_t ),
 	sizeof( rotsWall_t ), sizeof( rotsLimb_t ), sizeof( rotsObject_t ), sizeof( rotsRow_t ), sizeof( rotsReactSet_t ),
-	sizeof( rotsReactMove_t ), sizeof( rotsReact_t ), sizeof( rotsCounter_t )
+	sizeof( rotsReactMove_t ), sizeof( rotsReact_t ), sizeof( rotsCounter_t ), 2
 };
 
 static qboolean Load_Fail( const rotsLoad_t *load, const char *format, ... ) {
@@ -154,6 +154,7 @@ static void Load_Tables( rotsData_t *data ) {
 	TABLE( moves, ROTSL_MOVES );
 	TABLE( rules, ROTSL_RULES );
 	TABLE( counters, ROTSL_COUNTERS );
+	TABLE( rowOf, ROTSL_ROWOF );
 #undef TABLE
 }
 
@@ -195,20 +196,25 @@ static qboolean Strings_Fit( const rotsData_t *data, const uint32_t *strings, in
 	return qtrue;
 }
 
+// Numbers of a tick.
+static int Track_Width( int kind ) {
+	return kind <= ROTSTRACK_LIMB ? 6 : kind == ROTSTRACK_HIPS ? 1 : 4;
+}
+
 static qboolean Clip_Fits( const rotsData_t *data, const rotsClip_t *clip ) {
 	int	i;
 
 	if ( !Points( data, ROTSL_STRINGS, clip->name ) || clip->ticks < 1 || clip->ticks > 511
 		|| ( clip->firstRoot != 0xFFFFFFFFu && !Range_Fits( data, ROTSL_ROOT, clip->firstRoot, clip->ticks ) )
 		|| !Range_Fits( data, ROTSL_TRACKS, clip->firstTrack, clip->numTracks )
-		|| !Range_Fits( data, ROTSL_CUES, clip->firstCue, clip->numCues ) || !Points_Or_None( data, ROTSL_CLIPS, clip->cape ) ) {
+		|| !Range_Fits( data, ROTSL_CUES, clip->firstCue, clip->numCues ) ) {
 		return qfalse;
 	}
 	for ( i = 0; i < clip->numTracks; i++ ) {
 		const rotsTrack_t	*track = &data->tracks[clip->firstTrack + i];
-		const int			width = track->kind <= ROTSTRACK_LIMB ? 6 : 4;
+		const int			width = Track_Width( track->kind );
 
-		if ( track->kind > ROTSTRACK_PLACE || track->from + track->count > clip->ticks
+		if ( track->kind > ROTSTRACK_HIPS || track->from + track->count > clip->ticks
 			|| !Range_Fits( data, ROTSL_SAMPLES, track->first, (uint32_t)track->count * width ) ) {
 			return qfalse;
 		}
@@ -241,7 +247,8 @@ static qboolean Class_Fits( const rotsData_t *data, const rotsClass_t *cls ) {
 	return (qboolean)( Blocks_Fit( data, cls->handlers, ROTSH_COUNT ) && cls->numSlots <= ROTS_MAX_SLOTS
 		&& cls->numStates <= ROTS_MAX_STATES && cls->numLimbs <= ROTS_MAX_LIMBS && cls->blades <= ROTS_MAX_BLADES
 		&& Range_Fits( data, ROTSL_SLOTS, cls->firstSlot, cls->numSlots )
-		&& ( !cls->playable || Range_Fits( data, ROTSL_SLOTOF, (uint32_t)cls->slotLine * data->num[ROTSL_NAMES], data->num[ROTSL_NAMES] ) )
+		&& ( !cls->playable || ( Range_Fits( data, ROTSL_SLOTOF, (uint32_t)cls->slotLine * data->num[ROTSL_NAMES], data->num[ROTSL_NAMES] )
+			&& Range_Fits( data, ROTSL_ROWOF, (uint32_t)cls->slotLine * data->num[ROTSL_ATTACKS], data->num[ROTSL_ATTACKS] ) ) )
 		&& Range_Fits( data, ROTSL_SUBS, cls->firstSub, cls->numSubs ) && Range_Fits( data, ROTSL_STATES, cls->firstState, cls->numStates )
 		&& Range_Fits( data, ROTSL_WALLS, cls->firstWall, cls->numWalls ) && Range_Fits( data, ROTSL_LIMBS, cls->firstLimb, cls->numLimbs )
 		&& Range_Fits( data, ROTSL_SETS, cls->firstReact, cls->numReacts ) && Range_Fits( data, ROTSL_SETS, cls->firstBody, cls->numBodies )
@@ -295,7 +302,8 @@ static qboolean Check_Records( const rotsLoad_t *load ) {
 	EACH( ROTSL_SEQS, "sequence", Seq_Fits( data, &data->seqs[i] ) );
 	EACH( ROTSL_CLASSES, "class", Class_Fits( data, &data->classes[i] ) );
 	EACH( ROTSL_SLOTS, "slot", Points_Or_None( data, ROTSL_SEQS, data->slots[i].seq ) && Points_Or_None( data, ROTSL_CLIPS, data->slots[i].clip )
-		&& Points_Or_None( data, ROTSL_ROWS, data->slots[i].row ) && Points_Or_None( data, ROTSL_NAMES, data->slots[i].name ) );
+		&& Points_Or_None( data, ROTSL_ROWS, data->slots[i].row ) && Points_Or_None( data, ROTSL_NAMES, data->slots[i].name )
+		&& Points_Or_None( data, ROTSL_CLIPS, data->slots[i].cape ) );
 	EACH( ROTSL_SUBS, "substitution", Points_Or_None( data, ROTSL_BLOCKS, data->subs[i].condition ) );
 	EACH( ROTSL_STATES, "state", Points( data, ROTSL_STRINGS, data->states[i].name ) && Blocks_Fit( data, data->states[i].part, ROTSS_COUNT ) );
 	EACH( ROTSL_WALLS, "wall rule", Points( data, ROTSL_STRINGS, data->walls[i].event ) );
@@ -311,6 +319,7 @@ static qboolean Check_Records( const rotsLoad_t *load ) {
 	EACH( ROTSL_RULES, "reaction", Rule_Fits( data, &data->rules[i] ) );
 	EACH( ROTSL_COUNTERS, "counter", Points( data, ROTSL_WINDOWS, data->counters[i].window )
 		&& Points_Or_None( data, ROTSL_VARS, data->counters[i].variable ) );
+	EACH( ROTSL_ROWOF, "row of an attack", Points_Or_None( data, ROTSL_ROWS, data->rowOf[i] ) );
 	EACH( ROTSL_BLOCKS, "block", data->blocks[i].count && data->blocks[i].stack <= ROTS_MAX_STACK && data->blocks[i].temps <= ROTS_MAX_TEMPS
 		&& Range_Fits( data, ROTSL_CODE, data->blocks[i].first, data->blocks[i].count ) );
 	return qtrue;
@@ -480,7 +489,7 @@ static qboolean Bind_Functions( const rotsLoad_t *load ) {
 		const rotsNative_t	*native = Native_By_Address( func->address );
 
 		data->natives[i] = native;
-		if ( native && ( native->cells != func->cells || native->ret != func->ret ) ) {
+		if ( native && ( native->cells != func->cells || ( native->ret != func->ret && func->ret ) ) ) {		// 0 = the file has no use for the answer
 			if ( func->kind >= ROTSK_PRESENTATION ) {
 				data->natives[i] = NULL;
 				continue;
@@ -673,6 +682,13 @@ int BG_RotsSlotByName( const rotsData_t *data, int cls, int name ) {
 	}
 	slot = data->slotOf[data->classes[cls].slotLine * data->num[ROTSL_NAMES] + name];
 	return slot == ROTS_NONE ? -1 : slot;
+}
+
+uint16_t BG_RotsRowByAttack( const rotsData_t *data, int cls, int attack ) {
+	if ( cls < 0 || cls >= data->num[ROTSL_CLASSES] || !data->classes[cls].playable || attack < 0 || attack >= data->num[ROTSL_ATTACKS] ) {
+		return ROTS_NONE;
+	}
+	return data->rowOf[data->classes[cls].slotLine * data->num[ROTSL_ATTACKS] + attack];
 }
 
 const rotsSlot_t *BG_RotsSlot( const rotsData_t *data, int cls, int slot ) {
@@ -901,10 +917,36 @@ static void Set_Partner_Var( rotsRun_t *run, int var, rotsCell_t value ) {
 	Order_Add( run, ROTS_ORDER_VAR, args, 2 );
 }
 
+// Calls that mark a charged or critical blow: the blade grows brighter, or the whole body rushes ahead.
+static qboolean Shines( uint32_t address ) {
+	return address == 0x3A8280 || address == 0x4007C0 || address == 0x401E60;
+}
+
+// A run that only shows (BG_RotsShowFrame): what is seen is told, what calculates works, everything else does nothing.
+static void Show_Function( rotsRun_t *run, int number, const rotsCell_t *args, rotsCell_t *result ) {
+	const rotsFunc_t	*func = &run->data->funcs[number];
+	const rotsNative_t	*native = run->data->natives[number];
+
+	if ( func->kind == ROTSK_PRESENTATION ) {
+		run->env->shown( run->env->user, func, args, BG_RotsVarInt( run->data, run->sim, ROTSR_FRAME ) );
+	} else if ( func->kind == ROTSK_HELPER && native && native->call ) {
+		native->call( run, args, result );
+	} else if ( func->address == 0x2BCE70 ) {		// StartStun: whoever stays in its sequence has found somebody
+		result->i = 1;
+	}
+}
+
 static void Call_Function( rotsRun_t *run, int number, const rotsCell_t *args, rotsCell_t *result ) {
 	const rotsNative_t	*native = run->data->natives[number];
 
 	memset( result, 0, 3 * sizeof( *result ) );
+	if ( run->shows ) {
+		Show_Function( run, number, args, result );
+		return;
+	}
+	if ( run->data->funcs[number].kind == ROTSK_PRESENTATION && Shines( run->data->funcs[number].address ) ) {
+		run->sim->shines = 1;
+	}
 	if ( !native || ( native->fresh && run->repeated ) ) {
 		return;
 	}
@@ -1204,7 +1246,6 @@ INPUT
 
 static void Input_Tick( rotsSim_t *sim, const rotsPad_t *pad ) {
 	rotsTracker_t	*input = &sim->input;
-	const float		size = sqrtf( pad->stick[0] * pad->stick[0] + pad->stick[1] * pad->stick[1] );
 	int				i;
 
 	sim->cameraYaw = pad->cameraYaw;
@@ -1216,8 +1257,10 @@ static void Input_Tick( rotsSim_t *sim, const rotsPad_t *pad ) {
 	input->at = ( input->at + 1 ) % ROTS_PAD_TICKS;
 	input->down[input->at] = pad->down | pad->pressed;
 	input->went[input->at] = pad->pressed;
-	input->size[input->at] = (uint8_t)( ( size < 1.0f ? size : 1.0f ) * 255.0f + 0.5f );
-	input->yaw[input->at] = (uint16_t)BG_RotsPackYaw( RAD2DEG( atan2f( pad->stick[1], pad->stick[0] ) ) );
+	for ( i = 0; i < 2; i++ ) {
+		input->stick[input->at][i] = (int8_t)floorf( Com_Clamp( -1.0f, 1.0f, pad->stick[i] ) * ROTS_STICK_ONE + 0.5f );
+	}
+	input->way[input->at] = (uint16_t)BG_RotsPackYaw( pad->cameraYaw + RAD2DEG( atan2f( pad->stick[1], pad->stick[0] ) ) );
 	input->sinceCircle = pad->circled ? 0 : input->sinceCircle < 255 ? input->sinceCircle + 1 : 255;
 	for ( i = 0; i < ROTSB_COUNT; i++ ) {
 		if ( pad->pressed >> i & 1 ) {
@@ -1287,7 +1330,7 @@ qboolean BG_RotsTrackAt( const rotsData_t *data, int clip, rotsTrackKind_t kind,
 
 	for ( i = 0; i < info->numTracks; i++ ) {
 		const rotsTrack_t	*track = &data->tracks[info->firstTrack + i];
-		const int			width = kind <= ROTSTRACK_LIMB ? 6 : 4;
+		const int			width = Track_Width( kind );
 		const int16_t		*now, *next;
 		float				numbers[6], part;
 		int					at;
@@ -1321,6 +1364,20 @@ qboolean BG_RotsTrackAt( const rotsData_t *data, int clip, rotsTrackKind_t kind,
 	return qfalse;
 }
 
+static float Hips_Height( const rotsData_t *data, const rotsSim_t *sim ) {
+	const rotsSlot_t	*slot = BG_RotsSlot( data, sim->cls, sim->slot );
+	vec3_t				height, unused;
+	float				radius;
+
+	if ( !slot || slot->clip >= data->num[ROTSL_CLIPS] ) {
+		return 0.0f;
+	}
+	if ( !slot->hips && BG_RotsTrackAt( data, slot->clip, ROTSTRACK_HIPS, 0, Q_max( sim->frame, 0.0f ), height, unused, &radius ) ) {
+		return height[0];
+	}
+	return slot->hips / ROTS_POINT;
+}
+
 /*
 ==================
 BG_RotsPairPlace
@@ -1344,6 +1401,56 @@ qboolean BG_RotsPairPlace( const rotsData_t *data, const rotsSim_t *victim, cons
 	floor[0] = leader->origin[0] - ( at[0] * cosf( angle ) - at[1] * sinf( angle ) ) * scale;
 	floor[1] = leader->origin[1] - ( at[0] * sinf( angle ) + at[1] * cosf( angle ) ) * scale;
 	floor[2] = leader->origin[2] - at[2] * scale;
+	return qtrue;
+}
+
+/*
+==================
+BG_RotsKeepApart
+
+Measured in recordings of the original: nobody moves anybody else. Who runs into the other one stops there and slides along
+him. Two who stand in each other, as at the end of a paired move, stay so until one of them moves; then each goes back by
+himself while they are deeper than a unit.
+==================
+*/
+#define APART_SPEED		( 50.0f * ROTS_UNIT )	// a second
+#define APART_DEPTH		ROTS_UNIT				// 0.98 units stay, 1.43 do not
+#define APART_GAP		( 0.01f * ROTS_UNIT )
+
+qboolean BG_RotsKeepApart( vec3_t way, const vec3_t from, const vec3_t other, float space, float seconds, qboolean otherMoves ) {
+	const float	length = sqrtf( way[0] * way[0] + way[1] * way[1] );
+	vec3_t		away;
+	float		distance, ahead, along, reach, free;
+
+	VectorSubtract( from, other, away );
+	away[2] = 0.0f;
+	distance = VectorNormalize( away );
+	ahead = -DotProduct( way, away );
+	if ( distance < space ) {
+		if ( length <= APART_GAP && !otherMoves ) {
+			return qtrue;
+		}
+		if ( space - distance > APART_DEPTH ) {
+			VectorMA( way, APART_SPEED * seconds, away, way );
+		} else if ( ahead > 0.0f ) {
+			VectorMA( way, ahead, away, way );
+		}
+		return qtrue;
+	}
+	if ( ahead <= 0.0f ) {
+		return qfalse;
+	}
+	along = distance * ahead / length;		// to the point of his way that is nearest to the other one
+	reach = ( space + APART_GAP ) * ( space + APART_GAP ) - ( distance * distance - along * along );
+	free = reach > 0.0f ? Q_max( along - sqrtf( reach ), 0.0f ) / length : 1.0f;
+	if ( free >= 1.0f ) {
+		return qfalse;
+	}
+	VectorMA( from, free, way, away );
+	VectorSubtract( away, other, away );
+	away[2] = 0.0f;
+	VectorNormalize( away );
+	VectorMA( way, -( 1.0f - free ) * DotProduct( way, away ), away, way );
 	return qtrue;
 }
 
@@ -1434,9 +1541,23 @@ static void Step_Ends( const rotsPlayer_t *player, const rotsStep_t *step, int *
 	}
 }
 
+// 0x1F4660: the ticks of all steps at speed 1
+static int Play_Ticks( const rotsPlayer_t *player ) {
+	int	ticks = 0, i;
+
+	for ( i = Next_Step( player, -1 ); i >= 0; i = Next_Step( player, i ) ) {
+		const rotsStep_t	*step = Step_Of( player, i );
+		int					first, last;
+
+		Step_Ends( player, step, &first, &last );
+		ticks += step->kind == ROTSSTEP_TWEEN ? step->ticks : ( abs( last - first ) + 1 ) * ( step->kind == ROTSSTEP_REPEAT ? step->ticks : 1 );
+	}
+	return ticks;
+}
+
 static void Stride_Of( const rotsPlayer_t *player, int number, rotsStride_t *stride ) {
 	const rotsStep_t	*step = Step_Of( player, number );
-	const int			next = Next_Step( player, number ), extra = player->run->sim->varLength;
+	const int			next = Next_Step( player, number ), whole = player->run->sim->varLength;
 	int					end;
 
 	Step_Ends( player, step, &stride->first, &stride->last );
@@ -1449,8 +1570,8 @@ static void Stride_Of( const rotsPlayer_t *player, int number, rotsStride_t *str
 	stride->way = stride->last > stride->first || ( stride->last == stride->first && stride->first <= stride->next ) ? 1 : -1;
 	stride->total = abs( stride->last - stride->first );
 	stride->rate = stride->back = 1.0f;
-	if ( step->kind == ROTSSTEP_VAR && extra ) {
-		const float	ticks = (float)( stride->total + 1 + extra > 1 ? stride->total + 1 + extra : 1 );
+	if ( step->kind == ROTSSTEP_VAR && whole ) {
+		const float	ticks = (float)Q_max( stride->total + 1 + whole - Play_Ticks( player ), 1 );
 
 		stride->rate = stride->total / ticks + 0.0001f;
 		stride->back = stride->total ? ticks / stride->total : 1.0f;
@@ -1478,12 +1599,24 @@ static void Add_Way( rotsPlayer_t *player, float from, float to ) {
 	player->turn += yaw;
 }
 
-// Between the last frame of a step and the next step the clip only moves on if the frames are neighbours.
-static void Add_Way_Across( rotsPlayer_t *player, const rotsStride_t *stride, float from, float to ) {
-	const qboolean	closes = (qboolean)( stride->next < 0 && player->looped && stride->way > 0 );
+// Whole frames are counted from the first frame of the step.
+static int Whole_Frame( const rotsStride_t *stride, float cursor ) {
+	return stride->first + stride->way * (int)( ( cursor - stride->first ) * stride->way );
+}
 
-	if ( stride->next == stride->last + stride->way || closes ) {
-		Add_Way( player, stride->last + stride->way * from, stride->last + stride->way * to );
+// The original takes root motion from the frame that was reached plus the part that is over (0x49D0A6), also where a list runs
+// backwards and the part leads to the frame before. In sum that is the same way, but who walks with the guard up goes the length of
+// every single tick (0x162750): with the stick half pushed he gets farther to the right and back than his clip.
+static float Root_Frame( const rotsStride_t *stride, float cursor ) {
+	const int	whole = Whole_Frame( stride, cursor );
+
+	return whole + fabsf( cursor - whole );
+}
+
+// Between the last frame of a step and the next step the clip only moves on if the frames are neighbours; after the last step it does.
+static void Add_Way_Across( rotsPlayer_t *player, const rotsStride_t *stride, float from, float to ) {
+	if ( stride->next == stride->last + stride->way || stride->next < 0 ) {
+		Add_Way( player, stride->last + from, to < 1.0f ? stride->last + to : (float)( stride->last + stride->way ) );
 	}
 }
 
@@ -1503,11 +1636,6 @@ static float Run_Phase( rotsPlayer_t *player, const rotsStride_t *stride, float 
 	return 0.0f;
 }
 
-// Whole frames are counted from the first frame of the step.
-static int Whole_Frame( const rotsStride_t *stride, float cursor ) {
-	return stride->first + stride->way * (int)( ( cursor - stride->first ) * stride->way );
-}
-
 static float Run_Range( rotsPlayer_t *player, const rotsStride_t *stride, float time ) {
 	rotsSim_t	*sim = player->run->sim;
 	const float	before = sim->cursor;
@@ -1523,13 +1651,13 @@ static float Run_Range( rotsPlayer_t *player, const rotsStride_t *stride, float 
 			Ask_Frame( player, frame );
 		}
 		Ask_Frame( player, now );		// also if the speed is negative and the clip runs back, 0x49C7D1
-		Add_Way( player, before, sim->cursor );
+		Add_Way( player, Root_Frame( stride, before ), Root_Frame( stride, sim->cursor ) );
 		return 0.0f;
 	}
 	for ( ; ( stride->last - frame ) * stride->way > 0; frame += stride->way ) {
 		Ask_Frame( player, frame );
 	}
-	Add_Way( player, before, (float)stride->last );
+	Add_Way( player, Root_Frame( stride, before ), (float)stride->last );
 	sim->cursor = (float)stride->last;
 	if ( over >= 1.0f ) {
 		if ( !stride->total && !sim->lastRan ) {
@@ -1664,7 +1792,7 @@ static float Seen_Frame( const rotsPlayer_t *player ) {
 		return stride.last + ( stride.next - stride.last ) * sim->phase;
 	}
 	if ( stride.next < 0 ) {
-		return player->looped && stride.way > 0 ? stride.last + sim->phase : (float)stride.last;
+		return stride.way > 0 && ( player->looped || stride.last < player->clip->ticks - 1 ) ? stride.last + sim->phase : (float)stride.last;
 	}
 	return (float)( sim->phase < 0.5f ? stride.last : stride.next );
 }
@@ -1729,19 +1857,18 @@ static qboolean Can_Start( const rotsData_t *data, int cls, uint16_t slot ) {
 	return (qboolean)( found && found->clip != ROTS_NONE && data->incomplete[found->seq] == ROTS_NONE );
 }
 
-// The mean way of the running clip in a tick, backwards if its step runs backwards.
+// The mean way of the running clip in a tick. The original does not ask here whether its step runs backwards: who ends such a clip
+// slides against his way for a moment.
 static void Mean_Way( rotsRun_t *run, float way[2] ) {
 	rotsPlayer_t	player;
-	rotsStride_t	stride;
 
 	way[0] = way[1] = 0.0f;
 	if ( Player_Begin( &player, run ) && player.seq->numSteps && player.clip->firstRoot != 0xFFFFFFFFu ) {
 		const rotsRoot_t	*root = &run->data->root[player.clip->firstRoot];
 		const int			ticks = player.clip->ticks;
 
-		Stride_Of( &player, run->sim->step, &stride );
-		way[0] = ( root[ticks - 1].x - root[0].x ) / ticks * stride.way;
-		way[1] = ( root[ticks - 1].y - root[0].y ) / ticks * stride.way;
+		way[0] = ( root[ticks - 1].x - root[0].x ) / ticks;
+		way[1] = ( root[ticks - 1].y - root[0].y ) / ticks;
 	}
 }
 
@@ -1795,6 +1922,7 @@ static void Enter_Sequence( rotsRun_t *run, uint16_t slot ) {
 	sim->rootMoves = 1;
 	sim->collides = 1;
 	sim->protectedStart = 0;
+	sim->shines = 0;
 	sim->bodyRadius = cls->bodyRadius;
 	sim->bodyHeight = cls->bodyHeight;
 	sim->forceAtStart = (uint8_t)( sim->force >= 1500.0f ? 3 : sim->force > 0.0f ? sim->force / 500.0f : 0.0f );
@@ -1842,6 +1970,7 @@ static qboolean Start_Sequence( rotsRun_t *run, const rotsLink_t *link ) {
 		Run_Pass( run, old->pass[ROTSP_LEAVE], ROTSP_LEAVE );
 		run->pending = ROTS_NONE;
 		sim->lastSlot = sim->slot;
+		sim->hipsBefore = Hips_Height( run->data, sim );
 	}
 	Remember_Way( run );
 	Leave_Sequence( run );
@@ -1867,6 +1996,155 @@ static qboolean Start_Sequence( rotsRun_t *run, const rotsLink_t *link ) {
 	return qtrue;
 }
 
+/*
+===========================================================================
+WHAT IS TO BE SEEN
+
+The scripts order effects, sounds, trails and the glow of the blades at the same frames at which they strike. The client
+lets a copy of the fighter run through the frames it draws, and only these orders are carried out.
+===========================================================================
+*/
+
+#define VAR_HOLDS		0x2F2		// the grasp has somebody
+#define VAR_PAYS		0x2F3		// there was enough Force for a critical blow
+#define VAR_FOUR_ARMS	0x590
+
+static qboolean Var_Is_Set( const rotsData_t *data, const rotsSim_t *sim, int offset ) {
+	const rotsCell_t	*var = BG_RotsVarAt( data, (rotsSim_t *)sim, offset );
+
+	return (qboolean)( var && var->i );
+}
+
+static void Set_Var( const rotsData_t *data, rotsSim_t *sim, int offset, int value ) {
+	rotsCell_t	*var = BG_RotsVarAt( data, sim, offset );
+
+	if ( var ) {
+		var->i = value;
+	}
+}
+
+int BG_RotsPackShow( const rotsData_t *data, const rotsSim_t *sim ) {
+	return ROTS_SHOW_KNOWN | ( sim->shines ? ROTS_SHOW_SHINES : 0 ) | ( Var_Is_Set( data, sim, VAR_HOLDS ) ? ROTS_SHOW_HOLDS : 0 )
+		| ( Var_Is_Set( data, sim, VAR_FOUR_ARMS ) ? ROTS_SHOW_ARMS : 0 ) | ( sim->gunInHand ? ROTS_SHOW_GUN : 0 )
+		| ( sim->weaponsAway & 15 ) << ROTS_SHOW_AWAY | ( sim->bladesOut & 15 ) << ROTS_SHOW_OUT
+		| ( Var_Is_Set( data, sim, VAR_PAYS ) ? ROTS_SHOW_PAYS : 0 );
+}
+
+void BG_RotsReadShow( const rotsData_t *data, rotsSim_t *sim, int word ) {
+	if ( word & ROTS_SHOW_KNOWN ) {
+		Set_Var( data, sim, VAR_FOUR_ARMS, ( word & ROTS_SHOW_ARMS ) != 0 );
+		sim->gunInHand = ( word & ROTS_SHOW_GUN ) != 0;
+		sim->weaponsAway = (uint8_t)( word >> ROTS_SHOW_AWAY & 15 );
+		sim->bladesOut = (uint8_t)( word >> ROTS_SHOW_OUT & 15 );
+	}
+}
+
+static void Show_Begin( rotsRun_t *run, const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env ) {
+	Run_Begin( run, data, sim, env, NULL );
+	run->silent = 1;
+	run->shows = 1;
+	run->starting = 1;
+}
+
+// The scripts ask for the button and the Force before they strike harder. The word says how it came out.
+static void Show_Word( const rotsData_t *data, rotsSim_t *sim, int word ) {
+	const int	shines = ( word & ROTS_SHOW_SHINES ) ? 1 : 0;
+	int			i;
+
+	BG_RotsSetVarInt( data, sim, ROTSR_HELD, shines );
+	Set_Var( data, sim, VAR_PAYS, shines || ( word & ROTS_SHOW_PAYS ) );
+	for ( i = 0; i < ROTSB_COUNT; i++ ) {
+		sim->input.held[i] = shines ? 1000 : 0;
+	}
+	if ( word & ROTS_SHOW_KNOWN ) {
+		Set_Var( data, sim, VAR_HOLDS, ( word & ROTS_SHOW_HOLDS ) != 0 );
+		Set_Var( data, sim, VAR_FOUR_ARMS, ( word & ROTS_SHOW_ARMS ) != 0 );
+	}
+}
+
+qboolean BG_RotsShowStart( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, int slot, int frame, int word ) {
+	const rotsSeq_t	*old = BG_RotsSeq( data, sim->cls, sim->slot );
+	rotsRun_t		run;
+	rotsPlayer_t	player;
+
+	if ( !BG_RotsSeq( data, sim->cls, slot ) || !BG_RotsClip( data, sim->cls, slot ) ) {
+		return qfalse;
+	}
+	Show_Begin( &run, data, sim, env );
+	if ( old ) {
+		run.pending = (uint16_t)slot;
+		Run_Pass( &run, old->pass[ROTSP_LEAVE], ROTSP_LEAVE );
+		run.pending = ROTS_NONE;
+		sim->lastSlot = sim->slot;
+	}
+	Enter_Sequence( &run, (uint16_t)slot );
+	sim->step = 0;
+	sim->once = 0;
+	Player_Begin( &player, &run );
+	Show_Word( data, sim, word );
+	BG_RotsSetVarInt( data, sim, ROTSR_FRAME, frame );
+	BG_RotsSetVarInt( data, sim, ROTSR_START_FRAME, frame );
+	Run_Pass( &run, player.seq->pass[ROTSP_START], ROTSP_START );
+	return qtrue;
+}
+
+void BG_RotsShowLeave( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env ) {
+	const rotsSeq_t	*seq = BG_RotsSeq( data, sim->cls, sim->slot );
+	rotsRun_t		run;
+
+	if ( seq ) {
+		Show_Begin( &run, data, sim, env );
+		Run_Pass( &run, seq->pass[ROTSP_LEAVE], ROTSP_LEAVE );
+	}
+}
+
+void BG_RotsShowFrame( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, int frame, int word ) {
+	rotsRun_t		run;
+	rotsPlayer_t	player;
+	int				i, first, last;
+
+	Show_Begin( &run, data, sim, env );
+	if ( !Player_Begin( &player, &run ) ) {
+		return;
+	}
+	Show_Word( data, sim, word );
+	BG_RotsSetVarInt( data, sim, ROTSR_FRAME, frame );
+	Run_Pass( &run, player.seq->pass[ROTSP_FRAMES], ROTSP_FRAMES );
+	for ( i = 0; i < player.seq->numSteps; i++ ) {
+		const int	number = ( sim->step + i ) % player.seq->numSteps;		// from the last one on
+
+		if ( Step_Of( &player, number )->last < 0 ) {
+			continue;
+		}
+		Step_Ends( &player, Step_Of( &player, number ), &first, &last );
+		if ( ( frame - first ) * ( frame - last ) <= 0 ) {
+			break;
+		}
+	}
+	if ( i == player.seq->numSteps ) {
+		return;
+	}
+	i = ( sim->step + i ) % player.seq->numSteps;
+	while ( qtrue ) {
+		const int	next = Next_Step( &player, i );
+
+		sim->step = (int16_t)i;
+		Run_Pass( &run, Step_Of( &player, i )->block, ROTSP_COUNT + i );
+		if ( next < 0 ) {
+			break;
+		}
+		Step_Ends( &player, Step_Of( &player, next ), &first, &last );
+		if ( first != frame ) {
+			return;			// steps that begin with the frame at which this one ends are asked too
+		}
+		i = next;
+	}
+	Step_Ends( &player, Step_Of( &player, i ), &first, &last );
+	if ( frame == last && !player.looped ) {
+		Run_Pass( &run, player.seq->pass[ROTSP_END], ROTSP_END );
+	}
+}
+
 // 0x49D860: a link that a leave or start pass asks for waits for the next tick.
 void BG_RotsRequest( rotsRun_t *run, const rotsLink_t *link ) {
 	rotsSim_t	*sim = run->sim;
@@ -1888,9 +2166,11 @@ static void Run_Queue( rotsRun_t *run ) {
 
 	memcpy( queue, run->sim->queue, sizeof( queue ) );
 	run->sim->numQueued = 0;
+	run->turned = 1;
 	for ( i = 0; i < count; i++ ) {
 		Start_Sequence( run, &queue[i] );
 	}
+	run->turned = 0;
 }
 
 /*
@@ -1988,12 +2268,7 @@ static void Turn_Step( rotsSim_t *sim ) {
 	} else {
 		sim->yaw = BG_RotsAngle( sim->yaw + ( angle > 0.0f ? sim->turnRate : -sim->turnRate ) );
 	}
-	if ( sim->numHomingTicks <= 1 ) {
-		sim->numHomingTicks = 0;
-		sim->turnRate = 0.0f;
-	} else {
-		sim->numHomingTicks--;
-	}
+	sim->turnRate = 0.0f;
 }
 
 // 0x1A8410: turn and way are measured now, the fighter begins with them in the next tick.
@@ -2010,6 +2285,9 @@ void BG_RotsHome( rotsRun_t *run, const rotsHoming_t *wish ) {
 	homing->left = homing->ticks;
 	homing->bearing = Bearing( self.origin, other.origin );
 	homing->turn = BG_RotsAngle( homing->bearing + homing->offset - run->sim->yaw );
+	if ( homing->turn == 0.0f && fmodf( run->sim->yaw, 90.0f ) != 0.0f ) {
+		homing->turn = 0.00001f;		// the original's rounding leaves a little, except along the axes of the world
+	}
 	homing->way = homing->distance >= 0.0f ? Flat_Distance( self.origin, other.origin ) / ROTS_UNIT - homing->distance : 0.0f;
 	homing->place[0] = other.origin[0];
 	homing->place[1] = other.origin[1];
@@ -2021,8 +2299,8 @@ void BG_RotsHomeByRow( rotsRun_t *run, const rotsRow_t *row, int target, qboolea
 	rotsHoming_t	homing;
 	rotsOther_t		self, other;
 
-	if ( row->homing[0] <= 0 || !BG_RotsSelf( run, &self ) || !BG_RotsOther( run, target, &other ) ) {
-		return;
+	if ( row->homing[0] <= 0 || run->sim->partner >= 0 || !BG_RotsSelf( run, &self ) || !BG_RotsOther( run, target, &other ) ) {
+		return;		// the recordings show no turn in a paired move
 	}
 	memset( &homing, 0, sizeof( homing ) );
 	homing.target = (int16_t)target;
@@ -2125,9 +2403,8 @@ static void Choose_Offer( rotsRun_t *run ) {
 	if ( !Can_Start( run->data, sim->cls, link.slot ) ) {
 		return;
 	}
-	if ( link.target >= 0 ) {
-		sim->target = link.target;
-	}
+	sim->target = link.target;		// 0x1A8410: with nobody in reach he starts without a target, and turns to the stick for a tick
+	sim->homing.target = -1;
 	if ( row && ( link.flags & ROTSLF_HOME ) ) {
 		BG_RotsHomeByRow( run, row, link.target, qtrue );
 	}
@@ -2152,7 +2429,7 @@ static void Blend_Way( rotsRun_t *run, float way[2] ) {
 	float				now[2];
 
 	way[0] = way[1] = 0.0f;
-	if ( sim->blend < 2 || !old ) {
+	if ( sim->blend < 1 || !old ) {
 		return;
 	}
 	if ( !BG_RotsHasFlag( sim, ROTSQ_ATTACK ) && ( BG_RotsHasFlag( sim, ROTSQ_COMMITTED ) || Flags_Have( old->flags, ROTSQ_COMMITTED )
@@ -2162,6 +2439,19 @@ static void Blend_Way( rotsRun_t *run, float way[2] ) {
 	Mean_Way( run, now );
 	way[0] = before * sim->rootBefore[0] + part * now[0];
 	way[1] = before * sim->rootBefore[1] + part * now[1];
+}
+
+// 0x1F889A, 0x60F70, 0x38240: a hit takes the victim to the place where its clip begins, in equal parts while the old one fades.
+static void Walk_In( const rotsRun_t *run, float way[2] ) {
+	const rotsSim_t		*sim = run->sim;
+	const rotsClip_t	*clip = BG_RotsClip( run->data, sim->cls, sim->slot );
+	rotsRoot_t			place;
+
+	if ( clip && clip->walksIn && sim->clipTicks <= sim->blend + 1 ) {
+		place = Root_At( run->data, clip, sim->startFrame );
+		way[0] += place.x / ( sim->blend + 1 );
+		way[1] += place.y / ( sim->blend + 1 );
+	}
 }
 
 // 0x162750: who walks with the guard up goes where the stick points and keeps his distance on a circle around the target.
@@ -2187,6 +2477,26 @@ static void Circle_Way( const rotsRun_t *run, float way[2] ) {
 	}
 }
 
+// Read from the recordings: when a clip that holds the hips at one height begins in the air, they stay where they are and the
+// character moves instead, in equal parts while the old clip fades. On the ground the floor holds him.
+static void Lift_Step( rotsRun_t *run ) {
+	rotsSim_t	*sim = run->sim;
+
+	if ( sim->clipTicks == 1 ) {
+		const rotsSlot_t	*slot = BG_RotsSlot( run->data, sim->cls, sim->slot );
+
+		sim->liftTicks = slot && slot->hips && sim->hipsBefore > 0.0f ? (uint8_t)( sim->blend + 1 ) : 0;
+		sim->lift = ( sim->hipsBefore - ( slot ? slot->hips : 0 ) / ROTS_POINT ) * run->data->classes[sim->cls].scale / ( sim->blend + 1 );
+	}
+	if ( !sim->rootMoves || !( sim->launched || sim->airborne ) ) {
+		sim->liftTicks = 0;
+	}
+	if ( sim->liftTicks ) {
+		sim->liftTicks--;
+		run->move->root[2] += sim->lift * ROTS_UNIT;
+	}
+}
+
 // 0x16BFA0: root motion of the tick. player: what the play list has walked, unless something else has started since.
 static void Root_Step( rotsRun_t *run, const rotsPlayer_t *player, qboolean started ) {
 	rotsSim_t	*sim = run->sim;
@@ -2202,51 +2512,67 @@ static void Root_Step( rotsRun_t *run, const rotsPlayer_t *player, qboolean star
 		way[1] = player->way[1];
 		turn = player->turn;
 	}
+	Walk_In( run, way );
 	if ( sim->rootMoves ) {
 		Turned( way[0] * scale, way[1] * scale, sim->yaw, &run->move->root[0], &run->move->root[1] );
 		Circle_Way( run, run->move->root );
-		VectorAdd( run->move->step, run->move->root, run->move->step );
 	}
+	Lift_Step( run );
+	VectorAdd( run->move->step, run->move->root, run->move->step );
 	sim->yaw = BG_RotsAngle( sim->yaw + turn );
 }
 
-// 0x151D30: the way of a slide between two of its ticks.
-static float Slide_Part( float part, float power ) {
-	return ( power + 1.0f ) / power * ( part - powf( part, power + 1.0f ) / ( power + 1.0f ) );
+// 0x154BF0, 0x151D30: the part of its way that a slide goes in the coming tick; the original brakes at the end of a tick.
+static float Slide_Part( const rotsSim_t *sim ) {
+	const float	power = sim->slidePower, ticks = sim->slideTicks;
+	float		speed = 1.0f;
+	int			i;
+
+	for ( i = 1; i <= sim->slideDone; i++ ) {
+		speed -= power * powf( (float)i, power - 1.0f ) / powf( ticks, power );
+	}
+	return Q_max( speed, 0.0f ) * ( power + 1.0f ) / ( power * ticks );
 }
 
-static void Slide_Step( rotsRun_t *run ) {
+static void Slide_Way( const rotsSim_t *sim, vec3_t way ) {
+	VectorScale( sim->slide, sim->slideTicks > 0 ? Slide_Part( sim ) * ROTS_UNIT : 0.0f, way );
+}
+
+// before: what was left of a slide when the tick began. Who ends it in the middle still goes that way in this tick (0x156DF0).
+static void Slide_Step( rotsRun_t *run, const vec3_t before ) {
 	rotsSim_t	*sim = run->sim;
-	float		part;
+	vec3_t		way;
 
 	if ( sim->slideTicks <= 0 ) {
+		VectorAdd( run->move->step, before, run->move->step );
 		return;
 	}
-	part = Slide_Part( ( sim->slideDone + 1 ) / (float)sim->slideTicks, sim->slidePower )
-		- Slide_Part( sim->slideDone / (float)sim->slideTicks, sim->slidePower );
-	VectorMA( run->move->step, part * ROTS_UNIT, sim->slide, run->move->step );
+	Slide_Way( sim, way );
+	VectorAdd( run->move->step, way, run->move->step );
 	if ( ++sim->slideDone >= sim->slideTicks ) {
 		sim->slideTicks = sim->slideDone = 0;
 	}
 }
 
-// 0x2B4B30, 0x2B4C30
+// 0x2B4B30, 0x2B4C30: the highest speed counts without the stick as well
 static void Air_Control_Step( rotsRun_t *run ) {
 	rotsSim_t	*sim = run->sim;
 	const float	right = BG_RotsVarFloat( run->data, sim, ROTSR_STICK_X ), ahead = BG_RotsVarFloat( run->data, sim, ROTSR_STICK_Y );
 	const float	angle = -BG_RotsVarFloat( run->data, sim, ROTSR_STICK_ANGLE );		// positive to the left from here on
 	float		speed;
 
-	if ( !sim->hasAirControl || ( fabsf( right ) <= 0.1f && fabsf( ahead ) <= 0.1f ) ) {
+	if ( !sim->hasAirControl ) {
 		return;
 	}
-	sim->velocity[0] += cosf( DEG2RAD( sim->yaw + angle ) ) * sim->airControl[0] / ROTS_TICKS;
-	sim->velocity[1] += sinf( DEG2RAD( sim->yaw + angle ) ) * sim->airControl[0] / ROTS_TICKS;
-	if ( sim->airControl[2] != 0.0f && fabsf( angle ) < 90.0f ) {
-		sim->stickYaw = sim->wantYaw = BG_RotsAngle( sim->yaw + angle );
-		sim->hasStickYaw = 1;
-		sim->turnRate = sim->airControl[2] / ROTS_TICKS;
-		sim->turnSide = 0;
+	if ( fabsf( right ) > 0.1f || fabsf( ahead ) > 0.1f ) {
+		sim->velocity[0] += cosf( DEG2RAD( sim->yaw + angle ) ) * sim->airControl[0] / ROTS_TICKS;
+		sim->velocity[1] += sinf( DEG2RAD( sim->yaw + angle ) ) * sim->airControl[0] / ROTS_TICKS;
+		if ( sim->airControl[2] != 0.0f && fabsf( angle ) < 90.0f ) {
+			sim->stickYaw = sim->wantYaw = BG_RotsAngle( sim->yaw + angle );
+			sim->hasStickYaw = 1;
+			sim->turnRate = sim->airControl[2] / ROTS_TICKS;
+			sim->turnSide = 0;
+		}
 	}
 	speed = sqrtf( sim->velocity[0] * sim->velocity[0] + sim->velocity[1] * sim->velocity[1] );
 	if ( speed > sim->airControl[1] && speed > 0.0f ) {
@@ -2275,6 +2601,48 @@ static void Velocity_Step( rotsRun_t *run ) {
 	}
 	VectorScale( sim->velocity, ROTS_UNIT, run->move->velocity );
 	Friction_Step( sim, 1.0f / ROTS_TICKS );
+}
+
+// 0x2B50A0: who hangs in somebody's grip is lifted, floats there and turns to him; nothing else moves him.
+#define HELD_HEIGHT		36.0f		// 0x2681B0: of the third level, which Versus gives everybody
+#define HELD_RISE		0.35f
+#define HELD_TURN		( 720.0f / ROTS_TICKS )
+#define THROWN_TURN		( 360.0f / ROTS_TICKS )
+
+float BG_RotsHeldHeight( int ticks ) {
+	const float	time = (float)ticks / ROTS_TICKS;
+
+	return time > HELD_RISE ? HELD_HEIGHT + 0.5f * sinf( 4.0f * time ) : HELD_HEIGHT * ( 0.5f - 0.5f * cosf( (float)M_PI * time / HELD_RISE ) );
+}
+
+static void Held_Step( rotsRun_t *run ) {
+	rotsSim_t	*sim = run->sim;
+	rotsMove_t	*move = run->move;
+	rotsOther_t	self, holder;
+	float		turn;
+
+	if ( sim->heldBy < 0 ) {
+		if ( BG_RotsHasFlag( sim, ROTSQ_FORCE_THROWN ) && ( sim->velocity[0] || sim->velocity[1] ) ) {		// 0x2B5730: along his way, forwards or backwards
+			turn = BG_RotsAngle( RAD2DEG( atan2f( sim->velocity[1], sim->velocity[0] ) ) - sim->yaw );
+			turn = fabsf( turn ) < 45.0f ? turn : BG_RotsAngle( turn + 180.0f );
+			if ( fabsf( turn ) > 5.0f ) {
+				move->yaw = sim->yaw = BG_RotsAngle( sim->yaw + ( turn > 0.0f ? THROWN_TURN : -THROWN_TURN ) );
+			}
+		}
+		return;
+	}
+	VectorClear( sim->velocity );
+	VectorClear( move->velocity );
+	VectorClear( move->root );
+	VectorSet( move->step, 0.0f, 0.0f, ( BG_RotsHeldHeight( sim->heldTicks + 1 ) - BG_RotsHeldHeight( sim->heldTicks ) ) * ROTS_UNIT );
+	move->flying = 1;
+	sim->heldTicks += sim->heldTicks < 0x7FFF;
+	if ( BG_RotsSelf( run, &self ) && BG_RotsOther( run, sim->heldBy, &holder ) ) {
+		turn = BG_RotsAngle( Bearing( self.origin, holder.origin ) - sim->yaw );
+		if ( fabsf( turn ) > 5.0f ) {
+			move->yaw = sim->yaw = BG_RotsAngle( sim->yaw + ( turn > 0.0f ? HELD_TURN : -HELD_TURN ) * ( fabsf( turn ) < 20.0f ? 0.25f : 1.0f ) );
+		}
+	}
 }
 
 /*
@@ -2425,6 +2793,7 @@ void BG_RotsTick( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, 
 	rotsRun_t		run;
 	rotsPlayer_t	player;
 	uint16_t		starts;
+	vec3_t			slide;
 
 	memset( move, 0, sizeof( *move ) );
 	if ( record ) {
@@ -2437,6 +2806,7 @@ void BG_RotsTick( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, 
 	sim->yawBefore = sim->yaw;
 	sim->frameBefore = sim->frame;
 	sim->critical = sim->health <= data->classes[sim->cls].criticalLimit + 0.001f;
+	Slide_Way( sim, slide );
 	Input_Tick( sim, pad );
 	Windows_Step( sim );
 	Home_Step( &run );
@@ -2456,10 +2826,11 @@ void BG_RotsTick( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, 
 	}
 	Air_Control_Step( &run );
 	Root_Step( &run, &player, (qboolean)( sim->starts != starts ) );
-	Slide_Step( &run );
+	Slide_Step( &run, slide );
 	Velocity_Step( &run );
 	sim->recovery -= sim->recovery > 0;
 	Move_Result( &run );
+	Held_Step( &run );
 	if ( record && record->numOrders && env->asked ) {
 		env->asked( env->user, sim->entity );
 	}
@@ -2475,6 +2846,19 @@ static void Body_Point( const vec3_t point, const rotsTick_t *record, float scal
 	Turned( point[0], point[1], record->yaw, &out[0], &out[1] );
 	out[2] = point[2];
 	VectorMA( record->origin, scale, out, out );
+}
+
+// Where the hilt in that hand was in the tick of the record, map units.
+qboolean BG_RotsHiltAt( const rotsData_t *data, int cls, const rotsTick_t *record, int hand, vec3_t out ) {
+	const rotsClip_t	*clip = BG_RotsClip( data, cls, record->slot );
+	vec3_t				a, b;
+	float				radius;
+
+	if ( !clip || !BG_RotsTrackAt( data, (int)( clip - data->clips ), ROTSTRACK_BLADE, hand, record->frame, a, b, &radius ) ) {
+		return qfalse;
+	}
+	Body_Point( a, record, data->classes[cls].scale * ROTS_UNIT, out );
+	return qtrue;
 }
 
 static void Add_Volume( const rotsData_t *data, const rotsSim_t *sim, rotsTick_t *record, rotsVolumeKind_t kind, int index, const float factor[2], qboolean fresh ) {
@@ -2494,6 +2878,7 @@ static void Add_Volume( const rotsData_t *data, const rotsSim_t *sim, rotsTick_t
 	volume->index = (uint8_t)index;
 	volume->fresh = (uint8_t)fresh;
 	volume->reserved = 0;
+	volume->attack = kind == ROTSV_BLADE ? sim->bladeAttack[index] : sim->attack;
 	volume->radius = radius * factor[0] * scale;
 	Body_Point( a, record, scale, volume->a );
 	Body_Point( b, record, scale, volume->b );
@@ -2530,7 +2915,7 @@ static void Fill_Record( const rotsData_t *data, const rotsSim_t *sim, const vec
 }
 
 void BG_RotsEndTick( const rotsData_t *data, rotsSim_t *sim, const vec3_t origin, qboolean onGround, rotsTick_t *record ) {
-	sim->airborne = sim->launched || !onGround;
+	sim->airborne = ( sim->launched && sim->velocity[2] > 0.0f ) || !onGround;		// a leap can also go down
 	sim->launched = 0;
 	sim->airTicks = sim->airborne ? sim->airTicks + ( sim->airTicks < 0x7FFF ) : 0;
 	if ( !sim->airborne ) {
@@ -2565,12 +2950,15 @@ static void Clear_Sim( const rotsData_t *data, rotsSim_t *sim, int cls, int enti
 	sim->bodyOn = sim->collides = sim->rootMoves = 1;
 	sim->bodyRadius = info->bodyRadius;
 	sim->bodyHeight = info->bodyHeight;
-	sim->health = sim->healthMax = info->health;
+	sim->health = sim->healthMax = sim->healLimit = info->health;
 	sim->forceMax = info->forceMax;
-	sim->force = Q_min( info->force, info->forceMax );		// Grievous has none
+	sim->force = Q_min( info->force, info->forceMax );
 	sim->bladesOut = (uint8_t)( ( 1 << info->blades ) - 1 );
 	sim->target = sim->chosenTarget = sim->partner = sim->held = sim->heldBy = sim->homing.target = -1;
 	sim->input.sinceCircle = 255;
+	for ( i = 1; i <= 6; i++ ) {
+		sim->resist[i] = -1.0f;			// Versus: all but damage without a type counts twice
+	}
 	for ( i = 0; i < ROTS_MAX_BLADES; i++ ) {
 		sim->bladeScale[i][0] = sim->bladeScale[i][1] = 1.0f;
 	}
@@ -2968,6 +3356,8 @@ static void Keep_Known( rotsSim_t *sim, const rotsSim_t *old ) {
 	sim->slideTicks = old->slideTicks;
 	sim->slideDone = old->slideDone;
 	sim->lastSlot = old->lastSlot;
+	sim->liftTicks = old->liftTicks;
+	sim->lift = old->lift;
 	sim->held = old->held;
 	sim->heldTicks = old->heldTicks;
 	if ( BG_RotsHasFlag( sim, ROTSQ_FALLING ) ) {

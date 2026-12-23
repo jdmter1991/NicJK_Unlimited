@@ -1,0 +1,57 @@
+{
+ "about": "How the bones of 'Revenge of the Sith' and of Jedi Academy's humanoid belong together. L stands for the left side; the right side is the same with R. The first name that a body has is used.",
+
+ "joints": {
+  "pelvis":       ["hip_L_g", "hip_R_g"],
+  "lower_lumbar": ["root_g"],
+  "upper_lumbar": ["spine2_g"],
+  "thoracic":     ["spine3_g", "spine2_g"],
+  "cervical":     ["neck_g"],
+  "cranium":      ["head_g"]
+ },
+
+ "turns": {
+  "pelvis":       ["root_pelvis_g"],
+  "lower_lumbar": ["root_g", "spine1_g"],
+  "upper_lumbar": ["spine2_g"],
+  "thoracic":     ["spine3_g"],
+  "cervical":     ["neck_g"],
+  "cranium":      ["head_g"]
+ },
+
+ "limbs": {
+  "arm": {"clavicle": ["clav_L_g", "spine3_g"], "upper": ["shoulder_L_g"], "lower": ["elbow_L_g"],
+          "lower_twist": ["forearmTwist_L_g", "elbow_L_g"], "end": ["wrist_L_g"]},
+  "leg": {"upper": ["hip_L_g"], "lower": ["knee_L_g"], "end": ["ankle_L_g"], "toe": ["toe_L_g", "toe_01_L_g"]}
+ },
+
+ "fingers": {
+  "l_d1": {"from": "thumb1_L_g", "to": "thumb2_L_g"},
+  "l_d2": {"from": "index1_L_g", "to": "index2_L_g"},
+  "l_d4": {"from": ["middle1_L_g", "index1_L_g"], "to": ["middle2_L_g", "index2_L_g"]}
+ },
+
+ "weights": {
+  "root_g": "waist", "root_pelvis_g": "pelvis",
+  "spine1_g": "lower_lumbar", "spine2_g": "upper_lumbar", "spine3_g": "thoracic", "chest_*": "thoracic", "collar_g": "thoracic",
+  "neck_g": "cervical", "neck2_g": "neck", "head_g": "cranium", "ear_*": "cranium",
+  "f_jaw_g": "jaw", "f_tongue_g": "jaw", "f_lowerlip_*": "jaw", "f_*": "cranium",
+  "clav_l_g": "lclavical", "shoulder_l_g": "upper_arm", "elbow_l_g": "forearm", "forearmtwist_l_g": "lradiusX", "c_sleeve_l_g": "lradiusX",
+  "wrist_l_g": "lhand", "thumb1_l_g": "l_d1_j1", "thumb2_l_g": "l_d1_j2", "index1_l_g": "l_d2_j1", "index2_l_g": "l_d2_j2",
+  "middle1_l_g": "l_d4_j1", "middle2_l_g": "l_d4_j2",
+  "shoulder_b_l_g": "upper_arm", "elbow_b_l_g": "forearm", "wrist_b_l_g": "lhand", "thumb1_b_l_g": "l_d1_j1", "thumb2_b_l_g": "l_d1_j2",
+  "index1_b_l_g": "l_d2_j1", "index2_b_l_g": "l_d2_j2",
+  "hip_l_g": "thigh", "knee_l_g": "ltibia", "kneepad_l_g": "knee_pad",
+  "ankle_l_g": "ltalus", "toe_*": "ltalus", "foot_l_g": "ltalus", "heel_*": "ltalus",
+  "c_hip*": "skirt", "ec_cape_0*": "swinging", "ec_cape*": "cape"
+ },
+
+ "regions": {
+  "hips": ["root_pelvis_g", "c_hip*"],
+  "torso": ["root_g", "spine*", "chest_*", "collar_g", "clav_*", "ec_cape*"],
+  "head": ["neck*", "head_g", "ear_*", "f_*"],
+  "l_arm": ["shoulder_*l_g", "elbow_*l_g", "forearmtwist_l_g", "c_sleeve_l_g"],
+  "l_hand": ["wrist_*l_g", "thumb*_l_g", "index*_l_g", "middle*_l_g"],
+  "l_leg": ["hip_l_g", "knee_l_g", "kneepad_l_g", "ankle_l_g", "toe_*l_g", "foot_l_g", "heel_*l_g"]
+ }
+}

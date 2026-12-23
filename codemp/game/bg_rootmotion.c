@@ -1,0 +1,342 @@
+/*
+===========================================================================
+Copyright (C) 2026, NicJK contributors
+
+This file is part of the NicJK source code, based on OpenJK.
+
+OpenJK is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License version 2 as
+published by the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, see <http://www.gnu.org/licenses/>.
+===========================================================================
+*/
+
+
+// Filename:-	bg_rootmotion.c
+//
+// Ways of animations, see bg_rootmotion.h.
+
+#include "qcommon/q_shared.h"
+#include "bg_public.h"
+#include "bg_local.h"
+#include "anims.h"
+#include "bg_animremap.h"
+#include "bg_rootmotion.h"
+
+#ifdef _GAME
+	#include "g_local.h"
+#elif defined( _CGAME )
+	#include "cgame/cg_local.h"
+#endif
+
+extern stringID_table_t animTable[MAX_ANIMATIONS + 1];
+extern int bgNumAllAnims;
+
+#define MAX_ROOTSETS	64
+#define MAX_ROOTFILE	( 4 * 1024 * 1024 )
+
+struct bgRootSet_s {
+	char			folder[MAX_QPATH];		// of the skeleton, lower case, with the slash
+	bgRootMove_t	*moves;					// sorted by anim; NULL: this skeleton has no table
+	int				numMoves;
+	bgRootKey_t		*keys;
+};
+
+static bgRootSet_t	rootSets[MAX_ROOTSETS];
+static int			numRootSets;
+
+static struct {
+	char				model[2 * MAX_QPATH];
+	const bgRootSet_t	*set;
+} clientSets[MAX_CLIENTS];
+
+static struct {
+	qboolean			known;
+	const bgRootSet_t	*set;
+} animSets[MAX_ANIM_FILES];
+
+void BG_RootMotion_Reset( void ) {
+	int i;
+
+	for ( i = 0; i < numRootSets; i++ ) {
+		free( rootSets[i].moves );
+		free( rootSets[i].keys );
+	}
+	memset( rootSets, 0, sizeof( rootSets ) );
+	numRootSets = 0;
+	memset( clientSets, 0, sizeof( clientSets ) );
+	memset( animSets, 0, sizeof( animSets ) );
+}
+
+static int CompareMoves( const void *a, const void *b ) {
+	return ( (const bgRootMove_t *)a )->anim - ( (const bgRootMove_t *)b )->anim;
+}
+
+// The words after the numbers of an "anim" line
+static int FlagsOfLine( const char *line, float *reach ) {
+	int flags = 0;
+	char words[256], *word;
+
+	Q_strncpyz( words, line, sizeof( words ) );
+	for ( word = strtok( words, " \t\r" ); word && strncmp( word, "//", 2 ); word = strtok( NULL, " \t\r" ) ) {
+		if ( !strcmp( word, "ground" ) )
+			flags |= ROOTMOTION_GROUND;
+		else if ( !strcmp( word, "up" ) )
+			flags |= ROOTMOTION_UP;
+		else if ( !strcmp( word, "yaw" ) )
+			flags |= ROOTMOTION_YAW;
+		else if ( !strcmp( word, "physics" ) )
+			flags |= ROOTMOTION_PHYSICS;
+		else if ( !strcmp( word, "reach" ) ) {
+			word = strtok( NULL, " \t\r" );
+			if ( !word )
+				break;
+			*reach = atof( word );
+		}
+	}
+	return flags;
+}
+
+static int CountLines( const char *text ) {
+	int lines = 1;
+
+	for ( ; *text; text++ )
+		lines += *text == '\n';
+	return lines;
+}
+
+// A move whose lines are complete and whose keys go from 0 to 1. Animations this game does not know are left out.
+static qboolean CompleteMove( const bgRootMove_t *move, int wantedKeys ) {
+	return ( move->anim >= 0 && move->anim < MAX_ANIMATIONS && move->numKeys == wantedKeys && wantedKeys >= 2
+		&& move->keys[0].part == 0.0f && move->keys[wantedKeys - 1].part == 1.0f ) ? qtrue : qfalse;
+}
+
+// "reach" of the file as a factor for the way. A way that ends where it began has no direction to stretch.
+static float StretchTo( const bgRootMove_t *move, float reach ) {
+	const bgRootKey_t	*last = &move->keys[move->numKeys - 1];
+	const float			distance = sqrtf( last->forward * last->forward + last->left * last->left );
+
+	return ( reach >= 0.0f && distance > 8.0f ) ? reach / distance : 1.0f;
+}
+
+static float FlightEndOf( const bgRootMove_t *move ) {
+	int i = move->numKeys - 1;
+
+	while ( i >= 0 && move->keys[i].up <= 0.0f )
+		i--;
+	if ( i < 0 )
+		return 0.0f;
+	return move->keys[i < move->numKeys - 1 ? i + 1 : i].part;
+}
+
+// Ends the move that is being read
+static void FinishMove( bgRootMove_t *move, int wantedKeys, float reach ) {
+	if ( !move )
+		return;
+	if ( CompleteMove( move, wantedKeys ) ) {
+		move->stretch = StretchTo( move, reach );
+		move->flightEnd = FlightEndOf( move );
+	}
+	else
+		move->numKeys = 0;
+}
+
+// Reads the text of a rootmotion.cfg, which is changed by it. A move with mistakes is left out.
+static void ParseRootMotion( bgRootSet_t *set, char *text ) {
+	int				lines = CountLines( text ), usedKeys = 0, wantedKeys = 0;
+	float			reach = -1.0f;
+	qboolean		known = qfalse;
+	char			*line, *next;
+	bgRootMove_t	*move = NULL;
+
+	set->moves = (bgRootMove_t *)calloc( lines, sizeof( *set->moves ) );
+	set->keys = (bgRootKey_t *)calloc( lines, sizeof( *set->keys ) );
+	if ( !set->moves || !set->keys )
+		return;
+	for ( line = text; line; line = next ) {
+		char		name[MAX_QPATH] = "";
+		int			version, used = 0;
+		bgRootKey_t	key;
+
+		next = strchr( line, '\n' );
+		if ( next )
+			*next++ = 0;
+		if ( sscanf( line, " rootmotion %d", &version ) == 1 ) {
+			known = ( version == 1 ) ? qtrue : qfalse;
+			continue;
+		}
+		if ( !known )
+			continue;
+		if ( sscanf( line, "%f %f %f %f %f", &key.part, &key.forward, &key.left, &key.up, &key.yaw ) == 5 ) {
+			if ( move && move->numKeys < wantedKeys && ( !move->numKeys || key.part > set->keys[usedKeys - 1].part ) ) {
+				set->keys[usedKeys++] = key;
+				move->numKeys++;
+			}
+			continue;
+		}
+		if ( strncmp( line, "anim ", 5 ) )
+			continue;
+		FinishMove( move, wantedKeys, reach );
+		move = &set->moves[set->numMoves++];
+		move->keys = &set->keys[usedKeys];
+		wantedKeys = 0;
+		reach = -1.0f;
+		if ( sscanf( line, "anim %63s %f %d %n", name, &move->seconds, &wantedKeys, &used ) < 3 )
+			used = 0;
+		move->anim = GetIDForString( animTable, name );
+		move->flags = FlagsOfLine( line + used, &reach );
+	}
+	FinishMove( move, wantedKeys, reach );
+	if ( !known )
+		set->numMoves = 0;
+	qsort( set->moves, set->numMoves, sizeof( *set->moves ), CompareMoves );
+}
+
+static void ReadRootMotion( bgRootSet_t *set ) {
+	char			path[MAX_QPATH + 32], *text;
+	fileHandle_t	f = 0;
+	int				length;
+
+	Com_sprintf( path, sizeof( path ), "%srootmotion.cfg", set->folder );
+	length = trap->FS_Open( path, &f, FS_READ );
+	if ( length > 0 && length < MAX_ROOTFILE && ( text = (char *)malloc( length + 1 ) ) != NULL ) {
+		trap->FS_Read( text, length, f );
+		text[length] = 0;
+		ParseRootMotion( set, text );
+		free( text );
+	}
+	if ( f )
+		trap->FS_Close( f );
+}
+
+const bgRootSet_t *BG_RootMotion_Set( const char *gla ) {
+	char		folder[MAX_QPATH], *slash;
+	int			i;
+	bgRootSet_t	*set;
+
+	Q_strncpyz( folder, gla ? gla : "", sizeof( folder ) );
+	slash = strrchr( folder, '/' );
+	if ( !slash )
+		return NULL;
+	slash[1] = 0;
+	Q_strlwr( folder );
+	for ( i = 0; i < numRootSets && strcmp( rootSets[i].folder, folder ); i++ )
+		;
+	if ( i == MAX_ROOTSETS )
+		return NULL;
+	set = &rootSets[i];
+	if ( i == numRootSets ) {
+		numRootSets++;
+		Q_strncpyz( set->folder, folder, sizeof( set->folder ) );
+		ReadRootMotion( set );
+	}
+	return set->numMoves ? set : NULL;
+}
+
+const bgRootSet_t *BG_RootMotion_ClientSet( int clientNum, const char *modelSkin ) {
+	char gla[MAX_QPATH];
+
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS || !modelSkin || !modelSkin[0] )
+		return NULL;
+	if ( strcmp( clientSets[clientNum].model, modelSkin ) ) {
+		clientSets[clientNum].set = BG_AnimRemap_ModelSkeletonGLA( modelSkin, gla, sizeof( gla ) ) ? BG_RootMotion_Set( gla ) : NULL;
+		Q_strncpyz( clientSets[clientNum].model, modelSkin, sizeof( clientSets[clientNum].model ) );
+	}
+	return clientSets[clientNum].set;
+}
+
+const bgRootSet_t *BG_RootMotion_AnimSet( int animIndex ) {
+	if ( animIndex <= 0 || animIndex >= bgNumAllAnims || animIndex >= MAX_ANIM_FILES )
+		return NULL;
+	if ( !animSets[animIndex].known ) {
+		animSets[animIndex].set = BG_RootMotion_Set( bgAllAnims[animIndex].filename );
+		animSets[animIndex].known = qtrue;
+	}
+	return animSets[animIndex].set;
+}
+
+const bgRootMove_t *BG_RootMotion_Find( const bgRootSet_t *set, int anim ) {
+	int low = 0, high = set ? set->numMoves : 0;
+
+	while ( low < high ) {
+		const int middle = ( low + high ) / 2;
+
+		if ( set->moves[middle].anim < anim )
+			low = middle + 1;
+		else
+			high = middle;
+	}
+	if ( !set || low == set->numMoves || set->moves[low].anim != anim || !set->moves[low].numKeys )
+		return NULL;
+	return &set->moves[low];
+}
+
+static bgRootKey_t PlaceAt( const bgRootMove_t *move, float part ) {
+	const bgRootKey_t	*a, *b;
+	bgRootKey_t			out;
+	int					i = 1;
+	float				share;
+
+	part = Com_Clamp( 0.0f, 1.0f, part );
+	while ( i < move->numKeys - 1 && move->keys[i].part < part )
+		i++;
+	a = &move->keys[i - 1];
+	b = &move->keys[i];
+	share = ( part - a->part ) / ( b->part - a->part );
+	out.part = part;
+	out.forward = a->forward + share * ( b->forward - a->forward );
+	out.left = a->left + share * ( b->left - a->left );
+	out.up = a->up + share * ( b->up - a->up );
+	out.yaw = a->yaw + share * ( b->yaw - a->yaw );
+	return out;
+}
+
+static void Turn( float forward, float left, float yaw, vec3_t out ) {
+	const float angle = DEG2RAD( yaw ), c = cosf( angle ), s = sinf( angle );
+
+	out[0] = c * forward - s * left;
+	out[1] = s * forward + c * left;
+}
+
+void BG_RootMotion_Step( const bgRootMove_t *move, float from, float to, vec3_t step, float *yaw ) {
+	const bgRootKey_t	a = PlaceAt( move, from ), b = PlaceAt( move, to );
+	vec3_t				first, second;
+	float				toEnd, fromStart;
+
+	if ( to >= from ) {
+		Turn( b.forward - a.forward, b.left - a.left, -a.yaw, step );
+		step[2] = b.up - a.up;
+		if ( yaw )
+			*yaw = b.yaw - a.yaw;
+		return;
+	}
+	BG_RootMotion_Step( move, from, 1.0f, first, &toEnd );
+	BG_RootMotion_Step( move, 0.0f, to, second, &fromStart );
+	Turn( second[0], second[1], toEnd, step );
+	step[0] += first[0];
+	step[1] += first[1];
+	step[2] = first[2] + second[2];
+	if ( yaw )
+		*yaw = toEnd + fromStart;
+}
+
+void BG_RootMotion_TimerStep( const bgRootMove_t *move, int length, int before, int after, float bodyYaw, vec3_t step, float *yaw ) {
+	vec3_t	body;
+
+	if ( length <= 0 ) {
+		VectorClear( step );
+		if ( yaw )
+			*yaw = 0.0f;
+		return;
+	}
+	BG_RootMotion_Step( move, 1.0f - (float)before / length, 1.0f - (float)after / length, body, yaw );
+	Turn( body[0], body[1], bodyYaw, step );
+	step[2] = body[2];
+}

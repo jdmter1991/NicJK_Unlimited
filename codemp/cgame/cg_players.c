@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "ghoul2/G2.h"
 #include "game/bg_saga.h"
 #include "game/bg_animremap.h"
+#include "game/bg_rootmotion.h"
 #include "cJSON.h"
 #include "hud_tribes.h"
 
@@ -2367,6 +2368,7 @@ void CG_NewClientInfo( int clientNum, qboolean entitiesInitialized ) {
 	// seasonal cosmetics
 	yo = Info_ValueForKey(configstring, "c5");
 	newInfo.cosmetics = atoi(yo);
+	newInfo.rootMotion = atoi( Info_ValueForKey( configstring, "rm" ) ) ? qtrue : qfalse;
 
 	// Gender hints
 	newInfo.gender = GENDER_MALE; //reset this so default/missing models don't inherit it from deferred userinfo
@@ -3369,6 +3371,20 @@ animation_t *CG_AnimRemapPmove( int entNum, int animIndex )
 	if ( !ci->infoValid )
 		return NULL;
 	return BG_AnimRemap_Pmove( entNum, animIndex, ci->modelName, ci->skinName, CG_AnimRemapGLA( entNum, ci ) );
+}
+
+// Ways of the animations for predicting the local player, the ones the server moves him by (G_AnimRemap_RootMotion): of the
+// model he has there, also when cg_forceModel shows another one
+const bgRootSet_t *CG_AnimRemapRootMotion( int entNum, int animIndex )
+{
+	const clientInfo_t *ci;
+
+	if ( !cgs.rootMotion || animIndex != 0 || entNum < 0 || entNum >= MAX_CLIENTS )
+		return NULL;
+	ci = &cgs.clientinfo[entNum];
+	if ( !ci->infoValid || !ci->rootMotion || !atoi( Info_ValueForKey( CG_ConfigString( CS_SERVERINFO ), "g_permodelanims" ) ) )
+		return NULL;
+	return BG_RootMotion_ClientSet( entNum, ci->rotsModel );
 }
 
 /*
@@ -11916,6 +11932,9 @@ void CG_SFXSaberInfo_f( void )
 void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, int renderfx, int modelIndex, int saberNum, int bladeNum, vec3_t origin, vec3_t angles, qboolean fromSaber, qboolean dontDraw)
 {
 	qboolean m2fxSheathed = qfalse;
+	const int rotsHand = CG_RotsHand( cent, saberNum );		// NicJK: 2 and 3 for the lower hands of Grievous
+	const int trailMove = CG_RotsTrailMove( cent, rotsHand );	// NicJK: the move, but a ROTS fighter's script says when the trail is on
+	float plainRadius;
 	vec3_t	org_, end, v, rgb1,
 			axis_[3] = {{0,0,0}, {0,0,0}, {0,0,0}};	// shut the compiler up
 	trace_t	trace;
@@ -12255,8 +12274,8 @@ CheckTrail:
 	//FIXME: if trailStyle is 1, use the motion blur instead
 
 	saberTrail = &client->saber[saberNum].blade[bladeNum].trail;
-	if (cent->currentState.saberMove >= 0 && cent->currentState.saberMove < LS_MOVE_MAX)
-		saberTrail->duration = saberMoveData[cent->currentState.saberMove].trailLength;
+	if (trailMove >= 0 && trailMove < LS_MOVE_MAX)
+		saberTrail->duration = saberMoveData[trailMove].trailLength;
 	else
 		saberTrail->duration = 0;
 
@@ -12315,7 +12334,7 @@ CheckTrail:
 		{
 			if (!dontDraw)
 			{
-				if ((BG_SuperBreakWinAnim(cent->currentState.torsoAnim) || saberMoveData[cent->currentState.saberMove].trailLength > 0 || ((cent->currentState.powerups & (1 << PW_SPEED) && cg_speedTrail.integer)) || (cent->currentState.saberInFlight && saberNum == 0)) && cg.time < saberTrail->lastTime + 2000) // if we have a stale segment, don't draw until we have a fresh one
+				if ((BG_SuperBreakWinAnim(cent->currentState.torsoAnim) || saberMoveData[trailMove].trailLength > 0 || ((cent->currentState.powerups & (1 << PW_SPEED) && cg_speedTrail.integer)) || (cent->currentState.saberInFlight && saberNum == 0)) && cg.time < saberTrail->lastTime + 2000) // if we have a stale segment, don't draw until we have a fresh one
 				{
 #if 0
 					if (cg_saberTrail.integer == 2 && cg_shadows.integer != 2 && cgs.glconfig.stencilBits >= 4)
@@ -12550,7 +12569,7 @@ CheckTrail:
 							{
 								trap->R_SetRefractionProperties(1.0f, 0.0f, qtrue, qtrue); //don't need to do this every frame.. but..
 
-								if (BG_SaberInAttack(cent->currentState.saberMove)
+								if (BG_SaberInAttack(trailMove)
 									|| BG_SuperBreakWinAnim(cent->currentState.torsoAnim))
 								{ //in attack, strong trail
 									fx.mKillTime = 300;
@@ -12616,8 +12635,8 @@ CheckTrail:
 			dirlen1 = VectorLength(dir1);
 			dirlen2 = VectorLength(dir2);
 
-			if (cent->currentState.saberMove < 0 || cent->currentState.saberMove >= LS_MOVE_MAX
-				|| saberMoveData[cent->currentState.saberMove].trailLength == 0) {
+			if (trailMove < 0 || trailMove >= LS_MOVE_MAX
+				|| saberMoveData[trailMove].trailLength == 0) {
 				dirlen0 *= 0.5f;
 				dirlen1 *= 0.3f;
 			}
@@ -12722,6 +12741,8 @@ JustDoIt:
 //	will get rendered properly in a mirror...not sure if this is necessary??
 //CG_DoSaber( org_, axis_[0], saberLen, client->saber[saberNum].blade[bladeNum].lengthMax, client->saber[saberNum].blade[bladeNum].radius,
 //	scolor, renderfx, (qboolean)(saberNum==0&&bladeNum==0) );
+	plainRadius = client->saber[saberNum].blade[bladeNum].radius;
+	client->saber[saberNum].blade[bladeNum].radius *= CG_RotsBladeGlow( cent, rotsHand ); // NicJK: a charged blow of a ROTS fighter
 	if (cg_SFXSabers.integer == 1) { // Niksata Edit
 		CG_DoSFXSaberTPM(fx.mVerts[0].origin, fx.mVerts[1].origin, fx.mVerts[2].origin, fx.mVerts[3].origin,
 			(client->saber[saberNum].blade[bladeNum].lengthMax), (client->saber[saberNum].blade[bladeNum].radius),
@@ -12768,6 +12789,15 @@ JustDoIt:
 	else {
 		CG_DoSaber(org_, axis_[0], saberLen, client->saber[saberNum].blade[bladeNum].lengthMax, client->saber[saberNum].blade[bladeNum].radius,
 			scolor, renderfx, (qboolean)(client->saber[saberNum].numBlades < 3 && !(client->saber[saberNum].saberFlags2 & SFL2_NO_DLIGHT)), cent->currentState.clientNum, saberNum);//rgb -- fix casting?
+	}
+	client->saber[saberNum].blade[bladeNum].radius = plainRadius;
+	if ( bladeNum == 0 && ( cent->currentState.eFlags & EF_ROTS_COMBAT ) )
+	{
+		vec3_t	bladeColour;
+
+		CG_RGBForSaberColor( scolor, bladeColour, cent->currentState.clientNum, saberNum );
+		VectorScale( bladeColour, 255.0f, bladeColour );
+		CG_RotsBladeDrawn( cent, rotsHand, org_, axis_[0], saberLen, bladeColour );
 	}
 
 	if ((cg_SFXSabers.integer == 1 || cg_SFXSabers.integer == 11 || cg_SFXSabers.integer == 2 || cg_SFXSabers.integer == 3 || cg_SFXSabers.integer == 4 || cg_SFXSabers.integer == 44 || cg_SFXSabers.integer == 7) && saberTrail && cg.time > saberTrail->inAction) // Niksata Edit
@@ -15456,7 +15486,7 @@ static void *CG_HolsterGhoul2( int client, int s, const saberInfo_t *saber )
 	return ( cgHolsterG2[client][s] && trap->G2_HaveWeGhoul2Models( cgHolsterG2[client][s] ) ) ? cgHolsterG2[client][s] : NULL;
 }
 
-static void CG_AxisToAnglesNJ( vec3_t axis[3], vec3_t angles )
+void CG_AxisToAnglesNJ( vec3_t axis[3], vec3_t angles )
 {
 	const float len = sqrtf( axis[0][0] * axis[0][0] + axis[0][1] * axis[0][1] );
 	if ( len > 1e-5f )
@@ -16877,7 +16907,7 @@ void CG_Player( centity_t *cent ) {
 	memset( &torso, 0, sizeof(torso) );
 
 	//rww - force speed "trail" effect
-	if (!(cent->currentState.powerups & (1 << PW_SPEED)) || doAlpha || !cg_speedTrail.integer)
+	if ((!(cent->currentState.powerups & (1 << PW_SPEED)) && !CG_RotsRushes( cent )) || doAlpha || !cg_speedTrail.integer) // NicJK: also a rush of a ROTS fighter
 	{
 		cent->frame_minus1_refreshed = 0;
 		cent->frame_minus2_refreshed = 0;
@@ -18220,6 +18250,12 @@ stillDoSaber:
 			}
 		}
 
+		// NicJK: the hands of a ROTS fighter switch their blades each on its own
+		if ( CG_RotsBladeOff( cent, 0 ) )
+			BG_SI_SetDesiredLength(&ci->saber[0], 0, -1);
+		if ( CG_RotsBladeOff( cent, 1 ) )
+			BG_SI_SetDesiredLength(&ci->saber[1], 0, -1);
+
 		//If the arm the saber is in is broken, turn it off.
 		/*
 		if (cent->currentState.brokenLimbs & (1 << BROKENLIMB_RARM))
@@ -18857,6 +18893,11 @@ stillDoSaber:
 			{//JA+'s show players in the other alternate dimension as ghosts
 				legs.renderfx |= RF_FORCE_ENT_ALPHA;
 				legs.shaderRGBA[3] = Com_Clampi( 1, 255, cp_altDimAlpha.integer );
+			}
+
+			if ( cent->currentState.eFlags & EF_ROTS_COMBAT )
+			{	// NicJK: the second pair of arms and sabers of General Grievous, weapons that are put away
+				CG_RotsArms( cent, &legs, rootAngles );
 			}
 
 			trap->R_AddRefEntityToScene(&legs);

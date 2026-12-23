@@ -1,0 +1,72 @@
+# Two fighters, fixed keys: scenes.py plays them in the running game and in the test program and compares both.
+#
+# name | classes | distance | keys of the first | keys of the second | ticks | ticks of the pictures
+#
+# Distances are units of the original, 60 ticks are a second, the keys are those of "rots keys" (docs/rots/PLAYING.md); "-" presses
+# nothing. A line "= name" begins a group; the scenes of a group are played in one run of the game.
+
+= basics	the basic exchanges
+fast4 | Anakin Obiwan | 60 | 20 fast, 45 fast, 70 fast, 95 fast | - | 200 | 30 80
+strong | Anakin Obiwan | 60 | 20 strong, 60 strong | - | 190 | 40
+blockheld | Anakin Obiwan | 60 | 30 fast, 55 fast, 80 strong | 5 +block, 160 -block | 220 | 40 100
+lock | Anakin Obiwan | 60 | 20 strong | 24 strong | 260 | 60 120 170
+shunt | Anakin Obiwan | 60 | 22 stick 0, 24 block | 20 fast | 160 | 40
+trap | Anakin Obiwan | 60 | 20 strong | 28 stick 180, 30 block | 260 | 50 90 120
+grab | Anakin Obiwan | 40 | 20 +fast, 20 +strong, 24 -fast, 24 -strong, 70 strong | - | 260 | 50 100
+push | Anakin Obiwan | 120 | 20 grasp | - | 200 | 45
+
+= moves	directions, block, hops, jump
+critical | Anakin Obiwan | 60 | 20 critical | - | 170 | 50
+critcombo | Anakin Obiwan | 60 | 20 fast, 45 fast, 70 critical | - | 210 | 100
+side | Anakin Obiwan | 60 | 20 stick 90, 22 fast, 30 stick -1000 | - | 130 | 36
+fwd | Anakin Obiwan | 60 | 20 stick 0, 40 fast, 65 strong | - | 160 | 52
+hopback | Anakin Obiwan | 60 | 20 +block, 30 stick 180, 34 jump, 44 stick -1000 | - | 120 | 48
+hopleft | Anakin Obiwan | 60 | 20 +block, 30 stick -90, 34 jump, 44 stick -1000 | - | 120 | 48
+hopright | Anakin Obiwan | 60 | 20 +block, 30 stick 90, 34 jump, 44 stick -1000 | - | 120 | 48
+strafe | Anakin Obiwan | 60 | 20 +block, 30 stick 90 | 45 fast, 70 fast | 150 | 58
+jumpA | Anakin Obiwan | 60 | 20 jump, 40 fast, 60 strong | - | 200 | 46 78
+lunge | Anakin Obiwan | 60 | 20 critical | 5 +block | 170 | 54
+
+= ground	on the ground, Force, counter, lock
+liefast | Anakin Obiwan | 60 | 10 lies, 60 fast | - | 160 | 75
+getup | Anakin Obiwan | 60 | 10 lies, 60 jump | - | 130 | 50
+finish2 | Anakin Obiwan | 60 | 20 fast, 45 fast, 70 critical | 10 weak | 220 | 80 100
+throw | Anakin Obiwan | 60 | 20 throw | - | 160 | 40
+stun | Anakin Obiwan | 60 | 20 +stun, 80 -stun | - | 180 | 60
+grip | Anakin Obiwan | 60 | 20 +grasp, 120 -grasp | - | 300 | 90 145
+counter | Anakin Obiwan | 60 | 20 stick 0, 22 block, 40 fast, 60 stick -1000 | 20 fast, 32 block | 200 | 34
+clash | Anakin Obiwan | 60 | 20 fast | 20 fast | 130 | 32
+lockwin | Anakin Obiwan | 60 | 20 strong | 24 strong, 115 fast, 122 fast, 129 fast, 136 fast, 143 fast, 150 fast, 157 fast, 164 fast, 171 fast, 178 fast, 185 fast, 192 fast, 199 fast, 206 fast, 213 fast, 220 fast, 227 fast, 234 fast | 420 | 60 150 260 300
+
+= pairs	shunts, grabs, finishers
+shuntkick | Anakin Obiwan | 60 | 22 stick 0, 22 block, 28 stick -1000, 64 fast | 20 fast | 200 | 88
+countershunt | Anakin Obiwan | 60 | 22 stick 0, 22 block, 28 stick -1000, 64 fast | 20 fast, 70 fast | 170 | 94
+counterfail | Anakin Obiwan | 60 | 22 stick 0, 22 block, 28 stick -1000, 64 fast | 20 fast, 70 strong | 200 | 94
+getupcut | Anakin Obiwan | 60 | 10 lies, 60 jump, 85 fast | - | 160 | 100
+finishweak | Anakin Obiwan | 60 | 100 critical | 10 weak, 20 lies | 220 | 126 150 185
+grabkd | Anakin Obiwan | 60 | 20 +fast, 20 +strong, 24 -fast, 24 -strong, 70 fast | - | 200 | 60 98
+grablaunch | Anakin Obiwan | 60 | 20 +fast, 20 +strong, 24 -fast, 24 -strong, 70 strong | - | 240 | 60 110
+release | Anakin Obiwan | 60 | 30 fast | 5 +block, 28 -block | 100 | 43
+airstrong | Anakin Obiwan | 60 | 20 jump, 40 strong | - | 150 | 50 62
+charged | Anakin Obiwan | 60 | 20 fast, 45 fast, 70 strong, 110 fast | - | 230 | 126
+
+= classes	every class
+dooku | Dooku Mace | 60 | 20 fast, 45 fast, 70 strong | - | 200 | 80
+grievous | Grievous Obiwan | 60 | 20 fast, 45 fast, 70 strong | - | 220 | 50 80
+yoda | Yoda Dooku | 60 | 20 fast, 45 fast, 70 fast, 95 strong | - | 220 | 50 100
+mace | Mace Yoda | 60 | 20 strong, 60 strong, 100 fast | - | 220 | 46 90
+vader | Vader OldObiwan | 60 | 20 fast, 50 fast, 85 strong | - | 220 | 40 100
+oldobi | OldObiwan Vader | 60 | 20 fast, 45 fast, 70 strong | - | 220 | 34 80
+serra | Serra CinDrallig | 60 | 20 fast, 45 fast, 70 fast, 95 fast | - | 220 | 34 100
+cin | CinDrallig Serra | 60 | 20 critical, 90 strong | - | 220 | 50 105
+
+= ends	ends of a lock, charged and running attacks
+lockfast | Anakin Obiwan | 60 | 20 strong | 24 strong, 115 fast, 122 fast, 129 fast, 136 fast, 143 fast, 150 fast, 157 fast, 164 fast, 171 fast, 178 fast, 185 fast, 192 fast, 199 fast, 206 fast, 213 fast, 220 fast, 227 fast, 250 fast | 440 | 100 200 300 380
+lockheavy | Anakin Obiwan | 60 | 20 strong | 24 strong, 115 fast, 122 fast, 129 fast, 136 fast, 143 fast, 150 fast, 157 fast, 164 fast, 171 fast, 178 fast, 185 fast, 192 fast, 199 fast, 206 fast, 213 fast, 220 fast, 227 fast, 250 strong | 400 | 280 320
+lockother | Anakin Obiwan | 60 | 20 strong, 115 fast, 122 fast, 129 fast, 136 fast, 143 fast, 150 fast, 157 fast, 164 fast, 171 fast, 178 fast, 185 fast, 212 fast | 24 strong | 420 | 170 200 280
+finishground | Obiwan Anakin | 60 | 45 critical | 10 weak, 20 lies | 200 | 76 90
+hopfwd | Obiwan Anakin | 100 | 20 +block, 30 stick 0, 34 jump, 44 stick -1000 | - | 120 | 48
+whirlwind | Anakin Obiwan | 60 | 20 +strong, 60 -strong | - | 260 | 70 100 125
+runjump | Anakin Obiwan | 110 | 20 stick 0, 40 jump, 60 fast | - | 130 | 50 75
+charge | Grievous Obiwan | 60 | 20 +stun, 90 -stun | - | 220 | 60 108
+lightning | Dooku Anakin | 60 | 20 +stun, 90 -stun | - | 180 | 50 80

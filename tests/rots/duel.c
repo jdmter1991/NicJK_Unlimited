@@ -28,10 +28,17 @@ Fighters of Revenge of the Sith against each other without the engine: the inter
 	duel rots.dat play class class "input"		input for the first one, "-" and another input for the second, for example
 												"10 fast, 30 fast, 60 +stalk, 120 -stalk, 130 strong, 150 stick 0"
 	duel rots.dat shots [class]					blaster bolts from all sides, against no block, a held one, one raised late, the super one
+	duel rots.dat replay FILE					a recording of the original, written by replay.py; prints a table with a row per tick and fighter
 	duel rots.dat random seed ticks [fighters]	wild input; the same twice must end the same
+	duel rots.dat bots							bots of every class: who presses nothing attacks nobody, and counters come by chance
+	duel rots.dat shows [class [name]]			what the client lets see and hear of every sequence (cg_rots_show.c), plain and as a
+												charged blow; with a name frame by frame
 
 As in the game (bg_pmove_rots.c, g_rots.c) a tick ends only when the next one begins, and the rules look at it after that.
 With "lag=6" before or after the other words every second fighter gets his ticks six at a time, as over a slow connection.
+With the word "ai" every second fighter is a bot. With "look" who plays an input always looks at the other one, as in the game.
+With "places" it also prints where everybody was at the end of every tick: tick, fighter, sequence, frame, place, direction.
+"block" is the same button as "stalk".
 
 The result is 0 if nothing broke a rule: numbers out of range, somebody hit twice by the same swing, lost orders, pairs
 that do not belong together, a difference between two equal runs.
@@ -46,6 +53,8 @@ that do not belong together, a difference between two equal runs.
 #define MAX_LOG			512
 #define FLOOR			0.0f
 #define LONGEST_WAIT	16		// ticks, more than the longest lag
+#define FALL			384.0f	// game units a second each second
+#define RECORDED		2		// ticks of a picture in the recordings
 
 typedef struct logHit_s {
 	int64_t		tick;
@@ -54,6 +63,11 @@ typedef struct logHit_s {
 	uint16_t	slot;
 	float		health;			// the victim's after it
 } logHit_t;
+
+typedef struct pose_s {
+	rotsSim_t	sim;
+	vec3_t		origin;
+} pose_t;
 
 typedef struct body_s {
 	rotsFight_t	fight;
@@ -70,6 +84,17 @@ typedef struct body_s {
 	uint16_t	down;
 	uint16_t	shownSlot, shownStarts;
 	int			shownPartner;
+	vec3_t		root, fall;		// of a replay: what the clip and what the velocity gave in the last tick
+	vec3_t		wait, held;		// what the picture will move, and what it does not show yet
+	int			waiting;		// so many ticks of velocity are in it
+	qboolean	air;			// the last tick began in the air
+	qboolean	touches, stirred;	// stood in the other one after the last move; the other one has moved since
+	float		counted;		// frame as the recordings count it
+	pose_t		last, first;	// in the last tick, and in the first of the last picture
+	uint32_t	fresh[2];		// limbs, blades that have gone on since the last test
+	rotsSim_t	slide;			// with the slide that runs, slideTicks 0 = none
+	float		slideSpeed, slideTime;
+	qboolean	slideEnds;
 } body_t;
 
 typedef struct duel_s {
@@ -85,10 +110,16 @@ typedef struct duel_s {
 	int			spawned;		// volumes that were sent out
 	int			ordersLeft;		// orders the rules do not know
 	qboolean	loud;
+	qboolean	recorded;		// a recording is replayed: the rules look at a tick at its end
+	qboolean	picture;		// the tick that runs is the first of a picture
+	int			pictureTicks;	// of the picture that runs
 } duel_t;
 
 static duel_t	duel;
 static int		lag;
+static qboolean	bots;					// every second fighter is a bot: his counters come by chance
+static qboolean	looks;					// the camera of an input follows the other fighter
+static qboolean	places_too;				// prints the place of everybody in every tick
 
 // what q_shared.c wants of the engine
 static void Print( const char *format, ... ) {
@@ -122,6 +153,16 @@ static void Fail( const char *format, ... ) {
 		va_end( list );
 		printf( "\n" );
 	}
+}
+
+static int Class_ByName( const rotsData_t *data, const char *name ) {
+	const int	cls = BG_RotsClassByName( data, name );
+
+	if ( cls < 0 || !data->classes[cls].playable ) {
+		printf( "no fighter is called \"%s\"\n", name );
+		exit( 2 );
+	}
+	return cls;
 }
 
 /*
@@ -320,34 +361,36 @@ static void Body_Check( body_t *body, int entity ) {
 	}
 }
 
+// Nobody walks into somebody else.
+static void Body_KeepApart( const body_t *body, vec3_t way ) {
+	const rotsSim_t	*sim = &body->fight.sim;
+	int				i;
+
+	for ( i = 0; i < duel.count && body->collides; i++ ) {
+		const body_t	*other = &duel.bodies[i];
+
+		if ( other == body || !other->used || other->fight.sim.dead || !other->fight.sim.collides || i == sim->partner || fabsf( other->origin[2] - body->origin[2] ) > 60.0f ) {
+			continue;
+		}
+		BG_RotsKeepApart( way, body->origin, other->origin, ( sim->bodyRadius + other->fight.sim.bodyRadius ) * ROTS_UNIT, 1.0f / ROTS_TICKS,
+			VectorLengthSquared( other->velocity ) > 1.0f ? qtrue : qfalse );
+	}
+}
+
 // The way of the running tick. qtrue: into the wall.
 static qboolean Body_Move( body_t *body ) {
 	const rotsSim_t	*sim = &body->fight.sim;
 	qboolean		blocked = qfalse;
-	vec3_t			before;
+	vec3_t			before, way;
 	int				i;
 
 	VectorCopy( body->origin, before );
-	VectorAdd( body->origin, body->step, body->origin );
+	VectorCopy( body->step, way );
+	Body_KeepApart( body, way );
+	VectorAdd( body->origin, way, body->origin );
 	if ( World_Blocked( NULL, before, body->origin ) ) {
 		body->origin[0] = before[0];
 		blocked = qtrue;
-	}
-	for ( i = 0; i < duel.count && body->collides; i++ ) {
-		body_t	*other = &duel.bodies[i];
-		vec3_t	away;
-		float	space, distance;
-
-		if ( other == body || !other->used || !other->fight.sim.collides || i == sim->partner || fabsf( other->origin[2] - body->origin[2] ) > 60.0f ) {
-			continue;
-		}
-		VectorSubtract( body->origin, other->origin, away );
-		away[2] = 0.0f;
-		space = ( sim->bodyRadius + other->fight.sim.bodyRadius ) * ROTS_UNIT;
-		distance = VectorNormalize( away );
-		if ( distance > 0.0f && distance < space ) {
-			VectorMA( body->origin, space - distance, away, body->origin );
-		}
 	}
 	if ( body->origin[2] <= FLOOR + ( body->flying || sim->airborne ? 0.0f : 8.0f ) ) {
 		body->origin[2] = FLOOR;
@@ -377,14 +420,11 @@ static void Body_FollowHolder( body_t *body ) {
 	}
 }
 
-// Rots_RunTick: ends the tick that ran and begins the next.
-static void Body_Tick( body_t *body, const rotsPad_t *pad ) {
+static void Body_End( body_t *body ) {
 	rotsSim_t	*sim = &body->fight.sim;
 	rotsTick_t	*record = &body->fight.ticks[sim->tick % ROTS_KEPT_TICKS];
 	const int	entity = (int)( body - duel.bodies );
-	rotsMove_t	move;
 	qboolean	blocked = Body_Move( body );
-	int			i;
 
 	BG_RotsEndTick( duel.data, sim, body->origin, body->origin[2] <= FLOOR ? qtrue : qfalse, record );
 	if ( record->tick != sim->tick ) {
@@ -397,6 +437,13 @@ static void Body_Tick( body_t *body, const rotsPad_t *pad ) {
 		BG_RotsWall( duel.data, sim, &body->env, record, BG_RotsAngle( sim->yaw - ( body->origin[0] < duel.wall ? 0.0f : 180.0f ) ),
 			VectorLength( body->step ) * ROTS_TICKS / ROTS_UNIT, qtrue, qtrue );
 	}
+}
+
+static void Body_Next( body_t *body, const rotsPad_t *pad ) {
+	rotsSim_t	*sim = &body->fight.sim;
+	rotsMove_t	move;
+	int			i;
+
 	memset( &move, 0, sizeof( move ) );
 	BG_RotsTick( duel.data, sim, &body->env, pad, &move, &body->fight.ticks[( sim->tick + 1 ) % ROTS_KEPT_TICKS] );
 	for ( i = 0; i < 3; i++ ) {
@@ -404,7 +451,21 @@ static void Body_Tick( body_t *body, const rotsPad_t *pad ) {
 	}
 	body->collides = move.collides;
 	body->flying = move.flying;
+	VectorCopy( move.root, body->root );
+	VectorScale( move.velocity, 1.0f / ROTS_TICKS, body->fall );
 	Body_FollowHolder( body );
+}
+
+// Rots_RunTick: ends the tick that ran and begins the next.
+static void Body_Tick( body_t *body, const rotsPad_t *pad ) {
+	Body_End( body );
+	Body_Next( body, pad );
+}
+
+// The original looks at the pushes once for each picture, and takes all its ticks.
+static int Rules_Arrives( void *user, int ticks ) {
+	(void)user;
+	return ticks - ticks % RECORDED + ( duel.picture ? 1 : 0 );
 }
 
 static rotsRulesEnv_t Duel_Rules( void ) {
@@ -419,6 +480,7 @@ static rotsRulesEnv_t Duel_Rules( void ) {
 	rules.hitOther = Rules_HitOther;
 	rules.spawned = Rules_Spawned;
 	rules.order = Rules_Order;
+	rules.arrives = duel.recorded ? Rules_Arrives : NULL;
 	return rules;
 }
 
@@ -435,11 +497,11 @@ static void Duel_Judge( void ) {
 
 	for ( ;; ) {
 		int		order[MAX_BODIES];
-		int64_t	tick = duel.tick, running = duel.tick;
+		int64_t	tick = duel.tick + duel.recorded, running = tick;
 		int		count = 0, i;
 
 		for ( i = 0; i < duel.count; i++ ) {
-			running = Q_min( running, duel.bodies[i].fight.sim.tick );
+			running = Q_min( running, duel.bodies[i].fight.sim.tick + duel.recorded );
 			tick = Q_min( tick, duel.bodies[i].fight.done + 1 );
 		}
 		if ( tick >= running ) {
@@ -473,7 +535,12 @@ static void Duel_Tick( const rotsPad_t *pads ) {
 	for ( i = 0; i < duel.count; i++ ) {
 		body_t			*body = &duel.bodies[i];
 		const rotsSim_t	*sim = &body->fight.sim;
+		const rotsTick_t	*record = &body->fight.ticks[duel.judged % ROTS_KEPT_TICKS];
 
+		if ( places_too && record->tick == duel.judged ) {
+			printf( "place %d %d %s %.3f %.2f %.2f %.2f %.1f\n", (int)record->tick, i, Slot_Name( sim, record->slot ), record->frame,
+				record->origin[0], record->origin[1], record->origin[2], record->yaw );
+		}
 		Body_Check( body, i );
 		if ( duel.loud && ( body->shownStarts != sim->starts || body->shownSlot != sim->slot ) ) {
 			printf( "  %5d  %d: %s from frame %.0f, at %.0f %.0f %.0f\n", (int)duel.tick, i, Slot_Name( sim, sim->slot ), sim->frame, body->origin[0], body->origin[1], body->origin[2] );
@@ -739,7 +806,7 @@ static int Read_Input( const char *text, key_t *keys, int most ) {
 			key->button = -2;
 			key->angle = -1000.0f;
 			for ( i = 0; i < ROTSB_COUNT; i++ ) {
-				key->button = !Q_stricmp( name, buttonNames[i] ) ? i : key->button;
+				key->button = !Q_stricmp( !Q_stricmp( name, "block" ) ? "stalk" : name, buttonNames[i] ) ? i : key->button;
 			}
 			if ( !Q_stricmp( name, "weak" ) ) {
 				key->button = -3;			// from here on almost dead
@@ -791,7 +858,7 @@ static void Use_Input( const key_t *keys, int count, int tick, rotsPad_t *pad ) 
 	}
 }
 
-static void Run_Play( rotsData_t *data, const int classes[2], const char *first, const char *second ) {
+static void Run_Play( rotsData_t *data, const int classes[2], const char *first, const char *second, float distance ) {
 	static key_t	keys[2][128];
 	int				counts[2], last = 0, i, k;
 	rotsPad_t		pads[2];
@@ -804,14 +871,19 @@ static void Run_Play( rotsData_t *data, const int classes[2], const char *first,
 		}
 	}
 	duel.loud = qtrue;
-	Duel_Begin( data, classes, 2, 60.0f );
+	Duel_Begin( data, classes, 2, distance );
 	memset( pads, 0, sizeof( pads ) );
 	pads[1].cameraYaw = 180.0f;
 	for ( i = 1; i <= last + 180; i++ ) {
 		Use_Input( keys[0], counts[0], i, &pads[0] );
 		Use_Input( keys[1], counts[1], i, &pads[1] );
 		for ( k = 0; k < 2; k++ ) {
-			int	at;
+			const float	*from = duel.bodies[k].origin, *to = duel.bodies[1 - k].origin;
+			int			at;
+
+			if ( looks ) {
+				pads[k].cameraYaw = RAD2DEG( atan2f( to[1] - from[1], to[0] - from[0] ) );
+			}
 
 			for ( at = 0; at < counts[k]; at++ ) {
 				if ( keys[k][at].button == -3 && keys[k][at].tick == i ) {
@@ -826,6 +898,497 @@ static void Run_Play( rotsData_t *data, const int classes[2], const char *first,
 		}
 		Duel_Tick( pads );
 	}
+}
+
+/*
+===========================================================================
+A RECORDING OF THE ORIGINAL
+
+The file, one word and its numbers a line (units of the game, axes of Jedi Academy, degrees):
+	fighter CLASS SEQUENCE FRAME X Y Z YAW HEALTH FORCE		plays already; first the one, then the other
+	set WHO OFFSET NUMBER					a variable of the scripts, by its place in the original (hexadecimal)
+	t CAMERA LATE DOWN X Y DOWN X Y			a tick: how many ticks of root motion the original does not show yet, buttons (hexadecimal, bits
+											of rotsButton_t) and left stick of both
+A row of the table shows the state before its tick. A tick ends here before the rules look at it, and the next one begins after
+that, as in the original. In the game they look at it when the next one has begun, so a reaction comes one tick later.
+===========================================================================
+*/
+
+// By the name of the slot, else by that of the sequence in it.
+static int Slot_Named( const rotsData_t *data, int cls, const char *name ) {
+	const int	number = BG_RotsNameByText( data, name );
+	int			slot = number < 0 ? -1 : BG_RotsSlotByName( data, cls, number );
+
+	if ( slot >= 0 && !Q_stricmp( ROTS_STRING( data, BG_RotsSeq( data, cls, slot )->name ), name ) ) {
+		return slot;
+	}
+	for ( slot = 0; slot < data->classes[cls].numSlots; slot++ ) {
+		if ( BG_RotsSlot( data, cls, slot ) && !Q_stricmp( ROTS_STRING( data, BG_RotsSeq( data, cls, slot )->name ), name ) ) {
+			return slot;
+		}
+	}
+	Stop( 0, "%s has no sequence %s\n", ROTS_STRING( data, data->classes[cls].name ), name );
+	return -1;
+}
+
+static void Replay_Fighter( rotsData_t *data, const char *line, int number ) {
+	static int	classes[2];
+	static char	names[2][64], given[2][256];
+	int			i;
+
+	if ( number > 1 || sscanf( line, "%*s %63s", names[number] ) != 1 ) {
+		Stop( 0, "two fighters are wanted: %s", line );
+	}
+	Q_strncpyz( given[number], line, sizeof( given[number] ) );
+	classes[number] = Class_ByName( data, names[number] );
+	if ( !number ) {
+		return;
+	}
+	Duel_Begin( data, classes, 2, 60.0f );
+	duel.recorded = qtrue;
+	for ( i = 0; i < 2; i++ ) {
+		body_t		*body = &duel.bodies[i];
+		rotsSim_t	*sim = &body->fight.sim;
+		rotsLink_t	link;
+		char		name[64];
+		float		n[7];
+
+		if ( sscanf( given[i], "%*s %*s %63s %f %f %f %f %f %f %f", name, &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6] ) != 8 ) {
+			Stop( 0, "a fighter: %s", given[i] );
+		}
+		memset( &link, 0, sizeof( link ) );
+		link.kind = ROTSLINK_BRANCH;
+		link.slot = (uint16_t)Slot_Named( data, classes[i], name );
+		link.start = (int16_t)n[0];
+		link.target = -1;
+		link.speed = 1.0f;
+		VectorScale( &n[1], ROTS_UNIT, body->origin );
+		sim->yaw = sim->yawBefore = sim->stickYaw = n[4];
+		sim->health = n[5];
+		sim->force = n[6];
+		BG_RotsStart( data, sim, &body->env, &body->fight.ticks[sim->tick % ROTS_KEPT_TICKS], &link );
+		body->counted = sim->frame;
+	}
+	printf( "tick,who,seq,frame,blend,ticks,starts,x,y,z,yaw,hp,force,air,target,partner,held,blades,limbs,windows,flags0,flags1\n" );
+}
+
+static void Replay_Set( const rotsData_t *data, const char *line ) {
+	char			number[32];
+	unsigned		offset;
+	int				who, i;
+
+	if ( sscanf( line, "%*s %d %x %31s", &who, &offset, number ) != 3 || who < 0 || who > 1 ) {
+		Stop( 0, "a variable: %s", line );
+	}
+	for ( i = 0; i < data->num[ROTSL_VARS]; i++ ) {
+		rotsCell_t		*var = &duel.bodies[who].fight.sim.vars[i];
+		const int32_t	whole = (int32_t)strtoll( number, NULL, 10 );
+
+		if ( data->vars[i].offset != offset ) {
+			continue;
+		}
+		switch ( data->vars[i].type ) {
+		case ROTST_F32:
+			var->f = (float)atof( number );
+			break;
+		case ROTST_I32:
+			var->i = abs( whole ) < 0x100000 ? whole : var->i;		// more: a place in the original's memory
+			break;
+		default:
+			var->i = whole & 0xff;									// the recording holds its neighbours too
+		}
+	}
+}
+
+// The recordings hold the number with which the last frame of a step was reached until the next step begins. A list that runs
+// backwards and a single frame at the end of the list are counted backwards.
+static void Replay_Count( body_t *body, const rotsSim_t *before ) {
+	const rotsSim_t	*sim = &body->fight.sim;
+	const rotsSeq_t	*seq = BG_RotsSeq( duel.data, sim->cls, sim->slot );
+	const rotsStep_t	*step = seq ? &duel.data->steps[seq->firstStep + sim->step] : NULL;
+	const float		way = step && ( ( step->first == step->last && sim->step == seq->numSteps - 1 ) || ( step->first == ROTS_LAST && !step->last ) ) ? -1.0f : 1.0f;
+
+	if ( !sim->inPhase || !before->inPhase || sim->step != before->step || sim->starts != before->starts || sim->loops != before->loops ) {
+		body->counted = sim->inPhase && sim->frame == sim->cursor ? sim->cursor + way * sim->phase : sim->frame;
+	}
+}
+
+static void Replay_Rows( int tick, const rotsSim_t *shown ) {
+	int	i;
+
+	for ( i = 0; i < 2; i++ ) {
+		const body_t	*body = &duel.bodies[i];
+		const rotsSim_t	*sim = &shown[i];
+
+		printf( "%d,%d,%s,%.4f,%d,%d,%d,%.4f,%.4f,%.4f,%.3f,%.1f,%.3f,%d,%d,%d,%d,%X,%X,%X,%X,%X\n", tick, i + 1, Slot_Name( sim, sim->slot ), body->counted,
+			sim->blendLeft, sim->ticks, sim->starts, body->origin[0] / ROTS_UNIT, body->origin[1] / ROTS_UNIT, body->origin[2] / ROTS_UNIT, sim->yaw,
+			body->fight.sim.health, body->fight.sim.force, sim->airborne, sim->target, sim->partner, sim->heldBy, sim->bladesOn, sim->limbsOn, sim->windows,
+			sim->flags[0], sim->flags[1] );
+	}
+}
+
+// Where that what is on now stood at the end of an older tick.
+static const rotsVolume_t *Pose_Volume( const pose_t *pose, const rotsSim_t *now, const rotsVolume_t *wanted ) {
+	static rotsTick_t	record;
+	rotsSim_t			sim = pose->sim;
+	int					i;
+
+	record.numVolumes = 0;
+	sim.bladesOn = now->bladesOn;
+	sim.limbsOn = now->limbsOn;
+	memcpy( sim.bladeScale, now->bladeScale, sizeof( sim.bladeScale ) );
+	memcpy( sim.limbScale, now->limbScale, sizeof( sim.limbScale ) );
+	BG_RotsEndTick( duel.data, &sim, pose->origin, qtrue, &record );
+	for ( i = 0; i < record.numVolumes; i++ ) {
+		if ( record.volumes[i].kind == wanted->kind && record.volumes[i].index == wanted->index ) {
+			return &record.volumes[i];
+		}
+	}
+	return NULL;
+}
+
+static void Pose_Now( const body_t *body, pose_t *pose ) {
+	pose->sim = body->fight.sim;
+	VectorAdd( body->origin, body->wait, pose->origin );
+	VectorAdd( pose->origin, body->held, pose->origin );
+}
+
+// The original tests once for each picture and only where things stand, nothing between two pictures. A blade: after the
+// last tick, as it is drawn then, up to a tick late, and in the tick in which it goes on, as it is drawn already.
+// A limb: in the first tick, as it stood in the first of the picture before, but not in the tick in which it goes on.
+static void Replay_Volumes( body_t *body, qboolean first, qboolean last, float late ) {
+	rotsTick_t		*record = &body->fight.ticks[body->fight.sim.tick % ROTS_KEPT_TICKS];
+	const int		count = record->numVolumes;
+	int				i, k;
+
+	record->numVolumes = 0;
+	for ( i = 0; i < count; i++ ) {
+		rotsVolume_t		now = record->volumes[i];
+		const qboolean		blade = now.kind == ROTSV_BLADE ? qtrue : qfalse;
+		const uint32_t		bit = 1u << now.index;
+		const rotsVolume_t	*before;
+
+		if ( now.fresh ) {
+			body->fresh[blade] |= bit;
+		}
+		if ( blade ? !last && !now.fresh : !first || now.fresh ) {
+			continue;
+		}
+		now.fresh = body->fresh[blade] & bit ? 1 : 0;		// nobody has seen it go on yet
+		body->fresh[blade] &= ~bit;
+		if ( blade ) {
+			VectorCopy( body->origin, body->last.origin );
+		}
+		before = Pose_Volume( blade ? &body->last : &body->first, &body->fight.sim, &now );
+		for ( k = 0; before && k < 3; k++ ) {
+			now.a[k] += ( before->a[k] - now.a[k] ) * ( blade ? late : 1.0f );
+			now.b[k] += ( before->b[k] - now.b[k] ) * ( blade ? late : 1.0f );
+		}
+		record->volumes[record->numVolumes++] = now;
+	}
+	Pose_Now( body, &body->last );
+	if ( first ) {
+		Pose_Now( body, &body->first );
+	}
+}
+
+// The original moves and brakes a slide once for each picture; our rules do it in every tick, as it does with one tick a picture.
+static float Slide_Lost( const rotsSim_t *slide, float time ) {
+	return slide->slidePower * powf( time, slide->slidePower - 1.0f ) / powf( slide->slideTicks, slide->slidePower );
+}
+
+static void Replay_Brake( body_t *body, int ticks ) {
+	if ( body->slideEnds ) {
+		body->slide.slideTicks = 0;
+		body->slideEnds = qfalse;
+	}
+	if ( body->slide.slideTicks ) {
+		body->slideSpeed -= Slide_Lost( &body->slide, body->slideTime ) * ticks;
+		body->slideTime += ticks;
+		if ( body->slideTime > body->slide.slideTicks || body->slideSpeed <= 0.0f ) {
+			body->slide.slideTicks = 0;
+		}
+	}
+}
+
+static void Replay_Slide( body_t *body, const rotsSim_t *before ) {
+	const rotsSim_t	*sim = &body->fight.sim;
+	int				i, done = before->slideDone;
+	float			ours = 1.0f, whole;
+
+	if ( sim->slideTicks && sim->slideDone == 1 ) {
+		body->slide = *sim;
+		body->slideSpeed = body->slideTime = 1.0f;
+		body->slideEnds = qfalse;
+		done = 0;
+	} else if ( !sim->knockedBack ) {
+		body->slideEnds = qtrue;		// with the picture
+	}
+	if ( !body->slide.slideTicks ) {
+		return;
+	}
+	for ( i = 1; i <= done; i++ ) {
+		ours -= Slide_Lost( &body->slide, (float)i );
+	}
+	if ( ours < 0.0f || ( !before->slideTicks && !sim->slideTicks ) ) {
+		ours = 0.0f;
+	}
+	whole = ( body->slide.slidePower + 1.0f ) / ( body->slide.slidePower * body->slide.slideTicks ) * ROTS_UNIT;
+	VectorMA( body->step, ( body->slideSpeed - ours ) * whole, body->slide.slide, body->step );
+}
+
+// The original moves a body once for each picture, by the whole way of its ticks. The clip's way is that between two drawn poses,
+// so the part of the last tick that is not drawn yet ("late") waits for the next picture. Only who flies by himself
+// (ROTSQ_MOVES_EACH_TICK, steered in the air: 0x168D90, or thrown out of the grip) moves between two ticks of a picture as well.
+static void Replay_Way( body_t *body, qboolean picture, float late ) {
+	rotsSim_t		*sim = &body->fight.sim;
+	const qboolean	each = BG_RotsHasFlag( sim, ROTSQ_MOVES_EACH_TICK ) || BG_RotsHasFlag( sim, ROTSQ_FORCE_THROWN ) || sim->hasAirControl
+		? qtrue : qfalse;
+	const float		weight = sim->heldBy >= 0 ? 0.0f : FALL * sim->gravity / ( ROTS_TICKS * ROTS_TICKS ) * ROTS_UNIT;
+	vec3_t			fall, way;
+	int				i;
+
+	VectorSubtract( body->step, body->fall, way );
+	VectorCopy( body->fall, fall );
+	fall[2] += body->air ? weight : 0.0f;
+	VectorAdd( body->wait, way, body->wait );
+	body->waiting++;
+	VectorClear( body->step );
+	if ( !picture && !each ) {
+		VectorScale( fall, ROTS_TICKS / ROTS_UNIT, sim->velocity );
+		return;
+	}
+	if ( !picture ) {
+		VectorCopy( body->fall, fall );
+	} else if ( each ) {
+		const float	down = sim->airborne || sim->launched ? weight : 0.0f;
+
+		way[2] = -down * ( ( 1.0f - late ) * ( 1.0f - late ) + late );		// in two parts, one of them with the picture before
+		sim->velocity[2] = ( fall[2] - down ) * ROTS_TICKS / ROTS_UNIT;
+		fall[2] += way[2];
+	} else {
+		const float	speed = sqrtf( fall[0] * fall[0] + fall[1] * fall[1] ) * ROTS_TICKS / ROTS_UNIT, ticks = (float)duel.pictureTicks;
+		const float	left = sim->ownFriction && speed > 0.0f ? Q_max( speed - sim->friction * ticks / ROTS_TICKS, 0.0f ) / speed : 0.0f;
+
+		fall[2] -= sim->airborne || sim->launched ? weight * ticks : 0.0f;
+		VectorScale( fall, ROTS_TICKS / ROTS_UNIT, sim->velocity );
+		sim->velocity[0] *= left;
+		sim->velocity[1] *= left;
+		VectorScale( fall, ticks, fall );		// also if he has moved in one of them by himself
+	}
+	VectorAdd( body->wait, fall, body->step );
+	VectorClear( body->wait );
+	body->waiting = 0;
+	if ( picture ) {
+		VectorAdd( body->step, body->held, body->step );
+		for ( i = 0; i < 3; i++ ) {
+			body->held[i] = each ? 0.0f : late * body->root[i];
+		}
+		VectorSubtract( body->step, body->held, body->step );
+	}
+}
+
+// Nobody moves anybody else: who runs into the other one stops and slides along him. Two who stand in each other stay there until one
+// of them moves. Then each goes back by himself, from the second picture on and for as long as they are deeper than DEPTH.
+#define PUSH			50.0f	// units a second
+#define DEPTH			1.0f	// 0.98 stays, 1.43 does not
+#define GAP				0.01f
+#define STILL			0.01f
+
+static void Replay_Touch( body_t *body, body_t *other, int ticks ) {
+	const float	space = ( body->fight.sim.bodyRadius + other->fight.sim.bodyRadius ) * ROTS_UNIT, gap = GAP * ROTS_UNIT;
+	float		*way = body->step;
+	const float	length = sqrtf( way[0] * way[0] + way[1] * way[1] );
+	vec3_t		away, after;
+	float		distance, ahead;
+
+	if ( !body->collides || other->fight.sim.dead || !other->fight.sim.collides || other - duel.bodies == body->fight.sim.partner || fabsf( other->origin[2] - body->origin[2] ) > 60.0f ) {
+		body->touches = qfalse;
+		return;
+	}
+	if ( length <= STILL * ROTS_UNIT && !body->stirred && !body->touches ) {
+		return;
+	}
+	body->stirred = qfalse;
+	VectorSubtract( body->origin, other->origin, away );
+	away[2] = 0.0f;
+	distance = VectorNormalize( away );
+	ahead = -DotProduct( way, away );
+	if ( distance < space ) {
+		if ( body->touches && space - distance > DEPTH * ROTS_UNIT ) {
+			VectorMA( way, PUSH * ROTS_UNIT * ticks / ROTS_TICKS, away, way );
+		} else if ( body->touches && ahead > 0.0f ) {
+			VectorMA( way, ahead, away, way );
+		}
+	} else if ( ahead > 0.0f ) {
+		const float	aside = distance * distance - ahead * distance / length * ahead * distance / length;
+		const float	reach = ( space + gap ) * ( space + gap ) - aside;
+		const float	free = reach > 0.0f ? Q_max( ahead * distance / length - sqrtf( reach ), 0.0f ) / length : 1.0f;
+
+		if ( free < 1.0f ) {
+			vec3_t	touch, rest;
+
+			VectorMA( body->origin, free, way, touch );
+			VectorSubtract( touch, other->origin, away );
+			away[2] = 0.0f;
+			VectorNormalize( away );
+			VectorScale( way, 1.0f - free, rest );
+			rest[2] = 0.0f;
+			VectorMA( way, -DotProduct( rest, away ), away, way );
+		}
+	}
+	VectorAdd( body->origin, way, after );
+	other->stirred |= Distance( body->origin, after ) > STILL * ROTS_UNIT ? qtrue : qfalse;
+	VectorSubtract( after, other->origin, away );
+	away[2] = 0.0f;
+	body->touches = VectorLength( away ) < space ? qtrue : qfalse;
+}
+
+static void Replay_Move( qboolean picture, float late ) {
+	vec3_t	before[2];
+	int		i;
+
+	for ( i = 1; i >= 0; i-- ) {		// the original's order
+		body_t		*body = &duel.bodies[i];
+		const int	ticks = body->waiting + 1;
+
+		Replay_Way( body, picture, late );
+		if ( !body->waiting ) {
+			Replay_Touch( body, &duel.bodies[!i], ticks );
+		}
+		VectorCopy( body->origin, before[i] );
+		VectorAdd( body->origin, body->step, body->origin );
+	}
+	for ( i = 0; i < 2; i++ ) {
+		body_t		*body = &duel.bodies[i];
+		rotsSim_t	*sim = &body->fight.sim;
+
+		if ( sim->partner >= 0 && !sim->leads ) {
+			VectorCopy( before[i], body->origin );
+			VectorClear( body->wait );
+			VectorClear( body->held );
+			body->waiting = 0;
+			if ( picture ) {
+				Body_FollowHolder( body );
+				VectorAdd( body->origin, body->step, body->origin );
+			}
+		}
+	}
+	for ( i = 0; i < 2; i++ ) {
+		body_t		*body = &duel.bodies[i];
+		rotsSim_t	*sim = &body->fight.sim;
+		int			k;
+
+		if ( body->origin[2] <= FLOOR + ( body->flying || sim->airborne ? 0.0f : 8.0f ) ) {
+			body->origin[2] = FLOOR;
+		}
+		for ( k = 0; k < 3; k++ ) {
+			body->velocity[k] = ( body->origin[k] - before[i][k] ) * ROTS_TICKS / duel.pictureTicks;
+		}
+		BG_RotsEndTick( duel.data, sim, body->origin, body->origin[2] <= FLOOR && !( body->waiting && sim->airborne ) ? qtrue : qfalse,
+			&body->fight.ticks[sim->tick % ROTS_KEPT_TICKS] );
+	}
+}
+
+// The original lifts and throws in the tick of the order, our rules let the next one begin with it.
+static void Replay_Grip( body_t *body, const rotsSim_t *before ) {
+	rotsSim_t	*sim = &body->fight.sim;
+
+	if ( sim->heldBy >= 0 && before->heldBy < 0 ) {
+		body->origin[2] += BG_RotsHeldHeight( 1 ) * ROTS_UNIT;
+		sim->heldTicks = 1;
+	} else if ( sim->heldBy < 0 && before->heldBy >= 0 && sim->knockedBack ) {
+		VectorMA( body->origin, ROTS_UNIT / ROTS_TICKS, sim->velocity, body->origin );
+	}
+}
+
+static void Replay_Tick( const char *line, int tick ) {
+	static uint16_t	down[2];
+	unsigned		now[2];
+	float			camera, late, x[2], y[2];
+	rotsSim_t		shown[2];
+	qboolean		picture;
+	int				i;
+
+	if ( sscanf( line, "%*s %f %f %x %f %f %x %f %f", &camera, &late, &now[0], &x[0], &y[0], &now[1], &x[1], &y[1] ) != 8 ) {
+		Stop( 0, "tick %d: %s", tick, line );
+	}
+	picture = late <= 1.0f ? qtrue : qfalse;
+	if ( tick ) {
+		Replay_Move( picture, late );
+	}
+	for ( i = 0; i < 2; i++ ) {
+		shown[i] = duel.bodies[i].fight.sim;
+	}
+	if ( tick ) {
+		for ( i = 0; i < 2; i++ ) {
+			Replay_Volumes( &duel.bodies[i], duel.picture, picture, late );
+		}
+		Duel_Judge();
+		for ( i = 0; i < 2; i++ ) {
+			body_t	*body = &duel.bodies[i];
+
+			Replay_Grip( body, &shown[i] );
+			body->fight.ticks[body->fight.sim.tick % ROTS_KEPT_TICKS].numVolumes = 0;
+		}
+	}
+	for ( i = 0; !tick && i < 2; i++ ) {
+		Pose_Now( &duel.bodies[i], &duel.bodies[i].last );
+		Pose_Now( &duel.bodies[i], &duel.bodies[i].first );
+	}
+	duel.picture = picture;
+	for ( i = 0; duel.picture && i < 2; i++ ) {
+		Replay_Brake( &duel.bodies[i], duel.pictureTicks );
+	}
+	duel.pictureTicks = duel.picture ? 1 : duel.pictureTicks + 1;
+	Replay_Rows( tick, shown );
+	duel.tick++;
+	for ( i = 1; i >= 0; i-- ) {		// the original's second fighter runs first: the other one sees what he does in the same tick
+		body_t			*body = &duel.bodies[i];
+		const rotsSim_t	before = body->fight.sim;
+		rotsPad_t		pad;
+
+		memset( &pad, 0, sizeof( pad ) );
+		pad.down = (uint16_t)now[i];
+		pad.pressed = pad.down & ( tick ? ~down[i] : 0xffff );
+		down[i] = pad.down;
+		VectorSet2( pad.stick, x[i], y[i] );
+		pad.cameraYaw = camera;
+		body->air = before.airborne ? qtrue : qfalse;
+		Body_Next( body, &pad );
+		Replay_Slide( body, &before );
+		Replay_Count( body, &before );
+	}
+}
+
+static void Run_Replay( rotsData_t *data, const char *path ) {
+	FILE	*file = fopen( path, "r" );
+	char	line[512];
+	int		fighters = 0, tick = 0, who, i;
+	float	resist;
+	vec3_t	way = { 0.0f, 0.0f, 0.0f };
+
+	if ( !file ) {
+		Stop( 0, "cannot read %s\n", path );
+	}
+	while ( fgets( line, sizeof( line ), file ) ) {
+		if ( !strncmp( line, "fighter ", 8 ) ) {
+			Replay_Fighter( data, line, fighters++ );
+		} else if ( !strncmp( line, "set ", 4 ) && fighters == 2 ) {
+			Replay_Set( data, line );
+		} else if ( sscanf( line, "shift %d %f %f", &who, &way[0], &way[1] ) == 3 && who >= 0 && who < fighters ) {
+			VectorMA( duel.bodies[who].wait, ROTS_UNIT, way, duel.bodies[who].wait );
+		} else if ( sscanf( line, "damage %d %f", &who, &resist ) == 2 && who >= 0 && who < fighters ) {
+			for ( i = 1; i <= 6; i++ ) {
+				duel.bodies[who].fight.sim.resist[i] = resist;
+			}
+		} else if ( !strncmp( line, "t ", 2 ) && fighters == 2 ) {
+			Replay_Tick( line, tick++ );
+		} else {
+			Stop( 0, "unknown line: %s", line );
+		}
+	}
+	fclose( file );
 }
 
 /*
@@ -959,6 +1522,44 @@ static void Check_Meets( rotsData_t *data, int cls ) {
 	}
 }
 
+// Who runs into another one stops at him and slides along him; two who stand in each other come apart slowly, once one moves.
+static void Check_Contact( void ) {
+	static const vec3_t	middle = { 0.0f, 0.0f, 0.0f };
+	const float			space = 34.0f, tick = 1.0f / ROTS_TICKS;
+	int					i, k;
+
+	for ( i = 0; i < 360; i++ ) {
+		const int	aside = i < 180 ? i : 360 - i;		// from 58 to 59 degrees he only just passes
+		vec3_t		at = { -40.0f, 0.0f, 0.0f }, way = { 0.0f, 0.0f, 5.0f }, wish;
+		qboolean	touch;
+
+		way[0] = 20.0f * cosf( DEG2RAD( (float)i ) );
+		way[1] = 20.0f * sinf( DEG2RAD( (float)i ) );
+		VectorCopy( way, wish );
+		touch = BG_RotsKeepApart( way, at, middle, space, tick, qfalse );
+		if ( ( aside < 58 && !touch ) || ( aside > 59 && ( touch || !VectorCompare( way, wish ) ) ) ) {
+			Fail( "way %d: he touches or passes the other one wrongly", i );
+		}
+		VectorAdd( at, way, at );
+		if ( at[2] != 5.0f || sqrtf( at[0] * at[0] + at[1] * at[1] ) < space - 0.01f || ( !i && ( fabsf( at[0] + space ) > 0.02f || at[1] != 0.0f ) ) ) {
+			Fail( "way %d ends at %f %f %f", i, at[0], at[1], at[2] );
+		}
+	}
+	for ( k = 0; k < 2; k++ ) {
+		vec3_t	at = { -20.0f, 0.0f, 0.0f };
+
+		for ( i = 0; i < ROTS_TICKS; i++ ) {
+			vec3_t	way = { 0.0f, 0.0f, 0.0f };
+
+			BG_RotsKeepApart( way, at, middle, space, tick, k ? qtrue : qfalse );
+			VectorAdd( at, way, at );
+		}
+		if ( fabsf( at[0] + ( k ? space - 0.5f * ROTS_UNIT : 20.0f ) ) > 0.5f * ROTS_UNIT || at[1] != 0.0f ) {
+			Fail( "two in each other: %f %f after a second", at[0], at[1] );
+		}
+	}
+}
+
 // The word of the second layer keeps what it is given.
 static void Check_Layer( void ) {
 	static const float	speeds[4] = ROTS_LAYER_SPEEDS;
@@ -984,6 +1585,87 @@ static void Check_Layer( void ) {
 	}
 }
 
+// Whom somebody has just pushed does not hurt him by touching him, however close he stood (0x282C70, 0x15A482).
+static void Run_Push( rotsData_t *data, int cls ) {
+	const int	classes[2] = { cls, Class_ByName( data, "Obiwan" ) };
+	int			distance, pushed = 0;
+
+	for ( distance = 30; distance <= 300; distance += 10 ) {
+		float	health;
+		int		i;
+
+		Duel_Begin( data, classes, 2, (float)distance );
+		health = duel.bodies[1].fight.sim.health;
+		for ( i = 1; i <= 150; i++ ) {
+			rotsPad_t	pads[2];
+
+			memset( pads, 0, sizeof( pads ) );
+			pads[1].cameraYaw = 180.0f;
+			pads[0].pressed = pads[0].down = (uint16_t)( i == 20 ? 1 << ROTSB_GRASP : 0 );
+			Duel_Tick( pads );
+			if ( BG_RotsHasFlag( &duel.bodies[0].fight.sim, ROTSQ_REACTION ) ) {
+				Fail( "%s: pushes at %d units and is struck himself (tick %d)", ROTS_STRING( data, data->classes[cls].name ), distance, i );
+				return;
+			}
+		}
+		pushed += duel.bodies[1].fight.sim.health < health;
+	}
+	printf( "%-10s push: %d of 28 distances\n", ROTS_STRING( data, data->classes[cls].name ), pushed );
+}
+
+/*
+===========================================================================
+BOTS
+===========================================================================
+*/
+
+// A bot plays on the same pad as a player. One who presses nothing, or only holds his block, attacks nobody: all that may
+// come from him is a counter, and that one by chance. The saber lock and the trap shunt are what two of the counters lead to.
+static void Run_Bots( rotsData_t *data, int cls ) {
+	static const char	*const	ways[3] = { "both stand", "hit without block", "hit while he blocks" };
+	const int			classes[2] = { Class_ByName( data, "Obiwan" ), cls };
+	int					way, i;
+
+	for ( way = 0; way < 3; way++ ) {
+		int			attacks = 0, counters = 0, taken = 0, parried = 0;
+		uint16_t	starts = 0;
+
+		Duel_Begin( data, classes, 2, 80.0f );
+		duel.bodies[1].fight.sim.ai = 1;
+		for ( i = 0; i < 6000; i++ ) {
+			const rotsSim_t	*bot = &duel.bodies[1].fight.sim;
+			rotsPad_t		pads[2];
+
+			memset( pads, 0, sizeof( pads ) );
+			if ( way && i % 50 == 20 ) {
+				pads[0].down = pads[0].pressed = 1 << ( i / 50 % 5 == 4 ? ROTSB_STRONG : ROTSB_FAST );
+			}
+			if ( way == 2 ) {
+				pads[1].down = 1 << ROTSB_STALK;
+			}
+			Duel_Tick( pads );
+			duel.bodies[0].fight.sim.health = duel.bodies[1].fight.sim.health = 1000.0f;
+			if ( bot->starts != starts ) {
+				starts = bot->starts;
+				if ( BG_RotsHasFlag( bot, ROTSQ_COUNTER ) || !Q_strncmp( Slot_Name( bot, bot->slot ), "SaberLock", 9 )
+					|| !Q_strncmp( Slot_Name( bot, bot->slot ), "TrapShunt", 9 ) ) {
+					counters++;
+				} else if ( BG_RotsHasFlag( bot, ROTSQ_ATTACK ) ) {
+					if ( !attacks++ ) {
+						Fail( "%s, %s: a bot who presses nothing plays %s", ROTS_STRING( data, data->classes[cls].name ), ways[way], Slot_Name( bot, bot->slot ) );
+					}
+				}
+			}
+		}
+		for ( i = 0; i < Q_min( duel.numLog, MAX_LOG ); i++ ) {
+			if ( duel.log[i].hit.victim == 1 ) {
+				duel.log[i].hit.blocked ? parried++ : taken++;
+			}
+		}
+		printf( "%-12s %-20s attacks %d, counters %d, blows %d and %d parried\n", ROTS_STRING( data, data->classes[cls].name ), ways[way], attacks, counters, taken, parried );
+	}
+}
+
 /*
 ===========================================================================
 WILD INPUT
@@ -997,8 +1679,36 @@ static int Wild( int range ) {
 	return (int)( ( seedNow >> 16 ) % (uint32_t)range );
 }
 
+static qboolean Plays_Half( const rotsSim_t *sim ) {
+	return (qboolean)( BG_RotsHasFlag( sim, ROTSQ_GRAB ) || BG_RotsHasFlag( sim, ROTSQ_GRAB_REACT ) );
+}
+
+// Whoever plays one half of a sequence made for two has the other one with him, or falls out of it after a few ticks. When
+// there are only two, nobody can tear them apart: the one who has begun it with a blow never falls out, even if he kills.
+static void Watch_Pairs( const rotsData_t *data, int count, int *alone ) {
+	int	k;
+
+	for ( k = 0; k < count; k++ ) {
+		const rotsSim_t	*sim = &duel.bodies[k].fight.sim;
+		const rotsSim_t	*other = sim->partner >= 0 ? &duel.bodies[sim->partner].fight.sim : NULL;
+		const char		*name;
+
+		if ( sim->dead || !Plays_Half( sim ) || ( other && other->partner == k && Plays_Half( other ) ) ) {
+			alone[k] = 0;
+			continue;
+		}
+		name = BG_RotsSequenceName( data, sim->cls, sim->slot );
+		if ( ++alone[k] == 8 ) {
+			Fail( "%s goes on alone", name );
+		} else if ( alone[k] == 4 && count == 2 && strstr( name, "_GB" ) ) {
+			Fail( "%s has lost the other one", name );
+		}
+	}
+}
+
 static uint32_t Run_Wild( rotsData_t *data, uint32_t seed, int ticks, int count ) {
 	int			classes[MAX_BODIES];
+	int			alone[MAX_BODIES] = { 0 };
 	rotsPad_t	pads[MAX_BODIES];
 	uint32_t	sum = 2166136261u;
 	int			i, k, hits = 0, deaths = 0;
@@ -1041,11 +1751,13 @@ static uint32_t Run_Wild( rotsData_t *data, uint32_t seed, int ticks, int count 
 				VectorClear( body->step );
 				VectorSet( body->origin, Wild( 300 ) - 150.0f, Wild( 300 ) - 150.0f, FLOOR );
 				BG_RotsSpawn( data, &body->fight.sim, &body->env, classes[k], k, 0.0f, duel.tick );
+				body->fight.sim.ai = bots && ( k & 1 );
 				body->fight.done = duel.tick;
 				BG_RotsFightInit( &body->fight );
 			}
 		}
 		Duel_Tick( pads );
+		Watch_Pairs( data, count, alone );
 		for ( k = 0; k < count; k++ ) {
 			const rotsSim_t	*sim = &duel.bodies[k].fight.sim;
 			const float		numbers[] = { duel.bodies[k].origin[0], duel.bodies[k].origin[1], duel.bodies[k].origin[2], sim->frame, sim->health, sim->force, (float)sim->slot };
@@ -1066,14 +1778,116 @@ static uint32_t Run_Wild( rotsData_t *data, uint32_t seed, int ticks, int count 
 ===========================================================================
 */
 
-static int Class_ByName( const rotsData_t *data, const char *name ) {
-	const int	cls = BG_RotsClassByName( data, name );
+/*
+===========================================================================
+WHAT THE CLIENT SHOWS
+===========================================================================
+*/
 
-	if ( cls < 0 || !data->classes[cls].playable ) {
-		printf( "no fighter is called \"%s\"\n", name );
-		exit( 2 );
+static struct {
+	const rotsData_t	*data;
+	qboolean			loud;
+	int					orders;
+} shows;
+
+static void Shows_Order( void *user, const rotsFunc_t *func, const rotsCell_t *args, int frame ) {
+	int	i;
+
+	shows.orders++;
+	if ( func->kind != ROTSK_PRESENTATION ) {
+		Fail( "%s is not to be seen", ROTS_STRING( shows.data, func->name ) );
 	}
-	return cls;
+	if ( !shows.loud ) {
+		return;
+	}
+	printf( "    %4d  %s", frame, ROTS_STRING( shows.data, func->name ) );
+	for ( i = 0; i < func->cells; i++ ) {
+		if ( args[i].i > -100000 && args[i].i < 100000 ) {
+			printf( " %d", args[i].i );
+		} else {
+			printf( " %g", args[i].f );
+		}
+	}
+	printf( "\n" );
+}
+
+static float Shows_Ground( void *user, const vec3_t origin, float reach ) {
+	return 0.0f;
+}
+
+static qboolean Shows_Blocked( void *user, const vec3_t from, const vec3_t to ) {
+	return qfalse;
+}
+
+static int Shows_Others( void *user, const vec3_t origin, float range, int *entities, int most ) {
+	return 0;
+}
+
+static qboolean Shows_Other( void *user, int entity, rotsOther_t *out ) {
+	return qfalse;
+}
+
+// One sequence from its first frame to its last. It must only show: nothing starts, nobody loses Force or health.
+static int Shows_Sequence( const rotsData_t *data, int cls, int slot, int word ) {
+	const rotsClip_t	*clip = BG_RotsClip( data, cls, slot );
+	const char			*name = BG_RotsSequenceName( data, cls, slot );
+	rotsSim_t			sim;
+	rotsEnv_t			env;
+	int					frame;
+
+	memset( &env, 0, sizeof( env ) );
+	env.ground = Shows_Ground;
+	env.blocked = Shows_Blocked;
+	env.other = Shows_Other;
+	env.others = Shows_Others;
+	env.shown = Shows_Order;
+	memset( &sim, 0, sizeof( sim ) );
+	sim.cls = (uint8_t)cls;
+	sim.slot = ROTS_NONE;
+	sim.partner = sim.target = sim.held = -1;
+	sim.force = sim.forceMax = sim.health = sim.healthMax = 1000.0f;
+	shows.orders = 0;
+	if ( !BG_RotsShowStart( data, &sim, &env, slot, 0, word ) ) {
+		Fail( "%s cannot be shown", name );
+		return 0;
+	}
+	for ( frame = 0; frame < clip->ticks; frame++ ) {
+		BG_RotsShowFrame( data, &sim, &env, frame, word );
+	}
+	BG_RotsShowLeave( data, &sim, &env );
+	if ( sim.slot != slot || sim.numQueued || sim.starts || sim.force != 1000.0f || sim.health != 1000.0f ) {
+		Fail( "%s does more than show itself", name );
+	}
+	return shows.orders;
+}
+
+static void Run_Shows( const rotsData_t *data, int only, const char *sequence ) {
+	int	cls, slot;
+
+	shows.data = data;
+	shows.loud = (qboolean)( sequence != NULL );
+	for ( cls = 0; cls < data->num[ROTSL_CLASSES]; cls++ ) {
+		int	count = 0, plain = 0, charged = 0;
+
+		if ( !data->classes[cls].playable || ( only >= 0 && cls != only ) ) {
+			continue;
+		}
+		for ( slot = 0; slot < data->classes[cls].numSlots; slot++ ) {
+			if ( !BG_RotsClip( data, cls, slot ) || ( sequence && Q_stricmp( sequence, BG_RotsSequenceName( data, cls, slot ) ) ) ) {
+				continue;
+			}
+			if ( sequence ) {
+				printf( "  plain\n" );
+			}
+			count++;
+			plain += Shows_Sequence( data, cls, slot, ROTS_SHOW_KNOWN | ROTS_SHOW_HOLDS );
+			if ( sequence ) {
+				printf( "  charged\n" );
+			}
+			charged += Shows_Sequence( data, cls, slot, ROTS_SHOW_KNOWN | ROTS_SHOW_HOLDS | ROTS_SHOW_ARMS | ROTS_SHOW_SHINES );
+		}
+		printf( "%-10s %d sequences, %d orders for the client, %d when charged\n", ROTS_STRING( data, data->classes[cls].name ), count, plain, charged );
+	}
 }
 
 static rotsData_t *Load( const char *path ) {
@@ -1110,14 +1924,21 @@ int main( int argc, char **argv ) {
 	rotsData_t	*data;
 	int			cls, i;
 
-	for ( i = 2; i < argc; i++ ) {
+	for ( i = argc - 1; i > 1; i-- ) {
 		if ( !Q_strncmp( argv[i], "lag=", 4 ) ) {
 			lag = Com_Clampi( 0, 12, atoi( argv[i] + 4 ) );
-			memmove( &argv[i], &argv[i + 1], ( argc - i ) * sizeof( argv[0] ) );
-			argc--;
-			mode = argc > 2 ? argv[2] : "";
-			break;
+		} else if ( !strcmp( argv[i], "ai" ) ) {
+			bots = qtrue;
+		} else if ( !strcmp( argv[i], "look" ) ) {
+			looks = qtrue;
+		} else if ( !strcmp( argv[i], "places" ) ) {
+			places_too = qtrue;
+		} else {
+			continue;
 		}
+		memmove( &argv[i], &argv[i + 1], ( argc - i ) * sizeof( argv[0] ) );
+		argc--;
+		mode = argc > 2 ? argv[2] : "";
 	}
 	if ( argc < 3 ) {
 		printf( "duel rots.dat moves [class [victim]] | areas | shots [class] | play class class input [input] | random seed ticks [fighters]\n" );
@@ -1131,6 +1952,9 @@ int main( int argc, char **argv ) {
 		for ( cls = 0; cls < data->num[ROTSL_CLASSES]; cls++ ) {
 			if ( data->classes[cls].playable && ( only < 0 || cls == only ) ) {
 				Run_Moves( data, cls, victim, (qboolean)!strcmp( mode, "areas" ) );
+				if ( !strcmp( mode, "areas" ) ) {
+					Run_Push( data, cls );
+				}
 			}
 		}
 	} else if ( !strcmp( mode, "move" ) && argc > 5 ) {
@@ -1150,7 +1974,7 @@ int main( int argc, char **argv ) {
 	} else if ( !strcmp( mode, "play" ) && argc > 5 ) {
 		const int	classes[2] = { Class_ByName( data, argv[3] ), Class_ByName( data, argv[4] ) };
 
-		Run_Play( data, classes, argv[5], argc > 6 ? argv[6] : "" );
+		Run_Play( data, classes, argv[5], argc > 6 ? argv[6] : "", argc > 7 ? (float)atof( argv[7] ) : 60.0f );
 	} else if ( !strcmp( mode, "shots" ) ) {
 		const int	only = argc > 3 ? Class_ByName( data, argv[3] ) : -1;
 
@@ -1161,10 +1985,23 @@ int main( int argc, char **argv ) {
 				Run_Shots( data, cls );
 			}
 		}
+	} else if ( !strcmp( mode, "bots" ) ) {
+		bots = qtrue;
+		for ( cls = 0; cls < data->num[ROTSL_CLASSES]; cls++ ) {
+			if ( data->classes[cls].playable ) {
+				Run_Bots( data, cls );
+			}
+		}
+	} else if ( !strcmp( mode, "shows" ) ) {
+		Run_Shows( data, argc > 3 ? Class_ByName( data, argv[3] ) : -1, argc > 4 ? argv[4] : NULL );
+	} else if ( !strcmp( mode, "replay" ) && argc > 3 ) {
+		Run_Replay( data, argv[3] );
+		return 0;
 	} else if ( !strcmp( mode, "random" ) && argc > 4 ) {
 		const uint32_t	seed = (uint32_t)atoi( argv[3] );
 		const int		ticks = Com_Clampi( 1, 1000000, atoi( argv[4] ) ), count = argc > 5 ? Com_Clampi( 2, MAX_BODIES, atoi( argv[5] ) ) : 2;
 
+		Check_Contact();
 		if ( Run_Wild( data, seed, ticks, count ) != Run_Wild( data, seed, ticks, count ) ) {
 			Fail( "two equal runs end differently" );
 		}

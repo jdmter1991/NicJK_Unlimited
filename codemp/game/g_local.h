@@ -1125,6 +1125,7 @@ struct gclient_s {
 	int			cloakToggleTime;
 	int			cloakDebRecharge;
 	qboolean	modelScaleBoxPending;	// modelscale.cfg box not yet applied (no room where the player stood when the model changed)
+	qboolean	modelScaleOwnBox;		// standheight and crouchheight are those of the model (second number in modelscale.cfg)
 	int			cloakDebReduce;
 
 	int			saberStoredIndex; //stores saberEntityNum from playerstate for when it's set to 0 (indicating saber was knocked out of the air)
@@ -1952,11 +1953,17 @@ void G_RotsDisconnect( int clientNum );
 void G_RotsFollow( gentity_t *watcher );
 void G_RotsBeforeMove( gentity_t *ent, pmove_t *move );
 void G_RotsEndFrame( void );
+void Cmd_RotsWatch_f( gentity_t *ent );		// g_rots_log.c
 qboolean G_RotsSaberUpdate( gentity_t *self );
 qboolean G_RotsPose( gentity_t *self );
 float G_RotsYaw( const gentity_t *ent );
+void G_RotsTeleported( gentity_t *ent );
 qboolean G_RotsMayHurt( const gentity_t *attacker, const gentity_t *target );
-void G_RotsBotCommand( int clientNum, float skill, usercmd_t *cmd, vec3_t viewangles );	// ai_rots.c
+qboolean G_RotsBotCommand( int clientNum, float skill, usercmd_t *cmd, vec3_t viewangles );	// ai_rots.c
+qboolean G_RotsKeys( int entity, const char *text );
+void G_RotsStandStill( qboolean still );
+qboolean G_RotsScene( void );
+void G_RotsBringDown( int entity, qboolean lies );
 qboolean G_RotsNpcThink( gentity_t *self );
 const char *G_RotsNpcModel( gentity_t *ent, const char *model );
 int G_RotsBlocks( gentity_t *self, const vec3_t point, qboolean projectile, int means, int attackStrength );

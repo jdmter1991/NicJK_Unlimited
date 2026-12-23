@@ -83,7 +83,7 @@ one size. "String" is an offset into ROTSL_STRINGS, 0 = "". "Block" is an index 
 
 #define ROTS_DAT_PATH		"ext_data/rots/rots.dat"
 #define ROTS_DAT_IDENT		0x53544F52	// "ROTS"
-#define ROTS_DAT_VERSION	3			// every change of a record, an op code or an enum below counts it up
+#define ROTS_DAT_VERSION	5			// every change of a record, an op code or an enum below counts it up
 
 typedef enum {
 	ROTSL_STRINGS,		// bytes, every text ends with 0
@@ -118,6 +118,7 @@ typedef enum {
 	ROTSL_MOVES,		// rotsReactMove_t
 	ROTSL_RULES,		// rotsReact_t
 	ROTSL_COUNTERS,		// rotsCounter_t: which sequence answers which counter window
+	ROTSL_ROWOF,		// uint16_t: attack row of an attack name, one line of ROTSL_ATTACKS entries for each playable class
 	ROTSL_COUNT
 } rotsLumpNum_t;
 
@@ -341,12 +342,12 @@ typedef struct rotsClip_s {
 	uint32_t	firstRoot;		// ticks records in ROTSL_ROOT; 0xFFFFFFFF = stands on the spot
 	uint32_t	firstTrack;
 	uint32_t	firstCue;
-	uint16_t	cape;			// clip of the cape or ROTS_NONE
-	uint16_t	reserved;
+	uint16_t	reserved;		// 0
+	uint16_t	walksIn;		// 1 = the places count from where the fighter stood before: he goes to the first one while the clip fades in
 } rotsClip_t;
 ROTS_SIZE( rotsClip_t, 24 );
 
-typedef struct rotsRoot_s {		// where the character stands at a tick of the clip, seen from its place at frame 0
+typedef struct rotsRoot_s {		// where the character stands at a tick of the clip, seen from its place at frame 0 (see walksIn)
 	float		x, y;			// game units
 	float		yaw;			// degrees, not cut at 360
 } rotsRoot_t;
@@ -356,12 +357,13 @@ typedef enum {
 	ROTSTRACK_BLADE,	// index 0 right hand, 1 left hand, 2 and 3 the lower hands of Grievous
 	ROTSTRACK_LIMB,		// index in the class's limbs
 	ROTSTRACK_PARTNER,	// where the partner of a paired move stands
-	ROTSTRACK_PLACE		// index in ROTSL_PLACES
+	ROTSTRACK_PLACE,	// index in ROTSL_PLACES
+	ROTSTRACK_HIPS		// index 0; the clips without it have one height for each class: rotsSlot_t.hips
 } rotsTrackKind_t;
 
 // Samples are 1/ROTS_POINT game units in the space of the character (origin at the floor, turned by the body yaw).
 // Blade and limb: 6 numbers a tick, both ends of the capsule. Partner: 4 numbers, x y z and the yaw (65536 = 360).
-// Place: 4 numbers, x y z 0.
+// Place: 4 numbers, x y z 0. Hips: their height.
 #define ROTS_POINT			64.0f
 
 typedef struct rotsTrack_s {
@@ -422,6 +424,7 @@ typedef enum {
 	ROTSQ_LOCKED = 34,
 	ROTSQ_OWN_FRICTION = 40,
 	ROTSQ_FORCE_MELEE = 44,
+	ROTSQ_MOVES_EACH_TICK = 46,		// the original moves the others once for each picture
 	ROTSQ_ALT_STANCE = 50,
 	ROTSQ_FORCE_ATTACK,
 	ROTSQ_LIGHT_ATTACK,
@@ -482,7 +485,7 @@ ROTS_SIZE( rotsSeq_t, 44 );
 
 typedef enum {
 	ROTSSTEP_RANGE,		// first to last, one frame a tick times the speeds; last < first plays backwards
-	ROTSSTEP_VAR,		// a range that lasts rotsSim_t.varLength ticks longer than its frames
+	ROTSSTEP_VAR,		// a range as fast or slow as it takes for the sequence to last rotsSim_t.varLength ticks
 	ROTSSTEP_REPEAT,	// stands at first for ticks ticks
 	ROTSSTEP_TWEEN		// from first to last in ticks ticks
 } rotsStepKind_t;
@@ -534,8 +537,13 @@ typedef struct rotsSlot_s {
 	uint16_t	clip;
 	uint16_t	row;			// attack row or ROTS_NONE
 	uint16_t	name;
+	uint16_t	cape;			// clip that moves the bones of a cape meanwhile, or ROTS_NONE; it has no clock of its own but shows
+								// the tick of the body's clip
+	uint16_t	capeFromEnd;	// 1 = that tick is counted from the end of the cape's clip
+	uint16_t	hips;			// their height in 1/ROTS_POINT if the clip holds them there, 0 = it has a track of it
+	uint16_t	reserved;		// 0
 } rotsSlot_t;
-ROTS_SIZE( rotsSlot_t, 8 );
+ROTS_SIZE( rotsSlot_t, 16 );
 
 typedef struct rotsClass_s {
 	uint32_t	name;			// string
@@ -545,7 +553,7 @@ typedef struct rotsClass_s {
 	uint8_t		blades;			// at full number, Grievous 4
 	uint32_t	firstSlot;
 	uint16_t	numSlots;
-	uint16_t	slotLine;		// line of ROTSL_SLOTOF
+	uint16_t	slotLine;		// line of ROTSL_SLOTOF and ROTSL_ROWOF
 	uint16_t	firstSub;		// in the order of the original; the first that fits counts
 	uint16_t	numSubs;
 	uint16_t	firstState;		// highest priority first
@@ -839,6 +847,7 @@ typedef struct rotsData_s {
 	const rotsReactMove_t	*moves;
 	const rotsReact_t		*rules;
 	const rotsCounter_t		*counters;
+	const uint16_t			*rowOf;
 
 	const rotsNative_t		**natives;			// one for each function, NULL = not written yet
 	uint16_t				*missing;			// one for each block: first function it misses, or ROTS_NONE
@@ -875,7 +884,7 @@ typedef enum {
 typedef struct rotsPad_s {		// one tick of input, made from the usercmd
 	uint16_t	down;			// bit = rotsButton_t
 	uint16_t	pressed;		// went down since the last tick, also when it is up again; counts as down
-	float		stick[2];		// forward, left; at most 1 long
+	float		stick[2];		// forward, left; 1 long at the edge. The sticks of the original go a little further (Read_Stick)
 	float		aim[2];			// right stick, forward and left: chooses the target (bg_pmove_rots.c does that)
 	float		cameraYaw;		// degrees
 	uint8_t		empty;			// dead, talking, frozen: nothing counts, the tracker forgets
@@ -883,12 +892,13 @@ typedef struct rotsPad_s {		// one tick of input, made from the usercmd
 } rotsPad_t;
 
 #define ROTS_PAD_TICKS		60			// the original looks no further back
+#define ROTS_STICK_ONE		127			// the edge of an axis; the original has the same steps
 
 typedef struct rotsTracker_s {
 	uint16_t	down[ROTS_PAD_TICKS];	// ring
-	uint16_t	yaw[ROTS_PAD_TICKS];	// of the stick against the camera of its tick, 65536 = 360
+	uint16_t	way[ROTS_PAD_TICKS];	// where the stick pointed to in the world, 65536 = 360
 	uint16_t	went[ROTS_PAD_TICKS];	// went down in that tick, also when it was down in the tick before
-	uint8_t		size[ROTS_PAD_TICKS];	// of the stick, 255 = 1
+	int8_t		stick[ROTS_PAD_TICKS][2];	// forward, left; ROTS_STICK_ONE = 1
 	uint8_t		at;						// entry of the present tick
 	uint8_t		sinceCircle;			// ticks since the right stick last went round (StickCircle( n, 0 ): n >= this), 255 = long
 	uint8_t		reserved[2];
@@ -956,7 +966,7 @@ typedef struct rotsSim_s {
 	// who
 	uint16_t		entity;
 	uint8_t			cls;
-	uint8_t			ai;					// a bot or NPC: the conditions of offers do not count
+	uint8_t			ai;					// a bot or NPC: counters come by chance
 	uint8_t			dead;
 	uint8_t			critical;			// may be finished
 	uint8_t			stance;				// flag 50 as it was when the sequence started
@@ -979,7 +989,7 @@ typedef struct rotsSim_s {
 	int16_t			blend;				// ticks the old clip needs to fade
 	int16_t			blendLeft;			// > 0: the new clip waits at its start frame
 	int16_t			startFrame;
-	int16_t			varLength;			// ticks that "var" steps last longer, from the attacker's row (LengthMod)
+	int16_t			varLength;			// ticks of a whole sequence with a "var" step, from the attacker's row (LengthMod); 0 = as it is
 	// the play list as the original runs it (0x49C5B0, 0x49C800, 0x49C250)
 	int16_t			step;
 	int16_t			loops;
@@ -1001,11 +1011,18 @@ typedef struct rotsSim_s {
 	// what the sequence switches; every start sets it back
 	uint8_t			rootMoves;			// root motion over the ground
 	uint8_t			rootRises;			// and in height
+	uint8_t			liftTicks;			// left, see Lift_Step
+	float			lift;				// game units, of each of them
+	float			hipsBefore;			// height, when the last clip ended
 	uint8_t			bodyOn;				// can be hit
 	uint8_t			collides;			// stops at other fighters
 	uint8_t			protectedStart;		// 0x176F00
+	uint8_t			shines;				// this blow is charged or critical and shows it: BG_RotsPackShow
 	uint8_t			bladesOut;			// bit = hand
+	uint8_t			weaponsAway;		// bit = hand: neither hilt nor blade is there. Only to be seen, like the next one
+	uint8_t			gunInHand;			// Grievous: his gun is in the hand, not at the hip
 	uint8_t			bladesOn;			// they cut
+	uint16_t		bladeAttack[ROTS_MAX_BLADES];		// 0x116200: what the blow was called when the blade went on. It stays so for it
 	uint16_t		limbsOn;			// bit = limb: it hits
 	uint16_t		limbFlags;			// 0x17A770, bit = limb of the own body that no blow meets; nobody asks it yet
 	float			bladeScale[ROTS_MAX_BLADES][2];		// radius, length
@@ -1062,18 +1079,19 @@ typedef struct rotsSim_s {
 	int16_t			chosenTicks;		// left
 	int16_t			partner;			// of a paired move
 	uint8_t			leads;				// this one holds the other
-	uint8_t			numHomingTicks;
 	int16_t			held;				// by my grip (char+0xF70)
 	int16_t			heldBy;				// whose grip holds me
-	int16_t			heldTicks;
+	int16_t			heldTicks;			// how long, for both of them
 	uint8_t			immune;				// char+0xAD4, switched by AttackTypeFlag: ROTSIMMUNE_*
 	uint8_t			stunned;
-	float			pushAngle;			// 0x2BC990 has looked there; 0x2BC9D0 pushes there
+	uint8_t			stunDone;			// nobody is left whom the own stun could take: from the rules
+	float			pushAngle;			// 0x2BC990 has looked there; 0x2BC9D0 pushes there. 0x2BCA80: there 0x2BCB80 throws
 	uint8_t			connected;			// a blow of this fighter has landed (0x2BBEA0); the script takes it back
 
 	// strength
 	float			health;
 	float			healthMax;
+	float			healLimit;			// nobody heals himself above it (char+0xFF0)
 	float			force;
 	float			forceMax;
 	float			rating;				// 0 to 1000
@@ -1137,6 +1155,10 @@ typedef struct rotsEnv_s {
 
 	// the tick of a fighter is over and it has given orders: BG_RotsPairOrders. NULL = nobody carries them out here
 	void		( *asked )( void *user, int entity );
+
+	// what is to be seen and heard: only BG_RotsShowStart and BG_RotsShowFrame ask it. frame: of the sequence, args as in
+	// tools/rots/rots_core/xbe/known_*.json
+	void		( *shown )( void *user, const rotsFunc_t *func, const rotsCell_t *args, int frame );
 } rotsEnv_t;
 
 #define ROTSX_RATING			0x01		// the combat rating counts
@@ -1173,6 +1195,7 @@ typedef struct rotsVolume_s {	// a capsule in the map, map units
 	uint8_t		index;			// hand, limb, object
 	uint8_t		fresh;			// went on in this tick: its list of victims is empty, no sweep from the tick before
 	uint8_t		reserved;
+	uint16_t	attack;			// attack name
 	float		radius;
 	vec3_t		a, b;
 } rotsVolume_t;
@@ -1240,9 +1263,11 @@ typedef struct rotsRun_s {
 	int					depth;		// helpers in helpers
 	uint8_t				starting;	// inside a start or leave pass: links go to the queue
 	uint8_t				repeated;	// the same whole frame is asked again: see rotsNative_t.fresh
+	uint8_t				turned;		// a start that was asked for between two ticks sees the turn of this one
 	uint8_t				silent;		// rebuild: no orders, no Force spent
 	uint8_t				settles;	// and yet the state may change
 	uint8_t				failed;		// broken data; the run stops
+	uint8_t				shows;		// only what is to be seen: calls of the presentation go to rotsEnv_t.shown
 	uint8_t				targetsKnown;
 	uint8_t				numTargets;
 	uint8_t				numOffers;
@@ -1268,7 +1293,7 @@ the six numbers; the network keeps 16 bits of each, so the upper halves may hold
 ===========================================================================
 */
 
-#define ROTS_WIRE_FIRST		10			// index in ps.ammo
+#define ROTS_WIRE_FIRST		10			// index in ps.ammo. Others may use these places on fighters without EF_ROTS_COMBAT: the branch SWTOR takes 15
 #define ROTS_WIRE_WORDS		6
 #define ROTS_WIRE_TICKS		1023		// the count stops here
 #define ROTS_RATING_STEPS	31
@@ -1429,6 +1454,30 @@ static inline void BG_RotsUnpackLayer( int word, rotsLayer_t *out ) {
 	out->starts = (int)( bits >> 27 & 31 );
 }
 
+// rocketTargetTime is a float, but goes over the network as its 32 bits. Assigning the word would round it.
+static inline void BG_RotsLayerToState( int word, playerState_t *ps ) {
+	memcpy( &ps->rocketTargetTime, &word, sizeof( word ) );
+}
+
+static inline int BG_RotsLayerFromState( const playerState_t *ps ) {
+	int	word;
+
+	memcpy( &word, &ps->rocketTargetTime, sizeof( word ) );
+	return word;
+}
+
+// What is to be seen of him (BG_RotsPackShow), for who plays or follows him. All others get it in entityState.apos.trTime.
+static inline void BG_RotsShowToState( int word, playerState_t *ps ) {
+	memcpy( &ps->rocketLockTime, &word, sizeof( word ) );
+}
+
+static inline int BG_RotsShowFromState( const playerState_t *ps ) {
+	int	word;
+
+	memcpy( &word, &ps->rocketLockTime, sizeof( word ) );
+	return word;
+}
+
 typedef enum {
 	ROTSCMP_SAME,		// go on from the ring entry
 	ROTSCMP_CORRECT,	// only frame, ticks, yaw or Force differ: BG_RotsCorrect
@@ -1467,6 +1516,7 @@ int			BG_RotsClassByName( const rotsData_t *data, const char *name );
 int			BG_RotsNameByText( const rotsData_t *data, const char *text );
 int			BG_RotsAttackByText( const rotsData_t *data, const char *text );
 int			BG_RotsSlotByName( const rotsData_t *data, int cls, int name );
+uint16_t	BG_RotsRowByAttack( const rotsData_t *data, int cls, int attack );		// ROTS_NONE = no table has this name
 const rotsSlot_t	*BG_RotsSlot( const rotsData_t *data, int cls, int slot );	// also NULL for an empty slot
 const rotsSeq_t		*BG_RotsSeq( const rotsData_t *data, int cls, int slot );
 const rotsClip_t	*BG_RotsClip( const rotsData_t *data, int cls, int slot );
@@ -1484,6 +1534,7 @@ qboolean	BG_RotsStart( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *
 void		BG_RotsTick( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, const rotsPad_t *pad, rotsMove_t *move, rotsTick_t *record );
 // Second half, after the caller has moved the fighter. origin: at the floor, map units.
 void		BG_RotsEndTick( const rotsData_t *data, rotsSim_t *sim, const vec3_t origin, qboolean onGround, rotsTick_t *record );
+float		BG_RotsHeldHeight( int ticks );		// above the ground, game units, of who hangs in a grip so long
 
 // Runs a handler of the class. qfalse = the class has none.
 qboolean	BG_RotsEvent( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, rotsTick_t *record, rotsEvent_t event, const rotsCell_t *params, int numParams );
@@ -1494,8 +1545,12 @@ qboolean	BG_RotsWall( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *e
 void		BG_RotsRootDelta( const rotsData_t *data, int clip, float from, float to, vec3_t delta, float *yaw );
 // Capsule or partner of a clip at a frame, game units, axes of the character. qfalse = no such track there.
 qboolean	BG_RotsTrackAt( const rotsData_t *data, int clip, rotsTrackKind_t kind, int index, float frame, vec3_t a, vec3_t b, float *radius );
+qboolean	BG_RotsHiltAt( const rotsData_t *data, int cls, const rotsTick_t *record, int hand, vec3_t out );
 // Where the victim of a pair stands and looks: his clip tells where its partner is. qfalse = he moves by himself.
 qboolean	BG_RotsPairPlace( const rotsData_t *data, const rotsSim_t *victim, const rotsOther_t *leader, vec3_t floor, float *yaw );
+// Two fighters are round to each other. way: where one of them goes in these seconds; it is changed so that he stops at the
+// other one and slides along him. space: both radii. All in map units. qtrue = they touch.
+qboolean	BG_RotsKeepApart( vec3_t way, const vec3_t from, const vec3_t other, float space, float seconds, qboolean otherMoves );
 
 // The network. words = &ps->ammo[ROTS_WIRE_FIRST].
 void		BG_RotsPack( const rotsData_t *data, const rotsSim_t *sim, int words[ROTS_WIRE_WORDS] );
@@ -1510,9 +1565,9 @@ void		BG_RotsForcePush( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *resu
 void		BG_RotsForceGraspStart( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 void		BG_RotsForceGrasp( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 void		BG_RotsForceHeld( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
+void		BG_RotsForceFlingAngle( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 void		BG_RotsForceFling( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 void		BG_RotsForceFlingSpeed( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
-void		BG_RotsForceIsStunned( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 void		BG_RotsForceSetStunned( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 void		BG_RotsForceLightningTarget( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 void		BG_RotsForceLightningPay( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
@@ -1522,12 +1577,30 @@ void		BG_RotsForceStunLook( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *
 void		BG_RotsForceStun( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 void		BG_RotsForceStunLives( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 void		BG_RotsForceClass( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
-void		BG_RotsForceThrowTarget( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
+int			BG_RotsGraspTarget( const rotsRun_t *run, float angle );		// -1 = nobody. In bg_rots_script.c
 void		BG_RotsForceThrow( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 void		BG_RotsForceLevel( rotsRun_t *run, const rotsCell_t *args, rotsCell_t *result );
 // Everybody alive the Force reaches: angle against the body, positive = right; arc whole; range in game units.
 int			BG_RotsForceVictims( const rotsEnv_t *env, int entity, float yaw, float angle, float arc, float range, int *victims, int most );
 qboolean	BG_RotsForceArc( const vec3_t origin, float yaw, const vec3_t point, float angle, float arc );
+
+// What the original shows in a sequence, for the client: cgame/cg_rots_show.c. The scripts themselves say it, frame by
+// frame, to env->shown; nothing else of them happens. sim is a copy that serves only this and has a class.
+// The word is what the others cannot know: which way the scripts went.
+#define ROTS_SHOW_KNOWN		1			// there is such a word
+#define ROTS_SHOW_SHINES	2			// a charged or critical blow
+#define ROTS_SHOW_HOLDS		4			// the grasp has somebody
+#define ROTS_SHOW_ARMS		8			// Grievous has all four arms
+#define ROTS_SHOW_GUN		16			// his gun is in the hand
+#define ROTS_SHOW_AWAY		5			// first of four bits, one for each hand: neither hilt nor blade is there
+#define ROTS_SHOW_OUT		9			// the same: the blade is lit
+#define ROTS_SHOW_PAYS		0x2000		// there was enough Force, and somebody to use it on
+int			BG_RotsPackShow( const rotsData_t *data, const rotsSim_t *sim );
+void		BG_RotsReadShow( const rotsData_t *data, rotsSim_t *sim, int word );	// arms, weapons and blades of a fighter who is new here
+// leaves the sequence of before and begins this one, which is first seen at this frame. qfalse = there is no such slot
+qboolean	BG_RotsShowStart( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, int slot, int frame, int word );
+void		BG_RotsShowFrame( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env, int frame, int word );
+void		BG_RotsShowLeave( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *env );
 
 // For the authors of script functions.
 extern const rotsNative_t	rotsNatives[];		// bg_rots_script.c: everything the byte code may call, sorted by address
@@ -1629,9 +1702,15 @@ typedef struct rotsFight_s {	// what the server knows beside rotsSim_t
 	rotsForce_t	force;
 	uint8_t		shot;						// rotsShot_t of the shot the scripts are asked about now
 	uint8_t		shotComes;					// it is still on its way
-	int16_t		struckBy;					// who made him react, -1 = nobody; a new sequence that is no reaction ends it (0x1582EF)
+	int16_t		struckBy;					// who struck, pushed or threw him, -1 = nobody; a new sequence that is no reaction ends it (0x1582EF)
+	uint16_t	startsSeen;					// rotsSim_t.starts, when that was looked at
 	uint8_t		secondHand;					// it was somebody's flying body: his own hurts nobody (0x15A524)
 	int64_t		pairTick;					// when it was formed; the sequences of the pair may still be to come
+	int16_t		alone;						// ticks in sequences made for two, since the other one last played his half
+	int16_t		begunFor;					// what the rules began for him last: with whom (-1 = nobody), and when
+	int64_t		begunTick;
+	int16_t		letGo;						// whom he let go last, and when: the next half may take him again at once
+	int64_t		letGoTick;
 } rotsFight_t;
 
 void		BG_RotsFightInit( rotsFight_t *fight );		// after BG_RotsSpawn: nobody is held, pushed or stunned
@@ -1667,8 +1746,9 @@ typedef struct rotsRulesEnv_s {
 	void		( *pushes )( void *user, int entity );				// a push leaves the hand; may be NULL
 	// a blast or shock wave begins, bursts, or (since is 0) ends; index in rotsFight_t.spawned; may be NULL
 	void		( *spawned )( void *user, int entity, int index, const rotsObject_t *object );
-	// an order that the rules do not know: sounds, effects, shots
+	// an order that the rules do not know; may be NULL. What is only seen and heard does not come here: BG_RotsShowFrame
 	void		( *order )( void *user, int entity, const rotsTick_t *tick, const rotsOrder_t *order );
+	int			( *arrives )( void *user, int ticks );				// a push needs so many ticks; for the replay of recordings, may be NULL
 } rotsRulesEnv_t;
 
 // How an order is carried out. An order without a line here goes to rotsRulesEnv_t.order.

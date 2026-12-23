@@ -22,6 +22,7 @@ class Game:
 
     def __init__(self, folder, cache=None):
         self.folder = find_folder(folder)
+        self.read_only = [self.folder, os.path.abspath(folder)]        # what the user named may lie above it and hold more
         self.pak_folder = _child(self.folder, 'pak')
         self.program = _child(self.folder, 'default.xbe')
         self.problems = []

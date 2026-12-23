@@ -35,6 +35,7 @@ typedef struct rotsBody_s {
 	char	hilts[ROTS_BODY_HILTS][MAX_QPATH];		// names of sabers, one for each hand
 	int		numHilts;
 	char	standIn[MAX_QPATH];						// shown instead where the ROTS rules are off
+	char	cape[32];								// bone on which the cape hangs, "" = this body wears none
 	struct {
 		char	bone[32], copy[48];
 	} copies[ROTS_BODY_COPIES];						// bones that rest elsewhere than the skeleton's have copies in it

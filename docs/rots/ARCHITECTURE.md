@@ -26,6 +26,8 @@ rules between fighters. So the moves, links, windows and times are those of the 
 | `g_rots.c`, `g_rots_log.c` | the server's side: who is a fighter, health, meeting other fighters and shots, console commands, logs |
 | `ai_rots.c` | bots and NPCs |
 | `codemp/cgame/cg_rots.c` | prediction, pose, layers, sounds of the frames, HUD |
+| `codemp/cgame/cg_rots_show.c` | effects, sounds, trails and glow that the moves order; the tables say what of Jedi Academy stands for what |
+| `cg_rots_cape.c`, `cg_rots_arms.c` | capes where no animation moves them; the lower arms, sabers and gun of General Grievous |
 | `codemp/rd-common/g2_bonemix.h` | exact rotation between two frames, for all renderers |
 | `tools/rots`, `tests/rots` | the tools; the test program that plays fights without the engine |
 
@@ -51,6 +53,9 @@ A tick has three parts:
 3. the judgement of a tick (`BG_RotsResolveTick`), once every fighter has it behind them. So ping does not decide who
    hit first. Server.
 
+The rules never see a place between two ticks. When one fighter asks where another is (`Env_Other` in `g_rots.c`), he gets the place at
+the end of the other's last tick, not `ps.origin`, which may lie halfway through a step. A player with a delay is asked about the moment he saw.
+
 ## Movement
 
 The root track of a clip moves the fighter where the sequence says so; the bone itself is held in place, so nothing moves twice. The
@@ -61,10 +66,47 @@ with the one written last.
 
 No new fields. For the owner the state is packed into `ps.ammo[10..15]`, which a fighter with only a saber does not use; for everybody
 else the sequence and the exact frame are in `entityState.pos.trDuration`; the second layer is in `ps.rocketTargetTime` and
-`apos.trDuration`. Section 8 of `bg_rots.h` has the bits. A demo therefore needs nothing special.
+`apos.trDuration`. Section 8 of `bg_rots.h` has the bits. A demo therefore needs nothing special. `ps.rocketTargetTime` is a float that holds
+bits, no number: only `BG_RotsLayerToState` and `BG_RotsLayerFromState` may touch it. On players without the flag these places are free for others.
+
+What a fighter shows and what no frame tells (which way his script went, which weapons are put away or lit, whether Grievous has parted his
+arms) is one more word, `ROTS_SHOW_*`: `apos.trTime` for everybody else, `ps.rocketLockTime` for the owner, who may be followed or recorded
+(`BG_RotsShowToState`, `BG_RotsShowFromState`).
 
 The client keeps its state for each command. When a snapshot arrives, it compares: equal, small difference (take the numbers of the
 server) or another sequence (enter it, run its ticks silently). What others do to a fighter is never predicted.
+
+## Capes and the arms of Grievous
+
+A slot of `rots.dat` names the animation of the cape that belongs to its sequence, if the original has one (`rotsSlot_t.cape`). It is played on
+the first bone of the cape, over the animation of the body: same frame, same blending. Without one, `cg_rots_cape.c` hangs three strands of
+cloth from the back and both shoulders and turns the bones after them. The original does it with a net of nine by nine points: they have no
+momentum, they only sink, keep their distances and lie on legs and trunk. Only bodies with a line `cape` in `rots.cfg` ask for either.
+
+What hangs on a body needs its bones as the animation has them in this very picture. The body that is drawn cannot tell: its cape is turned
+already, and the Vulkan renderer hands out the bones of the last picture it drew. So `CG_RotsTwin` keeps a copy with the same animations that
+is never drawn. The cloth asks it, and the hilts of Grievous' lower hands. It exists only while somebody asks.
+
+Grievous begins with two arms. The key for the saber's style parts them, `SwitchArms` and `SwitchArms2` ask the rules for the other set, and
+from then on four blades strike. `cg_rots_arms.c` draws what the word above says: the second pair of arms, the hilts in its hands, and with
+`CG_AddSaberBlade` their blades. With four arms his Force runs down; when it is empty he folds them again by himself.
+
+## What the moves order for eye and ear
+
+One function in six that a move calls only shows something: an effect at a bone, a sound, a trail, the glow of a charged blow, a slower
+clock, a shake of the pad. The rules skip them (`ROTSK_PRESENTATION`), and the server sends nothing for them. Instead every client
+lets a second, quiet copy of each fighter's script run along with the frames that it draws (`BG_RotsShowStart`, `BG_RotsShowFrame`,
+`BG_RotsShowLeave`), and carries out only these calls. So nothing depends on `sv_fps` or on lost packets.
+
+A copy knows neither the keys nor the Force of the other fighter. How his script decided is in the word `ROTS_SHOW_*` (see Network): a
+charged blow, an opponent in the grasp, enough Force, four arms. When the news of a charged blow comes late, the last frames are asked
+again. An order that was carried out is remembered for a quarter of a second, so that a corrected prediction does not do it twice.
+Whoever comes into view gets what lasts, not the sounds and flashes of the way there.
+
+`cg_rots_show.c` has four tables: sounds, voices, effects, functions. A line has the name in the original, ours, and a note. Three
+things can stand there: something of Jedi Academy; `ELSEWHERE`, when other code shows it already; `LEFT_OUT` with the reason. The
+console command `rots_shows` lists what is shown otherwise or not at all, and every name of the present `rots.dat` for which there is no
+line. `cg_rotsDebug 2` prints each order when it is carried out.
 
 ## Health and other fighters
 
@@ -79,16 +121,21 @@ marked and never starts; `rots incomplete` lists them. Without the file nobody i
 
 ## Tests
 
-    tests/rots/duel.c        scenes with keys at exact ticks, random fights, damage tables, lag and loss of the client
-    tests/rots/pairs.py      paired moves of all classes
+    tests/rots/duel.c        scenes with keys at exact ticks, random fights, damage tables, lag and loss of the client, orders of the moves
+    tests/rots/bots.c        the bots: ways, teams, saber lock, healing, defence, fights of all classes
+    tests/rots/pairs.py      paired moves against the times of the original
     tests/rots/replay.py     recordings of the original against these rules
+    tests/rots/scenes.py     two fighters with fixed keys in the running game (scenes.txt) against these rules
     tools/rots/tests         formats, export, moves, characters for Jedi Academy, porting, window
 
-In the game `rots keys` plays the same scenes, and `rots log` writes the same columns as the recordings of the original.
+In the game `rots keys` plays the same scenes, and `rots log` writes the same columns as the recordings of the original. So the three
+hang together: the recordings show what the original does, `replay.py` whether the rules do the same, `scenes.py` whether the game with
+its own movement, its network and its server frames still does what the rules say.
 [ACCEPTANCE](ACCEPTANCE.md) has what was tested and what was not.
 
 ## Adding something
 
 * **A function for moves:** write it in `bg_rots_script.c`, add its line to the table at the end and to `xbe/known_*.json`.
 * **A field in `rots.dat`:** change `bg_rots.h` and `xbe/dat.py`, raise `ROTS_DAT_VERSION`; old files are refused with a message.
+* **Another effect or sound:** one line in a table of `cg_rots_show.c`. An effect must exist as `effects/<name>.efx`.
 * **A setting:** `g_xcvar.h`; it reaches the clients through the 10th number of `njkx` (`G_RotsRules`).

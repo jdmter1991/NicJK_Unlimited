@@ -1,0 +1,40 @@
+{
+  "about": "Clips with which 'rots.py port' tries a result. {who} is the original character of the class, under each of the names that 'called' lists for it; the first clip that the class may play is taken. A kind without one is named in the report. ground: the feet stand on the floor. picture: a fighting frame of the preview, at this part of the clip. pair: one half of a move for two; _gb is the one who does it, _gr the one who suffers it. layer: it moves only the face or only the cloak, and is laid over the stance here.",
+  "called": {"darthvader": ["vader"], "obiold": ["oldobi", "obiold"]},
+  "clips": [
+    {"kind": "idle", "ground": true, "names": ["{who}_nav_idle_combat", "{who}_nav_combatidle", "{who}_nav_altidle", "{who}_nav_idle", "anakin_nav_idle_combat"]},
+    {"kind": "walk", "ground": true, "names": ["{who}_nav_walk", "{who}_nav_stalkf", "anakin_nav_walk"]},
+    {"kind": "run", "ground": true, "names": ["{who}_nav_run_loop", "{who}_nav_run", "anakin_nav_run_loop"]},
+    {"kind": "turn", "names": ["{who}_nav_trns_stalktostalkb", "{who}_nav_trns_rstalktostalkb", "{who}_nav_trns_altstalktostalkb", "{who}_nav_trns_altstalktstalkb", "{who}_nav_altstalktostalkb", "{who}_nav_stalkb", "{who}_nav_stalkl"]},
+    {"kind": "jump", "names": ["{who}_nav_jump_in", "anakin_nav_jump_in"]},
+    {"kind": "land", "names": ["{who}_nav_jump_out", "anakin_nav_jump_out"]},
+    {"kind": "attack", "picture": 0.45, "names": ["{who}_atk_fe", "anakin_atk_fe", "dooku_atk_fe"]},
+    {"kind": "strong attack", "picture": 0.4, "names": ["{who}_atk_sso", "{who}_atk_sfo", "{who}_atk_so", "{who}_atk_so2", "mace_atk_sso"]},
+    {"kind": "combination", "names": ["{who}_atk_sse2", "{who}_atk_sse", "{who}_atk_se2", "{who}_atk_se", "{who}_atk_so3", "dooku_atk_se2"]},
+    {"kind": "fury", "names": ["{who}_atk_fury_whirlwind", "{who}_atk_focus_whirlwind", "{who}_atk_focus_lunge", "{who}_atk_valor", "{who}_atk_valor1", "{who}_atk_valor_speedstrikes", "{who}_atk_special1", "{who}_chopper_fury", "anakin_atk_fury_divebomb_inair"]},
+    {"kind": "block", "picture": 0.5, "names": ["{who}_block1_r", "{who}_block2_hi", "{who}_block_hi", "{who}_blore1_r", "anakin_block2_hi", "anakin_block2_lowr", "obi_block2_hi"]},
+    {"kind": "special block", "names": ["{who}_superdeflect", "anakin_superdeflect"]},
+    {"kind": "blocked attack", "names": ["{who}_atkdf_fe", "{who}_atkdf_fl", "anakin_atkdf_so"]},
+    {"kind": "dodge", "names": ["{who}_nav_dodgel", "{who}_nav_altdodgel", "obi_nav_dodgel", "anakin_nav_dodgel", "anakin_nav_altdodgel"]},
+    {"kind": "hit", "names": ["{who}_hitre1_f", "anakin_hitre1_f"]},
+    {"kind": "knock-down", "names": ["{who}_hitre4_f", "anakin_hitre4_f", "anakin_hitre4_flatten"]},
+    {"kind": "get-up", "names": ["{who}_nav_onback_flipup", "anakin_nav_onback_flipup"]},
+    {"kind": "death", "names": ["{who}_death_quick_b", "{who}_death", "anakin_death_quick_b"]},
+    {"kind": "Force", "names": ["{who}_frc_push", "{who}_frc_blast", "anakin_frc_push", "dooku_frc_light_loop"]},
+    {"kind": "grapple", "names": ["{who}_grapple_kd_gb", "{who}_grapple_kd_humangb", "{who}_gb_grapple_release", "{who}_gb_grapple_gb", "{who}_gb_grapple", "{who}_grapple_gb", "anakin_grapple_attempt"]},
+    {"kind": "grappled", "pair": true, "names": ["anakin_grapple_lnch_humangr", "anakin_grapple_kd_humangr"]},
+    {"kind": "saber lock", "pair": true, "picture": 0.5, "names": ["{who}_atk_saberlock_gb", "gb_anakin_atk_saberlock"]},
+    {"kind": "saber lock, other side", "pair": true, "names": ["{who}_atk_saberlock_gr", "gr_anakin_atk_saberlock"]},
+    {"kind": "block that opens", "pair": true, "names": ["anakin_altblockshunt_l_gb"]},
+    {"kind": "opened by it", "pair": true, "names": ["anakin_altblockshunt_l_gr"]},
+    {"kind": "killed by a finisher", "pair": true, "picture": 0.5, "names": ["anakin_atk_kill_lunge_humangr"]},
+    {"kind": "cinematic entry", "picture": 0.4, "names": ["{who}_intro"]},
+    {"kind": "cinematic victory", "names": ["{who}_outro"]},
+    {"kind": "face", "layer": true, "names": ["{who}_meshanim_mouth"]},
+    {"kind": "cloak", "layer": true, "names": ["{who}_nav_run_loop_ck", "{who}_nav_run_ck"]}
+  ],
+  "limits": {
+    "about": "[look at it, too much]. stretch: share of edges in percent that get more than twice as long as the author of the model made them (and longer by one unit) in a frame, over what the original character has. spikes: units that the worst edge gets longer; a long robe reaches 30. floor: units that a foot sinks deeper than the original's. hand: units between hilt and hand over the original's. limb: factor by which a limb was made longer or shorter against the rest. neighbour: percent of the weights on bones that only follow another one. turned over: percent of the triangles that show their back where the model showed its front. arms inside: percent of the forearms and hands that is inside the trunk, over what the original character has in the same frame.",
+    "stretch": [2.0, 6.0], "spikes": [20, 45], "floor": [2.0, 6.0], "hand": [1.0, 3.0], "limb": [1.6, 2.6], "neighbour": [15, 50], "cut": [2, 15], "turned over": [5, 20], "arms inside": [30, 100]
+  }
+}

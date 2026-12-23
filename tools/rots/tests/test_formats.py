@@ -333,9 +333,13 @@ class SmallFormats(unittest.TestCase):
         self.assertEqual(attack['rows'], [{'name': 'Fast_One', 'section': 'Standing', 'State': '!', 'Damage': '20'},
                                           {'name': '(Fast_One_Hit2)', 'section': 'Standing', 'Damage': '10'}])
         react = tables.reaction_table('r_X\n//SET 1\nREACTION,Fast_One,1\nREACTION,Two,2\nAttacker,Move,Reaction\n'
-                                      'default,,Stand\n!,1,Fall\nEND\nREACTION,Three,1\nAttacker,Move,Reaction\n!,1,Hop\nENDFILE\nx,1,y\n')
+                                      'default,,Stand\n!,1,Fall\nEND\nREACTION,Three,1\nAttacker,Move,Reaction\ndefault\n!,1,Hop\nENDFILE\nx,1,y\n')
         self.assertEqual([s['moves'] for s in react], [{'Fast_One': '1', 'Two': '2'}, {'Three': '1'}])
         self.assertEqual(react[0]['default'], {'Reaction': 'Stand'})
+        # the first line of a body table is the default too, though it does not say so
+        body = tables.reaction_table('b_X\nREACTION\nLevel,Location,Reaction,Tween\n,,,0\n//Hits\n1,FRONT,Stagger,\n!,,,3\n')
+        self.assertEqual(body[0]['default'], {'Tween': '0'})
+        self.assertEqual([rule['Level'] for rule in body[0]['rules']], ['1', '!'])
         self.assertEqual([r['Reaction'] for s in react for r in s['rules']], ['Fall', 'Hop'])
 
 

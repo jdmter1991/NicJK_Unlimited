@@ -339,6 +339,10 @@ XCVAR_DEF( g_campaignSpawnTarget,			"",				NULL,				CVAR_TEMP                   
 XCVAR_DEF( g_campaignPlayerModel,			"",				NULL,				CVAR_TEMP                   ,					qfalse )	// NicJK campaign: the previous level's player model, for its "player" NPCs
 XCVAR_DEF( g_campaignLightSide,				"",				NULL,				CVAR_TEMP                   ,					qfalse )	// SP's cross-level LIGHTSIDE_OBJ ("display status")
 XCVAR_DEF( g_manualBlock,					"0",			NULL,				0                           ,					qtrue )	// experimental: off unless the host turns it on (never saved)
+// Ways that animations bring themselves (rootmotion.cfg beside a model's own skeleton, bg_rootmotion.h). 1: the player goes
+// as far as the animation. 2: the same, but in the moves in which Jedi Academy carries the player (jump attack, rolls, lunge,
+// katas) as far as there. 0: only the game's own movement. In the server info (njkx) so clients predict it.
+XCVAR_DEF( g_rootMotion,					"1",			NULL,				CVAR_ARCHIVE,									qtrue )
 // The fighters of "Revenge of the Sith" (g_rots.c). They exist only where their files are installed and only for players
 // who pick such a body; 0: these bodies are shown as an ordinary character instead.
 XCVAR_DEF( g_rotsCombat,					"1",			NULL,				CVAR_ARCHIVE,									qtrue )

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revenge of the Sith for NicJK</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Revenge of the Sith for NicJK</h1>
+  <nav id="tabs">
+    <button data-tab="characters">Characters</button>
+    <button data-tab="fights">Fighters</button>
+    <button data-tab="combat">Combat tables</button>
+    <button data-tab="port">Jedi Academy to ROTS porting</button>
+  </nav>
+  <span id="folders"></span>
+</header>
+<main>
+  <aside id="left"></aside>
+  <section id="middle">
+    <div id="stage">
+      <canvas id="view"></canvas>
+      <div id="caption"></div>
+      <div id="player">
+        <button id="play" title="Play or pause (space)">Pause</button>
+        <button id="stop" title="Stop and go back to the beginning">Stop</button>
+        <input id="time" type="range" min="0" max="1000" value="0" aria-label="Time in the animation">
+        <output id="tick"></output>
+        <select id="speed" aria-label="Speed"><option value="0.1">10 %</option><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="1" selected>100 %</option></select>
+        <label><input id="loop" type="checkbox" checked> Loop</label>
+      </div>
+      <div id="options">
+        <label><input type="checkbox" data-option="skin" checked> Model</label>
+        <label><input type="checkbox" data-option="pictures" checked> Textures</label>
+        <label><input type="checkbox" data-option="bones"> Bones</label>
+        <label><input type="checkbox" data-option="way"> Path</label>
+        <label><input type="checkbox" data-option="travel"> Move along it</label>
+        <button id="front">Front view</button>
+      </div>
+    </div>
+    <div id="sheet" hidden></div>
+  </section>
+  <aside id="right"></aside>
+</main>
+<footer id="job" hidden>
+  <strong id="jobtitle"></strong> <span id="jobline"></span>
+  <button id="joblines">Details</button> <button id="jobstop">Stop</button>
+  <pre id="jobtext" hidden></pre>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

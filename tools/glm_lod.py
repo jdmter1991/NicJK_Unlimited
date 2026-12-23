@@ -6,7 +6,8 @@ removed by moving it onto a neighbour, so every remaining vertex is an original 
 UV and bone weights (skinning stays exactly valid). Vertices on texture seams and on surface borders are locked, so
 no hole or crack can open between surfaces or along seams. Tag surfaces (names starting with '*', used for bolts)
 and tiny surfaces are copied unchanged into every level. A good artist-made level is kept; only missing or broken
-levels are generated.
+levels are generated. A level that would lose the end of a limb (a foot under a long coat is small and cheap to remove)
+is made again with the outline of that end held.
 
   py glm_lod.py report <model.glm>                     print the current chain and what would be rebuilt
   py glm_lod.py build  <in.glm> <out.glm>              write a model with a proper 4-level chain
@@ -18,6 +19,7 @@ import numpy as np
 
 TARGETS = [1.0, 0.55, 0.28, 0.14]
 MIN_TRIS_TO_REDUCE = 8          # smaller surfaces are kept whole in every level
+END_LOST = 0.02                 # a limb may become shorter by this part of the model's height, not more
 WHOLE_MODEL = True              # reduce all drawn surfaces together (meeting points move together) instead of one by one
 VERT_SIZE = 32                  # mdxmVertex_t
 TC_SIZE = 8                     # mdxmVertexTexCoord_t
@@ -136,10 +138,10 @@ def simplify_levels(s, targets, sharedPositions=frozenset()):
     return simplify_core(pos, normal, uv, W, np.zeros(len(pos), np.int32), tris0, targets, sharedPositions)
 
 
-def simplify_model_levels(g, lod, targets):
+def simplify_model_levels(g, lod, targets, held=frozenset()):
     """All drawn surfaces of one level reduced together as one mesh. Where two body parts meet, their vertices are
     wedges of one position (like a texture seam), so they move together and no crack can open, and the meeting points
-    no longer block the reduction. Returns, per target, one triangle array per surface (None = copy unchanged)."""
+    no longer block the reduction. held: positions that stay (bytes of three doubles). Returns, per target, one triangle array per surface (None = copy unchanged)."""
     parts = [si for si, s in enumerate(lod) if not g["names"][s["index"]].startswith("*") and len(s["tris"]) >= 1 and s["nv"]]
     if not parts:
         return [[None] * len(lod) for _ in targets]
@@ -160,7 +162,7 @@ def simplify_model_levels(g, lod, targets):
         off += len(pos)
     surfOf = np.concatenate(S)
     levels = simplify_core(np.concatenate(P), np.concatenate(N), np.concatenate(U), np.concatenate(Wg),
-                           surfOf, np.concatenate(T), targets, frozenset())
+                           surfOf, np.concatenate(T), targets, held)
     out = []
     for tris in levels:
         per = [None] * len(lod)
@@ -393,6 +395,9 @@ def build(g):
         srcShare = r[keep[-1]]
         rel = [x / srcShare for x in gen]
         newLevels = build_levels(g, src, rel)
+        lost = lost_ends(g, src, newLevels)
+        if lost:
+            newLevels = build_levels(g, src, rel, outline(g, src, lost))
         c0 = max(1, counts(g)[0])
         prev = sum(len(s["tris"]) for s in lods[-1] if not g["names"][s["index"]].startswith("*"))
         for L in newLevels:
@@ -403,7 +408,57 @@ def build(g):
     return lods, keep, gen, r
 
 
-def build_levels(g, lod0, gen):
+def drawn(g, lod):
+    """Positions and the bone that moves each most, of all drawn vertices of a level (caps of cut limbs left out)."""
+    P, B = [np.zeros((0, 3))], [np.zeros(0, np.int64)]
+    for s in lod:
+        name = g["names"][s["index"]]
+        if name.startswith("*") or "_cap_" in name or name == "stupidtriangle_off" or not len(s["tris"]) or not s["brefs"]:
+            continue
+        pos, normal, uv, W = decode(s)
+        P.append(pos)
+        B.append(np.asarray(s["brefs"])[W.argmax(1)])
+    return np.concatenate(P), np.concatenate(B)
+
+
+def limb_ends(P):
+    """How far a model reaches at the ends of its limbs: (axis, sign, side) -> reach. Downwards and to the side, per side."""
+    out = {}
+    for side in (-1, 1):
+        mine = P[P[:, 0] * side > 0]
+        if len(mine):
+            out[2, -1, side] = float((-mine[:, 2]).max())
+            out[0, side, side] = float((mine[:, 0] * side).max())
+    return out
+
+
+def lost_ends(g, lod0, levels):
+    """The ends of limbs that one of the levels has lost."""
+    P = drawn(g, lod0)[0]
+    if not len(P):
+        return []
+    whole, most, lost = limb_ends(P), END_LOST * float(np.ptp(P[:, 2])), []
+    for level in levels:
+        now = limb_ends(drawn(g, level)[0])
+        lost += [end for end in whole if whole[end] - now.get(end, -1e9) > most and end not in lost]
+    return lost
+
+
+def outline(g, lod0, ends):
+    """The positions that keep the shape of these ends: the outermost ones of the bone at the end, all round."""
+    P, B = drawn(g, lod0)
+    held = set()
+    for axis, sign, side in ends:
+        reach = np.where(P[:, 0] * side > 0, P[:, axis] * sign, -1e9)
+        part = P[(B == B[reach.argmax()]) & (P[:, 0] * side > 0)]
+        a = np.arange(8) * math.pi / 4
+        flat = np.stack([np.cos(a), np.sin(a), 0 * a], 1)
+        for way in np.concatenate([flat, [[0, 0, 1], [0, 0, -1]], flat[::2] - [0, 0, 1]]):
+            held.add(part[(part @ way).argmax()].tobytes())
+    return frozenset(held)
+
+
+def build_levels(g, lod0, gen, held=frozenset()):
     if True:
         # positions used by more than one surface: where body parts and caps meet, never moved
         owners = {}
@@ -412,10 +467,10 @@ def build_levels(g, lod0, gen):
                 pos = decode(s)[0]
                 for p in pos:
                     owners.setdefault(p.tobytes(), set()).add(si)
-        shared = frozenset(k for k, v in owners.items() if len(v) > 1)
+        shared = frozenset(k for k, v in owners.items() if len(v) > 1) | held
         newLevels = [[] for _ in gen]
         if WHOLE_MODEL:
-            per = simplify_model_levels(g, lod0, gen)
+            per = simplify_model_levels(g, lod0, gen, held)
             for L, tl in zip(newLevels, per):
                 for si, s in enumerate(lod0):
                     L.append(dict(s) if tl[si] is None else subset(s, tl[si]))

@@ -50,6 +50,7 @@ a whole group by prefix, e.g. "BOTH_A1_* BOTH_A5_*".
 #include "bg_local.h"
 #include "anims.h"
 #include "bg_animremap.h"
+#include "bg_rootmotion.h"
 
 qboolean BG_InDeathAnim( int anim );
 
@@ -1124,6 +1125,7 @@ qboolean BG_AnimRemap_TorsoLegsClient( int clientNum ) {
 }
 
 void BG_AnimRemap_Reload( void ) {
+	BG_RootMotion_Reset();
 	ar_numEntries = 0;
 	ar_numSkelLines = 0;
 	ar_numModelFiles = 0;

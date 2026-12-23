@@ -2474,6 +2474,7 @@ static consoleCommand_t	commands[] = {
 	{ "campaign_objectives",		CG_CampaignObjectives_f },		// the same, on / off
 	{ "briefing",					CG_SiegeBriefing_f },
 	{ "clientlist",					CG_ClientList_f },
+	{ "rots_shows",					CG_RotsShows_f },				// NicJK: what the scripts of these fighters show, and what of the game it is
 	{ "rots_state",					CG_RotsState_f },				// NicJK: the own Revenge of the Sith fighter
 	{ "forcenext",					CG_NextForcePower_f },
 	{ "forceprev",					CG_PrevForcePower_f },

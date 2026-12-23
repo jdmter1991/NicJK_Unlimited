@@ -1,0 +1,229 @@
+# The fighters on Jedi Academy's skeleton
+
+`rots.py ja` makes models named `rots_*_ja`: the same bodies on Jedi Academy's skeleton, fighting and moving with Jedi Academy's own
+rules. Their animations come from the original where it has a fitting one. This page says how to make them, which animation a move gets and
+why, how to correct the bones, who moves the player over the ground, and how large the box around small and tall characters is.
+
+## Making them
+
+    python tools/rots/rots.py ja GAME JA -o FOLDER
+    python tools/rots/rots.py ja GAME JA -o FOLDER --body yoda --body mace
+
+`GAME` is the folder with the files of the disc, `JA` the base folder of Jedi Academy with `assets0.pk3` to `assets3.pk3`. All 15 bodies on
+their 10 skeletons take about twelve minutes and 200 MB; one fighter about one minute. In the window (`rots.py serve GAME --ja JA --open`):
+the tab "Characters" shows a body on this skeleton with the button "Jedi Academy", and "Export for NicJK" makes the ones you choose. "Stop" ends
+an export.
+
+| Option | Meaning |
+|---|---|
+| `--body BODY` | only this body and the skeleton of its fighter; may be given several times |
+| `--nicjk PACK` | NicJK's `japro-assets.pk3`, for climbing ledges. Without the option it is looked for beside `JA` |
+| `--map PATH` | your own mapping of the bones, see below |
+| `--no-lod` | only the finest level of detail |
+
+If `japro-assets.pk3` is not found, the export says so and goes on: the fighters then do not hold on to ledges.
+
+### What lies where
+
+| File in `FOLDER` | Contents |
+|---|---|
+| `models/players/rots_NAME_ja/` | the body, its textures and sounds |
+| `models/players/_humanoid_rots_SET/` | the skeleton with all animations; `rootmotion.cfg`; `clips.txt` lists the clips and their first frames |
+| `models/weapons2/`, `ext_data/sabers/` | the hilts, the same as those of the fighters on the original skeletons |
+| `ext_data/npcs/rots_NAME_ja.npc` | `npc spawn rots_NAME_ja` is an enemy, `npc spawn rots_NAME_ja_ally` a friend |
+| `scripts/rots_NAME_ja.bot` | `addbot "JA Yoda"`; the names of the original fighters begin with "ROTS", so both can be there |
+| `rots_source.json` beside each body, skeleton and hilt | which files of the game it was made from, their SHA-256, the version of the tool, the options |
+
+`native` and `dat` write the same record (`rots_source.json`, `rots_dat_source.json`). Pack the contents of `FOLDER` as described in
+[START](START.md).
+
+## Which animation a move gets
+
+A skeleton has all 21,376 frames of Jedi Academy and behind them the clips of the original. `animation.cfg` says for every move which frames
+it takes. What was chosen, and why, stands in `profiles/ja_moves.json`; `python -m rots_core.ja_choose GAME JA` writes that file.
+
+* **Strokes, parries and what follows them** are chosen by measuring. The way of the blade in Jedi Academy is compared with every piece of
+  every fitting clip. The fighter's own clips come first, then those of related fighters. A piece whose blade is more than 42 units away on
+  average is no match.
+* **Everything else** (standing, walking, jumps, Force powers, falls, deaths) is named in a table in `ja_choose.py`.
+* **Length.** Jedi Academy decides how long a move takes, and that stays so. A piece may be slowed down to 1.7 times or pressed to half of
+  its length; otherwise the move keeps Jedi Academy's frames.
+
+274 to 369 moves of each fighter come from the original. The rest are Jedi Academy's frames, fitted to him as follows.
+
+* **Between two strokes** (`BOTH_T1_BR__L` and the like), into the first and out of the last one, Jedi Academy's frames would begin and end in
+  other poses than the strokes beside them. They get the difference to the pose before them at their beginning and to the one after them at
+  their end, both faded over the length (`ja_blend.py`). Feet go to their new place and are lifted if it is far.
+* **Getting up** begins as the fighter lies after his fall. His limbs are on the way of Jedi Academy after a quarter of the move; the side to
+  which he lies changes more slowly.
+* **On the floor** nobody lies deeper than 3 units, an arm 4. The body is lifted for trunk, head and legs; an arm that is too deep is bent. Poses of two
+  pictures that were cut out of a leap are put down on their feet (`ja_floor.py`).
+* **Footsteps** are heard where the feet come down in the clip.
+* **NicJK's own moves:** the stances of Tavion and Desann, the guard of the block button and Yoda's special attack take the moves that this
+  fighter has for them. The five for ledges are the frames in `japro-assets.pk3`.
+
+### What stays Jedi Academy's, and why
+
+| Moves | Reason |
+|---|---|
+| crouching, turning on the spot, running backwards | the original has no such clips |
+| running along walls, holding on to them, flips off a wall | the same |
+| strokes with a double-bladed saber | nobody in the original has one |
+| rolls, except those of Yoda, Serra and Grievous | the dodges of the others last half as long as a roll |
+| saber lock | Jedi Academy sets its frames by number, and the other one may be an ordinary character: the blades would not touch |
+| absorb, protect, mind trick, meditating, bowing, guns, fists | not in the original |
+| falls and get-ups of Grievous | people's clips put his long arms through the floor; his own fall with its get-up lasts 1.5 seconds, Jedi Academy needs 2.8 |
+| the finishing stab of Grievous | made for shorter arms |
+| the end of Force drain | 0.5 seconds for 1.3; joined to the clip before it |
+
+### Capes
+
+Jedi Academy's skeleton has no bones for cloth. Two bones that move nothing there (`ltail`, `rtail`) carry the two halves of a cape. Where
+the original has an animation of the cape for a clip, they follow it. In all other clips and in Jedi Academy's own frames the cape hangs,
+swings back when the fighter runs, and stays outside the legs and above the floor. This costs no frames.
+
+* Two stiff halves do not show folds. On average the cloth is 3 to 4 units away from the original's.
+* If the fighter crouches or lies, a stiff half cannot fall over him: it stands out behind, and in one frame of a hundred its hem dips into the
+  floor.
+* The two bones belong to the legs. If legs and torso play different animations, the cape follows the legs.
+* Yoda's robe is no cape: it follows hips and thighs.
+
+## Which bone belongs to which
+
+The bodies come with a table (`profiles/ja_bones.json`), so nothing has to be done here. If a bone looks wrong to you, change it for
+yourself. The table and the skeletons of the original are never written.
+
+**In the window:** tab "Characters", choose a body, the button "Jedi Academy", then "Which bones belong together". The first list says from which
+bone of the game a bone of Jedi Academy takes its turns, the second where the skin of each bone of the game goes. The number is how sure the tool is on its own; the mouse
+over a line shows the reason and marks the bones in the view. "Apply" makes the figure anew, "Start over" goes back to the table, "Keep" writes
+`ja_map_SET.json` into the folder of the export. The next export into that folder uses it.
+
+**With commands:**
+
+    python tools/rots/rots.py map GAME yoda                   what the tool finds on its own and where that differs from the table
+    python tools/rots/rots.py map GAME yoda --all -o FOLDER   every bone; writes the proposal as ja_map_yoda.json
+    python tools/rots/rots.py ja GAME JA -o OUT --body yoda --map FOLDER
+
+The file:
+
+    {"version": 1, "set": "yoda",
+     "drives": {"cranium": "head_g", "lower_lumbar": ["spine1_g", "spine2_g"]},
+     "follows": {"ec_cape_01_g": "swinging", "neck_g": "thoracic"}}
+
+* `drives`: a bone of Jedi Academy and the one of the game whose turns it takes. The two lowest bones of the back can take the turn between two.
+* `follows`: a bone of the game and where its skin goes: to a bone of Jedi Academy or to one of the rules `waist`, `neck`, `upper_arm`, `forearm`,
+  `thigh`, `knee_pad`, `skirt`, `cape`, `swinging`.
+* What is not named stays as in the table. A name that does not exist is refused with a message.
+
+The proposal reads names, the tree and the places of the bones in the rest pose. It is sure where names and places say the same. For all 15 bodies it
+arrives at the table that comes with the tool. The least sure are Grievous' collar bones and forearms, which he does not have as people do.
+
+**Limits.** The table can only connect bones that exist. Jedi Academy's skeleton has three fingers for each hand and no toes that bend, and its
+face does not move in the clips of the original, so the finer motion of fingers, faces and cloth is lost here. The versions on the original
+skeletons keep it.
+`ja_moves.json` was chosen with the table that comes with the tool; another mapping changes poses, not the choice of the clips.
+
+## Who moves the player
+
+Jedi Academy's animations stand on the spot; the game's code moves the player. The original does it the other way round: the
+animation takes the fighter along. If nothing followed, his feet would slide over the floor, or he would jump back at the end of a lunge.
+So every way is made by exactly one of three: by the bones, by the new code, or by Jedi Academy's old code.
+
+A clip is measured first and belongs to one of four classes (`ja_root.classify`):
+
+| Class | What the clip does |
+|---|---|
+| place | stays within 4 units |
+| bones | leaves and comes back by itself |
+| controller | ends somewhere else |
+| hybrid | the same, and leaves the ground |
+
+What a move of Jedi Academy does with its clip stands in `profiles/ja_moves.json`, one line for each move:
+
+| Word | Who makes the way | For |
+|---|---|---|
+| none | the new code, over the ground; a flight stays in the bones | strokes that are a real lunge, kicks, katas, rolls |
+| `lifted` | the new code, the height too | moves in which Jedi Academy lifts the player: the jump attack |
+| `physics` | nobody or Jedi Academy: the way is in the file only for information | running and jumping; strokes that are no lunge |
+| `way: bones` | the bones; the player stays where he is | the dead |
+| `way: home` | the bones, and they glide back before the end | pain and the gestures of the Force (push, pull, grip, lightning, drain, heal and the like) |
+
+`Chooser.stays` decides for strokes. The player goes along if the way is 24 units or longer and the move is an attack or the way into or
+out of one, or if it is 6 units or longer and the feet slide less with the way than without it (`ja_root.slip`). Jedi Academy's own feet
+slide too, 7 units in a typical stroke. A blocked blow is no lunge.
+
+No way turns a living player: his view would turn with him.
+
+## rootmotion.cfg
+
+The file lies beside the skeleton: `models/players/_humanoid_rots_obi/rootmotion.cfg`. Any skeleton of its own can have one, not only these
+fighters. Without the file nothing changes, whatever the settings are.
+
+    rootmotion 1
+    anim BOTH_FORCELEAP2_T__B_ 1.333 34 ground up reach 281
+    0.0000 0.00 0.00 0.00 0.0
+    ...
+    1.0000 138.40 12.02 0.00 0.0
+
+* `anim NAME SECONDS KEYS words`: an animation of Jedi Academy, the length of the original, the number of lines that follow.
+* Words: `ground`, `up`, `yaw` say what the way contains; `physics`: nobody makes it; `reach UNITS`: how far Jedi Academy's code takes the
+  player in this move (0: he stays), for `g_rootMotion 2`.
+* A key: part of the animation from 0 to 1, forward, left, up in units, turn to the left in degrees. All are measured from the place and the
+  direction at the start. Between two keys the way is straight.
+* `//` begins a comment. An animation with mistakes or a name that the game does not know is left out.
+* Not listed means: the way is in the bones, or there is none.
+
+`map_restart` or a new map reads the files again. `rootway.txt` beside it has the complete way of every clip for people who look for
+mistakes; the game does not read it.
+
+## In the game
+
+`bg_rootmotion.c` reads the file and measures steps; it keeps no state of a player. `PM_RootMotion` (`bg_pmove.c`) runs on the server and
+in the client's prediction with the same numbers. It looks at how far `legsTimer` ran down in this command, so the frame rate, `sv_fps`
+and `pmove_fixed` make no difference, and an animation that is cut off or started again needs no special care.
+
+* **Walls, steps, slopes:** the way becomes a velocity, and Jedi Academy's own collision code does the rest.
+* **Flights:** the way owns the height only while it rises. Once it falls, the player falls by the way or by gravity, whichever is faster,
+  until he stands on the ground. If he is still in the air when the way is over, he keeps his speed as after any jump. The landing is Jedi
+  Academy's. Landing at the height of the take-off does no damage.
+* **It ends** with the animation, on death, in a saber lock, on a vehicle, when somebody holds him or grips him, and while a blow throws
+  him back.
+* **Keys:** whoever presses a movement key during a stroke walks as in Jedi Academy; the way is for a player who stands. In rolls, katas and
+  the lunge the game itself writes the keys, so the way goes on.
+* **Races** never use it.
+
+Players, bots and computer-controlled characters are treated alike. A client learns from the server that its own player has such ways: `rm` in
+the player's settings (`ClientUserinfoChanged`), and the 12th number of `njkx` in the server's settings holds `g_rootMotion`. So a server without the
+files, or an older one, is predicted correctly too: nobody makes a way.
+
+### g_rootMotion
+
+Some moves take the player along in Jedi Academy as well: the jump attack, the rolls, the lunge out of a crouch, the katas. The original's ways are
+shorter or longer than those. The host decides:
+
+| Value | Meaning |
+|---|---|
+| 0 | off: only Jedi Academy's code moves players. Feet slide in long strokes |
+| 1 | the way of the original (default) |
+| 2 | the way of the original, stretched to the distance of Jedi Academy in the moves named above, so that nobody gains or loses reach |
+
+The setting can be changed while the game runs. It never adds one way to the other.
+
+## Box and eyes
+
+Jedi Academy gives every player a box of 30 x 30 x 64 units and eyes near its top. Yoda is 29 units high, Grievous 74. The third column of
+`modelscale.cfg` (server, beside the game's libraries) sets the height of the box and of the eyes without changing the size of the model:
+
+    rots_yoda_ja        1.0   0.5
+    rots_grievous_ja    1.0   1.15
+
+`rots.py ja` prints the lines that a model needs (`"box"` in `ja_moves.json`); NicJK's own `modelscale.cfg` has these two. A file without the
+third column works as before. The number counts for the server and for the prediction (`ps.standheight`, `ps.crouchheight`). It is not used in races, by Tribes
+classes, with the JK2 1.02 saber system or for the original bodies (`rots_yoda` without `_ja`), which have their own.
+
+A hit has to cross the box first and then the model. So a part of the body outside the box cannot be hit: a blade that Grievous holds high,
+Yoda at the top of a flight that is in the bones, and a dead body that fell far from its place: some deaths of the original end 173 units
+from where the box stays. The width stays 30 units for everybody.
+
+Computer-controlled characters take the height of their box from `height` and `crouchheight` of their `.npc` file, not from this column. The
+export writes them there from the same number. Their eyes stay 36 units above the middle as in Jedi Academy.

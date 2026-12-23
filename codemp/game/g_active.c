@@ -4201,7 +4201,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 		ent->client->ps.forceHandExtend = HANDEXTEND_WEAPONREADY;
 	}
 
-	if (ent->NPC && ent->s.NPC_class != CLASS_VEHICLE) //vehicles manage their own speed
+	if (ent->NPC && ent->s.NPC_class != CLASS_VEHICLE && !BG_IsRots(&ent->client->ps)) //vehicles manage their own speed; NicJK: so do Revenge of the Sith fighters
 	{
 		//FIXME: swoop should keep turning (and moving forward?) for a little bit?
 		if ( ent->NPC->combatMove == qfalse )
@@ -5006,6 +5006,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 	pmove.pmove_float = pmove_float.integer;
 
 	pmove.animations = G_AnimRemap_Pmove(ent); // NicJK per-model-anims-config.cfg: base table unless the model has "timing" lines
+	pmove.rootMotion = G_AnimRemap_RootMotion(ent); // ways that the animations of the model's own skeleton bring
 
 	//rww - bgghoul2
 	pmove.ghoul2 = NULL;

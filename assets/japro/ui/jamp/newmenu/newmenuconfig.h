@@ -80,11 +80,13 @@
 
 
 // Tab 2 pages.
-#define OPTIONS_TAB_2_PAGE_COUNT 2
+#define OPTIONS_TAB_2_PAGE_COUNT 3
 #define OPTIONS_TAB_2_PAGE_1_TEXT "SFX Sabers"
 #define OPTIONS_TAB_2_PAGE_1_DESC_TEXT "Blade style and its sizes"
 #define OPTIONS_TAB_2_PAGE_2_TEXT "Saber Options"
 #define OPTIONS_TAB_2_PAGE_2_DESC_TEXT "Trails - clash - colors - holsters"
+#define OPTIONS_TAB_2_PAGE_3_TEXT "Episode III"
+#define OPTIONS_TAB_2_PAGE_3_DESC_TEXT "The fighters of Revenge of the Sith and their keys"
 #define OPTIONS_TAB_2_PAGE_WIDTH_EXPR (MENU_WIDTH / OPTIONS_TAB_2_PAGE_COUNT)
 #define OPTIONS_TAB_2_PAGE_HALF_WIDTH_EXPR (OPTIONS_TAB_2_PAGE_WIDTH_EXPR / 2)
 #define OPTIONS_TAB_2_PAGE_WIDTH $evalint(OPTIONS_TAB_2_PAGE_WIDTH_EXPR)
@@ -93,11 +95,15 @@
 #define OPTIONS_TAB_2_PAGE_1_RECT OPTIONS_TAB_2_PAGE_1_X HEADER_HEIGHT OPTIONS_TAB_2_PAGE_WIDTH PAGE_BUTTON_HEIGHT
 #define OPTIONS_TAB_2_PAGE_2_X $evalint(OPTIONS_TAB_2_PAGE_WIDTH_EXPR * 1)
 #define OPTIONS_TAB_2_PAGE_2_RECT OPTIONS_TAB_2_PAGE_2_X HEADER_HEIGHT OPTIONS_TAB_2_PAGE_WIDTH PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_2_PAGE_3_X $evalint(OPTIONS_TAB_2_PAGE_WIDTH_EXPR * 2)
+#define OPTIONS_TAB_2_PAGE_3_RECT OPTIONS_TAB_2_PAGE_3_X HEADER_HEIGHT OPTIONS_TAB_2_PAGE_WIDTH PAGE_BUTTON_HEIGHT
 #define TAB2_PAGE1 newmenu_options_tab_2_page_1
 #define TAB2_PAGE2 newmenu_options_tab_2_page_2
+#define TAB2_PAGE3 newmenu_options_tab_2_page_3
 #define HIDE_OPTIONS_TAB_2_PAGE_BODIES \
     hide        newmenu_options_tab_2_page_1 ; \
-    hide        newmenu_options_tab_2_page_2 ;
+    hide        newmenu_options_tab_2_page_2 ; \
+    hide        newmenu_options_tab_2_page_3 ;
 
 // Tab 3 pages.
 #define OPTIONS_TAB_3_PAGE_COUNT 2
@@ -234,7 +240,8 @@
     NEWMENU_PAGE_BUTTON(1, 3)
 #define NEWMENU_PAGE_BUTTONS_2 \
     NEWMENU_PAGE_BUTTON(2, 1) \
-    NEWMENU_PAGE_BUTTON(2, 2)
+    NEWMENU_PAGE_BUTTON(2, 2) \
+    NEWMENU_PAGE_BUTTON(2, 3)
 #define NEWMENU_PAGE_BUTTONS_3 \
     NEWMENU_PAGE_BUTTON(3, 1) \
     NEWMENU_PAGE_BUTTON(3, 2)

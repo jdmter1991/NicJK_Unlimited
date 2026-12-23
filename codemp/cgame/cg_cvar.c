@@ -289,8 +289,6 @@ static void CG_UpdateTaystJKCGFlags( void ) {
 	int flags = 0;
 
 	flags |= TAYSTJK_CGFLAG_SCORE_DEATHS;
-	if ( CG_RotsDataSum() )
-		flags |= TAYSTJK_CGFLAG_ROTS;
 
 	if ( taystJKcgflags.integer != flags )
 		trap->Cvar_Set( "taystJKcgflags", va( "%i", flags ) );

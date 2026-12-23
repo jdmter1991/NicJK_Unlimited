@@ -56,7 +56,7 @@ def reaction_table(text):
                 header = current['header'] = row
             else:
                 current.setdefault('odd', []).append(row)
-        elif first == 'DEFAULT':
+        elif current['default'] is None:        # the first line, whatever its first cell says (0x1B0570 counts one rule less than lines)
             current['default'] = _cells(header, row, 1)
         else:
             rule = _cells(header, row)
