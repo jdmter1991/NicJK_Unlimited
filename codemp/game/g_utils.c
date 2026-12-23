@@ -1033,6 +1033,8 @@ G_FreeEntity
 Marks the entity as free
 =================
 */
+extern void AI_DeleteSelfFromGroup( gentity_t *self );
+
 void G_FreeEntity( gentity_t *ed ) {
 	//gentity_t *te;
 	int i, entnum;
@@ -1053,6 +1055,12 @@ void G_FreeEntity( gentity_t *ed ) {
 
 	if ( ed->neverFree ) {
 		return;
+	}
+
+	// SET_REMOVE bypasses the death handler. Drop the squad reference
+	// before the fake client and NPC data (or the entity slot) go away.
+	if ( ed->NPC && ed->NPC->group ) {
+		AI_DeleteSelfFromGroup( ed );
 	}
 
 	// A scripted breakable can destroy itself before its ROFF ends.

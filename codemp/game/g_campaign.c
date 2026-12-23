@@ -49,6 +49,12 @@ static void Campaign_SnapshotAll( void );
 static void Campaign_SaveRestoreArrival( void );
 static void Campaign_SaveFrame( void );
 
+static qboolean campaignAcademy;
+
+qboolean G_CampaignIsAcademy( void ) {
+	return campaignAcademy;
+}
+
 /*
 ==================
 G_CampaignInit
@@ -57,6 +63,17 @@ From G_InitGame, before the entities spawn.
 ==================
 */
 void G_CampaignInit( void ) {
+	campaignAcademy = qfalse;
+	if ( level.gametype == GT_SINGLE_PLAYER ) {
+		char name[MAX_QPATH];
+		trap->Cvar_VariableStringBuffer( "mapname", name, sizeof( name ) );
+		for ( int i = 0; i < ARRAY_LEN( academyMaps ); i++ ) {
+			if ( !Q_stricmp( name, academyMaps[i].map ) ) {
+				campaignAcademy = qtrue;
+				break;
+			}
+		}
+	}
 	Campaign_MenuReset();
 	memset( campaignKeys, 0, sizeof( campaignKeys ) );
 	memset( campaignSpotFired, 0, sizeof( campaignSpotFired ) );
@@ -980,9 +997,43 @@ static int Campaign_HeldWeapon( int weapons, int wanted ) {
 	return WP_NONE;
 }
 
+static void Campaign_SetForceRanks( gclient_t *client, const int *ranks, int known ) {
+	for ( int i = 0; i < NUM_FORCE_POWERS; i++ ) {
+		client->ps.fd.forcePowerLevel[i] = client->ps.fd.forcePowerBaseLevel[i] = Com_Clampi( FORCE_LEVEL_0, FORCE_LEVEL_3, ranks[i] );
+		if ( client->ps.fd.forcePowerLevel[i] ) {
+			known |= 1 << i;
+		}
+	}
+	client->ps.fd.forcePowersKnown = known;
+	client->ps.fd.forceUsingAdded = 0;
+	if ( client->ps.fd.forcePowerSelected < 0 || client->ps.fd.forcePowerSelected >= NUM_FORCE_POWERS ||
+		!( client->ps.fd.forcePowersKnown & ( 1 << client->ps.fd.forcePowerSelected ) ) ) {
+		client->ps.fd.forcePowerSelected = 0;
+		for ( int i = 0; i < NUM_FORCE_POWERS; i++ ) {
+			if ( client->ps.fd.forcePowersKnown & ( 1 << i ) ) {
+				client->ps.fd.forcePowerSelected = i;
+				break;
+			}
+		}
+	}
+}
+
+// SP's WP_InitForcePowers gives a fresh devmap player these levels before
+// the level script runs. Do not copy multiplayer ranks or team powers.
+static void Campaign_DevPowers( gclient_t *client ) {
+	int ranks[NUM_FORCE_POWERS] = { 0 };
+	ranks[FP_HEAL] = ranks[FP_LEVITATION] = ranks[FP_SPEED] = FORCE_LEVEL_2;
+	ranks[FP_PUSH] = ranks[FP_PULL] = FORCE_LEVEL_1;
+	ranks[FP_TELEPATHY] = ranks[FP_GRIP] = FORCE_LEVEL_2;
+	ranks[FP_LIGHTNING] = ranks[FP_RAGE] = ranks[FP_PROTECT] = FORCE_LEVEL_1;
+	ranks[FP_ABSORB] = ranks[FP_DRAIN] = ranks[FP_SEE] = FORCE_LEVEL_1;
+	ranks[FP_SABER_OFFENSE] = ranks[FP_SABER_DEFENSE] = FORCE_LEVEL_3;
+	ranks[FP_SABERTHROW] = FORCE_LEVEL_2;
+	Campaign_SetForceRanks( client, ranks, 0 );
+}
+
 static void Campaign_Apply( gentity_t *ent, const campaignLoadout_t *l ) {
 	gclient_t *client = ent->client;
-	int known = 0;
 
 	client->ps.stats[STAT_WEAPONS] = l->weapons;
 	client->ps.weapon = Campaign_HeldWeapon( l->weapons, l->weapon );
@@ -998,24 +1049,7 @@ static void Campaign_Apply( gentity_t *ent, const campaignLoadout_t *l ) {
 	for ( int i = 0; i < AMMO_MAX; i++ ) {
 		client->ps.ammo[i] = l->ammo[i];
 	}
-	for ( int i = 0; i < NUM_FORCE_POWERS; i++ ) {
-		client->ps.fd.forcePowerLevel[i] = client->ps.fd.forcePowerBaseLevel[i] = Com_Clampi( FORCE_LEVEL_0, FORCE_LEVEL_3, l->forceLevel[i] );
-		if ( client->ps.fd.forcePowerLevel[i] ) {
-			known |= 1 << i;
-		}
-	}
-	client->ps.fd.forcePowersKnown = l->forceKnown | known;
-	client->ps.fd.forceUsingAdded = 0;
-	if ( client->ps.fd.forcePowerSelected < 0 || client->ps.fd.forcePowerSelected >= NUM_FORCE_POWERS ||
-		!( client->ps.fd.forcePowersKnown & ( 1 << client->ps.fd.forcePowerSelected ) ) ) {
-		client->ps.fd.forcePowerSelected = 0;
-		for ( int i = 0; i < NUM_FORCE_POWERS; i++ ) {
-			if ( client->ps.fd.forcePowersKnown & ( 1 << i ) ) {
-				client->ps.fd.forcePowerSelected = i;
-				break;
-			}
-		}
-	}
+	Campaign_SetForceRanks( client, l->forceLevel, l->forceKnown );
 	client->ps.fd.forcePower = Com_Clampi( 0, client->ps.fd.forcePowerMax, l->forcePower );
 	ent->health = client->ps.stats[STAT_HEALTH] = l->health;
 	client->ps.stats[STAT_ARMOR] = l->armor;
@@ -1143,8 +1177,8 @@ A player who comes back after dying gets his snapshot (the last checkpoint, or h
 first spawn on a level he gets what he brought from the previous level (Player_RestoreFromPrevLevel) - and unless
 the start has KEEP_PREV (1), full health, armor and Force, as SP - or, new to the campaign, SP's start: the saber,
 or the stun baton with STUN_BATON (32), full health and armor (none at a KEEP_PREV start). A start
-with NOWEAPON (64) takes every weapon away, also brought ones (academy1, t2_dpred). The Force levels of a new player
-are his MP Force setup.
+with NOWEAPON (64) takes every weapon away, also brought ones (academy1, t2_dpred). A fresh JA devmap starts with SP developer powers.
+Ordinary direct mission selection keeps the configured powers until the campaign scripts assign them.
 ==================
 */
 void G_CampaignClientSpawn( gentity_t *ent, gentity_t *spawnPoint ) {
@@ -1168,6 +1202,9 @@ void G_CampaignClientSpawn( gentity_t *ent, gentity_t *spawnPoint ) {
 			client->ps.fd.forcePower = client->ps.fd.forcePowerMax;
 		}
 	} else {
+		if ( campaignAcademy && sv_cheats.integer ) {
+			Campaign_DevPowers( client );
+		}
 		client->ps.stats[STAT_WEAPONS] = ( 1 << WP_MELEE ) | ( ( flags & 32 ) ? ( 1 << WP_STUN_BATON ) : ( 1 << WP_SABER ) );
 		client->ps.weapon = ( flags & 32 ) ? WP_STUN_BATON : WP_SABER;
 		client->ps.stats[STAT_HOLDABLE_ITEMS] = 0;

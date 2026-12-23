@@ -521,11 +521,10 @@ static void Cam_Roll( float dest, float duration )
 
 static void Cam_SetFov( float fov )
 {
-	// JA CGCam_SetFOV changes the source of a running zoom. A quick
-	// disable/enable resets its destination to the default lens but
-	// does not cancel the remaining interpolation. An already completed
-	// zoom must not restore an old target after an instantaneous cut.
-	if ( ( cam.info_state & CAMERA_ZOOMING ) && level.time < cam.FOV_time + cam.FOV_duration )
+	// JA CGCam_SetFOV changes the source of a running zoom. At the
+	// exact endpoint the next camera update still renders the zoom
+	// target, just as CGCam_Update does. A later cut takes effect at once.
+	if ( ( cam.info_state & CAMERA_ZOOMING ) && level.time <= cam.FOV_time + cam.FOV_duration )
 	{
 		cam.FOV = fov;
 		return;

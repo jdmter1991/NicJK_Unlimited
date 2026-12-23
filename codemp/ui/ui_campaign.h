@@ -5,43 +5,6 @@
 extern menuDef_t Menus[MAX_MENUS];
 extern int menuCount;
 
-static const campaignMap_t academyMaps[] = {
-	{ "yavin1", "Arrival on Yavin 4" },
-	{ "yavin1b", "Jungle Approach" },
-	{ "academy1", "Academy Welcome" },
-	{ "yavin2", "Training Grounds" },
-	{ "t1_sour", "Tatooine - Mercenaries" },
-	{ "t1_surprise", "Tatooine - Droid Recovery" },
-	{ "t1_fatal", "Bakura" },
-	{ "t1_danger", "Blenjeel" },
-	{ "t1_rail", "Corellia" },
-	{ "t1_inter", "Interdiction" },
-	{ "academy2", "Hoth Briefing" },
-	{ "hoth2", "Hoth Wasteland" },
-	{ "hoth3", "Echo Base" },
-	{ "academy3", "Saber Training" },
-	{ "t2_rancor", "Nar Kreeta" },
-	{ "t2_trip", "Zonju V" },
-	{ "t2_wedge", "Kril'dor" },
-	{ "t2_rogue", "Coruscant" },
-	{ "t2_dpred", "Dosuun" },
-	{ "academy4", "Vjun Briefing" },
-	{ "vjun1", "Vjun Approach" },
-	{ "vjun2", "Bast Castle" },
-	{ "vjun3", "Castle Summit" },
-	{ "academy5", "Saber Construction" },
-	{ "t3_rift", "Chandrila" },
-	{ "t3_stamp", "Tanaab" },
-	{ "t3_hevil", "Yalara" },
-	{ "t3_byss", "Byss" },
-	{ "t3_bounty", "Ord Mantell" },
-	{ "academy6", "Taspir Briefing" },
-	{ "taspir1", "Taspir Approach" },
-	{ "taspir2", "Taspir Facility" },
-	{ "kor1", "Korriban" },
-	{ "kor2", "Tomb of Ragnos" },
-};
-
 static void Campaign_Color( vec4_t color, float r, float g, float b, float a ) {
 	color[0] = r;
 	color[1] = g;

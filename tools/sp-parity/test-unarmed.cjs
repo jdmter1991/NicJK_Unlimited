@@ -33,6 +33,7 @@ const code=[
  'void Campaign_Capture(gentity_t *e,Loadout *l){const gclient_t *client=e->client;l->valid=true;',
  part(ca,'l->weapons = client->ps.stats[STAT_WEAPONS];','l->weapon = client->ps.weapon;', 'l->weapon = client->ps.weapon;'.length),'}',
  'void Campaign_LogLoadout(const char*,int,Loadout*,int){}void Campaign_PublishEntry(Loadout*){}',
+ 'bool campaignAcademy;struct{int integer;}sv_cheats;void Campaign_DevPowers(gclient_t*){assert(false);}',
  spawn,
  'void afterSpawn(gclient_t *client){',fallback,'}',
  'bool PM_CampaignNPCHold(int){return false;}bool PM_IsRocketTrooper(){return false;}',

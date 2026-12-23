@@ -6176,7 +6176,9 @@ void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 		self->client->ps.fd.saberAnimLevel = FORCE_LEVEL_1;
 	}
 
-	if (level.gametype != GT_SIEGE)
+	// Yavin removes Force Jump until the training script restores it.
+	extern qboolean G_CampaignIsAcademy( void );
+	if ( level.gametype != GT_SIEGE && ( self->NPC || !G_CampaignIsAcademy() ) )
 	{
 		if (!(self->client->ps.fd.forcePowersKnown & (1 << FP_LEVITATION)))
 		{
