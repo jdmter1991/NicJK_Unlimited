@@ -73,7 +73,14 @@ One SWTOR unit is taken as 310 JA units. SWTOR has y up, and its figures look al
 Each part names its own place: a bone of the caster or the target with an offset and a turn, another part, or the place where it began. Force
 Lightning's four beams start at the thumbs and index fingers of both hands and end at the target's `vfx_aim01`; Force Barrier is the caster's
 ground point, 0.125 units up. `cg_swtorfx.c` finds these bones on JA's skeleton with offsets measured from the base poses of SWTOR's eight body
-types. `bip01`, `root` and `FxRoot` lie at the ground point in SWTOR as well.
+types. `bip01` and `FxRoot` lie at the ground point in SWTOR as well; `root` does not, it is where the pelvis is (1.12 to 1.31 m up in the eight
+bodies).
+
+The flight in `cine_vfx_dark_force_blast` ends at the target's `bip01`, in the cutscene the ground point of a stand-in. Its arcs stray up to 0.76 m
+from their line, so on level ground half of them run below the floor. `target_ground` gives such an effect another place for the target's ground
+point: `param projectile target_ground "vfx_aim01"` in a power, or `<alias> "<path>" target_ground=vfx_aim01` in `ext_data/swtorfx.cfg`. `vfx_aim01` is the point that SWTOR's abilities aim at. That
+the cinematic Dark Blast ends there is a deliberate difference from its file, and so is the hand: `param projectile caster_hand "left"` takes the
+caster's hand places of an effect from the other hand (hand, wrist and fingers), here because the cast animation stretches out the left one.
 
 A choice of ours, not SWTOR data: a figure has no bones of a weapon, so `fx_saber` is its weapon hand and `fx_clash` its `vfx_aim01`.
 

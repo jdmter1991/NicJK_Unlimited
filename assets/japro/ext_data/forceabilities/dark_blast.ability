@@ -129,7 +129,7 @@ ability dark_blast_cinematic_playable
 	wheel			special
 
 	cast_ms			465		nicjk	// as the other two
-	recovery_ms		602		nicjk
+	recovery_ms		1400	nicjk	// the second below, then the arm comes down
 	cooldown_ms		6000	nicjk
 	range			2790	nicjk
 	speed			1240	calc	// 4 units per second, from the effect's own missile
@@ -150,6 +150,7 @@ ability dark_blast_cinematic_playable
 	anim_cast		BOTH_FORCELIGHTNING_START
 	anim_cast_ms	465
 	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_hold_ms	1000	// the left arm stays out while the effect is on the hand: its parts there end after 1 s
 	anim_release	BOTH_FORCELIGHTNING_RELEASE
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
@@ -159,9 +160,12 @@ ability dark_blast_cinematic_playable
 
 visual dark_blast_cinematic_playable
 {
-	// it flies from the right hand to the target's feet by itself and brings its own impact, so there is no second one here
+	// it flies from the hand to the target by itself and brings its own impact, so there is no second one here. In the cutscene it
+	// ends between the feet of a stand-in; there half of its arcs run below the floor, so here it ends at the point that SWTOR's abilities aim at
 	moves			self
 	projectile		"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_blast"
+	param			projectile caster_hand "left"	// the file has the right hand; the left one is the one that the cast animation stretches out
+	param			projectile target_ground "vfx_aim01"
 	fallback		projectile "concussion/shot"
 	fallback		impact "concussion/explosion"
 }

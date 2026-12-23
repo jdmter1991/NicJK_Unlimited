@@ -3,7 +3,8 @@
 usage: python -m swtorfx.pack <Assets folder> <output: folder or .pk3> <package name> [--source] [--studio <folder>] effect...
 
 An effect is its path, "alias=path" to give it a short name as well, or "path@file" for an effect that is a loose file on the disk (its
-dependencies still come from the archives). --source adds the effects as the game has them, for tests of the compiled form.
+dependencies still come from the archives). "ground:<alias>=<bone>" lets an effect that ends on the target's ground point end at that bone instead,
+for example ground:dark_blast_marr=vfx_aim01. --source adds the effects as the game has them, for tests of the compiled form.
 --studio names the user's Durasteel Studio, whose decoder the sounds need; without it the package is silent.
 
 The package holds data of the game: it is for the user's own machine and must not be published.
@@ -14,6 +15,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import struct
 import sys
 import zipfile
@@ -179,6 +181,7 @@ class Pack:
         self.files: Dict[str, bytes] = {}
         self.effects: Dict[str, dict] = {}
         self.aliases: Dict[str, str] = {}
+        self.grounds: Dict[str, str] = {}               # alias: bone
         self.materials: Dict[str, Material] = {}
         self.shaders: Dict[str, str] = {}               # of models and projectors
         self.decals: set = set()
@@ -285,7 +288,7 @@ class Pack:
         out = dict(self.files)
         out[f"shaders/swtorfx_{self.name}.shader"] = "\n".join([shader(m) for _, m in sorted(self.materials.items())] + [s for _, s in sorted(self.shaders.items())]).encode()
         out[f"swtorfx/{self.name}.index"] = "".join(f"{e['key']} {p}\n" for p, e in sorted(self.effects.items())).encode()
-        out["ext_data/swtorfx.cfg"] = "".join(f'{a} "{p}"\n' for a, p in sorted(self.aliases.items())).encode()
+        out["ext_data/swtorfx.cfg"] = "".join(f'{a} "{p}"' + (f" target_ground={self.grounds[a]}" if a in self.grounds else "") + "\n" for a, p in sorted(self.aliases.items())).encode()
         out[f"swtorfx/{self.name}.json"] = json.dumps({"format": 1, "source_build": build, "effects": self.effects, "aliases": self.aliases,
             "materials": {k: m._asdict() for k, m in sorted(self.materials.items())}, "models": self.models, "notes": self.notes,
             "files": sorted(out)}, indent=1).encode()        # (who packs them again can tell whether one was lost on the way)
@@ -327,6 +330,12 @@ def main(argv: List[str]) -> int:
 
     pack = Pack(read, argv[2], source, sound.of_game(arch, studio) if studio else None)
     for a in argv[3:]:
+        if a.startswith("ground:"):
+            alias, _, bone = a[7:].partition("=")
+            if not re.fullmatch(r"\w{1,31}", bone, re.ASCII):
+                raise SystemExit(f"{a}: no bone")
+            pack.grounds[alias] = bone
+            continue
         alias, eq, rest = a.rpartition("=")
         path, at, disk = rest.partition("@")
         try:
@@ -334,6 +343,9 @@ def main(argv: List[str]) -> int:
         except (nodexml.FormatError, vpath.PathError, OSError) as e:
             print(f"{path}: {e}", file=sys.stderr)
             return 1
+    for alias in pack.grounds:
+        if alias not in pack.aliases:
+            raise SystemExit(f"ground:{alias}: no effect with this name")
     files = pack.finish(arch.build())
     write(argv[1], files)
     print(f"{argv[1]}: {len(pack.effects)} effects, {len(pack.materials)} materials, {sum(pack.models.values())} models, {len(files)} files, {sum(map(len, files.values())) / 1e6:.1f} MB")

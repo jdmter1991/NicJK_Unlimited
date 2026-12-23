@@ -379,6 +379,16 @@ static void ShowBeam( gentity_t *ent, expCast_t *c )
 	c->stockBeam = qtrue;
 }
 
+/* the pose after the release: with anim_hold_ms the hand stays out while the effect is still on it */
+static int EndingPose( const expCast_t *c, const expForceDef_t *d )
+{
+	if ( d->animHoldMs > 0 && d->anims[1] >= 0 && level.time < c->poseEnd - d->recoveryMs + d->animHoldMs )
+	{
+		return d->anims[1];
+	}
+	return d->anims[2] >= 0 ? d->anims[2] : c->anim;
+}
+
 /* the hands after the effect: the animation's end, then they are free */
 static void Recover( expCast_t *c, const expForceDef_t *d )
 {
@@ -395,7 +405,7 @@ static void Recover( expCast_t *c, const expForceDef_t *d )
 		return;
 	}
 	c->poseEnd = level.time + d->recoveryMs;
-	SetPose( ent, c, d->anims[2] >= 0 ? d->anims[2] : c->anim );
+	SetPose( ent, c, EndingPose( c, d ) );
 }
 
 /*
@@ -1931,7 +1941,7 @@ void ExpForce_Tick( gentity_t *self )
 		}
 		else
 		{
-			SetPose( self, c, c->anim );
+			SetPose( self, c, EndingPose( c, d ) );
 		}
 	}
 }

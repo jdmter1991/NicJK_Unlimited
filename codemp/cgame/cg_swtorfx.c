@@ -72,6 +72,7 @@ static const swfxBone_t swfxBones[] = {
 	{ "LeftPinkFinger2", "l_d4_j2", { 0.79f, 0.71f, -0.13f }, { { 0.950f, -0.233f, 0.206f }, { -0.154f, 0.221f, 0.963f }, { -0.270f, -0.947f, 0.174f } } },
 	{ "RightPinkFinger2", "r_d4_j2", { 0.69f, -0.82f, -0.16f }, { { 0.985f, 0.132f, 0.112f }, { 0.094f, 0.137f, -0.986f }, { -0.146f, 0.982f, 0.123f } } },
 	{ "Pelvis", "pelvis", { 3.93f, -0.01f, -0.19f }, { { 1.000f, 0.000f, 0.000f }, { 0.000f, 0.000f, -1.000f }, { 0.000f, 1.000f, 0.000f } } },
+	{ "Root", "pelvis", { 3.93f, -0.01f, -0.19f }, { { 0.000f, 0.000f, -1.000f }, { 1.000f, 0.000f, 0.000f }, { 0.000f, -1.000f, 0.000f } } },	// where Pelvis is, 1.1 to 1.3 m up; only Bip01 is on the ground
 	{ "LowerBack", "lower_lumbar", { -0.59f, -0.01f, -0.19f }, { { 1.000f, 0.000f, 0.000f }, { 0.000f, 0.000f, -1.000f }, { 0.000f, 1.000f, 0.000f } } },
 	{ "LeftCollar", "lclavical", { 1.24f, -0.10f, 1.10f }, { { 0.973f, 0.194f, -0.123f }, { 0.192f, -0.981f, -0.029f }, { -0.126f, 0.004f, -0.992f } } },
 	{ "RightCollar", "rclavical", { 1.26f, 0.10f, 1.10f }, { { 0.973f, -0.194f, -0.123f }, { -0.192f, -0.981f, 0.029f }, { -0.126f, -0.004f, -0.992f } } },
@@ -83,7 +84,7 @@ static const swfxBone_t swfxBones[] = {
 
 // Bones without a place of their own above. NULL is the ground point. Which bone comes closest is a choice, not SWTOR data.
 static const char *swfxLike[][2] = {
-	{ "FxRoot", NULL }, { "root", NULL }, { "vfx_groundbone", NULL }, { "master", NULL }, { "bip01", NULL }, { "bip_01", NULL }, { "vfx_root", NULL }, { "grannyrootbone", NULL },
+	{ "FxRoot", NULL }, { "vfx_groundbone", NULL }, { "master", NULL }, { "bip01", NULL }, { "bip_01", NULL }, { "vfx_root", NULL }, { "grannyrootbone", NULL },
 	{ "righthand", "rightwrist" }, { "lefthand", "leftwrist" }, { "chest", "vfx_chest" }, { "chest1", "vfx_chest" }, { "chest2", "vfx_chest" },
 	{ "leftelbow", "vfx_elbow_left" }, { "rightelbow", "vfx_elbow_right" }, { "leftshoulder", "vfx_shoulder_left" }, { "rightshoulder", "vfx_shoulder_right" },
 	{ "leftknee", "vfx_knee_left" }, { "rightknee", "vfx_knee_right" }, { "lefthip", "vfx_hip_left" }, { "righthip", "vfx_hip_right" },
@@ -106,6 +107,8 @@ typedef struct swfxSide_s {
 typedef struct swfxSlot_s {
 	int				inst, serial;
 	swfxSide_t		side[2];
+	int				aim;						// "target_ground": the row that stands for the target's ground point, -1 = none
+	const char		*hand;						// "caster_hand": "left" or "right", NULL = as the file says
 	qboolean		carried;					// the preview of a missile that has no way of its own
 	vec3_t			from, to;
 	int				start, arrive;
@@ -113,7 +116,7 @@ typedef struct swfxSlot_s {
 
 static swfxSlot_t	swfxSlots[SWFX_MAX_ACTIVE];
 static int			swfxSerial;
-static struct { char name[64], path[MAX_QPATH * 2]; } swfxAlias[512];
+static struct { char name[64], path[MAX_QPATH * 2], ground[32]; int fx; } swfxAlias[512];
 static int			swfxAliases = -1;
 
 static qboolean CG_SwtorFx_EngineHas( int level ) {
@@ -128,7 +131,7 @@ static qboolean CG_SwtorFx_EngineHas( int level ) {
 static qboolean CG_SwtorFx_Engine( void ) { return CG_SwtorFx_EngineHas( 2 ); }
 
 // ---------------------------------------------------------------- names
-static void CG_SwtorFx_ReadAliases( void ) {			// lines of "name path"
+static void CG_SwtorFx_ReadAliases( void ) {			// lines of "name path [target_ground=bone]"
 	static char		text[65536];
 	fileHandle_t	f;
 	const char		*p = text;
@@ -158,12 +161,16 @@ static void CG_SwtorFx_ReadAliases( void ) {			// lines of "name path"
 			continue;
 		}
 		Q_strncpyz( swfxAlias[swfxAliases].path, t, sizeof( swfxAlias[0].path ) );
+		while ( *( t = COM_ParseExt( &p, qfalse ) ) ) {
+			if ( !Q_stricmpn( t, "target_ground=", 14 ) ) Q_strncpyz( swfxAlias[swfxAliases].ground, t + 14, sizeof( swfxAlias[0].ground ) );
+			else trap->Print( S_COLOR_YELLOW "ext_data/swtorfx.cfg: %s: unknown word %s\n", swfxAlias[swfxAliases].name, t );
+		}
 		swfxAliases++;
 	}
 }
 
 int CG_SwtorFx_Register( const char *name ) {
-	int i;
+	int i, fx;
 	if ( !CG_SwtorFx_Engine() || !name || !*name ) return 0;
 	if ( swfxAliases < 0 ) CG_SwtorFx_ReadAliases();
 	for ( i = 0; i < swfxAliases; i++ ) {
@@ -172,7 +179,11 @@ int CG_SwtorFx_Register( const char *name ) {
 			break;
 		}
 	}
-	return trap->ext.SWTORFX_Register( name );
+	fx = trap->ext.SWTORFX_Register( name );
+	for ( i = 0; i < swfxAliases; i++ ) {			// the effect itself has the word, however it is named
+		if ( swfxAlias[i].ground[0] && !Q_stricmp( swfxAlias[i].path, name ) ) swfxAlias[i].fx = fx;
+	}
+	return fx;
 }
 
 // ---------------------------------------------------------------- places
@@ -189,6 +200,22 @@ static int CG_SwtorFx_Row( const char *bone ) {
 		if ( !Q_stricmp( swfxBones[i].name, bone ) ) return i;
 	}
 	return -2;
+}
+
+// "target_ground": some flights of cutscenes end between the feet of a stand-in, and half of their arcs would run below the floor
+static int CG_SwtorFx_Aim( const char *bone ) {
+	const int row = CG_SwtorFx_Row( bone );
+	if ( row == -2 ) trap->Print( S_COLOR_YELLOW "target_ground: there is no place %s\n", bone );
+	return row < 0 ? -1 : row;
+}
+
+// "caster_hand": the same place on the hand that casts: vfx_hand_right -> vfx_hand_left, RightWrist -> LeftWrist, and the fingers
+static const char *CG_SwtorFx_Hand( const char *bone, const char *hand ) {
+	static char	other[64];
+	const char	*from = hand[0] == 'l' ? "right" : "left", *at = Q_stristr( bone, from );
+	if ( !at || ( !Q_stristr( bone, "hand" ) && !Q_stristr( bone, "wrist" ) && !Q_stristr( bone, "finger" ) ) ) return bone;
+	Com_sprintf( other, sizeof( other ), "%.*s%s%s", (int)( at - bone ), bone, hand, at + strlen( from ) );
+	return CG_SwtorFx_Row( other ) >= 0 ? other : bone;
 }
 
 static qboolean CG_SwtorFx_IsFigure( const centity_t *cent ) {
@@ -272,7 +299,8 @@ static void CG_SwtorFx_PlaceSide( swfxSlot_t *s, qboolean target ) {
 	}
 	for ( i = 0; i < SWFX_BONES && ( name = trap->ext.SWTORFX_Bone( s->inst, target, i ) ) != NULL; i++ ) {
 		if ( i >= side->known ) {
-			side->row[i] = CG_SwtorFx_Row( name );
+			side->row[i] = CG_SwtorFx_Row( s->hand && !target ? CG_SwtorFx_Hand( name, s->hand ) : name );
+			if ( side->row[i] == -1 && target ) side->row[i] = s->aim;
 			side->bolt[i] = side->row[i] >= 0 ? trap->G2API_AddBolt( cent->ghoul2, 0, swfxBones[side->row[i]].bone ) : -1;
 			side->known = i + 1;
 		}
@@ -307,6 +335,10 @@ int CG_SwtorFx_Play( int fx, const swfxAnchor_t *caster, const swfxAnchor_t *tar
 	if ( !s->inst ) return 0;
 	swfxSerial = ( swfxSerial + 1 ) & 0xFFFFF;
 	s->serial = swfxSerial * SWFX_MAX_ACTIVE + i + 1;
+	s->aim = -1;
+	for ( i = 0; i < swfxAliases; i++ ) {
+		if ( swfxAlias[i].ground[0] && swfxAlias[i].fx == fx ) s->aim = CG_SwtorFx_Aim( swfxAlias[i].ground );
+	}
 	s->side[0].used = qtrue;
 	s->side[0].at = *caster;
 	s->side[0].lost = s->side[1].lost = cg.time;
@@ -324,7 +356,12 @@ void CG_SwtorFx_Stop( int handle ) {
 
 void CG_SwtorFx_Param( int handle, const char *name, const char *value ) {
 	swfxSlot_t *s = CG_SwtorFx_Slot( handle );
-	if ( s ) trap->ext.SWTORFX_Param( s->inst, name, value );
+	if ( !s ) return;
+	if ( !Q_stricmp( name, "target_ground" ) ) s->aim = CG_SwtorFx_Aim( value );
+	else if ( !Q_stricmp( name, "caster_hand" ) ) {
+		s->hand = !Q_stricmp( value, "left" ) ? "left" : !Q_stricmp( value, "right" ) ? "right" : NULL;
+		s->side[0].known = 0;
+	} else trap->ext.SWTORFX_Param( s->inst, name, value );
 }
 
 void CG_SwtorFx_Kill( int handle ) {

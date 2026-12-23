@@ -216,7 +216,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `aim`, `arc` | how far from the crosshair a target may be when it is chosen, in degrees; the whole angle in which it must stay. Both count to the nearest point between the target's feet and head |
 | `max_targets`, `homing`, `saber_block`, `break_hit` | `max_targets`: with a `radius`, the target and the nearest others round it that it can see. `break_hit`: a hit of at least this much interrupts it, 0 = none does |
 | `move` | `free`, or `stop`: a step interrupts it |
-| `anim_cast`, `anim_cast_ms`, `anim_loop`, `anim_release`, `sound_start`, `sound_hit` | animations of `animations.cfg` |
+| `anim_cast`, `anim_cast_ms`, `anim_loop`, `anim_hold_ms`, `anim_release`, `sound_start`, `sound_hit` | animations of `animations.cfg`. `anim_hold_ms`: after the release the loop stays this long, for effects that stay on the hand; then comes `anim_release`. All of it lies within `recovery_ms` |
 | `visual`, `icon`, `wheel`, `bot_weight`, `bot_min` | `wheel`: `damage`, `control`, `defense`, `movement`, `support`, `special`. `bot_min`: bots keep this distance |
 | `mode 1 { ... }`, `mode 2 { ... }` | other values in that mode |
 

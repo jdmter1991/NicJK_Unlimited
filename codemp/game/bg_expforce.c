@@ -144,6 +144,7 @@ static const field_t fields[] = {
 	{ "speed",				FT_FLOAT,	OFS( speed ),		0, 20000, NULL,		FF_RULE },
 	{ "anim_cast",			FT_STRING,	OFS( animCast ),	STR( animCast ),	0 },
 	{ "anim_cast_ms",		FT_INT,		OFS( animCastMs ),	0, 60000, NULL,		0 },
+	{ "anim_hold_ms",		FT_INT,		OFS( animHoldMs ),	0, 10000, NULL,		0 },
 	{ "anim_loop",			FT_STRING,	OFS( animLoop ),	STR( animLoop ),	0 },
 	{ "anim_release",		FT_STRING,	OFS( animRelease ),	STR( animRelease ),	0 },
 	{ "sound_start",		FT_STRING,	OFS( soundStart ),	STR( soundStart ),	0 },

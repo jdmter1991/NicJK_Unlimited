@@ -93,6 +93,7 @@ typedef struct expForceDef_s {
 	float	range, rangeMin, arc, aim, radius, speed;
 	char	animCast[EXPFORCE_ID], animLoop[EXPFORCE_ID], animRelease[EXPFORCE_ID];
 	int		animCastMs;
+	int		animHoldMs;					// after the release animLoop stays this long, then comes animRelease; part of recoveryMs
 	char	soundStart[MAX_QPATH], soundHit[MAX_QPATH];
 	int		botWeight, botMin;
 	int		bad;					// a mode or a profile gave it values that do not fit together
