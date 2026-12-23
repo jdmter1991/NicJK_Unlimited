@@ -14,6 +14,7 @@
 #include "cl_swtorfx.h"
 #include "../swtorfx/swfx.h"
 #include "ghoul2/G2.h"
+#include "qcommon/cm_public.h"
 #include "qcommon/MiniHeap.h"
 #include "rd-common/mdx_format.h"
 
@@ -244,11 +245,12 @@ struct World {
 	swfx::DrawList		list;
 	std::vector<Playing *> owners, meshOwners;				// of its shines and meshes
 	int					quads, triangles, lamps, particles;		// of the last view
+	int					ground;									// pieces of the map under its projections
 	int					full, away;								// left out of it: no room for them, too far away
 	int					most;									// quads and triangles in any view
 	int					room, frame, spent;						// what this view may still have; the frame, and what its views have had
 	const Quality		*level;									// for which the materials were chosen
-	World() : lib( files ), heard( -1 ), problems( 0 ), serial( 0 ), quads( 0 ), triangles( 0 ), lamps( 0 ), particles( 0 ), full( 0 ), away( 0 ), most( 0 ), room( MAX_POLYS ),
+	World() : lib( files ), heard( -1 ), problems( 0 ), serial( 0 ), quads( 0 ), triangles( 0 ), lamps( 0 ), particles( 0 ), ground( 0 ), full( 0 ), away( 0 ), most( 0 ), room( MAX_POLYS ),
 		frame( -1 ), spent( 0 ), level( NULL ) {}
 };
 static World	*world;
@@ -947,14 +949,60 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 	}
 }
 
+// One flat piece of a surface into the cells of the box, with its normal on the side of up.
+static void CutPiece( const swfx::Shine &s, const swfx::Vec3 &up, const swfx::Poly &in, Cutting &c ) {
+	static swfx::Poly	cells;
+	swfx::Vec3			normal( 0, 0, 0 );
+
+	for ( size_t q = 2; q < in.size(); q++ ) {
+		const swfx::Vec3 e = in[q - 1] - in[0], f = in[q] - in[0];
+		normal = normal + swfx::Vec3( e.y * f.z - e.z * f.y, e.z * f.x - e.x * f.z, e.x * f.y - e.y * f.x );
+	}
+	const float size = sqrtf( Dot( normal, normal ) );
+	if ( !( size > 1e-9f ) ) return;
+	normal = normal * ( ( Dot( normal, up ) < 0 ? -1 : 1 ) / size );
+	cells.clear();
+	s.Cut( &in[0], (int)in.size(), cells, c.counts );
+	for ( size_t q = 0; q < cells.size(); q++ ) c.spots.push_back( swfx::Spot( cells[q], normal, normal ) );
+}
+
+// A map with a cooked world has no surfaces in its .bsp: there it is laid on the triangles that the map collides with.
+static void CutSolid( const swfx::Shine &s, const swfx::Vec3 &up, Cutting &c ) {
+	static vec3_t		points[3 * 4096];
+	static swfx::Poly	in, part;
+	vec3_t				middle, reach, mins, maxs, dir, e, f, n;
+	const float			at = Dot( s.at.pos, s.at.az );
+
+	Out( s.at.pos, UNITS, middle );
+	Out( swfx::Vec3( fabsf( s.at.ax.x ) * s.reach.x + fabsf( s.at.ay.x ) * s.reach.y + fabsf( s.at.az.x ) * s.reach.z,
+		fabsf( s.at.ax.y ) * s.reach.x + fabsf( s.at.ay.y ) * s.reach.y + fabsf( s.at.az.y ) * s.reach.z,
+		-( fabsf( s.at.ax.z ) * s.reach.x + fabsf( s.at.ay.z ) * s.reach.y + fabsf( s.at.az.z ) * s.reach.z ) ), UNITS, reach );
+	VectorSubtract( middle, reach, mins );
+	VectorAdd( middle, reach, maxs );
+	Out( up, 1, dir );
+	const int count = CM_SharedTriangles( mins, maxs, points, ARRAY_LEN( points ) );
+	for ( int i = 0; i + 2 < count; i += 3 ) {
+		VectorSubtract( points[i + 1], points[i], e );
+		VectorSubtract( points[i + 2], points[i], f );
+		CrossProduct( e, f, n );
+		if ( DotProduct( n, dir ) < 0.5f * VectorLength( n ) ) continue;	// as steep as the renderer has it
+		in.clear();
+		for ( int q = 0; q < 3; q++ ) in.push_back( In( points[i + q], 1 / UNITS ) );
+		swfx::Chop( in, s.at.az, at - s.reach.z, 1, part );
+		swfx::Chop( part, s.at.az, at + s.reach.z, -1, in );
+		if ( in.size() > 2 ) CutPiece( s, up, in, c );
+	}
+}
+
 // Finds what of the map lies in the box. The renderer only looks at a thin layer at a time and at a limited number of surfaces, so the box
-// is taken in tiles and slabs; faces steeper than 60 degrees are left out by it.
+// is taken in tiles and slabs; faces steeper than 60 degrees are left out by it. It sees 20 units to both sides of the corners, but drops what
+// lies less than half a unit within its edges: it is asked for a little more than is wanted, or a floor on such an edge would be lost.
 static void CutMap( const swfx::Shine &s, Cutting &c ) {
-	static const float	SLAB = 20, TILE = 256;
+	static const float	SEES = 20, SLAB = 18, TILE = 256, MORE = 1;
 	static const int	MAX_POINTS = 4096, MAX_PIECES = 1024;
 	static vec3_t		points[MAX_POINTS];
 	static markFragment_t pieces[MAX_PIECES];
-	static swfx::Poly	in, part, cells;
+	static swfx::Poly	in, part;
 	vec3_t				middle, a, b, corner[4], dir, step;
 
 	c.at = s.at;
@@ -965,45 +1013,40 @@ static void CutMap( const swfx::Shine &s, Cutting &c ) {
 	Out( s.at.pos, UNITS, middle );
 	for ( int side = 0; side < ( s.two ? 2 : 1 ); side++ ) {
 		const swfx::Vec3	up = side ? s.at.az * -1.0f : s.at.az;			// where the surfaces look that are wanted
+		const swfx::Vec3	down = up * -1.0f, right = s.at.ax, on( up.y * right.z - up.z * right.y, up.z * right.x - up.x * right.z, up.x * right.y - up.y * right.x );
 		const float			deep = Q_min( s.reach.z * UNITS, SLAB * 24 ), wide[2] = { s.reach.x * UNITS, s.reach.y * UNITS };
 		const int			slabs = (int)ceilf( deep / SLAB + 0.02f ), tiles[2] = { Com_Clampi( 1, 8, (int)ceilf( wide[0] * 2 / TILE ) ), Com_Clampi( 1, 8, (int)ceilf( wide[1] * 2 / TILE ) ) };
 		Out( s.at.ax, 1, a );
 		Out( up, -1, dir );
 		CrossProduct( a, dir, b );									// up x a is -( dir x a )
-		VectorScale( dir, SLAB, step );
+		VectorScale( dir, SEES, step );
 		for ( int k = 0; k < slabs; k++ ) {
 			const float level = ( 2 * k + 1 - slabs ) * SLAB + 0.37f;		// not on a round number, where floors are
 			for ( int t = 0; t < tiles[0] * tiles[1]; t++ ) {
 				const float x = wide[0] * ( ( t % tiles[0] ) * 2.0f / tiles[0] - 1 ), y = wide[1] * ( ( t / tiles[0] ) * 2.0f / tiles[1] - 1 );
-				for ( int q = 0; q < 4; q++ ) {
-					VectorMA( middle, x + ( q == 1 || q == 2 ? wide[0] * 2 / tiles[0] : 0 ), a, corner[q] );
-					VectorMA( corner[q], y + ( q > 1 ? wide[1] * 2 / tiles[1] : 0 ), b, corner[q] );
+				const float x2 = x + wide[0] * 2 / tiles[0], y2 = y + wide[1] * 2 / tiles[1];
+				for ( int q = 0; q < 4; q++ ) {						// clockwise seen along dir: the other way round MarkFragments cuts everything away
+					VectorMA( middle, q > 1 ? x2 + MORE : x - MORE, a, corner[q] );
+					VectorMA( corner[q], q == 1 || q == 2 ? y2 + MORE : y - MORE, b, corner[q] );
 					VectorMA( corner[q], level, dir, corner[q] );
 				}
 				const int n = re->MarkFragments( 4, corner, step, MAX_POINTS, points[0], MAX_PIECES, pieces );
-				const float at = DotProduct( corner[0], dir );
+				const float at = Dot( s.at.pos, down ), ax = Dot( s.at.pos, right ), ay = Dot( s.at.pos, on );
 				for ( int i = 0; i < n; i++ ) {
 					in.clear();
 					for ( int q = 0; q < pieces[i].numPoints; q++ ) in.push_back( In( points[pieces[i].firstPoint + q], 1 / UNITS ) );
-					const swfx::Vec3 down = up * -1.0f;
-					swfx::Chop( in, down, ( at - SLAB ) / UNITS, 1, part );
-					swfx::Chop( part, down, ( at + SLAB ) / UNITS, -1, in );
-					if ( in.size() < 3 ) continue;
-					swfx::Vec3 normal( 0, 0, 0 );
-					for ( size_t q = 2; q < in.size(); q++ ) {
-						const swfx::Vec3 e = in[q - 1] - in[0], f = in[q] - in[0];
-						normal = normal + swfx::Vec3( e.y * f.z - e.z * f.y, e.z * f.x - e.x * f.z, e.x * f.y - e.y * f.x );
-					}
-					const float size = sqrtf( Dot( normal, normal ) );
-					if ( !( size > 1e-9f ) ) continue;
-					normal = normal * ( ( Dot( normal, up ) < 0 ? -1 : 1 ) / size );
-					cells.clear();
-					s.Cut( &in[0], (int)in.size(), cells, c.counts );
-					for ( size_t q = 0; q < cells.size(); q++ ) c.spots.push_back( swfx::Spot( cells[q], normal, normal ) );
+					swfx::Chop( in, down, at + ( level - SLAB ) / UNITS, 1, part );
+					swfx::Chop( part, down, at + ( level + SLAB ) / UNITS, -1, in );
+					swfx::Chop( in, right, ax + x / UNITS, 1, part );
+					swfx::Chop( part, right, ax + x2 / UNITS, -1, in );
+					swfx::Chop( in, on, ay + y / UNITS, 1, part );
+					swfx::Chop( part, on, ay + y2 / UNITS, -1, in );
+					if ( in.size() > 2 ) CutPiece( s, up, in, c );
 				}
 			}
 		}
 	}
+	if ( c.counts.empty() ) for ( int side = 0; side < ( s.two ? 2 : 1 ); side++ ) CutSolid( s, side ? s.at.az * -1.0f : s.at.az, c );
 }
 
 static bool Same( const swfx::Vec3 &a, const swfx::Vec3 &b, float most ) { return fabsf( a.x - b.x ) < most && fabsf( a.y - b.y ) < most && fabsf( a.z - b.z ) < most; }
@@ -1117,6 +1160,7 @@ static void DrawShine( const swfx::Shine &s, Playing &p, const refdef_t *rd ) {
 		CutMap( s, c );
 	}
 	c.used = cls.framecount;
+	world->ground += (int)c.counts.size();
 	if ( !c.counts.empty() ) Lay( s, rd, c.spots, &c.counts[0], NULL, c.counts.size(), 0, true );
 }
 
@@ -1277,7 +1321,7 @@ void CL_SwtorFx_Render( void ) {
 		world->spent = 0;
 	}
 	world->room = Q_min( MAX_POLYS, MAX_FRAME - world->spent );
-	world->triangles = world->full = world->away = 0;
+	world->triangles = world->ground = world->full = world->away = 0;
 	for ( size_t i = 0; i < d.shines.size(); i++ ) DrawShine( d.shines[i], *world->owners[i], rd );
 	for ( std::map<const void *, std::unique_ptr<Figure> >::iterator it = world->figures.begin(); it != world->figures.end(); ) {
 		if ( abs( now - it->second->time ) < 2000 ) {
@@ -1352,8 +1396,8 @@ static void Info_f( void ) {
 			if ( it->second && tail != std::string::npos ) better[it->first[tail + 1] == 'w']++;
 		}
 		Com_Printf( "%d of %d effects playing, %d particles\n", active, MAX_INSTANCES, world->particles );
-		Com_Printf( "last view: %d quads and %d triangles (room for %d, most so far %d), %d of %d lamps; left out %d for want of room, %d too far away\n", world->quads, world->triangles,
-			MAX_POLYS, world->most, world->lamps, (int)world->list.lamps.size(), world->full, world->away );
+		Com_Printf( "last view: %d quads and %d triangles (room for %d, most so far %d), %d of %d lamps, %d projections (on %d pieces of the map); left out %d for want of room, %d too far away\n",
+			world->quads, world->triangles, MAX_POLYS, world->most, world->lamps, (int)world->list.lamps.size(), (int)world->list.shines.size(), world->ground, world->full, world->away );
 		Com_Printf( "cg_swtorFXQuality %d; loaded: %d effects, %d particle files, %d materials, %d of them soft and %d warped (the renderer can do %s)\n", (int)( &Level() - qualities ),
 			(int)world->fx.size(), (int)world->lib.Particles().size(), (int)world->materials.size(), better[0], better[1], able[Cvar_VariableIntegerValue( "r_nicFxCaps" ) & 3] );
 		return;

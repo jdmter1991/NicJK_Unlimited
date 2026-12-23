@@ -501,6 +501,7 @@ typedef struct {
 	cbrush_t		brush;
 	cbrushside_t	sides[SH_MAX_SIDES];
 	cplane_t		planes[SH_MAX_SIDES];
+	const vec3_t	*corner;			// the triangle it was made of, while it is visited
 } shBrush_t;
 
 static void CM_SharedAddPlane( shBrush_t *b, const vec3_t normal, float dist, int shaderNum ) {
@@ -526,6 +527,7 @@ static bool CM_SharedBuildBrush( shBrush_t *b, const vec3_t P[3], bool prism, fl
 	vec3_t	e1, e2, n, pts[6], up = { 0, 0, 1 };
 	int		k;
 
+	b->corner = P;
 	VectorSubtract( P[1], P[0], e1 );
 	VectorSubtract( P[2], P[0], e2 );
 	CrossProduct( e1, e2, n );
@@ -901,6 +903,39 @@ int CM_SharedPointContents( const vec3_t p ) {
 	VectorCopy( p, box[1] );
 	CM_SharedQuery( box, -1, CM_SharedPointVisit, &c );
 	return c.contents;
+}
+
+/*
+=================
+CM_SharedTriangles
+
+The solid triangles that a box may touch, three points each, facing out: what a picture can be laid on where the .bsp has no surfaces.
+Returns the number of points; whole triangles only.
+=================
+*/
+typedef struct {
+	vec3_t	*points;
+	int		count, most;
+} shGather_t;
+
+static bool CM_SharedGatherVisit( shBrush_t *b, void *ctx ) {
+	shGather_t *g = (shGather_t *)ctx;
+	if ( g->count + 3 > g->most ) {
+		return false;
+	}
+	for ( int k = 0; k < 3; k++, g->count++ ) {
+		VectorCopy( b->corner[k], g->points[g->count] );
+	}
+	return true;
+}
+
+int CM_SharedTriangles( const vec3_t mins, const vec3_t maxs, vec3_t *points, int most ) {
+	shGather_t g = { points, 0, most };
+	vec3pair_t box;
+	VectorCopy( mins, box[0] );
+	VectorCopy( maxs, box[1] );
+	CM_SharedQuery( box, CONTENTS_SOLID | CONTENTS_TERRAIN, CM_SharedGatherVisit, &g );
+	return g.count;
 }
 
 /*

@@ -328,6 +328,9 @@ processor and takes its triangles (the finest level of detail with up to 6,000, 
 - The pieces of the map are kept until the projector moves. One that only turns about its own axis, on a part that spins, gets a box that holds it at
   every angle, so that they need not be cut anew in every frame.
 - On the map only flat brush faces and patches take a picture, as with JA's own marks. Triangle meshes do with `r_marksOnTriangleMeshes 1`.
+- A map with a cooked world (`.tworld`) has no such faces in its `.bsp`. Where the box holds none, the picture is laid on the solid triangles of the
+  map's shared collision (`.theight`, `.tcol`), up to 4,096 in a box. Where these are not the ones that are seen, it lies above or below the ground.
+- `swtorfx_info` tells how many projections the last view had and on how many pieces of the map they lie.
 - On bodies only the caster and the target are known: effects that shine on everybody around them reach just these two. A picture is as sharp as
   the figure's triangles are small, and weapons and other models hung on the figure take none. One's own body has none in first person, vehicles never.
 - Two multiplied pictures: one is drawn, the other is looked up at the vertices in a copy of 32 by 32 cells.
