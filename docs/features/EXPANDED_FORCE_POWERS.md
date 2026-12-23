@@ -213,7 +213,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `shield`, `shield_ms`, `shield_lock_ms` | how much damage it takes and for how long; so long after its beginning he gets no other |
 | `range`, `radius`, `speed` | units, units per second |
 | `range_min` | nearer than this it cannot be begun; who comes nearer afterwards is still hit |
-| `aim`, `arc` | how far from the crosshair a target may be when it is chosen, in degrees; the whole angle in which it must stay |
+| `aim`, `arc` | how far from the crosshair a target may be when it is chosen, in degrees; the whole angle in which it must stay. Both count to the nearest point between the target's feet and head |
 | `max_targets`, `homing`, `saber_block`, `break_hit` | `max_targets`: with a `radius`, the target and the nearest others round it that it can see. `break_hit`: a hit of at least this much interrupts it, 0 = none does |
 | `move` | `free`, or `stop`: a step interrupts it |
 | `anim_cast`, `anim_cast_ms`, `anim_loop`, `anim_release`, `sound_start`, `sound_hit` | animations of `animations.cfg` |

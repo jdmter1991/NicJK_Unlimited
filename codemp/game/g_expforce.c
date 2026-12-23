@@ -988,16 +988,25 @@ static qboolean InSight( const gentity_t *self, const gentity_t *other )
 static qboolean Reaches( const gentity_t *self, const gentity_t *other, const expForceDef_t *d, float degrees, float *dot )
 {
 	vec3_t	eye, at, dir, forward;
-	float	cosine;
+	float	cosine, front;
 
 	Eye( self, eye );
 	Chest( other, at );
 	VectorSubtract( at, eye, dir );
-	if ( VectorNormalize( dir ) > Range( d ) )
+	if ( VectorLength( dir ) > Range( d ) )
 	{
 		return qfalse;
 	}
 	AngleVectors( self->client->ps.viewangles, forward, NULL, NULL );
+	// the angle goes to the nearest point of the body's upright middle line: the chest alone lies 30 degrees below the
+	// eyes of somebody who touches it
+	front = forward[0] * dir[0] + forward[1] * dir[1];
+	if ( front > 0.0f )
+	{
+		dir[2] = Com_Clamp( other->r.currentOrigin[2] + other->r.mins[2] - eye[2], other->r.currentOrigin[2] + other->r.maxs[2] - eye[2],
+			forward[2] * ( dir[0] * dir[0] + dir[1] * dir[1] ) / front );
+	}
+	VectorNormalize( dir );
 	cosine = DotProduct( forward, dir );
 	if ( dot )
 	{
