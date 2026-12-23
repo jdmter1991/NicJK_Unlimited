@@ -11,6 +11,9 @@ A separate tool will put Jedi Academy models on the original skeletons.
 **No file of the game is in this repository, and nothing extracted from one.** Everything is made on your own PC from your own
 copy of the game. The tools only read that copy, they never change it.
 
+More: [how to play](PLAYING.md), [how it is built into the engine](ARCHITECTURE.md), [file formats](FORMATS.md),
+[what was tested](ACCEPTANCE.md).
+
 ## State (22 December 2026)
 
 | Part | State |

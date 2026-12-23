@@ -40,6 +40,7 @@ typedef struct keptState_s {
 	int			time;				// command time
 	rotsSim_t	sim;
 	rotsMover_t	mover;
+	vec3_t		origin;		// of the player state
 } keptState_t;
 
 typedef struct pastBody_s {
@@ -251,7 +252,7 @@ qboolean CG_IsRots( const centity_t *cent )
 static const rotsSim_t *Others_Sim( const centity_t *cent, int cls, float yaw )
 {
 	static rotsSim_t	sims[SHOWN_SIMS];
-	static int			next;
+	static unsigned int	next;
 	const rotsData_t	*data = Data();
 	rotsSim_t			*sim = &sims[next++ % SHOWN_SIMS];
 	const rotsSlot_t	*slot;
@@ -560,21 +561,23 @@ static void Own_Prepare( const rotsData_t *data, int mask )
 }
 
 // The newest state of this life that is not later than a command. The commands behind it run again, and a later state
-// would count what was pressed in them twice.
+// would count what was pressed in them twice. It may be old: nothing is kept during a paired move, and what is held down
+// since then must not count as pressed again.
 static const keptState_t *Kept_Until( int time, int cls, int spawn )
 {
-	int	i;
+	const keptState_t	*newest = NULL;
+	int					i;
 
-	for ( i = time; i > 0 && i > time - KEPT && own.spawn == spawn; i-- )
+	for ( i = 0; i < KEPT && own.spawn == spawn; i++ )
 	{
-		const keptState_t	*kept = &files.kept[i % KEPT];
+		const keptState_t	*kept = &files.kept[i];
 
-		if ( kept->time == i && kept->sim.cls == cls )
+		if ( kept->time > 0 && kept->time <= time && kept->sim.cls == cls && ( !newest || kept->time > newest->time ) )
 		{
-			return kept;
+			newest = kept;
 		}
 	}
-	return NULL;
+	return newest;
 }
 
 // Nothing here fits the server's state: a new life, a blow, a lost connection.
@@ -609,13 +612,18 @@ static void Own_Rebuild( const rotsData_t *data, const playerState_t *ps, int cl
 
 // The movement step takes every difference between ps.velocity and what the last step left there for a push from outside.
 // The small ones are only errors of the prediction. A jump pad or an explosion that the server's next step will find has to
-// be found here too.
-static void Own_Velocity( const playerState_t *ps, qboolean corrected )
+// be found here too. kept: what was predicted for this moment, or NULL when it was wrong. If the place is right, the server
+// has written the difference after its step: a shove that the next step will find.
+static void Own_Velocity( const playerState_t *ps, const keptState_t *kept )
 {
 	vec3_t	foreign;
 
+	if ( kept && DistanceSquared( ps->origin, kept->origin ) < 0.01f )
+	{
+		return;
+	}
 	VectorSubtract( ps->velocity, own.mover.velocity, foreign );
-	if ( corrected || ( foreign[2] <= ROTS_FOREIGN_UP
+	if ( !kept || ( foreign[2] <= ROTS_FOREIGN_UP
 		&& foreign[0] * foreign[0] + foreign[1] * foreign[1] <= ROTS_FOREIGN_SIDE * ROTS_FOREIGN_SIDE ) )
 	{
 		VectorCopy( ps->velocity, own.mover.velocity );
@@ -674,7 +682,7 @@ void CG_RotsSetPrediction( pmove_t *move )
 		{
 			BG_RotsCorrect( data, &own.sim, &ps->ammo[ROTS_WIRE_FIRST] );
 		}
-		Own_Velocity( ps, (qboolean)( result == ROTSCMP_CORRECT ) );
+		Own_Velocity( ps, result == ROTSCMP_CORRECT ? NULL : kept );
 	}
 	if ( result != ROTSCMP_SAME && cg_showMiss.integer )
 	{
@@ -701,6 +709,7 @@ void CG_RotsKeepPrediction( void )
 	kept->time = time;
 	kept->sim = own.sim;
 	kept->mover = own.mover;
+	VectorCopy( cg.predictedPlayerState.origin, kept->origin );
 	if ( time == own.drawnTime )
 	{	// the last picture showed this moment: does it still look the same?
 		const float	yaw = BG_RotsShownYaw( &own.sim, BG_RotsTickPart( &own.sim, time ) );

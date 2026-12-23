@@ -10,6 +10,7 @@ character are left out; the combat code moves the player with them.
   models/players/rots_dooku/      model.glm, skins, textures, behavior.beh, rots.cfg, sounds.cfg
   models/weapons2/rots_dooku/     saber_w.glm, texture
   ext_data/npcs/rots_dooku.npc    the character as an NPC, enemy or friend
+  scripts/rots_dooku.bot          the character as a bot
   ext_data/sabers/, shaders/, gfx/rots/shine_*.png
 """
 import os
@@ -513,6 +514,17 @@ def npc_file(body):
     return '// written by tools/rots of NicJK: npc spawn rots_%s\n\n%s' % (body, '\n'.join(entries))
 
 
+def bot_file(body):
+    """The character for "addbot" and the menu of bots. "ROTS" keeps the name apart from other bots of that person."""
+    info = BODIES[body]
+    sabers = [hilt_name(hilt) + '_' + colour for hilt, colour in info.hilts[:2]]
+    colours = ['red', 'orange', 'yellow', 'green', 'blue', 'purple']
+    lines = ['name\t\t"ROTS %s"' % info.title, 'model\t\trots_' + body]
+    lines += ['color%d\t\t%d' % (i + 1, colours.index(info.hilts[min(i, len(info.hilts) - 1)][1])) for i in range(2)]
+    lines += ['saber%d\t\t"%s"' % (i + 1, sabers[i] if i < len(sabers) else 'none') for i in range(2)]
+    return '// written by tools/rots of NicJK\n\n{\n%s\npersonality\t/botfiles/Jedi.jkb\n}\n' % '\n'.join(lines)
+
+
 def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print, with_rigs=True):
     """write(path, bytes) gets every file. lod: makes the lower levels of detail of a .glm. Returns lines for a report.
     Bodies and hilts have shader and saber files of their own, so that a part can be exported again alone.
@@ -549,6 +561,7 @@ def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print
             for name, text in body_files(body, made).items():
                 write(folder + name, text.encode())
             write('ext_data/npcs/rots_%s.npc' % body, npc_file(body).encode())
+            write('scripts/rots_%s.bot' % body, bot_file(body).encode())
             portrait = stx.png(materials.picture('interfc\\hud_b\\hud_face_%s.stx' % PORTRAITS.get(body, 'anakin01')))
             for name in skins:
                 write('%sicon_%s.png' % (folder, name), portrait)

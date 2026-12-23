@@ -1278,15 +1278,17 @@ void CL_CmdButtons( usercmd_t *cmd ) {
 	}
 	// NicJK: the Manual Block Button only with the player's cg_manualBlock 1, to a server that reads it, and not while
 	// a menu, the console or chat has the keys
+	// A Revenge of the Sith fighter always has a block key, and the second attack of its own is no block.
+	const qboolean isRots = (qboolean)( cl.snap.valid && ( cl.snap.ps.eFlags & EF_ROTS_COMBAT ) );
 	if ( cmd->buttons & BUTTON_BLOCK ) {
-		if ( !clc.serverUcmd32 || !clc.userinfoUcmd32 || !Cvar_VariableIntegerValue( "cg_manualBlock" ) || Key_GetCatcher() ) {
+		if ( !clc.serverUcmd32 || !clc.userinfoUcmd32 || ( !isRots && !Cvar_VariableIntegerValue( "cg_manualBlock" ) ) || Key_GetCatcher() ) {
 			cmd->buttons &= ~BUTTON_BLOCK;
 		}
 	}
 	// NicJK: alt attack (right mouse) is the block while the Manual Block Button is on - the player's cg_manualBlock 1
 	// and a server that allows it (g_manualBlock, the 9th number of its "njkx" server info) - with a lit saber in hand.
 	// With any other weapon it stays alt fire, with the button off the saber throw, as always (the user's design).
-	if ( ( cmd->buttons & BUTTON_ALT_ATTACK ) && clc.serverUcmd32 && clc.userinfoUcmd32 && !Key_GetCatcher()
+	if ( ( cmd->buttons & BUTTON_ALT_ATTACK ) && !isRots && clc.serverUcmd32 && clc.userinfoUcmd32 && !Key_GetCatcher()
 		&& Cvar_VariableIntegerValue( "cg_manualBlock" ) && cl.snap.valid && cl.snap.ps.weapon == 3 /* WP_SABER */
 		&& !cl.snap.ps.saberHolstered && !cl.snap.ps.saberInFlight && cl.snap.ps.pm_type != PM_SPECTATOR
 		&& !( cl.snap.ps.pm_flags & PMF_FOLLOW ) && cl.gameState.stringOffsets[CS_SERVERINFO] ) {

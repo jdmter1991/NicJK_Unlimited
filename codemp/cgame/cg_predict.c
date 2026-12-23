@@ -1085,6 +1085,7 @@ void CG_PredictPlayerState( void ) {
 		oldPlayerState = cg.predictedPlayerState;
 		CG_InterpolatePlayerState( qtrue );
 		CG_TransitionPlayerState( &cg.predictedPlayerState, &oldPlayerState );
+		VectorClear( cg.predictedError );	// the body stands in its new place at once, and the camera with it
 		return;
 	}
 
