@@ -749,12 +749,24 @@ static float Near( float away ) {
 	return reach > 0 ? Com_Clamp( 0, 1, ( reach - away ) / 500 ) : 1;
 }
 
+// The file's DepthBias moves a picture along the line of sight and keeps its size on the screen: above 1 nearer to the viewer, so that the hand or the body
+// it starts in does not hide it, below 1 further off. Returns how near the viewer it comes, 1 = unmoved. Not more than two metres, or it shows through walls.
+static float Lift( const swfx::Prt *def, float depth ) {
+	static const float	MOST = 62, NEAREST = 8;
+	if ( def->depthBias == 1 || def->depthBias <= 0 || depth <= NEAREST ) return 1;
+	const float	to = Com_Clamp( depth - MOST, depth + MOST, depth / def->depthBias );
+	return ( to < NEAREST ? NEAREST : to ) / depth;
+}
+
 static void DrawSprite( const swfx::Sprite &s, const refdef_t *rd, float seen ) {
 	const qhandle_t h = MaterialOf( s.def );
 	if ( !h ) return;
 	vec3_t at, right, up, view;
 	Out( s.pos, UNITS, at );
 	VectorSubtract( at, rd->vieworg, view );
+	const float lift = Lift( s.def, DotProduct( view, rd->viewaxis[0] ) );
+	VectorScale( view, lift, view );
+	VectorAdd( rd->vieworg, view, at );
 
 	if ( s.facing == swfx::FA_CAMERA ) {
 		VectorScale( rd->viewaxis[1], -1, right );
@@ -774,7 +786,7 @@ static void DrawSprite( const swfx::Sprite &s, const refdef_t *rd, float seen ) 
 		for ( int i = 0; i < 3; i++ ) up[i] = up[i] * c - right[i] * n;
 		VectorCopy( r, right );
 	}
-	const float w = s.width * UNITS, l = -w * ( 0.5f + s.pivotU ), t = s.height * UNITS, b = -t * ( 0.5f + s.pivotV );
+	const float w = s.width * UNITS * lift, l = -w * ( 0.5f + s.pivotU ), t = s.height * UNITS * lift, b = -t * ( 0.5f + s.pivotV );
 	const float depth = DotProduct( view, rd->viewaxis[0] );
 	const bool byAlpha = s.def->src == swfx::BL_SRCALPHA, byColor = s.def->src == swfx::BL_ONE && s.def->dst != swfx::BL_ZERO;
 	const bool fades = s.blend > 0 && s.cell1 != s.cell0 && Level().fade && ( byAlpha || byColor );
@@ -842,11 +854,16 @@ static void DrawRibbon( const swfx::Ribbon &r, const refdef_t *rd, float seen ) 
 		const swfx::Ribbon::Point &p = r.points[i];
 		Out( p.a, UNITS, a );
 		Out( p.b, UNITS, b );
+		VectorSubtract( a, rd->vieworg, middle );
+		VectorSubtract( b, rd->vieworg, a );
+		const float lift = Lift( r.def, DotProduct( middle, rd->viewaxis[0] ) );	// both edges alike
+		VectorMA( rd->vieworg, lift, a, b );
+		VectorScale( middle, lift, middle );
+		VectorAdd( rd->vieworg, middle, a );
 		Corner( now[0], a, none, none, 0, 0, p.s, 0, p.colorA, seen );
 		Corner( now[1], b, none, none, 0, 0, p.s, 1, p.colorB, seen );
 		if ( i && Room( r.few ) ) {
 			Quad q;
-			VectorSubtract( a, rd->vieworg, middle );
 			q.material = h;
 			q.order = r.order;
 			q.depth = DotProduct( middle, rd->viewaxis[0] );

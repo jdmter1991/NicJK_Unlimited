@@ -226,6 +226,11 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
 - The length over which a soft particle fades: `SoftParticle_MaxDepth` times 20 units, so 6,200 JA units for 1 and 186 for the usual 0.03. The shader
   multiplies its own number by 20 units; that the client hands it the one of the file as it stands is inferred. Without the 20 it would look natural
   too, so a picture of SWTOR has to settle it. It is one constant, `SOFT_LENGTH` in `pack.py`.
+- `DepthBias` (16,946 particles, 42% of them other than 1): a picture is drawn that many times nearer to the viewer, at the same size on the screen. It
+  is 1,000 in the pictures that white or black out the whole view, 150 to 425 in lens flares, more than 1 in most flares, hits and heat, and 0.01 to 0.4
+  in the moon, the planets and the galaxy behind everything. So above 1 means nearer, and values such as 1.02 and 0.95 would do nothing as a distance. That the
+  size stays is assumed. Most hits and glows begin inside a hand or a body, which would hide their middle. The renderer moves a picture by at most two
+  metres, which is our own limit: one that is far away would show through a wall.
 - `_fxTimeOut` ends a group only when nothing listens to it and it is not the editor's default of 10 seconds. One that a caller gives is never the default.
 - The shape of lightning between its control points. They stand `_fxCPointSpacing` apart and travel towards the target with
   `_fxCPointTravelDistPerSec`. An arc to something that flies away gets more of them as it grows. What `_fxCPointSimulationInfluence` does is
@@ -335,7 +340,7 @@ The engine names these when an effect uses them, and strict mode refuses the eff
 - Lights are points of light: cones (`_fxLightType` `SPOT`), pictures over their range (`_fxRampMap`) and the choice of what they light
   (`_fxDoCaster`, `_fxDoTarget`, `_fxDoCharacters`, `_fxDoGranny`, `_fxDoHeightmaps`) are not read. `_fxAmbientColor` of models is not read either.
 - `_fxUseHue` and `_fxUseExternalHue` take the hue of the colour crystal in the weapon that the effect belongs to. No power has one to give.
-- `DepthBias`, `BlurFactor` and the fading by camera distance are read but not used. Attractors are not read: the unit of their strength is not known.
+- `BlurFactor` and the fading by camera distance are read but not used. Attractors are not read: the unit of their strength is not known.
 - `LinkChildren` of a particle that carries an emitter is ignored (8 of the 122 have it, all of them beams); the one of the emitter itself counts.
 
 Soft particles and bent textures are the work of the renderer at each pixel; only the Vulkan one does it. The packer writes a second material beside the
