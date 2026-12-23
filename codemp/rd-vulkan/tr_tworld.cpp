@@ -223,6 +223,7 @@ typedef struct {
 // flags bits 1-3: animation (0 none, 1 water ripples, 2 vegetation sway, 3 cloth); the instanced path only.
 // flags bits 8-15: opacity * 255 (0 = opaque); bits 16-31: detail texture repeats per unit of UV (0 = none).
 // The detail texture is the image of the material shader's second stage.
+#define TWMAT_UNLIT		32		// (16 is the light bake's own, tools/naboo/pipeline/cook_v1.py) takes no light on any map: overlays that multiply what is under them, glows
 
 typedef struct {
 	uint32_t	firstVert, numVerts;
@@ -439,7 +440,7 @@ typedef struct tworld_s {
 	float			wowFogStart, wowFogEnd;		// game units; end <= start: no fog
 	float			wowGIRef;		// baked light (.tgi, per unit of the facing factor) of open upward surfaces, 0 = no .tgi
 	vec3_t			wowGIRefRGB;	// its colour (luminance wowGIRef)
-	byte			*wowUnlit;		// per material: 1 = its shader stage is rgbGen identity (add / mod blends): drawn unlit
+	byte			*wowUnlit;		// per material: 1 = its shader stage is rgbGen identity (add / mod blends): drawn unlit with WoW's light; 2 = TWMAT_UNLIT: always
 	float			*wowIntAmb;		// per mesh: the WMO's interior ambient colour (3 floats; maps/<name>.twvl), or NULL
 	// WoW's own terrain texturing (maps/<name>.twterrain, r_tworldWoWTerrain): per material its chunk table and alpha
 	// maps (NULL: not WoW terrain), and the map's ground texture atlas; such materials take tile code 250
@@ -1804,6 +1805,13 @@ void R_LoadTWorld( const char *bspName )
 		}
 		ri.Printf( PRINT_ALL, "R_LoadTWorld: WoW lighting: %d of %u materials unlit (rgbGen identity / vertex / const)\n", numUnlit, h->numMaterials );
 	}
+	for ( i = 0; i < h->numMaterials; i++ ) {
+		if ( !( fmat[i].flags & TWMAT_UNLIT ) )
+			continue;
+		if ( !tw->wowUnlit )
+			tw->wowUnlit = (byte *)ri.Hunk_Alloc( h->numMaterials + 1, h_low );
+		tw->wowUnlit[i] = 2;
+	}
 
 	// the far plane and the cull distance must cover the cooked world, whatever the BSP's worldspawn says
 	{
@@ -2635,8 +2643,8 @@ static inline void TW_WriteInstRecord( const tworld_t *tw, twInstData_t *out, co
 	} else {
 		out->gi[0] = out->gi[1] = out->gi[2] = out->gi[3] = 0.0f;
 	}
-	// WoW lighting: a material that takes no light (wowUnlit) says so by a = -1 (tworld.vert)
-	if ( s_twWoW && tw->wowUnlit && tw->wowUnlit[sub->tintIndex] ) {
+	// a material that takes no light (wowUnlit) says so by a = -1 (tworld.vert)
+	if ( tw->wowUnlit && tw->wowUnlit[sub->tintIndex] > ( s_twWoW ? 0 : 1 ) ) {
 		out->gi[0] = out->gi[1] = out->gi[2] = 0.0f;
 		out->gi[3] = -1.0f;
 	}
