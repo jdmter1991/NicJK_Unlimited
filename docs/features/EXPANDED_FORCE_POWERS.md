@@ -81,6 +81,9 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 |---|---|---|---|---|---|
 | **Inquisitor**, dark | | | | | |
 | Force Lightning | `force_lightning` | channel 3 s | 6 s | 4 x 10 | 4 x 12 damage. A saber blocks it |
+| Shock | `shock` | 0.5 s | 6 s | 20 | 18 damage within 310 units. A saber blocks it |
+| Lightning Strike | `lightning_strike` | 1.5 s | - | 25 | 22 damage. A saber blocks it |
+| Chain Lightning | `chain_lightning` | 2.5 s | 6 s | 35 | 24 damage to the target and up to 7 others within 248 units of it. A saber blocks it |
 | Thundering Blast | `thundering_blast` | 1.5 s | 9 s | 30 | a projectile, 32 damage. A saber blocks it |
 | Dark Heal | `dark_heal` | 1.5 s | 6 s | 45 | heals the friend at the crosshair or oneself by 20. A hit of 15 interrupts it |
 | Unnatural Preservation | `unnatural_preservation` | 0.3 s | 40 s | 25 | heals oneself by 25 |
@@ -89,6 +92,7 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 | **Consular**, light | | | | | |
 | Disturbance | `disturbance` | 1.5 s | - | 25 | a slow projectile, 22 damage |
 | Telekinetic Throw | `telekinetic_throw` | channel 3 s | 6 s | 4 x 10 | 4 x 12 damage |
+| Telekinetic Wave | `telekinetic_wave` | 2.5 s | 6 s | 35 | as Chain Lightning, but a saber does not block it |
 | Benevolence | `benevolence` | 1.5 s | 6 s | 45 | as Dark Heal |
 | Force Mend | `force_mend` | 0.3 s | 40 s | 25 | as Unnatural Preservation |
 | **Others** | | | | | |
@@ -161,7 +165,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `cost`, `cost_tick`, `damage`, `damage_tick`, `heal`, `heal_tick` | |
 | `range`, `radius`, `speed` | units, units per second |
 | `aim`, `arc` | how far from the crosshair a target may be when it is chosen, in degrees; the whole angle in which it must stay |
-| `max_targets`, `homing`, `saber_block`, `break_hit` | `break_hit`: a hit of at least this much interrupts it, 0 = none does |
+| `max_targets`, `homing`, `saber_block`, `break_hit` | `max_targets`: with a `radius`, the target and the nearest others round it that it can see. `break_hit`: a hit of at least this much interrupts it, 0 = none does |
 | `move` | `free`, or `stop`: a step interrupts it |
 | `anim_cast`, `anim_cast_ms`, `anim_loop`, `anim_release`, `sound_start`, `sound_hit` | animations of `animations.cfg` |
 | `visual`, `icon`, `wheel`, `bot_weight`, `bot_min` | `wheel`: `damage`, `control`, `defense`, `movement`, `support`, `special`. `bot_min`: bots keep this distance |
@@ -171,10 +175,14 @@ from it) or `nicjk` (ours). One without it is an error.
 
 | Key | |
 |---|---|
-| `caster`, `projectile`, `impact`, `target`, `end` | a native effect: its path or a short name of `ext_data/swtorfx.cfg`, then a delay in ms if it has one |
+| `caster`, `projectile`, `impact`, `target`, `end`, `release`, `arc` | a native effect: its path or a short name of `ext_data/swtorfx.cfg`, then a delay in ms if it has one |
 | `fallback <one of these> "<effect>"` | an effect of the game where the native one is not installed |
 | `moves` | `self`: the projectile effect flies by itself; `host`: the client carries it along |
 | `beam` | `lightning` or `drain`: the game's own beam, for clients without the native effect |
+
+`caster` plays from the beginning of the cast, `release` once when the power leaves the hand, `arc` once from the caster to the victim when it
+hits, `impact` where it hits, `target` on the victim, `end` on the caster after a channel. With several victims each has its own `arc`,
+`impact` and `target`. When very many are hit at once, the last ones have the damage without the picture.
 
 ### profile
 
@@ -207,6 +215,8 @@ The kind, the name and the `power` cannot be changed.
 - Verified by programs that run the real source files with stand-ins for the engine: the letters of `xfs`, slots, the pick and the closing of
   the wheel, the list and its texts, the cooldowns in the menu while the game is paused, that all option pages load, that no item lies over
   another and that no text is wider than its place.
+- In the same way: several victims, the nearest first, not through walls, one place in the entity list for each (ten casters with eight
+  victims each: 80 hits, 62 pictures); `release` and `arc`.
 - In the same way: the look of the game's own Lightning with a target that changes, `cg_swtorFX` switched off and on during a map, all places
   for effects taken, the reach of each level. Its picture in the game with these changes: not seen yet.
 - Not seen in the game yet: menus, bar and wheel. That the bar at y 446 is free of the game's own displays is inferred from their positions.

@@ -10,15 +10,17 @@ is by then. The pictures are the native SWTOR effects (cg_swtorfx.h), or where o
 #include "cg_swtorfx.h"
 #include "ui/ui_shared.h"
 
-#define MAX_SHOWN		64
+#define MAX_SHOWN		96
 #define MAX_COSMETIC	96
 #define STALE			500		// ms after which a hit or an end that was not seen is not shown any more
+#define LONGEST			8000	// what plays to its own end is stopped after this many ms: some take 10 s and more
 #define LINE_REACH		2048	// of the game's own powers, as in w_force.c: levels 1 and 2 go along a line, level 3 takes who is within
 #define LIGHTNING_REACH	300		// 60 degrees of it and this near (FORCE_LIGHTNING_RADIUS, MAX_DRAIN_DISTANCE)
 #define DRAIN_REACH		512
 
 typedef struct xfShown_s {
 	qboolean				used, gone;			// gone: the entity is no longer there, its last effects still play
+	qboolean				echo;				// one more victim of a cast that has an entity of its own
 	int						carrier, seq;		// which cast
 	int						frame;				// when the entity was last there
 	int						net;
@@ -26,6 +28,7 @@ typedef struct xfShown_s {
 	expForceState_t			state;
 	int						caster, target;
 	int						start, time, length;	// of the cast, of this state, how long that takes
+	int						left;				// when the power left his hands, 0 = not yet
 	int						seed;
 	vec3_t					from, delta, angles;
 	int						fx[EFV_NUM];		// what is playing
@@ -44,6 +47,7 @@ typedef struct xfCosmetic_s {					// a power of the game itself with another loo
 
 static xfShown_t			shown[MAX_SHOWN];
 static xfCosmetic_t			cosmetic[MAX_COSMETIC];
+static struct { int fx, since, until; }	loose[SWFX_MAX_ACTIVE];	// what nobody stops: as many as can play at once
 static int					frame;
 static qboolean				loaded, on, dirty;		// the files are read; the server has the powers on; look at both again
 static float				cooldownScale, costScale;
@@ -80,6 +84,11 @@ static void StopAll( void )
 		CG_SwtorFx_Stop( cosmetic[i].fx[0] );
 		CG_SwtorFx_Stop( cosmetic[i].fx[1] );
 	}
+	for ( i = 0; i < (int)ARRAY_LEN( loose ); i++ )
+	{
+		CG_SwtorFx_Stop( loose[i].fx );
+	}
+	memset( loose, 0, sizeof( loose ) );
 }
 
 /* cg_swtorFX is a cvar of the engine: it throws away what plays when that goes to 0, and gives no handles while it is */
@@ -165,8 +174,8 @@ static void KeepCooldowns( void )
 	{
 		return;
 	}
-	if ( cg.time >= cooldownsEnd )
-	{
+	if ( cg.time >= cooldownsEnd || cg.time < cg.oldTime )
+	{	// (a demo goes back)
 		ForgetCooldowns();
 	}
 	else if ( stands != cooldownsStand || ( !stands && abs( trap->Milliseconds() - cg.time - cooldownsClock ) > 200 ) )
@@ -330,6 +339,7 @@ void CG_ExpForceInit( void )
 {
 	memset( shown, 0, sizeof( shown ) );
 	memset( cosmetic, 0, sizeof( cosmetic ) );
+	memset( loose, 0, sizeof( loose ) );
 	native = Native();
 	loaded = qfalse;
 	selected = 0;
@@ -422,6 +432,52 @@ static void Path( const xfShown_t *s, vec3_t at, vec3_t end )
 	}
 }
 
+/* these play to their own end, after their cast is over as well */
+static qboolean PlaysOut( int slot )
+{
+	return ( slot == EFV_IMPACT || slot == EFV_END || slot == EFV_RELEASE || slot == EFV_ARC ) ? qtrue : qfalse;
+}
+
+static void LetPlay( int fx, int until )
+{
+	int i, best = 0;
+
+	if ( !fx )
+	{
+		return;
+	}
+	for ( i = 0; i < (int)ARRAY_LEN( loose ); i++ )
+	{
+		if ( !loose[i].fx || !CG_SwtorFx_Alive( loose[i].fx ) )
+		{
+			best = i;
+			break;
+		}
+		if ( loose[i].until < loose[best].until )
+		{
+			best = i;
+		}
+	}
+	CG_SwtorFx_Stop( loose[best].fx );
+	loose[best].fx = fx;
+	loose[best].since = cg.time;
+	loose[best].until = until;
+}
+
+static void StopLoose( void )
+{
+	int i;
+
+	for ( i = 0; i < (int)ARRAY_LEN( loose ); i++ )
+	{
+		if ( loose[i].fx && ( cg.time >= loose[i].until || cg.time < loose[i].since ) )
+		{	// (a demo goes back too)
+			CG_SwtorFx_Stop( loose[i].fx );
+			loose[i].fx = 0;
+		}
+	}
+}
+
 /*
 	one cast
 */
@@ -433,6 +489,10 @@ static void Play( xfShown_t *s, int slot, const swfxAnchor_t *caster, const swfx
 	if ( fx )
 	{
 		s->fx[slot] = CG_SwtorFx_Play( fx, caster, target, time, s->seed );
+		if ( PlaysOut( slot ) )
+		{
+			LetPlay( s->fx[slot], Q_min( Q_max( time, cg.time ), cg.time + LONGEST ) + LONGEST );
+		}
 	}
 	else if ( slot == EFV_IMPACT && s->fx[EFV_PROJECTILE] && !s->vis->hostMoves )
 	{	// it flew by itself and brings an impact of its own: nothing to stand in for
@@ -474,13 +534,38 @@ static void NewState( xfShown_t *s, const entityState_t *es )
 	{
 		s->start = s->time;
 	}
-	if ( s->caster == cg.snap->ps.clientNum && d && d->kind != EFK_CINEMATIC && s->state >= EFS_CHANNEL && s->state <= EFS_HIT && !s->counted )
+	if ( !s->left && s->state >= EFS_CHANNEL && s->state != EFS_GONE )
+	{
+		s->left = s->time;
+	}
+	if ( s->caster == cg.snap->ps.clientNum && d && d->kind != EFK_CINEMATIC && s->state >= EFS_CHANNEL && s->state <= EFS_HIT && !s->counted && !s->echo )
 	{	// the cooldown runs from the effect on; the server's own count is what decides
 		s->counted = qtrue;
 		BG_ExpForce_SetCooldown( &cooldowns, s->net, s->time, BG_ExpForce_Scale( d->cooldownMs, cooldownScale ) );
 		BG_ExpForce_SetGlobal( &cooldowns, s->time, BG_ExpForce_Scale( Q_max( globalMs, d->globalMs ), cooldownScale ) );
 		ShareCooldowns();
 	}
+}
+
+/* once: what goes off when the power leaves the hand */
+static void Leave( xfShown_t *s, const swfxAnchor_t *caster, const vec3_t up )
+{
+	const int		wait = s->vis->delay[EFV_RELEASE], age = cg.time - s->left;
+	swfxAnchor_t	to;
+
+	if ( s->echo || s->done[EFV_RELEASE] || !s->left || age < wait || age > wait + STALE )
+	{
+		return;
+	}
+	if ( There( s->target ) )
+	{
+		AtEntity( &to, s->target );
+	}
+	else
+	{
+		AtPoint( &to, s->from, s->angles );
+	}
+	Play( s, EFV_RELEASE, caster, &to, s->left + wait, s->from, up );
 }
 
 /* what the state asks for, in every frame */
@@ -502,6 +587,10 @@ static void Show( xfShown_t *s )
 	else
 	{
 		AtPoint( &caster, s->from, s->angles );
+	}
+	if ( s->state >= EFS_CHANNEL && s->state <= EFS_HIT )
+	{
+		Leave( s, &caster, up );
 	}
 	switch ( s->state )
 	{
@@ -599,6 +688,10 @@ static void Show( xfShown_t *s )
 			{
 				VectorCopy( s->from, at );
 			}
+			if ( There( s->target ) )
+			{
+				Play( s, EFV_ARC, &caster, &target, s->time + s->vis->delay[EFV_ARC], at, dir );
+			}
 			Play( s, EFV_IMPACT, &target, &target, s->time, at, dir );
 			if ( There( s->target ) )
 			{
@@ -665,6 +758,7 @@ void CG_ExpForceCarrier( const centity_t *cent )
 		s->net = es->weapon;
 		s->vis = v;
 		s->seed = es->apos.trTime;
+		s->echo = ( es->torsoAnim & EXPFORCE_ECHO ) ? qtrue : qfalse;
 		VectorCopy( es->apos.trBase, s->angles );
 	}
 	s->frame = frame;
@@ -749,7 +843,7 @@ static void EndCosmetic( xfCosmetic_t *c )
 	if ( c->fx[0] && Figure( c->entity ) )
 	{
 		AtEntity( &at, c->entity );
-		CG_SwtorFx_Play( Effect( c->vis, EFV_END ), &at, NULL, cg.time, c->start );
+		LetPlay( CG_SwtorFx_Play( Effect( c->vis, EFV_END ), &at, NULL, cg.time, c->start ), cg.time + LONGEST );
 	}
 	c->vis = NULL;
 }
@@ -927,6 +1021,10 @@ void CG_ExpForceFrame( void )
 				s->stopAt = cg.time;
 			}
 		}
+		if ( s->stopAt > cg.time + STALE + 1 )
+		{	// a demo went back
+			s->stopAt = cg.time;
+		}
 		if ( !s->gone )
 		{
 			Show( s );
@@ -935,8 +1033,8 @@ void CG_ExpForceFrame( void )
 		{
 			for ( k = 0; k < EFV_NUM; k++ )
 			{
-				if ( k != EFV_IMPACT && k != EFV_END )
-				{	// (these two end by themselves)
+				if ( !PlaysOut( k ) )
+				{
 					Stop( s, k );
 				}
 			}
@@ -950,6 +1048,7 @@ void CG_ExpForceFrame( void )
 			EndCosmetic( &cosmetic[i] );
 		}
 	}
+	StopLoose();
 	frame++;
 	CG_ExpForce_WheelFrame();
 	KeepChoice();
@@ -960,6 +1059,7 @@ void CG_ExpForceReset( void )
 {
 	memset( shown, 0, sizeof( shown ) );
 	memset( cosmetic, 0, sizeof( cosmetic ) );
+	memset( loose, 0, sizeof( loose ) );
 	ForgetCooldowns();
 	CG_ExpForce_CloseWheel();
 }

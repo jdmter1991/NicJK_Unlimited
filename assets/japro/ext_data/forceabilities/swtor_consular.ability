@@ -198,3 +198,56 @@ visual swtor_force_mend
 	impact			"abilities/jedi_consular/jc_sage_instant_heal"
 	fallback		impact "force/heal2"
 }
+
+ability swtor_telekinetic_wave
+{
+	name			"Telekinetic Wave"
+	source			"abl.jedi_consular.skill.telekinetics.telekinetic_wave" 16141032021365197694
+	provenance		"one circle round the target; the delay with a speed of 7 units is left out"
+	visual			swtor_telekinetic_wave
+
+	kind			cast
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			2500	src
+	recovery_ms		500		nicjk
+	cooldown_ms		6000	src
+	range			930		calc
+	radius			248		calc	// 0.8 units round the target
+	max_targets		8		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+
+	cost			35		nicjk
+	damage			24		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		20		calc	// 0.178 to 0.218, without the coefficient 1.98
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+
+	bot_weight		40
+	bot_min			300
+}
+
+visual swtor_telekinetic_wave
+{
+	caster			"abilities/jedi_consular/jc_telekineticblast_cast"
+	arc				"abilities/jedi_consular/jc_telekinetic_wave_target"
+	fallback		impact "concussion/explosion"
+}

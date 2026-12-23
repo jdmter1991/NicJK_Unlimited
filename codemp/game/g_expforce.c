@@ -49,8 +49,10 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 	int					waiting;			// the buttons of a press that waits for his hands, 0 = none
 } expEnt_t;
 
-#define MAX_CASTS			128
-#define MAX_CARRIERS		64
+#define MAX_CASTS			192
+#define MAX_CARRIERS		96
+#define CARRIERS_KEPT		24				// of them for new casts, not for echoes
+#define MAX_VICTIMS			32				// of one effect, the most that "max_targets" takes
 #define MAX_FLYING			4				// of one caster
 #define NEAR_DISTANCE		1024.0f			// always shown to who is this close, and to the others up to FAR_DISTANCE when they could see it
 #define FAR_DISTANCE		6000.0f
@@ -75,6 +77,7 @@ static char						stateSent[MAX_CLIENTS][MAX_EXPFORCE + 1];	// what he was told a
 static int						classesSent[MAX_CLIENTS];
 static int						startSound[MAX_EXPFORCE + 1], hitSound[MAX_EXPFORCE + 1], hitEffect[MAX_EXPFORCE + 1];
 static int						beams[MAX_EXPFORCE + 1];
+static qboolean					onEach[MAX_EXPFORCE + 1];	// there is something to see on each victim
 
 qboolean ExpForce_On( void )
 {
@@ -335,6 +338,20 @@ static void EndPose( expCast_t *c )
 	}
 }
 
+static expCast_t *FreeCast( void )
+{
+	int i;
+
+	for ( i = 0; i < MAX_CASTS; i++ )
+	{
+		if ( casts[i].state == ECS_FREE )
+		{
+			return &casts[i];
+		}
+	}
+	return NULL;
+}
+
 /* without the SWTOR effects, and for who has another cgame, a beam looks like the game's own */
 static void ShowBeam( gentity_t *ent, expCast_t *c )
 {
@@ -370,6 +387,33 @@ static void Finish( expCast_t *c, expForceState_t state )
 	c->stateStart = level.time;
 	c->carrierEnd = level.time + LINGER;
 	ShowState( c, state, 0 );
+}
+
+/* the same cast, shown on one more victim */
+static void Echo( const expCast_t *c, gentity_t *victim )
+{
+	expCast_t *e = numCarriers < MAX_CARRIERS - CARRIERS_KEPT ? FreeCast() : NULL;
+
+	if ( !e )
+	{
+		return;
+	}
+	memset( e, 0, sizeof( *e ) );
+	e->net = c->net;
+	e->caster = c->caster;
+	e->casterGen = c->casterGen;
+	e->target = victim->s.number;
+	e->targetGen = ents[e->target].gen;
+	e->start = c->start;
+	e->anim = -1;
+	VectorCopy( c->pos, e->origin );
+	Chest( victim, e->pos );
+	NewCarrier( e, Seed() );
+	if ( e->carrier )
+	{	// (else it stays a free one)
+		g_entities[e->carrier].s.torsoAnim = EXPFORCE_ECHO;
+		Finish( e, EFS_HIT );
+	}
 }
 
 /* cut off, whatever it was doing */
@@ -562,6 +606,12 @@ static qboolean MayHelp( gentity_t *self, gentity_t *other )
 		&& ( other == self || ( !self->client->ps.duelInProgress && !other->client->ps.duelInProgress && !Watches( other ) ) ) ) ? qtrue : qfalse;
 }
 
+/* it is for friends */
+static qboolean Helps( const expForceDef_t *d )
+{
+	return ( d->target == EFT_SELF || d->target == EFT_ALLY ) ? qtrue : qfalse;
+}
+
 static float Range( const expForceDef_t *d )
 {
 	return d->range * ( g_expandedforcepowers_rangeScale.value > 0 ? g_expandedforcepowers_rangeScale.value : 0 );
@@ -610,14 +660,14 @@ qboolean ExpForce_Reaches( gentity_t *ent, int net, gentity_t *target )
 {
 	const expForceDef_t *d = on ? BG_ExpForce_Net( net ) : NULL;
 
-	return ( d && ( d->target == EFT_SELF || ( target && target->client && ( d->target == EFT_ALLY ? MayHelp( ent, target ) : MayHurt( ent, target, d ) )
+	return ( d && ( d->target == EFT_SELF || ( target && target->client && ( Helps( d ) ? MayHelp( ent, target ) : MayHurt( ent, target, d ) )
 		&& Reaches( ent, target, d, 180.0f, NULL ) ) ) ) ? qtrue : qfalse;
 }
 
 /* who is at the crosshair, or closest to it */
 static gentity_t *FindTarget( gentity_t *self, const expForceDef_t *d )
 {
-	const qboolean	help = d->target == EFT_ALLY ? qtrue : qfalse;
+	const qboolean	help = Helps( d );
 	const float		range = Range( d );
 	int				list[MAX_GENTITIES], num, i;
 	vec3_t			eye, mins, maxs;
@@ -649,9 +699,11 @@ static gentity_t *FindTarget( gentity_t *self, const expForceDef_t *d )
 /*
 	damage and healing
 */
-static void Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d, int net, int damage, int spent )
+/* qfalse: nothing got through. A power without damage is weighed as if it had a little: a saber and Absorb stop it in the same way */
+static qboolean Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d, int net, int damage, int spent )
 {
 	gclient_t	*client = victim->client;
+	qboolean	harmless;
 	vec3_t		dir, at;
 
 	self->client->dangerTime = level.time;
@@ -659,9 +711,14 @@ static void Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d, in
 	self->client->invulnerableTimer = 0;
 	if ( !MayHurt( self, victim, d ) || client->noLightningTime >= level.time )
 	{
-		return;
+		return qfalse;
 	}
 	damage = BG_ExpForce_Scale( damage, g_expandedforcepowers_damageScale.value );
+	harmless = damage <= 0 ? qtrue : qfalse;
+	if ( harmless )
+	{
+		damage = FORCE_LEVEL_3;
+	}
 	if ( Jedi_BossShieldLightning( victim ) )
 	{	// a boss of the campaign lets a third through, as with the game's own lightning
 		damage /= 3;
@@ -681,7 +738,7 @@ static void Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d, in
 	Chest( victim, at );
 	VectorSubtract( at, self->client->ps.origin, dir );
 	VectorNormalize( dir );
-	if ( damage > 0 )
+	if ( damage > 0 && !harmless )
 	{	// (G_Damage makes 1 of 0)
 		G_Damage( victim, self, self, dir, at, damage, 0, MOD_FORCE_DARK );
 	}
@@ -698,6 +755,7 @@ static void Hurt( gentity_t *self, gentity_t *victim, const expForceDef_t *d, in
 		Jedi_Decloak( victim );
 		client->cloakToggleTime = level.time + Q_irand( 3000, 10000 );
 	}
+	return damage > 0 ? qtrue : qfalse;
 }
 
 static void Heal( gentity_t *self, gentity_t *other, int amount )
@@ -713,61 +771,85 @@ static void Heal( gentity_t *self, gentity_t *other, int amount )
 	other->client->ps.stats[STAT_HEALTH] = other->health;
 }
 
+/* who else is within the radius of a place, the closest first; at most max of them */
+static int Gather( gentity_t *self, const expForceDef_t *d, const vec3_t from, const gentity_t *not, int max, int *out )
+{
+	int		list[MAX_GENTITIES], num, i, k, count = 0;
+	float	dist[MAX_VICTIMS];
+	vec3_t	mins, maxs, at;
+
+	max = Q_min( max, MAX_VICTIMS );
+	for ( i = 0; i < 3; i++ )
+	{
+		mins[i] = from[i] - d->radius;
+		maxs[i] = from[i] + d->radius;
+	}
+	num = trap->EntitiesInBox( mins, maxs, list, MAX_GENTITIES );
+	for ( i = 0; i < num; i++ )
+	{
+		gentity_t	*other = &g_entities[list[i]];
+		float		far;
+		trace_t		tr;
+
+		if ( other == not || !other->client || !( Helps( d ) ? MayHelp( self, other ) : MayHurt( self, other, d ) ) )
+		{
+			continue;
+		}
+		Chest( other, at );
+		far = DistanceSquared( at, from );
+		if ( far > d->radius * d->radius || max <= 0 || ( count == max && far >= dist[count - 1] ) )
+		{
+			continue;
+		}
+		JP_Trace( &tr, from, NULL, NULL, at, ENTITYNUM_NONE, MASK_SOLID, qfalse, 0, 0 );
+		if ( tr.fraction < 1.0f && tr.entityNum != other->s.number )
+		{
+			continue;
+		}
+		count = Q_min( count + 1, max );
+		for ( k = count - 1; k > 0 && dist[k - 1] > far; k-- )
+		{
+			dist[k] = dist[k - 1];
+			out[k] = out[k - 1];
+		}
+		dist[k] = far;
+		out[k] = list[i];
+	}
+	return count;
+}
+
+/* all that the power does to one of them. qfalse: nothing got through */
+static qboolean Strike( expCast_t *c, gentity_t *self, const expForceDef_t *d, gentity_t *other, int damage, int heal, int spent )
+{
+	if ( Helps( d ) )
+	{
+		Heal( self, other, heal );
+		return MayHelp( self, other );
+	}
+	return Hurt( self, other, d, c->net, damage, spent );
+}
+
 /* the effect on its target, and on who is near it */
 static void Affect( expCast_t *c, gentity_t *self, const expForceDef_t *d, gentity_t *victim, int damage, int heal, int spent )
 {
-	int		list[MAX_GENTITIES], num, i, hit = 0;
-	vec3_t	mins, maxs, at;
+	const qboolean	show = onEach[c->net] && c->state != ECS_CHANNEL ? qtrue : qfalse;		// (a channel would show the same with each tick)
+	int				list[MAX_VICTIMS], num, i;
 
 	if ( victim )
 	{
-		hit++;
-		if ( heal )
-		{
-			Heal( self, victim, heal );
-		}
-		else if ( damage )
-		{
-			Hurt( self, victim, d, c->net, damage, spent );
-		}
+		Strike( c, self, d, victim, damage, heal, spent );
 	}
 	if ( d->radius <= 0 )
 	{
 		return;
 	}
-	for ( i = 0; i < 3; i++ )
+	num = Gather( self, d, c->pos, victim, d->maxTargets - ( victim ? 1 : 0 ), list );
+	for ( i = 0; i < num; i++ )
 	{
-		mins[i] = c->pos[i] - d->radius;
-		maxs[i] = c->pos[i] + d->radius;
-	}
-	num = trap->EntitiesInBox( mins, maxs, list, MAX_GENTITIES );
-	for ( i = 0; i < num && hit < d->maxTargets; i++ )
-	{
-		gentity_t	*other = &g_entities[list[i]];
-		trace_t		tr;
-
-		if ( other == victim || !other->client || !( heal ? MayHelp( self, other ) : MayHurt( self, other, d ) ) )
+		gentity_t *other = &g_entities[list[i]];
+		if ( other->inuse && other->client && Strike( c, self, d, other, damage, heal, spent ) && show )
 		{
-			continue;
-		}
-		Chest( other, at );
-		if ( DistanceSquared( at, c->pos ) > d->radius * d->radius )
-		{
-			continue;
-		}
-		JP_Trace( &tr, c->pos, NULL, NULL, at, ENTITYNUM_NONE, MASK_SOLID, qfalse, 0, 0 );
-		if ( tr.fraction < 1.0f && tr.entityNum != other->s.number )
-		{
-			continue;
-		}
-		hit++;
-		if ( heal )
-		{
-			Heal( self, other, heal );
-		}
-		else
-		{
-			Hurt( self, other, d, c->net, damage, spent );
+			Echo( c, other );
 		}
 	}
 }
@@ -868,7 +950,7 @@ static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 	int			global = g_expandedforcepowers_globalCooldown.integer;
 
 	if ( c->target != ENTITYNUM_NONE && c->target != c->caster && ( !target
-		|| !( d->target == EFT_ALLY ? MayHelp( self, target ) : MayHurt( self, target, d ) ) || !Reaches( self, target, d, d->arc * 0.5f, NULL ) ) )
+		|| !( Helps( d ) ? MayHelp( self, target ) : MayHurt( self, target, d ) ) || !Reaches( self, target, d, d->arc * 0.5f, NULL ) ) )
 	{
 		target = NULL;
 		c->target = ENTITYNUM_NONE;
@@ -970,7 +1052,7 @@ static void Refused( gentity_t *ent, int net, const char *why )
 const char *ExpForce_Cast( gentity_t *ent, int net, qboolean held, gentity_t *target )
 {
 	const expForceDef_t	*d;
-	expCast_t			*c = NULL;
+	expCast_t			*c = FreeCast();
 	const char			*why = ExpForce_Refuse( ent, net );
 	int					i, flying = 0;
 
@@ -985,11 +1067,7 @@ const char *ExpForce_Cast( gentity_t *ent, int net, qboolean held, gentity_t *ta
 	}
 	for ( i = 0; i < MAX_CASTS; i++ )
 	{
-		if ( casts[i].state == ECS_FREE )
-		{
-			c = &casts[i];
-		}
-		else if ( casts[i].caster == ent->s.number && casts[i].state == ECS_TRAVEL )
+		if ( casts[i].caster == ent->s.number && casts[i].state == ECS_TRAVEL )
 		{
 			flying++;
 		}
@@ -1064,7 +1142,7 @@ static void ChannelFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d 
 	for ( ; ticks > 0; ticks-- )
 	{
 		if ( self->client->ps.fd.forcePower < cost || ( target != self && !Reaches( self, target, d, d->arc * 0.5f, NULL ) )
-			|| !( d->target == EFT_ENEMY ? MayHurt( self, target, d ) : MayHelp( self, target ) ) )
+			|| !( Helps( d ) ? MayHelp( self, target ) : MayHurt( self, target, d ) ) )
 		{
 			Recover( c, d );
 			Finish( c, EFS_GONE );
@@ -1343,13 +1421,8 @@ static void Travel( expCast_t *c )
 void ExpForce_Cinematic( int net, const vec3_t from, const vec3_t to, gentity_t *target, float speed )
 {
 	const expForceDef_t	*d = on ? BG_ExpForce_Net( net ) : NULL;
-	expCast_t			*c = NULL;
-	int					i;
+	expCast_t			*c = d ? FreeCast() : NULL;
 
-	for ( i = 0; i < MAX_CASTS && d && !c; i++ )
-	{
-		c = casts[i].state == ECS_FREE ? &casts[i] : NULL;
-	}
 	if ( !c || ( speed <= 0 && d->speed <= 0 ) )
 	{
 		return;
@@ -1682,6 +1755,7 @@ void ExpForce_Init( void )
 		hitSound[net] = OwnNumber( d, d->soundHit, CS_SOUNDS, MAX_SOUNDS, &sounds );
 		hitEffect[net] = v ? OwnNumber( d, v->fallback[EFV_IMPACT], CS_EFFECTS, MAX_FX, &impacts ) : 0;
 		beams[net] = v ? v->beam : EFB_NONE;
+		onEach[net] = v && ( v->fx[EFV_ARC][0] || v->fx[EFV_IMPACT][0] || v->fx[EFV_TARGET][0] ) ? qtrue : qfalse;
 	}
 	on = qtrue;
 	scalesSeen = Scales();

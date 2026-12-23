@@ -20,8 +20,9 @@
 
 // The entity that shows a cast to the clients: ET_INVISIBLE with modelindex2 201; weapon = the power's number, modelindex = a number
 // that is new for each cast, clientNum = the caster and otherEntityNum2 = the target (ENTITYNUM_NONE = nobody), pos = when it began
-// (trTime), how long it takes and the path, apos = the aim (trBase) and a seed (trTime), eventParm = one of these
+// (trTime), how long it takes and the path, apos = the aim (trBase) and a seed (trTime), torsoAnim = bits, eventParm = one of these
 #define EXPFORCE_CARRIER		201
+#define EXPFORCE_ECHO			1			// bit 0: shows the same cast on one more victim. Nothing of the caster's own
 typedef enum {
 	EFS_NONE,
 	EFS_CAST,			// the wind-up
@@ -45,7 +46,7 @@ typedef enum { EFM_FREE, EFM_STOP, EFM_NUM } expForceMove_t;	// may the caster w
 typedef enum { EFW_DAMAGE, EFW_CONTROL, EFW_DEFENSE, EFW_MOVEMENT, EFW_SUPPORT, EFW_SPECIAL, EFW_NUM } expForceWheel_t;	// pages of the selector
 
 // where a visual hangs
-typedef enum { EFV_CASTER, EFV_PROJECTILE, EFV_IMPACT, EFV_TARGET, EFV_END, EFV_NUM } expForceSlot_t;
+typedef enum { EFV_CASTER, EFV_PROJECTILE, EFV_IMPACT, EFV_TARGET, EFV_END, EFV_RELEASE, EFV_ARC, EFV_NUM } expForceSlot_t;
 
 #define EFU_PLAYER		1
 #define EFU_BOT			2
@@ -158,7 +159,7 @@ void						BG_ExpForce_StartClock( expForceClock_t *clock, const expForceDef_t *d
 int							BG_ExpForce_RunClock( expForceClock_t *clock, int now );		// ticks to do now
 
 // cooldowns of one caster
-#define EXPFORCE_COOLDOWNS		16
+#define EXPFORCE_COOLDOWNS		32
 typedef struct expForceCooldowns_s {
 	struct {
 		int		net, start, ms;

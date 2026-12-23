@@ -1,5 +1,164 @@
 // NicJK: the Sith Inquisitor's powers as expanded Force powers (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
 
+ability swtor_shock
+{
+	name			"Shock"
+	source			"abl.sith_inquisitor.shock" 16140916855329184519
+	provenance		"the stun of 3 s for weak and standard enemies is left out"
+	visual			swtor_shock
+
+	kind			instant
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			465		src:16141054615692599277	// note 12 of its animation: it leaves the hand
+	recovery_ms		400		nicjk	// the animation has 602 ms left
+	cooldown_ms		6000	src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			20		nicjk
+	damage			18		nicjk
+
+	mode 1
+	{
+		cost		40		src
+		damage		14		calc	// 0.122 to 0.162 of a standard health, without the coefficient 1.42
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast_ms	465
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_shock
+{
+	arc				"si_shock_01"	// hangs on the caster only: the discharge at his left hand
+	impact			"si_shock_target_01"
+	beam			lightning
+}
+
+ability swtor_lightning_strike
+{
+	name			"Lightning Strike"
+	source			"abl.sith_inquisitor.lightning_strike" 16141122457962011958
+	provenance		"its record has no cooldown: only its cost and the activation limit it"
+	visual			swtor_lightning_strike
+
+	kind			cast
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1500	src
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	break_hit		0		nicjk	// SWTOR pushes the activation back instead
+	saber_block		1		nicjk
+
+	cost			25		nicjk
+	damage			22		nicjk
+
+	mode 1
+	{
+		cost		40		src
+		damage		14		calc	// 0.122 to 0.162, without the coefficient 1.42
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START
+	anim_cast_ms	150
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		35
+	bot_min			250
+}
+
+visual swtor_lightning_strike
+{
+	caster			"abilities/sith_inquisitor/si_lightning_strike_caster_hand_loop"
+	arc				"si_lightning_strike_target_01"
+	target			"abilities/sith_inquisitor/si_lightningdrain_bodyarcs"	// a loop: it stops with the hit's entity, after 0.4 s
+	beam			lightning
+}
+
+ability swtor_chain_lightning
+{
+	name			"Chain Lightning"
+	source			"abl.sith_inquisitor.skill.lightning.chain_lightning" 16141047596624059989
+	provenance		"one circle round the target, not a jump from one to the next; the delay with a speed of 7 units is left out"
+	visual			swtor_chain_lightning
+
+	kind			cast
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			2500	src
+	recovery_ms		500		nicjk
+	cooldown_ms		6000	src
+	range			930		calc	// 3.0 units
+	radius			248		calc	// 0.8 units round the target
+	max_targets		8		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			35		nicjk
+	damage			24		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		20		calc	// 0.178 to 0.218, without the coefficient 1.98
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		40
+	bot_min			300
+}
+
+visual swtor_chain_lightning
+{
+	caster			"abilities/sith_inquisitor/si_chainlightning_caster_01"
+	arc				"abilities/sith_inquisitor/si_chainlightning_lightningcast_01"
+	impact			"abilities/sith_inquisitor/si_chainlightning_chaintarget_01"
+	beam			lightning
+}
+
 ability swtor_thundering_blast
 {
 	name			"Thundering Blast"
