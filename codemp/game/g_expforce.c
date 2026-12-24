@@ -425,8 +425,6 @@ static int CastPose( const expCast_t *c, const expForceDef_t *d, int left )
 	return d->anims[BG_ExpForce_PoseAt( d, level.time - c->start, left )];
 }
 
-#define AFTER_STRIKE	250					// ms that the hands stay after it, when recovery_ms ends earlier
-
 /* the hands after the wind-up: the animation's end, then they are free. wait: ms until the strike */
 static void Recover( expCast_t *c, const expForceDef_t *d, int wait )
 {
@@ -443,7 +441,7 @@ static void Recover( expCast_t *c, const expForceDef_t *d, int wait )
 		return;
 	}
 	c->poseStart = level.time;
-	c->poseEnd = level.time + ( wait > 0 ? Q_max( d->recoveryMs, wait + AFTER_STRIKE ) : d->recoveryMs );
+	c->poseEnd = level.time + ( wait > 0 ? Q_max( d->recoveryMs, wait + EXPFORCE_AFTER_STRIKE ) : d->recoveryMs );
 	SetPose( ent, c, wait > 0 ? CastPose( c, d, wait ) : EndingPose( c, d ) );
 }
 
@@ -711,8 +709,8 @@ int ExpForce_Absorb( gentity_t *targ, int take, int dflags, int mod )
 
 static qboolean Helps( const expForceDef_t *d );
 
-/* the same cast, shown on one more victim. qfalse for "lasting": nothing got through, only the sound of the hit is heard */
-static void Echo( const expCast_t *c, gentity_t *victim, qboolean lasting )
+/* the same cast, shown on one more victim. blocked: nothing got through */
+static void Echo( const expCast_t *c, gentity_t *victim, qboolean blocked )
 {
 	expCast_t *e = numCarriers < MAX_CARRIERS - CARRIERS_KEPT ? FreeCast() : NULL;
 
@@ -729,6 +727,7 @@ static void Echo( const expCast_t *c, gentity_t *victim, qboolean lasting )
 	e->start = c->start;
 	e->serial = c->serial;
 	e->echo = qtrue;
+	e->blocked = blocked;
 	e->anim = -1;
 	VectorCopy( c->pos, e->origin );
 	Chest( victim, e->pos );
@@ -737,14 +736,7 @@ static void Echo( const expCast_t *c, gentity_t *victim, qboolean lasting )
 	{	// (else it stays a free one)
 		g_entities[e->carrier].s.otherEntityNum = c->target;
 		g_entities[e->carrier].s.generic1 = Helps( BG_ExpForce_Net( c->net ) ) ? 0 : 1;
-		if ( lasting )
-		{
-			Land( e, Lasts( e, victim ) );
-		}
-		else
-		{
-			Finish( e, EFS_GONE );
-		}
+		Land( e, blocked ? 0 : Lasts( e, victim ) );
 	}
 }
 
@@ -784,6 +776,17 @@ static void Interrupt( gentity_t *victim, int ms )
 	}
 }
 
+/* his hands are needed elsewhere: what has left them goes on */
+static void CutOff( expCast_t *c, qboolean flying )
+{
+	if ( c->state == ECS_ACTIVE || ( c->state == ECS_TRAVEL && !flying ) )
+	{
+		EndPose( c );
+		return;
+	}
+	Drop( c );
+}
+
 void ExpForce_Cancel( gentity_t *ent, qboolean flying )
 {
 	int i;
@@ -802,14 +805,10 @@ void ExpForce_Cancel( gentity_t *ent, qboolean flying )
 	}
 	for ( i = 0; i < MAX_CASTS; i++ )
 	{
-		if ( casts[i].state != ECS_FREE && casts[i].caster == ent->s.number && ( casts[i].posed || flying ) )
+		// (one that waits for its strike no longer has his hands after a block)
+		if ( casts[i].state != ECS_FREE && casts[i].caster == ent->s.number && ( casts[i].posed || flying || casts[i].state == ECS_RELEASE ) )
 		{
-			if ( casts[i].state == ECS_ACTIVE || ( casts[i].state == ECS_TRAVEL && !flying ) )
-			{	// it has left his hands
-				EndPose( &casts[i] );
-				continue;
-			}
-			Drop( &casts[i] );
+			CutOff( &casts[i], flying );
 		}
 	}
 }
@@ -1493,9 +1492,9 @@ static void Affect( expCast_t *c, gentity_t *self, const expForceDef_t *d, genti
 		}
 		got = Strike( c, self, d, other, damage, heal, spent, &heard );
 		hit |= got;
-		if ( show && ( got || ( heard && hitSound[c->net] && other->inuse && other->client ) ) )
-		{
-			Echo( c, other, got );
+		if ( show && ( got || ( heard && other->inuse && other->client ) ) )
+		{	// (a bolt that his saber takes is seen too)
+			Echo( c, other, !got );
 		}
 	}
 	if ( hit && Entity( own, gen ) )
@@ -1716,23 +1715,47 @@ static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 	{
 		c->state = ECS_RELEASE;
 		c->stateEnd = level.time + wait;
+		if ( target )
+		{
+			Chest( target, c->end );
+		}
 		ShowState( c, EFS_RELEASE, wait );
 		return;
 	}
 	LetFly( c, self, d );
 }
 
-/* paid for, it waits for the strike. The rules of the moment count: nobody is hit who may not be any more, and a dead one casts nothing */
+/* in one frame: he was moved elsewhere */
+static qboolean Jumped( const vec3_t from, const vec3_t to )
+{
+	return DistanceSquared( from, to ) > 512.0f * 512.0f ? qtrue : qfalse;
+}
+
+/* paid for, it waits for the strike. The rules of the moment count: nobody is hit who may not be any more, and a dead one casts nothing.
+   After a block his hands are free, so ExpForce_Tick does not look at him */
 static void ReleaseFrame( expCast_t *c )
 {
 	const expForceDef_t	*d = BG_ExpForce_Net( c->net );
 	gentity_t			*self = Entity( c->caster, c->casterGen ), *target = Entity( c->target, c->targetGen );
+	vec3_t				at;
 
-	if ( !self || self->health <= 0 || ( target ? target->health <= 0 || ( target != self && !( Helps( d ) ? MayHelp( self, target ) : MayHurt( self, target, d ) ) )
+	if ( !self || self->health <= 0 || ExpForce_Held( self ) || BG_InKnockDown( self->client->ps.legsAnim )
+		|| self->client->ps.forceHandExtend == HANDEXTEND_KNOCKDOWN || self->client->ps.forceHandExtend == HANDEXTEND_CHOKE
+		|| ( target ? target->health <= 0 || ( target != self && !( Helps( d ) ? MayHelp( self, target ) : MayHurt( self, target, d ) ) )
 		: d->target != EFT_AIM ) )
 	{
 		Drop( c );
 		return;
+	}
+	if ( target )
+	{	// (who walks out of reach is still hit)
+		Chest( target, at );
+		if ( Jumped( at, c->end ) )
+		{
+			Drop( c );
+			return;
+		}
+		VectorCopy( at, c->end );
 	}
 	Chest( self, c->pos );
 	if ( level.time >= c->stateEnd )
@@ -1959,14 +1982,14 @@ void ExpForce_ClientCmd( gentity_t *ent, const usercmd_t *cmd )
 	if ( block )
 	{	// the block goes first. What is paid for goes on without his hands
 		c = Posed( ent );
+		e->waiting = 0;
 		if ( c && c->state == ECS_RELEASE )
 		{
 			EndPose( c );
-			e->waiting = 0;
 		}
-		else
+		else if ( c )
 		{
-			ExpForce_Cancel( ent, qfalse );
+			CutOff( c, qfalse );
 		}
 	}
 	c = Posed( ent );
@@ -2086,8 +2109,8 @@ static void Travel( expCast_t *c )
 	if ( target && target->health > 0 )
 	{	// it follows him, and takes as long as at the start
 		Chest( target, next );
-		if ( DistanceSquared( next, c->end ) > 512.0f * 512.0f && c->caster != ENTITYNUM_NONE )
-		{	// in one frame: he was moved elsewhere
+		if ( c->caster != ENTITYNUM_NONE && Jumped( next, c->end ) )
+		{
 			Finish( c, EFS_GONE );
 			return;
 		}

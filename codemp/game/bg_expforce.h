@@ -21,6 +21,7 @@
 #define EXPFORCE_ID				48
 #define EXPFORCE_FX				128
 #define EXPFORCE_NAMES			900			// characters in one of the three config strings with the ids
+#define EXPFORCE_AFTER_STRIKE	250			// ms that the hands stay after the strike, when recovery_ms ends earlier
 
 // The entity that shows a cast to the clients: ET_INVISIBLE with modelindex2 201; weapon = the power's number, modelindex = a number
 // that is new for each cast, clientNum = the caster and otherEntityNum2 = the target (ENTITYNUM_NONE = nobody), pos = when it began

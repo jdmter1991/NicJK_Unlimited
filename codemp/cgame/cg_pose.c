@@ -48,6 +48,7 @@ No pose.cfg: the head and neck bones (by name) turn by hand.
 ===========================================================================
 */
 #include "cg_local.h"
+#include "cg_swtorcast.h"
 #include "ghoul2/G2.h"
 
 extern int bgNumAllAnims;
@@ -2406,14 +2407,14 @@ void CG_PoseThink( centity_t *cent, const vec3_t rootAngles )
 
 	// a force power being cast (its upper body's animation one): the arm it reaches out with is aimed, eased in and out
 	{
-		int		shown = CG_TorsoAnimShown( cent );
+		int		shown = CG_TorsoAnimShown( cent ), clip = CG_SwtorCast_Arms( cent );	// clip: SWTOR's own cast is drawn (cg_swtorcast.c)
 		qboolean	dual = (qboolean)( CG_DualLightningAnim( cent, cent->currentState.torsoAnim ) >= 0 );
-		float	want = ( ( cg_poseLayers.integer & 256 ) && ( dual || P_CastAnim( shown ) )
+		float	want = ( ( cg_poseLayers.integer & 256 ) && ( clip >= 0 ? clip : ( dual || P_CastAnim( shown ) ) )
 						 && ( s->castArm[0] >= 0 || s->castArm[1] >= 0 ) ) ? 1.0f : 0.0f;
 		float	k_ = dt * ( want > pe->castW ? 12.0f : 6.0f );
 		if ( want > 0 )
 		{	// (the game casts with its off hand - its left; a grip that throws with its right; both hands with both)
-			pe->castArms = ( shown == BOTH_FORCEGRIP3 || shown == BOTH_FORCEGRIP3THROW ) ? 2
+			pe->castArms = clip > 0 ? clip : ( shown == BOTH_FORCEGRIP3 || shown == BOTH_FORCEGRIP3THROW ) ? 2
 				: ( dual || ( shown >= BOTH_FORCE_2HANDEDLIGHTNING && shown <= BOTH_FORCE_2HANDEDLIGHTNING_RELEASE ) ) ? 3 : 1;
 		}
 		pe->castW += ( want - pe->castW ) * ( k_ > 1 ? 1 : k_ );

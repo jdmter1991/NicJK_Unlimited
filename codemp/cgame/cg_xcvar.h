@@ -233,6 +233,7 @@ XCVAR_DEF( cg_drainFX,							"1",	NULL,					CVAR_NONE ) // Niksata Edit
 // NicJK: the game's own lightning and drain drawn as SWTOR effects, where they are installed (a "cosmetic" block of ext_data/forceabilities).
 // 0 = as always, 1 = the set "default", 2 = the set "custom". Only the look
 XCVAR_DEF( cg_swtorForceVisuals,				"0",	NULL,					CVAR_ARCHIVE )
+XCVAR_DEF( cg_expandedForceAnims,				"1",	NULL,					CVAR_ARCHIVE )	// the casts of the expanded Force powers: 1 = SWTOR's own clips on models whose skeleton file has them, 0 = always the game's animations
 XCVAR_DEF( cg_expandedForceHud,					"1",	NULL,					CVAR_ARCHIVE )	// on servers with expanded Force powers. 1 = the line of the one chosen or in use, 2 = also the quick slots
 XCVAR_DEF( cg_expandedForceSelected,			"",		NULL,					CVAR_ARCHIVE )	// the one chosen last
 XCVAR_DEF( cg_expandedForceWheelUse,			"0",	NULL,					CVAR_ARCHIVE )	// letting go of +expandedforcewheel also uses it

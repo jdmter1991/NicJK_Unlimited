@@ -162,7 +162,7 @@ ability swtor_chain_lightning
 	anim_cast_speed	2
 	anim_release	BOTH_FORCE_2HANDEDLIGHTNING
 	anim_release_from	90
-	anim_release_ms	110
+	anim_release_ms	180
 	anim_hand		both
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
@@ -556,7 +556,7 @@ ability swtor_unnatural_preservation
 	anim_cast		BOTH_TOSS1	// for fp_force_lift_end
 	anim_cast_from	1230
 	anim_cast_speed	60
-	anim_cast_ms	220
+	anim_cast_ms	170
 	anim_loop		BOTH_ENGAGETAUNT
 	anim_loop_from	330
 	anim_loop_speed	170

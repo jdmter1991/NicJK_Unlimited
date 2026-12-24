@@ -76,6 +76,7 @@ What lasts on somebody:
 | `bind mouse3 "+expandedforcewheel"` | the wheel: hold the key, choose with the mouse, let go. You keep walking. First the quick slots, then the powers by category; the keys of `expandedforcenext` and `expandedforceprev` turn its pages. An open menu, the console, the chat or death close it without a choice |
 | `cg_expandedForceWheelUse 1` | letting go of the wheel also uses the power once |
 | `cg_expandedForceHud` | 0 = nothing, 1 = a line with the chosen power, its cooldown and the cast bar, 2 = also the quick slots at the bottom |
+| `cg_expandedForceAnims` | 1 (default) = SWTOR's own cast animations on models whose skeleton file has them ("SWTOR's own clips" below), 0 = always the game's. Only what you see |
 | `cg_expandedForceSelected` | the power chosen last; the game writes it |
 | `cg_swtorForceVisuals 1` | the game's own Lightning and Drain look like SWTOR's, on any server. Only the look. 2: as in your own `cosmetic custom` block (below), the rest as with 1 |
 
@@ -90,11 +91,13 @@ At least 500 ms lie between two beginnings. A key that goes down while the last 
 Blocking with the saber ends what the hands do. A projectile that has left them flies on, also when its caster blocks, dies or is teleported.
 
 Some powers strike a moment after their cast bar is full, when SWTOR's animation does. They are paid for then, and their cooldown runs. In that
-moment (0.2 to 0.7 s) nothing interrupts them any more and a block only frees the hands; but if the caster dies, is stunned, knocked down or teleported, or
-the target is gone or may not be hurt any more, nothing happens and what it cost is lost.
+moment (0.2 to 0.7 s) nothing interrupts them any more and a block only frees the hands; but if the caster dies, is stunned, gripped, knocked down or teleported,
+also after a block, or the target is gone, was moved elsewhere (more than 512 units at once) or may not be hurt any more, nothing happens and what it cost is
+lost. A target that walks out of reach in that time is still hit.
 
 Where SWTOR's effects are shown (`cg_swtorFX 1`, and the package has some of that power) SWTOR's sounds are heard and the game's own are not, and a hit
-shows no electric shell of the game. Without them all sounds as before. A sound that the package lacks is silent and named once in the console.
+of a lightning power shows no electric shell of the game; that of the game's own Lightning stays. Without them all sounds as before, and also with a package from
+before it had sounds (`audio_ability_general_dummy` is missing). A single sound that the package lacks is silent and named once in the console.
 `cg_screenShake 2`: Force Scream and Project shake the view of who casts them, as in SWTOR; 1 and 0 leave that away.
 
 Bots and NPCs heal below 60 % of their health, put a shield on themselves when an enemy is near, and do not hold or burn who is held or burns.
@@ -241,7 +244,7 @@ from it) or `nicjk` (ours). One without it is an error.
 |---|---|
 | `caster`, `projectile`, `impact`, `target`, `end`, `release`, `arc` | a native effect: its path or a short name of `ext_data/swtorfx.cfg`, then a delay in ms if it has one |
 | `fallback <one of these> "<effect>"` | an effect of the game where the native one is not installed. For an `impact` that names no native one: where nothing native shows the hit, that is no `arc`, no `target` and no projectile that flies by itself |
-| `again <caster, projectile or target> <ms>` | that effect starts again each time so long after its beginning: for one that ends by itself before the power does |
+| `again <caster, projectile or target> <ms>` | that effect starts again each time so long after its beginning: for one that ends by itself before the power does. With `over_ms` also at its very end, where the last tick is |
 | `stop <place> <ms>` | that effect ends so long after its beginning |
 | `from <caster or arc> target` | that effect runs from the target to the caster |
 | `from impact first` | on every further victim the impact comes from the first one |
@@ -249,7 +252,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `flies <speed>` | for a power that hits at once: its `projectile` flies all the same, only to be seen, and the `impact` waits for it |
 | `once <arc or impact>` | not for further victims |
 | `needs_hit impact` | no impact when a saber or Absorb took all of it |
-| `sound <moment> "<event>" [ms] [caster or target] [loop]` | an event of SWTOR that the record of the power names, 8 at most. The moment: `caster` = the key press, `release` = the end of the cast, `impact` = the hit, `target` = when it holds him; the first two are heard at the caster, the others at the target, unless the line says so. `loop`: it ends with the cast, one of `release` with the hit |
+| `sound <moment> "<event>" [ms] [caster or target] [loop]` | an event of SWTOR that the record of the power names, 8 at most. The moment: `caster` = the key press, `release` = the end of the cast, `impact` = the hit, `target` = when it holds him; the first two are heard at the caster, the others at the target, unless the line says so. Two lines that are alike but for that are one sound when he uses it on himself. `loop`: it ends with the cast, one of `release` with the hit |
 | `shake <caster or release> <strength> <ms> [delay]` | the caster's own view, 2 at most. The strength is the record's |
 | `param <place> <name> "<value>"` | a value for that effect, as its file names it. Of several words one is taken, the same on all clients; a name with `@` takes the whole text |
 | `moves` | `self`: the projectile effect flies by itself; `host`: the client carries its beginning along; `both`: its beginning and its end |
@@ -258,7 +261,7 @@ from it) or `nicjk` (ours). One without it is an error.
 
 `caster` plays from the beginning of the cast, `release` once when the power leaves the hand, `arc` once from the caster to the victim when it
 hits, `impact` where it hits, `target` on the victim, `end` on the caster after a channel. With several victims each has its own `arc`,
-`impact` and `target`, but for `once`. When very many are hit at once, the last ones have the damage without the picture.
+`impact` and `target`, but for `once`; also a victim whose saber or Absorb takes it has the `arc` and the `impact`, unless `needs_hit`. When very many are hit at once, the last ones have the damage without the picture.
 
 With a stun, root, slow, shield or damage over time, `target` stays as long as the last of them, and `end` is played on the victim when it is
 over. Who comes later sees `target` too.
@@ -286,8 +289,10 @@ of the two side by side. For the 26 powers with an animation that angle is now 3
   beginning, at their own speed; the times, hits and rules are the same.
 - Who runs or jumps keeps his legs, only the upper body casts. Who stands still plays the animation with the whole body, so his feet may move a little.
 - On the bodies of SWTOR a cast that belongs to one hand stays on one hand when he holds no saber, where the game's own lightning is shown with both.
-  With two lit sabers it is shown with both blades held out, as the game's.
+  With two lit sabers it is shown with both blades held out, as the game's, unless SWTOR's own clip is drawn.
 - A model whose set has a motion of its own in the place of an animation shows that one as it is.
+- The place and the speed count for as long as his hands are in the cast: until another animation is on him after the strike, or until the end of the pose and 150 ms.
+  What the power gave may last much longer; the game's own Push or a swing with the same animation is then shown as it always is.
 
 `hand` says on which hand of the caster the effects sit in SWTOR's files, `anim_hand` which one the animations stretch out. An effect always
 stays where its file has it. If the two differ, another animation has to be found. All shipped powers cast with the left hand, as the game does; Force
@@ -297,6 +302,32 @@ The comment behind each `anim_cast` names SWTOR's animation. For Dark Blast, For
 the power names it. Inferred from the name of a state or of a group: those of Lightning Strike, Chain Lightning and Crushing Darkness while they
 load, all of Thundering Blast, the end of Crushing Darkness, Mind Crush, the loop of Disturbance, Volt Rush. The cinematic Dark Blast has no
 record of its own and takes that of the other two.
+
+### SWTOR's own clips
+
+A client draws SWTOR's animation in place of the game's where the skeleton file of the model has it. NicJK ships no such file. The server knows
+nothing of it: poses, times and hits are the same for everybody, and a model without the clips shows the animations above.
+
+- `swtor_casts.cfg` beside the skeleton file (`models/players/<set>/_humanoid.gla`) says where they are, behind the frames that `animation.cfg`
+  knows. Seven words a line, `//` begins a comment: the clip's name (under 48 characters), its first frame, how many, `0` (goes round) or `-1` (once),
+  frames a second (`19.6875` is allowed), the ms at which it strikes (`233,1200` if more than once, `-1` = not known), the leading hand
+  (`left right both none`). At most 160 clips, in the order of their frames.
+- The last clip has to end where the skeleton file ends. If it does not, the skeleton is that of another package and the whole file is left out, as it is
+  with any other mistake in it: one message, and the game's animations. So both files belong into one package.
+- A model with a skeleton of its own has the clips as named animations of its `animation.cfg`.
+- Which power plays which clips: the table `powers` in `cg_swtorcast.c`. A power draws all of its clips or none.
+- The start, then the loop, then the clip with the strike, laid so that its strike falls on the end of the wind-up and `release_ms`. A power without a wind-up
+  begins its clip with the key. A clip that has less time than it needs runs faster, twice at most; the one of Volt Rush runs a
+  little slower (433 ms in 500). A channel has a start, a loop and an end, of which `recovery_ms` shows 300 ms. Taken up in 120 ms, 50 from one clip to the next.
+- Only while the server has the power's animation on him: a knockdown, a stun, death, a saber lock end it at once, with the game's own blend. Where it is let go while
+  the server's animation stays (the switch in the middle of a cast, or a power without clips right after one with), the game's pose comes without a blend. Fighters under the rules of ROTS
+  never show one. After the strike it ends with his hands, as above, also when an older power of his still lasts on somebody. Who runs keeps his legs; who stands plays it with the whole body.
+- Who comes into sight when the power has already hit after a flight sees the game's animation: when it left the hand is not known.
+- Who is stunned by Electrocute shows SWTOR's shock (that its state plays this clip is inferred), but the game's choke when he is gripped. For Force Stun it is not known which clip
+  the victim plays, so he keeps the game's animation.
+- The cinematic Dark Blast keeps the game's animation: its arm stays out for a second after the release, SWTOR's clip takes it back.
+- With two lit sabers the clip is drawn as well.
+- An effect stays on the bone that its file names. On models with a skeleton of their own the arm is aimed from 200 ms before the strike, not while it loads.
 
 ## Between the modules
 
@@ -349,7 +380,7 @@ record of its own and takes that of the other two.
 - In the same way: the look of the game's own Lightning and Drain with a target that changes, `cg_swtorFX` switched off and on during a map, all places
   for effects taken, the reach of each level. Its picture in the game with these changes: not seen yet.
 - In the same way: each power with `release_ms` pays at the end of its cast and strikes at its moment, near and far; what happens to it when he is interrupted,
-  blocks, dies, is stunned or teleported, or when either leaves; SWTOR's sounds and the game's never together, each once, a loop ends with the cast; one
+  blocks, dies, is stunned or teleported, also after a block, or when either leaves or the target is moved away; SWTOR's sounds and the game's never together, each once, a loop ends with the cast; one
   wave and one pair of bolts with several victims; the flight of Disruption, also after its entity is gone; the shakes only for the caster.
 - Not seen or heard in the game yet: all of that.
 - Not seen in the game yet: menus, bar and wheel. That the bar at y 446 is free of the game's own displays is inferred from their positions.
@@ -360,9 +391,15 @@ record of its own and takes that of the other two.
   strikes is out at most 100 ms before and 65 ms after SWTOR's (moved by 120 ms either way none would gain more than 1.5 degrees), one foot at least stays
   on the ground, what is held moves, a lit saber stays out of the body, and the feet stay in the stance, but for the game's own lightning with both hands. Not seen in the game yet.
 
+- SWTOR's own clips. In the same way, with the tables of nine skeleton files: each power on each at 20, 60 and 250 frames a second; the strike of the clip
+  within 60 ms of the server's; legs and body in step; set once for each part; a second cast at once, a knockdown, death, ROTS, the switch, the powers
+  switched off, a cast seen from its middle, one whose entity is gone, the game's own animation while a cast still lasts, a new cast over one that lasts, the own player, NPCs, skeletons of their own; 20000 damaged tables. The hand of the effect
+  is the leading hand of the clip, or it has both, for every power but Thundering Blast (effects on both, the left one throws). Measured on the frames of one body:
+  that hand is out at the strike; in Telekinetic Throw SWTOR holds it up with a bent elbow. Not seen in the game yet.
+
 ## Not there yet
 
-SWTOR's own cast animations on the client (the powers use those of the game that come nearest), legs that stay in the stance while he stands and casts,
+Clips for the powers that are not shipped, a clip for the victims of Force Stun and Telekinetic Throw, legs that stay in the stance while he stands and casts,
 sets of quick slots for each class, a choice of the class by the
 player, `cg_swtorForceVisuals` for other powers than Lightning and Drain,
 pictures of the powers in the package that `tools/swtorfx` makes.
