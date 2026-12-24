@@ -128,6 +128,7 @@ typedef struct rotsBot_s {
 	int			placeTime;
 	qboolean	shares;				// others have places around the same enemy
 	float		bearing;			// from the enemy to this one, degrees
+	int			round;				// the way round the enemy to the quarter: 1 or -1
 } rotsBot_t;
 
 static rotsBot_t bots[MAX_GENTITIES];		// NPCs too
@@ -918,7 +919,7 @@ static void Walk_To( const rotsBot_t *bot, usercmd_t *cmd, float to, float dista
 {
 	const gentity_t	*self = &g_entities[bot - bots];
 	const float		turn = DEG2RAD( to - bot->bearing );
-	float			ahead = bot->range - distance * cosf( turn ), right = -distance * sinf( turn );		// he looks at the enemy
+	float			ahead = bot->range - distance * cosf( turn ), right = distance * sinf( turn );		// he looks at the enemy
 	const float		way = sqrtf( ahead * ahead + right * right );
 	const float		yaw = DEG2RAD( bot->bearing + 180.0f );
 	vec3_t			from, there;
@@ -951,10 +952,19 @@ static void Walk_To( const rotsBot_t *bot, usercmd_t *cmd, float to, float dista
 
 // 0x186A20: to the middle of the own quarter, half as far away as now but not closer than a third of the zone. Whose quarter
 // is on the other side goes round the enemy, not through him.
-static void Walk_Round( const rotsBot_t *bot, usercmd_t *cmd, float zone )
+static void Walk_Round( rotsBot_t *bot, usercmd_t *cmd, float zone )
 {
-	const float	turn = From_Quarter( bot );
+	float		turn = From_Quarter( bot );
 	const float	distance = Q_max( 0.35f * zone, 0.5f * bot->range );
+
+	if ( fabsf( turn ) < 120.0f || !bot->round )
+	{
+		bot->round = turn < 0.0f ? -1 : 1;
+	}
+	else if ( turn * bot->round < 0.0f )
+	{	// right across both ways are as long: he keeps to the one he has begun
+		turn += 360.0f * bot->round;
+	}
 
 	if ( fabsf( turn ) > 60.0f )
 	{

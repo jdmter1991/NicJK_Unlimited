@@ -850,6 +850,62 @@ static void Check_Ways( rotsData_t *data ) {
 	printf( "ways and enemies looked at\n" );
 }
 
+// An open floor.
+static void Open_Trace( trace_t *out, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int pass, int mask,
+	int capsule, int lod, int radius ) {
+	(void)mins; (void)maxs; (void)pass; (void)mask; (void)capsule; (void)lod; (void)radius;
+	memset( out, 0, sizeof( *out ) );
+	VectorCopy( end, out->endpos );
+	out->fraction = end[2] < start[2] ? 0.5f : 1.0f;
+	out->entityNum = ENTITYNUM_NONE;
+}
+
+// From every side to every quarter: a fighter who only walks gets there within three seconds and never through the target.
+static void Check_Walk_Round( void ) {
+	int		from, place, step, worst = 0;
+
+	import.Trace = Open_Trace;
+	trap = &import;
+	g_entities[1].client = &clients[1];
+	g_entities[1].s.number = 1;
+	for ( from = 0; from < 360; from += 5 ) {
+		for ( place = 1; place <= 4; place++ ) {
+			float	nearest = 1000.0f;
+			vec3_t	at;
+
+			memset( bots, 0, sizeof( bots ) );
+			firstQuarter[20] = 300.0f;
+			bots[1].enemy = 21;
+			bots[1].place = place;
+			VectorSet( at, 150.0f * cosf( DEG2RAD( (float)from ) ), 150.0f * sinf( DEG2RAD( (float)from ) ), 0.0f );
+			for ( step = 0; step < 120; step++ ) {
+				usercmd_t	cmd;
+				float		yaw;
+
+				memset( &cmd, 0, sizeof( cmd ) );
+				VectorCopy( at, clients[1].ps.origin );
+				bots[1].range = sqrtf( at[0] * at[0] + at[1] * at[1] );
+				bots[1].bearing = RAD2DEG( atan2f( at[1], at[0] ) );
+				nearest = Q_min( nearest, bots[1].range );
+				if ( fabsf( From_Quarter( &bots[1] ) ) <= 15.0f ) {
+					break;
+				}
+				Walk_Round( &bots[1], &cmd, 200.0f );
+				yaw = DEG2RAD( bots[1].bearing + 180.0f );		// he looks at the target; right is clockwise of ahead
+				at[0] += ( cosf( yaw ) * cmd.forwardmove + sinf( yaw ) * cmd.rightmove ) / 127.0f * 250.0f * 0.025f;
+				at[1] += ( sinf( yaw ) * cmd.forwardmove - cosf( yaw ) * cmd.rightmove ) / 127.0f * 250.0f * 0.025f;
+			}
+			worst = Q_max( worst, step );
+			if ( step == 120 || nearest < 50.0f ) {
+				Fail( "from %d degrees to quarter %d: %.0f degrees to go after %.1f s, nearest %.0f", from, place,
+					From_Quarter( &bots[1] ), step * 0.025f, nearest );
+			}
+		}
+	}
+	printf( "into the quarters from every side: at most %.1f s\n", worst * 0.025f );
+	memset( bots, 0, sizeof( bots ) );
+}
+
 // Six around one target: so many at work as the class allows, each in a quarter of his own; a closer one takes over.
 static void Check_Places( void ) {
 	static const int	most[] = { 4, 2, 1 };
@@ -911,6 +967,7 @@ int main( int argc, char **argv ) {
 		Check_Lock( data );
 		Check_Word();
 		Check_Places();
+		Check_Walk_Round();
 		Check_Two_Defences( data );
 		Check_Heal( data );
 		Check_Own_Force( data );
