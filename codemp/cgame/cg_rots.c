@@ -306,6 +306,7 @@ static const rotsSim_t *Others_Sim( const centity_t *cent, int cls, float yaw )
 	memset( sim, 0, sizeof( *sim ) );
 	sim->entity = (uint16_t)cent->currentState.number;
 	sim->cls = (uint8_t)cls;
+	sim->size = (uint16_t)cent->currentState.iModelScale;
 	sim->slot = (uint16_t)number;
 	sim->clip = slot->clip;
 	sim->row = slot->row;
@@ -442,7 +443,7 @@ static qboolean Past_At( int entity, int time, pastBody_t *out )
 static void Env_Self( int entity, rotsOther_t *out )
 {
 	const playerState_t	*ps = &cg.predictedPlayerState;
-	const float			scale = own.pm.data->classes[own.sim.cls].scale * ROTS_UNIT;
+	const float			scale = BG_RotsSize( own.pm.data, &own.sim ) * ROTS_UNIT;
 
 	memset( out, 0, sizeof( *out ) );
 	out->entity = entity;
@@ -496,9 +497,11 @@ static qboolean Env_Other( void *user, int entity, rotsOther_t *out )
 	{
 		const rotsClass_t	*c = &Data()->classes[cls];
 
+		const float			size = cent->currentState.iModelScale ? cent->currentState.iModelScale * 0.01f : c->scale;
+
 		out->sim = Others_Sim( cent, cls, body.yaw );
-		out->radius = c->bodyRadius * c->scale * ROTS_UNIT;
-		out->height = c->bodyHeight * c->scale * ROTS_UNIT;
+		out->radius = c->bodyRadius * size * ROTS_UNIT;
+		out->height = c->bodyHeight * size * ROTS_UNIT;
 	}
 	return qtrue;
 }

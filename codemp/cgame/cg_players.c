@@ -12033,6 +12033,9 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 
 	saberEnt = &cg_entities[cent->currentState.saberEntityNum];
 	saberLen = client->saber[saberNum].blade[bladeNum].length;
+	if ( ( cent->currentState.eFlags & EF_ROTS_COMBAT ) && cent->currentState.iModelScale > 0 ) {
+		saberLen *= cent->currentState.iModelScale / 100.0f;	// NicJK: the blade of a ROTS fighter grows with him, as in the original; so do his hits
+	}
 
 	if (saberLen <= 0 && !dontDraw)
 	{ //don't bother then.

@@ -52,25 +52,30 @@ class Variants(unittest.TestCase):
         seq = lambda name, owner, slot, events=(): dict(name=name, owner=owner, classes=[owner], slot=slot, func=1, anim='clip', events=list(events))
         info = lambda index: dict(index=index, parent=None, init=[['set', variants._own('2DE'), 1]], slots=[], handlers={'StateManager': []})
         anakin = {**info(0), 'init': [['set', variants._own('2DE'), ['not', ['call', '2BC120']]], ['set', variants._own('2DD'), ['call', '2BC120']]]}
-        self.program = {'classes': {'Anakin': anakin, 'CinDrallig': info(1)}, 'helpers': {}, 'sequences': [
+        anakin['slots'] = [[7, 'Idle', 1, 'clip']]
+        cin, mace = {**info(1), 'slots': [[7, 'Idle', 1, 'c'], [13, 'StrafeI', 1, 'c'], [14, 'WalkF', 1, 'c']]}, {**info(2), 'slots': [[13, 'StrafeI', 1, 'mace_guard']]}
+        self.program = {'classes': {'Anakin': anakin, 'CinDrallig': cin, 'Mace': mace}, 'helpers': {}, 'sequences': [
             seq('FO_Cin', 'CinDrallig', 5, [way('ValorAtk1_Cin')]), seq('FO_Cin_GU', 'CinDrallig', 6, [way('ValorAtk1_Cin')]),
             seq(variants._LUNGE, 'Anakin', 718)]}
         row = {'name': variants._LUNGE}
         self.tables = {'attack': {'anakin': {'rows': [row, {'name': 'x'}]}, 'cindrallig': {'rows': []}},
                        'react': {'anakin': [{'moves': {variants._LUNGE: '3', 'x': '4'}, 'rules': [{'Move': '3,4'}, {'Move': '4'}, {'Move': '!'}]}]}}
-        self.clips = {'clip': SimpleNamespace(hips={'Anakin': 1.0})}
+        self.clips = {'clip': SimpleNamespace(hips={'Anakin': 1.0}), 'mace_guard': SimpleNamespace(hips={'Mace': 2.0})}
 
     def test_chancellor(self):
         before = copy.deepcopy(self.program)
         with mock.patch.object(variants, '_lightning', side_effect=lambda code: code):
             variants.add(self.program, self.tables, self.clips)
-        self.assertEqual(self.program['classes'][variants.DARK_CIN]['index'], 2)
+        self.assertEqual(self.program['classes'][variants.DARK_CIN]['index'], 3)
         self.assertEqual(self.program['classes'][variants.CHANCELLOR]['parent'], variants.DARK_CIN)
         ways = {c: [s['events'][0]['to'][1] for s in self.program['sequences'] if c in s['classes'] and s['events']] for c in self.program['classes']}
         self.assertEqual(ways[variants.CHANCELLOR], [variants._LUNGE] * 2)
         self.assertEqual(ways['CinDrallig'], ['ValorAtk1_Cin'] * 2)          # nobody else changes
         self.assertEqual(ways[variants.DARK_CIN], ['ValorAtk1_Cin'] * 2)
         self.assertEqual(self.program['classes']['CinDrallig'], before['classes']['CinDrallig'])
+        self.assertEqual([s[3] for s in self.program['classes'][variants.CHANCELLOR]['slots'][:3]], ['clip', 'mace_guard', 'c'])       # stands, guards
+        self.assertEqual([s[3] for s in self.program['classes'][variants.DARK_CIN]['slots']], ['c'] * 3)
+        self.assertEqual(self.clips['mace_guard'].hips[variants.CHANCELLOR], 2.0)
         self.assertEqual([len(s['rules']) for s in self.tables['react']['chancellor']], [2])
         self.assertEqual(self.tables['attack']['cindrallig']['rows'], [])
 
@@ -79,7 +84,7 @@ class Variants(unittest.TestCase):
         with mock.patch.object(variants, '_lightning', side_effect=lambda code: code):
             variants.add(self.program, self.tables, self.clips)
         made = self.program['classes'][variants.DARK_ANAKIN]
-        self.assertEqual((made['index'], made['parent']), (4, 'Anakin'))
+        self.assertEqual((made['index'], made['parent']), (5, 'Anakin'))
         self.assertEqual(made['init'], [['set', variants._own('2DE'), 0], ['set', variants._own('2DD'), 1]])      # lightning, no stun
         self.assertEqual(self.program['classes']['Anakin'], before)
         self.assertIn(variants.DARK_ANAKIN, next(s for s in self.program['sequences'] if s['classes'][0] == 'Anakin')['classes'])

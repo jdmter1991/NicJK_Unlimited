@@ -83,7 +83,7 @@ float	BG_RotsShownFrame( const rotsData_t *data, const rotsSim_t *sim, float par
 float	BG_RotsShownYaw( const rotsSim_t *sim, float part );
 
 // height of a class above the origin of the player; the box and the view are made of it
-int		BG_RotsStandHeight( const rotsClass_t *cls );
+int		BG_RotsStandHeight( const rotsData_t *data, const rotsSim_t *sim );
 
 // for rotsEnv_t
 float		BG_RotsGround( void *user, const vec3_t origin, float reach );

@@ -3,7 +3,8 @@
 A bone takes the turn that the matching part of the body has in the game, not the numbers of the game's bone: the rest
 poses differ (ja_rest.py), so what counts is where a limb points. Then the places are put right:
 
-  feet    stand exactly where they stand in the game; the knees bend a little more or less for it
+  feet    stand exactly where they stand in the game; the knees bend a little more or less for it. Where the toes of the game's
+          foot bend, ours is lifted less at the heel
   hands   stay where they are in the game, seen from the chest; the elbow keeps its side, and where an arm is too short
           for a stretched blow the shoulder gives way
   blade   the bone of the hilt takes the game's own track of the weapon, so its direction is that of the game
@@ -19,6 +20,7 @@ from .native import FLOOR
 HANDS = (('r', RIGHT_HAND), ('l', LEFT_HAND))
 LOOSE = 14.0                   # a weapon farther from the wrist than this has left the hand; it is shown in the hand instead
 REACH = 0.9995                 # an arm or leg is never straighter than this part of its length
+BENT = 0.08                    # a knee that stands out from the line of its leg by this part of the leg's length shows itself where it points
 MIRROR = np.diag([-1.0, 1, 1])
 
 
@@ -167,16 +169,55 @@ class Mover:
             weapon = multiply(hand, self.grips[side][None])
         out[:, number[side + 'hang_tag_bone']] = multiply(weapon, invert(self.hilts[side])[None])
 
+    @staticmethod
+    def _flatter(turns, tip, resting, fits):
+        """The turns of a foot, its tip [ticks, 3] raised as little as is enough for fits(turns), at most until the
+        foot is flat. resting: the tip of a flat foot"""
+        down = lambda way: np.arctan2(-way[..., 2], np.linalg.norm(way[..., :2], axis=-1))
+        level = (down(tip) - down(resting)).clip(0)
+        across = np.stack([-tip[:, 1], tip[:, 0], 0 * tip[:, 0]], 1)
+        across = across / np.maximum(np.linalg.norm(across, axis=1, keepdims=True), 1e-9)
+        raised = lambda part: ghoul2._rotations(np.concatenate([np.cos(part * level / 2)[:, None], -across * np.sin(part * level / 2)[:, None]], 1)) @ turns
+        low, high = np.zeros(len(turns)), np.ones(len(turns))
+        high = np.where(fits(turns), 0, high)
+        for _ in range(12):
+            middle = (low + high) / 2
+            good = fits(raised(middle))
+            low, high = np.where(good, low, middle), np.where(good, middle, high)
+        return raised(high)
+
+    def _front(self, side, moves):
+        """[ticks, 3] where the knee points. A bent knee shows it. Of a straight one only the thigh knows it: there the knee of our leg,
+        which is seldom quite as straight, would else swing out to any side for a picture."""
+        rest = self.rest
+        thigh, knee, foot = (rest.source[side + bone] for bone in ('femurYZ', 'tibia', 'talus'))
+        hip, middle, ankle = _apply(moves[:, thigh], rest.bind[thigh]), _apply(moves[:, knee], rest.bind[knee]), _apply(moves[:, foot], rest.carry[side + 'talus'].point)
+        line = ankle - hip
+        far = np.linalg.norm(line, axis=1, keepdims=True)
+        out = middle - hip
+        out = out - (out * line).sum(1, keepdims=True) / far ** 2 * line
+        size = np.linalg.norm(out, axis=1, keepdims=True)
+        turns = moves[:, thigh, :, :3]
+        ahead = (np.swapaxes(turns, 1, 2) @ out[..., None])[..., 0].sum(0)               # as the thigh sees it: the same in all pictures
+        ahead = ahead / np.linalg.norm(ahead) if np.linalg.norm(ahead) > 1e-3 * len(moves) else np.array([0.0, -1, 0])
+        part = np.clip(size / (BENT * far), 0, 1)
+        part = part * part * (3 - 2 * part)
+        return part * out / np.maximum(size, 1e-9) + (1 - part) * (turns @ ahead)
+
     def _leg(self, side, moves, out, put, joint):
         rest, number = self.rest, self.humanoid.number
-        foot, knee = rest.source[side + 'talus'], rest.source[side + 'tibia']
+        foot = rest.source[side + 'talus']
         hip = _apply(out[:, number['pelvis']], joint(side + 'femurYZ'))
         turns = self._turn(moves, side + 'talus')
         ankle = _apply(moves[:, foot], rest.carry[side + 'talus'].point)
-        # our foot has no toes that bend: where the tip would dip into the floor the ankle rises
+        # our foot has no toes that bend: where the tip would dip into the floor the heel is lifted less, so that the leg keeps its
+        # pose. Only what is then still missing lifts the ankle
         points, bones = self.soles[side]
         theirs = np.stack([_apply(moves[:, b], p)[:, 2] for p, b in zip(points, bones)]).min(0)
-        ours = np.stack([(turns @ (rest.carry[side + 'talus'].turn @ (p - rest.carry[side + 'talus'].point)))[:, 2] for p in points]).min(0) + ankle[:, 2]
+        arms = [rest.carry[side + 'talus'].turn @ (p - rest.carry[side + 'talus'].point) for p in points]
+        lowest = lambda turned: np.stack([(turned @ arm)[:, 2] for arm in arms]).min(0) + ankle[:, 2]
+        turns = self._flatter(turns, turns @ arms[-1], points[-1] - rest.carry[side + 'talus'].point, lambda turned: lowest(turned) >= theirs - 1e-3)
+        ours = lowest(turns)
         ankle = ankle + np.maximum(theirs - ours, 0)[:, None] * [0, 0, 1]
         first = np.linalg.norm(joint(side + 'tibia') - joint(side + 'femurYZ'))
         second = np.linalg.norm(joint(side + 'talus') - joint(side + 'tibia'))
@@ -185,7 +226,7 @@ class Mover:
         missing = np.maximum(far - REACH * (first + second), 0)
         self.given[side + 'leg'] = float(missing.max())
         ankle = ankle - missing * line / far
-        ours = bend(hip, ankle, first, second, _apply(moves[:, knee], rest.bind[knee]))
+        ours = bend(hip, ankle, first, second, hip + self._front(side, moves))
         for bone in ('femurYZ', 'femurX'):
             old = self._turn(moves, side + bone)
             along = joint(side + 'tibia') - joint(side + 'femurYZ')
@@ -200,9 +241,10 @@ class Mover:
     def compare(self, moves, weapons, final, way=None):
         """How far the finished frames are from the game. final: as the engine unpacks them. Degrees and units.
         blade: direction, held: place of the hilt seen from the chest, sole: ball of a standing foot on the floor,
-        slide: how much more a standing foot slides from frame to frame than in the game, floor: how far a foot is under it"""
+        slide: how much more a foot that stands flat slides from frame to frame than in the game, floor: how far a foot is under it,
+        roll: how far the ball moves while the heel is lifted over it, which our foot without toes that bend cannot do on the spot"""
         rest, number, floor = self.rest, self.humanoid.number, [0, 0, FLOOR]
-        out = {'blade': 0.0, 'held': 0.0, 'sole': 0.0, 'slide': 0.0, 'floor': 0.0}
+        out = {'blade': 0.0, 'held': 0.0, 'sole': 0.0, 'slide': 0.0, 'roll': 0.0, 'floor': 0.0}
         chest = multiply(multiply(final[:, number['thoracic']], rest.carry['thoracic'].rigid()), invert(moves[:, rest.source['thoracic']]))
         for side, weapon in weapons.items():
             made = multiply(final[:, number[side + 'hang_tag_bone']], self.hilts[side][None])
@@ -217,10 +259,14 @@ class Mover:
             low = np.stack([_apply(final[:, number[side + 'talus']], carry.places(p[None])[0])[:, 2] + FLOOR for p in points]).min(0)
             low_theirs = np.stack([_apply(moves[:, b], p)[:, 2] for p, b in zip(points, bones)]).min(0)
             stands = theirs[:, 2] < 1.2
+            flat = stands & (_apply(moves[:, bones[0]], points[0])[:, 2] < 1.2)
             if stands.any():
                 away = (ours - theirs)[:, :2]
-                out['sole'] = max(out['sole'], float(np.linalg.norm(away[stands], axis=1).max()))
-                both = stands[1:] & stands[:-1]
+                length = np.linalg.norm(away, axis=1)
+                out['roll'] = max(out['roll'], float(length[stands].max()))
+                if flat.any():
+                    out['sole'] = max(out['sole'], float(length[flat].max()))
+                both = flat[1:] & flat[:-1]
                 if both.any():
                     out['slide'] = max(out['slide'], float(np.linalg.norm(np.diff(away, axis=0)[both], axis=1).max()))
             out['floor'] = max(out['floor'], float((np.minimum(low_theirs, 0) - low).max()))

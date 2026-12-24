@@ -1557,7 +1557,22 @@
    "BOTH_WALKBACK1": {"clip": "mace_nav_walk", "loop": true, "back": true, "steps": true, "physics": true, "speed": 1.35, "why": "the walk played backwards; the game has no own clip; the feet make 53 u/s"},
    "BOTH_WALKBACK2": {"clip": "mace_nav_stalkf", "loop": true, "back": true, "steps": true, "physics": true, "speed": 1.35, "why": "as the game does it: the fighting walk played backwards; the feet make 54 u/s"}
   }},
-  "cin": {"bodies": ["cin", "palpatine_grey"], "grip": "cin_nav_idle", "own": ["cin_*"], "moves": {
+  "chancellor": {"bodies": ["palpatine_grey"], "base": "cin", "grip": "anakin_nav_idle_combat", "own": [], "moves": {
+   "BOTH_STAND2": {"clip": "anakin_nav_idle_combat", "loop": true, "why": "he stands as Anakin does"},
+   "BOTH_SABERSLOW_STANCE": {"clip": "anakin_nav_altidle", "loop": true, "why": "he stands as Anakin does"},
+   "BOTH_SABERFAST_STANCE": {"clip": "mace_nav_stalk_idle", "loop": true, "why": "he guards himself as Mace Windu does, the blade level beside the shoulder"},
+   "BOTH_STRAFE_LEFT1": {"clip": "mace_nav_stalkl", "loop": true, "steps": true, "physics": true, "speed": 1.35, "why": "he guards himself as Mace Windu does, the blade level beside the shoulder"},
+   "BOTH_STRAFE_RIGHT1": {"clip": "mace_nav_stalkl", "loop": true, "back": true, "steps": true, "physics": true, "speed": 1.35, "why": "he guards himself as Mace Windu does, the blade level beside the shoulder"},
+   "BOTH_WALK2": {"clip": "mace_nav_stalkf", "loop": true, "steps": true, "physics": true, "speed": 1.35, "why": "he guards himself as Mace Windu does, the blade level beside the shoulder"},
+   "BOTH_WALKBACK2": {"clip": "mace_nav_stalkf", "loop": true, "back": true, "steps": true, "physics": true, "speed": 1.35, "why": "he guards himself as Mace Windu does, the blade level beside the shoulder"},
+   "BOTH_A1_SPECIAL": {"clip": "anakin_atk_fury_lunge", "why": "the spinning leap with which he opens the fight in his office"},
+   "BOTH_P1_S1_BL": {"clip": "anakin_altblore1_lowr", "from": 2, "to": 8, "physics": true, "why": "nearest hold of a block: blade 10 u from JA's, 100 ms for 100"},
+   "BOTH_P1_S1_BR": {"clip": "anakin_altblore2_lowl", "from": 6, "to": 12, "physics": true, "why": "nearest hold of a block: blade 6 u from JA's, 100 ms for 100"},
+   "BOTH_P1_S1_TL": {"clip": "anakin_superdeflect", "from": 2, "to": 8, "physics": true, "why": "nearest hold of a block: blade 10 u from JA's, 100 ms for 100"},
+   "BOTH_P1_S1_TR": {"clip": "mace_altblock2_hi", "from": 40, "to": 46, "physics": true, "why": "nearest hold of a block: blade 12 u from JA's, 100 ms for 100"},
+   "BOTH_P1_S1_T_": {"clip": "mace_altblock2_hi", "from": 34, "to": 40, "physics": true, "why": "nearest hold of a block: blade 17 u from JA's, 100 ms for 100"}
+  }},
+  "cin": {"bodies": ["cin"], "clips_of": ["cin", "palpatine_grey"], "grip": "cin_nav_idle", "own": ["cin_*"], "moves": {
    "BOTH_A1_BL_TR": {"clip": "obi_atk_gfe_backslash", "from": 2, "to": 14, "physics": true, "why": "nearest swing: blade 18 u and 22 degrees from JA's, 200 ms for 200"},
    "BOTH_A1_BR_TL": {"clip": "vader_atk_fe", "from": 62, "to": 74, "why": "nearest swing: blade 29 u and 2 degrees from JA's, 200 ms for 200"},
    "BOTH_A1_SPECIAL": {"clip": "anakin_atk_clearing_360sweep", "why": "cuts all around himself; 2467 ms for 2850"},

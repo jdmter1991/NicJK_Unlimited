@@ -820,8 +820,8 @@ static void Blow_Side( const rotsRules_t *rules, rotsFight_t *attacker, const ro
 	int					i;
 
 	if ( volume->kind != ROTSV_BLADE || !volume->index || !first || !last
-		|| !BG_RotsHiltAt( rules->data, attacker->sim.cls, first, volume->index, start )
-		|| !BG_RotsHiltAt( rules->data, attacker->sim.cls, last, volume->index, end ) ) {
+		|| !BG_RotsHiltAt( rules->data, &attacker->sim, first, volume->index, start )
+		|| !BG_RotsHiltAt( rules->data, &attacker->sim, last, volume->index, end ) ) {
 		return;
 	}
 	for ( i = 0; i < 2; i++ ) {
@@ -1174,7 +1174,7 @@ static qboolean Any_Victim( const uint32_t *victims ) {
 // 0x17A850( object, bone and way from it, yaw and pitch against the body, 0 ). Way: right, up, ahead.
 static void Order_SpawnAttack( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight, const rotsTick_t *tick, const rotsCell_t *args ) {
 	const rotsRules_t	rules = { data, env, tick->tick };
-	const float			scale = data->classes[fight->sim.cls].scale * ROTS_UNIT;
+	const float			scale = BG_RotsSize( data, &fight->sim ) * ROTS_UNIT;
 	const rotsSlot_t	*slot = BG_RotsSlot( data, fight->sim.cls, tick->slot );
 	const float			yaw = DEG2RAD( tick->yaw ), ahead = args[4].f * ROTS_UNIT, right = args[2].f * ROTS_UNIT;
 	vec3_t				bone, unused, angles;

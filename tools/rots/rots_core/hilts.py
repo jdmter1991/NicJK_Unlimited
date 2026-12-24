@@ -10,12 +10,12 @@ import zipfile
 from . import native
 from .common import FormatError
 
-# The names in the saber pack "saber_plasma", which has nearly all hilts of the film. The game gives nameless Jedi, Serra and Grievous one
+# The names in the saber pack "saber_plasma", which has nearly all hilts of the film, and that of the Chancellor in "saber_sidious_hd". The game gives nameless Jedi, Serra and Grievous one
 # hilt; the two here come close to it. "rots_obi_green" is the one with which the game arms Cin Drallig.
 KNOWN = {'rots_anakin': 'saber_anakin', 'rots_anakinduel': 'saber_anakin', 'rots_obi': 'saber_obi_wan', 'rots_obi_green': 'saber_cin',
          'rots_obiduel': 'saber_obi_wan', 'rots_dooku': 'saber_dooku', 'rots_mace': 'saber_mace', 'rots_yoda': 'saber_yoda',
          'rots_knight': 'saber_qui_gon', 'rots_knight_blue': 'saber_shaak_ti',
-         'rots_sniper': 'saber_ki_adi', 'rots_jdbrute': 'saber_temple_guard'}
+         'rots_sniper': 'saber_ki_adi', 'rots_jdbrute': 'saber_temple_guard', 'rots_chancellor': 'saber_sidious_hd_hero'}
 
 
 def models(path):
@@ -67,7 +67,7 @@ def entries(game, found, chosen):
 
 
 def add_options(sub):
-    sub.add_argument('pack', help='the .pk3 with the finer hilts')
+    sub.add_argument('pack', nargs='+', help='the .pk3 with the finer hilts; there may be several')
     sub.add_argument('-o', '--output', required=True, metavar='PK3', help='for example zz_rots_zhilts.pk3; its name has to come after zz_rots_shared.pk3')
     sub.add_argument('--use', action='append', default=[], metavar='HILT=SABER', help='another choice, for example rots_knight=saber_fisto or rots_knight_blue=saber_plo')
 
@@ -79,7 +79,10 @@ def export(game, options):
         if not equals or not name or not saber:
             raise FormatError('--use %s: HILT=SABER expected' % word)
         chosen[name.lower()] = saber
-    files, report = entries(game, models(options.pack), chosen)
+    found = {}
+    for pack in options.pack:
+        found.update(models(pack))
+    files, report = entries(game, found, chosen)
     if os.path.exists(options.output) and not _ours(options.output):
         raise FormatError('%s is not a package of this command; it stays as it is' % options.output)
     with zipfile.ZipFile(options.output, 'w', zipfile.ZIP_DEFLATED) as package:

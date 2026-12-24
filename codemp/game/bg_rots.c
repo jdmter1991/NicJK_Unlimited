@@ -1381,6 +1381,11 @@ static float Hips_Height( const rotsData_t *data, const rotsSim_t *sim ) {
 	return slot->hips / ROTS_POINT;
 }
 
+// How big he is: the size of his class in the original, or that in which this model is drawn, which has the first in it.
+float BG_RotsSize( const rotsData_t *data, const rotsSim_t *sim ) {
+	return sim->size ? sim->size * 0.01f : data->classes[sim->cls].scale;
+}
+
 /*
 ==================
 BG_RotsPairPlace
@@ -1391,7 +1396,7 @@ The recordings follow it to a tenth of a unit, from the first tick of the pair o
 */
 qboolean BG_RotsPairPlace( const rotsData_t *data, const rotsSim_t *victim, const rotsOther_t *leader, vec3_t floor, float *yaw ) {
 	const rotsClip_t	*clip = BG_RotsClip( data, victim->cls, victim->slot );
-	const float			scale = data->classes[victim->cls].scale * ROTS_UNIT;
+	const float			scale = BG_RotsSize( data, victim ) * ROTS_UNIT;
 	vec3_t				at, turn;
 	float				radius, angle;
 
@@ -2524,7 +2529,7 @@ static void Lift_Step( rotsRun_t *run ) {
 		const rotsSlot_t	*slot = BG_RotsSlot( run->data, sim->cls, sim->slot );
 
 		sim->liftTicks = slot && slot->hips && sim->hipsBefore > 0.0f ? (uint8_t)( sim->blend + 1 ) : 0;
-		sim->lift = ( sim->hipsBefore - ( slot ? slot->hips : 0 ) / ROTS_POINT ) * run->data->classes[sim->cls].scale / ( sim->blend + 1 );
+		sim->lift = ( sim->hipsBefore - ( slot ? slot->hips : 0 ) / ROTS_POINT ) * BG_RotsSize( run->data, sim ) / ( sim->blend + 1 );
 	}
 	if ( !sim->rootMoves || !( sim->launched || sim->airborne ) ) {
 		sim->liftTicks = 0;
@@ -2538,7 +2543,7 @@ static void Lift_Step( rotsRun_t *run ) {
 // 0x16BFA0: root motion of the tick. player: what the play list has walked, unless something else has started since.
 static void Root_Step( rotsRun_t *run, const rotsPlayer_t *player, qboolean started ) {
 	rotsSim_t	*sim = run->sim;
-	const float	scale = run->data->classes[sim->cls].scale * ROTS_UNIT;
+	const float	scale = BG_RotsSize( run->data, sim ) * ROTS_UNIT;
 	float		way[2] = { 0.0f, 0.0f };
 	float		turn = 0.0f;
 
@@ -2886,20 +2891,20 @@ static void Body_Point( const vec3_t point, const rotsTick_t *record, float scal
 }
 
 // Where the hilt in that hand was in the tick of the record, map units.
-qboolean BG_RotsHiltAt( const rotsData_t *data, int cls, const rotsTick_t *record, int hand, vec3_t out ) {
-	const rotsClip_t	*clip = BG_RotsClip( data, cls, record->slot );
+qboolean BG_RotsHiltAt( const rotsData_t *data, const rotsSim_t *sim, const rotsTick_t *record, int hand, vec3_t out ) {
+	const rotsClip_t	*clip = BG_RotsClip( data, sim->cls, record->slot );
 	vec3_t				a, b;
 	float				radius;
 
 	if ( !clip || !BG_RotsTrackAt( data, (int)( clip - data->clips ), ROTSTRACK_BLADE, hand, record->frame, a, b, &radius ) ) {
 		return qfalse;
 	}
-	Body_Point( a, record, data->classes[cls].scale * ROTS_UNIT, out );
+	Body_Point( a, record, BG_RotsSize( data, sim ) * ROTS_UNIT, out );
 	return qtrue;
 }
 
 static void Add_Volume( const rotsData_t *data, const rotsSim_t *sim, rotsTick_t *record, rotsVolumeKind_t kind, int index, const float factor[2], qboolean fresh ) {
-	const float		scale = data->classes[sim->cls].scale * ROTS_UNIT;
+	const float		scale = BG_RotsSize( data, sim ) * ROTS_UNIT;
 	rotsVolume_t	*volume;
 	vec3_t			a, b;
 	float			radius;
@@ -2922,7 +2927,7 @@ static void Add_Volume( const rotsData_t *data, const rotsSim_t *sim, rotsTick_t
 }
 
 static void Fill_Record( const rotsData_t *data, const rotsSim_t *sim, const vec3_t origin, rotsTick_t *record ) {
-	const float	scale = data->classes[sim->cls].scale * ROTS_UNIT;
+	const float	scale = BG_RotsSize( data, sim ) * ROTS_UNIT;
 	int			i;
 
 	record->tick = sim->tick;
@@ -3429,7 +3434,7 @@ static void Homing_Later( rotsRun_t *run, int gone ) {
 // The network has the velocity of the whole body. In the air it is the script's and that of the clip.
 static void Velocity_Later( rotsRun_t *run ) {
 	rotsSim_t		*sim = run->sim;
-	const float		scale = run->data->classes[sim->cls].scale * ROTS_TICKS;
+	const float		scale = BG_RotsSize( run->data, sim ) * ROTS_TICKS;
 	rotsOther_t		self;
 	vec3_t			way, step;
 	float			turn;
