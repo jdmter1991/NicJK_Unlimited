@@ -922,6 +922,23 @@ static void Walk_To( const rotsBot_t *bot, usercmd_t *cmd, float to, float dista
 	}
 }
 
+// 0x186A20: to the middle of the own quarter, half as far away as now but not closer than a third of the zone. Whose quarter
+// is on the other side goes round the enemy, not through him.
+static void Walk_Round( const rotsBot_t *bot, usercmd_t *cmd, float zone )
+{
+	const float	turn = From_Quarter( bot );
+	const float	distance = Q_max( 0.35f * zone, 0.5f * bot->range );
+
+	if ( fabsf( turn ) > 60.0f )
+	{
+		Walk_To( bot, cmd, bot->bearing + ( turn > 0.0f ? 45.0f : -45.0f ), Com_Clamp( 0.5f * zone, 0.75f * zone, bot->range ) );
+	}
+	else
+	{
+		Walk_To( bot, cmd, bot->bearing + turn, distance );
+	}
+}
+
 // Without a place: at the edge of the zone, face to the enemy, going round him.
 static void Wait_Outside( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, float zone, float range )
 {
@@ -987,8 +1004,8 @@ static void Fight( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, const gen
 	{
 		cmd->forwardmove = 127;
 		if ( bot->shares && fabsf( From_Quarter( bot ) ) > 15.0f )
-		{	// 0x186A20: into the own quarter on the way to him
-			Walk_To( bot, cmd, bot->bearing + From_Quarter( bot ), Q_max( 0.35f * character->zone, 0.5f * range ) );
+		{	// into the own quarter on the way to him
+			Walk_Round( bot, cmd, character->zone );
 		}
 		Think_Force( bot, cmd, me, range );
 		if ( range < NEAR_RANGE * 1.6f && ( !bot->shares || fabsf( From_Quarter( bot ) ) <= 45.0f ) && bot->attacks && !bot->combo[bot->at] && level.time >= bot->keyTime )
@@ -1018,7 +1035,7 @@ static void Fight( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, const gen
 			cmd->rightmove = (signed char)( bot->side * 100 );
 			if ( bot->shares && fabsf( From_Quarter( bot ) ) > 15.0f )
 			{
-				Walk_To( bot, cmd, bot->bearing + From_Quarter( bot ), Q_max( 0.35f * character->zone, 0.5f * range ) );
+				Walk_Round( bot, cmd, character->zone );
 			}
 		}
 	}
