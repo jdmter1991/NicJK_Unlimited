@@ -23,6 +23,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // BG_PAnimate.c
 // game and cgame, NOT ui
 
+#include "bg_rootmotion.h"
 #include "qcommon/q_shared.h"
 #include "bg_public.h"
 #include "bg_local.h"
@@ -3403,6 +3404,38 @@ void BG_SaberStartTransAnim( int clientNum, int saberAnimLevel, int weapon, int 
 			*animSpeed *= 0.65f;
 		}
 	}
+}
+
+// How many milliseconds the game gives an animation from its start to the next one. A saber move's timer ends one frame early
+// and knows the speed of the saber, only its return to the stance (BOTH_R*) is timed like all other animations: see the flags
+// in saberMoveData and BG_SetAnimFinal. a: the animation by which the game times it; speed: from BG_SaberStartTransAnim
+int BG_SaberMoveTime( const animation_t *a, int anim, float speed ) {
+	const int		lerp = abs( a->frameLerp );
+	const int		inGroup = ( anim - BOTH_A1_T__B_ ) % SABER_ANIM_GROUP_SIZE;
+	const qboolean	returns = ( anim < BOTH_P1_S1_T_ && inGroup >= BOTH_R1_B__S1 - BOTH_A1_T__B_ && inGroup <= BOTH_R1_TR_S1 - BOTH_A1_T__B_ ) ? qtrue : qfalse;
+	int				length = a->numFrames * lerp;
+
+	if ( anim >= BOTH_A1_T__B_ && anim <= BOTH_ROLL_STAB && !returns ) {
+		length -= lerp;
+		length += (int)( length - length * speed );
+		length = length > 1 ? length - 1 : lerp;
+	}
+	return Q_max( length, 1 );
+}
+
+// Whether the moves of the lightsaber are shown so that their last picture comes just when the game goes on to the next move: on
+// skeletons whose moves are made in one flow ("joined" in rootmotion.cfg). The pictures of such a skeleton are not as far apart as
+// Jedi Academy's, by whose length the game goes; shown at their own rate the last one stood still in the middle of a swing, or the
+// next move began before it was reached.
+qboolean BG_SaberMovePaced( const bgRootSet_t *set, int anim ) {
+	return ( anim >= BOTH_A1_T__B_ && anim <= BOTH_ROLL_STAB && !JK2SABER() && BG_RootMotion_Joined( set ) ) ? qtrue : qfalse;
+}
+
+// The speed for G2API_SetBoneAnim that does it, 0 for all animations that keep theirs. shown: the frames that are drawn
+float BG_SaberMovePace( const bgRootSet_t *set, const animation_t *timed, const animation_t *shown, int anim, float speed ) {
+	if ( !BG_SaberMovePaced( set, anim ) || shown->loopFrames != -1 || shown->frameLerp <= 0 || shown->numFrames < 2 || timed->numFrames < 1 )
+		return 0.0f;
+	return ( shown->numFrames - 1 ) * 50.0f / BG_SaberMoveTime( timed, anim, speed );
 }
 
 /*

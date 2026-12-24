@@ -3766,17 +3766,20 @@ static qboolean CG_StrokeAnim( int anim ) {
 // NicJK: on a skeleton whose strokes are made in one flow ("joined" in rootmotion.cfg) the next move begins in the pose and with
 // the speed in which this one ends. The usual blend of 100 ms would hold the body up at every seam.
 #define JOINED_BLEND	30		// ms, for the part of a picture between the last one that was drawn and the seam
+static const bgRootSet_t *CG_RootSet( const centity_t *cent, const clientInfo_t *ci ) {
+	return cent->localAnimIndex > 0 ? BG_RootMotion_AnimSet( cent->localAnimIndex )
+		: cent->currentState.number < MAX_CLIENTS ? BG_RootMotion_ClientSet( cent->currentState.number, ci->rotsModel ) : NULL;
+}
+
 static qboolean CG_FlowsOn( centity_t *cent, clientInfo_t *ci, const lerpFrame_t *lf, int newAnimation, qboolean torsoOnly ) {
 	const animation_t	*old = lf->animation;
-	const int			num = cent->currentState.number;
 	const bgRootSet_t	*set;
 	float				at = 0.0f;
 
 	if ( !old || old->numFrames < 2 || lf->animationNumber == newAnimation || !cent->ghoul2
 		|| !CG_StrokeAnim( lf->animationNumber ) || !CG_StrokeAnim( newAnimation ) )
 		return qfalse;
-	set = cent->localAnimIndex > 0 ? BG_RootMotion_AnimSet( cent->localAnimIndex )
-		: num < MAX_CLIENTS ? BG_RootMotion_ClientSet( num, ci->rotsModel ) : NULL;
+	set = CG_RootSet( cent, ci );
 	if ( !BG_RootMotion_Joined( set )
 		|| !trap->G2API_GetBoneFrame( cent->ghoul2, torsoOnly ? BG_TorsoBone( cent->localAnimIndex ) : "model_root", cg.time, &at, NULL, 0 ) )
 		return qfalse;
@@ -3984,6 +3987,16 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 		animSpeed *= animSpeedMult;
 
 		BG_SaberStartTransAnim(cent->currentState.number, cent->currentState.fireflag, cent->currentState.weapon, newAnimation, &animSpeed, cent->currentState.brokenLimbs);
+
+		{	// NicJK: a move of a flow is shown to its last picture, and then the next one begins (BG_SaberMovePace)
+			float speed = 1.0f, pace;
+
+			BG_SaberStartTransAnim( cent->currentState.number, cent->currentState.fireflag, cent->currentState.weapon, newAnimation, &speed, cent->currentState.brokenLimbs );
+			pace = newAnimation < MAX_ANIMATIONS && cent->localAnimIndex >= 0 && cent->localAnimIndex < bgNumAllAnims
+				? BG_SaberMovePace( CG_RootSet( cent, ci ), &bgAllAnims[cent->localAnimIndex].anims[newAnimation], anim, newAnimation, speed ) : 0.0f;
+			if ( pace > 0.0f )
+				animSpeed = pace * animSpeedMult;
+		}
 
 		if (torsoOnly)
 		{

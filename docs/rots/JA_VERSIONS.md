@@ -104,8 +104,8 @@ A set is one folder `_humanoid_rots_SET` with the moves of one fighter. Any huma
 | Set | Moves of | Proportions |
 |---|---|---|
 | `anakin`, `obi`, `obiold`, `dooku`, `mace`, `cin`, `vader` | that fighter | a human's |
-| `serra_people`, `yoda_people`, `grievous_people` | Serra Keto, Yoda, Grievous | a human's: for models of Jedi Academy |
-| `serra`, `yoda`, `grievous` | the same | the original's own: for the bodies `rots_*_ja` |
+| `serra_people`, `yoda_people` | Serra Keto, Yoda | a human's: for models of Jedi Academy |
+| `serra`, `yoda`, `grievous` | Serra Keto, Yoda, Grievous | the original's own: for the bodies `rots_*_ja`. Grievous' moves exist only for himself |
 
 A stroke is chosen by how near its blade comes to Jedi Academy's stroke of the same direction, posture and hips counted in. **Yoda is the exception**
 (`"unique"` in `profiles/ja_moves.json`): all 35 strokes are his own leaps, however far from Jedi Academy's, and they carry the player over

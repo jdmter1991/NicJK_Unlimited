@@ -3736,6 +3736,15 @@ const bgRootSet_t *G_AnimRemap_RootMotion(gentity_t *ent)
 	return BG_RootMotion_ClientSet(ent->s.number, g_animRemapModel[ent->s.number]);
 }
 
+// The speed of an animation's frames, a move of a flow reaches its last one when the game goes on (BG_SaberMovePace)
+static float G_AnimPace( gentity_t *self, const animation_t *shown, int anim ) {
+	float speed = 1.0f, pace;
+
+	BG_SaberStartTransAnim( self->s.number, self->client->ps.fd.saberAnimLevel, self->client->ps.weapon, anim, &speed, self->client->ps.brokenLimbs );
+	pace = anim < MAX_ANIMATIONS ? BG_SaberMovePace( G_AnimRemap_RootMotion( self ), &bgAllAnims[self->localAnimIndex].anims[anim], &shown[anim], anim, speed ) : 0.0f;
+	return pace > 0.0f ? pace : 50.0f / shown[anim].frameLerp;
+}
+
 void G_UpdateClientAnims(gentity_t *self, float animSpeedScale)
 {
 	static int f;
@@ -3772,7 +3781,7 @@ void G_UpdateClientAnims(gentity_t *self, float animSpeedScale)
 
 	if (self->client->legsAnimExecute != legsAnim || self->client->legsLastFlip != self->client->ps.legsFlip)
 	{
-		animSpeed = 50.0f / remapAnims[legsAnim].frameLerp;
+		animSpeed = G_AnimPace( self, remapAnims, legsAnim );
 		lAnimSpeedScale = (animSpeed *= animSpeedScale);
 
 		if (remapAnims[legsAnim].loopFrames != -1)
@@ -3824,9 +3833,9 @@ tryTorso:
 
 		f = torsoAnim;
 
-		BG_SaberStartTransAnim(self->s.number, self->client->ps.fd.saberAnimLevel, self->client->ps.weapon, f, &animSpeedScale, self->client->ps.brokenLimbs);
-
-		animSpeed = 50.0f / remapAnims[f].frameLerp;
+		animSpeed = G_AnimPace( self, remapAnims, f );
+		if ( !BG_SaberMovePaced( G_AnimRemap_RootMotion( self ), f ) )
+			BG_SaberStartTransAnim(self->s.number, self->client->ps.fd.saberAnimLevel, self->client->ps.weapon, f, &animSpeedScale, self->client->ps.brokenLimbs);
 		lAnimSpeedScale = (animSpeed *= animSpeedScale);
 
 		if (remapAnims[f].loopFrames != -1)
