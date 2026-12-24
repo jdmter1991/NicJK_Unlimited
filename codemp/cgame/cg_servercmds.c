@@ -254,9 +254,9 @@ void CG_ParseServerinfo( void ) {
 	cgs.taystJKinfo =  atoi(Info_ValueForKey(info, "taystJKinfo")); // taystjk feature flags
 	cgs.jk2_102sabersystem = atoi(Info_ValueForKey(info, "g_jk2_102sabersystem"));
 	{	// NicJK: the expanded game settings and the Manual Block Button, one key (G_UpdateExpandedInfo); missing values read 0
-		int v[11] = { 0 };
+		int v[13] = { 0 };
 		float grip = 0.0f;
-		sscanf( Info_ValueForKey( info, "njkx" ), "%d %d %d %d %d %d %f %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &grip, &v[7], &v[8], &v[9], &v[10] );
+		sscanf( Info_ValueForKey( info, "njkx" ), "%d %d %d %d %d %d %f %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &grip, &v[7], &v[8], &v[9], &v[10], &v[11], &v[12] );	// (9 to 11: ROTS)
 		cgs.exLedgeGrab = v[0];
 		cgs.exSPAttacks = v[1];
 		cgs.exAcrobaticAttacks = v[2];
@@ -266,9 +266,9 @@ void CG_ParseServerinfo( void ) {
 		cgs.exGripSpeedScale = grip;
 		cgs.exSaberNoForceDrain = v[7];
 		cgs.manualBlock = v[8];
-		if ( cgs.expForce != v[10] )
+		if ( cgs.expForce != v[12] )
 		{
-			cgs.expForce = v[10];
+			cgs.expForce = v[12];
 			CG_UpdateTaystJKCGFlags();
 			CG_ExpForceChanged();
 		}

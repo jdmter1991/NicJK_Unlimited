@@ -169,6 +169,11 @@ static const swPower_t powers[] = {
 	{ "valkorion_harmful_wave",           { "cine_raise_start", "cine_raise_loop", "cine_thrust" }, 1050 },
 	{ "valkorion_grasping_darkness",      { NULL, NULL, "cine_brace_start" }, 1200 },
 	{ "vitiate_soul_trap",                { "cine_brace_start", "cine_brace_loop", "cine_thrust" }, 1050 },
+	{ "valkorion_dark_ritual",            { "cine_raise_start", "cine_raise_loop", NULL, "cine_lightning_end" } },
+	{ "valkorion_affliction",             { NULL, NULL, "fp_1h_elect_instant_right_4" }, 267 },
+	{ "valkorion_electrocution",          { NULL, NULL, "fp_1h_elect_instant_right_1" }, 229 },
+	{ "valkorion_project_tree",           { "cine_brace_start", "cine_brace_loop", "cine_thrust" }, 1050 },
+	{ "valkorion_project_stalactite",     { "cine_brace_start", "cine_brace_loop", "cine_thrust" }, 1050 },
 };
 
 enum { SW_CASTS, SW_HOLDS, SW_NUM };		// what he does, and what holds him

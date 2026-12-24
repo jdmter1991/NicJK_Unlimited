@@ -1407,3 +1407,234 @@ visual vitiate_soul_trap
 	sound			release "Play_sfx_ability_vitiate_trap_ring_active" target
 	hand			both
 }
+
+ability valkorion_dark_ritual
+{
+	name			"Dark Ritual"
+	provenance		"the ability of that name, KotFE chapters 6 and 12: he drains the target through its whole body, and at the end it bursts"
+	visual			valkorion_dark_ritual
+	kind			channel
+	target			enemy
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			200		nicjk
+	channel_ms		4000		src
+	tick_ms			500		nicjk
+	first_tick_ms	500		nicjk
+	recovery_ms		600		nicjk
+	cooldown_ms		10000		src
+	range			930		calc
+	arc				120		nicjk
+	aim				25		nicjk
+	cost_tick		4		nicjk
+	damage_tick		5		nicjk
+	leech			40		nicjk
+	slow			40		nicjk
+	slow_ms			700		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		40
+	bot_min			100
+}
+
+visual valkorion_dark_ritual
+{
+	caster			"worlddesign/exp/seasons/01/ep_06/valkorian_vampiric_channel_loop"
+	end				"worlddesign/exp/seasons/01/ep_06/valkorian_vampiric_channel_end"
+	also			end "exp/seasons/02/ep_08/vaylin_arc_explode" target
+	sound			caster "Play_ability_valkorion_power_slam"
+	sound			caster "Play_sfx_ability_valkorian_dark_ritual_channel_loop" loop
+	sound			caster "Play_sfx_ability_valkorian_dark_ritual_channel_target_loop" target loop
+	sound			end "Play_sfx_ability_valkorian_general_electrical_zap"
+	sound			end "Play_ability_valkorion_grant_power"
+	hand			both
+}
+
+ability valkorion_affliction
+{
+	name			"Affliction"
+	provenance		"the ability of that name in KotFE chapter 12, with its reload, range and effects"
+	visual			valkorion_affliction
+	kind			instant
+	target			enemy
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			267		calc
+	recovery_ms		500		nicjk
+	cooldown_ms		15000		src
+	range			2790		calc
+	arc				120		nicjk
+	aim				25		nicjk
+	cost			20		nicjk
+	damage			3		nicjk
+	over_ms			12000		nicjk
+	over_tick_ms	2000		nicjk
+	damage_over		4		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for fp_1h_elect_instant_right_4
+	anim_cast_ms	267
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		40
+	bot_min			60
+}
+
+visual valkorion_affliction
+{
+	caster			"abilities/sith_inquisitor/si_consumingdarkness_cast"
+	stop			caster 1200
+	target			"si_darkaffliction_target"
+	sound			caster "Play_sfx_ability_valkorian_affliction_cast_instant"
+	sound			target "Play_sfx_ability_valkorian_affliction_loop" target loop
+	hand			left
+}
+
+ability valkorion_electrocution
+{
+	name			"Electrocution"
+	provenance		"the ability of that name in KotFE chapter 12. Its reload of 1.5 s is too short for a stun and is NicJK's here"
+	visual			valkorion_electrocution
+	kind			instant
+	target			enemy
+	power			lightning
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			229		calc
+	recovery_ms		500		nicjk
+	cooldown_ms		15000		nicjk
+	range			930		nicjk
+	arc				120		nicjk
+	aim				25		nicjk
+	cost			25		nicjk
+	damage			8		nicjk
+	stun_ms			1200		nicjk
+	status_break_ms	500		nicjk
+	saber_block		1		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for fp_1h_elect_instant_right_1
+	anim_cast_ms	229
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/lightning"
+	bot_weight		30
+	bot_min			80
+}
+
+visual valkorion_electrocution
+{
+	arc				"abilities/sith_inquisitor/si_electrocute_01"
+	target			"abilities/sith_inquisitor/si_electrocute_target_01"
+	sound			release "Play_sfx_ability_valkorian_electrocution_cast_instant"
+	sound			release "Play_sfx_ability_valkorian_force_lightning_slow"
+	beam			lightning
+	hand			left
+}
+
+ability valkorion_project_tree
+{
+	name			"Project (Tree)"
+	provenance		"the ability Project in KotFE chapter 12: a tree flies in from 14 units away and breaks on the target"
+	visual			valkorion_project_tree
+	kind			projectile
+	target			enemy
+	power			push
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1100		nicjk
+	recovery_ms		700		nicjk
+	cooldown_ms		20000		src
+	range			1240		nicjk
+	flight_ms		1290		calc
+	homing			1		nicjk
+	arc				270		nicjk
+	aim				25		nicjk
+	cost			35		nicjk
+	damage			40		nicjk
+	knockback		350		nicjk
+	knockup			200		nicjk
+	knockdown		1		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_brace_start cine_brace_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/push"
+	bot_weight		30
+	bot_min			150
+}
+
+visual valkorion_project_tree
+{
+	moves			self
+	projectile		"abilities/boss/fx_valkorion_boss_tree_fling"
+	sound			release "Play_sfx_ability_valkorian_tree_rip"
+	sound			impact "Play_sfx_ability_valkorian_tree_impact_01"
+	sound			impact "Play_sfx_ability_valkorian_tree_impact_02"
+	sound			impact "Play_worldevent_impact_rocks"
+	hand			left
+}
+
+ability valkorion_project_stalactite
+{
+	name			"Project (Stalactite)"
+	provenance		"the ability Project in KotET chapter 9: a stalactite flies in from 10 units away and breaks on the target"
+	visual			valkorion_project_stalactite
+	kind			projectile
+	target			enemy
+	power			push
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1100		nicjk
+	recovery_ms		700		nicjk
+	cooldown_ms		20000		src
+	range			1240		nicjk
+	flight_ms		970		calc
+	homing			1		nicjk
+	arc				270		nicjk
+	aim				25		nicjk
+	cost			35		nicjk
+	damage			40		nicjk
+	knockback		350		nicjk
+	knockup			200		nicjk
+	knockdown		1		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_brace_start cine_brace_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/push"
+	bot_weight		30
+	bot_min			150
+}
+
+visual valkorion_project_stalactite
+{
+	moves			self
+	projectile		"abilities/boss/fx_valkorion_boss_stalagetite_fling"
+	sound			release "Play_worldevent_force_pull_whoosh_up_01"
+	sound			impact "Play_sfx_ability_valkorian_tree_impact_01"
+	sound			impact "Play_cine_worldevent_explosion_ice_largeradius"
+	sound			impact "Play_worldevent_impact_rocks"
+	sound			impact "Play_cine_worldevent_explosion_ice_mediumradius"
+	hand			left
+}

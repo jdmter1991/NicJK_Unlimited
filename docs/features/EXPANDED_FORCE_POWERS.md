@@ -252,6 +252,11 @@ those of the scene that `provenance` names, the animation is a piece of its own;
 | Immortal Form | `tenebrae_immortality` | 1.5 s | 60 s | 50 | takes 100 % off all damage, 5 s |
 | Devour Force | `vitiate_devour_force` | 1 s + channel 2.1 s | 14 s | 5 x 7 | 5 x 9 damage, 33 % of the damage heals him |
 | Harmful Wave | `valkorion_harmful_wave` | 3 s | 10 s | 35 | 8 damage, all round him within 1240 units, 6 x 4 damage in 6 s |
+| Dark Ritual | `valkorion_dark_ritual` | 0.2 s + channel 4 s | 10 s | 8 x 4 | 8 x 5 damage, 40 % of the damage heals him, 40 % speed |
+| Affliction | `valkorion_affliction` | 0.3 s | 15 s | 20 | 3 damage, 6 x 4 damage in 12 s |
+| Electrocution | `valkorion_electrocution` | 0.2 s | 15 s | 25 | 8 damage, stunned for 1.2 s, a saber blocks it |
+| Project (Tree) | `valkorion_project_tree` | 1.1 s | 20 s | 35 | a tree flies in from 14 of SWTOR's units away, 40 damage, throws him |
+| Project (Stalactite) | `valkorion_project_stalactite` | 1.1 s | 20 s | 35 | the same with a stalactite |
 
 His dark missile is `dark_blast_cinematic_playable`, above. Where a scene shows something the game cannot do, the power does the nearest thing: Domination and Possession hold the victim, nobody fights
 for him or plays on as another; Raise the Fallen heals, it brings nobody back; Time Stop holds who is near, all clocks go on. Harmful Wave, Devour Force, Lightning Burst and Immortal Form come from his

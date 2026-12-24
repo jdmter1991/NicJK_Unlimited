@@ -671,14 +671,14 @@ static const char *G_SaberProfileHeld( const vmCvar_t *vm );
 // server info key "njkx" (the separate keys would take ~200 of the server info's 1024 characters). Built from the
 // game's own values, so a saber system's profile is what the clients get. Order (never reorder, only append):
 // ledgeGrab spAttacks acrobaticAttacks bossMelee spForces forceCombo gripSpeedScale saberNoForceDrain manualBlock
-// rots (its place is kept, 0 here) expandedForce - these two only while expanded Force powers are on
+// three places of ROTS (kept, 0 here) expandedForce - these four only while expanded Force powers are on
 static void G_UpdateExpandedInfo( void ) {
 	static char last[MAX_CVAR_VALUE_STRING];
 	const char *s = va( "%d %d %d %d %d %d %g %d %d", g_ledgeGrab.integer, g_spAttacks.integer, g_acrobaticAttacks.integer,
 		g_bossMelee.integer, g_spForces.integer, g_forceCombo.integer, g_gripSpeedScale.value, g_saberNoForceDrain.integer,
 		g_manualBlock.integer );
 	if ( ExpForce_On() ) {
-		s = va( "%s 0 1", s );
+		s = va( "%s 0 0 0 1", s );
 	}
 	if ( strcmp( s, last ) ) {
 		Q_strncpyz( last, s, sizeof( last ) );

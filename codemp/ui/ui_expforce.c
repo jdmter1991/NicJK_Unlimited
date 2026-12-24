@@ -68,7 +68,7 @@ static void ReadRules( void )
 	big[0] = 0;
 	trap->GetConfigString( CS_SERVERINFO, big, sizeof( big ) );
 	connected = big[0] ? qtrue : qfalse;
-	sscanf( Info_ValueForKey( big, "njkx" ), "%*d %*d %*d %*d %*d %*d %*f %*d %*d %*d %d", &has );	// (other mods use these strings for something else)
+	sscanf( Info_ValueForKey( big, "njkx" ), "%*d %*d %*d %*d %*d %*d %*f %*d %*d %*d %*d %*d %d", &has );	// (other mods use these strings for something else)
 	for ( i = 0; i < 4; i++ )
 	{
 		now[i][0] = 0;
