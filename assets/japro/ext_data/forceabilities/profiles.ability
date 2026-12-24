@@ -102,7 +102,7 @@ profile valkorion		// him, the Emperor and Tenebrae, as in the cinematics
 
 profile npc				// for NPCs and scripts only
 {
-	allow	"dark_blast_npc dark_blast_cinematic_projectile"
+	allow	"dark_blast_npc dark_blast_cinematic_projectile swtor_npc_*"
 }
 
 profile cinematic		// nothing that does anything

@@ -473,6 +473,9 @@ visual valkorion_time_stop
 {
 	caster			"worlddesign/exp/seasons/01/ep_06/valkorion_projector"
 	stop			caster 3000
+	release			"Cinematics/test/cine_test_valkorian_area_light"
+	stop			release 2500
+	from			release self
 	sound			caster "Play_sfx_cine_force_valkorian_time_stop_start"
 	sound			release "Play_sfx_cine_force_valkorian_time_stop_move"
 	sound			release "Play_sfx_cine_force_valkorian_time_stop_end" 2500

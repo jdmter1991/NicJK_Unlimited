@@ -174,6 +174,17 @@ static const swPower_t powers[] = {
 	{ "valkorion_electrocution",          { NULL, NULL, "fp_1h_elect_instant_right_1" }, 229 },
 	{ "valkorion_project_tree",           { "cine_brace_start", "cine_brace_loop", "cine_thrust" }, 1050 },
 	{ "valkorion_project_stalactite",     { "cine_brace_start", "cine_brace_loop", "cine_thrust" }, 1050 },
+	// SWTOR's opponents
+	{ "swtor_npc_force_storm",            { "fp_lightning_storm_start", "fp_lightning_storm_loop", NULL, "fp_lightning_storm_end" } },
+	{ "swtor_npc_force_storm_stay",       { NULL, "fp_1h_elect_charge_right_1", "fp_1h_elect_instant_right_1" }, 229 },
+	{ "swtor_npc_shockwave",              { "fp_2h_elect_drain_start", "fp_2h_elect_drain_loop", "fp_2h_elect_drain_end" } },
+	{ "swtor_npc_shockwave_light",        { "fp_force_lift_start", "fp_force_lift_loop", "cb_buff_gather_strength" } },
+	{ "swtor_npc_force_shield",           { NULL, NULL, "cb_buff_unleash" }, 831 },
+	{ "swtor_npc_blastwave",              { "fp_2h_elect_drain_start", "fp_2h_elect_drain_loop", "fp_1h_elect_instant_right_1" }, 229 },
+	{ "swtor_npc_blink",                  { NULL, NULL, "cb_saber_blink_teleport_01" }, 133 },
+	{ "swtor_npc_force_slam",             { NULL, NULL, "fp_force_slam_1" }, 933 },
+	{ "swtor_npc_force_blast",            { "fp_1h_tele_cast_right_start_1", "fp_1h_tele_cast_right_loop_1", "fp_1h_tele_cast_right_end_1" }, 267 },
+	{ "swtor_npc_death_field",            { NULL, "fp_1h_elect_charge_right_2", "cb_buff_consumption_exit" }, 344 },
 };
 
 enum { SW_CASTS, SW_HOLDS, SW_NUM };		// what he does, and what holds him

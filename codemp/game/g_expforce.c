@@ -3262,7 +3262,7 @@ static void SendRules( void )
 void ExpForce_Init( void )
 {
 	int	i, net, sounds = MAX_OWN_SOUNDS, impacts = MAX_OWN_EFFECTS;
-	char list[MAX_STRING_CHARS];
+	char list[EXPFORCE_NAMES + 8];
 
 	on = qfalse;
 	if ( !g_expandedforcepowers.integer )
@@ -3631,7 +3631,8 @@ static void Command( void )
 	}
 	else if ( !Q_stricmp( what, "states" ) )
 	{
-		static const char *const kinds[EST_NUM] = { "stun", "root", "slow", "over time", "shield", "over time", "over time", "ward", "blades bounce" };
+		static const char *const kinds[EST_NUM] = { "stun", "root", "slow", "over time", "shield", "over time", "over time", "ward", "blades bounce",
+			"stronger", "speed", "hidden", "heals when hit", "throws powers back" };
 		for ( i = 0; i < level.num_entities; i++ )
 		{
 			if ( !g_entities[i].inuse || !g_entities[i].client )

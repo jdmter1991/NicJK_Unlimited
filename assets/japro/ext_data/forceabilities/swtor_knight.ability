@@ -413,4 +413,7 @@ visual swtor_saber_reflect_knight
 	target			"abilities/jedi_knight/jk_guardian_saber_reflect"
 	arc				"abilities/jedi_knight/jk_guardian_saber_reflect_projectile"
 	sound			caster "Play_jk_saber_reflect"
+	also			release "abilities/jedi_knight/jk_saberward_saber_flare" 637 self stop 1400
+	sound			caster "play_weapon_lightsaber_awesomeness_right" 300
+	sound			caster "play_weapon_lightsaber_awesomeness_left" 1067
 }

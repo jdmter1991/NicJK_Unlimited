@@ -20,7 +20,7 @@ leaves in two cvars:
 void Item_RunScript( itemDef_t *item, const char *s );		// ui_shared.c
 
 static qboolean		on, connected, differs;	// differs: the files here are not the server's
-static char			rules[4][MAX_STRING_CHARS];
+static char			rules[4][EXPFORCE_NAMES + 8];
 static float		cooldownScale, rangeScale, costScale;
 static int			rows[MAX_EXPFORCE], numRows;	// the server's numbers
 static char			chosen[EXPFORCE_ID];
@@ -61,7 +61,7 @@ static void SlotNames( void )
 static void ReadRules( void )
 {
 	static char	big[BIG_INFO_STRING];
-	char		now[4][MAX_STRING_CHARS], profile[EXPFORCE_ID] = "default";
+	char		now[4][EXPFORCE_NAMES + 8], profile[EXPFORCE_ID] = "default";
 	int			i, version = 0, mode = 0, count = 0, has = 0;
 	unsigned	hash = 0;
 

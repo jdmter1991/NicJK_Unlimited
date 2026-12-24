@@ -128,3 +128,14 @@ icon:valkorion_affliction=lifedrain
 icon:valkorion_electrocution=taserjolt
 icon:valkorion_project_tree=pileofrubble
 icon:valkorion_project_stalactite=pileofrubble
+# SWTOR's opponents
+icon:swtor_npc_force_storm=forceStorm
+icon:swtor_npc_force_storm_stay=forceStorm
+icon:swtor_npc_shockwave=forcecharge
+icon:swtor_npc_shockwave_light=forcesuppression
+icon:swtor_npc_force_shield=backlash
+icon:swtor_npc_blastwave=abl_si_so_demolish
+icon:swtor_npc_blink=phasewalkassassin
+icon:swtor_npc_force_slam=skydrop
+icon:swtor_npc_force_blast=obfuscate
+icon:swtor_npc_death_field=deathfield

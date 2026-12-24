@@ -197,7 +197,10 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
   `EmitFrequency` (about 1,800 of them, down to 0.001) does not make up for the time between two updates is inferred from `MaxActiveEmissions`: where the
   artists set it, 444 slower emitters have half of it alive at a time (median), 194 of these have 1.2 times as many this way and 4 times as many the other
   way; one cloud with room for 8,000 would want 70,000.
-- The strength of gravity and drag; `Trajectory` as a speed and `Motion` as an offset.
+- The strength of gravity and drag; `Trajectory` as a speed.
+- `Motion` is a speed as well, on top of the others, and drag does not take it. 256 particles have a constant one, among them "falling dust" with
+  (0,-0.5,0) and no other speed, which would not fall if it were an offset. Fish and butterflies look where they fly and have next to nothing but a
+  `Motion` for it. As an offset the sparks of Focused Burst and Raging Burst would jump by 1.7 units (some 500 of the game) within 0.1 s.
 - `InitialRotation3D` (degrees) and `DeltaRotation3D` (radians per second) of an emitter or a dummy turn the part itself, and what hangs on it turns
   along. 905 files have one of them. Many are dummies that emit nothing and carry other parts beside their middle, and templates called `rot157` and
   `rot628` hold 1.57 and 6.28. An emitter that emits gives `InitialRotation3D` to its particles instead, but it does spin: 140 of them have a spin,
@@ -234,6 +237,8 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
 - The length over which a soft particle fades: `SoftParticle_MaxDepth` times 20 units, so 6,200 JA units for 1 and 186 for the usual 0.03. The shader
   multiplies its own number by 20 units; that the client hands it the one of the file as it stands is inferred. Without the 20 it would look natural
   too, so a picture of SWTOR has to settle it. It is one constant, `SOFT_LENGTH` in `pack.py`.
+- Our own addition: smoke, dust, fog, steam, clouds and mist (by the name of the picture) that are not soft in their file and always face the
+  viewer get a soft edge of 25 JA units. SWTOR lets the floor cut them off in a straight line. Everything else follows its file.
 - `DepthBias` (16,946 particles, 42% of them other than 1): a picture is drawn that many times nearer to the viewer, at the same size on the screen. It
   is 1,000 in the pictures that white or black out the whole view, 150 to 425 in lens flares, more than 1 in most flares, hits and heat, and 0.01 to 0.4
   in the moon, the planets and the galaxy behind everything. So above 1 means nearer, and values such as 1.02 and 0.95 would do nothing as a distance. That the

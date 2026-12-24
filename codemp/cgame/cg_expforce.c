@@ -993,6 +993,10 @@ static void Stop( xfShown_t *s, int slot )
 /* the state that it belongs to is over: one with a time of its own ends then */
 static void Leaves( xfShown_t *s, int slot )
 {
+	if ( slot == EFV_CASTER )
+	{	// (the warning is for the cast alone)
+		Stop( s, EFV_MARK );
+	}
 	if ( s->vis->stop[slot] )
 	{
 		StopWith( s, slot );
@@ -1415,7 +1419,7 @@ static qboolean Due( xfShown_t *s, int slot, int since )
 /* It hit: the wind-up ends, and what belongs to the hit is shown when it is not too old. dir: where it came from */
 static qboolean Wards( const expForceDef_t *d )
 {
-	return ( d->resistMs || d->repelMs ) ? qtrue : qfalse;
+	return ( d->resistMs || d->repelMs || d->reflectMs || d->mendMs ) ? qtrue : qfalse;
 }
 
 /* what is on the ground looks where he looked, but lies flat */
@@ -1576,6 +1580,11 @@ static void Show( xfShown_t *s )
 			AngleVectors( s->angles, forward, NULL, NULL );
 			VectorMA( s->from, 256, forward, end );
 			AtPoint( &target, end, s->angles );
+		}
+		if ( s->state == EFS_CAST && Effect( s->vis, EFV_MARK ) && ( d->target == EFT_GROUND || There( s->caster ) ) && Due( s, EFV_MARK, s->start ) )
+		{	// where it will strike: the place on the ground, or round him
+			const swfxAnchor_t *place = d->target == EFT_GROUND ? &target : &caster;
+			Play( s, EFV_MARK, place, place, s->played[EFV_MARK], s->from, up );
 		}
 		if ( There( s->caster ) && Due( s, EFV_CASTER, s->start ) )
 		{

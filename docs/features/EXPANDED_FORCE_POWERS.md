@@ -262,6 +262,23 @@ His dark missile is `dark_blast_cinematic_playable`, above. Where a scene shows 
 for him or plays on as another; Raise the Fallen heals, it brings nobody back; Time Stop holds who is near, all clocks go on. Harmful Wave, Devour Force, Lightning Burst and Immortal Form come from his
 fights and not from a scene. Not there yet: the shadows that he leaves behind, and the burst at the end of Soul Trap. The profile `valkorion` has only his powers.
 
+### SWTOR's opponents
+
+For NPCs and scripts only (`swtor_npc.ability`, `users "npc"`, allowed in the profile `npc`). They cost nothing. With an asterisk: only with
+`g_expandedforcepowers_bossabilities 1`. The ids begin with `swtor_npc_`.
+
+| Power | Id | Cast | Cooldown | |
+|---|---|---|---|---|
+| Force Storm | `force_storm` | channel 6 s | 60 s | on a place, once a second; slows |
+| Force Storm, staying | `force_storm_stay` | 3 s | 15 s | stays on its place for 6 s; a circle warns |
+| Force Shockwave * | `shockwave`, `shockwave_light` | 2 s | 24 s | throws down everybody round him; Lord Modo's and Master Khoris' look |
+| Force Shield * | `force_shield` | 0.8 s | 30 s | takes 70 % of each hit for 10 s, he walks at 30 % |
+| Blastwave * | `blastwave` | 5 s | 20 s | 90 degrees in front of him; a cone warns |
+| Blink * | `blink` | 0.1 s | 15 s | he stands beside his enemy |
+| Force Slam | `force_slam` | 0.9 s | 20 s | throws down and stuns for 2 s |
+| Force Blast * | `force_blast` | 3 s | 15 s | Valkorion's, throws far |
+| Death Field | `death_field` | 3 s | 12 s | on a place, the health goes to him; a red circle warns |
+
 ## Maps, scripts and NPCs
 
 `target_expandedforce`: `ability`, `target` (where to, or at whom), `target2` (who, or from where), `speed`. A trigger or a script's `use` starts
@@ -274,7 +291,9 @@ choose them by themselves; for others use `target_expandedforce`.
 
 `ext_data/forceabilities/*.ability`. Mistakes, also a second block with the same name, are printed with file and line, and that block is left
 out. At most 128 KB a file, 255 powers, 255 visuals, 256 values for effects (`param`), 32 profiles, 512 changed values, 255 characters in
-one pair of quotes, 1023 in all `allow` lines of a profile together, 255 in all `deny` or `grant` lines.
+one pair of quotes, 1023 in all `allow` lines of a profile together, 255 in all `deny` or `grant` lines. The ids that a server offers are sent
+in three config strings of up to 1900 characters, each without what it shares with the one before it: room for all 255, unless their names are
+very long. What does not fit is left out with a warning.
 
 All modes and profiles are checked, whichever the server uses: names in a profile that no file has, and changed values that are only wrong
 together with the others. Where the server does use such values, the power is left out.
@@ -377,7 +396,7 @@ from it) or `nicjk` (ours). One without it is an error.
 
 | Key | |
 |---|---|
-| `caster`, `projectile`, `impact`, `target`, `end`, `release`, `arc` | a native effect: its path or a short name of `ext_data/swtorfx.cfg`, then a delay in ms if it has one |
+| `caster`, `projectile`, `impact`, `target`, `end`, `release`, `arc`, `mark` | a native effect: its path or a short name of `ext_data/swtorfx.cfg`, then a delay in ms if it has one |
 | `fallback <one of these> "<effect>"` | an effect of the game where the native one is not installed. For an `impact` that names no native one: where nothing native shows the hit, that is no `arc`, no `target` and no projectile that flies by itself |
 | `again <caster, projectile or target> <ms>` | that effect starts again each time so long after its beginning: for one that ends by itself before the power does. With `over_ms` also at its very end, where the last tick is |
 | `stop <place> <ms>` | that effect ends so long after its beginning. For the `impact` of an area: it stays on a victim for that long and does not start again with each tick |
@@ -397,7 +416,8 @@ from it) or `nicjk` (ours). One without it is an error.
 | `hand` | `left`, `right`, `both`: the hand of the caster on which these effects sit, as their files have it. It moves nothing |
 
 `caster` plays from the beginning of the cast, `release` once when the power leaves the hand, `arc` once from the caster to the victim when it
-hits, `impact` where it hits, `target` on the victim, `end` on the caster after a channel. With several victims each has its own `arc`,
+hits, `impact` where it hits, `target` on the victim, `end` on the caster after a channel. `mark` is the warning on the ground: it lies where a power
+with `target ground` will strike, else round the caster, only while the cast bar runs, and goes with the cast even if that is broken off. With several victims each has its own `arc`,
 `impact` and `target`, but for `once`; also a victim whose saber or Absorb takes it has the `arc` and the `impact`, unless `needs_hit`. When very many are hit at once, the last ones have the damage without the picture.
 
 With a stun, root, slow, shield or damage over time, `target` stays as long as the last of them, and `end` is played on the victim when it is
@@ -476,7 +496,8 @@ nothing of it: poses, times and hits are the same for everybody, and a model wit
 | `nicjk_cgext` 4 | the engine has `ExpForce_Wheel`: while it is on, the mouse goes to the wheel and not to the view. With an older engine the next and previous keys move the pick |
 
 `xfs` goes only to clients that say that they know the powers. One that knows them but not `xfs` (a build of this branch from before it) prints
-"Unknown client game command: xfs" when it comes and works as before. A client with all this on an older server shows no reasons and no grey.
+"Unknown client game command: xfs" when it comes and works as before. A client with all this on an older server shows no reasons and no grey. Builds of this branch from before
+24 December 2026, 16:15, do not read the shorter names: server and players have to be on the same side of that.
 
 ## Where the numbers come from
 

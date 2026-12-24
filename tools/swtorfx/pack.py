@@ -99,11 +99,22 @@ def of_particle(p: prt.Prt) -> Optional[Material]:
                     p.text("BloomMode") not in ("", "NONE"), _true(p.text("BackFace"), True))
 
 
+HAZE = ("smoke", "dust", "fog", "steam", "cloud", "mist", "dirt_blast")
+
+
+def _haze(p: prt.Prt) -> bool:
+    """Smoke, dust and the like by the name of the picture. Our own addition: such a puff gets a short soft edge where its file has none,
+    else the floor cuts it off in a straight line (docs/swtorfx.md). Prt::Parse in codemp/swtorfx has the same rule."""
+    m = of_particle(p)
+    return bool(m and (m.src, m.dst) == ("SRCALPHA", "INVSRCALPHA") and p.text("OrientationAxis") in ("", "XYZ")
+                and not _true(p.text("AlignToTrajectory"), False) and any(w in m.texture.rsplit("/", 1)[-1] for w in HAZE))
+
+
 def softness(p: prt.Prt) -> Optional[Tuple[int, int]]:
     """How a billboard fades where it meets a surface: SoftParticle_MaxDepth in 100000ths and its sharpness in 1000ths, or None.
     Without a number it has what the client's own shader begins with."""
     if not _true(p.text("UseSoftParticles"), False):
-        return None
+        return (400, 1000) if _haze(p) and not erosion(p) else None
     depth, sharp = _float(p.text("SoftParticle_MaxDepth"), 0.03), _float(p.text("SoftParticle_Sharpness"), 2)
     depth, sharp = math.floor(depth * 100000 + 0.5), math.floor(sharp * 1000 + 0.5)
     return (depth, sharp) if 0 < depth < 1e7 and 0 < sharp < 1e6 else None
@@ -115,7 +126,9 @@ def soft_name(m: Material, soft: Tuple[int, int]) -> str:       # the same as Pr
 
 def erosion(p: prt.Prt) -> Optional[Tuple[str, int, int, int]]:
     """What dissolves a billboard over its life (AlphaTestReference): the second picture, the width of the edge in 1000ths, columns and rows of the first one."""
-    if not p.text("TextureName2").strip() or not p.text("AlphaTestReference").strip() or softness(p) or not of_particle(p):
+    if not p.text("TextureName2").strip() or not p.text("AlphaTestReference").strip() or not of_particle(p):
+        return None
+    if _true(p.text("UseSoftParticles"), False) and softness(p):
         return None
     width = re.sub(r"^\[[^:]*:", "", p.text("AlphaThresholdRange").strip())            # one that changes: as at birth
     r = math.floor(_float(width, 0) * 1000 + 0.5)

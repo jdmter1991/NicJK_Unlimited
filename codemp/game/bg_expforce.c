@@ -65,7 +65,7 @@ const char *const bgExpForceTargetNames[] = { "enemy", "aim", "self", "ally", "g
 static const char *const resistNames[] = { "all", "force", "weapon", NULL };
 const char *const bgExpForceMoveNames[] = { "free", "stop", NULL };
 const char *const bgExpForceWheelNames[] = { "damage", "control", "defense", "movement", "support", "special", NULL };
-const char *const bgExpForceSlotNames[] = { "caster", "projectile", "impact", "target", "end", "release", "arc", NULL };
+const char *const bgExpForceSlotNames[] = { "caster", "projectile", "impact", "target", "end", "release", "arc", "mark", NULL };
 const char *const bgExpForceClassNames[] = { "knight", "consular", "trooper", "smuggler", "warrior", "inquisitor", "hunter", "agent", NULL };
 const char *const bgExpForceUserNames[] = { "player", "bot", "npc", NULL };
 const char *const bgExpForcePermissionNames[] = { "", "is not for players", "was taken from you", "is switched off for bots or NPCs", "has to be granted",
@@ -2045,38 +2045,46 @@ static void MakeKeys( void )
 }
 
 // Most ids begin like this. In the config strings one character stands for it, or the names of all powers would not fit
-#define COMMON_START		"swtor_"
-#define COMMON_LENGTH		6
-#define COMMON_SHORT		'~'
+#define MAX_SHARED		25
 
-static const char *ShortName( const char *id, char *out, int size )
+/* a name as it is sent: a capital says how many characters it has in common with the one before it, 'C' = 2. The first of a string is whole.
+   All that a map sends at its start has to fit into 16000 characters, so these are kept short */
+static const char *ShortName( const char *before, const char *id, char *out, int size )
 {
-	if ( strncmp( id, COMMON_START, COMMON_LENGTH ) )
+	int n = 0;
+
+	while ( n < MAX_SHARED && id[n] && id[n] == before[n] )
+	{
+		n++;
+	}
+	if ( n < 2 )
 	{
 		return id;
 	}
-	Com_sprintf( out, size, "%c%s", COMMON_SHORT, id + COMMON_LENGTH );
+	Com_sprintf( out, size, "%c%s", 'A' + n, id + n );
 	return out;
 }
 
 void BG_ExpForce_MakeList( const expForceProfile_t *profile )
 {
-	char brief[EXPFORCE_ID];
-	int i, part = 0, len = 0;
+	char		brief[EXPFORCE_ID];
+	const char	*before = "";
+	int			i, n, part = 0, len = 0;
 
 	numNet = 0;
 	for ( i = 0; i < bgNumExpForce; i++ )
 	{
 		const expForceDef_t	*d = &bgExpForce[i];
-		const int			n = (int)strlen( ShortName( d->id, brief, sizeof( brief ) ) ) + 1;
 
 		if ( !profile || d->bad || !BG_ExpForce_InList( profile->allow, d->id ) || BG_ExpForce_InList( profile->deny, d->id ) )
 		{
 			continue;
 		}
+		n = (int)strlen( ShortName( before, d->id, brief, sizeof( brief ) ) ) + 1;
 		if ( len + n >= EXPFORCE_NAMES )
 		{
 			len = 0;
+			n = (int)strlen( d->id ) + 1;
 			if ( ++part == 3 )
 			{
 				Com_Printf( S_COLOR_YELLOW "the names of the abilities fill their config strings: %s and those after it are left out\n", d->id );
@@ -2084,6 +2092,7 @@ void BG_ExpForce_MakeList( const expForceProfile_t *profile )
 			}
 		}
 		len += n;
+		before = d->id;
 		numNet++;
 		netIndex[numNet] = i;
 		Q_strncpyz( netNames[numNet], d->id, sizeof( netNames[numNet] ) );
@@ -2094,21 +2103,25 @@ void BG_ExpForce_MakeList( const expForceProfile_t *profile )
 /* (cut where BG_ExpForce_MakeList counted) */
 void BG_ExpForce_ListString( int part, char *out, int size )
 {
-	int		n, at = 0, len = 0;
-	char	brief[EXPFORCE_ID];
+	int			n, at = 0, len = 0;
+	char		brief[EXPFORCE_ID];
+	const char	*before = "";
 
 	out[0] = 0;
 	for ( n = 1; n <= numNet; n++ )
 	{
-		const char	*name = ShortName( netNames[n], brief, sizeof( brief ) );
-		const int	l = (int)strlen( name ) + 1;
+		const char	*name = ShortName( before, netNames[n], brief, sizeof( brief ) );
+		int			l = (int)strlen( name ) + 1;
 
 		if ( len + l >= EXPFORCE_NAMES )
 		{
 			len = 0;
 			at++;
+			name = netNames[n];
+			l = (int)strlen( name ) + 1;
 		}
 		len += l;
+		before = netNames[n];
 		if ( at == part )
 		{
 			if ( out[0] )
@@ -2124,7 +2137,7 @@ int BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part
 {
 	const char	*parts[3];
 	int			i, unknown = 0;
-	char		word[EXPFORCE_ID], brief[EXPFORCE_ID];
+	char		word[EXPFORCE_ID], before[EXPFORCE_ID], whole[2 * EXPFORCE_ID];
 
 	parts[0] = part0;
 	parts[1] = part1;
@@ -2132,17 +2145,16 @@ int BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part
 	numNet = 0;
 	for ( i = 0; i < 3; i++ )
 	{
+		before[0] = 0;
 		while ( numNet < MAX_EXPFORCE && *NextWord( &parts[i], word, sizeof( word ) ) )
 		{
 			numNet++;
-			if ( word[0] == COMMON_SHORT )
+			if ( word[0] > 'A' && word[0] <= 'A' + MAX_SHARED && word[0] - 'A' <= (int)strlen( before ) )
 			{
-				Q_strncpyz( brief, word + 1, sizeof( brief ) );
-				if ( strlen( brief ) + COMMON_LENGTH < sizeof( word ) )
-				{
-					Com_sprintf( word, sizeof( word ), COMMON_START "%s", brief );
-				}
+				Com_sprintf( whole, sizeof( whole ), "%.*s%s", word[0] - 'A', before, word + 1 );
+				Q_strncpyz( word, whole, sizeof( word ) );
 			}
+			Q_strncpyz( before, word, sizeof( before ) );
 			if ( !BG_ExpForce_GoodId( word ) )
 			{	// the client's commands are made with these names. Its number stays taken, but nobody can choose it
 				word[0] = 0;

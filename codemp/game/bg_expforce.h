@@ -21,7 +21,7 @@
 #define MAX_EXPFORCE_TICKS		64
 #define EXPFORCE_ID				48
 #define EXPFORCE_FX				128
-#define EXPFORCE_NAMES			900			// characters in one of the three config strings with the ids
+#define EXPFORCE_NAMES			1900		// characters in one of the three config strings with the ids: room for all 255
 #define EXPFORCE_AFTER_STRIKE	250			// ms that the hands stay after the strike, when recovery_ms ends earlier
 
 // The entity that shows a cast to the clients: ET_INVISIBLE with modelindex2 201; weapon = the power's number, modelindex = a number
@@ -62,7 +62,7 @@ typedef enum { EFM_FREE, EFM_STOP, EFM_NUM } expForceMove_t;	// may the caster w
 typedef enum { EFW_DAMAGE, EFW_CONTROL, EFW_DEFENSE, EFW_MOVEMENT, EFW_SUPPORT, EFW_SPECIAL, EFW_NUM } expForceWheel_t;	// pages of the selector
 
 // where a visual hangs
-typedef enum { EFV_CASTER, EFV_PROJECTILE, EFV_IMPACT, EFV_TARGET, EFV_END, EFV_RELEASE, EFV_ARC, EFV_NUM } expForceSlot_t;
+typedef enum { EFV_CASTER, EFV_PROJECTILE, EFV_IMPACT, EFV_TARGET, EFV_END, EFV_RELEASE, EFV_ARC, EFV_MARK, EFV_NUM } expForceSlot_t;
 
 #define EFU_PLAYER		1
 #define EFU_BOT			2

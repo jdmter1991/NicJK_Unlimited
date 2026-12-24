@@ -1,0 +1,568 @@
+// NicJK: powers of SWTOR's opponents, for NPCs and scripts (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
+// "mark" is the warning that SWTOR lays on the ground: it is there while he casts and goes when the cast ends or is broken off.
+
+ability swtor_npc_force_storm
+{
+	name			"Force Storm (NPC)"
+	source			"abl.npc.ability.force.force_storm" 16141055355550992963
+	provenance		"the storm of the common NPC. The next one stays on its place after the cast"
+	visual			swtor_npc_force_storm
+
+	kind			channel
+	target			ground
+	power			lightning
+	side			dark
+	users			"npc"
+	wheel			damage
+
+	channel_ms		6000	src
+	tick_ms			1000	src
+	first_tick_ms	1000	src
+	recovery_ms		600		nicjk
+	cooldown_ms		60000	src
+	range			930		calc	// 3.0 units
+	radius			155		calc	// 0.5 units
+	max_targets		20		src
+	arc				360		nicjk
+	aim				8		nicjk
+	move			stop	src
+	slow			70		src
+	slow_ms			1000	nicjk
+
+	cost_tick		0		src
+	damage_tick		12		nicjk
+
+	mode 1
+	{
+		damage_tick	50		calc	// 0.44 to 0.55 of a standard health
+	}
+
+	anim_cast		BOTH_STEADYSELF1	// for fp_lightning_storm_start fp_lightning_storm_loop fp_lightning_storm_end
+	anim_cast_from	40
+	anim_cast_speed	12
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+	bot_weight		40
+	bot_min			200
+}
+
+visual swtor_npc_force_storm
+{
+	caster			"abilities/sith_inquisitor/si_forcestorm_cast"
+	target			"abilities/sith_inquisitor/si_forcestorm_targetarea"
+	arc				"abilities/sith_inquisitor/si_forcestorm_individualtarget"
+	stop			arc 1000
+	hand			both
+}
+
+ability swtor_npc_force_storm_stay
+{
+	name			"Force Storm, staying (NPC)"
+	source			"abl.npc.ability.force.force_storm_persist" 16141012175096555649
+	provenance		"the Emperor has the same with a radius of 0.8: 16141118215662850734"
+	visual			swtor_npc_force_storm_stay
+
+	kind			cast
+	target			ground
+	power			lightning
+	side			dark
+	users			"npc"
+	wheel			damage
+
+	cast_ms			3000	src
+	recovery_ms		600		nicjk
+	cooldown_ms		15000	src
+	range			1085	calc	// 3.5 units
+	radius			155		calc	// 0.5 units
+	max_targets		20		src
+	arc				360		src
+	aim				8		nicjk
+	move			stop	src
+	area_ms			6000	src
+	tick_ms			1000	src
+	first_tick_ms	1000	src	// OnTick only
+
+	cost			0		src
+	damage			9		nicjk
+
+	mode 1
+	{
+		damage		10		calc	// 0.09 to 0.115
+	}
+
+	anim_cast		BOTH_ALORA_TAUNT	// for fp_1h_elect_charge_right_1 fp_1h_elect_instant_right_1
+	anim_cast_from	140
+	anim_cast_speed	2
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_ms	200
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+	bot_weight		40
+	bot_min			200
+}
+
+visual swtor_npc_force_storm_stay
+{
+	caster			"abilities/sith_inquisitor/si_chainlightning_caster_01"
+	mark			"player_communication/pc_warning_aoe_circle"
+	param			mark @AOE_Scale "(8,1,8)"	// as its record has it, wider than the 0.5 of the rule
+	param			mark @Color "#.765,.195,.925"
+	param			mark @Duration "0:00:03"
+	target			"abilities/sith_inquisitor/si_forcestorm_targetarea"
+	arc				"abilities/sith_inquisitor/si_forcestorm_individualtarget"
+	stop			arc 1000
+	sound			caster "Play_sfx_ability_valkorian_force_storm_channel_loop" loop
+	sound			release "Play_sfx_ability_valkorian_force_storm_cast"
+	sound			impact "Play_sfx_ability_valkorian_force_storm_tick"
+	hand			both
+}
+
+ability swtor_npc_shockwave
+{
+	name			"Force Shockwave (NPC)"
+	source			"abl.daily_area.kuat.lord_modo.shockwave" 16141135999483737551
+	provenance		"the wave of Lord Modo and the one of Master Khoris have the same numbers and their own pictures"
+	visual			swtor_npc_shockwave
+
+	kind			cast
+	target			aim
+	power			push
+	side			dark
+	users			"npc"
+	wheel			control
+	boss			1
+
+	cast_ms			2000	src
+	recovery_ms		700		nicjk
+	cooldown_ms		24000	src
+	range			2170	calc	// 7.0 units round him
+	cone			360		src
+	max_targets		8		src
+	move			stop	src
+	knockback		700		nicjk	// momentum 3.0 at 35 degrees there
+	knockup			320		nicjk
+	knockdown		1		src
+
+	cost			0		src
+	damage			15		nicjk
+
+	mode 1
+	{
+		damage		18		calc	// 0.18 of a standard health
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for fp_2h_elect_drain_start fp_2h_elect_drain_loop fp_2h_elect_drain_end
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/push"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_npc_shockwave
+{
+	caster			"212"	// the effect has only a number for a name
+	release			"daily_area/kuat/si_overload_casterimpacts_embiggened"
+	also			release "abilities/sith_inquisitor/si_overload_casterhandglow" stop 1200
+	impact			"abilities/sith_inquisitor/si_overload_target"
+	sound			caster "Play_ability_sithwarrior_chennelhatred_cast"
+	sound			release "Play_ability_sithinquisitor_overload_quickcharge"
+	sound			release "Play_ability_sithinquisitor_overload_swoosh"
+	sound			impact "Play_ability_sithinquisitor_crushingdarkness_targetcrush"
+	hand			both
+}
+
+ability swtor_npc_shockwave_light
+{
+	name			"Force Shockwave, light (NPC)"
+	source			"abl.daily_area.kuat.master_khoris.shockwave" 16141104472300500687
+	provenance		"the wave of Lord Modo and the one of Master Khoris have the same numbers and their own pictures"
+	visual			swtor_npc_shockwave_light
+
+	kind			cast
+	target			aim
+	power			push
+	side			light
+	users			"npc"
+	wheel			control
+	boss			1
+
+	cast_ms			2000	src
+	recovery_ms		700		nicjk
+	cooldown_ms		24000	src
+	range			2170	calc	// 7.0 units round him
+	cone			360		src
+	max_targets		8		src
+	move			stop	src
+	knockback		700		nicjk	// momentum 3.0 at 35 degrees there
+	knockup			320		nicjk
+	knockdown		1		src
+
+	cost			0		src
+	damage			15		nicjk
+
+	mode 1
+	{
+		damage		18		calc	// 0.18 of a standard health
+	}
+
+	anim_cast		BOTH_BUTTON2	// for fp_force_lift_start fp_force_lift_loop cb_buff_gather_strength cb_buff_frenzy
+	anim_cast_from	180
+	anim_cast_speed	8
+	anim_release	BOTH_ALORA_TAUNT
+	anim_release_from	4480
+	anim_release_speed	130
+	anim_release_ms	200
+	anim_hand		both
+	sound_start		"sound/weapons/force/push"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_npc_shockwave_light
+{
+	caster			"abilities/jedi_consular/jc_replenish"
+	release			"daily_area/kuat/jk_aegis_cast_no_ultima"
+	impact			"abilities/jedi_knight/jk_forcepush_projectile_impact"
+	sound			caster "Play_worldevent_forceswell_03"
+	hand			left
+}
+
+ability swtor_npc_force_shield
+{
+	name			"Force Shield (NPC)"
+	source			"abl.npc.ability.custom.boss.lord_ganarog.force_shield" 16141019462451739821
+	provenance		"it takes 70 percent of each hit and he has 30 percent of his speed"
+	visual			swtor_npc_force_shield
+
+	kind			instant
+	target			self
+	power			protect
+	side			dark
+	users			"npc"
+	wheel			defense
+	boss			1
+
+	cast_ms			831		calc	// note 52 of its animation
+	recovery_ms		600		nicjk
+	cooldown_ms		30000	src
+	move			free	src
+	resist			70		src
+	resist_ms		10000	nicjk
+	resist_what		all		src
+	speed_scale		30		src	// he walks slowly as long as it holds
+	speed_ms		10000	nicjk
+
+	cost			0		src
+
+	mode 1
+	{
+		resist_ms	15000	src
+		speed_ms	15000	src
+	}
+
+	anim_cast		BOTH_S1_S1_T_	// for cb_buff_unleash fp_1h_elect_instant_right_4
+	anim_cast_speed	35
+	anim_cast_ms	680
+	anim_loop		BOTH_ALORA_TAUNT
+	anim_loop_from	4560
+	anim_loop_speed	170
+	anim_hand		both
+	sound_start		"sound/weapons/force/absorb"
+	bot_weight		50
+}
+
+visual swtor_npc_force_shield
+{
+	impact			"abilities/sith_inquisitor/si_backlash_caster_shield"
+	target			"abilities/sith_inquisitor/si_backlash_caster_tick"
+	arc				"abilities/sith_inquisitor/si_backlash_proc_lightning"
+	sound			caster "Play_ability_sithinquisitor_backlash_chargeup"
+	hand			both
+}
+
+ability swtor_npc_blastwave
+{
+	name			"Blastwave (NPC)"
+	source			"abl.operation.deepstation.boss.lord_kanoth.shockwave_apparition.shockwave_forward" 16141166146627902986
+	provenance		"of an apparition that a script sends; he cannot turn while he gathers it"
+	visual			swtor_npc_blastwave
+
+	kind			cast
+	target			aim
+	power			push
+	side			dark
+	users			"npc"
+	wheel			damage
+	boss			1
+
+	cast_ms			5000	nicjk
+	recovery_ms		3000	src
+	cooldown_ms		20000	nicjk	// the record has none, a script calls it
+	range			2170	calc	// 7.0 units
+	cone			90		src
+	max_targets		16		src
+	move			stop	src
+
+	cost			0		src
+	damage			32		nicjk
+
+	mode 1
+	{
+		cast_ms		9000	calc	// a channel of 9 s there
+		damage		24		calc	// 0.24 of a standard health
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for fp_2h_elect_drain_start fp_2h_elect_drain_loop fp_1h_elect_instant_right_1
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_ms	120
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_npc_blastwave
+{
+	caster			"operations/deepstation/boss/lord_kanoth/shockwave_apparition_blastwave_channel"
+	also			caster "abilities/sith_inquisitor/si_lightningdrain_bodyarcs" self with
+	mark			"player_communication/pc_warning_aoe_cone"	// from his feet, the way he looks
+	param			mark @AOE_Scale "(24,1,24)"
+	param			mark @Color "#.95,.568,.21,1.0"
+	param			mark @Duration "00:00:05.000"
+	param			mark @ConeProjAngleNeg "(0,0,-45)"
+	param			mark @ConeProjAnglePos "(0,0,45)"
+	param			mark @ConeRotateNeg "(0,-45,0)"
+	param			mark @ConeRotatePos "(0,45,0)"
+	release			"abilities/sith_inquisitor/si_overload_cone_cast"
+	impact			"abilities/sith_inquisitor/si_overload_target"
+	sound			caster "Play_ability_sithinquisitor_forcelightning_targetloop" loop
+	sound			caster "Play_sfx_ability_aivelesne_shockwave_indicator"
+	sound			release "Play_sfx_vaylin_overcharge01"
+	hand			both
+}
+
+ability swtor_npc_blink
+{
+	name			"Blink (NPC)"
+	source			"abl.operation.oricon.palace.boss.dread_council.brontes.blink_teleport" 16140940336178074268
+	provenance		"a jump to the target and nothing else"
+	visual			swtor_npc_blink
+
+	kind			instant
+	target			enemy
+	power			speed
+	side			dark
+	users			"npc"
+	wheel			movement
+	boss			1
+
+	cast_ms			133		calc	// note 81 of its animation
+	recovery_ms		300		nicjk
+	cooldown_ms		15000	nicjk	// the record has none, a script calls it
+	range			3100	calc	// 10.0 units
+	arc				360		nicjk
+	aim				180		nicjk
+	move			free	nicjk
+	stride			1		src
+
+	cost			0		src
+
+	anim_cast		BOTH_R6__R_S6	// for cb_saber_blink_teleport_01
+	anim_cast_from	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/speed"
+	bot_weight		40
+	bot_min			500
+}
+
+visual swtor_npc_blink
+{
+	caster			"abilities/dreadmaster_tyrans/dreadmaster_tyrans_blink_out"	// where he was
+	release			"abilities/dreadmaster_tyrans/dreadmaster_tyrans_blink_in"	// where he is now
+	sound			caster "Play_ability_dreadmaster_tyrans_blink_teleport_a"
+	sound			release "Play_ability_dreadmaster_tyrans_blink_teleport_b"
+}
+
+ability swtor_npc_force_slam
+{
+	name			"Force Slam (NPC)"
+	source			"abl.npc.ability.force.force_slam" 16141048935078353440
+	provenance		"the stun is the length of the state that throws him down there"
+	visual			swtor_npc_force_slam
+
+	kind			instant
+	target			enemy
+	power			push
+	side			neutral
+	users			"npc"
+	wheel			control
+
+	cast_ms			933		calc	// note 12 of its animation
+	recovery_ms		600		nicjk
+	cooldown_ms		20000	src
+	range			465		calc	// 1.5 units
+	arc				360		nicjk
+	aim				180		nicjk
+	move			free	nicjk
+	stun_ms			2000	nicjk
+	knockdown		1		src
+
+	cost			0		src
+	damage			15		nicjk
+
+	mode 1
+	{
+		stun_ms		3000	src
+		damage		10		nicjk	// the record has only the coefficient 1.0
+	}
+
+	anim_cast		BOTH_ENGAGETAUNT	// for fp_force_slam_1
+	anim_cast_from	300
+	anim_cast_speed	60
+	anim_cast_ms	210
+	anim_loop		BOTH_TOSS1
+	anim_loop_from	1350
+	anim_hand		left
+	sound_start		"sound/weapons/force/push"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_npc_force_slam
+{
+	release			"abilities/jedi_consular/jc_forceslam_caster_01"
+	impact			"abilities/jedi_consular/jc_forceslam_target_01"
+	sound			caster "Play_ability_jediconsular_forceslam_quickgrip"
+	hand			left
+}
+
+ability swtor_npc_force_blast
+{
+	name			"Force Blast (NPC)"
+	source			"abl.exp.seasons.01.ep_12.bosses.group01.valkorion.force_blast" 16141136466817883595
+	provenance		"there the damage comes 1 s after the push"
+	visual			swtor_npc_force_blast
+
+	kind			cast
+	target			enemy
+	power			push
+	side			dark
+	users			"npc"
+	wheel			damage
+	boss			1
+
+	cast_ms			3000	src
+	recovery_ms		700		nicjk
+	cooldown_ms		15000	src
+	range			6200	nicjk	// 100 units there: as far as he can see
+	arc				360		nicjk
+	aim				180		nicjk
+	move			stop	nicjk
+	knockback		700		nicjk	// momentum 3.0 at 25 degrees there
+	knockup			300		nicjk
+	knockdown		1		src
+
+	cost			0		src
+	damage			28		nicjk
+
+	mode 1
+	{
+		damage		10		calc	// 0.1 of a standard health
+	}
+
+	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
+	anim_cast_from	60
+	anim_cast_speed	2
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_speed	60
+	anim_release_ms	70
+	anim_hand		left
+	sound_start		"sound/weapons/force/grip"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		45
+	bot_min			200
+}
+
+visual swtor_npc_force_blast
+{
+	caster			"abilities/sith_inquisitor/si_crushing_darkness_hand_cast"
+	also			caster "abilities/sith_inquisitor/si_darkinfusion_target" self with
+	also			impact "jc_telekineticblast_impact" target
+	also			impact "abilities/jedi_consular/jc_turbulence_impact" target
+	impact			"abilities/sith_inquisitor/si_thunderclap_end"
+	sound			caster "Play_ability_sithinquisitor_thunderclap_longbuildgrip"
+	sound			caster "Play_sfx_ability_valkorian_force_blast_cast_loop" loop
+	sound			impact "Play_sfx_ability_valkorian_force_blast_cast_end"
+	sound			impact "Play_sfx_ability_valkorian_force_lightning_slow"
+	hand			left
+}
+
+ability swtor_npc_death_field
+{
+	name			"Death Field (NPC)"
+	source			"abl.npc.ability.force.death_field_cast" 16141146589421753911
+	provenance		"the common NPC version with a cast and a red circle"
+	visual			swtor_npc_death_field
+
+	kind			cast
+	target			ground
+	power			drain
+	side			dark
+	users			"npc"
+	wheel			damage
+
+	cast_ms			3000	src
+	recovery_ms		600		nicjk
+	cooldown_ms		12000	src
+	range			930		calc	// 3.0 units
+	radius			248		calc	// 0.8 units
+	max_targets		4		src
+	arc				360		src
+	aim				8		nicjk
+	move			stop	src
+	leech			19		calc	// 0.038 of a standard health for each one hit by 0.2
+
+	cost			0		src
+	damage			20		calc	// 0.2 of a standard health
+
+	anim_cast		BOTH_ENGAGETAUNT	// for fp_1h_elect_charge_right_2 cb_buff_consumption_exit
+	anim_cast_from	120
+	anim_cast_speed	3
+	anim_release	BOTH_S6_S6_T_
+	anim_release_from	30
+	anim_release_speed	5
+	anim_release_ms	320
+	anim_hand		left
+	sound_start		"sound/weapons/force/absorb"
+	bot_weight		40
+	bot_min			150
+}
+
+visual swtor_npc_death_field
+{
+	caster			"abilities/sith_inquisitor/si_crushing_darkness_hand_cast"
+	mark			"player_communication/pc_warning_aoe_circle"
+	param			mark @AOE_Scale "(8,1,8)"
+	param			mark @Color "#.986,.138,.094"
+	param			mark @Duration "0:00:03"
+	release			"abilities/sith_inquisitor/si_death_field_aoe"
+	stop			release 1000
+	arc				"abilities/shared/fx_abl_shared_life_steal_projectile"
+	flight			arc 600
+	from			arc target
+	impact			"abilities/shared/fx_abl_shared_life_steal_projectile_start"
+	sound			release "Play_ability_general_forceinquisitor_forcebuild_small"
+	sound			impact "Play_ability_sithinquisitor_deathfield_target"
+	hand			left
+}
