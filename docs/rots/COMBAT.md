@@ -113,6 +113,11 @@ These points are not in the original, or are not known for certain:
 
 * **Others.** Damage between a ROTS fighter and a player of another combat system goes through `g_rotsDamageToOthers` and `g_rotsDamageFromOthers`. A JA block
   answers a ROTS blade by JA's rules.
+* **Several against one.** Around everybody are four quarters. A computer fighter takes one before he attacks and walks into it; at most four work on
+  one target at a time (two for the Jedi Brute, one for Grievous), the others wait about 200 units away and try again every half second. Who is
+  closer than the farthest attacker takes his place. This is the rule of the original (0x17E8A0, 0x186A20). NicJK's own: whose target has
+  no place left prefers another opponent, since a server has more fighters than the original, and he goes round the target to a quarter behind it.
+  Players are never held back. `rots groups` shows who attacks whom.
 * **Computer opponents.** They play on the same keys as a player. When they press what is NicJK's work; the chances with which they parry, shunt or
   start a lock are the original's.
 * **Fists and feet.** In the original a hand or foot has to meet one of the eleven limbs of the victim, and the program only looks while the attacker's
