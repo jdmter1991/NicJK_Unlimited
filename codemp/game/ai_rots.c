@@ -858,6 +858,24 @@ static void Take_Place( int self, int enemy, float range, float bearing, int mos
 	bot->place = mine + 1;
 }
 
+// "rots groups": whom each computer fighter attacks, from which quarter and how far away
+void G_RotsListGroups( void )
+{
+	int	i;
+
+	for ( i = 0; i < level.num_entities; i++ )
+	{
+		const rotsBot_t	*bot = &bots[i];
+		const rotsPm_t	*fighter = BG_RotsFighter( i );
+
+		if ( fighter && bot->enemy && level.time - bot->lastTime < PLACE_MSEC )
+		{
+			trap->Print( "%4d attacks %4d %s, distance %.0f, %s\n", i, bot->enemy - 1,
+				bot->place ? va( "from quarter %d", bot->place ) : "waits", bot->range, BG_RotsHasFlag( fighter->sim, ROTSQ_ATTACK ) ? "strikes" : "" );
+		}
+	}
+}
+
 // Without a place: at the edge of the zone, face to the enemy, going round him.
 static void Wait_Outside( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, float zone, float range )
 {

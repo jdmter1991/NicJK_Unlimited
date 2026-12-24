@@ -73,6 +73,7 @@ With cheats (`devmap`), on the server's console. `WHO` is a player number or the
                                   "rots keys WHO" gives the control back
     rots scene                    takes all NPCs away; new ones stand still until "rots keys" or "rots scene 0",
                                   and everybody is an opponent of everybody
+    rots groups                   whom each computer fighter attacks, from which quarter and how far away
     rots log NAME                 writes every tick and every blow into tables, until "rots log";
                                   the window of the tools shows them (README.md, "Fighters")
     cg_rotsDebug 1                shows the state of your fighter and of the target

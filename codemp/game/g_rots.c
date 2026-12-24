@@ -2245,7 +2245,7 @@ static void Set_Scene( qboolean on )
 	G_RotsStandStill( on );
 }
 
-// rots | rots incomplete [class] | rots log [name] | rots play <who> <sequence> | rots place <who> <x> <y> <yaw> | rots keys <who> [keys] | rots scene [0]
+// rots | rots groups | rots incomplete [class] | rots log [name] | rots play <who> <sequence> | rots place <who> <x> <y> <yaw> | rots keys <who> [keys] | rots scene [0]
 void Svcmd_Rots_f( void )
 {
 	char	what[MAX_TOKEN_CHARS], first[MAX_TOKEN_CHARS], second[MAX_TOKEN_CHARS];
@@ -2296,6 +2296,10 @@ void Svcmd_Rots_f( void )
 	else if ( !Q_stricmp( what, "scene" ) )
 	{
 		Set_Scene( (qboolean)( !first[0] || atoi( first ) ) );
+	}
+	else if ( !Q_stricmp( what, "groups" ) )
+	{
+		G_RotsListGroups();
 	}
 	else if ( !Q_stricmp( what, "log" ) )
 	{
