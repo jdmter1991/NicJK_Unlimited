@@ -1965,6 +1965,7 @@ qboolean G_RotsBotCommand( int clientNum, float skill, usercmd_t *cmd, vec3_t vi
 qboolean G_RotsKeys( int entity, const char *text );
 void G_RotsStandStill( qboolean still );
 qboolean G_RotsScene( void );
+void G_RotsListGroups( void );
 void G_RotsBringDown( int entity, qboolean lies );
 qboolean G_RotsNpcThink( gentity_t *self );
 const char *G_RotsNpcModel( gentity_t *ent, const char *model );
