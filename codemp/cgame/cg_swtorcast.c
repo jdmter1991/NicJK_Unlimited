@@ -586,7 +586,7 @@ static qboolean MayDraw( const swCast_t *c, const centity_t *cent, int num )
 
 	return ( cg_expandedForceAnims.integer && c->started && ( !c->until || cg.time <= c->until ) && cent->ghoul2 && cent->pe.torso.animation && !cent->isRagging && !es->forceFrame
 		&& ( cent->currentValid || ( cg.snap && num == cg.snap->ps.clientNum ) )
-		&& !( es->eFlags & ( EF_DEAD | EF_NOT_USED_1 ) )		// (the second one: fighters under the rules of ROTS)
+		&& !( es->eFlags & ( EF_DEAD | EF_ROTS_COMBAT ) )		// (the second one: fighters under the rules of ROTS)
 		&& StandsIn( c, es->torsoAnim ) ) ? qtrue : qfalse;
 }
 
