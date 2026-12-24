@@ -970,6 +970,7 @@ void CL_KeyMove( usercmd_t *cmd ) {
 	cmd->rightmove = ClampChar( side );
 	cmd->upmove = ClampChar( up );
 }
+extern qboolean ExpForce_WheelMouse( int dx, int dy ); //cl_expforce.cpp
 /*
 =================
 CL_MouseEvent
@@ -994,7 +995,7 @@ void CL_MouseEvent( int dx, int dy, int time ) {
 		UIVM_MouseEvent( dx, dy );
 	} else if ( Key_GetCatcher( ) & KEYCATCH_CGAME ) {
 		CGVM_MouseEvent( dx, dy );
-	} else {
+	} else if ( !ExpForce_WheelMouse( dx, dy ) ) {
 		cl.mouseDx[cl.mouseIndex] += dx;
 		cl.mouseDy[cl.mouseIndex] += dy;
 	}
@@ -1324,6 +1325,7 @@ void CL_CmdButtons( usercmd_t *cmd ) {
 	if ( kg.anykeydown && Key_GetCatcher( ) == 0 ) {
 		cmd->buttons |= BUTTON_ANY;
 	}
+	ExpForce_AddButtons( cmd );
 }
 
 
@@ -1885,6 +1887,7 @@ CL_InitInput
 */
 void CL_InitInput( void ) {
 	Cmd_AddCommandList( inputCmds );
+	ExpForce_InitInput();
 
 	cl_nodelta = Cvar_Get ("cl_nodelta", "0", 0);
 	cl_debugMove = Cvar_Get ("cl_debugMove", "0", 0);
@@ -1902,4 +1905,5 @@ CL_ShutdownInput
 */
 void CL_ShutdownInput( void ) {
 	Cmd_RemoveCommandList( inputCmds );
+	ExpForce_ShutdownInput();
 }

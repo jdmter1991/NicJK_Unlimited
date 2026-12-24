@@ -2496,6 +2496,99 @@ inline qboolean IsShader( shader_t *sh, const char *name, const int *lightmapInd
 
 /*
 =================
+ParseNicSoft
+
+q3map_nicSoft <length in JA units> <sharpness>
+A renderer without the word skips the line, as every q3map word.
+=================
+*/
+static void ParseNicSoft( const char **text )
+{
+	const char	*token = COM_ParseExt( text, qfalse );
+
+	shader.softLength = Com_Clamp( 0, 100000, atof( token ) );
+	shader.softSharp = 1;
+	if ( token[0] ) {
+		token = COM_ParseExt( text, qfalse );
+		if ( token[0] )
+			shader.softSharp = Com_Clamp( 0, 16, atof( token ) );
+	}
+
+	if ( !( shader.softLength > 0 && shader.softSharp > 0 ) ) {
+		ri.Printf( PRINT_WARNING, "WARNING: q3map_nicSoft needs a length and a sharpness above 0 in shader '%s'\n", shader.name );
+		shader.softLength = 0;
+	}
+
+	if ( token[0] )		// after an empty token the reader is already on the next line
+		SkipRestOfLine( text );
+}
+
+/*
+=================
+ParseNicWarp
+
+q3map_nicWarp <picture> <strength> <10 numbers: movement of the texture> <10 numbers: movement of the picture>
+A movement is tile 2, offset 2, pivot 2, angle, turn a second, scroll a second 2 (swfx::Model::Layer).
+A strength of 0 or a texture tiled 0 times means no warp. picture has MAX_QPATH bytes, FindWarpMap loads it.
+=================
+*/
+static void ParseNicWarp( const char **text, char *picture )
+{
+	char		name[MAX_QPATH];
+	float		v[21];
+	size_t		i;
+	qboolean	valid = qtrue;
+	const char	*token = COM_ParseExt( text, qfalse );
+
+	Q_strncpyz( name, token, sizeof( name ) );
+	for ( i = 0; token[0] && i < ARRAY_LEN( v ); i++ ) {
+		token = COM_ParseExt( text, qfalse );
+		v[i] = atof( token );
+		if ( !( fabsf( v[i] ) < 100000.0f ) )
+			valid = qfalse;
+	}
+	if ( token[0] )		// after an empty token the reader is already on the next line
+		SkipRestOfLine( text );
+	else
+		valid = qfalse;
+
+	if ( !valid ) {
+		ri.Printf( PRINT_WARNING, "WARNING: q3map_nicWarp needs a picture and %i numbers in shader '%s'\n", (int)ARRAY_LEN( v ), shader.name );
+		return;
+	}
+
+	// a texture tiled 0 times has no way back from its coordinates to those of the picture
+	if ( v[0] == 0 || v[1] == 0 || v[2] == 0 )
+		return;
+
+	Q_strncpyz( picture, name, MAX_QPATH );
+	shader.warpStrength = v[0];
+	Com_Memcpy( shader.warpMoves, v + 1, sizeof( shader.warpMoves ) );
+}
+
+/*
+=================
+FindWarpMap
+
+After the whole text of the shader, which can have nomipmaps and nopicmip below q3map_nicWarp
+=================
+*/
+static void FindWarpMap( const char *picture )
+{
+	imgFlags_t	flags = IMGFLAG_NOLIGHTSCALE | IMGFLAG_NO_COMPRESSION;
+
+	if ( !shader.noMipMaps )
+		flags |= IMGFLAG_MIPMAP;
+	if ( !shader.noPicMip )
+		flags |= IMGFLAG_PICMIP;
+
+	shader.warpMap = R_FindImageFile( picture, flags );
+	if ( !shader.warpMap )
+		ri.Printf( PRINT_WARNING, "WARNING: R_FindImageFile could not find q3map_nicWarp '%s' in shader '%s'\n", picture, shader.name );
+}
+
+/*
+=================
 ParseShader
 
 The current text pointer is at the explicit text definition of the shader.
@@ -2505,6 +2598,7 @@ Parse it into the global shader variable.  Later functions will optimize it.
 static qboolean ParseShader( const char **text )
 {
 	char		*token;
+	char		warpPicture[MAX_QPATH] = "";
 	const char	*begin = *text;
 	int			s;
 
@@ -2624,6 +2718,14 @@ static qboolean ParseShader( const char **text )
 			if (token[0]) {
 				shader.clampTime = atof(token);
 			}
+		}
+		else if (!Q_stricmp(token, "q3map_nicSoft")) {
+			ParseNicSoft(text);
+			continue;
+		}
+		else if (!Q_stricmp(token, "q3map_nicWarp")) {
+			ParseNicWarp(text, warpPicture);
+			continue;
 		}
 		// skip stuff that only the q3map needs
 		else if (!Q_stricmpn(token, "q3map", 5)) {
@@ -2758,6 +2860,9 @@ static qboolean ParseShader( const char **text )
 	}
 
 	shader.explicitlyDefined = qtrue;
+
+	if ( warpPicture[0] )
+		FindWarpMap( warpPicture );
 
 	// The basejka rocket lock wedge shader uses the incorrect blending mode.
 	// It only worked because the shader state was not being set, and relied
@@ -4168,6 +4273,34 @@ static void ComputeStageIteratorFunc( void )
 
 /*
 =========================
+PrecacheFxPipeline
+
+Has the driver build the soft or warped form of a stage's pipeline now, not when it is first seen.
+Returns whether the stage has one.
+=========================
+*/
+static qboolean PrecacheFxPipeline( uint32_t pipeline )
+{
+	Vk_Pipeline_Def def;
+
+	vk_get_pipeline_def( pipeline, &def );
+
+	if ( def.shader_type != TYPE_SINGLE_TEXTURE )
+		return qfalse;
+
+	if ( shader.warpMap )
+		def.warp = 1;
+	else if ( shader.softLength > 0 && vk_soft_parts( def.state_bits ) )
+		def.soft = vkSamples > VK_SAMPLE_COUNT_1_BIT ? 2 : 1;
+	else
+		return qfalse;
+
+	vk_find_pipeline_ext( 0, &def, qtrue );
+	return qtrue;
+}
+
+/*
+=========================
 FinishShader
 
 Returns a freshly allocated shader with all the needed info
@@ -4179,10 +4312,12 @@ shader_t *FinishShader( void )
 	qboolean		hasLightmapStage;
 	int				stage, i, n, m, lmStage, numStyles;
 	qboolean		fogCollapse;
+	qboolean		hasFxStage;
 	shaderStage_t	*lastStage[NUM_TEXTURE_BUNDLES];
 
 	hasLightmapStage = qfalse;
 	fogCollapse = qfalse;
+	hasFxStage = qfalse;
 
 	//
 	// set sky stuff appropriate
@@ -4487,6 +4622,10 @@ shader_t *FinishShader( void )
 		shader.fogPass = FP_LE;
 	}
 
+	// the depth copy is made after the opaque surfaces; a stage is either soft or warped
+	if ( !vk.softActive || shader.sort <= SS_OPAQUE || shader.warpMap )
+		shader.softLength = 0;
+
 #ifdef USE_FOG_COLLAPSE
 	if ( vk.maxBoundDescriptorSets >= 6 && !(shader.contentFlags & CONTENTS_FOG) && shader.fogPass != FP_NONE ) {
 		fogCollapse = qtrue;
@@ -4723,7 +4862,8 @@ shader_t *FinishShader( void )
 				default:
 					pStage->tessFlags = TESS_RGBA0 | TESS_ST0;
 					def.shader_type = TYPE_SINGLE_TEXTURE;
-					if ( pStage->bundle[0].adjustColorsForFog == ACFF_NONE || fogCollapse ) {
+					// soft and warped stages have no modules for the identity and fixed colors
+					if ( ( pStage->bundle[0].adjustColorsForFog == ACFF_NONE || fogCollapse ) && shader.softLength <= 0 && !shader.warpMap ) {
 						if ( pStage->bundle[0].rgbGen == CGEN_IDENTITY ) {
 							if ( pStage->bundle[0].alphaGen == AGEN_SKIP ) {
 								pStage->tessFlags = TESS_ST0;
@@ -4771,6 +4911,8 @@ shader_t *FinishShader( void )
 
 			def.mirror = qfalse;
 			pStage->vk_pipeline[0] = vk_find_pipeline_ext(0, &def, qtrue);
+			if ( PrecacheFxPipeline( pStage->vk_pipeline[0] ) )
+				hasFxStage = qtrue;
 			def.mirror = qtrue;
 			pStage->vk_mirror_pipeline[0] = vk_find_pipeline_ext(0, &def, qfalse);
 
@@ -4801,6 +4943,7 @@ shader_t *FinishShader( void )
 				def_mirror.acff = pStage->bundle[0].adjustColorsForFog;
 
 				pStage->vk_pipeline[1] = vk_find_pipeline_ext( 0, &def, qfalse );
+				PrecacheFxPipeline( pStage->vk_pipeline[1] );
 				pStage->vk_mirror_pipeline[1] = vk_find_pipeline_ext( 0, &def_mirror, qfalse );
 
 				pStage->bundle[0].adjustColorsForFog = ACFF_NONE; // will be handled in shader from now
@@ -4809,6 +4952,12 @@ shader_t *FinishShader( void )
 			}
 #endif // USE_FOG_COLLAPSE
 		}
+	}
+
+	// a depth copy for a shader that cannot fade would be for nothing
+	if ( shader.softLength > 0 && !hasFxStage ) {
+		ri.Printf( PRINT_DEVELOPER, "q3map_nicSoft: no stage of shader '%s' can fade, it stays hard\n", shader.name );
+		shader.softLength = 0;
 	}
 
 #ifdef USE_PMLIGHT
@@ -4940,7 +5089,7 @@ static void FixRenderCommandList( int newShader ) {
 					R_DecomposeSort( drawSurf->sort, &entityNum, &shader, &fogNum, &dlightMap );
 					sortedIndex = (( drawSurf->sort >> QSORT_SHADERNUM_SHIFT ) & SHADERNUM_MASK);
 					if ( sortedIndex >= newShader ) {
-						sortedIndex = shader->sortedIndex;
+						sortedIndex++;	// tr.sortedShaders is already moved, so 'shader' may be the neighbour
 						drawSurf->sort = ((unsigned)sortedIndex << QSORT_SHADERNUM_SHIFT) | ((unsigned)entityNum << QSORT_REFENTITYNUM_SHIFT) | ((unsigned)fogNum << QSORT_FOGNUM_SHIFT ) | (unsigned)dlightMap;
 					}
 				}
@@ -5012,6 +5161,12 @@ static void SortNewShader( void )
 	tr.sortedShaders[i + 1] = newShader;
 }
 
+/* what belongs to a lightsaber, by the names of its shaders: gfx/effects/sabers/..., SFX_Sabers/..., models/weapons2/saber_... SWTOR's effects are no sabers */
+static qboolean R_IsSaberShader( const char *name )
+{
+	return ( Q_stristr( name, "saber" ) && Q_stricmpn( name, "swtorfx/", 8 ) ) ? qtrue : qfalse;
+}
+
 shader_t *GeneratePermanentShader( void )
 {
 	shader_t	*newShader;
@@ -5025,6 +5180,7 @@ shader_t *GeneratePermanentShader( void )
 	newShader = (shader_t*)ri.Hunk_Alloc( sizeof(shader_t), h_low );
 
 	*newShader = shader;
+	newShader->isSaber = R_IsSaberShader( shader.name );
 
 	tr.shaders[tr.numShaders] = newShader;
 	newShader->index = tr.numShaders;

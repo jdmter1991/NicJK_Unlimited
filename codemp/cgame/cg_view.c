@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // for a 3D rendering
 #include "cg_local.h"
 #include "game/bg_saga.h"
+#include "cg_swtorfx.h"
 
 #define MASK_CAMERACLIP (MASK_SOLID|CONTENTS_PLAYERCLIP)
 #define CAMERA_SIZE	4
@@ -3094,6 +3095,7 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 		CG_WoWWeatherSound();                    // WoW's weather sound loops (cg_main.c)
 		CG_M2FX_MapFrame();                      // the map's WoW particle effects (cg_m2fx.c, maps/<map>.twpfx)
 		CG_MapFX_Add();                          // the map's ambient effects (maps/<name>.tfx: cg_mapfx.c)
+		CG_ExpForceFrame();                      // the expanded Force powers (cg_expforce.c)
 		CG_AddMarks();
 #if _NEWTRAILS
 		if (cg.drawingStrafeTrails) {
@@ -3104,6 +3106,7 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 
 	CG_AddViewWeapon( &cg.predictedPlayerState );
 
+	CG_SwtorFx_Frame();
 	if (!cg.hyperspace && cg_noFX.integer != 5)
 		trap->FX_AddScheduledEffects(qfalse);
 

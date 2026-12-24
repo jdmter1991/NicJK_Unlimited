@@ -198,6 +198,25 @@ static void RB_BeginDrawingView( void ) {
 
 /*
 ==================
+RB_CopyDepthForSoft
+
+Before the first soft surface of a view: the list is sorted, so all that is opaque has been drawn.
+Mirrors and portals have an oblique depth, the screenmap and menu models none that a copy is made of: they stay hard,
+and so does a view after the bloom, whose pass does not store what it draws.
+==================
+*/
+static void RB_CopyDepthForSoft( const shader_t *shader ) {
+	if ( shader->softLength <= 0 || backEnd.softDepthDone || backEnd.isGlowPass || backEnd.refractionFill || backEnd.doneBloom )
+		return;
+	if ( vk.renderPassIndex == RENDER_PASS_SCREENMAP || backEnd.viewParms.portalView != PV_NONE || ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) )
+		return;
+
+	vk_soft_depth_extract();
+	backEnd.softDepthDone = qtrue;
+}
+
+/*
+==================
 RB_RenderDrawSurfList
 ==================
 */
@@ -247,11 +266,13 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		}
 
 		// check if we have amy dynamic glow surfaces before dglow pass
-		if( !backEnd.hasGlowSurfaces && vk.dglowActive && !backEnd.isGlowPass && shader->hasGlow )
-			backEnd.hasGlowSurfaces = qtrue;
+		const int glowPart = !shader->hasGlow ? 0 : ( shader->isSaber
+			|| ( entityNum != REFENTITYNUM_WORLD && backEnd.refdef.entities[entityNum].e.reType == RT_SABER_GLOW ) ) ? GLOW_SABERS : GLOW_EFFECTS;
+		if ( vk.dglowActive && !backEnd.isGlowPass )
+			backEnd.hasGlowSurfaces |= glowPart;
 
 		// if we're rendering glowing objects, but this shader has no stages with glow, skip it!
-		if ( backEnd.isGlowPass && !shader->hasGlow )
+		if ( backEnd.isGlowPass && !( backEnd.isGlowPass & glowPart ) )
 		{
 			shader = oldShader;
 			entityNum = oldEntityNum;
@@ -313,6 +334,7 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 				didShadowPass = qtrue;
 			}
 #endif
+			RB_CopyDepthForSoft( shader->remappedShader ? shader->remappedShader : shader );
 			RB_BeginSurface(shader, fogNum);
 			oldShader = shader;
 			oldFogNum = fogNum;
@@ -1034,10 +1056,11 @@ const void	*RB_DrawSurfs( const void *data ) {
 	backEnd.refdef = cmd->refdef;
 	backEnd.viewParms = cmd->viewParms;
 
-	backEnd.hasGlowSurfaces = qfalse;
-	backEnd.isGlowPass = qfalse;
+	backEnd.hasGlowSurfaces = 0;
+	backEnd.isGlowPass = 0;
 
 	backEnd.hasRefractionSurfaces = qfalse;
+	backEnd.softDepthDone = qfalse;
 
 #ifdef USE_VBO
 	VBO_UnBind();
@@ -1093,20 +1116,31 @@ const void	*RB_DrawSurfs( const void *data ) {
 
 		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
 		backEnd.refractionFill = qfalse;
+
+		// the views after this one have refraction surfaces of their own (the passes are compatible)
+		vk.renderPassIndex = RENDER_PASS_MAIN;
 	}
 
 	// checked in previous RB_RenderDrawSurfList() if there is at least one glowing surface
-	if ( vk.dglowActive && !( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) && backEnd.hasGlowSurfaces )
+	if ( vk.dglowActive && !( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) )
 	{
-		vk_end_render_pass();
+		int parts = backEnd.hasGlowSurfaces & ( ( r_DynamicGlowSabers->integer ? GLOW_SABERS : 0 ) | ( r_DynamicGlow->integer ? GLOW_EFFECTS : 0 ) );
 
-		backEnd.isGlowPass = qtrue;
-		vk_begin_dglow_extract_render_pass();
+		while ( parts )
+		{	// the lightsabers and all else, together only where both are to glow alike
+			const int now = ( parts == ( GLOW_SABERS | GLOW_EFFECTS ) && r_DynamicGlowSabersIntensity->value != r_DynamicGlowIntensity->value ) ? GLOW_EFFECTS : parts;
 
-		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
+			parts &= ~now;
+			vk_end_render_pass();
 
-		vk_begin_dglow_blur();
-		backEnd.isGlowPass = qfalse;
+			backEnd.isGlowPass = now;
+			vk_begin_dglow_extract_render_pass();
+
+			RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
+
+			vk_begin_dglow_blur( ( now & GLOW_EFFECTS ) ? 1 : 0, parts ? qtrue : qfalse );
+			backEnd.isGlowPass = 0;
+		}
 	}
 
 	//TODO Maybe check for rdf_noworld stuff but q3mme has full 3d ui

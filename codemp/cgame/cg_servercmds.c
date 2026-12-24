@@ -31,6 +31,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "ui/menudef.h"
 #include "ghoul2/G2.h"
 #include "ui/ui_public.h"
+#include "cg_swtorfx.h"
+#include "cg_expforce.h"
 
 void BG_JK2SetTables( qboolean on ); // bg_pmove_jk2.c
 
@@ -252,9 +254,9 @@ void CG_ParseServerinfo( void ) {
 	cgs.taystJKinfo =  atoi(Info_ValueForKey(info, "taystJKinfo")); // taystjk feature flags
 	cgs.jk2_102sabersystem = atoi(Info_ValueForKey(info, "g_jk2_102sabersystem"));
 	{	// NicJK: the expanded game settings and the Manual Block Button, one key (G_UpdateExpandedInfo); missing values read 0
-		int v[12] = { 0 };
+		int v[13] = { 0 };
 		float grip = 0.0f;
-		sscanf( Info_ValueForKey( info, "njkx" ), "%d %d %d %d %d %d %f %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &grip, &v[7], &v[8], &v[9], &v[10], &v[11] );
+		sscanf( Info_ValueForKey( info, "njkx" ), "%d %d %d %d %d %d %f %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &grip, &v[7], &v[8], &v[9], &v[10], &v[11], &v[12] );	// (9 to 11: ROTS)
 		cgs.exLedgeGrab = v[0];
 		cgs.exSPAttacks = v[1];
 		cgs.exAcrobaticAttacks = v[2];
@@ -267,6 +269,12 @@ void CG_ParseServerinfo( void ) {
 		cgs.rotsRules = v[9];
 		cgs.rotsDataSum = v[10];
 		cgs.rootMotion = v[11];
+		if ( cgs.expForce != v[12] )
+		{
+			cgs.expForce = v[12];
+			CG_UpdateTaystJKCGFlags();
+			CG_ExpForceChanged();
+		}
 	}
 	cgs.jkajk2sabersystem = cgs.jk2_102sabersystem ? 0 : atoi(Info_ValueForKey(info, "g_jka_jk2_102sabersystem"));
 	BG_JK2SetTables( cgs.jk2_102sabersystem ? qtrue : qfalse ); // JK2 1.02 force costs and weapon rows
@@ -912,8 +920,12 @@ static void CG_ConfigStringModified( void ) {
 		CG_StartMusic( qtrue );
 	} else if ( num == CS_SERVERINFO ) {
 		CG_ParseServerinfo();
+	} else if ( num == CS_SYSTEMINFO ) {
+		CG_ExpForce_ShareState();		// NicJK: it has another sv_serverid after a map_restart
 	} else if ( num == CS_NICJK_WEAPONS ) {
 		CG_WeaponDefsConfigString();	// NicJK: the server's weapons of their own
+	} else if ( num >= CS_NICJK_EXPFORCE && num < CS_NICJK_EXPFORCE + MAX_NICJK_EXPFORCE ) {
+		CG_ExpForceChanged();			// NicJK: the server's expanded Force powers
 	} else if ( num == CS_WARMUP ) {
 		CG_ParseWarmup();
 	} else if ( num == CS_SCORES1 ) {
@@ -1251,6 +1263,8 @@ static void CG_MapRestart( void ) {
 
 	trap->R_ClearDecals ( );
 	//FIXME: trap->FX_Reset?
+	CG_SwtorFx_Reset();
+	CG_ExpForceReset();
 
 	CG_InitLocalEntities();
 #if _NEWTRAILS
@@ -1892,6 +1906,7 @@ static serverCommand_t	commands[] = {
 	{ "sxd",				CG_ParseSiegeExtendedData },
 	{ "tchat",				CG_Chat_f },
 	{ "tinfo",				CG_ParseTeamInfo },
+	{ "xfs",				CG_ExpForceState_f },	// NicJK: which expanded Force powers this player may use
 };
 
 static const size_t numCommands = ARRAY_LEN( commands );

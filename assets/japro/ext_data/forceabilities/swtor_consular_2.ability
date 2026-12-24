@@ -1,0 +1,1546 @@
+// NicJK: more of the Jedi Consular's powers as expanded Force powers (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
+
+ability swtor_force_breach
+{
+	name			"Force Breach"
+	source			"abl.jedi_consular.force_breach" 16141003017501473343
+	provenance		"the version of the base class and of Serenity. The weapon it asks for (a double-bladed lightsaber or a staff) and what other powers add to it are left out"
+	visual			swtor_force_breach
+
+	kind			instant
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			467		src:16141179591225399790	// note 12
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	over_ms			18000	src
+	over_tick_ms	3000	src
+
+	cost			20		src
+	damage			4		calc	// 0.039 of a standard health, without the coefficient 0.39
+	damage_over		3		nicjk
+
+	mode 1
+	{
+		damage_over	4		calc	// 0.039 in each of 6 ticks, without the coefficient 0.39
+	}
+
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_benevolence_end
+	anim_cast_from	90
+	anim_cast_speed	60
+	anim_cast_ms	267
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_loop_speed	35
+	anim_hand		left
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_force_breach
+{
+	release			"abilities/jedi_consular/jc_revive_hands_cast"
+	impact			"abilities/jedi_consular/jc_force_breach_new_01"
+	target			"abilities/sith_warrior/sw_taunt_lines_01"
+	again			target 3000
+	hand			left
+}
+
+ability swtor_force_breach_combat
+{
+	name			"Force Breach (Combat)"
+	source			"abl.jedi_consular.skill.combat.force_breach_combat" 16141090085949571818
+	provenance		"needs the stance Combat Technique there. The 5 percent less accuracy for 45 s is left out"
+	visual			swtor_force_breach_combat
+
+	kind			instant
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			767		calc	// note 12 and 0.3 s, which the record waits
+	recovery_ms		400		nicjk
+	cooldown_ms		10000	src
+	range			310		calc	// 1.0 unit
+	radius			248		calc	// 0.8 units round the target, 0.3 s later in the record
+	max_targets		8		src
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+
+	cost			25		nicjk
+	damage			14		nicjk
+
+	mode 1
+	{
+		cost		20		src
+		damage		7		calc	// 0.046 to 0.086, without the coefficient 0.66
+	}
+
+	anim_cast		BOTH_S6_S6_T_	// for cb_buff_benevolence_end
+	anim_cast_from	40
+	anim_cast_speed	5
+	anim_cast_ms	567
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_loop_speed	35
+	anim_hand		left
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_force_breach_combat
+{
+	release			"abilities/jedi_consular/jc_revive_hands_cast"
+	impact			"abilities/jedi_consular/jc_force_breach_new_01"
+	arc				"abilities/jedi_consular/jc_weakenmind_target_tick_01" 300
+	hand			left
+}
+
+ability swtor_force_breach_shadow
+{
+	name			"Force Breach (Infiltration)"
+	source			"abl.jedi_consular.skill.infiltration.force_breach_shadow" 16140983111979673734
+	provenance		"there it spends the charges that Clairvoyance gives and needs a stance; without that count ours has a cooldown, the record has none"
+	visual			swtor_force_breach_shadow
+
+	kind			instant
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			467		calc	// note 12 of its animation
+	recovery_ms		400		nicjk
+	cooldown_ms		8000	nicjk
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+
+	cost			20		src
+	damage			16		nicjk
+
+	mode 1
+	{
+		damage		7		calc	// 0.053 to 0.093, without the coefficient 0.73
+	}
+
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_benevolence_end
+	anim_cast_from	90
+	anim_cast_speed	60
+	anim_cast_ms	267
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_loop_speed	35
+	anim_hand		left
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_force_breach_shadow
+{
+	release			"abilities/jedi_consular/jc_revive_hands_cast"
+	impact			"abilities/jedi_consular/jc_force_breach_new_01"
+	hand			left
+}
+
+ability swtor_psychokinetic_blast
+{
+	name			"Psychokinetic Blast"
+	source			"abl.jedi_consular.skill.infiltration.psychokinetic_blast" 16141024193870809587
+	provenance		"the stun of 3 s is for weak and standard enemies only and is left out, the second hit is a talent. Its polesaber trail needs the hilt"
+	visual			swtor_psychokinetic_blast
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			133		calc	// note 12 of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		6000	src
+	range			310		calc	// 1.0 unit
+	speed			775		calc
+	homing			1		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			30		nicjk
+	damage			24		nicjk
+
+	mode 1
+	{
+		cost		32		src
+		damage		18		calc	// 0.164 to 0.204, without the coefficient 1.84
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING	// for fp_pole_spin_blast_01
+	anim_cast_from	67
+	anim_hand		both
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		45
+	bot_min			60
+}
+
+visual swtor_psychokinetic_blast
+{
+	moves			host
+	caster			"abilities/jedi_consular/jc_psychokinetic_blast_projectile_muzzle"
+	stop			caster 1400
+	projectile		"abilities/jedi_consular/jc_psychokinetic_blast_projectile_01"
+	impact			"abilities/jedi_consular/jc_psychokinetic_blast_impact_01"
+	sound			caster "Play_ability_jediconsular_psychokineticblast_cast"
+	sound			caster "Play_weapon_melee_righthand_swing_double"
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+	hand			left
+}
+
+ability swtor_telekinetic_burst
+{
+	name			"Telekinetic Burst"
+	source			"abl.jedi_consular.skill.telekinetics.telekinetic_burst" 16140996882794491357
+	provenance		"it leaves the hand 0.367 s after the cast there"
+	visual			swtor_telekinetic_burst
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1500	src
+	release_ms		367		src
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			930		calc	// 3.0 units
+	speed			1550		calc
+	homing			1		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+	slow			70		src	// what is left of his speed, in percent
+	slow_ms			3000	src
+
+	cost			28		nicjk
+	damage			22		nicjk
+
+	mode 1
+	{
+		cost		33		src
+		damage		15		calc	// 0.126 to 0.166, without the coefficient 1.46
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_TOSS1	// for fp_burst_enter_02 fp_burst_loop_02 fp_burst_exit_02
+	anim_cast_from	1350
+	anim_cast_speed	3
+	anim_release	BOTH_FORCEPUSH
+	anim_release_from	80
+	anim_release_speed	60
+	anim_release_ms	100
+	anim_hand		left
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		45
+	bot_min			300
+}
+
+visual swtor_telekinetic_burst
+{
+	moves			both
+	from			projectile "LeftWrist"
+	caster			"abilities/jedi_consular/jc_telekinetic_gust_cast_01"
+	projectile		"abilities/jedi_consular/jc_telekinetic_burst_projectile_01"
+	impact			"abilities/jedi_consular/jc_telekinetic_burst_impact_01"
+	target			"abilities/jedi_consular/jc_force_slow_debuff"
+	sound			caster "Play_ability_jediconsular_resilience_loop" loop
+	sound			release "Play_ability_jediconsular_turbulence_cast" 367
+	sound			release "Play_ability_jediconsular_severforce_cast" 367
+	sound			impact "Play_ability_jediconsular_turbulence_impact"
+	shake			release 1 500 367
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+	hand			left
+}
+
+ability swtor_telekinetic_gust
+{
+	name			"Telekinetic Gust"
+	source			"abl.jedi_consular.skill.telekinetics.telekinetic_gust" 16140908337924118507
+	provenance		"that the next Mind Crush within 12 s is cast in half the time is left out"
+	visual			swtor_telekinetic_gust
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			400		nicjk	// the time of the note is not in the index
+	recovery_ms		400		nicjk
+	cooldown_ms		15000	src
+	range			930		calc	// 3.0 units
+	speed			1550		calc
+	homing			1		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			35		nicjk
+	damage			28		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		23		calc	// 0.2102 to 0.2542, without the coefficient 2.32
+	}
+
+	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_end_1
+	anim_cast_from	60
+	anim_cast_speed	5
+	anim_cast_ms	350
+	anim_loop		BOTH_FORCEPUSH
+	anim_loop_from	40
+	anim_loop_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		45
+	bot_min			200
+}
+
+visual swtor_telekinetic_gust
+{
+	moves			both
+	from			projectile "LeftWrist"
+	projectile		"abilities/jedi_consular/jc_telekinetic_gust_projectile_01"
+	impact			"abilities/jedi_consular/jc_telekinetic_gust_impact_01"
+	sound			release "Play_ability_jediconsular_turbulence_cast"
+	sound			impact "Play_ability_jediconsular_turbulence_impact"
+	shake			release 1 1000
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+}
+
+ability swtor_vanquish
+{
+	name			"Vanquish"
+	source			"abl.jedi_consular.skill.balance.vanquish" 16140967603895344867
+	provenance		"it is Kinetic. That the target takes 5 percent more from channelled Force powers for 45 s is left out"
+	visual			swtor_vanquish
+
+	kind			cast
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			2000	src
+	release_ms		267		src
+	recovery_ms		400		nicjk
+	cooldown_ms		15000	src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	over_ms			6000	src
+	over_tick_ms	1000	src
+
+	cost			30		src
+	damage			12		calc	// 0.102 to 0.142, without the coefficient 1.22
+	damage_over		3		nicjk
+
+	mode 1
+	{
+		damage_over	4		calc	// 0.0363 in each of 6 ticks, without the coefficient 0.36
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_T6_BR_T_	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
+	anim_cast_from	60
+	anim_cast_speed	4
+	anim_release	BOTH_FORCEPUSH
+	anim_release_from	17
+	anim_release_speed	60
+	anim_release_ms	55
+	anim_hand		left
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		45
+	bot_min			250
+}
+
+visual swtor_vanquish
+{
+	caster			"abilities/jedi_consular/jc_vanquish_cast_hand"
+	release			"abilities/jedi_consular/jc_vanquish_cast_hand_throw"
+	impact			"abilities/jedi_consular/jc_vanquish_cast_end"
+	target			"abilities/jedi_consular/jc_vanquish_buff"
+	sound			caster "Play_ability_jediconsular_vanquish_cast_loop" loop
+	sound			release "Play_ability_jediconsular_mindblast_quickgrip"
+	sound			release "Play_ability_jediconsular_vanquish_cast_whoosh" 267
+	sound			impact "Play_ability_jediconsular_vanquish_impact"
+	sound			target "Play_ability_jediconsular_vanquish_charge"
+	hand			left
+}
+
+ability swtor_sever_force
+{
+	name			"Sever Force"
+	source			"abl.jedi_consular.skill.balance.sever_force" 16141052641326796042
+	provenance		"the root comes there only every 9 s from the same caster; an enemy it cannot root has half his speed for 2 s"
+	visual			swtor_sever_force
+
+	kind			instant
+	target			enemy
+	power			telepathy
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			400		nicjk	// the time of the note is not in the index
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	root_ms			1500	nicjk
+	over_ms			18000	src
+	over_tick_ms	3000	src
+
+	cost			25		nicjk
+	damage			3		calc	// 0.0347 of a standard health, without the coefficient 0.35
+	damage_over		3		calc	// 0.0347 in each of 6 ticks
+
+	mode 1
+	{
+		root_ms		2000	src
+		cost		20		src
+	}
+
+	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_end_1
+	anim_cast_from	60
+	anim_cast_speed	5
+	anim_cast_ms	350
+	anim_loop		BOTH_FORCEPUSH
+	anim_loop_from	40
+	anim_loop_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/distract"
+	bot_weight		45
+	bot_min			150
+}
+
+visual swtor_sever_force
+{
+	release			"abilities/jedi_consular/jc_severforce_cast_01"
+	impact			"abilities/jedi_consular/jc_sever_force_snare_new_01"
+	arc				"abilities/jedi_consular/jc_sever_force_cast_new_01"
+	hand			left
+}
+
+ability swtor_weaken_mind
+{
+	name			"Weaken Mind"
+	source			"abl.jedi_consular.weaken_mind" 16140924523496717523
+	provenance		"the slow of 70 percent is a talent"
+	visual			swtor_weaken_mind
+
+	kind			instant
+	target			enemy
+	power			telepathy
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			400		calc	// note 12 of its animation
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				25		nicjk
+	move			free	nicjk
+	over_ms			18000	src
+	over_tick_ms	3000	src
+
+	cost			20		nicjk
+	damage			3		calc	// 0.031 of a standard health, without the coefficient 0.31
+	damage_over		3		calc	// 0.031 in each of 6 ticks
+
+	mode 1
+	{
+		cost		35		src
+	}
+
+	anim_cast		BOTH_ROSH_HEAL	// for fp_force_stun_01
+	anim_cast_from	960
+	anim_cast_speed	12
+	anim_cast_ms	230
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_hand		left
+	sound_start		"sound/weapons/force/distract"
+	bot_weight		45
+	bot_min			150
+}
+
+visual swtor_weaken_mind
+{
+	arc				"abilities/jedi_consular/jc_weakenmind_cast_01"
+	target			"abilities/jedi_consular/jc_weakenmind_target_tick_01"
+	sound			caster "Play_ability_jediconsular_weakenmind_subtlemediumgrip"
+	hand			left
+}
+
+ability swtor_cascading_debris
+{
+	name			"Cascading Debris"
+	source			"abl.jedi_consular.skill.combat.cascading_debris" 16141044328694510070
+	provenance		"the stun of 1 s is for weak and standard enemies only. Its record has no rule for life"
+	visual			swtor_cascading_debris
+
+	kind			channel
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	channel_ms		3000	src
+	tick_ms			1000	src
+	first_tick_ms	0		src	// one at once
+	recovery_ms		300		nicjk
+	cooldown_ms		6000	src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	slow			50		src
+	slow_ms			1000	src	// again with each tick
+
+	cost_tick		10		src
+	damage_tick		10		nicjk
+
+	mode 1
+	{
+		damage_tick	16		calc	// 0.16, without the coefficient 1.16
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for fp_pole_multicast_start_02 fp_pole_multicast_loop_02 fp_pole_multicast_end_02
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		50
+	bot_min			0
+}
+
+visual swtor_cascading_debris
+{
+	caster			"abilities/jedi_consular/jc_cascading_combat_rocks_random"
+	param			caster PROJECTOBJECT "ROCK1 ROCK2 ROCK3 ROCK4"
+	again			caster 1000
+	release			"abilities/jedi_consular/jc_cascading_debris_cast_hand_punch"
+	shake			release 0.25 1000
+	hand			right
+}
+
+ability swtor_turbulence
+{
+	name			"Turbulence"
+	source			"abl.jedi_consular.skill.telekinetics.turbulence" 16141181752730288383
+	provenance		"on a target with his own Weaken Mind it is always a critical hit there; how much more that is, is not in the record. Its mirror is swtor_thundering_blast"
+	visual			swtor_turbulence
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1500	src
+	release_ms		267		src
+	recovery_ms		400		nicjk
+	cooldown_ms		9000	src
+	range			930		calc	// 3.0 units
+	speed			1860		calc
+	homing			1		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+	combo			"swtor_weaken_mind"
+	combo_scale		150		nicjk
+
+	cost			35		nicjk
+	damage			21		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		17		calc	// 0.1526 to 0.1925, without the coefficient 1.7257
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
+	anim_cast_from	60
+	anim_cast_speed	2
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_speed	60
+	anim_release_ms	70
+	anim_hand		left
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		45
+	bot_min			300
+}
+
+visual swtor_turbulence
+{
+	moves			both
+	caster			"abilities/jedi_consular/jc_mindblast_cast"
+	projectile		"abilities/jedi_consular/jc_turbulence_projectile_02"
+	impact			"abilities/jedi_consular/jc_turbulence_impact_02"
+	sound			release "Play_ability_jediconsular_turbulence_cast" 267
+	sound			impact "Play_ability_jediconsular_turbulence_impact"
+	shake			release 1 1000 267
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+	hand			left
+}
+
+ability swtor_deliverance
+{
+	name			"Deliverance"
+	source			"abl.jedi_consular.skill.seer.deliverance" 16140973052868464274
+	provenance		"its record has no cooldown; ours keeps a duel from lasting for ever"
+	visual			swtor_deliverance
+
+	kind			cast
+	target			ally	// nobody at the crosshair: himself
+	power			heal
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			2500	src
+	release_ms		427		src
+	recovery_ms		300		nicjk
+	cooldown_ms		6000	nicjk
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				15		nicjk
+	move			free	nicjk
+	break_hit		15		nicjk
+
+	cost			45		src
+	heal			26		nicjk
+
+	mode 1
+	{
+		cooldown_ms	0		src
+		heal		13		calc	// 0.111 to 0.151 of a standard health, without the coefficient 2.62
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_2
+	anim_cast_from	60
+	anim_cast_speed	2
+	anim_release	BOTH_S1_S6
+	anim_release_from	90
+	anim_release_speed	60
+	anim_release_ms	120
+	anim_hand		left
+	sound_start		"sound/weapons/force/heal"
+	bot_weight		35
+}
+
+visual swtor_deliverance
+{
+	caster			"abilities/jedi_consular/jc_deliverance_hand_glow"
+	impact			"abilities/jedi_consular/jc_deliverance_high_heal_target"
+	sound			release "Play_ability_jediconsular_deliverance_heal" 427
+	fallback		impact "force/heal2"
+	hand			left
+}
+
+ability swtor_rejuvenate
+{
+	name			"Rejuvenate"
+	source			"abl.jedi_consular.rejuvenate" 16141059242457548004
+	provenance		"what talents add (Conveyance, less damage taken) is left out"
+	visual			swtor_rejuvenate
+
+	kind			instant
+	target			ally	// nobody at the crosshair: himself
+	power			heal
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			467		calc	// note of its animation at which the effect comes
+	recovery_ms		300		nicjk
+	cooldown_ms		6000	src
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				15		nicjk
+	move			free	nicjk
+	over_ms			9000	src
+	over_tick_ms	3000	src
+
+	cost			30		nicjk
+	heal			4		nicjk
+	heal_over		3		nicjk
+
+	mode 1
+	{
+		cost		60		src
+		heal		3		calc	// 0.0195 to 0.0395, without the coefficient 0.59
+		heal_over	2		calc	// 0.02 in each of 3 ticks, without the coefficient 0.4
+	}
+
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_benevolence_end
+	anim_cast_from	90
+	anim_cast_speed	60
+	anim_cast_ms	267
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_loop_speed	35
+	anim_hand		left
+	sound_start		"sound/weapons/force/heal"
+	bot_weight		40
+}
+
+visual swtor_rejuvenate
+{
+	caster			"abilities/jedi_consular/jc_salvation_hand_cast" 308
+	stop			caster 1000
+	impact			"abilities/jedi_consular/jc_salvation_cast"
+	target			"abilities/jedi_consular/jc_salvation_cast" 3000
+	again			target 3000
+	fallback		impact "force/heal2"
+	hand			left
+}
+
+ability swtor_healing_trance
+{
+	name			"Healing Trance"
+	source			"abl.jedi_consular.skill.seer.healing_trance" 16141138988703553639
+	provenance		"its caster and target effects are the same as in its record"
+	visual			swtor_healing_trance
+
+	kind			channel
+	target			ally	// nobody at the crosshair: himself
+	power			heal
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			support
+
+	channel_ms		3000	src
+	tick_ms			1000	src
+	first_tick_ms	0		src	// one at once
+	recovery_ms		300		nicjk
+	cooldown_ms		9000	src
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				20		nicjk
+	move			free	nicjk
+	break_hit		15		nicjk
+
+	cost_tick		14		nicjk
+	heal_tick		7		nicjk
+
+	mode 1
+	{
+		cost_tick	15		src
+		heal_tick	5		calc	// 0.05, without the coefficient 1.0
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_S6_S6_T_	// for cb_buff_rejuvenate_start cb_buff_rejuvenate_loop fp_2h_elect_drain_end
+	anim_cast_from	20
+	anim_cast_speed	2
+	anim_release	BOTH_COME_ON1
+	anim_release_from	720
+	anim_release_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/teamheal"
+	bot_weight		40
+}
+
+visual swtor_healing_trance
+{
+	caster			"abilities/jedi_consular/jc_rejuvenate_cast_loop" 667
+	target			"jc_benevolence"
+	again			target 1000
+	sound			caster "Play_ability_jediconsular_forceslam_casterglow" 667 loop
+	fallback		target "force/heal2"
+	hand			left
+}
+
+ability swtor_force_slow_consular
+{
+	name			"Force Slow"
+	source			"abl.jedi_consular.force_slow" 16141056234338097164
+	provenance		"the numbers are those of swtor_force_slow, its mirror"
+	visual			swtor_force_slow_consular
+
+	kind			instant
+	target			enemy
+	power			grip
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			667		calc	// note 12
+	recovery_ms		300		nicjk
+	cooldown_ms		12000	src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	slow			50		src	// what is left of his speed, in percent
+	slow_ms			6000	src
+
+	cost			15		nicjk
+	damage			8		nicjk
+
+	mode 1
+	{
+		cost		10		src
+		damage		10		calc	// 0.081 to 0.121, without the coefficient 1.01
+	}
+
+	anim_cast		BOTH_R6__R_S6	// for cb_buff_force_slow_01
+	anim_cast_from	60
+	anim_cast_speed	20
+	anim_hand		left
+	sound_start		"sound/weapons/force/grip"
+
+	bot_weight		30
+	bot_min			60
+}
+
+visual swtor_force_slow_consular
+{
+	caster			"abilities/jedi_consular/jc_force_slow_cast"
+	stop			caster 1267
+	target			"abilities/jedi_consular/jc_force_slow_debuff"
+	hand			left
+}
+
+ability swtor_telekinetic_blitz
+{
+	name			"Telekinetic Blitz"
+	source			"abl.jedi_consular.telekinetic_blitz" 16140965537350923477
+	provenance		"the numbers are those of swtor_volt_rush, its mirror; there the hit comes 0.5 s after the key whatever the way"
+	visual			swtor_telekinetic_blitz
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			500		src
+	recovery_ms		200		nicjk
+	cooldown_ms		10000	src	// for each charge
+	charges			3		src
+	range			930		calc	// 3.0 units
+	speed			6200		calc
+	homing			1		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	src
+	saber_block		1		nicjk
+
+	cost			20		nicjk
+	damage			14		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		10		calc	// 0.0794 to 0.1194, without the coefficient 0.994
+	}
+
+	anim_cast		BOTH_ALORA_TAUNT	// for fp_power_surge_1 fp_power_surge_2
+	anim_cast_from	140
+	anim_cast_speed	2
+	anim_cast_ms	410
+	anim_loop		BOTH_BUTTON2
+	anim_loop_from	180
+	anim_loop_speed	60
+	anim_hand		both
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_telekinetic_blitz
+{
+	moves			both
+	from			projectile "LeftWrist"
+	caster			"jc_disturbance_cast"
+	projectile		"abilities/jedi_consular/jc_telekinetic_blitz_projectile_01"
+	impact			"abilities/jedi_consular/jc_telekinetic_blitz_impact"
+	sound			caster "Play_ability_jediconsular_forcepush_swoosh"
+	sound			impact "Play_ability_jediconsular_telekintetic_blitz"
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+	hand			left
+}
+
+ability swtor_force_serenity
+{
+	name			"Force Serenity"
+	source			"abl.jedi_consular.skill.balance.force_serenity" 16141095089231855404
+	provenance		"it hits 0.267 s after the cast there"
+	visual			swtor_force_serenity
+
+	kind			cast
+	target			enemy
+	power			drain
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1500	src
+	release_ms		267		src
+	recovery_ms		500		nicjk
+	cooldown_ms		12000	src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	leech			35		src
+	gain			8		nicjk	// the record gives 15 back each time
+
+	cost			35		nicjk
+	damage			24		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		18		calc	// 0.1617 to 0.2057, without the coefficient 1.84
+		gain		15		src
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_ENGAGETAUNT	// for fp_force_life_steal_start_01 fp_force_life_steal_loop_01 fp_force_life_steal_end_01
+	anim_cast_from	150
+	anim_cast_speed	8
+	anim_release	BOTH_FORCEPULL
+	anim_release_from	60
+	anim_release_speed	35
+	anim_release_ms	120
+	anim_hand		left
+	sound_start		"sound/weapons/force/absorb"
+	bot_weight		45
+	bot_min			250
+}
+
+visual swtor_force_serenity
+{
+	caster			"abilities/jedi_consular/jc_force_serenity_cast_hand"
+	impact			"abilities/jedi_consular/jc_force_serenity_target"
+	arc				"abilities/jedi_consular/jc_force_serenity_projectile_02"
+	from			arc target
+	flight			arc 400
+	release			"abilities/jedi_consular/jc_force_serenity_caster" 667
+	also			release "abilities/shared/fx_abl_shared_life_steal_caster" 267
+	sound			caster "Play_ability_jediconsular_forceserenity_castloop" target loop
+	sound			release "Play_ability_sithsorcerer_force_leech_impact" 667
+	sound			impact "Play_ability_jediconsular_forceserenity_impact"
+	sound			impact "Play_ability_sithsorcerer_force_leech_drain" caster
+	hand			left
+}
+
+ability swtor_force_in_balance
+{
+	name			"Force in Balance"
+	source			"abl.jedi_consular.skill.balance.force_in_balance" 16141150542293192480
+	provenance		"that each one hit takes 10 percent more from attacks on an area for 45 s is left out, as is its mark (Force Suppression) for the damage over time"
+	visual			swtor_force_in_balance
+
+	kind			instant
+	target			ground
+	power			drain
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			344		calc	// note 12 of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		15000	src
+	range			310		calc	// 1.0 unit
+	radius			155		calc	// 0.5 units
+	max_targets		8		src
+	arc				360		src
+	aim				1		nicjk
+	move			free	nicjk
+	leech			10		src
+
+	cost			35		nicjk
+	damage			20		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		17		calc	// 0.149 to 0.189, without the coefficient 1.69
+	}
+
+	anim_cast		BOTH_ENGAGETAUNT	// for cb_buff_consumption_exit
+	anim_cast_from	864
+	anim_cast_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/absorb"
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_force_in_balance
+{
+	release			"abilities/jedi_consular/jc_force_suppressor_aoe"
+	also			release "abilities/jedi_consular/jc_force_suppressor_hand_cast" stop 1500
+	stop			release 2500
+	arc				"abilities/jedi_consular/jc_life_steal_projectile"
+	from			arc target
+	flight			arc 400
+	impact			"abilities/shared/fx_abl_shared_life_steal_projectile_start"
+	needs_hit		impact
+	sound			impact "Play_ability_jediconsular_forcesuppression_drain" caster
+	shake			release 1 1000
+	hand			left
+}
+
+ability swtor_kinetic_ward
+{
+	name			"Kinetic Ward"
+	source			"abl.jedi_consular.skill.combat.kinetic_ward" 16140970204926867840
+	provenance		"how much of a hit the shield takes is a value of the item there and not in this record: our part is one of our own"
+	visual			swtor_kinetic_ward
+
+	kind			instant
+	target			self
+	power			protect
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			defense
+
+	cast_ms			533		src
+	recovery_ms		200		nicjk
+	cooldown_ms		30000	nicjk
+	move			free	src
+	resist			15		nicjk	// there: 15 percent more chance that a shield generator takes a part of the hit
+	resist_ms		15000	nicjk
+	resist_what		all		src
+	resist_hits		10		nicjk
+
+	cost			20		nicjk
+
+	mode 1
+	{
+		cooldown_ms	15000	src
+		resist_ms	20000	src
+		resist_hits	15		src
+		cost		0		src
+	}
+
+	anim_cast		BOTH_R6__R_S6	// for cb_buff_kinetic_ward_01
+	anim_cast_from	60
+	anim_cast_speed	5
+	anim_hand		left
+	sound_start		"sound/weapons/force/protect"
+	bot_weight		35
+}
+
+visual swtor_kinetic_ward
+{
+	release			"abilities/jedi_consular/jc_kinetic_ward_proc"
+	target			"abilities/jedi_consular/jc_kinetic_ward_loop"
+	arc				"abilities/jedi_consular/jc_kinetic_ward_proc"
+	sound			caster "Play_ability_jediconsular_stealth_longswell"
+	sound			caster "Play_ability_jediconsular_stealth_activate"
+	hand			left
+}
+
+ability swtor_force_wave
+{
+	name			"Force Wave"
+	source			"abl.jedi_consular.force_wave" 16141075078731567789
+	provenance		"momentum 1.9 at 30 degrees; what that is in units per second is not known. Knockdown for weak and standard enemies only"
+	visual			swtor_force_wave
+
+	kind			instant
+	target			aim
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			335		src:16140938900310480905	// note 12
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_hand		both
+	recovery_ms		500		nicjk
+	cooldown_ms		15000	nicjk
+	range			468		calc	// 1.51 units
+	cone			120		src
+	max_targets		8		src
+	move			free	nicjk
+	knockback		450		nicjk
+	knockup			200		nicjk
+
+	cost			25		nicjk
+	damage			8		nicjk
+
+	mode 1
+	{
+		cooldown_ms	20000	src
+		cost		10		src
+		damage		6		calc	// 0.035 to 0.075, without the coefficient 0.55
+		root_ms		5000	src
+		status_break_ms	2000	src	// from then on damage ends it
+	}
+
+	anim_cast		BOTH_FORCEPUSH
+	anim_cast_ms	335
+	sound_start		"sound/weapons/force/push"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_force_wave
+{
+	caster			"abilities/jedi_consular/jc_shockwave_cast_01"
+	stop			caster 2500
+	also			caster "abilities/jedi_consular/jc_force_wave_cone" stop 2500
+	sound			caster "Play_ability_jediconsular_shockwave_boom"
+	sound			caster "Play_ability_jediconsular_shockwave_forcewave"
+	hand			both
+}
+
+ability swtor_forcequake
+{
+	name			"Forcequake"
+	source			"abl.jedi_consular.forcequake" 16141011918271840498
+	provenance		"the chance to stun weak and standard enemies is left out"
+	visual			swtor_forcequake
+
+	kind			channel
+	target			ground
+	power			push
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			damage
+
+	channel_ms		3000	src
+	anim_hand		both
+	tick_ms			1000	src
+	first_tick_ms	1000	src	// ticks at 1, 2 and 3 s
+	recovery_ms		300		nicjk
+	cooldown_ms		8000	nicjk
+	range			930		calc
+	radius			248		calc	// 0.8 units
+	max_targets		8		src
+	arc				360		src
+	aim				8		nicjk	// an enemy this close to the crosshair draws the place to his feet
+	move			free	nicjk
+
+	cost_tick		14		nicjk
+	damage_tick		11		nicjk
+
+	mode 1
+	{
+		cooldown_ms	0		src
+		cost_tick	20		src
+		damage_tick	5		calc	// 0.052, without the coefficient 0.52
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+
+	bot_weight		35
+	bot_min			300
+}
+
+visual swtor_forcequake
+{
+	caster			"abilities/jedi_consular/jc_telekineticblast_cast_extended_audio"
+	target			"abilities/jedi_consular/jc_forcequake_targetarea_01"
+	again			target 1000
+	arc				"abilities/jedi_consular/jc_forcequake_target_01"
+	stop			arc 1500
+	shake			release 1 1000
+	shake			release 1 1000 1000
+	hand			both
+}
+
+ability swtor_wandering_mend
+{
+	name			"Wandering Mend"
+	source			"abl.jedi_consular.skill.seer.wandering_mend" 16141082962393902841
+	provenance		"there it is gone when nobody else is near after a heal; the same here. It flies on with 3.0 units per second there, ours is there at once and the picture follows"
+	visual			swtor_wandering_mend
+
+	kind			instant
+	target			ally	// nobody at the crosshair: himself
+	power			teamheal
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			467		calc	// note 12 of its animation
+	recovery_ms		300		nicjk
+	cooldown_ms		15000	src
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				15		nicjk
+	move			free	nicjk
+	mend_ms			30000	src	// so long it waits on one of them
+	mend_wait_ms	2000	src
+	mend_hits		4		src
+	mend_jump		651		calc	// 2.1 units
+	speed			930		calc	// 3.0 units per second, from friend to friend: for the picture only
+
+	cost			40		nicjk
+	mend			7		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		mend		7		calc	// 0.0495 to 0.0895, without the coefficient 1.39
+	}
+
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_benevolence_end
+	anim_cast_from	90
+	anim_cast_speed	60
+	anim_cast_ms	267
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_loop_speed	35
+	anim_hand		left
+	sound_start		"sound/weapons/force/teamheal"
+	bot_weight		35
+}
+
+visual swtor_wandering_mend
+{
+	release			"abilities/jedi_consular/jc_wandering_mend_cast"
+	also			caster "abilities/jedi_consular/jc_wandering_mend_cast_hand" 308 self
+	target			"abilities/jedi_consular/jc_wandering_mend_heal_loop"
+	arc				"abilities/jedi_consular/jc_wandering_mend_heal_01"
+	sound			release "Play_ability_sithinquisitor_roamingmend_cast" target
+	sound			caster "Play_ability_jediconsular_deliverance_heal" 308
+	sound			target "Play_ability_jediconsular_wanderingmend_buffloop" loop
+	sound			arc "Play_ability_asation_dread_guard_forceleech_feed"
+	sound			arc "Play_ability_sithinquisitor_roamingmend_heal"
+	hand			left
+}
+
+ability swtor_rescue
+{
+	name			"Rescue"
+	source			"abl.jedi_consular.rescue" 16141038373278431325
+	provenance		"the way there is BallisticToCaster with height 2.0; the 25 percent less threat has no use here. The time of the flight is ours"
+	visual			swtor_rescue
+
+	kind			instant
+	target			ally
+	power			pull
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			600		calc	// note of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		60000	src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				15		nicjk
+	move			free	nicjk
+	pull			1		src
+	speed			700		nicjk
+
+	cost			30		src
+
+	anim_cast		BOTH_FORCELIGHTNING_HOLD	// for fp_force_pull_1
+	anim_release	BOTH_T6_TR_BR
+	anim_release_from	60
+	anim_release_speed	4
+	anim_hand		left
+	sound_start		"sound/weapons/force/pull"
+	bot_weight		25
+	bot_min			300
+}
+
+visual swtor_rescue
+{
+	release			"abilities/jedi_consular/jk_rescue_01"
+	sound			caster "Play_ability_jediconsular_forcepull_longgrip"
+	sound			release "Play_ability_jediconsular_forcepull_pull" target
+	hand			left
+}
+
+ability swtor_resilience
+{
+	name			"Resilience"
+	source			"abl.jedi_consular.resilience" 16141139775475806356
+	provenance		"plus 200 percent chance to resist Force and tech attacks for 3 s: that is all of them"
+	visual			swtor_resilience
+
+	kind			instant
+	target			self
+	power			absorb
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		0		nicjk
+	cast_ms			467		src
+	cooldown_ms		60000	src
+	global_ms		0		src
+	move			free	src
+	resist			100		src	// each such attack is resisted
+	resist_ms		3000	src
+	resist_what		force	src	// Force and tech; saber and gun still hurt
+	cleanse			4		nicjk	// the record takes away all of five kinds
+
+	cost			30		nicjk
+
+	mode 1
+	{
+		cost		0		src
+	}
+
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_benevolence_end
+	anim_cast_from	90
+	anim_cast_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/absorb"
+	bot_weight		40
+}
+
+visual swtor_resilience
+{
+	release			"abilities/jedi_consular/jc_resilience_cast"
+	also			release "abilities/jedi_consular/jc_resilience_buff"
+	target			"worlddesign/location/voss/world/voss_ghost_fx"
+	hand			left
+}
+
+ability swtor_shadow_stride
+{
+	name			"Shadow Stride"
+	source			"abl.jedi_consular.shadow_stride" 16141056792234952351
+	provenance		"the numbers are those of swtor_phantom_stride, its mirror. The staff it needs there is left out"
+	visual			swtor_shadow_stride
+
+	kind			instant
+	target			enemy
+	power			speed
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			movement
+
+	cast_ms			100		calc	// note 81
+	anim_hand		both
+	anim_cast_speed	12
+	anim_cast		BOTH_S5_S1_T_
+	anim_cast_ms	100
+	recovery_ms		200		nicjk
+	cooldown_ms		20000	nicjk
+	range			930		calc
+	arc				270		src
+	aim				20		nicjk
+	move			free	nicjk
+	stride			1		src
+	speed_scale		175		src
+	speed_ms		1500	nicjk
+
+	cost			30		nicjk
+
+	mode 1
+	{
+		cooldown_ms	30000	src
+		speed_ms	3000	src
+		cost		0		src
+	}
+
+	sound_start		"sound/weapons/force/speed"
+
+	bot_weight		30
+	bot_min			450
+}
+
+visual swtor_shadow_stride
+{
+	caster			"abilities/jedi_consular/jc_shadow_stride_trail_01"
+	stop			caster 2000
+	sound			caster "Play_ability_jediconsular_forcespeed_activate"
+	sound			caster "Play_ability_jediconsular_shadow_stride_activate"
+	sound			target "Play_ability_jediconsular_shadow_stride_loop" loop
+}
+
+ability swtor_force_speed_consular
+{
+	name			"Force Speed (Consular)"
+	source			"abl.jedi_consular.force_speed" 16140930768761022800
+	provenance		"the numbers are those of swtor_force_speed, its mirror"
+	visual			swtor_force_speed_consular
+
+	kind			instant
+	target			self
+	power			speed
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			movement
+
+	recovery_ms		0		nicjk
+	anim_hand		left
+	anim_cast_speed	60
+	anim_cast_from	90
+	anim_cast		BOTH_FORCEPULL
+	cast_ms			467		nicjk
+	cooldown_ms		20000	src
+	move			free	nicjk
+	speed_scale		200		nicjk
+	speed_ms		2000	src
+
+	cost			25		nicjk
+
+	mode 1
+	{
+		speed_scale	250		src
+		cost		0		src
+	}
+
+	sound_start		"sound/weapons/force/speed"
+
+	bot_weight		25
+	bot_min			600
+}
+
+visual swtor_force_speed_consular
+{
+	target			"abilities/sith_inquisitor/si_forcespeed_01"
+	sound			release "Play_ability_jediconsular_forcespeed_activate"
+	hand			left
+}
+
+ability swtor_force_cloak_consular
+{
+	name			"Force Cloak (Consular)"
+	source			"abl.jedi_consular.force_cloak" 16141076313173147056
+	provenance		"the numbers are those of swtor_force_cloak, its mirror. The record itself uses the Sith effect for the start"
+	visual			swtor_force_cloak_consular
+
+	kind			instant
+	target			self
+	power			telepathy
+	side			light
+	class			"consular"
+	users			"player bot npc"
+	wheel			special
+
+	recovery_ms		0		nicjk
+	anim_hand		left
+	anim_cast_speed	60
+	anim_cast_from	90
+	anim_cast		BOTH_FORCEPULL
+	cast_ms			467		nicjk
+	cooldown_ms		60000	nicjk
+	move			free	nicjk
+	cloak_ms		6000	nicjk
+
+	cost			40		nicjk
+
+	mode 1
+	{
+		cooldown_ms	120000	src
+		cloak_ms	10000	src
+		cost		0		src
+	}
+
+	sound_start		"sound/weapons/force/distract"
+
+	bot_weight		40
+}
+
+visual swtor_force_cloak_consular
+{
+	release			"abilities/sith_inquisitor/si_mindtrick_cast_01"
+	target			"abilities/jedi_consular/jc_mind_trick_stealth"
+	end				"jc_mind_trick_stealth_end"
+	sound			release "Play_ability_sithinquisitor_shadowcloak_subtlemediumgrip"
+	sound			end "Play_ability_jediconsular_stealth_deactivate"
+	hand			left
+}

@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "ui/ui_shared.h"
 #include "game/bg_rootmotion.h"
+#include "cg_swtorfx.h"
 
 NORETURN_PTR void (*Com_Error)( int level, const char *error, ... );
 void (*Com_Printf)( const char *msg, ... );
@@ -3402,6 +3403,8 @@ Ghoul2 Insert End
 //	CG_LoadingString( "graphics" );
 
 	CG_RegisterGraphics();
+	CG_SwtorFx_Reset();
+	CG_ExpForceInit();
 	CG_MapFX_Load();					// the map's ambient effects, played here (maps/<name>.tfx: cg_mapfx.c)
 
 //	CG_LoadingString( "clients" );

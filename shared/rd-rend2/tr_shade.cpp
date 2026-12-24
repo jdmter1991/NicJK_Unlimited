@@ -1584,6 +1584,36 @@ void RB_ShadowTessEnd(shaderCommands_t *input, const VertexArraysProperties *ver
 	RB_AddDrawItem(backEndData->currentPass, key, item);
 }
 
+// What the fade of a soft stage takes away from: its colour, its alpha. False = it stays hard. Only what writes no depth may read it, and only
+// where the depth is a picture: not with multisampling, in mirrors and portals, menus or other targets
+static bool SoftParts( int stateBits, vec2_t parts )
+{
+	const int src = stateBits & GLS_SRCBLEND_BITS;
+	const int dst = stateBits & GLS_DSTBLEND_BITS;
+
+	if ( ( stateBits & GLS_DEPTHMASK_TRUE ) || backEnd.depthFill || tr.msaaResolveFbo || !tr.renderFbo || glState.currentFBO != tr.renderFbo
+		|| backEnd.viewParms.isPortal || ( backEnd.refdef.rdflags & ( RDF_NOWORLDMODEL | RDF_SKYBOXPORTAL ) ) || ( backEnd.currentEntity->e.renderfx & RF_DEPTHHACK ) )
+		return false;
+	parts[0] = ( dst == GLS_DSTBLEND_ONE || dst == GLS_DSTBLEND_ONE_MINUS_SRC_COLOR || ( src == GLS_SRCBLEND_ONE && dst == GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA ) ) ? 1.0f : 0.0f;
+	parts[1] = ( src == GLS_SRCBLEND_SRC_ALPHA || dst == GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA ) ? 1.0f : 0.0f;
+	return parts[0] + parts[1] > 0;
+}
+
+/* how much of a stage goes into the picture of the glow, which is laid over all with one strength: that of the effects as long as they glow */
+static float GlowShare( const shaderCommands_t *input, const shaderStage_t *pStage )
+{
+	if ( !pStage->glow )
+	{
+		return 0.0f;
+	}
+	if ( input->shader->isSaber || ( backEnd.currentEntity && backEnd.currentEntity->e.reType == RT_SABER_GLOW ) )
+	{
+		return !r_dynamicGlowSabers->integer ? 0.0f : !r_dynamicGlow->integer ? 1.0f
+			: r_dynamicGlowSabersIntensity->value / Q_max( r_dynamicGlowIntensity->value, 0.01f );
+	}
+	return r_dynamicGlow->integer ? 1.0f : 0.0f;
+}
+
 static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArraysProperties *vertexArrays )
 {
 	Allocator& frameAllocator = *backEndData->perFrameMemory;
@@ -1782,6 +1812,21 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 		if (backEnd.currentEntity->e.renderfx & (RF_DISINTEGRATE1 | RF_DISINTEGRATE2))
 			uniformDataWriter.SetUniformVec4(UNIFORM_DISINTEGRATION, disintegrationInfo);
 
+		if ( sp >= tr.genericShader && sp < tr.genericShader + GENERICDEF_COUNT )
+		{	// the uniform keeps its value in the program, so a hard stage has to clear it
+			vec2_t softParts = {};
+			if ( input->shader->softLength > 0 && SoftParts( stateBits, softParts ) )
+			{
+				const float *p = backEnd.viewParms.projectionMatrix;
+				vec4_t softFade;
+				// distance along the view = p[14] / ( depth from -1 to 1 + p[10] )
+				VectorSet4( softFade, p[10], p[14], 1.0f / input->shader->softLength, input->shader->softSharp );
+				uniformDataWriter.SetUniformVec4( UNIFORM_SOFTFADE, softFade );
+				samplerBindingsWriter.AddStaticImage( tr.renderDepthImage, TB_SHADOWMAP );
+			}
+			uniformDataWriter.SetUniformVec2( UNIFORM_SOFTPARTS, softParts );
+		}
+
 		if ( backEnd.currentEntity == &backEnd.entityFlare )
 		{
 			samplerBindingsWriter.AddStaticImage(tr.renderDepthImage, TB_SHADOWMAP);
@@ -1900,7 +1945,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 		{
 			int i;
 			vec4_t enableTextures = {};
-			enableTextures[0] = (float)pStage->glow;
+			enableTextures[0] = GlowShare( input, pStage );
 
 			bool enableCubeMaps = (r_cubeMapping->integer
 				&& !(tr.viewParms.flags & VPF_NOCUBEMAPS)
@@ -2036,7 +2081,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 			samplerBindingsWriter.AddAnimatedImage(&pStage->bundle[1], 1);
 
 			vec4_t enableTextures = {};
-			enableTextures[0] = (float)pStage->glow;
+			enableTextures[0] = GlowShare( input, pStage );
 			uniformDataWriter.SetUniformVec4(UNIFORM_ENABLETEXTURES, enableTextures);
 		}
 		else
@@ -2046,7 +2091,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 			//
 			samplerBindingsWriter.AddAnimatedImage(&pStage->bundle[0], 0);
 			vec4_t enableTextures = {};
-			enableTextures[0] = (float)pStage->glow;
+			enableTextures[0] = GlowShare( input, pStage );
 			uniformDataWriter.SetUniformVec4(UNIFORM_ENABLETEXTURES, enableTextures);
 		}
 

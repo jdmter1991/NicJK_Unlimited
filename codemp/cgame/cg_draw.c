@@ -11752,6 +11752,7 @@ static void CG_Draw2D( void ) {
 						break;
 				}
 			}
+			CG_DrawExpandedForce();
 
 			if (cg_drawStatus.integer == 1 || cg_drawStatus.integer == 3)
 			{

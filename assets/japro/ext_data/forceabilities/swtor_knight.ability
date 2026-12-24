@@ -1,0 +1,416 @@
+// NicJK: the Jedi Knight's powers as expanded Force powers (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
+
+ability swtor_force_kick
+{
+	name			"Force Kick"
+	source			"abl.jedi_knight.force_kick" 16140919494250753626
+	provenance		"the numbers are those of swtor_disruption, its mirror; its own animation is a round kick"
+	visual			swtor_force_kick
+
+	kind			instant
+	target			enemy
+	power			push
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			control
+
+	recovery_ms		300		nicjk
+	cooldown_ms		12000	src
+	range			124		calc	// 0.4 units
+	arc				270		src
+	aim				45		nicjk
+	move			free	src
+	interrupt_ms	4000	src
+
+	cost			5		nicjk
+
+	mode 1
+	{
+		cost		0		src
+	}
+
+	anim_cast		BOTH_BF1RETURN	// for cb_saber_kick_attack_right_2
+	anim_cast_from	30
+	anim_cast_speed	4
+	anim_hand		left
+	sound_start		"sound/weapons/force/push"
+
+	bot_weight		60
+	bot_min			0
+}
+
+visual swtor_force_kick
+{
+	arc				"abilities/jedi_knight/jk_forcekick_impact_02"
+	param			arc "@audio" "Play_ability_jediknight_hiltstrike_ouchmynose"
+	caster			"abilities/jedi_knight/jk_forcekick_legtrails"
+	stop			caster 800
+	sound			caster "Play_ability_jediknight_forcekick_quickgrip"
+	sound			impact "Play_ability_jediknight_forcekick_impact"
+	sound			release "Play_ability_jediknight_forcekick_medium"
+	shake			release 2 400
+}
+
+ability swtor_guarded_by_the_force
+{
+	name			"Guarded by the Force"
+	source			"abl.jedi_knight.guarded_by_the_force" 16140955043414992368
+	provenance		"this record has no price in health; an older one may have had"
+	visual			swtor_guarded_by_the_force
+
+	kind			instant
+	target			self
+	power			protect
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		200		nicjk
+	cast_ms			470		src
+	cooldown_ms		90000	nicjk
+	global_ms		0		src
+	move			free	src
+	resist			99		src
+	resist_ms		3000	nicjk
+	resist_what		all		src
+
+	cost			50		nicjk
+
+	mode 1
+	{
+		cooldown_ms	150000	src
+		resist_ms	6000	src
+		cost		0		src
+	}
+
+	anim_cast		BOTH_S3_S1_TL	// for cb_buff_gather_strength
+	anim_cast_from	180
+	anim_cast_speed	60
+	anim_hand		both
+	sound_start		"sound/weapons/force/protect"
+	bot_weight		45
+}
+
+visual swtor_guarded_by_the_force
+{
+	release			"abilities/jedi_knight/jk_guarded_by_the_force_cast" 45
+	target			"abilities/jedi_knight/jk_guarded_by_the_force_buff_loop"
+	sound			release "Play_ability_general_forcelight_mediumgrip" 397
+	hand			both
+}
+
+ability swtor_awe
+{
+	name			"Awe"
+	source			"abl.jedi_knight.awe" 16141043382898678036
+	provenance		"the numbers are those of swtor_intimidating_roar, its mirror"
+	visual			swtor_awe
+
+	kind			instant
+	target			aim
+	power			telepathy
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			control
+
+	recovery_ms		600		nicjk
+	saber_off		1		src
+	cast_ms			335		src
+	cooldown_ms		60000	src
+	range			251		calc	// radius 0.81
+	cone			360		src
+	max_targets		8		src
+	move			free	src
+	stun_ms			2000	nicjk
+	status_break_ms	1		src	// any damage ends it
+
+	cost			30		nicjk
+
+	mode 1
+	{
+		stun_ms		6000	src
+		cost		0		src
+	}
+
+	anim_cast		BOTH_COME_ON1	// for fp_force_wave
+	anim_cast_from	780
+	anim_cast_speed	12
+	anim_hand		both
+	sound_start		"sound/weapons/force/push"
+
+	bot_weight		25
+	bot_min			0
+}
+
+visual swtor_awe
+{
+	caster			"abilities/jedi_knight/jk_awe_cast_01"
+	stop			caster 2500
+	target			"367"
+	hand			both
+}
+
+ability swtor_focused_burst
+{
+	name			"Focused Burst"
+	source			"abl.jedi_knight.skill.focus.focused_burst" 16140947238342917650
+	provenance		"both hands throw it, no saber takes part. The rule has its damage at once and the picture flies: we let it fly. The area of a talent is left out"
+	visual			swtor_focused_burst
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			800		src	// note 12 of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		15000	src
+	range			310		calc	// 1.0 unit
+	speed			775		calc	// 2.5 units a second
+	homing			1		src
+	arc				270		src
+	aim				30		nicjk
+	move			free	src
+
+	cost			26		nicjk
+	damage			20		nicjk
+
+	mode 1
+	{
+		cost		0		src
+		damage		27		calc	// 0.244 to 0.292, without the coefficient 2.68
+	}
+
+	anim_cast		BOTH_R2_TR_S1	// for fp_force_projectile_01
+	anim_cast_from	420
+	anim_cast_speed	60
+	anim_cast_ms	400
+	anim_loop		BOTH_TOSS2
+	anim_loop_from	870
+	anim_loop_speed	20
+	anim_hand		right
+	sound_start		"sound/weapons/force/push"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_focused_burst
+{
+	moves			both
+	projectile		"abilities/jedi_knight/jk_focused_burst_projectile"
+	impact			"abilities/jedi_knight/jk_focused_burst_impact"
+	sound			release "Play_ability_jediknight_focusedburst_projectile"
+	sound			impact "Play_ability_jediknight_focusedburst_cast"
+	shake			release 1 650
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+}
+
+ability swtor_rebuke
+{
+	name			"Rebuke"
+	source			"abl.jedi_knight.rebuke" 16141108812303504448
+	provenance		"the attacker must be within 4.0 units there: 1240 here"
+	visual			swtor_rebuke
+
+	kind			instant
+	target			self
+	power			protect
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		200		nicjk
+	cast_ms			726		src
+	cooldown_ms		60000	src
+	global_ms		0		src
+	move			free	src
+	resist			20		src
+	resist_ms		6000	src
+	resist_what		all		src
+	renew_ms		30000	src	// each hit starts the 6 s anew, but it never lasts longer than this
+	thorns			3		nicjk	// at most once a second
+
+	cost			25		nicjk
+
+	mode 1
+	{
+		thorns		2		calc	// 0.024 of a standard health, without the coefficient 0.242
+		cost		0		src
+	}
+
+	anim_cast		BOTH_S5_S1_T_	// for cb_buff_unleash
+	anim_cast_speed	12
+	anim_hand		both
+	sound_start		"sound/weapons/force/protect"
+	bot_weight		40
+}
+
+visual swtor_rebuke
+{
+	release			"abilities/jedi_knight/jk_rebuke_buff_cast"
+	target			"abilities/jedi_knight/jk_rebuke_buff_loop"
+	arc				"abilities/jedi_knight/jk_rebuke_proc_impact"
+	sound			caster "Play_ability_general_forcelight_mediumgrip"
+	hand			both
+}
+
+ability swtor_focused_defense
+{
+	name			"Focused Defense"
+	source			"abl.jedi_knight.focused_defense" 16140998878803276224
+	provenance		"each damage he takes heals him and uses up one charge. The version of Defense: from 80 percent health, 20 s, 15 charges"
+	visual			swtor_focused_defense
+
+	kind			instant
+	target			self
+	power			heal
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		0		nicjk
+	anim_hand		left
+	anim_cast_speed	60
+	anim_cast_from	90
+	anim_cast		BOTH_FORCEPULL
+	cast_ms			467		nicjk
+	cooldown_ms		90000	nicjk
+	global_ms		0		src
+	move			free	src
+	self_below		70		src	// (corrected by critic4: it was below_health)
+	mend_ms			10000	nicjk
+	mend_wait_ms	0		src
+	mend_hits		8		nicjk
+
+	cost			35		nicjk
+	mend			4		nicjk
+
+	mode 1
+	{
+		cooldown_ms	120000	src
+		mend_ms		15000	src
+		mend_hits	12		src
+		cost		0		src
+		mend		14		calc	// 0.136 of a standard health for each hit, without the coefficient 2.72
+	}
+
+	sound_start		"sound/weapons/force/heal"
+	bot_weight		45
+}
+
+visual swtor_focused_defense
+{
+	target			"abilities/jedi_knight/jk_focused_defense_buff"
+	arc				"abilities/jedi_knight/jk_focused_defense_heal_proc"
+	hand			left
+}
+
+ability swtor_force_camouflage_knight
+{
+	name			"Force Camouflage"
+	source			"abl.jedi_knight.force_camouflage" 16140989786781598494
+	provenance		"the loops and ends of the two records make the figure invisible themselves, the state does that here. That nothing can root, slow, lift or throw him for these 6 s is left out"
+	visual			swtor_force_camouflage_knight
+
+	kind			instant
+	target			self
+	power			telepathy
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			special
+
+	recovery_ms		0		nicjk
+	anim_hand		both
+	anim_cast_speed	12
+	anim_cast		BOTH_S5_S1_T_
+	cast_ms			351		src
+	cooldown_ms		45000	src
+	global_ms		0		src
+	move			free	src
+	cloak_ms		4000	nicjk
+	speed_scale		150		src
+	speed_ms		4000	nicjk
+	resist			50		src
+	resist_ms		4000	nicjk
+	resist_what		all		src
+	cleanse			4		nicjk	// the record takes away all of four kinds
+
+	cost			40		nicjk
+
+	mode 1
+	{
+		cloak_ms	6000	src
+		speed_ms	6000	src
+		resist_ms	6000	src
+		cost		0		src
+	}
+
+	sound_start		"sound/weapons/force/distract"
+	bot_weight		40
+}
+
+visual swtor_force_camouflage_knight
+{
+	caster			"abilities/sith_warrior/sw_stealth_cast"
+	stop			caster 1500
+	target			"abilities/sith_warrior/sw_stealth_loop"
+	end				"abilities/sith_warrior/sw_stealth_end"
+	sound			caster "Play_ability_sithwarrior_feint_activate"
+	sound			end "Play_ability_sithwarrior_feint_deactivate"
+}
+
+ability swtor_saber_reflect_knight
+{
+	name			"Saber Reflect"
+	source			"abl.jedi_knight.saber_reflect" 16141090924528963264
+	provenance		"the numbers are those of swtor_saber_reflect, its mirror"
+	visual			swtor_saber_reflect_knight
+
+	kind			instant
+	target			self
+	power			protect
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		400		nicjk
+	cast_ms			330		src
+	cooldown_ms		60000	src
+	arc				360		src
+	move			free	src
+	reflect			100		src
+	reflect_ms		3000	nicjk
+
+	cost			25		nicjk
+
+	mode 1
+	{
+		reflect_ms	5000	src
+		cost		0		src
+	}
+
+	anim_cast		BOTH_S1_S1_TL	// for cb_buff_saber_reflect_01
+	anim_hand		both
+	sound_start		"sound/weapons/force/protect"
+
+	bot_weight		30
+}
+
+visual swtor_saber_reflect_knight
+{
+	target			"abilities/jedi_knight/jk_guardian_saber_reflect"
+	arc				"abilities/jedi_knight/jk_guardian_saber_reflect_projectile"
+	sound			caster "Play_jk_saber_reflect"
+}

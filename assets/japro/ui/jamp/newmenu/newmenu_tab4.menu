@@ -3,27 +3,114 @@
 
 //----------------------------------------------------------------------------------------------
 //
-//	newmenu_tab4 (FORCE): the Force option you set yourself, and what the server decides. Force
-//	power points are set in Profile > Force as before.
+//	newmenu_tab4 (FORCE): the Force options you set yourself and what the server decides, and the
+//	expanded Force powers (g_expandedforcepowers): the settings of a server you start, the list of
+//	powers and their keys. Force power points are set in Profile > Force as before.
+//
+//	The code behind pages 3 and 4 is codemp/ui/ui_expforce.c.
 //
 //----------------------------------------------------------------------------------------------
+
+// A quick slot: its label shows what is in it (the cvar of an item without a text), beside it its key.
+#define ROW_SLOT(rowNumber, slotNumber, slotCommand) \
+    itemDef \
+    { \
+        name                tab4_slot_##slotNumber \
+        group               TAB4_PAGE4 \
+        rect                BODY_LABEL_X BODY_ROW_##rowNumber##_Y BODY_COLUMN_W BODY_ROW_H \
+        style               WINDOW_STYLE_EMPTY \
+        cvar                ui_expforce_slotname##slotNumber \
+        textalign           ITEM_ALIGN_LEFT \
+        font                BODY_FONT \
+        textscale           BODY_FONT_SIZE \
+        textalignx          BODY_PADDING \
+        textaligny          0 \
+        forecolor           COL_TEXT_SECONDARY \
+        visible             INVISIBLE \
+        descText            "What is in this quick slot. The page Powers fills it." \
+        MAKE_INTERACTIVE(BODY_LABEL_X BODY_ROW_##rowNumber##_Y BODY_COLUMN_W BODY_ROW_H) \
+    } \
+    itemDef \
+    { \
+        type                ITEM_TYPE_BIND \
+        cvar                slotCommand \
+        ITEM_BODY_CONTROL_IMPL(tab4_slotkey_##slotNumber, TAB4_PAGE4, BODY_CONTROL_X BODY_ROW_##rowNumber##_Y BODY_COLUMN_W BODY_ROW_H, "Its key. A channel lasts for as long as you hold it.", ACT_NONE) \
+    }
+
 {
     menuDef
     {
         name                    newmenu_tab4
         NEWMENU_MENU_PROPS
-        NEWMENU_TAB_LIFECYCLE(4)
+        // The key table is loaded again for the same reason as in newmenu_tab1.
+        NEWMENU_TAB_LIFECYCLE_EX(4, uiScript loadControls ; uiScript expforce open ;)
         NEWMENU_TAB_CHROME(4)
 
+        // Page 1 - the player's own options
         ROW_SECTION(TAB4_PAGE1, 1, "Your Settings", "Options of your own game")
         ROW_SLIDERINT(TAB4_PAGE1, 2, "Force Effect Interval", "Least time in ms between lightning and drain effects per player: 0 = every frame (default 16). Higher is faster with many players.", "cg_forceFxInterval", 16, 0, 50, ACT_NONE)
 
-        ROW_SECTION(TAB4_PAGE1, 4, "Set by the Server", "These come from the server you play on and cannot be changed here")
-        ROW_TEXT(TAB4_PAGE1, 5, "Force rank and disabled powers", "g_maxForceRank and g_forcePowerDisable of the server.")
-        ROW_TEXT(TAB4_PAGE1, 6, "Force regeneration", "g_forceRegenTime of the server.")
-        ROW_TEXT(TAB4_PAGE1, 7, "Force tweaks", "g_tweakForce of the server (grip - push - pull and drain rules).")
-        ROW_TEXT(TAB4_PAGE1, 8, "Saber system", "Base JKA - JK2 1.02 or jka_jk2_1.02: picked by the server's launcher.")
-        ROW_TEXT(TAB4_PAGE1, 9, "Light and dark together", "g_forceBothSides of the server: rank light and dark powers at once, as in single player (always in the campaign).")
-        ROW_TEXT(TAB4_PAGE1, 10, "Force power points", "Spend them in Profile - Force.")
+        ROW_SECTION(TAB4_PAGE1, 4, "SWTOR Effects", "Drawn from your own installation of Star Wars: The Old Republic")
+        ROW_YESNO(TAB4_PAGE1, 5, "Native Effects", "Draw the effects of your own package. Without a package the game's own effects are shown.", "cg_swtorFX", ACT_NONE)
+        ROW_MULTIFL(TAB4_PAGE1, 6, "Effect Quality", "High adds soft smoke and bent air. Attacks can be read at every level.", "cg_swtorFXQuality", { "Lowest" 0 "Low" 1 "Normal" 2 "High" 3 "Highest" 4 }, ACT_NONE)
+        ROW_MULTIFL(TAB4_PAGE1, 7, "Lightning and Drain", "The look of the game's own two powers. The rules stay. Own Set needs a cosmetic block named custom.", "cg_swtorForceVisuals", { "Jedi Academy" 0 "SWTOR" 1 "Own Set" 2 }, ACT_NONE)
+        ROW_MULTIFL(TAB4_PAGE1, 8, "Powers on Screen", "The chosen expanded power with its cooldown. Name and Slots adds your eight quick slots.", "cg_expandedForceHud", { "Off" 0 "Name" 1 "Name and Slots" 2 }, ACT_NONE)
+        ROW_YESNO(TAB4_PAGE1, 9, "Wheel Uses the Power", "Yes: letting go of the wheel key also uses what you chose.", "cg_expandedForceWheelUse", ACT_NONE)
+
+        ROW_SECTION(TAB4_PAGE1, 11, "Set by the Server", "These come from the server you play on and cannot be changed here")
+        ROW_TEXT(TAB4_PAGE1, 12, "Force rank and disabled powers", "g_maxForceRank and g_forcePowerDisable of the server.")
+        ROW_TEXT(TAB4_PAGE1, 13, "Force regeneration", "g_forceRegenTime of the server.")
+        ROW_TEXT(TAB4_PAGE1, 14, "Force tweaks", "g_tweakForce of the server (grip - push - pull and drain rules).")
+        ROW_TEXT(TAB4_PAGE1, 15, "Saber system", "Base JKA - JK2 1.02 or jka_jk2_1.02: picked by the server's launcher.")
+        ROW_TEXT(TAB4_PAGE1, 16, "Light and dark together", "g_forceBothSides of the server: rank light and dark powers at once, as in single player (always in the campaign).")
+        ROW_TEXT(TAB4_PAGE1, 17, "Force power points", "Spend them in Profile - Force.")
+
+        // Page 2 - the server that this player starts
+        ROW_SECTION(TAB4_PAGE2, 1, "Expanded Force Powers of a Server You Start", "Force powers of other games beside the game's own")
+        ROW_YESNO(TAB4_PAGE2, 2, "Expanded Force Powers", "No takes effect at once. Yes counts from the next map - or press Read Them Again below.", "g_expandedforcepowers", ACT_NONE)
+        ROW_MULTIFL_EX(TAB4_PAGE2, 3, "Values", "How strong they are: close to Jedi Academy - close to where they come from - or as the set says. From the next map.", "g_expandedforcepowers_mode", { "Jedi Academy" 0 "Closer to the Source" 1 "Values of the Set" 2 }, cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_MULTI_EX(TAB4_PAGE2, 4, "Set of Powers", "Which powers there are. Custom: the name in the next row. From the next map.", "g_expandedforcepowers_profile", { "All" ; "default" ; "Sith Inquisitor" ; "inquisitor" ; "Sith Warrior" ; "warrior" ; "Jedi" ; "jedi" ; "Valkorion" ; "valkorion" ; "Sorcerer" ; "sorcerer" ; "Assassin" ; "assassin" ; "Juggernaut" ; "juggernaut" ; "Marauder" ; "marauder" ; "Sage" ; "sage" ; "Shadow" ; "shadow" ; "Guardian" ; "guardian" ; "Sentinel" ; "sentinel" ; "Nothing That Holds" ; "nocontrol" ; "NPCs Only" ; "npc" ; "Pictures Only" ; "cinematic" ; "Sandbox" ; "sandbox" }, cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_EDITFIELD_EX(TAB4_PAGE2, 5, "Name of the Set", "The name of a profile of your own in ext_data/forceabilities.", "g_expandedforcepowers_profile", 40, cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB4_PAGE2, 6, "Bots", "Bots use them too.", "g_expandedforcepowers_bots", cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB4_PAGE2, 7, "NPCs", "NPCs use them too.", "g_expandedforcepowers_npcs", cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB4_PAGE2, 8, "Light and Dark Side", "Yes: dark powers only for the dark side and light ones only for the light side.", "g_expandedforcepowers_alignment", cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB4_PAGE2, 9, "Classes", "Yes: a power of a class only for players who have that class (command expforce class).", "g_expandedforcepowers_classrestrictions", cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB4_PAGE2, 10, "Powers of Bosses", "Yes: players may use the powers of bosses.", "g_expandedforcepowers_bossabilities", cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB4_PAGE2, 11, "Hurt Friends", "Yes: they hurt team mates - if friendly fire is on too.", "g_expandedforcepowers_friendlyfire", cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERINT_EX(TAB4_PAGE2, 12, "Shared Cooldown", "Milliseconds after any of them until the next one (default 0).", "g_expandedforcepowers_globalCooldown", 0, 0, 3000, cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB4_PAGE2, 13, "Damage", "Damage of all of them (default 1).", "g_expandedforcepowers_damageScale", 1, 0, 3, cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB4_PAGE2, 14, "Healing", "Healing of all of them (default 1).", "g_expandedforcepowers_healingScale", 1, 0, 3, cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB4_PAGE2, 15, "Force Cost", "Force that they cost (default 1).", "g_expandedforcepowers_costScale", 1, 0, 3, cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB4_PAGE2, 16, "Cooldown", "Time until one can be used again (default 1).", "g_expandedforcepowers_cooldownScale", 1, 0, 3, cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_SLIDERFL_EX(TAB4_PAGE2, 17, "Range", "How far they reach (default 1).", "g_expandedforcepowers_rangeScale", 1, 0, 3, cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB4_PAGE2, 18, "Stuns on Players", "No: powers stun and root only NPCs. They still slow players down.", "g_expandedforcepowers_control", cvarTest g_expandedforcepowers enableCvar { 1 }, ACT_NONE)
+        ROW_ACTION_EX(TAB4_PAGE2, 19, "Read Them Again", "Read the files and the settings of this page now instead of with the next map. Only on a server you run.", cvarTest sv_running enableCvar { 1 }, exec "expforce reload" ;)
+
+        // Page 3 - the powers of the server. The third number of a column is its width too
+        ROW_SECTION(TAB4_PAGE3, 1, "Powers of This Server", "The expanded Force powers of the server you play on - how each stands and its key")
+        ROW_MULTIFL(TAB4_PAGE3, 2, "Show", "Which kind of power the list shows.", "ui_expforce_page", { "All" 0 "Damage" 1 "Control" 2 "Defense" 3 "Movement" 4 "Support" 5 "Special" 6 "Those You May Use" 7 }, ACT_NONE)
+        ROW_EDITFIELD(TAB4_PAGE3, 3, "Search", "A part of the name.", "ui_expforce_find", 24, ACT_NONE)
+        ITEM_LISTBOX_TEXT_EX(tab4_power_list, TAB4_PAGE3, BODY_FULL_X BODY_ROW_4_Y BODY_FULL_W 190, FEEDER_EXPFORCE, BODY_ROW_H, INVISIBLE, columns 3 0 118 114 118 58 56 178 40 38 outlinecolor COL_HOVER)
+        ITEM_OWNERDRAW_EX(tab4_power_detail, TAB4_PAGE3, BODY_FULL_X BODY_ROW_16_Y BODY_FULL_W 80, UI_EXPFORCE_DETAIL, INVISIBLE, decoration)
+        ROW_MULTIFL(TAB4_PAGE3, 21, "Quick Slot", "The slot for the power above. The page Keys gives a slot its key.", "ui_expforce_slot", { "1" 1 "2" 2 "3" 3 "4" 4 "5" 5 "6" 6 "7" 7 "8" 8 }, ACT_NONE)
+        ROW_ACTION(TAB4_PAGE3, 22, "Put It There", "Put the power above into this quick slot.", uiScript expforce setslot ;)
+        ROW_ACTION(TAB4_PAGE3, 23, "Empty the Slot", "Take out what is in this quick slot.", uiScript expforce clearslot ;)
+
+        // Page 4 - keys
+        ROW_SECTION(TAB4_PAGE4, 1, "Expanded Force Powers", "Keys for powers of other games on servers that have them")
+        ROW_BIND(TAB4_PAGE4, 2, "Use the Chosen Power", "For as long as the key is held.", "+expandedforceselected", ACT_NONE)
+        ROW_BIND(TAB4_PAGE4, 3, "Next Power", "Choose the next power.", "expandedforcenext", ACT_NONE)
+        ROW_BIND(TAB4_PAGE4, 4, "Previous Power", "Choose the previous power.", "expandedforceprev", ACT_NONE)
+        ROW_BIND(TAB4_PAGE4, 5, "Wheel", "Hold the key and choose with the mouse. Next and Previous Power turn its pages.", "+expandedforcewheel", ACT_NONE)
+
+        ROW_SECTION(TAB4_PAGE4, 7, "Quick Slots", "A key for a power of your choice. The page Powers fills them.")
+        ROW_SLOT(8, 1, "+expandedforceslot 1")
+        ROW_SLOT(9, 2, "+expandedforceslot 2")
+        ROW_SLOT(10, 3, "+expandedforceslot 3")
+        ROW_SLOT(11, 4, "+expandedforceslot 4")
+        ROW_SLOT(12, 5, "+expandedforceslot 5")
+        ROW_SLOT(13, 6, "+expandedforceslot 6")
+        ROW_SLOT(14, 7, "+expandedforceslot 7")
+        ROW_SLOT(15, 8, "+expandedforceslot 8")
     }
 }

@@ -1,0 +1,1640 @@
+// NicJK: the powers of Valkorion, the Emperor and Tenebrae as they are seen in SWTOR's cinematics (g_expandedforcepowers 1). What src, calc and nicjk mean is said in
+// force_lightning.ability. A conversation has no rules: here src is a time of the scene (or of the ability, where "provenance" names one), everything else about the game is nicjk.
+// His dark missile from the hand is dark_blast_cinematic_playable in dark_blast.ability.
+
+ability valkorion_tutaminis
+{
+	name			"Tutaminis"
+	provenance		"KotFE chapter 1, scene 9, nodes 124 to 211 (Arcann attacks him): one bubble at the hand for each blow. That the blade bounces, the cost and that it works from all sides are NicJK's"
+	visual			valkorion_tutaminis
+	kind			channel
+	target			self
+	power			protect
+	side			dark
+	users			"player bot npc"
+	wheel			defense
+
+	cast_ms			450		nicjk
+	channel_ms		8000		nicjk
+	tick_ms			500		nicjk
+	first_tick_ms	0		nicjk
+	recovery_ms		500		nicjk
+	cooldown_ms		4000		nicjk
+	cost_tick		3		nicjk
+	repel_ms		700		nicjk
+	repel_radius	60		nicjk
+	resist			100		nicjk
+	resist_what		weapon		nicjk
+	resist_ms		700		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_ward_start cine_ward_loop cine_ward_end
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/protect"
+	bot_weight		60
+}
+
+visual valkorion_tutaminis
+{
+	arc				"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_deflect"
+	sound			arc "Play_cine_force_valkorian_dark_force_deflect"
+	sound			arc "Play_cine_weapon_saber_classic_impact_normal_oneoff_02"
+	sound			caster "Play_cine_force_whoosh_push_01"
+	hand			left
+}
+
+ability valkorion_lightning
+{
+	name			"Dark Side Barrage"
+	provenance		"KotFE chapter 8, scene 10, nodes 86 to 113: the long lightning against Arcann, with the time of its gesture. Damage, the throw at the end and the slowing are NicJK's"
+	visual			valkorion_lightning
+	kind			channel
+	target			enemy
+	power			lightning
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1340		src
+	channel_ms		6000		nicjk
+	tick_ms			500		nicjk
+	first_tick_ms	750		src
+	recovery_ms		700		nicjk
+	cooldown_ms		15000		nicjk
+	range			1240		nicjk
+	arc				120		nicjk
+	aim				25		nicjk
+	cost_tick		5		nicjk
+	damage_tick		6		nicjk
+	slow			45		nicjk
+	slow_ms			700		nicjk
+	saber_block		1		nicjk
+	knockback		550		nicjk
+	knockup			220		nicjk
+	knockdown		1		nicjk
+	knock_last		1		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_lightning_start cine_lightning_loop cine_lightning_end
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	bot_weight		45
+	bot_min			200
+}
+
+visual valkorion_lightning
+{
+	caster			"Cinematics/exp/seasons/01/ep_08/cine_vfx_dark_side_force_blast_channel"
+	also			caster "Cinematics/exp/seasons/01/ep_08/cine_vfx_dark_side_force_blast_eyeglow" self with
+	also			caster "Cinematics/exp/seasons/01/ep_08/cine_vfx_e08_s10_dark_force_blast_cast" 880
+	release			"Cinematics/exp/seasons/01/ep_08/cine_vfx_dark_side_force_blast_pulse"
+	also			release "Cinematics/exp/seasons/01/ep_08/cine_vfx_dark_side_force_blast" with
+	also			release "Cinematics/exp/seasons/01/ep_08/cine_vfx_dark_side_force_blast_beam" 750 with
+	end				"Cinematics/exp/seasons/01/ep_08/cine_vfx_dark_side_force_blast_pulse_small"
+	also			end "Cinematics/exp/seasons/01/ep_01/cine_vfx_ep8sc10_dark_force_blast_impact" target
+	sound			caster "Play_cine_force_valkorian_death_blast_ability" 500
+	sound			caster "Play_cine_explosion_normal_oneoff_13" 1030
+	sound			caster "Play_sfx_cine_force_valkorian_electricity_loop" 830 loop
+	sound			release "Play_cine_force_valkorian_transfer_power_strike_01" 710
+	sound			release "Play_sfx_cine_electricity_strike_zap_02" 1250
+	shake			caster 1 600 1490
+	hand			both
+	beam			lightning
+}
+
+ability valkorion_power_wave
+{
+	name			"Power Wave"
+	provenance		"KotFE chapter 5, scene 5, node 370: one swing, three waves (0.7 and 0.8 s after the first)"
+	visual			valkorion_power_wave
+	kind			instant
+	target			aim
+	power			push
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			1050		nicjk
+	recovery_ms		900		nicjk
+	cooldown_ms		12000		nicjk
+	range			1240		nicjk
+	cone			90		nicjk
+	max_targets		12		nicjk
+	cost			35		nicjk
+	damage			20		nicjk
+	knockback		700		nicjk
+	knockup			260		nicjk
+	knockdown		1		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/push"
+	bot_weight		45
+	bot_min			80
+}
+
+visual valkorion_power_wave
+{
+	caster			"Cinematics/exp/seasons/01/ep_12/cine_vfx_ch12_sc03_valkorian_handglow"
+	release			"Cinematics/exp/seasons/01/ep_05/cine_vfx_ep5_sc5_dark_force_blast_pulse_01"
+	also			release "Cinematics/exp/seasons/01/ep_05/cine_vfx_ep5_sc5_dark_force_blast_pulse_02" 710
+	also			release "Cinematics/exp/seasons/01/ep_05/cine_vfx_ep5_sc5_dark_force_blast_pulse_02" 820
+	impact			"Cinematics/exp/seasons/01/ep_05/cine_vfx_ep5_sc5_electricity_body_arcs_purple_01"
+	stop			impact 1800
+	sound			caster "Play_cine_force_valkorian_blast_uber_01" 660
+	sound			caster "Play_cine_force_whoosh_push_01" 800
+	sound			release "Play_cine_force_valkorian_powerdrain_stop_01"
+	shake			release 1 500 270
+	hand			both
+}
+
+ability valkorion_implosion
+{
+	name			"Implosion"
+	provenance		"KotFE chapter 1, scene 9, nodes 225 and 258, his death there; the ability Implosion of Souls. The charge of 8 s is shortened to that of the animation"
+	visual			valkorion_implosion
+	kind			cast
+	target			aim
+	power			push
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			3700		nicjk
+	recovery_ms		1500		nicjk
+	cooldown_ms		30000		nicjk
+	range			1085		calc
+	cone			360		nicjk
+	max_targets		16		nicjk
+	break_hit		40		nicjk
+	cost			50		nicjk
+	damage			60		nicjk
+	knockback		650		nicjk
+	knockup			320		nicjk
+	knockdown		1		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_explosion
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/push"
+	bot_weight		15
+	bot_min			0
+}
+
+visual valkorion_implosion
+{
+	caster			"Cinematics/exp/seasons/01/ep_01/cine_vfx_wild_space_ep1_sc9_valkorion_death_buildup_closeup"
+	from			caster self
+	also			caster "Cinematics/exp/seasons/01/ep_01/cine_vfx_wild_space_ep1_sc9_valkorion_death_donut" self with
+	release			"Cinematics/exp/seasons/01/ep_01/cine_vfx_wild_space_ep1_sc9_valkorion_death_blast"
+	from			release self
+	sound			caster "Play_cine_darkforce_drain_large"
+	sound			caster "Play_cine_force_valkorian_powerdrain_start_01" 700
+	sound			caster "Play_cine_force_valkorian_blast_uber_01" 1480
+	sound			release "Play_cine_explosion_large_distant_03"
+	sound			release "Play_cine_darksidepower_normal_oneoff_01"
+	shake			release 2 700
+	hand			both
+}
+
+ability valkorion_stasis
+{
+	name			"Stasis"
+	provenance		"KotET chapter 3, scene 6, node 23: Vaylin stands still in the middle of her attack and her saber goes out. Its length is NicJK's"
+	visual			valkorion_stasis
+	kind			instant
+	target			enemy
+	power			push
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			500		nicjk
+	recovery_ms		600		nicjk
+	cooldown_ms		20000		nicjk
+	range			1240		calc
+	arc				120		nicjk
+	aim				20		nicjk
+	cost			35		nicjk
+	stun_ms			2500		nicjk
+	status_break_ms	800		nicjk
+	saber_off		1		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_gesture
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		right
+	sound_start		"sound/weapons/force/push"
+	bot_weight		35
+	bot_min			100
+}
+
+visual valkorion_stasis
+{
+	release			"Cinematics/exp/seasons/01/ep_12/cine_vfx_ch12_sc03_valkorian_handglow"
+	impact			"Cinematics/exp/seasons/02/ep_03/cine_vfx_ch03_sc06_conditioning_aura"
+	target			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_raise_dead_aura"
+	sound			release "Play_sfx_cine_force_arcann_force_dark_02_slam_01"
+	sound			release "Play_cine_force_vaylin_power_dark_03_move_large_start"
+	sound			impact "Play_cine_force_valkorian_transfer_power_strike_01"
+	sound			impact "Play_sfx_cine_vaylin_ghost_force_drain"
+	hand			right
+}
+
+ability valkorion_dark_strike
+{
+	name			"Dark Strike"
+	provenance		"KotET chapter 9, scene 5, node 344: a backhand with both arms"
+	visual			valkorion_dark_strike
+	kind			instant
+	target			aim
+	power			push
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			750		src
+	recovery_ms		500		nicjk
+	cooldown_ms		6000		nicjk
+	range			500		nicjk
+	cone			70		nicjk
+	max_targets		4		nicjk
+	cost			20		nicjk
+	damage			25		nicjk
+	knockback		420		nicjk
+	knockup			160		nicjk
+	knockdown		1		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/push"
+	bot_weight		50
+	bot_min			0
+}
+
+visual valkorion_dark_strike
+{
+	caster			"Cinematics/exp/seasons/01/ep_12/cine_vfx_ch12_sc03_valkorian_handglow"
+	impact			"worlddesign/exp/seasons/01/ep_08/player_valkorian_damage"
+	sound			caster "Play_cine_forceswell_normal_oneoff_02"
+	sound			caster "Play_cine_force_whoosh_push_01" 170
+	sound			impact "Play_cine_impact_normal_oneoff_07" 220
+	hand			both
+}
+
+ability valkorion_power_drain
+{
+	name			"Power Drain"
+	provenance		"KotFE chapter 1, scene 9, nodes 144 to 206 and chapter 12, scene 4: he takes the player's strength. The lightning leaves the right hand and the chest"
+	visual			valkorion_power_drain
+	kind			channel
+	target			enemy
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			200		nicjk
+	channel_ms		5000		nicjk
+	tick_ms			500		nicjk
+	first_tick_ms	1000		src
+	recovery_ms		500		nicjk
+	cooldown_ms		14000		nicjk
+	range			930		calc
+	arc				120		nicjk
+	aim				25		nicjk
+	cost_tick		2		nicjk
+	damage_tick		5		nicjk
+	leech			50		nicjk
+	gain			4		nicjk
+	slow			30		nicjk
+	slow_ms			700		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		45
+	bot_min			120
+}
+
+visual valkorion_power_drain
+{
+	caster			"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_ritual_start"
+	end				"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_ritual_stop"
+	sound			caster "Play_cine_force_valkorian_powerdrain_start_01" 110
+	sound			caster "Play_cine_force_valkorian_powerdrain_loop_01" 2380 loop
+	hand			right
+	beam			drain
+}
+
+ability valkorion_domination
+{
+	name			"Domination"
+	provenance		"KotET chapter 9, scene 6, nodes 59 to 70: smoke crawls over his hand and the eyes of the victims glow. Here they are held; fighting for him is not in it"
+	visual			valkorion_domination
+	kind			cast
+	target			enemy
+	power			push
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			770		src
+	recovery_ms		600		nicjk
+	cooldown_ms		25000		nicjk
+	range			930		nicjk
+	arc				120		nicjk
+	aim				20		nicjk
+	cost			40		nicjk
+	stun_ms			4000		nicjk
+	status_break_ms	1000		nicjk
+	interrupt_ms	3000		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_gesture
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		right
+	sound_start		"sound/weapons/force/push"
+	bot_weight		25
+	bot_min			100
+}
+
+visual valkorion_domination
+{
+	caster			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_hand_whisps_rh"
+	target			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_raise_dead_aura"
+	also			target "Cinematics/exp/seasons/02/ep_09/cin_vfx_ch09_sc07_eye_glow" target with
+	sound			caster "Play_cine_darksidepower_normal_oneoff_05" 390
+	sound			caster "Play_cine_force_valkorian_powerdrain_start_01" 770
+	sound			target "Play_cine_force_valkorian_powerdrain_stop_01"
+	hand			right
+}
+
+ability valkorion_crushing_grip
+{
+	name			"Crushing Grip"
+	provenance		"KotFE chapter 12, scene 4, nodes 1 and 3: he holds him in the air and pushes him away. The glow is magenta and light blue in the file"
+	visual			valkorion_crushing_grip
+	kind			channel
+	target			enemy
+	power			grip
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			370		src
+	channel_ms		3000		nicjk
+	tick_ms			500		nicjk
+	first_tick_ms	0		nicjk
+	recovery_ms		500		nicjk
+	cooldown_ms		18000		nicjk
+	range			775		nicjk
+	arc				120		nicjk
+	aim				20		nicjk
+	cost_tick		5		nicjk
+	damage_tick		4		nicjk
+	stun_ms			3400		nicjk
+	knockback		700		nicjk
+	knockup			300		nicjk
+	knockdown		1		nicjk
+	knock_last		1		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_onehand_start cine_onehand_loop cine_push_left_4
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/grip"
+	bot_weight		30
+	bot_min			80
+}
+
+visual valkorion_crushing_grip
+{
+	caster			"Cinematics/exp/seasons/01/ep_12/cine_vfx_ch12sc04_force_push"
+	also			end "Cinematics/exp/seasons/01/ep_12/cine_vfx_ch12sc04_force_push_react" target stop 900
+	end				"Cinematics/exp/seasons/01/ep_12/cine_vfx_ch12_sc03_valkorian_handglow"
+	sound			caster "Play_cine_force_valkorian_dark_force_deflect" 370
+	sound			caster "Play_sfx_cine_force_arcann_force_dark_02_start_01" 370
+	sound			caster "Play_cine_custom_openworld_forceswell01" 400
+	hand			left
+}
+
+ability valkorion_time_stop
+{
+	name			"Time Stop"
+	provenance		"KotFE chapter 6, scenes 7 and 8: all stand still but he. There is no gesture in it. Here nobody's clock is changed: who is near is held"
+	visual			valkorion_time_stop
+	kind			instant
+	target			aim
+	power			push
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			600		nicjk
+	recovery_ms		500		nicjk
+	cooldown_ms		45000		nicjk
+	range			1240		calc
+	cone			360		nicjk
+	max_targets		16		nicjk
+	cost			50		nicjk
+	stun_ms			2500		nicjk
+	status_break_ms	300		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_gesture
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		right
+	sound_start		"sound/weapons/force/push"
+	bot_weight		15
+	bot_min			0
+}
+
+visual valkorion_time_stop
+{
+	caster			"worlddesign/exp/seasons/01/ep_06/valkorion_projector"
+	stop			caster 3000
+	sound			caster "Play_sfx_cine_force_valkorian_time_stop_start"
+	sound			release "Play_sfx_cine_force_valkorian_time_stop_move"
+	sound			release "Play_sfx_cine_force_valkorian_time_stop_end" 2500
+	hand			right
+}
+
+ability valkorion_grant_power
+{
+	name			"Unlimited Power"
+	provenance		"KotFE chapter 6, scene 7, node 7, and the ability of that name: the player takes his power"
+	visual			valkorion_grant_power
+	kind			instant
+	target			self
+	power			rage
+	side			dark
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			800		src
+	recovery_ms		500		nicjk
+	cooldown_ms		45000		nicjk
+	cost			20		nicjk
+	empower			50		nicjk
+	empower_ms		10000		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_brace_start
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/rage"
+	bot_weight		40
+}
+
+visual valkorion_grant_power
+{
+	release			"worlddesign/exp/seasons/01/ep_06/valkorion_power_grant"
+	target			"Cinematics/test/cine_test_dark_force_ritual_subtle"
+	sound			caster "Play_cine_force_valkorian_powerdrain_start_01"
+	sound			release "Play_ability_valkorion_grant_power"
+	hand			both
+}
+
+ability valkorion_phase_step
+{
+	name			"Phase Step"
+	provenance		"KotET chapter 9, scene 6, nodes 54 and 55, with the effect that was made for his teleport (cine_test_valkorian_teleport; no scene plays it)"
+	visual			valkorion_phase_step
+	kind			instant
+	target			self
+	power			speed
+	side			dark
+	users			"player bot npc"
+	wheel			movement
+
+	cast_ms			400		nicjk
+	recovery_ms		300		nicjk
+	cooldown_ms		10000		nicjk
+	blink			1240		calc
+	cost			25		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_push_left_4
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/speed"
+	bot_weight		25
+}
+
+visual valkorion_phase_step
+{
+	release			"Cinematics/test/cine_test_valkorian_teleport"
+	also			release "abilities/sith_inquisitor/si_resurgence_heal" 200
+	stop			release 1000
+	sound			caster "Play_sfx_cine_force_arcann_force_dark_01_start_01"
+	sound			release "Play_sfx_cine_force_valkorian_time_stop_move"
+	sound			release "Play_cine_force_valkorion_appears" 300
+}
+
+ability valkorion_raise_dead
+{
+	name			"Raise the Fallen"
+	provenance		"KotET chapter 9, scene 7, nodes 8 and 9: he lifts the left hand and the dead rise. Nobody can be brought back in the game's modes: here it heals who uses it"
+	visual			valkorion_raise_dead
+	kind			channel
+	target			self
+	power			heal
+	side			dark
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			1050		nicjk
+	channel_ms		3000		nicjk
+	tick_ms			500		nicjk
+	first_tick_ms	0		nicjk
+	recovery_ms		500		nicjk
+	cooldown_ms		25000		nicjk
+	cost_tick		5		nicjk
+	heal_tick		7		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_lift_start cine_lift_loop cine_lift_end
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/heal"
+	bot_weight		40
+}
+
+visual valkorion_raise_dead
+{
+	caster			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_hand_whisps"
+	target			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_raise_dead"
+	sound			caster "Play_cine_force_valkorian_powerdrain_start_01" 300
+	sound			release "Play_sfx_cine_force_arcann_force_dark_01_start_01"
+	hand			left
+}
+
+ability valkorion_dark_tendrils
+{
+	name			"Dark Tendrils"
+	provenance		"KotET chapter 9, scene 9, nodes 9 and 53: smoke winds up round him and takes hold of the victim"
+	visual			valkorion_dark_tendrils
+	kind			cast
+	target			enemy
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1200		nicjk
+	recovery_ms		700		nicjk
+	cooldown_ms		12000		nicjk
+	range			930		nicjk
+	arc				120		nicjk
+	aim				25		nicjk
+	cost			30		nicjk
+	over_ms			5000		nicjk
+	over_tick_ms	500		nicjk
+	damage_over		4		nicjk
+	slow			60		nicjk
+	slow_ms			5000		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_brace_start
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		40
+	bot_min			150
+}
+
+visual valkorion_dark_tendrils
+{
+	caster			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc09_valkorion_handsmoke"
+	stop			caster 4000
+	target			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc06_player_dark_energy"
+	sound			caster "Play_cine_force_valkorian_blast_uber_01" 200
+	sound			caster "Play_cine_zio_st_energy_whoosh_whisper_02" 600
+	sound			impact "Play_sfx_cine_env_dark_sanctuary_whispers_01"
+	hand			both
+}
+
+ability valkorion_dark_awakening
+{
+	name			"Dark Awakening"
+	provenance		"KotET chapter 9, scene 9, node 476: a flare runs through his body and both hands burn"
+	visual			valkorion_dark_awakening
+	kind			channel
+	target			self
+	power			rage
+	side			dark
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			900		nicjk
+	channel_ms		2000		nicjk
+	tick_ms			500		nicjk
+	first_tick_ms	0		nicjk
+	recovery_ms		600		nicjk
+	cooldown_ms		40000		nicjk
+	heal_tick		6		nicjk
+	empower			30		nicjk
+	empower_ms		8000		nicjk
+	cost_tick		6		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_raise_start cine_raise_loop cine_raise_end
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/rage"
+	bot_weight		30
+}
+
+visual valkorion_dark_awakening
+{
+	caster			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_both_hands_whisps"
+	release			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc09_valkorion_energy_flare"
+	sound			caster "Play_cine_forceswell_normal_oneoff_18"
+	hand			both
+}
+
+ability valkorion_shatter
+{
+	name			"Shatter"
+	provenance		"KotET chapter 9, scene 9, node 123: he closes the left fist and what the other holds bursts (a holocron there, whose effect is left out)"
+	visual			valkorion_shatter
+	kind			instant
+	target			enemy
+	power			grip
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			700		nicjk
+	recovery_ms		500		nicjk
+	cooldown_ms		12000		nicjk
+	range			775		nicjk
+	arc				120		nicjk
+	aim				20		nicjk
+	cost			20		nicjk
+	damage			10		nicjk
+	saber_off		1		nicjk
+	stun_ms			700		nicjk
+	interrupt_ms	2000		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_push_left_2
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/grip"
+	bot_weight		35
+	bot_min			80
+}
+
+visual valkorion_shatter
+{
+	caster			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_hand_whisps"
+	impact			"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_blast_impact"
+	sound			caster "Play_cine_darksidepower_normal_oneoff_11"
+	sound			impact "Play_cine_darkforce_kinetic_medium"
+	sound			impact "Play_sfx_cine_glass_break_small"
+	hand			left
+}
+
+ability valkorion_twin_blast
+{
+	name			"Twin Dark Blast"
+	provenance		"KotFE chapter 12, scene 4, node 1: one bolt, and a second one right after it. Both leave the left hand in the file"
+	visual			valkorion_twin_blast
+	kind			projectile
+	target			aim
+	power			lightning
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			700		src
+	recovery_ms		350		nicjk
+	cooldown_ms		7000		nicjk
+	charges			2		nicjk
+	range			1860		nicjk
+	speed			2170		calc
+	homing			1		nicjk
+	arc				180		nicjk
+	aim				20		nicjk
+	cost			18		nicjk
+	damage			22		nicjk
+	saber_block		1		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_push_left_4
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/lightning"
+	bot_weight		45
+	bot_min			150
+}
+
+visual valkorion_twin_blast
+{
+	moves			self
+	projectile		"Cinematics/exp/seasons/01/ep_12/cine_vfx_ch11sc04_dark_force_projectile_cast_left"
+	impact			"Cinematics/exp/seasons/01/ep_12/cine_vfx_ch11sc04_dark_force_projectile_cast_impact"
+	sound			caster "Play_cine_force_valkorian_death_blast_ability" 220
+	sound			release "Play_cine_darkforce_kinetic_small"
+	sound			release "Play_cine_darkforce_kinetic_impact_large"
+	sound			impact "Play_sfx_cine_electricity_strike_zap_01"
+	sound			impact "Play_sfx_cine_electricity_explosion"
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+	hand			left
+}
+
+ability valkorion_force_shield
+{
+	name			"Force Shield"
+	provenance		"KotFE chapter 16, scene 8, nodes 69 and 74: one bubble for each heavy blow. Chapter 8 of KotET has it for Valkorion himself. That the blade bounces is NicJK's"
+	visual			valkorion_force_shield
+	kind			instant
+	target			self
+	power			protect
+	side			dark
+	users			"player bot npc"
+	wheel			defense
+
+	cast_ms			500		nicjk
+	recovery_ms		700		nicjk
+	cooldown_ms		20000		nicjk
+	cost			25		nicjk
+	repel_ms		4000		nicjk
+	repel_radius	60		nicjk
+	resist			100		nicjk
+	resist_ms		4000		nicjk
+	resist_hits		3		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_gesture
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		right
+	sound_start		"sound/weapons/force/protect"
+	bot_weight		50
+}
+
+visual valkorion_force_shield
+{
+	release			"worlddesign/exp/seasons/01/ep_06/valkorian_dark_shield"
+	arc				"Cinematics/exp/seasons/01/ep_16/cin_vfx_c16s8_valkorian_force_shield"
+	sound			caster "Play_sfx_cine_force_valkorian_time_stop_move"
+	sound			arc "Play_cine_lightsaberimpact_normal_oneoff_04"
+	sound			release "Play_ability_valkorion_dark_shield"
+	hand			right
+}
+
+ability valkorion_possession
+{
+	name			"Possession"
+	provenance		"KotFE chapter 12, scene 4, nodes 11 and 12: his body dissolves and streams into the victim, who burns with it. To play on as the victim is not in it"
+	visual			valkorion_possession
+	kind			cast
+	target			enemy
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			special
+
+	cast_ms			2500		nicjk
+	recovery_ms		1200		nicjk
+	cooldown_ms		45000		nicjk
+	range			775		nicjk
+	arc				120		nicjk
+	aim				20		nicjk
+	cost			50		nicjk
+	stun_ms			3000		nicjk
+	over_ms			6000		nicjk
+	over_tick_ms	500		nicjk
+	damage_over		5		nicjk
+	break_hit		40		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_raise_start cine_raise_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		15
+	bot_min			120
+}
+
+visual valkorion_possession
+{
+	caster			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_both_hands_whisps"
+	release			"Cinematics/exp/seasons/01/ep_12/cine_vfx_ch12sc04_valkorion_disperse"
+	stop			release 2000
+	arc				"Cinematics/exp/seasons/01/ep_12/cine_vfx_ch12s04_darl_side_merge"
+	target			"Cinematics/exp/seasons/01/ep_12/cine_vfx_ep12sc4_valkorion_glow"
+	also			target "Cinematics/exp/seasons/01/ep_12/cine_vfx_ep12sc4_valkorion_glow_ground" target with
+	also			target "Cinematics/exp/seasons/01/ep_12/cine_vfx_ch12sc04_dark_side_force_blast_channel" 1500 target with
+	sound			release "Play_cine_force_vaylin_power_dark_03_move_large_start"
+	sound			release "Play_cine_force_valkorian_powerdrain_start_01" 310
+	sound			impact "Play_sfx_cine_force_valkorian_time_stop_end" 1870
+	sound			impact "Play_cine_force_valkorian_blast_uber_01" 2000
+	hand			both
+}
+
+ability valkorion_force_storm
+{
+	name			"Force Storm"
+	provenance		"KotFE chapter 12, scene 3, nodes 44 and 45: both arms up, lightning between them, then it strikes. The ability of that name has the same effects"
+	visual			valkorion_force_storm
+	kind			cast
+	target			aim
+	power			lightning
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			3000		src
+	recovery_ms		1000		nicjk
+	cooldown_ms		30000		src
+	range			1860		nicjk
+	radius			620		nicjk
+	max_targets		8		nicjk
+	break_hit		40		nicjk
+	cost			45		nicjk
+	damage			45		nicjk
+	saber_block		1		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_raise_start cine_raise_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	bot_weight		25
+	bot_min			300
+}
+
+visual valkorion_force_storm
+{
+	caster			"Cinematics/exp/seasons/01/ep_12/cine_vfx_ch12_sc03_valkorian_handglow"
+	also			caster "abilities/sith_inquisitor/si_chainlightning_caster_01" 1240
+	again			caster 2300
+	impact			"abilities/sith_inquisitor/si_forcestorm_lightningstrike"
+	also			impact "abilities/sith_inquisitor/si_forcestorm_targetarea"
+	also			impact "abilities/sith_inquisitor/si_forcestorm_lightningstrike" 170
+	sound			caster "Play_sfx_cine_custom_ep12_scn3_valkblast"
+	sound			release "Play_sfx_cine_custom_ep12_valkorian_force_storm_cast"
+	shake			release 1 400
+	hand			both
+}
+
+ability emperor_lightning
+{
+	name			"The Emperor's Lightning"
+	provenance		"the Jedi Knight's story, chapter 1, Kira Carsen, nodes 144 and 150: purple lightning from the left hand"
+	visual			emperor_lightning
+	kind			channel
+	target			enemy
+	power			lightning
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			400		nicjk
+	channel_ms		3000		src
+	tick_ms			500		nicjk
+	first_tick_ms	230		src
+	recovery_ms		400		nicjk
+	cooldown_ms		5000		nicjk
+	range			930		nicjk
+	arc				180		nicjk
+	aim				25		nicjk
+	cost_tick		5		nicjk
+	damage_tick		7		nicjk
+	saber_block		1		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_onehand_start cine_onehand_loop cine_onehand_end
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/lightning"
+	bot_weight		50
+	bot_min			160
+}
+
+visual emperor_lightning
+{
+	caster			"abilities/sith_inquisitor/si_reanimation_hands"
+	also			caster "Cinematics/force_powers/all_eye_glow_red" self with
+	also			release "Cinematics/force_powers/all_forcelightning_lefthanded_purple" 230 with
+	target			"abilities/sith_inquisitor/si_lightningdrain_bodyarcs" 230
+	sound			release "Play_cine_electricity_normal_oneoff_10" 230
+	sound			release "Play_cine_electricity_normal_oneoff_01" 510
+	hand			left
+	beam			lightning
+}
+
+ability emperor_chain_blast
+{
+	name			"The Emperor's Blast"
+	provenance		"the Jedi Knight's story, chapter 2, Lord Scourge, node 66: one bolt that runs over a whole group"
+	visual			emperor_chain_blast
+	kind			cast
+	target			enemy
+	power			lightning
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1500		nicjk
+	recovery_ms		700		nicjk
+	cooldown_ms		14000		nicjk
+	range			930		nicjk
+	radius			500		nicjk
+	max_targets		4		src
+	arc				180		nicjk
+	aim				25		nicjk
+	cost			35		nicjk
+	damage			28		nicjk
+	saber_block		1		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_brace_start cine_brace_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	bot_weight		40
+	bot_min			200
+}
+
+visual emperor_chain_blast
+{
+	caster			"abilities/sith_inquisitor/si_reanimation_hands"
+	also			caster "abilities/sith_inquisitor/si_death_field_cast" 40
+	also			caster "abilities/sith_inquisitor/si_darkinfusion_cast" 520
+	arc				"Cinematics/force_powers/all_forcelightning_onehanded_purple"
+	stop			arc 700
+	impact			"abilities/sith_inquisitor/si_thunderclap_end"
+	stop			impact 900
+	target			"abilities/sith_inquisitor/si_lightningdrain_bodyarcs"
+	sound			release "Play_cine_explosion_normal_oneoff_20"
+	sound			release "Play_cine_spray_normal_oneoff_09"
+	hand			both
+}
+
+ability emperor_electric_ward
+{
+	name			"Lightning Ward"
+	provenance		"the Jedi Knight's story, chapter 3, the Emperor, node 106: who strikes him is struck himself"
+	visual			emperor_electric_ward
+	kind			instant
+	target			self
+	power			protect
+	side			dark
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		700		nicjk
+	cooldown_ms		20000		nicjk
+	cost			30		nicjk
+	resist			50		nicjk
+	resist_ms		8000		nicjk
+	thorns			6		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_HOLD	// for cine_ward_start
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hold_ms	450
+	anim_hand		left
+	sound_start		"sound/weapons/force/protect"
+	bot_weight		45
+}
+
+visual emperor_electric_ward
+{
+	target			"si_lightningshield"
+	again			target 3000
+	arc				"si_lightningshield_proc"
+	sound			caster "Play_cine_electricity_normal_oneoff_10"
+	sound			arc "Play_sfx_cine_electricity_strike_zap_01"
+	hand			left
+}
+
+ability tenebrae_eruption
+{
+	name			"Eruption"
+	provenance		"Echoes of Vengeance, scene 14, nodes 63 to 108: red fire on hands and eyes, the ground cracks, and at last a burst"
+	visual			tenebrae_eruption
+	kind			cast
+	target			aim
+	power			rage
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			3700		nicjk
+	recovery_ms		1500		nicjk
+	cooldown_ms		35000		nicjk
+	range			1550		calc
+	cone			360		nicjk
+	max_targets		16		nicjk
+	break_hit		40		nicjk
+	cost			55		nicjk
+	damage			50		nicjk
+	knockback		600		nicjk
+	knockup			350		nicjk
+	knockdown		1		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_explosion
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/rage"
+	bot_weight		12
+	bot_min			0
+}
+
+visual tenebrae_eruption
+{
+	caster			"Cinematics/alliance/satele_ship/scene14/cine_vfx_satele_14_emperor_body_energy_wind"
+	from			caster self
+	also			caster "Cinematics/alliance/satele_ship/scene14/cine_vfx_satele_14_emperor_red_hand_glow" self with
+	also			caster "Cinematics/alliance/satele_ship/scene14/cine_vfx_satele_14_emperor_red_eye_glow" self with
+	also			caster "Cinematics/alliance/satele_ship/scene14/cine_vfx_satele_14_floor_crack" self with
+	release			"Cinematics/alliance/satele_ship/scene14/cine_vfx_satele_14_emperor_existing_energy_wind"
+	stop			release 1500
+	sound			caster "Play_cine_darksidepower_normal_oneoff_17"
+	sound			caster "Play_sfx_groundquake_int_03" 1250
+	sound			release "Play_sfx_cine_force_valkorian_death_blast_wind"
+	sound			release "Play_cine_explosion_large_boom_gritty_01" 220
+	shake			caster 1 2000 1250
+	shake			release 2 800
+	hand			both
+}
+
+ability tenebrae_rooting
+{
+	name			"Life Harvest"
+	provenance		"Echoes of Vengeance, scene 15, nodes 209 to 226: red roots grow under every victim and their life runs to him"
+	visual			tenebrae_rooting
+	kind			instant
+	target			aim
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			1200		nicjk
+	recovery_ms		700		nicjk
+	cooldown_ms		25000		nicjk
+	range			1240		nicjk
+	cone			360		nicjk
+	max_targets		4		nicjk
+	cost			45		nicjk
+	damage			10		nicjk
+	leech			100		nicjk
+	root_ms			3000		nicjk
+	over_ms			3000		nicjk
+	over_tick_ms	500		nicjk
+	damage_over		4		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_brace_start
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		20
+	bot_min			0
+}
+
+visual tenebrae_rooting
+{
+	caster			"Cinematics/alliance/satele_ship/scene14/cine_vfx_satele_14_emperor_red_hand_glow"
+	also			caster "Cinematics/alliance/satele_ship/scene15/cine_vfx_satele_15_emperor_red_eye_glow" self with
+	release			"Cinematics/alliance/satele_ship/scene14/cine_vfx_satele_14_emperor_existing_energy_wind"
+	stop			release 3000
+	target			"Cinematics/alliance/satele_ship/scene15/cine_vfx_satele_15_rooting_grow"
+	sound			caster "Play_cine_custom_openworld_forceswell01" 390
+	sound			release "Play_cine_force_whoosh_push_01"
+	sound			impact "Play_sfx_cine_electricity_strike_zap_02"
+	hand			both
+}
+
+ability tenebrae_lightning_burst
+{
+	name			"Lightning Burst"
+	provenance		"the ability of that name in Echoes of Vengeance, and its barks scene, node 121: one great stroke from above"
+	visual			tenebrae_lightning_burst
+	kind			cast
+	target			aim
+	power			lightning
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			2000		src
+	recovery_ms		700		nicjk
+	cooldown_ms		8000		src
+	range			1240		calc
+	radius			250		nicjk
+	max_targets		6		nicjk
+	aim				15		nicjk
+	cost			30		nicjk
+	damage			40		nicjk
+	saber_block		1		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_brace_start cine_brace_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	bot_weight		40
+	bot_min			250
+}
+
+visual tenebrae_lightning_burst
+{
+	caster			"abilities/sith_inquisitor/si_forcestorm_cast"
+	also			caster "abilities/sith_inquisitor/si_chainlightning_caster_01"
+	impact			"alliance/emperor_encounter/tenebrae_lightning_impact"
+	sound			caster "Play_ability_sithinquisitor_chainlightning_verylonggrip"
+	shake			release 1 400
+	hand			both
+}
+
+ability tenebrae_immortality
+{
+	name			"Immortal Form"
+	provenance		"the ability Immortality in Echoes of Vengeance. That it lasts 5 s is NicJK's"
+	visual			tenebrae_immortality
+	kind			cast
+	target			self
+	power			protect
+	side			dark
+	users			"player bot npc"
+	wheel			defense
+
+	cast_ms			1500		nicjk
+	recovery_ms		600		nicjk
+	cooldown_ms		60000		nicjk
+	cost			50		nicjk
+	resist			100		nicjk
+	resist_ms		5000		nicjk
+	break_hit		40		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_raise_start cine_raise_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/protect"
+	bot_weight		25
+}
+
+visual tenebrae_immortality
+{
+	caster			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_both_hands_whisps"
+	target			"alliance/emperor_encounter/immortal_form_buff_no_grow"
+	end				"alliance/emperor_encounter/immortal_form_fade"
+	stop			end 900
+	sound			caster "Play_sfx_ability_tenebrae_immortal_form_cast"
+	hand			both
+}
+
+ability vitiate_devour_force
+{
+	name			"Devour Force"
+	provenance		"the ability of that name in Echoes of Vengeance and its barks scene, nodes 120 to 124: he draws the Force in and lets it go as one beam"
+	visual			vitiate_devour_force
+	kind			channel
+	target			enemy
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1000		nicjk
+	channel_ms		2100		nicjk
+	tick_ms			300		nicjk
+	first_tick_ms	900		nicjk
+	recovery_ms		500		nicjk
+	cooldown_ms		14000		nicjk
+	range			1240		nicjk
+	arc				90		nicjk
+	aim				20		nicjk
+	cost_tick		7		nicjk
+	damage_tick		9		nicjk
+	leech			33		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_brace_start cine_brace_loop cine_lightning_end
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		35
+	bot_min			200
+}
+
+visual vitiate_devour_force
+{
+	caster			"alliance/emperor_encounter/valkorion_devour_force_channel"
+	from			caster self
+	release			"operations/iokath/boss/scyva/fx_boss_scyva_destruction_beam_loop_target_parent_rig_03"
+	sound			caster "Play_sfx_ability_aivelesne_energy_burst_electricity"
+	sound			release "Play_sfx_ability_aivelesne_charge_fire"
+	sound			release "Play_ability_universal_boom_rumble" 900
+	hand			right
+}
+
+ability valkorion_harmful_wave
+{
+	name			"Harmful Wave"
+	provenance		"the ability of that name in KotFE chapter 12, with its time, reload and effects"
+	visual			valkorion_harmful_wave
+	kind			cast
+	target			aim
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			3000		src
+	recovery_ms		700		nicjk
+	cooldown_ms		10000		src
+	range			1240		nicjk
+	cone			360		nicjk
+	max_targets		12		nicjk
+	cost			35		nicjk
+	damage			8		nicjk
+	over_ms			6000		nicjk
+	over_tick_ms	1000		nicjk
+	damage_over		4		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_raise_start cine_raise_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		20
+	bot_min			0
+}
+
+visual valkorion_harmful_wave
+{
+	release			"abilities/sith_inquisitor/si_revivification_aoe"
+	from			release self
+	impact			"abilities/sith_inquisitor/si_revivification_heal_pulse"
+	sound			caster "Play_sfx_ability_valkorian_aoe_hurt_loop" loop
+	sound			release "Play_sfx_ability_valkorian_aoe_hurt_cast"
+	sound			release "Play_sfx_ability_valkorian_aoe_hurt_force_whoosh"
+	hand			both
+}
+
+ability valkorion_grasping_darkness
+{
+	name			"Grasping Darkness"
+	provenance		"the ability of that name in Echoes of Vengeance: a pool on the ground. How long it stays and what it does there is NicJK's"
+	visual			valkorion_grasping_darkness
+	kind			cast
+	target			ground
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			1000		nicjk
+	recovery_ms		600		nicjk
+	cooldown_ms		18000		src
+	range			1240		nicjk
+	radius			310		nicjk
+	area_ms			8000		nicjk
+	tick_ms			500		nicjk
+	max_targets		8		nicjk
+	aim				12		nicjk
+	cost			40		nicjk
+	damage			3		nicjk
+	slow			40		nicjk
+	slow_ms			800		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_brace_start
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		30
+	bot_min			150
+}
+
+visual valkorion_grasping_darkness
+{
+	caster			"operations/iokath/boss/scyva/fx_boss_scyva_isolation_field_cast_01"
+	target			"alliance/emperor_encounter/valkorion_grasping_darkness_ground_target"
+	sound			caster "Play_sfx_ability_aivelesne_energy_burst"
+	sound			target "Play_sfx_ability_aivelesne_shockwave_indicator" target
+	hand			both
+}
+
+ability vitiate_soul_trap
+{
+	name			"Soul Trap"
+	provenance		"the ability of that name in Echoes of Vengeance: a ring on the ground holds who steps into it. The burst at its end is left out"
+	visual			vitiate_soul_trap
+	kind			cast
+	target			ground
+	power			grip
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			3000		src
+	recovery_ms		600		nicjk
+	cooldown_ms		20000		nicjk
+	range			930		calc
+	radius			155		nicjk
+	area_ms			12000		nicjk
+	tick_ms			250		nicjk
+	max_targets		4		nicjk
+	aim				12		nicjk
+	cost			40		nicjk
+	stun_ms			2500		nicjk
+	status_break_ms	700		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for cine_brace_start cine_brace_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/grip"
+	bot_weight		20
+	bot_min			150
+}
+
+visual vitiate_soul_trap
+{
+	caster			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_both_hands_whisps"
+	also			caster "alliance/emperor_encounter/vitiate_wrath_soul_trap_orb_creation" target with
+	target			"operations/iokath/boss/scyva/fx_boss_scyva_p4_aoe_target_node_passive_active"
+	impact			"abilities/sith_inquisitor/si_overload_casterimpacts"
+	sound			caster "Play_sfx_ability_vitiate_soul_trap_warning"
+	sound			release "Play_sfx_ability_vitiate_trap_ring_active" target
+	hand			both
+}
+
+ability valkorion_dark_ritual
+{
+	name			"Dark Ritual"
+	provenance		"the ability of that name, KotFE chapters 6 and 12: he drains the target through its whole body, and at the end it bursts"
+	visual			valkorion_dark_ritual
+	kind			channel
+	target			enemy
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			200		nicjk
+	channel_ms		4000		src
+	tick_ms			500		nicjk
+	first_tick_ms	500		nicjk
+	recovery_ms		600		nicjk
+	cooldown_ms		10000		src
+	range			930		calc
+	arc				120		nicjk
+	aim				25		nicjk
+	cost_tick		4		nicjk
+	damage_tick		5		nicjk
+	leech			40		nicjk
+	slow			40		nicjk
+	slow_ms			700		nicjk
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		40
+	bot_min			100
+}
+
+visual valkorion_dark_ritual
+{
+	caster			"worlddesign/exp/seasons/01/ep_06/valkorian_vampiric_channel_loop"
+	end				"worlddesign/exp/seasons/01/ep_06/valkorian_vampiric_channel_end"
+	also			end "exp/seasons/02/ep_08/vaylin_arc_explode" target
+	sound			caster "Play_ability_valkorion_power_slam"
+	sound			caster "Play_sfx_ability_valkorian_dark_ritual_channel_loop" loop
+	sound			caster "Play_sfx_ability_valkorian_dark_ritual_channel_target_loop" target loop
+	sound			end "Play_sfx_ability_valkorian_general_electrical_zap"
+	sound			end "Play_ability_valkorion_grant_power"
+	hand			both
+}
+
+ability valkorion_affliction
+{
+	name			"Affliction"
+	provenance		"the ability of that name in KotFE chapter 12, with its reload, range and effects"
+	visual			valkorion_affliction
+	kind			instant
+	target			enemy
+	power			drain
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			267		calc
+	recovery_ms		500		nicjk
+	cooldown_ms		15000		src
+	range			2790		calc
+	arc				120		nicjk
+	aim				25		nicjk
+	cost			20		nicjk
+	damage			3		nicjk
+	over_ms			12000		nicjk
+	over_tick_ms	2000		nicjk
+	damage_over		4		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for fp_1h_elect_instant_right_4
+	anim_cast_ms	267
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/drain"
+	bot_weight		40
+	bot_min			60
+}
+
+visual valkorion_affliction
+{
+	caster			"abilities/sith_inquisitor/si_consumingdarkness_cast"
+	stop			caster 1200
+	target			"si_darkaffliction_target"
+	sound			caster "Play_sfx_ability_valkorian_affliction_cast_instant"
+	sound			target "Play_sfx_ability_valkorian_affliction_loop" target loop
+	hand			left
+}
+
+ability valkorion_electrocution
+{
+	name			"Electrocution"
+	provenance		"the ability of that name in KotFE chapter 12. Its reload of 1.5 s is too short for a stun and is NicJK's here"
+	visual			valkorion_electrocution
+	kind			instant
+	target			enemy
+	power			lightning
+	side			dark
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			229		calc
+	recovery_ms		500		nicjk
+	cooldown_ms		15000		nicjk
+	range			930		nicjk
+	arc				120		nicjk
+	aim				25		nicjk
+	cost			25		nicjk
+	damage			8		nicjk
+	stun_ms			1200		nicjk
+	status_break_ms	500		nicjk
+	saber_block		1		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for fp_1h_elect_instant_right_1
+	anim_cast_ms	229
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/lightning"
+	bot_weight		30
+	bot_min			80
+}
+
+visual valkorion_electrocution
+{
+	arc				"abilities/sith_inquisitor/si_electrocute_01"
+	target			"abilities/sith_inquisitor/si_electrocute_target_01"
+	sound			release "Play_sfx_ability_valkorian_electrocution_cast_instant"
+	sound			release "Play_sfx_ability_valkorian_force_lightning_slow"
+	beam			lightning
+	hand			left
+}
+
+ability valkorion_project_tree
+{
+	name			"Project (Tree)"
+	provenance		"the ability Project in KotFE chapter 12: a tree flies in from 14 units away and breaks on the target"
+	visual			valkorion_project_tree
+	kind			projectile
+	target			enemy
+	power			push
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1100		nicjk
+	recovery_ms		700		nicjk
+	cooldown_ms		20000		src
+	range			1240		nicjk
+	flight_ms		1290		calc
+	homing			1		nicjk
+	arc				270		nicjk
+	aim				25		nicjk
+	cost			35		nicjk
+	damage			40		nicjk
+	knockback		350		nicjk
+	knockup			200		nicjk
+	knockdown		1		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_brace_start cine_brace_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/push"
+	bot_weight		30
+	bot_min			150
+}
+
+visual valkorion_project_tree
+{
+	moves			self
+	projectile		"abilities/boss/fx_valkorion_boss_tree_fling"
+	sound			release "Play_sfx_ability_valkorian_tree_rip"
+	sound			impact "Play_sfx_ability_valkorian_tree_impact_01"
+	sound			impact "Play_sfx_ability_valkorian_tree_impact_02"
+	sound			impact "Play_worldevent_impact_rocks"
+	hand			left
+}
+
+ability valkorion_project_stalactite
+{
+	name			"Project (Stalactite)"
+	provenance		"the ability Project in KotET chapter 9: a stalactite flies in from 10 units away and breaks on the target"
+	visual			valkorion_project_stalactite
+	kind			projectile
+	target			enemy
+	power			push
+	side			dark
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1100		nicjk
+	recovery_ms		700		nicjk
+	cooldown_ms		20000		src
+	range			1240		nicjk
+	flight_ms		970		calc
+	homing			1		nicjk
+	arc				270		nicjk
+	aim				25		nicjk
+	cost			35		nicjk
+	damage			40		nicjk
+	knockback		350		nicjk
+	knockup			200		nicjk
+	knockdown		1		nicjk
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_brace_start cine_brace_loop cine_thrust
+	anim_cast_ms	300
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/push"
+	bot_weight		30
+	bot_min			150
+}
+
+visual valkorion_project_stalactite
+{
+	moves			self
+	projectile		"abilities/boss/fx_valkorion_boss_stalagetite_fling"
+	sound			release "Play_worldevent_force_pull_whoosh_up_01"
+	sound			impact "Play_sfx_ability_valkorian_tree_impact_01"
+	sound			impact "Play_cine_worldevent_explosion_ice_largeradius"
+	sound			impact "Play_worldevent_impact_rocks"
+	sound			impact "Play_cine_worldevent_explosion_ice_mediumradius"
+	hand			left
+}

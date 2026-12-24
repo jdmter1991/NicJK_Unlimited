@@ -546,6 +546,17 @@ void vk_update_attachment_descriptors( void ) {
 			qvkUpdateDescriptorSets( vk.device, 1, &desc, 0, NULL );
 		}
 
+		// depth copy for soft surfaces, only read with texelFetch
+		if ( vk.softActive )
+		{
+			sd.gl_mag_filter = sd.gl_min_filter = GL_NEAREST;
+
+			info.sampler = vk_find_sampler( &sd );
+			info.imageView = vk.soft_depth_image_view;
+			desc.dstSet = vk.soft_depth_descriptor;
+			qvkUpdateDescriptorSets( vk.device, 1, &desc, 0, NULL );
+		}
+
 		// screenmap
 		sd.gl_mag_filter = sd.gl_min_filter = GL_LINEAR;
 		sd.max_lod_1_0 = qfalse;
@@ -641,6 +652,10 @@ void vk_init_descriptors( void ) {
 		// refraction
 		if ( vk.refractionActive )
 			VK_CHECK( qvkAllocateDescriptorSets( vk.device, &alloc, &vk.refraction_extract_descriptor ) );
+
+		// depth copy for soft surfaces
+		if ( vk.softActive )
+			VK_CHECK( qvkAllocateDescriptorSets( vk.device, &alloc, &vk.soft_depth_descriptor ) );
 
 		// bloom images
 		if ( vk.bloomActive ) {
@@ -2381,6 +2396,67 @@ void RB_SurfaceSpritesVBO( srfSprites_t *surf )
 }
 #endif
 
+// What the fade of a soft stage takes away from: 1 = its colour, 2 = its alpha, 0 = the blend cannot fade
+int vk_soft_parts( uint32_t state_bits )
+{
+	const uint32_t src = state_bits & GLS_SRCBLEND_BITS;
+	const uint32_t dst = state_bits & GLS_DSTBLEND_BITS;
+	int parts = 0;
+
+	if ( dst == GLS_DSTBLEND_ONE || dst == GLS_DSTBLEND_ONE_MINUS_SRC_COLOR || ( src == GLS_SRCBLEND_ONE && dst == GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA ) )
+		parts |= 1;
+	if ( src == GLS_SRCBLEND_SRC_ALPHA || dst == GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA )
+		parts |= 2;
+
+	return parts;
+}
+
+static void vk_set_soft_params( const shader_t *shader, int parts, vkUniform_t *params )
+{
+	const float *p = backEnd.viewParms.projectionMatrix;
+
+	// distance along the view = p[14] / ( depth + p[10] )
+	VectorSet4( params->lightPos, p[10], p[14], 1.0f / shader->softLength, shader->softSharp );
+	// the fade itself ends between 4650 and 5890 units (150 and 190 of SWTOR's)
+	VectorSet4( params->lightColor, 4650.0f, 1.0f / 1240.0f, ( parts & 1 ) ? 1.0f : 0.0f, ( parts & 2 ) ? 1.0f : 0.0f );
+}
+
+// uv' = turn( uv - pivot ) * tile + pivot + offset + seconds * scroll, as swfx::Model::Motion
+static void vk_warp_motion( const float *move, double seconds, float m[6] )
+{
+	const float *tile = move, *offset = move + 2, *pivot = move + 4, *scroll = move + 8;
+	const double a = fmod( move[6] + (double)move[7] * seconds, 6.283185307179586 );
+	const float c = (float)cos( a ), s = (float)sin( a );
+
+	m[0] = c * tile[0];
+	m[1] = -s * tile[0];
+	m[2] = ( s * pivot[1] - c * pivot[0] ) * tile[0] + pivot[0] + offset[0] + (float)fmod( scroll[0] * seconds, 1.0 );
+	m[3] = s * tile[1];
+	m[4] = c * tile[1];
+	m[5] = -( s * pivot[0] + c * pivot[1] ) * tile[1] + pivot[1] + offset[1] + (float)fmod( scroll[1] * seconds, 1.0 );
+}
+
+// The texture coordinates come from the client already moved: back to the unmoved ones, and on to those of the warp picture
+static void vk_set_warp_params( const shader_t *shader, vkUniform_t *params )
+{
+	const double seconds = backEnd.refdef.time * 0.001;
+	float tex[6], warp[6], *row;
+	int i;
+
+	vk_warp_motion( shader->warpMoves[0], seconds, tex );
+	vk_warp_motion( shader->warpMoves[1], seconds, warp );
+
+	const float inv = 1.0f / ( tex[0] * tex[4] - tex[1] * tex[3] );	// tile[0] * tile[1], not 0 (ParseNicWarp)
+
+	for ( i = 0; i < 2; i++ ) {
+		row = i ? params->lightColor : params->lightPos;
+		row[0] = ( warp[i * 3] * tex[4] - warp[i * 3 + 1] * tex[3] ) * inv;
+		row[1] = ( warp[i * 3 + 1] * tex[0] - warp[i * 3] * tex[1] ) * inv;
+		row[2] = warp[i * 3 + 2] - row[0] * tex[2] - row[1] * tex[5];
+		row[3] = i ? 0.0f : shader->warpStrength;
+	}
+}
+
 static ss_input ssInput;
 void RB_StageIteratorGeneric( void )
 {
@@ -2458,6 +2534,8 @@ void RB_StageIteratorGeneric( void )
 		int			forceRGBGen = 0;
 		qboolean	is_refraction = qfalse;
 		int			use_pbr = 0;
+		int			soft_parts = 0;
+		qboolean	use_warp = qfalse;
 
 		pStage = tess.xstages[stage];
 
@@ -2635,6 +2713,17 @@ void RB_StageIteratorGeneric( void )
 			}
 #endif
 
+			// q3map_nicSoft / q3map_nicWarp: plain single-texture stages that are not VBO models
+			if ( !tess.vbo_model && def.shader_type == TYPE_SINGLE_TEXTURE )
+			{
+				if ( tess.shader->softLength > 0 && backEnd.softDepthDone && tess.depthRange == DEPTH_RANGE_NORMAL )
+					soft_parts = vk_soft_parts( def.state_bits );
+				if ( soft_parts )
+					def.soft = vkSamples > VK_SAMPLE_COUNT_1_BIT ? 2 : 1;
+				else if ( tess.shader->warpMap )
+					def.warp = use_warp = qtrue;
+			}
+
 			pipeline = vk_find_pipeline_ext( 0, &def, qfalse );
 		}
 	
@@ -2676,6 +2765,19 @@ void RB_StageIteratorGeneric( void )
 
 			R_RotateForEntity( refEntity, &backEnd.viewParms, &ori );
 			Matrix16Copy( ori.modelMatrix, uniform.modelMatrix );
+		}
+
+		if ( soft_parts ) {
+			vk_set_soft_params( tess.shader, soft_parts, &uniform );
+			vk_update_descriptor( VK_DESC_TEXTURE1, vk.soft_depth_descriptor );
+			push_uniform = qtrue;
+		}
+		else if ( use_warp ) {
+			vk_set_warp_params( tess.shader, &uniform );
+			vk_select_texture( 1 );
+			vk_bind( tess.shader->warpMap );
+			vk_select_texture( 0 );
+			push_uniform = qtrue;
 		}
 
 		if ( push_uniform ) {

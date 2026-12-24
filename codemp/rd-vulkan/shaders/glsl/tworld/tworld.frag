@@ -580,6 +580,8 @@ void main() {
 	// foam, glow and window panes keep their own shading
 	bool wow = u_tw.lightColor[3].a < -0.5;
 	bool wowLit = wow && ( frag_anim.x < 0.5 || ( frag_anim.x > 1.5 && frag_anim.x < 3.5 ) || ( frag_anim.x > 5.5 && frag_anim.x < 6.5 ) );
+	if ( frag_gi.a < -0.5 )
+		wowLit = true;		// a material that takes no light, on any map: the branch below draws it as it is
 	bool pbr = u_tw.spare.x > 0.0 && ( frag_anim.x < 0.5 || frag_anim.x > 5.5 ) && !wowLit;		// 6 = billboard: shaded like a static surface
 
 	// Leaves that let light through (material flag 16, tools/set_leaf_translucency.py): the source mixes 30 % of a
@@ -796,7 +798,7 @@ void main() {
 	// without counting the sky twice). The normal is used as it is, as the viewer does (no flip for back faces).
 	if ( wowLit ) {
 		if ( frag_gi.a < -0.5 ) {
-			color.rgb = base.rgb * frag_tint * u_tw.lightPos[0].w;		// a material that takes no light
+			color.rgb = base.rgb * frag_tint * ( wow ? u_tw.lightPos[0].w : 1.0 );		// a material that takes no light
 		} else {
 			// WoW's own light, as the client computes it (WebWowViewerCpp commonLightFunctions calcLight /
 			// applyAndMixAmbients): the hemisphere of sky / horizon / ground ambient, each plus the surface's precomputed

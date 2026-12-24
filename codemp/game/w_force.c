@@ -740,6 +740,7 @@ qboolean WP_ForcePowerInUse( gentity_t *self, forcePowers_t forcePower )
 
 qboolean WP_ForcePowerUsable( gentity_t *self, forcePowers_t forcePower )
 {
+	if ( ExpForce_Held( self ) ) return qfalse;	// NicJK: stunned (g_expforce.c)
 	if ( JK2SABER() && !self->NPC ) { return WP_ForcePowerUsable_JK2(self, forcePower); } // JK2 1.02 (w_force_jk2.c)
 	if (self->client && self->client->sess.raceMode && !self->client->ps.duelInProgress)
 		return qfalse;
@@ -6118,6 +6119,7 @@ qboolean G_SpecialRollGetup(gentity_t *self)
 
 void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd );
 void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd ) {
+	ExpForce_Tick( self );
 	if ( g_spForces.integer >= 2 && self->client )
 	{//Jedi Tornado, the held one's side
 		G_JediTornadoThink( self );

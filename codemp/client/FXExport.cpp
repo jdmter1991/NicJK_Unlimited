@@ -22,6 +22,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "client.h"
 #include "FxScheduler.h"
+#include "cl_swtorfx.h"
 
 //#define __FXCHECKER
 
@@ -97,6 +98,7 @@ void FX_AddScheduledEffects( qboolean portal )
 {
 	theFxScheduler.AddScheduledEffects(!!portal);
 	tc_vis_render();
+	CL_SwtorFx_Render();
 }
 
 void FX_Draw2DEffects( float screenXScale, float screenYScale )

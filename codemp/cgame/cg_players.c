@@ -17249,7 +17249,11 @@ skipTrail:
 	// bolts with collision traces, impact effects, an emitter and several dynamic lights that live
 	// 50-80 ms, so the number alive at once (and the cost) grew with the frame rate. Start it at
 	// most once every cg_forceFxInterval ms per player instead (16 ms = what a 60 fps client shows).
-	if (cent->currentState.activeForcePass && (!castRaised || !CG_ForceFxDue(cent->currentState.number)))
+	if (cent->currentState.activeForcePass && !CG_ExpForceStock(cent))
+	{
+		// NicJK: it is an expanded Force power, or wears its look (cg_expforce.c)
+	}
+	else if (cent->currentState.activeForcePass && (!castRaised || !CG_ForceFxDue(cent->currentState.number)))
 	{
 		// not time for a new burst yet; the bursts already playing keep animating
 	}
@@ -19375,7 +19379,7 @@ stillDoSaber:
 
 	// Electricity
 	//------------------------------------------------
-	if ( cent->currentState.emplacedOwner > cg.time )
+	if ( cent->currentState.emplacedOwner > cg.time && !CG_ExpForce_ShowsHit( cent->currentState.number ) )
 	{
 		int	dif = cent->currentState.emplacedOwner - cg.time;
 		vec3_t tempAngles;

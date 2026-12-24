@@ -390,6 +390,9 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	// NicJK: weapons as files (ext_data/weapons)
 	G_InitWeaponDefs();
 
+	// NicJK: the expanded Force powers (g_expandedforcepowers)
+	ExpForce_Init();
+
 	NPC_InitGame();
 
 	TIMER_Clear();
@@ -1514,6 +1517,7 @@ void BeginIntermission( void ) {
 	if ( level.intermissiontime ) {
 		return;		// already active
 	}
+	ExpForce_CancelAll();
 
 	// if in tournament mode, change the wins / losses
 	if ( level.gametype == GT_DUEL || level.gametype == GT_POWERDUEL ) {
@@ -4359,7 +4363,7 @@ void G_RunFrame( int levelTime ) {
 
 #define CLOAK_DEFUEL_RATE		200 //approx. 20 seconds of idle use from a fully charged fuel amt
 #define CLOAK_REFUEL_RATE		150 //seems fair
-			if (ent->client->ps.powerups[PW_CLOAKED])
+			if (ent->client->ps.powerups[PW_CLOAKED] && !ExpForce_HasStatus(ent, EST_CLOAK))
 			{ //using cloak, drain battery
 				if (ent->client->cloakDebReduce < level.time)
 				{
@@ -4554,6 +4558,8 @@ void G_RunFrame( int levelTime ) {
 #ifdef _G_FRAME_PERFANAL
 	iTimer_ItemRun = trap->PrecisionTimer_End(timer_ItemRun);
 #endif
+
+	ExpForce_RunFrame();
 
 	SiegeCheckTimers();
 

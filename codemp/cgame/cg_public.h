@@ -718,6 +718,20 @@ typedef struct cgameImport_s {
 		float			(*R_Font_StrLenPixels)					( const char *text, const int iFontIndex, const float scale );
 		// NicJK engine only (cvar nicjk_cgext >= 1): a bone override matrix with translation, e.g. a hilt hung at a tag
 		qboolean		(*G2API_SetBoneAnglesMatrix)			( void *ghoul2, int modelIndex, const char *boneName, const mdxaBone_t *matrix, int flags, int blendTime, int currentTime );
+		// NicJK engine only (cvar nicjk_cgext >= 2): native SWTOR effects, client/cl_swtorfx.cpp. The engine runs and draws them; the cgame
+		// says where they are. Places are given in JA units; axis = where the SWTOR bone's own x, y and z point.
+		int				(*SWTORFX_Register)						( const char *name );			// an effect's path or alias; 0 = not installed
+		int				(*SWTORFX_Play)							( int fx, int startTime, int seed );	// an instance, 0 = none. Place it before the frame ends
+		void			(*SWTORFX_Stop)							( int inst, qboolean now );		// now: with everything that still flies
+		qboolean		(*SWTORFX_Alive)						( int inst );
+		const char *	(*SWTORFX_Bone)							( int inst, qboolean target, int index );	// the bones that it asks for; NULL after the last
+		void			(*SWTORFX_Place)						( int inst, qboolean target, int index, const vec3_t origin, const matrix3_t axis );	// index -1: the ground point
+		void			(*SWTORFX_Param)						( int inst, const char *name, const char *value );
+		// NicJK engine only (cvar nicjk_cgext >= 3): the figure on that side as it stands now, for effects that shine on its body
+		void			(*SWTORFX_Figure)						( int inst, qboolean target, void *ghoul2, const vec3_t angles, const vec3_t origin, const vec3_t scale, int time );
+		// NicJK engine only (cvar nicjk_cgext >= 4): while it is asked for with open in every frame the mouse turns the wheel of the expanded Force
+		// powers and not the view. x and y = its way since then, y downwards, at most 100 from the middle
+		void			(*ExpForce_Wheel)						( qboolean open, float *x, float *y );
 	} ext;
 } cgameImport_t;
 

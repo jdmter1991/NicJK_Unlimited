@@ -672,11 +672,15 @@ static const char *G_SaberProfileHeld( const vmCvar_t *vm );
 // game's own values, so a saber system's profile is what the clients get. Order (never reorder, only append):
 // ledgeGrab spAttacks acrobaticAttacks bossMelee spForces forceCombo gripSpeedScale saberNoForceDrain manualBlock rots rotsSum
 // (rots: bit 0 = ROTS fighters are on, bits 1 to 9 = their speed in percent of the original's; rotsSum: of rots.dat)
+// rootMotion expandedForce (the last one only while expanded Force powers are on)
 static void G_UpdateExpandedInfo( void ) {
 	static char last[MAX_CVAR_VALUE_STRING];
 	const char *s = va( "%d %d %d %d %d %d %g %d %d %d %d %d", g_ledgeGrab.integer, g_spAttacks.integer, g_acrobaticAttacks.integer,
 		g_bossMelee.integer, g_spForces.integer, g_forceCombo.integer, g_gripSpeedScale.value, g_saberNoForceDrain.integer,
 		g_manualBlock.integer, G_RotsRules(), G_RotsDataSum(), g_rootMotion.integer );
+	if ( ExpForce_On() ) {
+		s = va( "%s 1", s );
+	}
 	if ( strcmp( s, last ) ) {
 		Q_strncpyz( last, s, sizeof( last ) );
 		trap->Cvar_Set( "njkx", s );

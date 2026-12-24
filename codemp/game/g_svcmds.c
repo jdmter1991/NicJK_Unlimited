@@ -1799,6 +1799,7 @@ svcmd_t svcmds[] = {
 
 	{ "entityinfo",					Svcmd_EntityInfo_f,					qfalse },
 	{ "entitylist",					Svcmd_EntityList_f,					qfalse },
+	{ "expforce",					Svcmd_ExpForce_f,					qfalse },	// NicJK: the expanded Force powers
 	{ "flagAccount",				Svcmd_FlagAccount_f,				qfalse },
 	{ "forceteam",					Svcmd_ForceTeam_f,					qfalse },
 	{ "gametype",					Svcmd_ChangeGametype_f,				qfalse },

@@ -5057,7 +5057,19 @@ static const char *g_bindCommands[] = {
 	"+singlefire",
 	"selectfiremode",
 	"thrownade",
-	"+grapple"
+	"+grapple",
+	"+expandedforceselected",		// NicJK: the expanded Force powers
+	"expandedforcenext",
+	"expandedforceprev",
+	"+expandedforcewheel",
+	"+expandedforceslot 1",
+	"+expandedforceslot 2",
+	"+expandedforceslot 3",
+	"+expandedforceslot 4",
+	"+expandedforceslot 5",
+	"+expandedforceslot 6",
+	"+expandedforceslot 7",
+	"+expandedforceslot 8"
 };
 
 #define g_bindCount ARRAY_LEN(g_bindCommands)

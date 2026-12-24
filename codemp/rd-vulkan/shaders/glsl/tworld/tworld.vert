@@ -211,6 +211,8 @@ void main() {
 				frag_gi = vec4( in_gi.rgb * vao, 1.0 );
 			}
 		}
+	} else if ( in_gi.a < -0.5 ) {
+		frag_gi = vec4( 0.0, 0.0, 0.0, -1.0 );		// no light on any map (TWMAT_UNLIT)
 	} else if ( u_tw.lightColor[3].a > 0.5 && enc <= 0.0 && ( anim == 0 || anim == 2 || anim == 3 || anim == 6 ) ) {
 		if ( in_position4.w < -0.5 ) {
 			float pk = -in_position4.w - 1.0;

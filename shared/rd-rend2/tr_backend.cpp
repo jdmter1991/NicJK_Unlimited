@@ -3124,7 +3124,7 @@ const void *RB_PostProcess(const void *data)
 		FBO_FastBlit(tr.renderFbo, NULL, tr.msaaResolveFbo, NULL, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
 		srcFbo = tr.msaaResolveFbo;
 
-		if ( r_dynamicGlow->integer )
+		if ( r_dynamicGlowSabers->integer || r_dynamicGlow->integer )
 		{
 			FBO_FastBlitIndexed(tr.renderFbo, tr.msaaResolveFbo, 1, 1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 		}
@@ -3155,7 +3155,7 @@ const void *RB_PostProcess(const void *data)
 	}
 #endif
 
-	if (r_dynamicGlow->integer)
+	if (r_dynamicGlowSabers->integer || r_dynamicGlow->integer)
 	{
 		GL_Cull(CT_TWO_SIDED);
 		RB_BloomDownscale(tr.glowImage, tr.glowFboScaled[0]);
@@ -3341,7 +3341,7 @@ const void *RB_PostProcess(const void *data)
 	}
 #endif
 
-	if (r_dynamicGlow->integer != 0)
+	if (r_dynamicGlowSabers->integer != 0 || r_dynamicGlow->integer != 0)
 	{
 		// Composite the glow/bloom texture
 		int blendFunc = 0;
@@ -3359,12 +3359,12 @@ const void *RB_PostProcess(const void *data)
 		else if ( r_dynamicGlowSoft->integer )
 		{
 			blendFunc = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE_MINUS_SRC_COLOR;
-			color[0] = color[1] = color[2] = r_dynamicGlowIntensity->value;
+			color[0] = color[1] = color[2] = ( r_dynamicGlow->integer ? r_dynamicGlowIntensity : r_dynamicGlowSabersIntensity )->value;
 		}
 		else
 		{
 			blendFunc = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE;
-			color[0] = color[1] = color[2] = r_dynamicGlowIntensity->value;
+			color[0] = color[1] = color[2] = ( r_dynamicGlow->integer ? r_dynamicGlowIntensity : r_dynamicGlowSabersIntensity )->value;
 		}
 
 		FBO_FastBlitFromTexture(tr.glowFboScaled[0]->colorImage[0], NULL, dstBox, color, blendFunc);

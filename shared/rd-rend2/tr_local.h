@@ -1042,6 +1042,8 @@ typedef struct shader_s {
 	fogParms_t	fogParms;
 
 	float		portalRange;			// distance to fog out at
+	float		softLength, softSharp;	// q3map_nicSoft: the fade in front of other surfaces, JA units and exponent; 0 = hard
+	qboolean	isSaber;				// its glow follows r_dynamicGlowSabers, that of all others r_dynamicGlow
 	qboolean	isPortal;
 
 	cullType_t	cullType;				// CT_FRONT_SIDED, CT_BACK_SIDED, or CT_TWO_SIDED
@@ -1519,6 +1521,9 @@ typedef enum
 	UNIFORM_CHUNK_PARTICLES,
 
 	UNIFORM_BLOOMSTRENGTH,
+
+	UNIFORM_SOFTFADE,
+	UNIFORM_SOFTPARTS,
 
 	UNIFORM_COUNT
 } uniform_t;
@@ -2956,14 +2961,16 @@ extern	cvar_t	*r_printShaders;
 
 extern cvar_t	*r_marksOnTriangleMeshes;
 
-extern cvar_t	*r_dynamicGlow;
+extern cvar_t	*r_dynamicGlowSabers;
 extern cvar_t	*r_dynamicGlowPasses;
 extern cvar_t	*r_dynamicGlowDelta;
-extern cvar_t	*r_dynamicGlowIntensity;
+extern cvar_t	*r_dynamicGlowSabersIntensity;
 extern cvar_t	*r_dynamicGlowSoft;
 extern cvar_t	*r_dynamicGlowWidth;
 extern cvar_t	*r_dynamicGlowHeight;
 extern cvar_t	*r_dynamicGlowBloom;
+extern cvar_t	*r_dynamicGlow;			// all but the lightsabers
+extern cvar_t	*r_dynamicGlowIntensity;
 
 extern cvar_t	*r_debugContext;
 extern cvar_t	*r_debugWeather;

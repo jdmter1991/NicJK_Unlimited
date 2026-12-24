@@ -12,6 +12,7 @@ What this fork adds on top of TaystJK:
 - **Raised engine limits** for maps far larger than the stock game allows.
 - **Faster collision on huge maps**, with built-in server and bot profiling to find what costs time.
 - **A reworked bot AI** that fights with every saber move, uses the Force by the game's own rules, finds its way on maps without bot routes, and plays objectives.
+- **Expanded Force powers with SWTOR's own effects** (branch `SWTOR`, in work, switched off by default): 25 powers with a wheel, quick slots and keys of their own, for players, bots and NPCs. The effects, sounds and icons are read from your own installation of Star Wars: The Old Republic and are not part of this project; without them the game's own effects are shown.
 
 See [docs/NICJK.md](docs/NICJK.md) for the details and measurements, and [docs/NICJK_BOTS.md](docs/NICJK_BOTS.md) for the bot settings.
 
@@ -48,6 +49,9 @@ Everything TaystJK documents applies here too: installation, server hosting, fea
 | --- | --- |
 | [docs/NICJK.md](docs/NICJK.md) | What this fork changes in the engine and the server, and what was measured. |
 | [docs/NICJK_BOTS.md](docs/NICJK_BOTS.md) | The bot AI: what the bots do, the `bot_features` switches, what works and what does not yet. |
+| [docs/features/EXPANDED_FORCE_POWERS.md](docs/features/EXPANDED_FORCE_POWERS.md) | The expanded Force powers: server settings, keys, wheel and slots, how to write a power of your own, what was tested. |
+| [docs/swtorfx.md](docs/swtorfx.md) | How SWTOR's effects are read and drawn, how to make a package from your own installation, what is known and what is assumed. |
+| [docs/swtorfx_workspace.md](docs/swtorfx_workspace.md) | The browser workspace for looking up effects and abilities and for writing powers. |
 
 ## Branches
 

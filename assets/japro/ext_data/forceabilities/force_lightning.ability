@@ -1,0 +1,80 @@
+// NicJK: Force Lightning as an expanded Force power (g_expandedforcepowers 1).
+//
+// After each number of the rules: where it comes from.
+//   src     as in the SWTOR record named by "source" (src:<number> - another record)
+//   calc    worked out from it, the comment says how
+//   nicjk   ours: the client's data does not have it, or Jedi Academy needs something else
+// SWTOR distances are in units of 10 m, times 310 here. That factor is inferred (docs/features/EXPANDED_FORCE_POWERS.md).
+
+ability swtor_force_lightning
+{
+	name			"Force Lightning"
+	source			"abl.sith_inquisitor.force_lightning" 16141075568169341132
+	provenance		"times, cost and range read from the installed client's record; the server's damage formula is not in it"
+	visual			swtor_force_lightning
+
+	kind			channel
+	target			enemy
+	power			lightning		// follows the rules of the game's own: duels, absorb, forbidden powers
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	channel_ms		3000	src
+	tick_ms			1000	src
+	first_tick_ms	0		src		// one at once: ticks at 0, 1, 2 and 3 s (that this makes four hits is inferred)
+	cooldown_ms		6000	src
+	recovery_ms		300		nicjk
+	range			930		calc	// 3.0 units
+	arc				270		src		// the target may be this far around while it lasts
+	aim				25		nicjk	// how close to the crosshair it takes a target
+	move			free	nicjk	// Jedi Academy's fights never stand still; mode 1 below has it the other way
+	saber_block		1		nicjk	// a saber that can block lightning blocks it
+
+	cost_tick		10		src		// 40 for all four; the channel ends when there is not enough
+	damage_tick		12		nicjk	// 48 in all: about what the game's own does for as much Force
+
+	mode 1			// closer to the source (g_expandedforcepowers_mode 1)
+	{
+		damage_tick	7		calc	// the record's 0.069 of a standard health; the part with its coefficient 0.69 needs the server's formula
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for fp_2h_elect_drain_start fp_2h_elect_drain_loop fp_2h_elect_drain_end
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit2"
+
+	bot_weight		50
+	bot_min			160
+}
+
+visual swtor_force_lightning
+{
+	caster			"abilities/sith_inquisitor/si_force_lightning_caster" 200	// starts 0.2 s into the animation
+	target			"abilities/sith_inquisitor/si_lightningdrain_bodyarcs"
+	param			target "@audio" "Play_ability_sithinquisitor_forcelightning_targetloop,Stop_ability_sithinquisitor_forcelightning_targetloop"
+	end				"abilities/sith_inquisitor/si_force_lightning_caster_end"
+	beam			lightning		// without the SWTOR effects: the game's own lightning
+	hand			both
+}
+
+// "Life Drain" of an NPC, abl.event.bounty_hunting.crime_lords.lord_trok.lifedrain 16140997313860331572: from the victim's chest into the hand
+visual look_drain
+{
+	arc				"worlddesign/beams/beam_med_darksideenergy_targeted"
+	from			arc target
+	param			arc "@AttachBone" "vfx_chest"
+	param			arc "@TargetAttachBone" "vfx_hand_left"
+}
+
+// The game's own powers with these visuals: cg_swtorForceVisuals 1. Nothing else about them changes.
+cosmetic default
+{
+	lightning		swtor_force_lightning
+	drain			look_drain
+}

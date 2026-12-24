@@ -285,10 +285,12 @@ typedef struct cvarTable_s {
 
 // TaystJK cgame capabilities advertised to the game through userinfo.
 // Third-party cgame forks MUST use their own userinfo cvar and bit namespace.
-static void CG_UpdateTaystJKCGFlags( void ) {
+void CG_UpdateTaystJKCGFlags( void ) {
 	int flags = 0;
 
 	flags |= TAYSTJK_CGFLAG_SCORE_DEATHS;
+	if ( cgs.expForce )
+		flags |= TAYSTJK_CGFLAG_EXPFORCE;
 
 	if ( taystJKcgflags.integer != flags )
 		trap->Cvar_Set( "taystJKcgflags", va( "%i", flags ) );

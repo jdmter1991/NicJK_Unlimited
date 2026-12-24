@@ -15103,6 +15103,10 @@ void PmoveSingle (pmove_t *pmove) {
 	{
 		stiffenedUp = qtrue;
 	}
+	else if (pm->ps->forceHandExtend == HANDEXTEND_TAUNT && !pm->ps->basespeed && EXPFORCE_IS_ON)
+	{//NicJK: stunned (g_expforce.c)
+		stiffenedUp = qtrue;
+	}
 #ifdef _CGAME
 	else if (cgs.serverMod == SVMOD_JAPLUS
 		&& (pm->ps->legsAnim == BOTH_JUMP_BACKFLIP_ATCK_MISSED || pm->ps->torsoAnim == BOTH_JUMP_BACKFLIP_ATCK_MISSED))

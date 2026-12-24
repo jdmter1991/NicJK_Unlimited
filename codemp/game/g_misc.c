@@ -209,6 +209,7 @@ void TeleportPlayer( gentity_t *player, vec3_t origin, vec3_t angles, int speed)
 	qboolean	isNPC = qfalse;
 	qboolean	noAngles;
 
+	ExpForce_Cancel( player, qfalse );
 	if (player->s.eType == ET_NPC)
 	{
 		isNPC = qtrue;
@@ -305,6 +306,7 @@ void AmTeleportPlayer( gentity_t *player, vec3_t origin, vec3_t angles, qboolean
 		G_SetAnim(player, &player->client->pers.cmd, SETANIM_BOTH, BOTH_UNCROUCH1, SETANIM_FLAG_RESTART|SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, 0);		
 		//return;
 	}
+	ExpForce_Cancel( player, qfalse );
 
 #if _GRAPPLE
 	if (player->client && player->client->hook)

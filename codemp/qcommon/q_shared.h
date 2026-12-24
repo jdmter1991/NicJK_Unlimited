@@ -1391,6 +1391,12 @@ typedef struct siegePers_s
 // NicJK: the Manual Block Button (+block). Bit 16: sent only between engines that both use the 32-bit button field
 // (the server's systeminfo "sv_ucmd32", the client's userinfo "ucmd32" - see msg_ucmdButtonBits); otherwise never set
 #define BUTTON_BLOCK			(1<<16)
+// NicJK: an expanded Force power (g_expandedforcepowers), with the 32-bit button field only: its key is held, its number for this
+// server (8 bits), and a bit that changes with every new press
+#define BUTTON_XFORCE_HELD		(1<<18)
+#define BUTTON_XFORCE_SHIFT		19
+#define BUTTON_XFORCE_PRESS		(1<<27)
+#define BUTTON_XFORCE_MASK		(BUTTON_XFORCE_HELD | (255<<BUTTON_XFORCE_SHIFT) | BUTTON_XFORCE_PRESS)
 
 // Here's an interesting bit.  The bots in TA used buttons to do additional gestures.
 // I ripped them out because I didn't want too many buttons given the fact that I was already adding some for JK2.

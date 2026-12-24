@@ -112,7 +112,7 @@ void R_AddPolygonSurfaces( void ) {
 	tr.currentEntityNum = REFENTITYNUM_WORLD;
 	tr.shiftedEntityNum = tr.currentEntityNum << QSORT_REFENTITYNUM_SHIFT;
 
-	for ( i = 0, poly = tr.refdef.polys; i < tr.refdef.numPolys ; i++, poly++ ) {
+	for ( i = 0, poly = tr.refdef.polys; i < tr.refdef.numPolys ; i += poly->run, poly += poly->run ) {
 		sh = R_GetShaderByHandle( poly->hShader );
 		R_AddDrawSurf( (surfaceType_t *)poly, sh, poly->fogIndex, qfalse );
 	}
@@ -129,6 +129,7 @@ void RE_AddPolyToScene( qhandle_t hShader, int numVerts, const polyVert_t *verts
 	int				i, j;
 	int				fogIndex;
 	const fog_t		*fog;
+	srfPoly_t		*first = NULL;
 	vec3_t			bounds[2];
 
 	if ( !tr.registered ) {
@@ -176,7 +177,11 @@ void RE_AddPolyToScene( qhandle_t hShader, int numVerts, const polyVert_t *verts
 			VectorCopy( poly->verts[0].xyz, bounds[0] );
 			VectorCopy( poly->verts[0].xyz, bounds[1] );
 			for ( i = 1 ; i < poly->numVerts ; i++ ) {
-				AddPointToBounds( poly->verts[i].xyz, bounds[0], bounds[1] );
+				const float *xyz = poly->verts[i].xyz;
+				for ( int k = 0; k < 3; k++ ) {
+					bounds[0][k] = Q_min( bounds[0][k], xyz[k] );
+					bounds[1][k] = Q_max( bounds[1][k], xyz[k] );
+				}
 			}
 			for ( fogIndex = 1 ; fogIndex < tr.world->numfogs ; fogIndex++ ) {
 				fog = &tr.world->fogs[fogIndex];
@@ -194,6 +199,14 @@ void RE_AddPolyToScene( qhandle_t hShader, int numVerts, const polyVert_t *verts
 			}
 		}
 		poly->fogIndex = fogIndex;
+
+		// the sorting keeps the order of surfaces with the same shader and fog: they are drawn as if each came alone
+		poly->run = 1;
+		if ( first && first->fogIndex == fogIndex ) {
+			first->run++;
+		} else {
+			first = poly;
+		}
 	}
 }
 

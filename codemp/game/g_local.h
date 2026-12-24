@@ -2155,6 +2155,7 @@ int BotAIStartFrame( int time );
 
 #include "g_team.h" // teamplay specific stuff
 #include "g_prof.h"
+#include "bg_expforce.h"
 
 
 extern	level_locals_t	level;

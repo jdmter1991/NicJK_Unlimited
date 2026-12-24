@@ -710,6 +710,7 @@ spawn_t	spawns[] = {
 	{ "target_deactivate",				qtrue,	SP_target_deactivate },
 	{ "target_delay",					qtrue,	SP_target_delay },
 	{ "target_escapetrig",				qtrue,	SP_target_escapetrig },
+	{ "target_expandedforce",			qtrue,	SP_target_expandedforce },	// NicJK: an expanded Force power for a scene
 	{ "target_give",					qtrue,	SP_target_give },
 	{ "target_interest",				qtrue,	SP_target_interest },
 	{ "target_kill",					qtrue,	SP_target_kill },

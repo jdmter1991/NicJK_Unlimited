@@ -32,6 +32,7 @@ typedef struct vk_attach_desc_s {
     uint32_t                memoryTypeIndex;
     VkDeviceSize            memory_offset;
     VkImageAspectFlags      aspect_flags;
+    VkImageAspectFlags      view_aspect_flags;
     VkAccessFlags           access_flags;
     VkImageLayout           image_layout;
     VkFormat                image_format;
@@ -137,7 +138,7 @@ static void vk_alloc_attachment_memory( void )
         view_desc.components.g = VK_COMPONENT_SWIZZLE_IDENTITY;
         view_desc.components.b = VK_COMPONENT_SWIZZLE_IDENTITY;
         view_desc.components.a = VK_COMPONENT_SWIZZLE_IDENTITY;
-        view_desc.subresourceRange.aspectMask = attachments[i].aspect_flags;
+        view_desc.subresourceRange.aspectMask = attachments[i].view_aspect_flags;
         view_desc.subresourceRange.baseMipLevel = 0;
         view_desc.subresourceRange.levelCount = 1;
         view_desc.subresourceRange.baseArrayLayer = 0;
@@ -189,7 +190,7 @@ static void vk_get_image_memory_requirements( VkImage image, VkMemoryRequirement
 }
 
 static void vk_add_attachment_desc( VkImage desc, VkImageView *image_view, VkImageUsageFlags usage, VkMemoryRequirements *reqs, 
-    VkFormat image_format, VkImageAspectFlags aspect_flags, VkImageLayout image_layout )
+    VkFormat image_format, VkImageAspectFlags aspect_flags, VkImageAspectFlags view_aspect_flags, VkImageLayout image_layout )
 {
     if (num_attachments >= ARRAY_LEN(attachments)) {
         ri.Error(ERR_FATAL, "Attachments array overflow: max attachments: %d while %d given", (int)ARRAY_LEN(vk.image_memory), num_attachments);
@@ -200,6 +201,7 @@ static void vk_add_attachment_desc( VkImage desc, VkImageView *image_view, VkIma
         attachments[num_attachments].usage = usage;
         attachments[num_attachments].reqs = *reqs;
         attachments[num_attachments].aspect_flags = aspect_flags;
+        attachments[num_attachments].view_aspect_flags = view_aspect_flags;
         attachments[num_attachments].image_layout = image_layout;
         attachments[num_attachments].image_format = image_format;
         attachments[num_attachments].memory_offset = 0;
@@ -239,15 +241,15 @@ static void create_color_attachment( uint32_t width, uint32_t height, VkSampleCo
 
     vk_get_image_memory_requirements(*image, &memory_requirements);
 
-    vk_add_attachment_desc( *image, image_view, usage, &memory_requirements, format, VK_IMAGE_ASPECT_COLOR_BIT, image_layout );
+    vk_add_attachment_desc( *image, image_view, usage, &memory_requirements, format, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_COLOR_BIT, image_layout );
 }
 
-static void create_depth_attachment( uint32_t width, uint32_t height, VkSampleCountFlagBits samples, 
-    VkImage *image, VkImageView *image_view, qboolean allowTransient )
+static void create_depth_attachment( uint32_t width, uint32_t height, VkSampleCountFlagBits samples, VkImageUsageFlags usage,
+    VkImage *image, VkImageView *image_view, VkImageLayout image_layout, qboolean allowTransient )
 {
     VkImageCreateInfo desc;
     VkMemoryRequirements memory_requirements;
-    VkImageAspectFlags image_aspect_flags;
+    VkImageAspectFlags image_aspect_flags, view_aspect_flags;
 
     vk_debug("Create depth image: %d x %d. \n", width, height);
   
@@ -263,7 +265,7 @@ static void create_depth_attachment( uint32_t width, uint32_t height, VkSampleCo
     desc.arrayLayers = 1;
     desc.samples = samples;
     desc.tiling = VK_IMAGE_TILING_OPTIMAL;
-	desc.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+	desc.usage = usage;
 	if ( allowTransient ) {
 		desc.usage |= VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
 	}
@@ -276,11 +278,14 @@ static void create_depth_attachment( uint32_t width, uint32_t height, VkSampleCo
     if ( glConfig.stencilBits > 0 )
         image_aspect_flags |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
+    // a view for shaders may only have one of the two
+    view_aspect_flags = ( usage & VK_IMAGE_USAGE_SAMPLED_BIT ) ? (VkImageAspectFlags)VK_IMAGE_ASPECT_DEPTH_BIT : image_aspect_flags;
+
     VK_CHECK(qvkCreateImage(vk.device, &desc, NULL, image));
 
     vk_get_image_memory_requirements(*image, &memory_requirements);
 
-    vk_add_attachment_desc( *image, image_view, desc.usage, &memory_requirements, vk.depth_format, image_aspect_flags, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL );
+    vk_add_attachment_desc( *image, image_view, desc.usage, &memory_requirements, vk.depth_format, image_aspect_flags, view_aspect_flags, image_layout );
 }
 
 void vk_create_attachments( void )
@@ -349,8 +354,8 @@ void vk_create_attachments( void )
             usage, &vk.screenMap.color_image, &vk.screenMap.color_image_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, qfalse );
 
         // screenmap depth
-        create_depth_attachment( vk.screenMapWidth, vk.screenMapHeight, (VkSampleCountFlagBits)vk.screenMapSamples,
-            &vk.screenMap.depth_image, &vk.screenMap.depth_image_view, qtrue );
+        create_depth_attachment( vk.screenMapWidth, vk.screenMapHeight, (VkSampleCountFlagBits)vk.screenMapSamples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+            &vk.screenMap.depth_image, &vk.screenMap.depth_image_view, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, qtrue );
         
         // refraction
         if ( vk.refractionActive )
@@ -388,8 +393,16 @@ void vk_create_attachments( void )
 
     // depth
     create_depth_attachment( glConfig.vidWidth, glConfig.vidHeight, (VkSampleCountFlagBits)vkSamples,
-        &vk.depth_image, &vk.depth_image_view, 
-        ( vk.fboActive && ( vk.bloomActive || vk.dglowActive ) ) ? qfalse : qtrue );
+        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | ( vk.softActive ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0 ),
+        &vk.depth_image, &vk.depth_image_view, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+        ( vk.fboActive && ( vk.bloomActive || vk.dglowActive || vk.softActive ) ) ? qfalse : qtrue );
+
+    // copy of the depth for soft surfaces
+    if ( vk.softActive ) {
+        create_depth_attachment( glConfig.vidWidth, glConfig.vidHeight, (VkSampleCountFlagBits)vkSamples,
+            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+            &vk.soft_depth_image, &vk.soft_depth_image_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, qfalse );
+    }
 
     vk_alloc_attachment_memory();
 
@@ -407,6 +420,9 @@ void vk_create_attachments( void )
 
     VK_SET_OBJECT_NAME( vk.refraction_extract_image, "refraction extract attachment", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_EXT );
     VK_SET_OBJECT_NAME( vk.refraction_extract_image_view, "refraction extract attachment", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_VIEW_EXT );
+
+    VK_SET_OBJECT_NAME( vk.soft_depth_image, "soft depth copy", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_EXT );
+    VK_SET_OBJECT_NAME( vk.soft_depth_image_view, "soft depth copy", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_VIEW_EXT );
 
     VK_SET_OBJECT_NAME( vk.capture.image, "capture image", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_EXT );
     VK_SET_OBJECT_NAME( vk.capture.image_view, "capture image view", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_VIEW_EXT );
@@ -499,6 +515,7 @@ void vk_destroy_attachments( void )
     uint32_t i;
 
     vk_destroy_image( &vk.depth_image, &vk.depth_image_view );
+    vk_destroy_image( &vk.soft_depth_image, &vk.soft_depth_image_view );
     vk_destroy_image( &vk.msaa_image, &vk.msaa_image_view );
     vk_destroy_image( &vk.color_image, &vk.color_image_view );
     vk_destroy_image( &vk.refraction_extract_image, &vk.refraction_extract_image_view );

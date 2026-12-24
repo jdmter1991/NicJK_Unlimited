@@ -6095,6 +6095,7 @@ static void BotUpdateInput_Head(bot_state_t* bs, int time, int elapsed_time, bot
 static void BotUpdateInput_Tail(bot_state_t* bs, bot_input_t* bi) {
 	int j;
 	BotInputToUserCommand_Cliff(bs, bi, &bs->lastucmd);
+	Bot_ExpandedForceCmd(bs, &bs->lastucmd);
 	//subtract the delta angles
 	for (j = 0; j < 3; j++) {
 		bs->viewangles[j] = AngleMod(bs->viewangles[j] - SHORT2ANGLE(bs->cur_ps.delta_angles[j]));
@@ -6685,6 +6686,7 @@ int BotAI(int client, float thinktime) {
 	BPZ_Pop();
 	BPZ_Push(BPZ_FORCE);
 	Bot_ForceTactics(bs);
+	Bot_ExpandedForce(bs);
 	BPZ_Pop();
 #ifdef _DEBUG
 	end = trap->Milliseconds();

@@ -578,6 +578,11 @@ typedef struct kbutton_s {
 
 void CL_InitInput (void);
 void CL_ShutdownInput(void);
+// cl_expforce.cpp - NicJK: the keys of the expanded Force powers
+void ExpForce_InitInput( void );
+void ExpForce_ShutdownInput( void );
+void ExpForce_ReleaseInput( void );
+void ExpForce_AddButtons( usercmd_t *cmd );
 void CL_SendCmd (void);
 void CL_ClearState (void);
 

@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "qcommon/q_shared.h"
 #include "rd-common/tr_types.h"
 #include "game/bg_public.h"
+#include "game/bg_expforce.h"
 #include "cg_public.h"
 #include "qcommon/q_version.h"
 
@@ -2398,6 +2399,7 @@ typedef struct cgs_s {
 	int         rotsRules;		// NicJK server's rules for the fighters of "Revenge of the Sith", 0 = none (G_RotsRules)
 	int         rotsDataSum;	// and the sum of its rots.dat
 	int         rootMotion;		// server's g_rootMotion: ways of animations (for predicting them)
+	int         expForce;		// server's g_expandedforcepowers (cg_expforce.c)
 	int         jk2_102sabersystem;	// server's g_jk2_102sabersystem (JK2 1.02 saber system)
 	int			exLedgeGrab;		// NicJK server's g_ledgeGrab (the ledge grab)
 	int			exSPAttacks;	// NicJK server's g_spAttacks (the Single Player attacks)
@@ -3067,3 +3069,17 @@ void		CG_CampaignScrollText_f( void );
 void		CG_CampaignLCARSText_f( void );
 void		CG_CampaignCredits_f( void );
 void		CG_CampaignDissolve_f( void );
+// cg_expforce.c - NicJK: the expanded Force powers (g_expandedforcepowers)
+void		CG_ExpForceInit( void );
+void		CG_ExpForceChanged( void );
+void		CG_ExpForceReset( void );
+void		CG_ExpForceCarrier( const centity_t *cent );
+qboolean	CG_ExpForceStock( const centity_t *cent );
+qboolean	CG_ExpForce_ShowsHit( int entity );
+void		CG_ExpForceFrame( void );
+void		CG_NextExpandedForce_f( void );
+void		CG_PrevExpandedForce_f( void );
+void		CG_ExpandedForceDown_f( void );
+void		CG_ExpandedForceUp_f( void );
+void		CG_DrawExpandedForce( void );
+void		CG_UpdateTaystJKCGFlags( void );	// cg_cvar.c

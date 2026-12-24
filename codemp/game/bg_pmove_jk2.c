@@ -2013,6 +2013,11 @@ static void PmoveSingle_JK2( pmove_t *pmove ) {
 		pm->cmd.upmove = 0;
 	}
 
+	if (pm->ps->forceHandExtend == HANDEXTEND_TAUNT && !pm->ps->basespeed && EXPFORCE_IS_ON)
+	{ //NicJK: stunned (g_expforce.c)
+		pm->cmd.forwardmove = pm->cmd.rightmove = pm->cmd.upmove = 0;
+	}
+
 	if ( pm->ps->saberMove == LS_A_LUNGE )
 	{//can't move during lunge
 		pm->cmd.rightmove = pm->cmd.upmove = 0;

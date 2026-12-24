@@ -106,10 +106,12 @@ cvar_t	*r_gammaShaders;
 
 cvar_t	*r_environmentMapping;
 
-cvar_t	*r_DynamicGlow;
+cvar_t	*r_DynamicGlowSabers;
 cvar_t	*r_DynamicGlowAllStages;
 cvar_t	*r_DynamicGlowPasses;
 cvar_t	*r_DynamicGlowDelta;
+cvar_t	*r_DynamicGlowSabersIntensity;
+cvar_t	*r_DynamicGlow;
 cvar_t	*r_DynamicGlowIntensity;
 cvar_t	*r_DynamicGlowSoft;
 cvar_t	*r_DynamicGlowWidth;
@@ -214,6 +216,7 @@ cvar_t	*r_dlightIntensity;
 cvar_t	*r_dlightSaturation;
 cvar_t	*r_roundImagesDown;
 cvar_t	*r_nomip;
+cvar_t	*r_softParticles;
 #ifdef USE_VBO
 cvar_t	*r_vbo;
 cvar_t	*r_vbo_models;
@@ -796,11 +799,13 @@ void R_Register( void )
 	r_ext_texture_filter_anisotropic	= ri.Cvar_Get( "r_ext_texture_filter_anisotropic",	"16",						CVAR_ARCHIVE_ND|CVAR_LATCH, "" );
 	r_gammaShaders						= ri.Cvar_Get( "r_gammaShaders",					"1",						CVAR_ARCHIVE_ND|CVAR_LATCH, "Set gamma using pixel shaders inside the game window only." );
 	r_environmentMapping				= ri.Cvar_Get( "r_environmentMapping",				"1",						CVAR_ARCHIVE_ND, "" );
-	r_DynamicGlow						= ri.Cvar_Get( "r_DynamicGlow",						"0",						CVAR_ARCHIVE_ND|CVAR_LATCH, "Enable dynamic glow effect\nRequires " S_COLOR_CYAN "\\r_fbo 1" );
+	r_DynamicGlowSabers					= ri.Cvar_Get( "r_DynamicGlowSabers",				"0",						CVAR_ARCHIVE_ND|CVAR_LATCH, "Dynamic glow of the lightsabers. Everything else has \\r_DynamicGlow\nRequires " S_COLOR_CYAN "\\r_fbo 1" );
+	r_DynamicGlow						= ri.Cvar_Get( "r_DynamicGlow",						"1",						CVAR_ARCHIVE_ND|CVAR_LATCH, "Dynamic glow of effects, lamps and all else but the lightsabers\nRequires " S_COLOR_CYAN "\\r_fbo 1" );
 	r_DynamicGlowAllStages				= ri.Cvar_Get( "r_DynamicGlowAllStages",			"0",						CVAR_ARCHIVE_ND|CVAR_LATCH, "In Vanilla certain glow stages are skipped, render those anyway" );
 	r_DynamicGlowPasses					= ri.Cvar_Get( "r_DynamicGlowPasses",				"5",						CVAR_ARCHIVE_ND, "" );
 	r_DynamicGlowDelta					= ri.Cvar_Get( "r_DynamicGlowDelta",				"0.8f",						CVAR_ARCHIVE_ND, "" );
-	r_DynamicGlowIntensity				= ri.Cvar_Get( "r_DynamicGlowIntensity",			"1.13f",					CVAR_ARCHIVE_ND, "" );
+	r_DynamicGlowSabersIntensity		= ri.Cvar_Get( "r_DynamicGlowSabersIntensity",			"1.13f",					CVAR_ARCHIVE_ND, "Strength of the lightsabers' dynamic glow" );
+	r_DynamicGlowIntensity				= ri.Cvar_Get( "r_DynamicGlowIntensity",		"1.13f",					CVAR_ARCHIVE_ND, "Strength of the dynamic glow of all but the lightsabers" );
 	r_DynamicGlowSoft					= ri.Cvar_Get( "r_DynamicGlowSoft",					"1",						CVAR_ARCHIVE_ND, "" );
 	r_DynamicGlowWidth					= ri.Cvar_Get( "r_DynamicGlowWidth",				"320",						CVAR_ARCHIVE_ND|CVAR_LATCH, "" );
 	r_DynamicGlowHeight					= ri.Cvar_Get( "r_DynamicGlowHeight",				"240",						CVAR_ARCHIVE_ND|CVAR_LATCH, "" );
@@ -969,6 +974,8 @@ void R_Register( void )
 	r_vbo_models						= ri.Cvar_Get("r_vbo_models",						"1",						CVAR_ARCHIVE | CVAR_LATCH, "Cache ghoul2 and md3 model surfaces"); // Niksata Edit
 	r_shaderPBR							= ri.Cvar_Get("r_shaderPBR",						"1",						CVAR_ARCHIVE_ND, "Models: 1 = physically based shading for shader stages with normalMap / ormMap / rmoMap / moxrMap / specMap / roughness (as rend2, needs r_vbo_models 1), 0 = classic shading");
 #endif
+	r_softParticles						= ri.Cvar_Get("r_softParticles",					"1",						CVAR_ARCHIVE_ND | CVAR_LATCH, "Particles fade where they meet other surfaces (shaders with q3map_nicSoft)\nRequires " S_COLOR_CYAN "\\r_fbo 1");
+	ri.Cvar_CheckRange(r_softParticles, 0, 1, qtrue);
 	r_renderWidth						= ri.Cvar_Get("r_renderWidth",						"800",						CVAR_ARCHIVE_ND | CVAR_LATCH, "");
 	r_renderHeight						= ri.Cvar_Get("r_renderHeight",						"600",						CVAR_ARCHIVE_ND | CVAR_LATCH, "");
 	r_renderScale						= ri.Cvar_Get("r_renderScale",						"0",						CVAR_ARCHIVE_ND | CVAR_LATCH, "Scaling mode to be used with custom render resolution:\n"
@@ -1131,6 +1138,10 @@ void R_Init( void ) {
 	R_InitDecals();
 	R_InitWorldEffects();
 	RestoreGhoul2InfoArray();
+
+	// told to the client: 1 = q3map_nicSoft, 2 = q3map_nicWarp
+	ri.Cvar_Get( "r_nicFxCaps", "0", CVAR_ROM, "What the renderer can do for effects (sum): 1 = soft particles, 2 = texture warp per pixel" );
+	ri.Cvar_Set( "r_nicFxCaps", vk.softActive ? "3" : "2" );
 
 	vk_debug("----- finished R_Init -----\n" );
 }
