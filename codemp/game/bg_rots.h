@@ -1740,6 +1740,7 @@ typedef struct rotsHit_s {
 	int			victimSlot;		// what they start, ROTS_NONE = nothing
 	int			attackerSlot;
 	uint8_t		blocked;
+	uint8_t		met;			// the blade of somebody who is not of this kind was in the way
 } rotsHit_t;
 
 typedef struct rotsRulesEnv_s {
@@ -1751,6 +1752,8 @@ typedef struct rotsRulesEnv_s {
 	void		( *hit )( void *user, const rotsHit_t *hit );
 	// a victim that is not of this kind: qtrue = the blow was parried
 	qboolean	( *hitOther )( void *user, const rotsHit_t *hit );
+	// asked in every tick of a blade near such a victim: does his own blade stop it here (point)? May be NULL
+	qboolean	( *meets )( void *user, int attacker, int victim, const rotsVolume_t *before, const rotsVolume_t *now, int power, vec3_t point );
 	void		( *pushes )( void *user, int entity );				// a push leaves the hand; may be NULL
 	// a blast or shock wave begins, bursts, or (since is 0) ends; index in rotsFight_t.spawned; may be NULL
 	void		( *spawned )( void *user, int entity, int index, const rotsObject_t *object );
