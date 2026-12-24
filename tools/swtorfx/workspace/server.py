@@ -20,7 +20,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import FORMAT, Refused, ability, catalog, config, draft, effect, export, jobs, library
+from . import FORMAT, Refused, ability, catalog, config, draft, effect, export, jobs, library, scene
 
 PORTS = range(8830, 8850)
 MAX_BODY = 1 << 20
@@ -31,8 +31,8 @@ ROUTES: List[Tuple[str, "re.Pattern[str]", Callable]] = []
 
 
 def route(method: str, path: str):
-    """{key}: a file of the game, {number}: a record or a job, {name}: something of the library."""
-    forms = {"key": "[0-9a-f]{16}", "number": "[0-9]{1,20}", "name": "[a-z][a-z0-9_]{0,47}"}
+    """{key}: a file of the game, {number}: a record or a job, {name}: something of the library, {event}: a sound."""
+    forms = {"key": "[0-9a-f]{16}", "number": "[0-9]{1,20}", "name": "[a-z][a-z0-9_]{0,47}", "event": "[Pp]lay_[A-Za-z0-9_]{1,74}"}
     pattern = re.compile(re.sub(r"\{(\w+)\}", lambda m: f"({forms[m[1]]})", path) + r"\Z")
 
     def add(f):
@@ -69,6 +69,7 @@ class App:
         self.effects = effect.Effects(self.config, self.catalog)
         self.records = ability.Records(self.config, self.catalog)
         self.library = library.Library(self.config, self.catalog)
+        self.scenes = scene.Scenes(self.config, self.catalog, self.effects)
 
     def build_catalog(self) -> jobs.Job:
         return self.jobs.start("catalogue", self.catalog.build)
@@ -138,6 +139,26 @@ def _tree(app, q, body, key):
 @route("GET", "/api/effect/{key}/callers")
 def _callers(app, q, body, key):
     return app.catalog.callers(key, q.number("n", 200, 1000))
+
+
+@route("GET", "/api/effect/{key}/scene")
+def _scene(app, q, body, key):
+    return app.scenes.run(key, scene.Request.of(q))
+
+
+@route("GET", "/api/picture/{key}")
+def _picture(app, q, body, key):
+    return app.scenes.picture(key)
+
+
+@route("GET", "/api/model/{key}")
+def _model(app, q, body, key):
+    return app.scenes.model(key)
+
+
+@route("GET", "/api/sound/{event}")
+def _sound(app, q, body, event):
+    return app.scenes.sound(event)
 
 
 @route("GET", "/api/abilities")
@@ -291,7 +312,10 @@ class Handler(BaseHTTPRequestHandler):
         for m, pattern, f in ROUTES:
             hit = pattern.match(url.path) if m == method else None
             if hit:
-                return self._json(200, f(self.server.app, q, self._body() if method == "POST" else None, *hit.groups()))
+                got = f(self.server.app, q, self._body() if method == "POST" else None, *hit.groups())
+                if isinstance(got, scene.Raw):
+                    return self._send(200, got.data, got.kind, (("Content-Encoding", "gzip"),) if got.packed else ())
+                return self._json(200, got)
         raise Refused("there is nothing at this address", 404, "not-found")
 
     def _read_away(self):

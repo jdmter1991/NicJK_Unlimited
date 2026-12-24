@@ -36,7 +36,7 @@ thing off, and the page's Status says which.
 | `loose` | folders with `.fxspec` files that are not in the archives | they are found and packed as well |
 | `assets` | the `Assets` folder of the game | packages; whether a file is there |
 | `durasteel` | the folder of Durasteel Studio | sounds in packages |
-| `tool` | `swfx_tool.exe` | the test run of a package |
+| `tool` | `swfx_tool.exe` | the test run of a package, and the view |
 | `ability_tool` | `{"cwd": .., "command": [.., "{id}", ..]}`: a program that prints the record of an ability as JSON | what an ability shows at what time, drafts |
 
 `rules` and `abilities_folder` have the repository's own `codemp/game/bg_expforce.c` and `assets/japro/ext_data/forceabilities` as their default.
@@ -55,6 +55,7 @@ of one with the same name. Of a package the one before is kept as `<name>.old`.
 | Tab | |
 |---|---|
 | Overview | what it is used for and who says so, what is wrong with it, the file and its build |
+| View | the effect in motion, see below |
 | Parts | each part with its beginning, its end, its place and what it shows; conditions and parameters |
 | Files it needs | the tree of files through particles and further effects. Each line says how the file was found: as written, by a rule, or not at all |
 | Who names it | effects, particles, abilities, scenes, objects and maps |
@@ -72,8 +73,25 @@ weapon, in which the same note comes at another time: the page takes the one wit
 "?" as well. When the times in an animation are not known, it says that. "Rules" has cost, times, range and target, the lists that hold the
 ability, and other records of the same name, because the game often has several. The formula for damage and healing is not in the client.
 
+**The view.** `swfx_tool` computes the effect with the engine's own code, and the page draws the result by the rules of the game's client: sprites, arcs, ribbons, models,
+lights and projectors on the ground. It has play and pause, single steps, a time line, five speeds, points of view, the places on the figures (those that the effect asked for in
+yellow), each part alone or left out, the numbers of what is drawn, the sounds to listen to, and the pictures and models that it is made of. "The stage" sets distance, height, the pose of the caster, parameters, when the
+effect is stopped, and the number that everything random comes from: the same number gives the same picture.
+
+What only the file says is shown as it is: a projectile whose way the game gives stays where the file leaves it. With "Carry it along" the page moves it in a straight line, and
+the picture then has the mark "Test: the way comes from this page, not from the effect". Trails behind a lit blade are left out, as in the game, and the page says how many.
+
+It is not a picture of the game: there is no glow, no map with its light, no skins, no projector on a figure, and the figure of 1.9 m does not move. "What is not as in the game"
+on the page says so too.
+
+**An ability in motion** ("View" of an ability) plays its effects at the times of its record. Times that were worked out have a "?" and can be changed, effects can be left out, and
+projectiles fly with the speed of the record, with the same mark. What depends on a condition is shown as if it were true. The figures do not play the animations.
+
+**Compare** puts up to four effects beside each other, with one clock and one camera.
+
 **Draft a power** fills an `.ability` file ([Expanded Force powers](features/EXPANDED_FORCE_POWERS.md)) with what the record says and names what is open. The keys, their
-ranges and their rules are read from `bg_expforce.c` each time, so a new key is known at once. Damage and healing are never taken from the source. A draft with
+ranges and their rules are read from `bg_expforce.c` each time, so a new key is known at once. Whether the values fit together is said by the game's own `CheckAbility`, which
+the page reads and runs on the draft (`check.py`). Damage and healing are never taken from the source. A draft with
 open values is saved as `.ability.txt`, which the game does not read. An effect of the draft that the game does not have is named. The last word has `expforce validate` in the game.
 
 **Collections** hold effects and abilities, with a short name and a note for each. They can be made from a search, for example all abilities of a class. The file
@@ -110,9 +128,10 @@ that it starts are named in `workspace.json`, never in a request; the number of 
 |---|---|
 | `config.py`, `jobs.py`, `server.py` | `workspace.json`; long work, one at a time, with progress and a stop, which never outlives the server; the guard and the addresses |
 | `catalog.py` | makes `cache/workspace/workspace.sqlite` out of the index and the other sources, and searches in it |
-| `effect.py`, `ability.py`, `draft.py` | an effect; a record and its times; a draft and its check |
+| `effect.py`, `ability.py`, `draft.py`, `check.py` | an effect; a record and its times; a draft; the rules of the game for it |
+| `scene.py` | the view: runs of `swfx_tool`, pictures, models and sounds. What it makes stands in `cache/workspace/view`, the runs up to 512 MB |
 | `library.py`, `export.py` | collections and views; packages |
-| `web/` | the page |
+| `web/` | the page; `draw.js` draws a moment with WebGL 2, `view.js` has the clock, the parts and the settings |
 
 An effect can be linked to by its key: `#effect=<16 digits>`, an ability by its number: `#ability=<number>`.
 
@@ -129,4 +148,5 @@ tool. The second command clicks through the page in an installed Edge or Chrome.
 
 ## Not there yet
 
-The 3D view with a time line, pictures of textures, listening to sounds, and comparing three versions of an effect.
+The figures of the view do not play the animations of an ability, and an effect as converted for the game cannot be put beside the original by itself: both come from the same
+code, so a difference could only be in the renderer.

@@ -456,6 +456,7 @@ struct Sprite {
 	float		erode;						// how far the second picture has dissolved it, below 0 = it has none
 	int			order;
 	bool		few;						// its emitter has at most FEW at once: a flash, a glow, an icon. These are never left out
+	int			node;						// the part of the effect that was started: also for what its particles carry
 };
 
 struct Mesh {								// a model: a part of the effect or a particle
@@ -465,6 +466,7 @@ struct Mesh {								// a model: a part of the effect or a particle
 	float		scale[3], color[4];
 	int			order;
 	bool		adds;						// is light: its particle adds itself to what is behind it
+	int			node;						// the part of the effect that was started: also for what its particles carry
 };
 
 // What a model looks like (swfx_model.cpp).
@@ -522,10 +524,12 @@ struct Ribbon {								// what a particle leaves behind; the picture's left side
 	std::vector<Point> points;				// from the particle backwards
 	int			order;
 	bool		few;						// as in Sprite
+	int			node;						// the part of the effect that was started: also for what its particles carry
 };
 struct Lamp {
 	Vec3	pos;
 	float	color[3], range;
+	int		node;
 };
 
 void SmallAt( const unsigned char *grid, float u, float v, float rgba[4] );
@@ -574,6 +578,7 @@ struct Shine {
 	bool	additive, two;
 	Frame	at;									// a box that holds both layers however they turn inside it
 	Vec3	reach;
+	int		node;
 
 	int Passes( const Small *const small[2] ) const;
 	int Drawn( int pass, const Small *const small[2], int *plane = NULL ) const;

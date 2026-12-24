@@ -3,6 +3,7 @@ import { ask, el, fill, fileName, go, later, link, plural, put, query, seconds, 
 import { packAll, rowList, searchBox } from "./browse.js";
 import { drafts } from "./draft.js";
 import { collect, pack } from "./library.js";
+import { abilityView } from "./view.js";
 import { USE, uses } from "./words.js";
 
 const HELP = [
@@ -13,7 +14,7 @@ const HELP = [
   ["effect:si_storm  appearance:cast  animation:lightning", "plays such an effect, appearance or animation"],
   ["use:player  only:companion", "one of its uses, or its only use"],
 ];
-const TABS = { timeline: "What is shown when", rules: "Rules", record: "Effects of the record", draft: "Draft a power" };
+const TABS = { timeline: "What is shown when", view: "View", rules: "Rules", record: "Effects of the record", draft: "Draft a power" };
 
 const facts = f => [f.cast && `cast ${seconds(f.cast)}`, f.channel && `channel ${seconds(f.channel)}`, f.cooldown && `cooldown ${seconds(f.cooldown)}`, f.range && `range ${f.range}`, f.target && f.target.replace(/^tgtRule/, "")].filter(Boolean).join(" \u00b7 ");
 
@@ -58,6 +59,7 @@ function pick(place, tab) {
   const one = place.querySelector(".tab");
   if (!one || !place.about) return;
   if (tab === "draft") drafts(one, place.about);
+  else if (tab === "view") abilityView(one, place.about);
   else fill(one, { timeline, rules, record }[tab](place.about));
 }
 

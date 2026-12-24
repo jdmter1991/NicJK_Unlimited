@@ -1,9 +1,10 @@
 // One effect or particle: what it is, its parts, conditions, files, who names it, its fields as the game has them.
 import { ask, bytes, el, few, fileName, fill, go, later, link, plural, put, query, seconds, table, where } from "./app.js";
 import { collect, pack } from "./library.js";
+import { compareWith, effectView } from "./view.js";
 import { PARTS, states, uses } from "./words.js";
 
-const TABS = { overview: "Overview", parts: "Parts", files: "Files it needs", callers: "Who names it", fields: "Fields", compiled: "Compiled" };
+const TABS = { overview: "Overview", view: "View", parts: "Parts", files: "Files it needs", callers: "Who names it", fields: "Fields", compiled: "Compiled" };
 const EVENTS = { ONFXSTART: "starts", ONFXSTOP: "stops", ONFXTIMEOUT: "ends by its time", ONFXTICK: "goes off", ONTARGETACHIEVED: "reaches its target", ONTARGETINGCOMPLETE: "is done with its target", ONTRANSFORMARCAPEX: "is at the top of its arc",
   ONANIMATIONNOTE: "gets a note of the animation" };
 const STOPS = { HIDE: "gone at once when it stops", FADEOUT: "fades out when it stops" };
@@ -34,6 +35,7 @@ function choose(place, tab) {
 function show(place, o, tab) {
   place.turn = (place.turn || 0) + 1;
   if (tab === "overview") return fill(place, overview(o));
+  if (tab === "view") return void effectView(place, o);
   if (tab === "parts") return fill(place, parts(o));
   if (tab === "files") return later(place, () => ask(`/api/effect/${o.key}/tree`), tree);
   if (tab === "callers") return later(place, () => ask(`/api/effect/${o.key}/callers`), callers);
@@ -47,7 +49,7 @@ function head(o) {
     o.other_name && el("p", null, "Inside the file it is called ", el("q", null, o.display), ". That is only a name somebody left there: the path is what counts."),
     !o.path && o.display && el("p", null, "Inside the file it is called ", el("q", null, o.display), "."),
     el("div.tags", null, uses(o.use, o.sure), states(o.support)),
-    o.kind === "fxspec" && el("div.actions", null, el("button", { onclick: () => collect([{ effect: o.key }], fileName(o.path || o.display || "").replace(/\.fxspec$/, "")) }, "Add to a collection\u2026"),
+    o.kind === "fxspec" && el("div.actions", null, el("button", { onclick: () => collect([{ effect: o.key }], fileName(o.path || o.display || "").replace(/\.fxspec$/, "")) }, "Add to a collection\u2026"), el("button", { title: "Beside other effects, with one clock", onclick: () => compareWith(o.key) }, "Compare"),
       el("button", { disabled: !o.path, title: o.path ? "" : "The packer needs its path", onclick: () => pack([{ effect: o.key }], fileName(o.path).replace(/\.fxspec$/, "")) }, "Make a package\u2026")));
 }
 

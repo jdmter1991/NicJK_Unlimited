@@ -10,9 +10,9 @@ from __future__ import annotations
 import glob
 import os
 import re
-from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
-from . import RESERVED, Refused, ability, catalog, library
+from . import RESERVED, Refused, ability, catalog, check as game, library
 
 UNIT = 310                              # game units in a SWTOR unit (docs/swtorfx.md)
 ID = re.compile(r"[a-z0-9_]+\Z")
@@ -69,7 +69,12 @@ class Rules:
         self.cosmetics = names.get("cosmeticNames", ())
         marks = set(re.findall(r'"(\w+)"', _body(source, "static qboolean IsMark")))
         self.marks = tuple(m for m in ("src", "calc", "nicjk") if m in marks) + tuple(sorted(marks - {"src", "calc", "nicjk"}))
-        self.checks = re.findall(r'ParseMsg\( ps, qtrue, "([^"]*)"', _body(source, "static void CheckAbility"))
+        try:
+            self.program: Optional[game.Program] = game.Program(source, header)
+            self.program.function("CheckAbility")
+            self.unknown = ""
+        except (game.Unread, RecursionError) as x:
+            self.program, self.unknown = None, str(x)
         look = _body(source, "static void ParseVisual")
         self.look = set(re.findall(r'Q_stricmp\(\s*key,\s*"(\w+)"', look))         # the words in a visual that are no place
         self.profile = set(re.findall(r'Q_stricmp\(\s*key,\s*"(\w+)"', _body(source, "static void ParseProfile")))
@@ -79,9 +84,9 @@ class Rules:
         param = {n: size(s) for n, s in re.findall(r"\b(\w+)\[(\w+)\]", _body(header, "typedef struct expForceParam_s"))}
         self.param = param.get("name", 32), param.get("value", 64)
         # what hurts and what helps, by the keys: the game's source has the names of its own variables
-        keys = {v: k for k, v in re.findall(r'\{\s*"(\w+)",\s*\w+,\s*OFS\(\s*(\w+)', table)}
+        self.variables = keys = {v: k for k, v in re.findall(r'\{\s*"(\w+)",\s*\w+,\s*OFS\(\s*(\w+)', table)}
         said = lambda word: tuple(keys[v] for v in re.findall(r"d->(\w+)", (re.search(word + r"\s*=([^;?]*)", _body(source, "static void CheckAbility")) or " _")[1]) if v in keys)
-        self.hurts, self.helps = said("hostile") or HURTS, said("kindly") or HELPS
+        self.hurts, self.helps = said("hostile") or ("damage",), said("kindly") or ("heal",)
         ticks = re.search(r"#define\s+MAX_EXPFORCE_TICKS\s+(\d+)", header)
         self.ticks = int(ticks[1]) if ticks else 64
 
@@ -100,7 +105,7 @@ class Rules:
 
     def unchecked(self) -> List[str]:
         """The rules of the game that this file does not know."""
-        return [c for c in self.checks if c not in CHECKS] + [f"'{w}' in a visual" for w in sorted(self.look - {"beam", "moves", "hand", "again", "stop", "param", "fallback"})]
+        return ([f"whether the values fit together ({self.unknown})"] if self.unknown else []) + [f"'{w}' in a visual" for w in sorted(self.look - {"beam", "moves", "hand", "again", "stop", "param", "fallback"})]
 
     def wrong(self, f: Field, value: str) -> str:
         """What is wrong with a value, "" when the game takes it."""
@@ -301,78 +306,54 @@ def good_id(name: str, rules: Rules) -> bool:
     return bool(ID.match(name)) and len(name) < rules.id_size
 
 
-class _Values:
-    """The values of a power for the rules of CheckAbility, with what the game takes when a key is not there."""
-
-    def __init__(self, b: Block, rules: Rules):
-        self.rules, self.v = rules, b.values
-
-    def n(self, key: str, default: float = 0) -> float:
-        return float(self.v.get(key, default))
-
-    def w(self, key: str, default: str = "") -> str:
-        return self.v.get(key, default).lower()
-
-    @property
-    def users(self) -> bool:
-        return any(x not in ("any", "none") for x in self.w("users").split())
-
-    @property
-    def ticks(self) -> int:
-        tick = int(self.n("tick_ms"))
-        return 0 if tick <= 0 or self.n("channel_ms") < self.n("first_tick_ms") else 1 + int(self.n("channel_ms") - self.n("first_tick_ms")) // tick
+# what the game takes for a key that is not there, when it is not 0 (ParseAbility)
+_FIRST = {"kind": -1, "power": -1, "arc": 360.0, "aim": 30.0, "maxTargets": 1, "charges": 1}
 
 
-def _real(d: _Values) -> bool:
-    return bool(d.w("kind")) and d.w("kind") != "cinematic"
+def _hits(text: str, most: int) -> Tuple[int, int]:
+    """How many blows and their damage together, as ReadHits: (0, 0) for no such list."""
+    rows = [re.fullmatch(r"(\d{1,5})@(\d{1,5})", x, re.A) for x in text.split(" ") if x]
+    if not rows or None in rows or len(rows) > most or text.startswith(" "):
+        return 0, 0
+    hurts, at = [int(m[1]) for m in rows], [int(m[2]) for m in rows]
+    right = at[0] == 0 and at[-1] <= 10000 and all(b >= a + 50 for a, b in zip(at, at[1:])) and all(1 <= h <= 10000 for h in hurts)
+    return (len(rows), sum(hurts)) if right else (0, 0)
 
 
-_no_channel = lambda d: d.n("channel_ms") <= 0 or d.n("tick_ms") <= 0 or d.n("first_tick_ms") > d.n("channel_ms")
-# The rules of CheckAbility by the text that the game prints: true when the power breaks it. Only those that the game's source still has are asked.
-HURTS, HELPS = ("damage", "damage_tick", "damage_over", "stun_ms", "root_ms", "slow_ms"), ("heal", "heal_tick", "heal_over", "shield")
-
-
-def _over(d: "_Values") -> bool:
-    """Whether what goes on after the hit (over_ms and the rest) does not fit together."""
-    whole, tick, does = d.n("over_ms"), d.n("over_tick_ms"), bool(d.n("damage_over") or d.n("heal_over"))
-    return tick < 100 or tick > whole or not does or whole // tick > d.rules.ticks if whole else bool(tick or does)
-
-
-CHECKS: Dict[str, Callable[[_Values], bool]] = {
-    "%s has no name": lambda d: not d.w("name"),
-    "%s has no kind": lambda d: not d.w("kind"),
-    "%s is cinematic: it cannot have a cost, a cooldown, damage or healing":
-        lambda d: d.w("kind") == "cinematic" and any(d.n(k) for k in ("cost", "cost_tick", "cooldown_ms", *d.rules.hurts, *d.rules.helps)),
-    "%s has no speed": lambda d: d.w("kind") in ("cinematic", "projectile") and d.n("speed") <= 0 and not d.n("flight_ms"),
-    "%s has no users": lambda d: _real(d) and not d.users,
-    "%s has no power: whose rules does it follow (duels, absorb, forbidden powers)": lambda d: _real(d) and not d.w("power"),
-    "%s has no range": lambda d: _real(d) and d.w("target", "enemy") != "self" and d.n("range") <= 0,
-    "%s is a channel: it needs channel_ms and tick_ms, and its first tick inside them": lambda d: d.w("kind") == "channel" and _no_channel(d),
-    "%s has %d ticks, %d is the most": lambda d: d.w("kind") == "channel" and not _no_channel(d) and d.ticks > d.rules.ticks,
-    "%s is a channel: it needs damage_tick and heal_tick": lambda d: d.w("kind") == "channel" and bool(d.n("damage") or d.n("heal")),
-    "%s is a channel: its target cannot be aim": lambda d: d.w("kind") == "channel" and d.w("target") == "aim",
-    "%s is no channel, it cannot have channel_ms, damage_tick, heal_tick or cost_tick":
-        lambda d: _real(d) and d.w("kind") != "channel" and any(d.n(k) for k in ("channel_ms", "damage_tick", "heal_tick", "cost_tick")),
-    "%s has no cast_ms": lambda d: d.w("kind") == "cast" and not d.n("cast_ms"),
-    "%s would hurt a friend or heal an enemy":
-        lambda d: _real(d) and any(d.n(k) for k in (d.rules.helps if d.w("target", "enemy") in ("enemy", "aim") else d.rules.hurts)),
-    "%s: over_ms, over_tick_ms (100 or more) and damage_over or heal_over belong together, with %d ticks at most": lambda d: _real(d) and _over(d),
-    "%s: slow and slow_ms belong together": lambda d: _real(d) and bool(d.n("slow")) != bool(d.n("slow_ms")),
-    "%s: shield and shield_ms belong together, shield_lock_ms needs them":
-        lambda d: _real(d) and (bool(d.n("shield")) != bool(d.n("shield_ms")) or bool(d.n("shield_lock_ms")) and not d.n("shield")),
-    "%s: range_min must be below range, and it is only for enemy and aim":
-        lambda d: _real(d) and d.n("range_min") > 0 and (d.n("range_min") >= d.n("range") or d.w("target", "enemy") not in ("enemy", "aim")),
-    "%s: charges need cooldown_ms, together an hour at most, and no group":
-        lambda d: _real(d) and d.n("charges") > 1 and (not d.n("cooldown_ms") or bool(d.w("group")) or d.n("charges") * d.n("cooldown_ms") > 3600000),
-    "%s: status_break_ms needs stun_ms or root_ms": lambda d: _real(d) and bool(d.n("status_break_ms")) and not d.n("stun_ms") and not d.n("root_ms"),
-}
+def _struct(b: Block, rules: Rules) -> Dict[str, object]:
+    """The values of a power as the game has them after reading."""
+    d: Dict[str, object] = {"id": b.name}
+    for name, key in rules.variables.items():
+        f, given = rules.fields[key], b.values.get(key)
+        if f.type == "STRING":
+            d[name] = given or ""
+        elif given is None:
+            d[name] = _FIRST.get(name, 0.0 if f.type == "FLOAT" else 0)
+        elif f.type == "NAME":
+            d[name] = next((i for i, n in enumerate(f.names) if n.lower() == given.lower()), 0)
+        elif f.type == "BITS":
+            d[name] = sum(1 << i for i, n in enumerate(f.names) if n.lower() in given.lower().split())
+            if not d[name] and set(given.lower().split()) - {"any", "none"}:
+                d[name] = 1
+        else:
+            d[name] = float(given) if f.type == "FLOAT" else int(given)
+    d["hitCount"] = 1
+    if d.get("hits"):
+        d["hitCount"], sum_ = _hits(str(d["hits"]), rules.program.constants.get("MAX_EXPFORCE_HITS", 8) if rules.program else 8)
+        d["damage"] = sum_ or d.get("damage", 0)
+    return d
 
 
 def check(b: Block, rules: Rules) -> List[str]:
     """What the game would say about a power whose lines are all right: its values together."""
-    d = _Values(b, rules)
-    said = [m.replace("%s", b.name, 1) for m in rules.checks if m in CHECKS and CHECKS[m](d)]
-    return [(m.replace("%d", str(d.ticks), 1) if m.count("%d") > 1 else m).replace("%d", str(rules.ticks), 1) for m in said]
+    if not rules.program:
+        return []
+    said: List[Tuple[bool, str]] = []
+    try:
+        rules.program.run("CheckAbility", [None, _struct(b, rules)], said)
+    except (game.Unread, TypeError, RecursionError) as x:
+        return [f"the page cannot tell whether the values fit together: {x}"]
+    return [m for wrong, m in said if wrong]
 
 
 def taken(config, rules: Rules) -> Dict[str, str]:

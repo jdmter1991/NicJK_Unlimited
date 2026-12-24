@@ -334,6 +334,8 @@ def projectile_speed(record: dict) -> Tuple[float, str]:
 
 def timeline(kept: dict, cat, distance: float = 1.0) -> dict:
     r = kept["record"]
+    if "fields" not in r:
+        raise Refused("this number belongs to something else than an ability", 404, "no-ability")
     fields = r["fields"]
     problems: List[str] = []
     speed, _ = projectile_speed(r)

@@ -103,7 +103,8 @@ struct Instance::Child {
 	uint32_t	from;							// the emitter that its particle goes along with, or 0
 	Vec3		pos, vel;						// of the particle at its birth, as in Bit
 	ticks_t		born, end;						// end: when the particle dies; 0 = it lives as long as its effect
-	Child( const Graph &g, Library &l, Host &h, const Frame &at, uint32_t seed, int depth ) : anchor( h, at ), run( g, l, anchor, seed, depth ), from( 0 ), born( 0 ), end( 0 ) {
+	int			node;							// the part that its particle belongs to
+	Child( const Graph &g, Library &l, Host &h, const Frame &at, uint32_t seed, int depth ) : anchor( h, at ), run( g, l, anchor, seed, depth ), from( 0 ), born( 0 ), end( 0 ), node( -1 ) {
 		anchor.spans = run.Run().Spans();
 	}
 };
@@ -114,6 +115,7 @@ struct Instance::Source {
 	Frame		aim;							// where that particle is now, or where the emitter began that an emitter emitted
 	Turner		turner;							// of these two; a part is turned as a part
 	int			node;							// the part it belongs to, or -1 for one that began with a particle
+	int			part;							// the same, or that of the particle
 	const Prt	*def, *what;					// the emitter and what it emits; def is NULL when the part names a particle itself
 	Frame		at;								// at the end of the last step
 	ticks_t		start, begin, last, end;		// begin: before its start when it runs up; end: when it stopped emitting
@@ -264,6 +266,7 @@ Instance::Source *Instance::AddSource( int node, const Prt *def, const Frame &at
 	s->id = births;
 	s->emissions = 0;
 	s->level = level;
+	s->part = node;
 	s->space = s->size = Vec3( 1, 1, 1 );
 	s->influence = s->lifeScale = 1;
 	s->Trail( 1 );
@@ -292,6 +295,7 @@ void Instance::Source::Trail( float scale ) {
 
 // What an emitter that begins with one of its particles takes over.
 void Instance::Source::HandOn( Source &to ) const {
+	to.part = part;
 	to.space = space;
 	to.size = size;
 	to.lifeScale = lifeScale;
@@ -571,6 +575,7 @@ void Instance::DrawThrower( const Thrower &t, DrawList &out ) const {
 	fade *= t.in.Num( age, 1, seed, 1 );
 	if ( t.stopped ) fade *= t.out.Num( Sec( last - t.end ), 1, seed, 1 );
 	s.at = effect.Where( t.node );
+	s.node = t.node;
 	for ( int i = 0; i < s.layers; i++ ) {
 		Shine::Layer			&l = s.layer[i];
 		const Thrower::Layer	&v = t.layer[i];
@@ -757,6 +762,7 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 		c.run.limits = limits;
 		if ( effect.Param( "NICJK_AIM" ) ) c.run.effect.SetParam( "NICJK_AIM", effect.Param( "NICJK_AIM" ) );
 		if ( weapon >= 0 ) c.run.effect.SetParam( "WEAPONCOLOR", effect.Param( "WEAPONCOLOR" ) );
+		c.node = s.part;
 		c.from = s.Linked() ? s.id : 0;
 		c.pos = c.from ? off : f.pos;
 		c.vel = c.from ? vel : Turn( at, Each( vel, s.space ) );
@@ -950,6 +956,7 @@ void Instance::DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &
 		for ( int i = 0; i < 2; i++ ) Vec( edge[i], 0, b.life, Mix( b.seed, F_TRAIL + 1 + 2 * r + i ), e[i] );
 		rb.def = w;
 		rb.few = s.Few();
+		rb.node = s.part;
 		rb.order = s.node >= 0 ? (int)FieldNum( effect.GetGraph().nodes[s.node], "_fxDrawOrder", 0 ) : 0;
 		for ( size_t i = way.size(); i-- > 0; ) {
 			const Bit::Piece &p = way[i];
@@ -1264,6 +1271,11 @@ static Vec3 SizeAlong( const Vec3 &k, const Frame &space, const Frame &f ) {
 	return Vec3( r[0], r[1], r[2] );
 }
 
+// What an effect that a particle started has drawn counts for the part of that particle.
+template<class T> static void Mark( std::vector<T> &all, size_t from, int node ) {
+	for ( ; from < all.size(); from++ ) all[from].node = node;
+}
+
 void Instance::Draw( DrawList &out ) const {
 	for ( size_t i = 0; i < sources.size(); i++ ) {
 		const Source	&s = *sources[i];
@@ -1308,6 +1320,7 @@ void Instance::Draw( DrawList &out ) const {
 				g.scale[0] = z.x * u * along.x; g.scale[1] = z.y * u * along.y; g.scale[2] = z.z * u * along.z;
 				memcpy( g.color, color, sizeof( color ) );
 				g.adds = w->adds;
+				g.node = s.part;
 				out.meshes.push_back( g );
 				continue;
 			}
@@ -1325,6 +1338,7 @@ void Instance::Draw( DrawList &out ) const {
 			if ( ( p.width == 0 || p.height == 0 ) || color[3] <= 0 ) continue;
 			p.def = w;
 			p.few = s.Few();
+			p.node = s.part;
 			p.pos = pos;
 			p.facing = w->facing;
 			p.roll = b.roll;
@@ -1387,6 +1401,7 @@ void Instance::Draw( DrawList &out ) const {
 		Mesh g;
 		g.def = NULL;
 		g.adds = false;
+		g.node = m.node;
 		g.model = m.model.c_str();
 		g.at = effect.Where( m.node );
 		g.order = (int)FieldNum( effect.GetGraph().nodes[m.node], "_fxDrawOrder", 0 );
@@ -1410,10 +1425,20 @@ void Instance::Draw( DrawList &out ) const {
 		l.range = v.Parse( n.Value( "_fxRange" ), NULL ) ? v.Num( age, 1, seed, 1 ) : 1;
 		l.pos = effect.Where( (int)i ).pos;
 		for ( int q = 0; q < 3; q++ ) l.color[q] = c[q] * power;
+		l.node = (int)i;
 		if ( power > 0 && l.range > 0 ) out.lamps.push_back( l );
 	}
 	for ( size_t i = 0; i < throwers.size(); i++ ) DrawThrower( *throwers[i], out );
-	for ( size_t i = 0; i < children.size(); i++ ) children[i]->run.Draw( out );
+	for ( size_t i = 0; i < children.size(); i++ ) {
+		const size_t from[6] = { out.sprites.size(), out.strips.size(), out.meshes.size(), out.ribbons.size(), out.lamps.size(), out.shines.size() };
+		children[i]->run.Draw( out );
+		Mark( out.sprites, from[0], children[i]->node );
+		Mark( out.strips, from[1], children[i]->node );
+		Mark( out.meshes, from[2], children[i]->node );
+		Mark( out.ribbons, from[3], children[i]->node );
+		Mark( out.lamps, from[4], children[i]->node );
+		Mark( out.shines, from[5], children[i]->node );
+	}
 }
 
 } // namespace swfx
