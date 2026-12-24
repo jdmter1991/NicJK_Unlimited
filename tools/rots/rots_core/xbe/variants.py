@@ -141,29 +141,78 @@ def _borrow(program, tables, clips, name, source, move, slot):
     tables['attack'][name.lower()] = {**mine, 'rows': mine['rows'] + row}
     sets = [{**one, 'moves': {move: number}, 'rules': [rule for rule in one['rules'] if rule['Move'] == '!' or number in rule['Move'].split(',')]}
             for one in tables['react'][source.lower()] for number in [one['moves'].get(move)] if number]
-    if len(row) != 1 or not sets:
+    if len(row) != 1 or not sets and not move.endswith('_GU'):                  # out of a guard no stroke has reactions of its own
         raise FormatError('%s: the tables of the game do not have %s' % (name, move))
     tables['react'].setdefault(name.lower(), []).extend(sets)
 
 
-def _spinning_slash(program, tables, clips):
-    """Both combos of the Chancellor that ended with Cin Drallig's turn on the knee end with Dooku's turn with the back to the enemy."""
-    info, seen = program['classes'][CHANCELLOR], {}
-    old = _sequence(program, _KNEELING, CHANCELLOR)
-    old['classes'].remove(CHANCELLOR)
-    info['slots'] = [one for one in info['slots'] if one[1] != _KNEELING]
-    _borrow(program, tables, clips, CHANCELLOR, 'Dooku', _SLASH, old['slot'])
-    before = _sequence(program, 'SFL_Cin', CHANCELLOR)
-    before['classes'].remove(CHANCELLOR)
-    new = {**copy.deepcopy(before), 'classes': [CHANCELLOR]}
-    for event in new['events']:
+def _replace(program, tables, clips, name, changes):
+    """changes: {move of the class: (whose, move that takes its place)}. The new one gets the slot of the old, and all ways to the old one
+    lead to it. Moves that the class shares with others are copied before anything in them changes."""
+    names = {old: new for old, (_, new) in changes.items()}
+    swap = _swap([(['seq', old], ['seq', new]) for old, new in names.items()], {})
+    for old, (source, new) in changes.items():
+        gone = _sequence(program, old, name)
+        gone['classes'].remove(name)
+        info = program['classes'][name]
+        info['slots'] = [one for one in info['slots'] if one[1] != old]
+        _borrow(program, tables, clips, name, source, new, gone['slot'])
+    for one in [s for s in program['sequences'] if name in s['classes']]:
+        events = _changed(one['events'], swap)
+        if events != one['events']:
+            _own_copy(program, one, name)['events'] = events
+    info['handlers'] = _changed(info['handlers'], swap)
+    info['subs'] = [{**one, 'to': names.get(one['to'], one['to'])} for one in info.get('subs', ())]     # names that all classes share
+
+
+def _own_copy(program, one, name):
+    if one['classes'] == [name]:
+        return one
+    one['classes'].remove(name)
+    program['sequences'].append({**copy.deepcopy(one), 'classes': [name]})
+    return program['sequences'][-1]
+
+
+def _follow(program, name, move, ways):
+    """What may follow a borrowed stroke: ways {(button, target)} instead of what its owner does with these buttons.
+    ways: [(step, button, how long the button counts, move, blend, start)]"""
+    one = _own_copy(program, _sequence(program, move, name), name)
+    pressed = lambda button, ticks: ['call', '178070', ['button', button], ticks]
+    offers = [e for e in one['events'] if isinstance(e['on'], int) and e['on'] > 0 and e.get('do') == 'offer']
+    old = [e for e in offers if e['input'][2] in (['button', 'FAST'], ['button', 'STRONG'])]
+    if not old:
+        raise FormatError('%s: what follows %s is not where it was expected' % (name, move))
+    new = [{'on': step, 'do': 'offer', 'at': old[0].get('at', []), 'fn': old[0].get('fn'), 'input': pressed(button, ticks), 'to': ['seq', to],
+            'blend': blend, 'start': start, 'flags': 1, 'speed': 1.0} for step, button, ticks, to, blend, start in ways]
+    # the events stand in the order of the steps
+    rest = [e for e in one['events'] if e not in old]
+    for event in new:
+        at = max([i for i, e in enumerate(rest) if not isinstance(e['on'], int) or e['on'] <= event['on']], default=-1)
+        rest.insert(at + 1, event)
+    one['events'] = rest
+
+
+# the strong strokes of the Chancellor while he stands. Cin Drallig's are Mace Windu's: smashes that end on the floor or on the knee.
+_STRONG = {'SSO_Cin': ('Anakin', 'SSO_Delayed_Smash'), 'SSO_Cin_GU': ('Anakin', 'SSO_Delayed_Smash_GU'),
+           'SSL_Cin': ('Anakin', 'SSL_Left_Spin_Slice'), 'SSE_Cin': ('Dooku', 'SSE_Mid_Right_Spin')}
+
+
+def _chancellors_strokes(program, tables, clips):
+    """Dooku's turn with the back to the enemy ends both combos that ended with a turn on the knee; the strong ones are two of Anakin's and one of Dooku's. The combos are the same as before, and so is what a charged stroke becomes."""
+    for event in _own_copy(program, _sequence(program, 'SFL_Cin', CHANCELLOR), CHANCELLOR)['events']:
         if event.get('to') == ['seq', _KNEELING]:
-            event.update(to=['seq', _SLASH], blend=3, start=3)              # as Dooku's stroke before it hands over to it
-            seen[event['on']] = 1
-    if len(seen) != 2:
-        raise FormatError('%s: the ways to %s are not where they were expected' % (CHANCELLOR, _KNEELING))
-    program['sequences'].append(new)
-    info['handlers'] = _changed(info['handlers'], _swap([(['seq', _KNEELING], ['seq', _SLASH])], {}))
+            event.update(blend=3, start=3)                                      # as Dooku's stroke hands over to the turn
+    _replace(program, tables, clips, CHANCELLOR, {_KNEELING: ('Dooku', _SLASH), **_STRONG})
+    first, guarded, second, third = (new for _, new in _STRONG.values())
+    for move in first, guarded:
+        one = _sequence(program, move, CHANCELLOR)
+        charged = [e for e in one['events'] if e.get('do') == 'branch' and e['to'][1].startswith('Fury_Attack')]
+        if len(charged) != 1:
+            raise FormatError('%s: what the charged %s becomes is not where it was expected' % (CHANCELLOR, move))
+        charged[0].update(to=['seq', 'ValorAtk2_Cin'], blend=8, start=3)        # held down, his own great stroke
+        fast = [(3, 'FAST', 12, 'SFL_Cin', 8, 3)] if move == first else []      # out of the guard Cin Drallig has only the strong one
+        _follow(program, CHANCELLOR, move, [(2, 'STRONG', 20, second, 3, 3), *fast, (3, 'STRONG', 1, second, 3, 3)])
+    _follow(program, CHANCELLOR, second, [(1, 'STRONG', 10, third, 3, 3), (2, 'STRONG', 1, third, 3, 3)])
 
 
 def _chancellor(program, tables, clips):
@@ -183,7 +232,7 @@ def _chancellor(program, tables, clips):
         ways[0].update(to=['seq', _LUNGE], blend=1, start=0)                # as Anakin's own attack hands over to it
         program['sequences'].append(new)
     _borrow(program, tables, clips, CHANCELLOR, 'Anakin', _LUNGE, _sequence(program, _LUNGE, 'Anakin')['slot'])
-    _spinning_slash(program, tables, clips)
+    _chancellors_strokes(program, tables, clips)
 
 
 def _yoda_blocks(program):

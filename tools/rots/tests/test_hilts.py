@@ -60,10 +60,28 @@ class Variants(unittest.TestCase):
             seq('FO_Cin', 'CinDrallig', 5, [way('ValorAtk1_Cin')]), seq('FO_Cin_GU', 'CinDrallig', 6, [way('ValorAtk1_Cin')]),
             seq(variants._LUNGE, 'Anakin', 718), seq(variants._KNEELING, 'CinDrallig', 668), seq(variants._SLASH, 'Dooku', 676),
             seq('SFL_Cin', 'CinDrallig', 9, [strong(1), strong(2)])]}
+        # the strong strokes: Cin Drallig's and those of Anakin that the Chancellor gets instead
+        press = lambda step, button, to: {'on': step, 'do': 'offer', 'input': ['call', '178070', ['button', button], 10], 'to': ['seq', to], 'blend': 4, 'start': 10}
+        fury = {'on': 'frames', 'do': 'branch', 'to': ['seq', 'Fury_Attack_Whirlwind'], 'blend': 0, 'start': 0}
+        after = {'SSO_Cin': 'SSL_Cin', 'SSO_Cin_GU': 'SSL_Cin', 'SSL_Cin': 'SSE_Cin', 'SSE_Cin': None}
+        for number, (old, (owner, new)) in enumerate(variants._STRONG.items()):
+            self.program['sequences'] += [
+                seq(old, 'CinDrallig', 800 + number, [press(2, 'STRONG', after[old])] if after[old] else []),
+                seq(new, owner, 900 + number, ([fury] if new.startswith('SSO') else []) + [press(0, 'FAST', 'Grab_Attempt')] +
+                    ([press(2, 'FAST', 'other'), press(2, 'STRONG', 'other')] if after[old] else []) + [press(2, 'STUN', 'ForceLightning')] +
+                    ([press(3, 'STRONG', 'other')] if after[old] else []))]
+            cin['slots'].append([800 + number, old, 1, 'clip'])
+        cin['subs'] = [{'from': 'SSO', 'to': 'SSO_Cin'}]
+        cin['handlers']['StateManager'].append({'to': ['seq', 'SSO_Cin']})
+        self.program['sequences'].append(seq('Cin_Dodge_Left', 'CinDrallig', 850, [press(1, 'STRONG', 'SSO_Cin')]))
         row = {'name': variants._LUNGE}
         self.tables = {'attack': {'anakin': {'rows': [row, {'name': 'x'}]}, 'cindrallig': {'rows': []}, 'dooku': {'rows': [{'name': variants._SLASH}]}},
                        'react': {'anakin': [{'moves': {variants._LUNGE: '3', 'x': '4'}, 'rules': [{'Move': '3,4'}, {'Move': '4'}, {'Move': '!'}]}],
                                  'dooku': [{'moves': {variants._SLASH: '6'}, 'rules': [{'Move': '6'}]}]}}
+        for number, (owner, new) in enumerate(variants._STRONG.values()):
+            self.tables['attack'][owner.lower()]['rows'].append({'name': new})
+            if not new.endswith('_GU'):                                         # as in the game
+                self.tables['react'][owner.lower()][0]['moves'][new] = str(20 + number)
         self.clips = {'clip': SimpleNamespace(hips={'Anakin': 1.0}), 'mace_guard': SimpleNamespace(hips={'Mace': 2.0})}
 
     def test_chancellor(self):
@@ -72,7 +90,8 @@ class Variants(unittest.TestCase):
             variants.add(self.program, self.tables, self.clips)
         self.assertEqual(self.program['classes'][variants.DARK_CIN]['index'], 4)
         self.assertEqual(self.program['classes'][variants.CHANCELLOR]['parent'], variants.DARK_CIN)
-        ways = {c: [s['events'][0]['to'][1] for s in self.program['sequences'] if c in s['classes'] and s['events']] for c in self.program['classes']}
+        ways = {c: [s['events'][0]['to'][1] for s in self.program['sequences'] if c in s['classes'] and s['events'] and s['name'].startswith(('FO_', 'SFL_'))]
+                for c in self.program['classes']}
         self.assertEqual(ways[variants.CHANCELLOR], [variants._LUNGE] * 2 + [variants._SLASH])
         self.assertEqual(ways['CinDrallig'], ['ValorAtk1_Cin'] * 2 + [variants._KNEELING])          # nobody else changes
         self.assertEqual(ways[variants.DARK_CIN], ['ValorAtk1_Cin'] * 2 + [variants._KNEELING])
@@ -82,10 +101,32 @@ class Variants(unittest.TestCase):
         self.assertIn([668, variants._SLASH, 1, 'clip'], self.program['classes'][variants.CHANCELLOR]['slots'])
         self.assertEqual(self.program['classes']['CinDrallig'], before['classes']['CinDrallig'])
         self.assertEqual([s[3] for s in self.program['classes'][variants.CHANCELLOR]['slots'][:3]], ['clip', 'mace_guard', 'c'])       # stands, guards
-        self.assertEqual([s[3] for s in self.program['classes'][variants.DARK_CIN]['slots']], ['c'] * 3 + ['clip'])
+        self.assertEqual([s[3] for s in self.program['classes'][variants.DARK_CIN]['slots']], ['c'] * 3 + ['clip'] * 5)
         self.assertEqual(self.clips['mace_guard'].hips[variants.CHANCELLOR], 2.0)
-        self.assertEqual([len(s['rules']) for s in self.tables['react']['chancellor']], [2, 1])
+        self.assertEqual([len(s['rules']) for s in self.tables['react']['chancellor']], [2, 1, 1, 1, 0])
         self.assertEqual(self.tables['attack']['cindrallig']['rows'], [])
+
+    def test_strong_strokes(self):
+        before = copy.deepcopy([s['events'] for s in self.program['sequences'] if s['classes'][0] in ('Anakin', 'Dooku') and s['slot'] >= 900])
+        with mock.patch.object(variants, '_lightning', side_effect=lambda code: code):
+            variants.add(self.program, self.tables, self.clips)
+        his = {s['name']: s for s in self.program['sequences'] if variants.CHANCELLOR in s['classes']}
+        to = lambda name: [(e['on'], e['input'][2][1], e['to'][1]) for e in his[name]['events'] if e['do'] == 'offer']
+        grab, stun = (0, 'FAST', 'Grab_Attempt'), (2, 'STUN', 'ForceLightning')
+        first, guarded, second, third = (new for _, new in variants._STRONG.values())
+        self.assertEqual(sorted(to(first)), sorted([grab, (2, 'STRONG', second), stun, (3, 'FAST', 'SFL_Cin'), (3, 'STRONG', second)]))
+        self.assertEqual(sorted(to(guarded)), sorted([grab, (2, 'STRONG', second), stun, (3, 'STRONG', second)]))
+        self.assertEqual(sorted(to(second)), sorted([grab, (1, 'STRONG', third), stun, (2, 'STRONG', third)]))
+        self.assertEqual(sorted(to(third)), sorted([grab, stun]))
+        for name in first, guarded, second, third:
+            steps = [e['on'] for e in his[name]['events'] if isinstance(e['on'], int)]
+            self.assertEqual(steps, sorted(steps))
+        self.assertEqual([e['to'][1] for n in (first, guarded) for e in his[n]['events'] if e['do'] == 'branch'], ['ValorAtk2_Cin'] * 2)
+        self.assertEqual(to('Cin_Dodge_Left'), [(1, 'STRONG', first)])
+        self.assertEqual(self.program['classes'][variants.CHANCELLOR]['handlers']['StateManager'], [{'to': ['seq', first]}])
+        self.assertFalse(set(variants._STRONG) & set(his))
+        self.assertEqual([self.program['classes'][c]['subs'][0]['to'] for c in (variants.CHANCELLOR, 'CinDrallig')], [first, 'SSO_Cin'])
+        self.assertEqual([s['events'] for s in self.program['sequences'] if s['classes'][0] in ('Anakin', 'Dooku') and s['slot'] >= 900], before)
 
     def test_dark_anakin(self):
         before = copy.deepcopy(self.program['classes']['Anakin'])

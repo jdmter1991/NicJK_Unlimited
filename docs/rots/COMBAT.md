@@ -162,5 +162,7 @@ original contains both; its duels, and so the recordings, have only the stun.
 original can confirm them. `CinDralligDark` is Cin Drallig with lightning in place of stun. The Chancellor (`rots_palpatine_grey`) fights the
 same way, and his charged fast attack while he moves forward is Anakin's leap with a turn;
 standing he has the quick strikes. Where Cin Drallig's standing combos end with a turn on the knee (fast, fast, strong and strong, fast,
-strong), his end with Dooku's turn with the back to the enemy. He stands as Anakin does and guards himself as Mace Windu does, with the blade level beside the shoulder. His lightsaber is his own,
+strong), his end with Dooku's turn with the back to the enemy. His three standing strong strokes are Anakin's delayed smash, Anakin's
+left spin slice and Dooku's right spin, with the damage they have there; the first is also his attack out of a guard, after a Force pull
+and from the ground. The combos and the charged strong attack are still Cin Drallig's. He stands as Anakin does and guards himself as Mace Windu does, with the blade level beside the shoulder. His lightsaber is his own,
 `rots_chancellor_red`: the hilt of the saber pack `saber_sidious_hd` (hero version) if `rots.py hilts` was given that pack, else Anakin's. The game has a body and a class for Palpatine, but that class cannot attack.
