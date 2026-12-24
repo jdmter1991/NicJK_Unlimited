@@ -4,6 +4,7 @@ python tools/swtorfx/tests/workspace_page.py        needs an installed Edge or C
 It is not found by "unittest discover" on purpose: it starts a browser. The browser is spoken to over its debugging port on 127.0.0.1.
 """
 import base64
+import contextlib
 import http.client
 import json
 import os
@@ -17,11 +18,16 @@ import time
 import unittest
 from unittest import mock
 
+import numpy as np
+
 import test_workspace_data as data
-from swtorfx.workspace import export, server
+import test_workspace_scene as scenes
+from swtorfx import model
+from swtorfx.workspace import export, scene, server
 
 PLACES = [os.environ.get("BROWSER", "")] + [os.path.join(os.environ.get(root, ""), exe) for root in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")
                                             for exe in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe")]
+PIXEL = model.png(np.ones((1, 1, 4)), False)                                          # a white one
 EXE = next((p for p in PLACES if p and os.path.isfile(p)), "")
 
 
@@ -242,6 +248,70 @@ class Page(Browsed):
             b.click(tab, ".tabs button")
             b.until(f"document.querySelector('.detail .tab').innerText.toLowerCase().includes({json.dumps(words)})")
         self.assertIn("tab=compiled", b.js("location.hash"))
+
+    STATE = "[...document.querySelectorAll('*')].find(e => e.view)?.view.state"
+
+    @contextlib.contextmanager
+    def made_up_runs(self):
+        s = self.app.scenes
+        real = s._files
+
+        def files(key):
+            first, made, total = real(key)
+            made["materials"]["m"] = ["0" * 16, "SRCALPHA", "INVSRCALPHA"]
+            return first, made, total
+        with mock.patch.object(s, "_files", files), scenes.with_tool(self.app.config, __file__), mock.patch.object(s, "_draw", scenes.lines), \
+             mock.patch.object(s, "picture", lambda k: scene.Raw(PIXEL, "image/png")):
+            yield
+            self.go("#area=status")
+            self.browser.until("!document.querySelector('canvas')")
+
+    def test_the_view(self):
+        b = self.browser
+        with self.made_up_runs():
+            self.go(f"#area=effects&effect={data.key(data.STORM)}&tab=view")
+            b.until(f"{self.STATE}?.loaded === 1 && {self.STATE}.counts[0].quads === 2")
+            self.assertEqual(b.js(self.STATE)["counts"][0], {"sprites": 1, "arcs": 1, "ribbons": 0, "models": 0, "lights": 1, "projectors": 0, "quads": 2})
+            self.assertAlmostEqual(b.js(self.STATE)["whole"], 4, 3)
+            b.click("Pause")
+            at = b.js(self.STATE)["t"]
+            b.click("\u203a", ".player button")
+            b.until(f"{self.STATE}.t > {at}")
+            lit = "(() => { const c = document.querySelector('.stage canvas'), d = document.createElement('canvas'); d.width = c.width; d.height = c.height; const g = d.getContext('2d'); g.drawImage(c, 0, 0); return g.getImageData(0, 0, c.width, c.height).data.reduce((n, v, i) => n + (i % 4 < 3 && v > 240), 0); })()"
+            b.until(f"{self.STATE}.waiting === 0")
+            seen = b.js(lit)
+            self.assertGreater(seen, 100)                                    # the made-up picture is white
+            for words in ("sky", "lamp", "roar", "target's tail"):
+                self.assertIn(words, b.text(".player"))
+            b.click("Not", ".player .steps button")                          # without the first part, the one that draws
+            b.until(f"{self.STATE}.counts[0].quads === 0")
+            self.assertLess(b.js(lit), seen / 10)
+            b.click("Show all of them")
+            b.until(f"{self.STATE}.counts[0].quads === 2")
+            self.assertTrue(b.js("document.querySelector('.badge').hidden"))
+            b.click("The stage", "summary")
+            b.js("(() => { const e = document.querySelector('.settings input[type=text]'); e.value = 'vfx_hand_left:vfx_chest:3'; e.dispatchEvent(new Event('change')); })()")
+            b.until("document.querySelector('.badge')?.checkVisibility() && document.querySelector('.badge').textContent.includes('not from the effect')")
+
+    def test_a_comparison(self):
+        b = self.browser
+        with self.made_up_runs():
+            self.go(f"#area=effects&effect={data.key(data.STORM)}")
+            b.js("sessionStorage.clear()")
+            b.click("Compare", ".actions button")
+            b.until(f"{self.STATE}?.loaded === 1")
+            b.write(".compare input[type=search]", "blast")
+            b.click("/art", ".compare li button")
+            b.until(f"{self.STATE}?.loaded === 2 && document.querySelectorAll('.stage canvas').length === 2")
+            b.click("\u00d7", ".compare figcaption button")
+            b.until(f"{self.STATE}?.loaded === 1 && document.querySelectorAll('.stage canvas').length === 1")
+
+    def test_an_ability_in_motion(self):
+        b = self.browser
+        with self.made_up_runs():
+            self.go(f"#ability={data.ABILITY}&tab=view")
+            b.until(f"{self.STATE}?.loaded > 0 && {self.STATE}.counts[0].quads > 0")
+            self.assertEqual(b.js(self.STATE)["errors"], [])
 
     def test_an_ability(self):
         b = self.browser

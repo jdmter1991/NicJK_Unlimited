@@ -3,6 +3,7 @@ import { effects } from "./browse.js";
 import { abilities } from "./abilities.js";
 import { collections, saveView } from "./library.js";
 import { status } from "./status.js";
+import { compare } from "./view.js";
 
 // ---- elements ----
 // el("div.row", {title: "..", onclick: f}, "text", child, [children])
@@ -131,7 +132,7 @@ export async function rebuild() {
 }
 
 // ---- the address: #area=effects&q=..&effect=<key>&tab=.. ----
-const AREAS = { effects: ["Effects", effects], abilities: ["Abilities", abilities], collections: ["Collections", collections], status: ["Status", status] };
+const AREAS = { effects: ["Effects", effects], abilities: ["Abilities", abilities], compare: ["Compare", compare], collections: ["Collections", collections], status: ["Status", status] };
 
 export function where() {
   const w = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));

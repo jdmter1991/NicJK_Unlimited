@@ -452,6 +452,8 @@ from it) or `nicjk` (ours). One without it is an error.
 | `from projectile "<bone>"` | where a carried projectile leaves the caster, a bone name of SWTOR. Without it, or without such a bone: the server's point beside the eye |
 | `flies <speed>` | for a power that hits at once: its `projectile` flies all the same, only to be seen, and the `impact` waits for it |
 | `once <arc or impact>` | not for further victims |
+| `tilt` | of thrown sabers: so many degrees their spin leans to the side, 0 to 90 |
+| `weapon_away caster`, `weapon_away caster <from> <until>`, `weapon_away target` | the saber hangs on his belt while his hands are in the cast, or between two times in ms after its beginning; that of the victim while the power stuns him. Only what you see: the server's saber stays where it is. Sabers only, a gun stays in the hand (SWTOR puts that away too). Not with `cg_expandedForceAnims 0` or `cg_saberHolster 0` |
 | `needs_hit impact` | no impact when a saber or Absorb took all of it |
 | `sound <moment> "<event>" [ms] [caster or target] [loop]` | an event of SWTOR that the record of the power names, 8 at most. The moment: `caster` = the key press, `release` = the end of the cast, `impact` = the hit, `target` = when it holds him; the first two are heard at the caster, the others at the target, unless the line says so. Two lines that are alike but for that are one sound when he uses it on himself. `loop`: it ends with the cast, one of `release` with the hit, one of `target` when the power no longer holds him |
 | `shake <caster, release or impact> <strength> <ms> [delay]` | the caster's own view; `impact`: that of who is hit, with each hit, without a delay. 3 at most. The strength is the record's |
@@ -609,6 +611,25 @@ nothing of it: poses, times and hits are the same for everybody, and a model wit
 
 - Blows with the saber. In the same way: the times and the damage of each, a victim who steps away, comes back or dies, Manual Block, bubbles, both kinds of
   wards, the 8 s after a block, the leap, the speed that sinks.
+
+## Where they are not as in SWTOR
+
+On purpose:
+
+- No trails of SWTOR behind the blade. No cries of attacker and victim: those are the voices of SWTOR's characters, a player model has its own.
+- `range`, `cooldown_ms`, damage and cost follow the records in mode 1 only, but for what is marked `nicjk` or `calc` there. What talents, gear and levels add is left out.
+- An instant power strikes when the hand of its clip does. SWTOR's rules strike at the key press and only the picture comes later.
+- A stun lasts shorter in the sandbox, and nobody is stunned again for 6 s.
+- A saber can block some of them, which SWTOR has not.
+
+Not known or not possible with what the game's files say:
+
+- Two sounds that the record of Saber Reflect names (`play_weapon_lightsaber_awesomeness_left` and `_right`) are in none of SWTOR's sound banks.
+- The pose of who is held by Force Stun and by Awe has only a name in the records (`DamageMind`, `DamageBlinded2`), no clip was found for it: ours is one of the game.
+- `weapon_away`: Healing Trance and Disruption put away what is in slot 3, probably the off hand's weapon that a Jedi Consular has not. Left out. For Force Quake
+  the moment to take it out again is a note that no clip was found to have: ours is the end of the cast.
+
+Smaller differences that stay: Telekinetic Wave hits with its picture, not with its unseen projectile; the bolt of Thundering Blast is seen a little later than its damage.
 
 ## Not there yet
 

@@ -15743,28 +15743,37 @@ static void CG_HiltsInHands( centity_t *cent, qboolean there )
 	*isOff = qtrue;
 }
 
-static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, const refEntity_t *body )
+static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, const refEntity_t *body, qboolean away )
 {
 	const int num = cent->currentState.number;
+	const int slot = num < MAX_CLIENTS ? num : MAX_CLIENTS + num % HOLSTER_NPCS;
 	const qboolean ownSkel = CG_OwnSkeletonPlayer( ci->modelName );
 	qboolean hasSaber;
 	int s;
 
-	if ( num < 0 || num >= MAX_CLIENTS || cent->currentState.eType != ET_PLAYER )
+	// (away: out of his hands for a power, CG_ExpForce_WeaponAway. That NPCs have too)
+	if ( !away && ( num < 0 || num >= MAX_CLIENTS || cent->currentState.eType != ET_PLAYER ) )
 	{
 		return;
 	}
 	if ( cent->currentState.eFlags & EF_DEAD )
 	{
-		cgHadSaber[num] = qfalse;
+		if ( num < MAX_CLIENTS )
+		{
+			cgHadSaber[num] = qfalse;
+		}
 		return;
 	}
-	if ( cent->currentState.weapon == WP_SABER )
+	if ( !away && cent->currentState.weapon == WP_SABER )
 	{
 		cgHadSaber[num] = qtrue;
 		return;
 	}
-	if ( cg.snap && num == cg.snap->ps.clientNum && !cg.demoPlayback )
+	if ( away )
+	{
+		hasSaber = qtrue;
+	}
+	else if ( cg.snap && num == cg.snap->ps.clientNum && !cg.demoPlayback )
 	{
 		hasSaber = ( cg.predictedPlayerState.stats[STAT_WEAPONS] & ( 1 << WP_SABER ) ) ? qtrue : qfalse;
 	}
@@ -15860,7 +15869,7 @@ static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, cons
 		trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt, &boltMat, cent->turAngles, cent->lerpOrigin, cg.time,
 			cgs.gameModels, cent->modelScale );
 		CG_HolsterOffsetMatrix( place, sword, wowMatrix, &offset );
-		holsterG2 = CG_HolsterGhoul2( num, s, saber );
+		holsterG2 = CG_HolsterGhoul2( slot, s, saber );
 		if ( !holsterG2 )
 		{
 			continue;
@@ -15936,6 +15945,7 @@ void CG_Player( centity_t *cent ) {
 	qboolean		castRaised = qtrue;
 	vec3_t			castLead = { 0, 0, 0 };
 	qboolean		g2HasWeapon = qfalse;
+	qboolean		saberAway = qfalse;		// NicJK: out of his hands for a power of the expanded Force powers
 	qboolean		drawPlayerSaber = qfalse;
 	qboolean		checkDroidShields = qfalse;
 
@@ -18539,7 +18549,13 @@ stillDoSaber:
 		const qboolean ownSkel = CG_OwnSkeletonPlayer( ci->modelName );
 		const qboolean thrown = ( drawPlayerSaber && ci->saber[1].model[0] && CG_ExpForce_Thrown( cent->currentState.number ) ) ? qtrue : qfalse;
 		int s, b;
-		CG_HiltsInHands( cent, thrown ? qfalse : qtrue );
+		saberAway = ( !thrown && drawPlayerSaber && CG_ExpForce_WeaponAway( cent ) ) ? qtrue : qfalse;
+		CG_HiltsInHands( cent, thrown || saberAway ? qfalse : qtrue );
+		if ( saberAway )
+		{ // back in his hands they light up anew
+			BG_SI_SetLength( &ci->saber[0], 0 );
+			BG_SI_SetLength( &ci->saber[1], 0 );
+		}
 		g2HasWeapon = trap->G2API_HasGhoul2ModelOnIndex( &(cent->ghoul2), 1 );
 		for ( s = 0; s < MAX_SABERS; s++ )
 		{
@@ -18666,9 +18682,9 @@ stillDoSaber:
 		}
 	}
 
-	CG_DrawWeaponSwitchHolsters( cent, ci, &legs );
+	CG_DrawWeaponSwitchHolsters( cent, ci, &legs, saberAway );
 
-	if (drawPlayerSaber && !CG_DrawThrownSabers( cent, ci, &legs ))
+	if (drawPlayerSaber && !saberAway && !CG_DrawThrownSabers( cent, ci, &legs ))
 	{
 		centity_t *saberEnt;
 		int k = 0;

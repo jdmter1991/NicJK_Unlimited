@@ -1,5 +1,8 @@
 // Command line for the SWTORFX core, for tests and for checking files without the game.
 #include "swfx.h"
+#include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <ctime>
 
 #include <cstdio>
@@ -32,6 +35,12 @@ static bool ReadFile( const char *path, std::string &out ) {
 	return true;
 }
 
+static bool Alike( const std::string &a, const std::string &b ) {		// without regard to capitals
+	if ( a.size() != b.size() ) return false;
+	for ( size_t i = 0; i < a.size(); i++ ) if ( tolower( (unsigned char)a[i] ) != tolower( (unsigned char)b[i] ) ) return false;
+	return true;
+}
+
 struct Bone {
 	std::string	name;
 	swfx::Vec3	at;
@@ -40,19 +49,46 @@ struct Bone {
 // A caster at the origin and a target straight ahead. A bone is the entity itself, unless "bone=<name>:x,y,z" puts it somewhere on both of them.
 class TestHost : public swfx::Host {
 public:
+	bool	stage, flying;											// the target looks at the caster, and what is asked for is remembered
+	float	height, speed, now;								// of the target; speed > 0: all of the caster flies from one bone of his to one of the target
+	std::string from, to, sides;							// sides: "ct" as usual; who stands in for the caster and for the target of the effect, c or t
+	std::vector<std::string> asked;
 	float distance, gone;									// gone: how far all of it has moved along z by now
 	const std::vector<Bone> &bones;
-	TestHost( float d, const std::vector<Bone> &b ) : distance( d ), gone( 0 ), bones( b ) {}
+	TestHost( float d, const std::vector<Bone> &b ) : stage( false ), flying( false ), height( 0 ), speed( 0 ), now( 0 ), distance( d ), gone( 0 ), bones( b ) {}
 	bool Place( bool target, const char *names, swfx::Frame &out ) {
 		out = swfx::Frame();
+		if ( stage && !flying && sides.size() == 2 ) target = sides[target] == 't';
+		if ( stage && speed > 0 && !target && !flying ) {					// (its directions stay those of the caster)
+			swfx::Frame a, b;
+			flying = true;
+			Place( false, from.c_str(), a );
+			Place( true, to.c_str(), b );
+			flying = false;
+			const float x = b.pos.x - a.pos.x, y = b.pos.y - a.pos.y, z = b.pos.z - a.pos.z, way = sqrtf( x * x + y * y + z * z );
+			const float k = way > 0 && now * speed < way ? now * speed / way : 1;
+			out.pos = swfx::Vec3( a.pos.x + x * k, a.pos.y + y * k, a.pos.z + z * k );
+			return true;
+		}
+		bool known = !names[0];
 		for ( std::string rest = names; !rest.empty(); ) {		// "RightHand,vfx_hand_right": the first that there is
 			const std::string one = rest.substr( 0, rest.find( ',' ) );
 			rest.erase( 0, one.size() + 1 );
 			for ( size_t i = 0; i < bones.size(); i++ ) {
-				if ( bones[i].name != one ) continue;
+				if ( bones[i].name != one && !( stage && Alike( bones[i].name, one ) ) ) continue;
 				out.pos = bones[i].at;
+				known = true;
 				rest.clear();
 				break;
+			}
+		}
+		if ( stage ) {
+			const std::string q = std::string( target ? "target" : "caster" ) + ( known ? "+" : "-" ) + names;
+			if ( asked.size() < 200 && std::find( asked.begin(), asked.end(), q ) == asked.end() ) asked.push_back( q );
+			if ( target ) {
+				out.pos = swfx::Vec3( -out.pos.x, out.pos.y + height, -out.pos.z );
+				out.ax = swfx::Vec3( -1, 0, 0 );
+				out.az = swfx::Vec3( 0, 0, -1 );
 			}
 		}
 		out.pos.z += gone + ( target ? distance : 0 );
@@ -68,11 +104,12 @@ static bool Load( const std::string &name, const std::string &data, swfx::Graph 
 }
 
 struct Run {
-	float		distance, seconds, stopAt, step, share, drift;
-	int			most;
+	float		distance, seconds, stopAt, step, share, drift, height, speed;
+	int			most, seed;
+	std::string	from, to, sides;
 	swfx::Pairs	params;
 	std::vector<Bone> bones;
-	Run() : distance( 0.7f ), seconds( 10 ), stopAt( 5 ), step( 0.05f ), share( 1 ), drift( 0 ), most( swfx::Limits().particles ) {}
+	Run() : distance( 0.7f ), seconds( 10 ), stopAt( 5 ), step( 0.05f ), share( 1 ), drift( 0 ), height( 0 ), speed( 0 ), most( swfx::Limits().particles ), seed( 1 ) {}
 };
 
 // The values for "@name" among the parameters.
@@ -127,14 +164,28 @@ public:
 	}
 };
 
-// One frame as a line of JSON, for tools/swtorfx/preview.py.
-static void Json( const swfx::DrawList &d, double t ) {
+static std::string Quoted( const std::string &s ) {
+	std::string out = "\"";
+	char b[8];
+	for ( size_t i = 0; i < s.size(); i++ ) {
+		const unsigned char c = (unsigned char)s[i];
+		if ( c >= 32 && c < 127 && c != '"' && c != '\\' ) { out += (char)c; continue; }
+		snprintf( b, sizeof( b ), "\\u%04x", c );
+		out += b;
+	}
+	return out + "\"";
+}
+
+// One frame as a line of JSON, for tools/swtorfx/preview.py. parts: with the number of the part at the end of each, and all of a projector's layers, for the workspace.
+static void Json( const swfx::DrawList &d, double t, bool parts ) {
+	char node[16] = "";
+#define NODE( n ) ( parts ? ( snprintf( node, sizeof( node ), ",%d", n ), node ) : "" )
 	printf( "{\"t\":%.4f,\"sprites\":[", t );
 	for ( size_t i = 0; i < d.sprites.size(); i++ ) {
 		const swfx::Sprite &s = d.sprites[i];
-		printf( "%s[\"%s\",%d,%d,%d,%d,[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],%g,%g,%g,%g,%g,[%g,%g,%g,%g],%d,%d,%g]", i ? "," : "", s.def->material.c_str(), (int)s.facing, s.order,
+		printf( "%s[\"%s\",%d,%d,%d,%d,[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],%g,%g,%g,%g,%g,[%g,%g,%g,%g],%d,%d,%g%s]", i ? "," : "", s.def->material.c_str(), (int)s.facing, s.order,
 			s.def->across, s.def->down, s.pos.x, s.pos.y, s.pos.z, s.right.x, s.right.y, s.right.z, s.up.x, s.up.y, s.up.z, s.axis.x, s.axis.y, s.axis.z,
-			s.width, s.height, s.roll, s.pivotU, s.pivotV, s.color[0], s.color[1], s.color[2], s.color[3], s.cell0, s.cell1, s.blend );
+			s.width, s.height, s.roll, s.pivotU, s.pivotV, s.color[0], s.color[1], s.color[2], parts && s.erode > 0 ? s.color[3] * std::max( 0.0f, 1 - s.erode ) : s.color[3], s.cell0, s.cell1, s.blend, NODE( s.node ) );
 	}
 	printf( "],\"strips\":[" );
 	for ( size_t i = 0; i < d.strips.size(); i++ ) {
@@ -143,7 +194,7 @@ static void Json( const swfx::DrawList &d, double t ) {
 			const swfx::Strip::Point &q = d.strips[i].points[k];
 			printf( "%s[%g,%g,%g,%g,%g,%g,%g,%g,%g]", k ? "," : "", q.pos.x, q.pos.y, q.pos.z, q.width, q.along, q.color[0], q.color[1], q.color[2], q.color[3] );
 		}
-		printf( "]]" );
+		printf( "]%s]", NODE( d.strips[i].node ) );
 	}
 	printf( "],\"ribbons\":[" );
 	for ( size_t i = 0; i < d.ribbons.size(); i++ ) {
@@ -154,19 +205,19 @@ static void Json( const swfx::DrawList &d, double t ) {
 			printf( "%s[%g,%g,%g,%g,%g,%g,%g,%g,%g,%g,%g,%g,%g,%g,%g]", k ? "," : "", q.a.x, q.a.y, q.a.z, q.b.x, q.b.y, q.b.z, q.s,
 				q.colorA[0], q.colorA[1], q.colorA[2], q.colorA[3], q.colorB[0], q.colorB[1], q.colorB[2], q.colorB[3] );
 		}
-		printf( "]]" );
+		printf( "]%s]", NODE( r.node ) );
 	}
 	printf( "],\"meshes\":[" );
 	for ( size_t i = 0; i < d.meshes.size(); i++ ) {
 		const swfx::Mesh &m = d.meshes[i];
-		printf( "%s[\"%s\",%d,[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g,%g],%d]", i ? "," : "", swfx::KeyText( swfx::PathKey( m.model ) ).c_str(), m.order,
+		printf( "%s[\"%s\",%d,[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g,%g,%g],%d%s]", i ? "," : "", swfx::KeyText( swfx::PathKey( m.model ) ).c_str(), m.order,
 			m.at.pos.x, m.at.pos.y, m.at.pos.z, m.at.ax.x, m.at.ax.y, m.at.ax.z, m.at.ay.x, m.at.ay.y, m.at.ay.z, m.at.az.x, m.at.az.y, m.at.az.z,
-			m.scale[0], m.scale[1], m.scale[2], m.color[0], m.color[1], m.color[2], m.color[3], m.adds );
+			m.scale[0], m.scale[1], m.scale[2], m.color[0], m.color[1], m.color[2], m.color[3], m.adds, NODE( m.node ) );
 	}
 	printf( "],\"lamps\":[" );
 	for ( size_t i = 0; i < d.lamps.size(); i++ ) {
 		const swfx::Lamp &l = d.lamps[i];
-		printf( "%s[%g,%g,%g,%g,%g,%g,%g]", i ? "," : "", l.pos.x, l.pos.y, l.pos.z, l.range, l.color[0], l.color[1], l.color[2] );
+		printf( "%s[%g,%g,%g,%g,%g,%g,%g%s]", i ? "," : "", l.pos.x, l.pos.y, l.pos.z, l.range, l.color[0], l.color[1], l.color[2], NODE( l.node ) );
 	}
 	printf( "],\"shines\":[" );
 	for ( size_t i = 0; i < d.shines.size(); i++ ) {
@@ -182,9 +233,18 @@ static void Json( const swfx::DrawList &d, double t ) {
 			printf( "%s{\"shape\":\"%c\",\"image\":\"%s\",\"half\":[%g,%g,%g],\"x\":[%g,%g,%g],\"color\":[%g,%g,%g,%g],\"uv\":[%g,%g],\"middle\":%g}", k ? "," : "", l.shape, l.image.c_str(), l.half.x, l.half.y,
 				l.half.z, l.at.ax.x, l.at.ax.y, l.at.ax.z, l.color[0], l.color[1], l.color[2], l.color[3], uv[0], uv[1], c[3] );
 		}
+		if ( parts ) {
+			printf( "],\"node\":%d,\"order\":%d,\"full\":[", s.node, s.order );
+			for ( int k = 0; k < s.layers; k++ ) {
+				const swfx::Shine::Layer &l = s.layer[k];
+				printf( "%s[\"%s\",[%g,%g,%g],[%g,%g,%g],[%g,%g,%g],[%g,%g],[%g,%g],%g,%g,%g,%g]", k ? "," : "", l.material.c_str(), l.at.pos.x, l.at.pos.y, l.at.pos.z, l.at.ay.x, l.at.ay.y, l.at.ay.z,
+					l.at.az.x, l.at.az.y, l.at.az.z, l.tile[0], l.tile[1], l.scroll[0], l.scroll[1], l.start, l.stop, l.facing, l.edge );
+			}
+		}
 		printf( "]}" );
 	}
 	printf( "]}\n" );
+#undef NODE
 }
 
 // What an effect draws, frame by frame.
@@ -198,7 +258,21 @@ static int Show( const std::string &name, const Run &r, const std::string &dir, 
 	Give( r, g );
 	swfx::Library lib( files );
 	TestHost host( r.distance, r.bones );
-	swfx::Instance e( g, lib, host, 1 );
+	swfx::Instance e( g, lib, host, (uint32_t)r.seed );
+	std::vector<swfx::TraceEntry> trace;
+	std::string sounds;
+	host.stage = all == 3;
+	host.height = r.height;
+	host.speed = r.speed;
+	host.from = r.from;
+	host.to = r.to;
+	host.sides = r.sides;
+	if ( all == 3 ) {
+		e.Run().trace = &trace;
+		printf( "{\"scene\":1,\"step\":%g,\"nodes\":[", r.step );
+		for ( size_t i = 0; i < g.nodes.size(); i++ ) printf( "%s[%u,\"%s\",%s]", i ? "," : "", (unsigned)i, swfx::KindName( g.nodes[i].kind ), Quoted( g.nodes[i].name ).c_str() );
+		printf( "]}\n" );
+	}
 	for ( size_t i = 0; i < r.params.size(); i++ ) e.Run().SetParam( r.params[i].first, r.params[i].second );
 	e.limits.share = r.share;
 	e.limits.particles = r.most;
@@ -210,11 +284,22 @@ static int Show( const std::string &name, const Run &r, const std::string &dir, 
 	for ( double t = 0; t < r.seconds && !e.Done(); t += r.step ) {
 		if ( !stopped && t >= r.stopAt ) { e.Stop(); stopped = true; }
 		host.gone = (float)( r.drift * ( t + r.step ) );
+		host.now = (float)( t + r.step );
 		e.Advance( (swfx::ticks_t)( r.step * S + 0.5 ) );
 		d.Clear();
 		e.Draw( d );
 		if ( e.Particles() > most ) most = e.Particles();
-		if ( all == 2 ) { Json( d, t + r.step ); continue; }
+		if ( all == 3 ) {
+			heard.clear();
+			e.Sounds( heard );
+			for ( size_t i = 0; i < heard.size(); i++ ) {
+				char b[48];
+				if ( !heard[i].fresh ) continue;
+				snprintf( b, sizeof( b ), "%s[%g,%d,", sounds.empty() ? "" : ",", t + r.step - heard[i].age, heard[i].node );
+				sounds += b + Quoted( heard[i].events ) + "]";
+			}
+		}
+		if ( all >= 2 ) { Json( d, t + r.step, all == 3 ); continue; }
 		printf( "%7.3f sprites %u strips %u meshes %u lamps %u ribbons %u\n", t + r.step, (unsigned)d.sprites.size(), (unsigned)d.strips.size(), (unsigned)d.meshes.size(), (unsigned)d.lamps.size(), (unsigned)d.ribbons.size() );
 		for ( size_t i = 0; all && i < d.sprites.size(); i++ ) {
 			const swfx::Sprite &s = d.sprites[i];
@@ -233,6 +318,19 @@ static int Show( const std::string &name, const Run &r, const std::string &dir, 
 		}
 	}
 	if ( all == 2 ) return 0;
+	if ( all == 3 ) {
+		static const char *what[] = { "start", "stop", "", "refused" };
+		printf( "{\"end\":1,\"done\":%d,\"dropped\":%d,\"most\":%d,\"sounds\":[%s],\"trace\":[", e.Done(), e.Dropped(), most, sounds.c_str() );
+		for ( size_t i = 0; i < trace.size() && i < 5000; i++ ) {
+			printf( "%s[%g,%d,\"%s\"]", i ? "," : "", (double)trace[i].at / S, trace[i].node, trace[i].what == swfx::TR_EVENT ? swfx::EventName( trace[i].event ) : what[trace[i].what] );
+		}
+		printf( "],\"asked\":[" );
+		for ( size_t i = 0; i < host.asked.size(); i++ ) printf( "%s%s", i ? "," : "", Quoted( host.asked[i] ).c_str() );
+		printf( "],\"problems\":[" );
+		for ( size_t i = 0; i < lib.problems.size(); i++ ) printf( "%s%s", i ? "," : "", Quoted( lib.problems[i] ).c_str() );
+		printf( "]}\n" );
+		return 0;
+	}
 	printf( "%s, most particles %d, dropped %d\n", e.Done() ? "done" : "still running", most, e.Dropped() );
 	for ( size_t i = 0; i < lib.problems.size(); i++ ) printf( "problem: %s\n", lib.problems[i].c_str() );
 	return 0;
@@ -490,6 +588,17 @@ int main( int argc, char **argv ) {
 			else if ( k == "step" ) r.step = (float)atof( eq + 1 );
 			else if ( k == "share" ) r.share = (float)atof( eq + 1 );
 			else if ( k == "drift" ) r.drift = (float)atof( eq + 1 );		// units per second
+			else if ( k == "height" ) r.height = (float)atof( eq + 1 );
+			else if ( k == "seed" ) r.seed = atoi( eq + 1 );
+			else if ( k == "sides" ) r.sides = eq + 1;
+			else if ( k == "carry" ) {								// a power whose projectile has no way of its own: carry=<bone>:<bone of the target>:<units per second>
+				const std::string v( eq + 1 );
+				const size_t a = v.find( ':' ), b = v.rfind( ':' );
+				if ( a == std::string::npos || a == b ) { fprintf( stderr, "carry=<bone>:<bone of the target>:<speed>\n" ); return 2; }
+				r.from = v.substr( 0, a );
+				r.to = v.substr( a + 1, b - a - 1 );
+				r.speed = (float)atof( v.c_str() + b + 1 );
+			}
 			else if ( k == "most" ) r.most = atoi( eq + 1 );
 			else if ( k == "files" ) dir = eq + 1;
 			else if ( k == "all" ) full = atoi( eq + 1 );
@@ -509,6 +618,6 @@ int main( int argc, char **argv ) {
 		fwrite( text.data(), 1, text.size(), stdout );
 		return ok ? 0 : 1;
 	}
-	fprintf( stderr, "swfx_tool trace <file> [distance= seconds= stop= step= bone=name:x,y,z NAME=value @name=value]\nswfx_tool draw <file> files=<folder> [all=1|2 share=0..1 most=<particles> ...]\nswfx_tool compile <file.fxspec> [virtual path] | bulk\n" );
+	fprintf( stderr, "swfx_tool trace <file> [distance= seconds= stop= step= bone=name:x,y,z NAME=value @name=value]\nswfx_tool draw <file> files=<folder> [all=1|2|3 share=0..1 most=<particles> height= seed= sides=ct|cc|tt|tc carry=<bone>:<bone>:<speed> ...]\nswfx_tool compile <file.fxspec> [virtual path] | bulk\n" );
 	return 2;
 }

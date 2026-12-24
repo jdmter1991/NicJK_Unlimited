@@ -91,3 +91,16 @@ dialog { width: min(560px, 92vw); max-height: 86vh; overflow: auto; border: 1px 
 @media (max-width: 1400px) { .detail { padding: 14px 18px 30px; } .columns { gap: 0 22px; } }
 @media (max-width: 1050px) { .split { grid-template-columns: 340px minmax(0, 1fr); } .columns { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: no-preference) { .row, button { transition: background .1s; } }
+
+.player { display: grid; gap: 10px; } .stage { display: grid; gap: 8px; } .stage.many { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stage figure { position: relative; margin: 0; min-width: 0; } .stage figcaption { font-size: 13px; padding-bottom: 4px; overflow-wrap: anywhere; }
+.stage canvas { display: block; width: 100%; height: min(56vh, 620px); min-height: 260px; border-radius: 8px; background: #000; touch-action: none; cursor: grab; } .stage canvas:active { cursor: grabbing; }
+.stage.many canvas { height: min(38vh, 420px); min-height: 200px; }
+.badge { position: absolute; left: 10px; bottom: 10px; padding: 3px 10px; border-radius: 6px; background: #ffd166; color: #221a00; font-size: 13px; font-weight: 600; }
+.player .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; } .player input[type=range] { flex: 1 1 200px; min-width: 120px; padding: 0; accent-color: var(--accent); } .player output { min-width: 118px; font-variant-numeric: tabular-nums; }
+.chip { font-size: 13px; padding: 2px 9px; } .chip[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.settings .bar { margin-top: 8px; } .settings label { font-size: 13px; color: var(--soft); } .settings label.wide { display: flex; gap: 6px; flex: 1 1 260px; } .player td.lane { width: 34%; min-width: 110px; } .player .steps td { vertical-align: middle; }
+.compare { padding: 16px 22px 40px; overflow: auto; height: 100%; } .compare > * + * { margin-top: 10px; } .compare .bar { display: flex; gap: 12px; align-items: center; } .compare input[type=search] { width: min(460px, 100%); }
+@media (max-width: 1050px) { .stage.many { grid-template-columns: minmax(0, 1fr); } }
+.pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin: 10px 0; } .pictures figure { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.pictures img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 6px; background: repeating-conic-gradient(#3a3f4c 0 25%, #2b2f3a 0 50%) 0 0 / 16px 16px; }

@@ -410,7 +410,7 @@ python -m unittest discover -s tools/swtorfx/tests
 ```
 
 `SWTORFX_FIXTURE` names a private folder with the Dark Blast fixture; without it those tests are skipped. `swfx_tool` also compiles
-(`compile`), prints the events of an effect (`trace`), what it would draw (`draw`, with `share=0.5 most=512` for a lower quality) and what a model file holds (`model`).
+(`compile`), prints the events of an effect (`trace`), what it would draw (`draw`, with `share=0.5 most=512` for a lower quality, and `all=3` for every moment as a line of JSON, as the workspace uses it) and what a model file holds (`model`).
 
 `python -m swtorfx.preview <swfx_tool> <unpacked package> <effect> out.png times=0.1,0.5` draws those particles, ribbons and arcs without the game. It is a
 quick check of an effect's look, not of the engine. It leaves models out.

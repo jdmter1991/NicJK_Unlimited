@@ -887,6 +887,66 @@ const xfThrow_t *CG_ExpForce_Thrown( int entity )
 	return NULL;
 }
 
+/* SWTOR takes the weapon out of the hands for some powers (weapon_away), of him who casts or of him who is stunned */
+static struct { int from, until; } away[MAX_GENTITIES];
+#define AWAY_ROLLS	150		// ms: while the hands are at it the end is pushed on, so a cast that is broken off ends it
+
+static void Away( const entityState_t *es, const expForceDef_t *d )
+{
+	const expForceVisual_t	*v = BG_ExpForce_Visual( d->visual );
+	const int				num = es->clientNum;
+	const qboolean			atIt = es->eventParm == EFS_CAST || es->eventParm == EFS_CHANNEL ? qtrue : qfalse;
+	int						start;
+
+	if ( !v || !v->away[1] )
+	{
+		return;
+	}
+	if ( atIt )
+	{
+		away[num].from = es->pos.trTime + v->away[0];
+		away[num].until = v->away[1] < 0 ? cg.time + AWAY_ROLLS : Q_min( es->pos.trTime + v->away[1], cg.time + AWAY_ROLLS );
+		return;
+	}
+	if ( v->away[1] < 0 || es->eventParm == EFS_NONE || es->eventParm == EFS_GONE || cg.time >= away[num].until )
+	{	// (who comes into view only now keeps it in his hands)
+		return;
+	}
+	start = away[num].from - v->away[0];
+	away[num].until = start + v->away[1];
+}
+
+static void AwayHeld( const snapshot_t *snap )
+{
+	int i;
+
+	for ( i = 0; i < snap->numEntities; i++ )
+	{
+		const entityState_t		*es = &snap->entities[i];
+		const int				num = es->otherEntityNum2;
+		const expForceDef_t		*d = IsCarrier( es ) && es->eventParm == EFS_ACTIVE && ( es->torsoAnim & EXPFORCE_KIND( EST_STUN ) ) ? BG_ExpForce_Net( es->weapon ) : NULL;
+		const expForceVisual_t	*v = d ? BG_ExpForce_Visual( d->visual ) : NULL;
+
+		if ( v && v->awayTarget && num >= 0 && num < ENTITYNUM_WORLD )
+		{
+			if ( cg.time >= away[num].until )
+			{
+				away[num].from = cg.time;
+			}
+			away[num].until = Q_max( away[num].until, cg.time + AWAY_ROLLS );
+		}
+	}
+}
+
+/* from CG_Player. A saber that moves is in his hand */
+qboolean CG_ExpForce_WeaponAway( const centity_t *cent )
+{
+	const int num = cent->currentState.number;
+
+	return ( on && cg_expandedForceAnims.integer && cg_saberHolster.integer && cg.time >= away[num].from && cg.time < away[num].until
+		&& cent->currentState.saberMove <= LS_READY && !cent->currentState.saberInFlight && !( cent->currentState.eFlags & EF_DEAD ) ) ? qtrue : qfalse;
+}
+
 /* His newest cast has his hands. The own player is drawn as the next snapshot has him (CG_PredictPlayerState) */
 static void Poses( const snapshot_t *snap, qboolean own )
 {
@@ -912,6 +972,10 @@ static void Poses( const snapshot_t *snap, qboolean own )
 		if ( k == snap->numEntities )
 		{
 			const expForceDef_t *d = BG_ExpForce_Net( es->weapon );
+			if ( d )
+			{
+				Away( es, d );
+			}
 			if ( d && !Done( es, d ) && !CG_SwtorCast_Follow( es, d, hands[es->clientNum].until ) )
 			{
 				Pose( es );
@@ -2200,6 +2264,7 @@ void CG_ExpForceFrame( void )
 	{	// before the effects look for his hands
 		const snapshot_t *own = cg.nextSnap && !cg.nextFrameTeleport && !cg.thisFrameTeleport ? cg.nextSnap : cg.snap;
 		Throws( cg.snap );
+		AwayHeld( cg.snap );
 		Poses( cg.snap, qfalse );
 		Poses( own, qtrue );
 		CG_SwtorCast_Frame( cg.snap, own );
@@ -2268,6 +2333,7 @@ void CG_ExpForceFrame( void )
 void CG_ExpForceReset( void )
 {
 	CG_SwtorCast_Reset();
+	memset( away, 0, sizeof( away ) );
 	numThrows = 0;
 	memset( shown, 0, sizeof( shown ) );
 	memset( poses, 0, sizeof( poses ) );

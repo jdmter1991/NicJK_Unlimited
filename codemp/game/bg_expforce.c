@@ -1190,6 +1190,42 @@ static void ParseTilt( parser_t *ps, float *tilt )
 	EndLine( ps );
 }
 
+/* weapon_away caster [<from ms> <until ms>], weapon_away target */
+static void ParseAway( parser_t *ps, expForceVisual_t *v )
+{
+	double from, until;
+
+	Token( ps, qfalse );
+	if ( !Q_stricmp( ps->tok, "target" ) )
+	{
+		v->awayTarget = 1;
+		EndLine( ps );
+		return;
+	}
+	if ( Q_stricmp( ps->tok, "caster" ) )
+	{
+		ParseMsg( ps, qtrue, "weapon_away needs caster or target" );
+		SkipLine( ps );
+		return;
+	}
+	v->away[0] = 0;
+	v->away[1] = -1;
+	if ( !Token( ps, qfalse )[0] )
+	{
+		return;
+	}
+	if ( !ParseNumber( ps->tok, &from ) || !ParseNumber( Token( ps, qfalse ), &until ) || from < 0 || until <= from || until > 60000 )
+	{
+		ParseMsg( ps, qtrue, "weapon_away caster needs no times or two, ms from the beginning of the cast" );
+		v->away[1] = 0;
+		SkipLine( ps );
+		return;
+	}
+	v->away[0] = (int)from;
+	v->away[1] = (int)until;
+	EndLine( ps );
+}
+
 /* flies <units per second> */
 static void ParseFlies( parser_t *ps, float *speed )
 {
@@ -1528,6 +1564,11 @@ static void ParseVisual( parser_t *ps, const char *name )
 		if ( !Q_stricmp( key, "tilt" ) )
 		{
 			ParseTilt( ps, &v.tilt );
+			continue;
+		}
+		if ( !Q_stricmp( key, "weapon_away" ) )
+		{
+			ParseAway( ps, &v );
 			continue;
 		}
 		if ( !Q_stricmp( key, "flies" ) )

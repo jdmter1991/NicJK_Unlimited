@@ -35,7 +35,7 @@ class TheFormat(unittest.TestCase):
         self.assertIn("projectile", f["kind"].names)
         self.assertIn("impact", self.rules.slots)
         self.assertEqual(self.rules.marks[:3], ("src", "calc", "nicjk"))
-        self.assertLess(len(self.rules.unchecked()), len(self.rules.checks) / 2)     # a new one is no fault, the page names it
+        self.assertEqual(self.rules.unknown, "")                        # its rules for the values together are read too
 
     def test_a_new_key_is_known_at_once(self):
         r = draft.Rules('static const char *const newNames[] = { "a", "b" };\nstatic const field_t fields[] = {\n{ "shiny", FT_NAME, OFS( shiny ), 0, 0, newNames, FF_FIXED },\n'
@@ -86,6 +86,26 @@ class TheFormat(unittest.TestCase):
         self.assertEqual(self.wrong('visual x\n{\ntarget "a" 100\nagain target 3000\nstop impact 500\nparam target SIZE "1 2"\nmoves both\n}\n'), [])
         self.assertEqual(self.wrong(a("damage 5 SRC:12 // why\n/* two\nlines */ kind instant\n mode 1 // closer\n{\n damage 7 calc }")), [])
         self.assertIn("larger than", self.wrong("// " + "x" * self.rules.file_size)[0])
+
+    def test_a_new_rule_is_known_at_once(self):
+        with open(SOURCE, encoding="utf-8", errors="replace") as f, open(SOURCE[:-2] + ".h", encoding="utf-8", errors="replace") as h:
+            source, header = f.read(), h.read()
+        first = '	if ( !d->name[0] )\n'
+        self.assertIn(first, source.replace("\r", ""))
+        text = 'ability x\n{\nname "Odd"\nkind instant\npower lightning\nusers "player"\nrange 300 nicjk\ndamage 7 nicjk\n}\n'
+        for rule, said in (('if ( d->damage % 2 && Q_stricmp( d->name, "even" ) && (float)d->damage / 2 > 3.4f ) { ParseMsg( ps, qtrue, "%s: %d is odd", d->id, d->damage ); }', ["x: 7 is odd"]),
+                           ('if ( d->damage / 2 != 3 || -7 / 2 != -3 || ( d->range > 5 ? d->heal : 1 ) ) ParseMsg( ps, qtrue, "no" ); else ParseMsg( ps, qfalse, "yes" );', [])):
+            r = draft.Rules(source.replace("\r", "").replace(first, "\t" + rule + "\n" + first, 1), header)
+            self.assertEqual((r.unknown, draft.check(draft.read(text, r)[0][0], r)), ("", said))
+        r = draft.Rules(source.replace("\r", "").replace(first, "\twhile ( d->damage ) { d->damage--; }\n" + first, 1), header)
+        self.assertIn("while", r.unknown)                               # it does not guess, and says so
+        self.assertIn("whether the values fit together", " ".join(r.unchecked()))
+        self.assertEqual(draft.check(draft.read(text, r)[0][0], r), [])
+
+    def test_a_list_of_blows(self):
+        for text, got in (("8@0", (1, 8)), ("8@0 14@1167  2@1217", (3, 24)), ("8@5", (0, 0)), ("8@0 9@49", (0, 0)), ("8", (0, 0)), ("0@0", (0, 0)), (" 8@0", (0, 0)), ("8@0 8@10001", (0, 0)),
+                          (" ".join(f"1@{i * 50}" for i in range(9)), (0, 0))):
+            self.assertEqual(draft._hits(text, 8), got, text)
 
     def test_values_that_do_not_go_together(self):
         def said(body):

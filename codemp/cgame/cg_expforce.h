@@ -29,6 +29,7 @@ typedef struct xfThrow_s {
 	float	tilt;				// degrees that their spin leans over
 } xfThrow_t;
 const xfThrow_t	*CG_ExpForce_Thrown( int entity );	// NULL: they are in his hands
+qboolean	CG_ExpForce_WeaponAway( const centity_t *cent );	// it hangs on his belt while his hands or a stun are at work
 
 // cg_expforce_ui.c
 void		CG_ExpForce_DrawExtras( void );
