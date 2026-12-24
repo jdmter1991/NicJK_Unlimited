@@ -101,7 +101,7 @@ static void ReadRules( void )
 static void ReadState( void )
 {
 	static char		big[BIG_INFO_STRING];
-	char			text[640], had[MAX_EXPFORCE + 1] = "", map[16] = "";
+	char			text[640 + EXPFORCE_COOLDOWNS * 12], had[MAX_EXPFORCE + 1] = "", map[16] = "";
 	const char		*p;
 	unsigned		hash = 0, ours = 1;
 	int				classes, i, net, left, written = 0, all = 0, gone;
@@ -429,7 +429,7 @@ void UI_ExpForce_DrawDetail( const rectDef_t *rect, float scale, vec4_t color, i
 					tick = BG_ExpForce_Scale( d->costTick, costScale );
 
 		Com_sprintf( text, sizeof( text ), "%s", d->kind != EFK_CHANNEL && d->castMs > 0 ? va( "Cast %s", Seconds( d->castMs ) ) : d->kind != EFK_CHANNEL ? "At once"
-			: va( "Channel %s", Seconds( d->channelMs ) ) );
+			: d->hold ? "Hold the key" : va( "Channel %s", Seconds( d->channelMs ) ) );
 		Q_strcat( text, sizeof( text ), d->kind == EFK_PROJECTILE ? " - it flies" : "" );
 		Q_strcat( text, sizeof( text ), wait ? va( " - cooldown %s", Seconds( wait ) ) : " - no cooldown" );
 		Q_strcat( text, sizeof( text ), d->charges > 1 ? va( ", %d uses", d->charges ) : "" );

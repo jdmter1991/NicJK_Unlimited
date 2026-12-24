@@ -161,6 +161,13 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 | Cloak of Pain | `cloak_of_pain` | 0.7 s | 60 s | 25 | 20 % less damage for 6 s, a hit renews it, 30 s at most, who hits him takes 3 |
 | Enraged Defense | `enraged_defense` | 0.7 s | 90 s | 35 | every hit he takes heals him by 4, 8 times in 10 s, only at 70 % health or less |
 | Force Camouflage | `force_camouflage` | 0.4 s | 45 s | 40 | 50 % less damage for 4 s, takes up to 4 bad effects off, cloaked for 4 s, 150 % speed for 4 s |
+| Ravage | `ravage` | 0.3 s | 18 s | 30 | three blows with the saber in 1.2 s, 8, 8 and 14 damage, he cannot walk |
+| Retaliation | `retaliation` | 0.3 s | 6 s | 12 | a blow, 16 damage. Only in the 8 s after a block. Manual Block does not stop it |
+| Furious Strike | `furious_strike` | 0.4 s | 9 s | 28 | a blow, 24 damage |
+| Obliterate | `obliterate` | 0.4 s | 15 s | 28 | leaps to him from 310 units, a blow, 18 damage, rooted for 1 s |
+| Impale | `impale` | 0.4 s | 15 s | 28 | a blow, 26 damage |
+| Shatter | `shatter` | 0.7 s | 12 s | 28 | Force damage by way of the saber, 10 and 4 x 4 in 12 s |
+| Vengeful Slam | `vengeful_slam` | 0.6 s | 15 s | 28 | all round him within 158 units, 20 damage |
 | **Consular**, light | | | | | |
 | Disturbance | `disturbance` | 1.5 s | - | 25 | a projectile, 22 damage |
 | Telekinetic Throw | `telekinetic_throw` | channel 3 s | 6 s | 4 x 10 | 4 x 12 damage, half speed |
@@ -207,6 +214,14 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 | Focused Defense | `focused_defense` | 0.5 s | 90 s | 35 | every hit he takes heals him by 4, 8 times in 10 s, only at 70 % health or less |
 | Force Camouflage | `force_camouflage_knight` | 0.4 s | 45 s | 40 | 50 % less damage for 4 s, takes up to 4 bad effects off, cloaked for 4 s, 150 % speed for 4 s |
 | Saber Reflect | `saber_reflect_knight` | 0.3 s | 60 s | 25 | for 3 s the damage of powers goes back to who casts them |
+| Blade Barrage | `blade_barrage` | 0.3 s | 18 s | 30 | as Ravage |
+| Riposte | `riposte` | 0.3 s | 6 s | 12 | as Retaliation |
+| Zealous Leap | `zealous_leap` | 0.4 s | 15 s | 28 | as Obliterate |
+| Overhead Slash | `overhead_slash` | 0.7 s | 15 s | 28 | a blow, 26 damage |
+| Plasma Brand | `plasma_brand` | 0.7 s | 12 s | 28 | as Shatter |
+| Vigilant Thrust | `vigilant_thrust` | 0.6 s | 15 s | 28 | as Vengeful Slam |
+| Blade Storm | `blade_storm` | 0.6 s | 12 s | 22 | the blade throws a wave as far as 310 units, 17 damage |
+| Force Exhaustion | `force_exhaustion` | 0.3 s | 18 s | 35 | 6, 6, 6 and 14 damage in 3 s, slower and slower, at last 5 % speed. Needs no saber |
 | **Others** | | | | | |
 | Dark Blast | `dark_blast_playable`, `dark_blast_cinematic_playable`, `dark_blast_npc` | 0.5 s | 6 s | | a projectile. Players need a grant, the last one is for NPCs |
 
@@ -216,6 +231,17 @@ Warrior's, `jedi` the Consular's and the Knight's, `valkorion` his, the Emperor'
 that are there to hold or to slow somebody. Each of the eight classes has a profile of its own: its discipline powers are source-verified (SWTOR's
 names of the powers say the discipline), which of an archetype's two classes has the shared ones is inferred.
 
+### With the saber
+
+These need the player's own lit saber in his hand (`saber`); without it their picture is grey. The file says when a blow falls, on whom and with how
+much, and while his hands do it the blade itself hurts nobody who touches it. For the rest a blow is a saber hit like any other: armour, Protect and the
+wards against weapons count, those against the Force do not. The Manual Block Button stops it and costs its owner what a blocked special move costs, once
+for all blows of one power. A bubble from which sabers bounce lets none through. Who gets farther away than the range and 32 units is missed; that is paid.
+Shatter, Plasma Brand, Vengeful Slam, Vigilant Thrust and the wave of Blade Storm are Force damage, as in SWTOR, only made with the blade. In SWTOR most of
+these cost Rage or Focus, which NicJK does not have: in mode 1 only the cooldown holds them back.
+SWTOR's coloured trails behind the blade are left out on purpose: the saber keeps the look that the game gives it. The packer leaves them out of every effect.
+Left out: a second blow of a second saber, what talents add, the stuns that SWTOR has for weak enemies only.
+
 ### Valkorion, the Emperor and Tenebrae
 
 What he does in the cinematics, as powers for everybody (`valkorion.ability`). The ids are written out here. A conversation has no rules: effects, sounds, moments and the hand are
@@ -223,7 +249,7 @@ those of the scene that `provenance` names, the animation is a piece of its own;
 
 | Power | Id | Cast | Cooldown | Cost | |
 |---|---|---|---|---|---|
-| Tutaminis | `valkorion_tutaminis` | 0.5 s + channel 8 s | 4 s | 17 x 3 | takes 100 % off blows and shots, sabers bounce off |
+| Tutaminis | `valkorion_tutaminis` | 0.5 s + as long as the key is held | 4 s | 17 x 3 | takes 100 % off blows and shots, sabers bounce off |
 | Dark Side Barrage | `valkorion_lightning` | 1.3 s + channel 6 s | 15 s | 11 x 5 | 11 x 6 damage, 45 % speed, throws him at the end, a saber blocks it |
 | Power Wave | `valkorion_power_wave` | 1.1 s | 12 s | 35 | 20 damage, all in 90 degrees ahead within 1240 units, throws them back |
 | Implosion | `valkorion_implosion` | 3.7 s | 30 s | 50 | 60 damage, all round him within 1085 units, throws them back |
@@ -363,6 +389,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `max_targets`, `homing`, `saber_block`, `break_hit` | `max_targets`: with a `radius`, the target and the nearest others round it that it can see. `break_hit`: a hit of at least this much interrupts it, 0 = none does |
 | `cone` | with `target aim`, for `instant` and `cast`, in place of `radius`: all in so many degrees ahead of his eyes, as far as `range`; 360 = all round him |
 | `knockback`, `knockup`, `knockdown` | pushes the victim away and up, units per second; `knockdown 1` also throws him to the ground |
+| `hold 1` | of a channel with `cost_tick`: it has no end of its own, it lasts while the key is down and the Force suffices. `channel_ms` is then only for who has no key: NPCs and `useforcepower` |
 | `knock_last 1` | of a channel: only at its end or when the key is let go. That also ends the stun and the root. Who is cut off lets the victim go without a throw |
 | `saber_off 1` | puts the victim's saber out |
 | `leech` | so many percent of the damage done heal him |
@@ -383,7 +410,13 @@ from it) or `nicjk` (ours). One without it is an error.
 | `area_ms` | with `target ground`: it stays there for so long and does `damage` or `heal` every `tick_ms`, the first time at once. It goes on when he does something else |
 | `blink` | with `target self`: moves him so far to where he looks, or as far as there is room. Not with a flag, not in a vehicle |
 | `self_below` | can only be used when his own health is at or below so many percent |
-| `move` | `free`, or `stop`: a step interrupts it |
+| `move` | `free`; `stop`: a step interrupts it; `still`: he cannot walk until the last blow or the end of the channel |
+| `saber` | `held`: only with his own lit saber in his hand; `strike`: and it is the blade that hits, for `instant` on one enemy |
+| `hits "8@0 14@1167"` | of `saber strike`: several blows, damage and ms after the first, 8 at most. `damage` is then their sum |
+| `after_block_ms` | only so long after he parried or sent off a shot, or after his own blow was parried, and once for each time |
+| `leap 1` | with `target enemy`: during the cast he flies to the target with `release_speed` |
+| `slow_end` | the speed in percent at the end of `slow_ms`; from `slow` on it changes evenly |
+| `damage_end` | in place of the last `damage_over` |
 | `anim_cast`, `anim_loop`, `anim_release` | animations of `animations.cfg`: the wind-up, what follows it, the end. See "Animations" |
 | `anim_cast_ms`, `anim_release_ms`, `anim_hold_ms` | when `anim_loop` begins, how long before the strike `anim_release` does, and how long the loop (without one, the animation of the cast) stays after the release: for effects that stay on the hand, or a power without a wind-up whose hands strike later. All of it lies within `recovery_ms` |
 | `anim_cast_from`, `anim_cast_speed`, the same with `loop` and `release` | from which of its ms an animation begins, and its speed in percent. Only what a client shows |
@@ -409,7 +442,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `once <arc or impact>` | not for further victims |
 | `needs_hit impact` | no impact when a saber or Absorb took all of it |
 | `sound <moment> "<event>" [ms] [caster or target] [loop]` | an event of SWTOR that the record of the power names, 8 at most. The moment: `caster` = the key press, `release` = the end of the cast, `impact` = the hit, `target` = when it holds him; the first two are heard at the caster, the others at the target, unless the line says so. Two lines that are alike but for that are one sound when he uses it on himself. `loop`: it ends with the cast, one of `release` with the hit, one of `target` when the power no longer holds him |
-| `shake <caster or release> <strength> <ms> [delay]` | the caster's own view, 2 at most. The strength is the record's |
+| `shake <caster, release or impact> <strength> <ms> [delay]` | the caster's own view; `impact`: that of who is hit, with each hit, without a delay. 3 at most. The strength is the record's |
 | `param <place> <name> "<value>"` | a value for that effect, as its file names it. Of several words one is taken, the same on all clients; a name with `@` takes the whole text |
 | `moves` | `self`: the projectile effect flies by itself; `host`: the client carries its beginning along; `both`: its beginning and its end |
 | `beam` | `lightning` or `drain`: the game's own beam, for clients without the native effect |
@@ -433,7 +466,8 @@ The kind, the name and the `power` cannot be changed.
 The server plays animations of the game, so that everybody sees a cast, whatever client he has. Which one was found by comparing the
 motions, never by the name: SWTOR's own animation of the power, put on the game's skeleton, against all that somebody may do on his feet
 with a saber or with empty hands. The measure is the angle between the arms, the chest and the head of both figures; the last word had pictures
-of the two side by side. For the 26 powers with an animation that angle is now 37 degrees on the average, before 59.
+of the two side by side. **A power without a blade never borrows a saber move**, even where one would come nearer: only casts and gestures. Discharge has
+a swing of the staff in SWTOR; here it is a cast with both hands (`fp_force_wave`). Blink keeps SWTOR's own step.
 
 - Up to three pieces: `anim_cast` from the beginning, `anim_loop` from `anim_cast_ms`, `anim_release` at the strike or
   `anim_release_ms` before it, after a channel always at its end. The last piece stays through `recovery_ms`. The same animation twice in a
@@ -560,6 +594,9 @@ nothing of it: poses, times and hits are the same for everybody, and a model wit
   damage code. Not seen in the game yet: a thrown saber, and the JK2 saber system.
 - Bots with the sets of the eight classes and of Valkorion, half an hour each: they use every power, but for three that wait for a rare moment (Saber Reflect,
   Expunge, Soul Trap) and those with `pull`.
+
+- Blows with the saber. In the same way: the times and the damage of each, a victim who steps away, comes back or dies, Manual Block, bubbles, both kinds of
+  wards, the 8 s after a block, the leap, the speed that sinks.
 
 ## Not there yet
 

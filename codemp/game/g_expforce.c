@@ -17,6 +17,17 @@ extern qboolean	BG_SabersOff( playerState_t *ps );
 extern qboolean	BG_InKnockDown( int anim );
 extern qboolean	WP_SaberBlockLightning( gentity_t *self, gentity_t *attacker, int *damage );
 extern void		WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean missileBlock );
+extern int		WP_SaberCanBlock( gentity_t *self, vec3_t point, int dflags, int mod, qboolean projectile, int attackStr );
+extern void		G_ManualBlockReact( gentity_t *attacker, gentity_t *defender, vec3_t hitloc, int dmg );
+extern void		WP_SaberClearDamage( void );
+extern void		WP_SaberDamageAdd( int victim, vec3_t dir, vec3_t spot, int damage, qboolean dismember, int knockBackFlags );
+extern void		WP_SaberDoHit( gentity_t *self, int saberNum, int bladeNum );
+extern void		WP_SaberApplyDamage( gentity_t *self );
+extern qboolean	PM_SaberInParry( int move );
+extern qboolean	PM_SaberInKnockaway( int move );
+extern qboolean	PM_SaberInReflect( int move );
+extern qboolean	PM_SaberInBounce( int move );
+extern qboolean	PM_SaberInDeflect( int move );
 extern int		WP_AbsorbConversion( gentity_t *attacked, int atdAbsLevel, gentity_t *attacker, int atPower, int atPowerLevel, int atForceSpent );
 extern void		Jedi_Cloak( gentity_t *self );
 extern void		Jedi_Decloak( gentity_t *self );
@@ -24,7 +35,7 @@ extern void		G_Knockdown( gentity_t *victim );
 extern qboolean	G_ThereIsAMaster( void );
 extern gentity_t	*G_SoundTempEntity( vec3_t origin, int event, int channel );
 
-typedef enum { ECS_FREE, ECS_CAST, ECS_CHANNEL, ECS_TRAVEL, ECS_ACTIVE, ECS_DONE, ECS_RELEASE } castState_t;
+typedef enum { ECS_FREE, ECS_CAST, ECS_CHANNEL, ECS_TRAVEL, ECS_ACTIVE, ECS_DONE, ECS_RELEASE, ECS_STRIKE } castState_t;	// ECS_STRIKE: between the first and the last blow
 
 typedef struct expCast_s {
 	castState_t		state;
@@ -47,6 +58,8 @@ typedef struct expCast_s {
 	qboolean		pulse;					// (echo) shows that a ward took something
 	qboolean		area;					// ECS_ACTIVE: it is on the ground and not on somebody
 	float			leechRest;				// of the health that it brings him, less than 1
+	int				hit;					// the next blow of a strike
+	qboolean		charged;				// the victim has paid for the block of this strike
 } expCast_t;
 
 typedef struct expStatus_s {				// what a power left on somebody
@@ -72,6 +85,7 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 	expStatus_t			status[EST_NUM];
 	int					guard, shieldLock;	// not before then: the next stun or root, the next shield
 	int					shieldSound, stunAnim;
+	int					parried, lastMove;	// when he last parried or was parried, 0 = never, or used since
 	int					pulse, struck, thorns;	// when his ward last showed, counted a hit, hurt somebody
 } expEnt_t;
 
@@ -90,6 +104,7 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 #define HIT_EVERY			300				// hits of a ward that counts them
 #define GROUND_ECHOES		8				// with each tick of what is on the ground
 #define STRIDE_GAP			64.0f			// from middle to middle, beside somebody
+#define STRIKE_MORE			32.0f			// a blow of the saber reaches so much farther than the range at which it begins
 #define THORNS_REACH		1240.0f			// SWTOR's 4.0 units
 #define MAX_OWN_SOUNDS		32				// the map needs the game's numbers for sounds and effects too, and when they run out the game
 #define MAX_OWN_EFFECTS		8				// ends with an error (G_FindConfigstringIndex)
@@ -359,7 +374,7 @@ static expCast_t *Posed( const gentity_t *ent )
 expForceDef_t *ExpForce_Casting( const gentity_t *ent )
 {
 	const expCast_t *c = on ? Posed( ent ) : NULL;
-	return c && ( c->state == ECS_CAST || c->state == ECS_CHANNEL ) ? BG_ExpForce_Net( c->net ) : NULL;
+	return c && ( c->state == ECS_CAST || c->state == ECS_CHANNEL || c->state == ECS_STRIKE ) ? BG_ExpForce_Net( c->net ) : NULL;
 }
 
 static void SetPose( gentity_t *ent, expCast_t *c, int anim )
@@ -722,13 +737,16 @@ qboolean ExpForce_Held( const gentity_t *ent )
 /* ps.basespeed is made of it and goes to the client, so the client's prediction follows */
 void ExpForce_Speed( gentity_t *ent )
 {
-	const expStatus_t *s;
+	const expStatus_t	*s;
+	const expCast_t		*c;
 
 	if ( !on || !ent->client || Marked( ent ) )
 	{
 		return;
 	}
-	if ( Has( ent, EST_STUN ) || Has( ent, EST_ROOT ) )
+	c = Posed( ent );
+	if ( Has( ent, EST_STUN ) || Has( ent, EST_ROOT )
+		|| ( c && c->state != ECS_ACTIVE && c->state != ECS_DONE && BG_ExpForce_Net( c->net )->move == EFM_STILL ) )
 	{
 		ent->client->ps.speed = 0;
 		return;
@@ -741,7 +759,13 @@ void ExpForce_Speed( gentity_t *ent )
 	s = Has( ent, EST_SLOW );
 	if ( s )
 	{
-		ent->client->ps.speed = ent->client->ps.speed * s->value / 100;
+		const expForceDef_t	*d = BG_ExpForce_Net( s->net );
+		int					left = s->value;
+		if ( d->slowEnd && s->end > s->start )
+		{
+			left += ( d->slowEnd - left ) * ( level.time - s->start ) / ( s->end - s->start );
+		}
+		ent->client->ps.speed = ent->client->ps.speed * left / 100;
 	}
 }
 
@@ -1197,7 +1221,11 @@ static const char *Forbidden( gentity_t *ent, const expForceDef_t *d )
 	{
 		return "cannot be used on a wall";
 	}
-	if ( !ps->saberHolstered && client->saber[0].model[0] && ( ( g_saberRestrictForce.integer && ( needHand & bit ) )
+	if ( d->saber && ( ps->weapon != WP_SABER || !ps->saberEntityNum || ps->saberInFlight || BG_SabersOff( &ent->client->ps ) ) )
+	{
+		return "needs a lit saber in your hand";
+	}
+	if ( !ps->saberHolstered && client->saber[0].model[0] && ( ( !d->saber && g_saberRestrictForce.integer && ( needHand & bit ) )
 		|| ( ( client->saber[0].forceRestrictions | client->saber[1].forceRestrictions ) & bit ) ) )
 	{
 		return "needs a free hand";
@@ -1323,7 +1351,7 @@ static qboolean InSight( const gentity_t *self, const gentity_t *other )
 }
 
 /* in range, no farther than this many degrees from where he looks, and in sight. *dot: the cosine of that angle */
-static qboolean Reaches( const gentity_t *self, const gentity_t *other, const expForceDef_t *d, float degrees, float *dot )
+static qboolean ReachesBy( const gentity_t *self, const gentity_t *other, const expForceDef_t *d, float degrees, float more, float *dot )
 {
 	vec3_t	eye, at, dir, forward;
 	float	cosine, front;
@@ -1331,7 +1359,7 @@ static qboolean Reaches( const gentity_t *self, const gentity_t *other, const ex
 	Eye( self, eye );
 	Chest( other, at );
 	VectorSubtract( at, eye, dir );
-	if ( VectorLength( dir ) > Range( d ) )
+	if ( VectorLength( dir ) > Range( d ) + more )
 	{
 		return qfalse;
 	}
@@ -1351,6 +1379,11 @@ static qboolean Reaches( const gentity_t *self, const gentity_t *other, const ex
 		*dot = cosine;
 	}
 	return ( ( degrees >= 180.0f || cosine >= cosf( DEG2RAD( degrees ) ) ) && InSight( self, other ) ) ? qtrue : qfalse;
+}
+
+static qboolean Reaches( const gentity_t *self, const gentity_t *other, const expForceDef_t *d, float degrees, float *dot )
+{
+	return ReachesBy( self, other, d, degrees, 0, dot );
 }
 
 /* the distance only, and that nothing protects him now: cheap enough for a bot to ask it of all his powers */
@@ -1536,6 +1569,61 @@ static qboolean Hurt( const expCast_t *c, gentity_t *self, gentity_t *victim, co
 		client->cloakToggleTime = level.time + Q_irand( 3000, 10000 );
 	}
 	return damage > 0 ? qtrue : qfalse;
+}
+
+/* One blow of a strike. Nothing is traced, the file says when, whom and how much. It is a saber hit like any other: armour, Protect, wards.
+   Only the Manual Block Button stops it, and a ward from which blades bounce. qfalse: nothing got through */
+static qboolean Blow( expCast_t *c, gentity_t *self, gentity_t *victim, const expForceDef_t *d, int damage, qboolean *heard )
+{
+	playerState_t	*ps = &self->client->ps;
+	const int		move = ps->saberMove;
+	qboolean		stopped = qfalse;
+	vec3_t			dir, at;
+
+	self->client->dangerTime = level.time;
+	ps->eFlags &= ~EF_INVULNERABLE;
+	self->client->invulnerableTimer = 0;
+	if ( !MayHurt( self, victim, d ) )
+	{
+		return qfalse;
+	}
+	if ( Has( self, EST_EMPOWER ) )
+	{
+		damage = damage * ( 100 + Has( self, EST_EMPOWER )->value ) / 100;
+	}
+	damage = BG_ExpForce_Scale( damage, g_expandedforcepowers_damageScale.value );
+	Chest( victim, at );
+	VectorSubtract( at, ps->origin, dir );
+	VectorNormalize( dir );
+	*heard = qtrue;
+	ps->saberMove = LS_A3_SPECIAL;		// (for the two functions: it is a special move, the attacker does not bounce)
+	if ( ExpForce_Repels( victim, self ) )
+	{
+		stopped = qtrue;
+	}
+	else if ( d->saberBlock && victim->client->ps.userInt3 && WP_SaberCanBlock( victim, at, 0, MOD_SABER, qfalse, 3 ) )
+	{
+		stopped = qtrue;
+		if ( !Marked( victim ) && !c->charged )
+		{	// (a fighter under the ROTS rules has a guard of his own)
+			c->charged = qtrue;
+			G_ManualBlockReact( self, victim, at, Q_max( damage, 2 ) );
+		}
+	}
+	ps->saberMove = move;
+	if ( stopped )
+	{
+		return qfalse;
+	}
+	if ( damage > 0 )
+	{
+		WP_SaberClearDamage();
+		WP_SaberDamageAdd( victim->s.number, dir, at, damage, qfalse, DAMAGE_NO_KNOCKBACK );
+		WP_SaberDoHit( self, ( c->hit & 1 ) && self->client->saber[1].model[0] && !ps->saberHolstered ? 1 : 0, 0 );
+		WP_SaberApplyDamage( self );
+		WP_SaberClearDamage();
+	}
+	return qtrue;
 }
 
 static void Heal( gentity_t *self, gentity_t *other, int amount )
@@ -1873,14 +1961,14 @@ static qboolean Strike( expCast_t *c, gentity_t *self, const expForceDef_t *d, g
 	{
 		const expStatus_t	*ward = Has( other, EST_RESIST );
 		const expForceDef_t	*w = ward && ward->value >= 100 && !Marked( other ) ? BG_ExpForce_Net( ward->net ) : NULL;
-		if ( w && w->resistWhat != ERW_WEAPON )
+		if ( w && w->resistWhat != ( d->saber == EFR_STRIKE ? ERW_FORCE : ERW_WEAPON ) )
 		{	// nothing of it gets through, also not what does no damage
 			Pulse( other, self, ward->net );
 			*heard = qtrue;
 			return qfalse;
 		}
 	}
-	got = Hurt( c, self, other, d, c->net, damage, spent, heard );
+	got = d->saber == EFR_STRIKE ? Blow( c, self, other, d, damage, heard ) : Hurt( c, self, other, d, c->net, damage, spent, heard );
 	if ( d->leech && got && Entity( self->s.number, own ) )
 	{
 		Leech( c, self, d, before - ( Entity( other->s.number, gen ) ? Q_max( other->health, 0 ) : 0 ) );
@@ -2064,7 +2152,7 @@ static void StatusFrame( gentity_t *ent )
 				Gain( caster, d );
 				continue;
 			}
-			hit = Hurt( NULL, caster, ent, d, s.net, d->damageOver, 0, NULL );
+			hit = Hurt( NULL, caster, ent, d, s.net, d->damageEnd && ticks == 1 && !e->status[k].clock.left ? d->damageEnd : d->damageOver, 0, NULL );
 			if ( hit && Entity( s.caster, s.casterGen ) )
 			{
 				Gain( caster, d );
@@ -2186,7 +2274,11 @@ const char *ExpForce_Refuse( gentity_t *ent, int net )
 	{
 		why = "is only for when you are hurt";
 	}
-	if ( !why && ( d->blink || d->stride || d->cloakMs ) && ( ent->client->ps.powerups[PW_REDFLAG] || ent->client->ps.powerups[PW_BLUEFLAG] || ent->client->ps.powerups[PW_NEUTRALFLAG]
+	if ( !why && d->afterBlockMs && ( !ents[ent->s.number].parried || level.time - ents[ent->s.number].parried > d->afterBlockMs ) )
+	{
+		why = "is ready only after a block";
+	}
+	if ( !why && ( d->blink || d->stride || d->leap || d->cloakMs ) && ( ent->client->ps.powerups[PW_REDFLAG] || ent->client->ps.powerups[PW_BLUEFLAG] || ent->client->ps.powerups[PW_NEUTRALFLAG]
 		|| ent->client->ps.m_iVehicleNum ) )
 	{
 		why = "cannot be used now";
@@ -2225,10 +2317,20 @@ static int HandsLeft( const gentity_t *ent )
 	left = Q_max( left, ent->client->ps.weaponTime );
 	if ( c )
 	{
-		const int pose = c->state == ECS_CAST || c->state == ECS_CHANNEL ? 0x7fffffff : c->poseEnd > level.time ? c->poseEnd - level.time : 1;
+		const int pose = c->state == ECS_CAST || c->state == ECS_CHANNEL || c->state == ECS_STRIKE ? 0x7fffffff : c->poseEnd > level.time ? c->poseEnd - level.time : 1;
 		left = pose > left ? pose : left;
 	}
 	return left;
+}
+
+/* While his hands are ours the blade itself hurts nobody who touches it: the blows are counted by the file. (Longer than the pose, because
+   after a leap the game goes on with a short move of its own) */
+static void RestBlade( gentity_t *ent )
+{
+	playerState_t *ps = &ent->client->ps;
+
+	ps->saberIdleWound = Q_max( ps->saberIdleWound, level.time + 300 );
+	ps->saberAttackWound = Q_max( ps->saberAttackWound, level.time + 100 );
 }
 
 /* a projectile leaves the left hand, about there */
@@ -2277,10 +2379,81 @@ static int StrikeWait( const expCast_t *c, const gentity_t *self, const expForce
 	return wait;
 }
 
+/* The blows that are due. One that finds him out of reach misses, the next one may still hit */
+static void StrikeFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d )
+{
+	while ( c->state == ECS_STRIKE && level.time - c->stateStart >= d->hitAt[c->hit] )
+	{
+		const int	n = c->hit;
+		gentity_t	*target = Entity( c->target, c->targetGen );
+		qboolean	met = target && target->health > 0 && ReachesBy( self, target, d, d->arc * 0.5f, STRIKE_MORE, NULL ) ? qtrue : qfalse;
+
+		if ( met )
+		{
+			Chest( target, c->pos );
+			Affect( c, self, d, target, d->hitDamage[n], 0, 0 );
+			if ( c->state != ECS_STRIKE )
+			{	// (what the damage set off has ended it)
+				return;
+			}
+		}
+		if ( ++c->hit < d->hitCount )
+		{
+			if ( met && Entity( c->target, c->targetGen ) )
+			{
+				Echo( c, target, c->blocked );
+			}
+			continue;
+		}
+		Recover( c, d, 0 );
+		if ( met )
+		{
+			Land( c, Entity( c->target, c->targetGen ) ? Lasts( c, target ) : 0 );
+			OthersSeeHit( c );
+		}
+		else
+		{
+			Finish( c, EFS_GONE );
+		}
+	}
+}
+
+/* on the way to who will be struck: he stops before him */
+static void LeapFrame( const expCast_t *c, gentity_t *self, const gentity_t *target, const expForceDef_t *d )
+{
+	playerState_t	*ps = &self->client->ps;
+	vec3_t			way;
+	float			dist;
+
+	if ( self->client->sess.raceMode || ps->m_iVehicleNum || ps->saberLockFrame || Has( self, EST_ROOT ) )
+	{
+		return;
+	}
+	VectorSubtract( target->client->ps.origin, ps->origin, way );
+	dist = VectorNormalize( way );
+	if ( dist <= STRIDE_GAP || level.time >= c->stateEnd )
+	{
+		ps->velocity[0] = ps->velocity[1] = 0;
+		ps->velocity[2] = Q_min( ps->velocity[2], 0 );
+		return;
+	}
+	VectorScale( way, d->releaseSpeed, ps->velocity );
+	if ( ps->groundEntityNum != ENTITYNUM_NONE )
+	{	// (off the ground, else it brakes him)
+		ps->velocity[2] = Q_max( ps->velocity[2], 60.0f );
+	}
+}
+
 /* the strike: it leaves the hand, or it hits */
 static void LetFly( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 {
 	gentity_t *target = Entity( c->target, c->targetGen );
+
+	if ( d->saber == EFR_STRIKE && target && !ReachesBy( self, target, d, d->arc * 0.5f, STRIKE_MORE, NULL ) )
+	{	// a miss. It is paid for
+		Finish( c, EFS_GONE );
+		return;
+	}
 
 	if ( d->kind == EFK_PROJECTILE )
 	{
@@ -2373,8 +2546,9 @@ static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 	int			wait, global = g_expandedforcepowers_globalCooldown.integer;
 
 	if ( c->target != ENTITYNUM_NONE && c->target != c->caster && ( !target
-		|| !( Helps( d ) ? MayHelp( self, target ) : MayHurt( self, target, d ) ) || !Reaches( self, target, d, d->arc * 0.5f, NULL ) ) )
-	{
+		|| !( Helps( d ) ? MayHelp( self, target ) : MayHurt( self, target, d ) )
+		|| ( d->saber != EFR_STRIKE && !Reaches( self, target, d, d->arc * 0.5f, NULL ) ) ) )
+	{	// (a strike misses then: its swing goes on)
 		target = NULL;
 		c->target = ENTITYNUM_NONE;
 	}
@@ -2392,7 +2566,18 @@ static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 		global = d->globalMs;
 	}
 	BG_ExpForce_SetGlobal( &e->cooldowns, level.time, BG_ExpForce_Scale( global, g_expandedforcepowers_cooldownScale.value ) );
+	if ( d->afterBlockMs )
+	{
+		e->parried = 0;
+	}
 	c->stateStart = level.time;
+	if ( d->hitCount > 1 )
+	{
+		c->state = ECS_STRIKE;
+		ShowState( c, EFS_CHANNEL, d->hitAt[d->hitCount - 1] );
+		StrikeFrame( c, self, d );
+		return;
+	}
 	if ( d->kind == EFK_CHANNEL )
 	{
 		c->state = ECS_CHANNEL;
@@ -2457,6 +2642,10 @@ static void ReleaseFrame( expCast_t *c )
 			return;
 		}
 		VectorCopy( at, c->end );
+		if ( d->leap )
+		{
+			LeapFrame( c, self, target, d );
+		}
 	}
 	if ( d->target != EFT_GROUND )
 	{
@@ -2619,8 +2808,14 @@ static void ChannelFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d 
 {
 	const int	cost = BG_ExpForce_Scale( d->costTick, g_expandedforcepowers_costScale.value );
 	gentity_t	*target = Entity( c->target, c->targetGen );
-	int			ticks = BG_ExpForce_RunClock( &c->clock, level.time );
+	int			ticks;
 
+	if ( d->hold && c->held )
+	{	// it ends with the key or with his Force
+		c->stateEnd = level.time + d->channelMs;
+		c->clock.left = BG_ExpForce_NumTicks( d );
+	}
+	ticks = BG_ExpForce_RunClock( &c->clock, level.time );
 	if ( d->target == EFT_GROUND )
 	{	// nobody has to stand there
 		qboolean ends = level.time >= c->stateEnd ? qtrue : qfalse;
@@ -2835,6 +3030,16 @@ void ExpForce_Tick( gentity_t *self )
 	{
 		return;
 	}
+	{	// a parry, a shot that he sent off, or a blow of his own that was parried
+		expEnt_t	*e = &ents[self->s.number];
+		const int	move = self->client->ps.saberMove;
+		if ( move != e->lastMove && ( PM_SaberInParry( move ) || PM_SaberInKnockaway( move ) || PM_SaberInReflect( move )
+			|| PM_SaberInBounce( move ) || PM_SaberInDeflect( move ) ) )
+		{
+			e->parried = level.time;
+		}
+		e->lastMove = move;
+	}
 	c = Posed( self );
 	if ( !c )
 	{
@@ -2842,6 +3047,10 @@ void ExpForce_Tick( gentity_t *self )
 	}
 	c->frame = level.framenum;
 	d = BG_ExpForce_Net( c->net );
+	if ( d->saber )
+	{
+		RestBlade( self );
+	}
 	cmd = &self->client->pers.cmd;
 	if ( Forbidden( self, d ) || PoseTaken( self, c ) || BG_InKnockDown( self->client->ps.legsAnim )
 		|| ( UserOf( self ) == EFU_PLAYER && level.time - self->client->lastCmdTime > 1000 ) )
@@ -2849,7 +3058,7 @@ void ExpForce_Tick( gentity_t *self )
 		ExpForce_Cancel( self, qfalse );
 		return;
 	}
-	if ( c->state == ECS_CAST || c->state == ECS_CHANNEL )
+	if ( c->state == ECS_CAST || c->state == ECS_CHANNEL || c->state == ECS_STRIKE )
 	{
 		if ( ( d->move == EFM_STOP && ( cmd->forwardmove || cmd->rightmove || cmd->upmove > 0 ) )
 			|| ( d->breakHit && c->health - self->health >= d->breakHit ) )
@@ -2873,6 +3082,10 @@ void ExpForce_Tick( gentity_t *self )
 	else if ( c->state == ECS_CHANNEL )
 	{
 		ChannelFrame( c, self, d );
+	}
+	else if ( c->state == ECS_STRIKE )
+	{
+		StrikeFrame( c, self, d );
 	}
 	else if ( c->state != ECS_CAST )
 	{

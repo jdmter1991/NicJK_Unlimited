@@ -38,8 +38,8 @@ ability dark_blast_npc
 		damage		5		calc	// up to 0.05 of a standard health; the part with its coefficient 1.5 needs the server's formula
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for fp_1h_elect_instant_right_2
-	anim_cast_from	180
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_elect_instant_right_2
+	anim_cast_from	90
 	anim_cast_speed	60
 	anim_cast_ms	360
 	anim_loop		BOTH_FORCELIGHTNING
@@ -103,8 +103,8 @@ ability dark_blast_playable
 		damage		15		calc	// 0.13 to 0.17 of a standard health, without the part with its coefficient 1.5
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for fp_1h_elect_instant_right_2
-	anim_cast_from	180
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_elect_instant_right_2
+	anim_cast_from	90
 	anim_cast_speed	60
 	anim_cast_ms	360
 	anim_loop		BOTH_FORCELIGHTNING

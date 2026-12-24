@@ -13,9 +13,9 @@
 #define MAX_EXPFORCE_PROFILES	32
 #define MAX_EXPFORCE_SETS		512			// values that a mode or a profile changes
 #define MAX_EXPFORCE_PARAMS		256			// values that all visuals together give to their effects
-#define MAX_EXPFORCE_SOUNDS		320			// events that all visuals together play
+#define MAX_EXPFORCE_SOUNDS		448			// events that all visuals together play
 #define MAX_EXPFORCE_EXTRAS		192			// further effects that all visuals together start
-#define EXPFORCE_SHAKES			2			// of one visual
+#define EXPFORCE_SHAKES			3			// of one visual
 #define EXPFORCE_SOUNDS			8			// of one visual
 #define MAX_EXPFORCE_FILE		(128*1024)
 #define MAX_EXPFORCE_TICKS		64
@@ -58,7 +58,8 @@ typedef enum {
 
 typedef enum { EFT_ENEMY, EFT_AIM, EFT_SELF, EFT_ALLY, EFT_GROUND, EFT_NUM } expForceTarget_t;
 typedef enum { ERW_ALL, ERW_FORCE, ERW_WEAPON, ERW_NUM } expForceResist_t;	// what a ward keeps off
-typedef enum { EFM_FREE, EFM_STOP, EFM_NUM } expForceMove_t;	// may the caster walk; EFM_STOP: moving ends it
+typedef enum { EFM_FREE, EFM_STOP, EFM_STILL, EFM_NUM } expForceMove_t;	// may the caster walk; EFM_STOP: moving ends it; EFM_STILL: he cannot
+typedef enum { EFR_NONE, EFR_HELD, EFR_STRIKE, EFR_NUM } expForceSaber_t;	// its own lit saber has to be in his hand; EFR_STRIKE: and that is what hits
 typedef enum { EFW_DAMAGE, EFW_CONTROL, EFW_DEFENSE, EFW_MOVEMENT, EFW_SUPPORT, EFW_SPECIAL, EFW_NUM } expForceWheel_t;	// pages of the selector
 
 // where a visual hangs
@@ -91,6 +92,7 @@ typedef enum { EFH_NONE, EFH_LEFT, EFH_RIGHT, EFH_BOTH, EFH_NUM } expForceHand_t
 typedef enum { EFB_NONE, EFB_LIGHTNING, EFB_DRAIN, EFB_NUM } expForceBeam_t;	// the game's own beam (activeForcePass)
 typedef enum { EFC_LIGHTNING, EFC_DRAIN, EFC_NUM } expForceCosmetic_t;			// powers of the game that can wear other visuals
 
+#define MAX_EXPFORCE_HITS	8
 typedef struct expForceDef_s {
 	char	id[EXPFORCE_ID], name[EXPFORCE_ID];
 	char	source[96], sourceId[24], provenance[192];
@@ -122,12 +124,20 @@ typedef struct expForceDef_s {
 	int		repelRadius;			// and already so far around his chest, 0 = where it touches him
 	float	cone;					// degrees: everybody in range that far around where he looks, 360 = around him
 	int		knockback, knockup, knockdown;	// units a second away from the caster and upwards; and he falls
+	int		hold;					// a channel without an end of its own: as long as the key is down and his Force lasts. Without a key it has channel_ms
 	int		knockLast;				// a channel does it once, when it ends
 	int		saberOff;				// who is hit has his saber go out
 	int		empower, empowerMs;		// percent more damage from his own powers of this kind, for so long
 	int		areaMs;					// on the ground: it stays there for so long and works every tickMs
 	int		blink;					// units: he is there at once, as far as there is room
 	int		selfBelow;				// only when his own health is at or below so many percent
+	int		saber;					// EFR_...
+	char	hits[64];				// of a strike with several blows: "<damage>@<ms from the first one> ...". Then "damage" is their sum
+	int		hitCount, hitAt[MAX_EXPFORCE_HITS], hitDamage[MAX_EXPFORCE_HITS];	// (read from it)
+	int		afterBlockMs;			// only so long after a parry, his own or one of his blow
+	int		leap;					// he flies to the target with releaseSpeed before he strikes
+	int		slowEnd;				// percent of the speed at the end of slowMs, on the way there it changes evenly
+	int		damageEnd;				// in place of the last damageOver
 	float	range, rangeMin, arc, aim, radius, speed;
 	float	releaseSpeed;			// the strike waits for something unseen as well that goes to the target so fast
 	char	animCast[EXPFORCE_ID], animLoop[EXPFORCE_ID], animRelease[EXPFORCE_ID];

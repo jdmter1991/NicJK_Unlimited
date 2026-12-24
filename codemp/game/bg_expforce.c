@@ -63,7 +63,8 @@ static int						numNet;
 const char *const bgExpForceKindNames[] = { "instant", "cast", "channel", "projectile", "cinematic", NULL };
 const char *const bgExpForceTargetNames[] = { "enemy", "aim", "self", "ally", "ground", NULL };
 static const char *const resistNames[] = { "all", "force", "weapon", NULL };
-const char *const bgExpForceMoveNames[] = { "free", "stop", NULL };
+const char *const bgExpForceMoveNames[] = { "free", "stop", "still", NULL };
+static const char *const saberNames[] = { "none", "held", "strike", NULL };
 const char *const bgExpForceWheelNames[] = { "damage", "control", "defense", "movement", "support", "special", NULL };
 const char *const bgExpForceSlotNames[] = { "caster", "projectile", "impact", "target", "end", "release", "arc", "mark", NULL };
 const char *const bgExpForceClassNames[] = { "knight", "consular", "trooper", "smuggler", "warrior", "inquisitor", "hunter", "agent", NULL };
@@ -151,6 +152,12 @@ static const field_t fields[] = {
 	{ "resist_ms",			FT_INT,		OFS( resistMs ),	0, 600000, NULL,	FF_RULE },
 	{ "resist_what",		FT_NAME,	OFS( resistWhat ),	0, 0, resistNames,				FF_RULE },
 	{ "self_below",			FT_INT,		OFS( selfBelow ),	0, 100, NULL,		FF_RULE },	// percent of his own health
+	{ "saber",				FT_NAME,	OFS( saber ),		0, 0, saberNames,				FF_FIXED },
+	{ "hits",				FT_STRING,	OFS( hits ),		STR( hits ),		FF_RULE | FF_COUNTS },
+	{ "after_block_ms",		FT_INT,		OFS( afterBlockMs ),	0, 60000, NULL,	FF_RULE },
+	{ "leap",				FT_INT,		OFS( leap ),		0, 1, NULL,			FF_RULE },
+	{ "slow_end",			FT_INT,		OFS( slowEnd ),		0, 100, NULL,		FF_RULE },
+	{ "damage_end",			FT_INT,		OFS( damageEnd ),	0, 10000, NULL,		FF_RULE },
 	{ "thorns",				FT_INT,		OFS( thorns ),		0, 10000, NULL,		FF_RULE },	// damage for who hits him
 	{ "shield",				FT_INT,		OFS( shield ),		0, 10000, NULL,		FF_RULE },	// the damage that it takes
 	{ "shield_ms",			FT_INT,		OFS( shieldMs ),	0, 600000, NULL,	FF_RULE },
@@ -159,6 +166,7 @@ static const field_t fields[] = {
 	{ "range_min",			FT_FLOAT,	OFS( rangeMin ),	0, 16384, NULL,		FF_RULE },	// nobody nearer can be chosen
 	{ "cone",				FT_FLOAT,	OFS( cone ),		0, 360, NULL,		FF_RULE },
 	{ "knockback",			FT_INT,		OFS( knockback ),	0, 2000, NULL,		FF_RULE },
+	{ "hold",				FT_INT,		OFS( hold ),		0, 1, NULL,			FF_RULE },
 	{ "knock_last",			FT_INT,		OFS( knockLast ),	0, 1, NULL,			FF_RULE },
 	{ "saber_off",			FT_INT,		OFS( saberOff ),	0, 1, NULL,			FF_RULE },
 	{ "renew_ms",			FT_INT,		OFS( renewMs ),		0, 600000, NULL,	FF_RULE },	// resist_ms begins anew with each hit, no longer than this in all
@@ -623,6 +631,38 @@ static const char *SetField( expForceDef_t *def, const field_t *f, const char *v
 }
 
 /* do its values fit together */
+/* the blows of a strike, from "8@0 8@334 14@1167". Without that list there is one, of "damage". hitCount 0: it is no such list */
+static void ReadHits( expForceDef_t *d )
+{
+	const char	*p = d->hits;
+	int			sum = 0;
+
+	d->hitCount = 0;
+	if ( !*p )
+	{
+		d->hitCount = 1;
+		d->hitAt[0] = 0;
+		d->hitDamage[0] = d->damage;
+		return;
+	}
+	while ( *p )
+	{
+		const int	n = d->hitCount;
+		int			used = 0;
+
+		if ( n == MAX_EXPFORCE_HITS || sscanf( p, "%5d@%5d%n", &d->hitDamage[n], &d->hitAt[n], &used ) != 2 || !used || ( p[used] && p[used] != ' ' )
+			|| d->hitDamage[n] < 1 || d->hitDamage[n] > 10000 || d->hitAt[n] > 10000 || ( n ? d->hitAt[n] < d->hitAt[n - 1] + 50 : d->hitAt[n] != 0 ) )
+		{
+			d->hitCount = 0;
+			return;
+		}
+		sum += d->hitDamage[n];
+		d->hitCount++;
+		for ( p += used; *p == ' '; p++ ) {}
+	}
+	d->damage = sum;
+}
+
 static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 {
 	const qboolean	hostile = d->damage || d->damageTick || d->damageOver || d->stunMs || d->rootMs || d->slowMs || d->interruptMs
@@ -641,7 +681,7 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	}
 	if ( d->kind == EFK_CINEMATIC )
 	{
-		if ( d->costStart || d->costTick || hostile || kindly || d->cooldownMs )
+		if ( d->costStart || d->costTick || hostile || kindly || d->cooldownMs || d->saber || d->afterBlockMs || d->leap )
 		{
 			ParseMsg( ps, qtrue, "%s is cinematic: it cannot have a cost, a cooldown, damage or healing", d->id );
 		}
@@ -715,6 +755,30 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	{
 		ParseMsg( ps, qtrue, "%s: over_ms, over_tick_ms (100 or more) and damage_over or heal_over belong together, with %d ticks at most", d->id, MAX_EXPFORCE_TICKS );
 	}
+	if ( !d->hitCount )
+	{
+		ParseMsg( ps, qtrue, "%s: hits is a list like \"8@0 14@1167\": 1 to %d blows, the first at 0, each 50 ms or more after the last, none after 10 s", d->id, MAX_EXPFORCE_HITS );
+	}
+	if ( d->saber == EFR_STRIKE && ( d->kind != EFK_INSTANT || d->target != EFT_ENEMY || d->radius > 0 || !d->damage ) )
+	{
+		ParseMsg( ps, qtrue, "%s strikes with the saber: it has to be instant, on one enemy, with damage or hits", d->id );
+	}
+	if ( d->hits[0] && ( d->saber != EFR_STRIKE || d->leap || d->stride || d->releaseMs || d->releaseSpeed > 0 || d->overMs ) )
+	{
+		ParseMsg( ps, qtrue, "%s: hits needs saber strike, without leap, stride, release_ms, release_speed and over_ms", d->id );
+	}
+	if ( d->leap && ( d->target != EFT_ENEMY || ( d->kind != EFK_INSTANT && d->kind != EFK_CAST ) || d->stride || d->releaseSpeed < 300 ) )
+	{
+		ParseMsg( ps, qtrue, "%s: leap is for target enemy, kind instant or cast, with release_speed of 300 or more and no stride", d->id );
+	}
+	if ( d->move == EFM_STILL && d->kind != EFK_CHANNEL && !d->saber )
+	{
+		ParseMsg( ps, qtrue, "%s: move still is for a channel or a power with the saber", d->id );
+	}
+	if ( ( d->slowEnd && !d->slow ) || ( d->damageEnd && !d->damageOver ) )
+	{
+		ParseMsg( ps, qtrue, "%s: slow_end needs slow, damage_end needs damage_over", d->id );
+	}
 	if ( d->leech && !d->damage && !d->damageTick )
 	{
 		ParseMsg( ps, qtrue, "%s: leech needs damage or damage_tick", d->id );
@@ -742,6 +806,10 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	if ( d->areaMs && ( d->target != EFT_GROUND || d->kind == EFK_CHANNEL || d->tickMs < 100 || d->areaMs < d->tickMs || BG_ExpForce_NumTicks( d ) > MAX_EXPFORCE_TICKS ) )
 	{
 		ParseMsg( ps, qtrue, "%s: area_ms needs target ground, kind instant or cast and tick_ms (100 or more), with %d ticks at most", d->id, MAX_EXPFORCE_TICKS );
+	}
+	if ( d->hold && ( d->kind != EFK_CHANNEL || !d->costTick ) )
+	{
+		ParseMsg( ps, qtrue, "%s: hold is for a channel with cost_tick", d->id );
 	}
 	if ( d->knockLast && ( d->kind != EFK_CHANNEL || !( d->knockback || d->knockup || d->knockdown ) ) )
 	{
@@ -989,6 +1057,7 @@ static void ParseAbility( parser_t *ps, const char *id )
 	if ( ps->errors == errors )
 	{
 		ps->tokLine = line;
+		ReadHits( &d );
 		CheckAbility( ps, &d );
 	}
 	if ( ps->errors == errors && bgNumExpForce >= MAX_EXPFORCE )
@@ -1115,16 +1184,16 @@ static void ParseFlies( parser_t *ps, float *speed )
 	EndLine( ps );
 }
 
-/* shake caster|release <strength> <ms> [delay] */
+/* shake caster|release|impact <strength> <ms> [delay]. impact: the view of who is hit, at once */
 static void ParseShake( parser_t *ps, expForceShake_t *shake )
 {
 	const int	slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
 	double		strength, ms, delay = 0;
 	int			i;
 
-	if ( slot != EFV_CASTER && slot != EFV_RELEASE )
+	if ( slot != EFV_CASTER && slot != EFV_RELEASE && slot != EFV_IMPACT )
 	{
-		ParseMsg( ps, qtrue, "shake is followed by caster or release, not by '%s'", ps->tok );
+		ParseMsg( ps, qtrue, "shake is followed by caster, release or impact, not by '%s'", ps->tok );
 		SkipLine( ps );
 		return;
 	}
@@ -1134,9 +1203,9 @@ static void ParseShake( parser_t *ps, expForceShake_t *shake )
 		SkipLine( ps );
 		return;
 	}
-	if ( Token( ps, qfalse )[0] && ( !ParseNumber( ps->tok, &delay ) || delay < 0 || delay > 60000 ) )
+	if ( Token( ps, qfalse )[0] && ( !ParseNumber( ps->tok, &delay ) || delay < 0 || delay > ( slot == EFV_IMPACT ? 0 : 60000 ) ) )
 	{
-		ParseMsg( ps, qtrue, "the delay '%s' is no number from 0 to 60000", ps->tok );
+		ParseMsg( ps, qtrue, "the delay '%s' is no number from 0 to 60000, or this shake has none", ps->tok );
 		SkipLine( ps );
 		return;
 	}
@@ -1798,6 +1867,7 @@ static const expForceSet_t *ApplySets( expForceDef_t *d, int mode, int profile )
 			}
 		}
 	}
+	ReadHits( d );
 	return last;
 }
 

@@ -6475,8 +6475,22 @@ static QINLINE qboolean CheckThrownSaberDamaged(gentity_t *saberent, gentity_t *
 		VectorSubtract(saberent->r.currentOrigin, ent->client->ps.origin, vecsub);
 		veclen = VectorLength(vecsub);
 
-		if (veclen < Q_max(dist, ExpForce_RepelRadius(ent)))
-		{ //within range (NicJK: or at the bubble around him)
+		if (veclen < Q_max(dist, ExpForce_RepelRadius(ent)) && ExpForce_RepelRadius(ent))
+		{ // NicJK: at the bubble around him (g_expforce.c) it bounces off. Only a wall is in the way, not his own blade
+			trace_t	wall;
+
+			trap->Trace(&wall, saberent->r.currentOrigin, NULL, NULL, ent->client->ps.origin, saberent->s.number, MASK_SOLID, qfalse, 0, 0);
+			if (wall.fraction == 1 && ExpForce_Repels(ent, saberOwner))
+			{
+				if (!returning)
+					thrownSaberTouch(saberent, saberent, NULL);
+				saberOwner->client->ps.saberAttackWound = level.time + 500;
+				return qfalse;
+			}
+		}
+
+		if (veclen < dist)
+		{ //within range
 			trace_t tr;
 
 			JP_Trace(&tr, saberent->r.currentOrigin, NULL, NULL, ent->client->ps.origin, saberent->s.number, MASK_SHOT, qfalse, 0, 0); //ayy, JP_Trace here fucks up saberblocking of saberthrows in force duels.
@@ -6485,14 +6499,7 @@ static QINLINE qboolean CheckThrownSaberDamaged(gentity_t *saberent, gentity_t *
 
 			if (tr.fraction == 1 || tr.entityNum == ent->s.number)
 			{ //Slice them
-				if (ExpForce_Repels(ent, saberOwner))
-				{ // NicJK: it bounces off his ward (g_expforce.c)
-					if (!returning)
-						thrownSaberTouch(saberent, saberent, NULL);
-					saberOwner->client->ps.saberAttackWound = level.time + 500;
-					return qfalse;
-				}
-				else if (!saberOwner->client->ps.isJediMaster && WP_SaberCanBlock(ent, tr.endpos, 0, MOD_SABER, qfalse, 999))
+				if (!saberOwner->client->ps.isJediMaster && WP_SaberCanBlock(ent, tr.endpos, 0, MOD_SABER, qfalse, 999))
 				{ //they blocked it
 					WP_SaberBlockNonRandom(ent, tr.endpos, qfalse);
 

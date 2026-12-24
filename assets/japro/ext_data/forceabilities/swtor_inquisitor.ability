@@ -33,8 +33,8 @@ ability swtor_shock
 		damage		14		calc	// 0.122 to 0.162 of a standard health, without the coefficient 1.42
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for fp_1h_elect_instant_right_2
-	anim_cast_from	180
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_elect_instant_right_2
+	anim_cast_from	90
 	anim_cast_speed	60
 	anim_cast_ms	360
 	anim_loop		BOTH_FORCELIGHTNING
@@ -340,9 +340,9 @@ ability swtor_force_slow
 		damage		10		calc	// 0.081 to 0.121, without the coefficient 1.01
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for cb_buff_force_slow_01
-	anim_cast_from	60
-	anim_cast_speed	20
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_force_slow_01
+	anim_cast_from	90
+	anim_cast_speed	60
 	anim_hand		left
 	sound_start		"sound/weapons/force/grip"
 
@@ -451,10 +451,10 @@ ability swtor_static_barrier
 		shield		13		calc	// 0.134 of a standard health, without the coefficient 2.68
 	}
 
-	anim_cast		BOTH_S5_S1_T_	// for cb_buff_unleash
-	anim_cast_speed	12
-	anim_hold_ms	880
+	anim_cast		BOTH_FORCE_PROTECT_FAST	// for cb_buff_unleash
+	anim_cast_speed	130
 	anim_hand		both
+	anim_hold_ms	880
 	sound_start		"sound/weapons/force/protect"
 
 	bot_weight		40
@@ -506,9 +506,9 @@ ability swtor_dark_heal
 	anim_cast		BOTH_FORCELIGHTNING_START	// for cb_buff_consumption_enter cb_buff_consumption_loop cb_buff_consumption_exit
 	anim_cast_from	40
 	anim_cast_speed	2
-	anim_release	BOTH_S6_S6_T_
-	anim_release_from	30
-	anim_release_speed	5
+	anim_release	BOTH_FORCEPULL
+	anim_release_from	6
+	anim_release_speed	12
 	anim_release_ms	200
 	anim_hand		left
 	sound_start		"sound/weapons/force/heal"

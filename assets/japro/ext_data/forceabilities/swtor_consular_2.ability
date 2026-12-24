@@ -91,9 +91,9 @@ ability swtor_force_breach_combat
 		damage		7		calc	// 0.046 to 0.086, without the coefficient 0.66
 	}
 
-	anim_cast		BOTH_S6_S6_T_	// for cb_buff_benevolence_end
-	anim_cast_from	40
-	anim_cast_speed	5
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_benevolence_end
+	anim_cast_from	150
+	anim_cast_speed	6
 	anim_cast_ms	567
 	anim_loop		BOTH_FORCELIGHTNING
 	anim_loop_from	30
@@ -329,9 +329,9 @@ ability swtor_telekinetic_gust
 		damage		23		calc	// 0.2102 to 0.2542, without the coefficient 2.32
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_end_1
-	anim_cast_from	60
-	anim_cast_speed	5
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_tele_cast_right_end_1
+	anim_cast_from	90
+	anim_cast_speed	60
 	anim_cast_ms	350
 	anim_loop		BOTH_FORCEPUSH
 	anim_loop_from	40
@@ -392,9 +392,9 @@ ability swtor_vanquish
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_T6_BR_T_	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
-	anim_cast_from	60
-	anim_cast_speed	4
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
+	anim_cast_from	150
+	anim_cast_speed	6
 	anim_release	BOTH_FORCEPUSH
 	anim_release_from	17
 	anim_release_speed	60
@@ -456,9 +456,9 @@ ability swtor_sever_force
 		cost		20		src
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_end_1
-	anim_cast_from	60
-	anim_cast_speed	5
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_tele_cast_right_end_1
+	anim_cast_from	90
+	anim_cast_speed	60
 	anim_cast_ms	350
 	anim_loop		BOTH_FORCEPUSH
 	anim_loop_from	40
@@ -627,9 +627,9 @@ ability swtor_turbulence
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
-	anim_cast_from	60
-	anim_cast_speed	2
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
+	anim_cast_from	180
+	anim_cast_speed	4
 	anim_release	BOTH_FORCELIGHTNING
 	anim_release_speed	60
 	anim_release_ms	70
@@ -689,13 +689,13 @@ ability swtor_deliverance
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_2
-	anim_cast_from	60
-	anim_cast_speed	2
-	anim_release	BOTH_S1_S6
-	anim_release_from	90
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_2
+	anim_cast_from	180
+	anim_cast_speed	4
+	anim_release	BOTH_FORCEPUSH
+	anim_release_from	80
 	anim_release_speed	60
-	anim_release_ms	120
+	anim_release_ms	100
 	anim_hand		left
 	sound_start		"sound/weapons/force/heal"
 	bot_weight		35
@@ -805,9 +805,9 @@ ability swtor_healing_trance
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_S6_S6_T_	// for cb_buff_rejuvenate_start cb_buff_rejuvenate_loop fp_2h_elect_drain_end
-	anim_cast_from	20
-	anim_cast_speed	2
+	anim_cast		BOTH_FORCEPUSH	// for cb_buff_rejuvenate_start cb_buff_rejuvenate_loop fp_2h_elect_drain_end
+	anim_cast_from	270
+	anim_cast_speed	3
 	anim_release	BOTH_COME_ON1
 	anim_release_from	720
 	anim_release_speed	60
@@ -860,9 +860,9 @@ ability swtor_force_slow_consular
 		damage		10		calc	// 0.081 to 0.121, without the coefficient 1.01
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for cb_buff_force_slow_01
-	anim_cast_from	60
-	anim_cast_speed	20
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_force_slow_01
+	anim_cast_from	90
+	anim_cast_speed	60
 	anim_hand		left
 	sound_start		"sound/weapons/force/grip"
 
@@ -1102,9 +1102,9 @@ ability swtor_kinetic_ward
 		cost		0		src
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for cb_buff_kinetic_ward_01
-	anim_cast_from	60
-	anim_cast_speed	5
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_kinetic_ward_01
+	anim_cast_from	90
+	anim_cast_speed	30
 	anim_hand		left
 	sound_start		"sound/weapons/force/protect"
 	bot_weight		35
@@ -1236,6 +1236,7 @@ visual swtor_forcequake
 	stop			arc 1500
 	shake			release 1 1000
 	shake			release 1 1000 1000
+	shake			impact 1 1000	// its record has one for who is hit (epp.jedi_consular.forcequake.cam_shake); how strong is ours
 	hand			both
 }
 
@@ -1330,9 +1331,9 @@ ability swtor_rescue
 	cost			30		src
 
 	anim_cast		BOTH_FORCELIGHTNING_HOLD	// for fp_force_pull_1
-	anim_release	BOTH_T6_TR_BR
+	anim_release	BOTH_FORCEPULL
 	anim_release_from	60
-	anim_release_speed	4
+	anim_release_speed	35
 	anim_hand		left
 	sound_start		"sound/weapons/force/pull"
 	bot_weight		25
@@ -1411,10 +1412,10 @@ ability swtor_shadow_stride
 	wheel			movement
 
 	cast_ms			100		calc	// note 81
-	anim_hand		both
-	anim_cast_speed	12
-	anim_cast		BOTH_S5_S1_T_
-	anim_cast_ms	100
+	anim_cast		BOTH_FORCEPULL
+	anim_cast_from	90
+	anim_cast_speed	60
+	anim_hand		left
 	recovery_ms		200		nicjk
 	cooldown_ms		20000	nicjk
 	range			930		calc

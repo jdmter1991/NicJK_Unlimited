@@ -36,9 +36,9 @@ ability swtor_disturbance
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
-	anim_cast_from	60
-	anim_cast_speed	2
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
+	anim_cast_from	180
+	anim_cast_speed	4
 	anim_release	BOTH_FORCELIGHTNING
 	anim_release_speed	60
 	anim_release_ms	70
@@ -100,12 +100,11 @@ ability swtor_telekinetic_throw
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_S6_S6_T_	// for cb_buff_rejuvenate_start cb_buff_rejuvenate_loop cb_buff_rejuvenate_end
-	anim_cast_from	20
-	anim_cast_speed	2
-	anim_release	BOTH_R6__R_S6
-	anim_release_from	60
-	anim_release_speed	35
+	anim_cast		BOTH_FORCEPUSH	// for cb_buff_rejuvenate_start cb_buff_rejuvenate_loop cb_buff_rejuvenate_end
+	anim_cast_from	270
+	anim_cast_speed	3
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_speed	12
 	anim_hand		left
 	sound_start		"sound/weapons/force/pull"
 	sound_hit		"sound/weapons/force/push"
@@ -158,9 +157,9 @@ ability swtor_benevolence
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_S6_S6_T_	// for cb_buff_benevolence_start cb_buff_benevolence_loop cb_buff_benevolence_end
-	anim_cast_from	40
-	anim_cast_speed	2
+	anim_cast		BOTH_FORCEPUSH	// for cb_buff_benevolence_start cb_buff_benevolence_loop cb_buff_benevolence_end
+	anim_cast_from	300
+	anim_cast_speed	3
 	anim_release	BOTH_FORCELIGHTNING
 	anim_release_from	30
 	anim_release_speed	35
@@ -270,9 +269,9 @@ ability swtor_telekinetic_wave
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_R4_BL_S1	// for fp_telekinetic_wave_loop fp_telekinetic_wave_end
-	anim_cast_from	520
-	anim_cast_speed	6
+	anim_cast		BOTH_FORCEGRIP1	// for fp_telekinetic_wave_loop fp_telekinetic_wave_end
+	anim_cast_from	480
+	anim_cast_speed	8
 	anim_release	BOTH_FORCE_2HANDEDLIGHTNING
 	anim_release_from	90
 	anim_release_ms	180
@@ -329,9 +328,9 @@ ability swtor_mind_crush
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_T6_BR_T_	// for fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
-	anim_cast_from	60
-	anim_cast_speed	4
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
+	anim_cast_from	150
+	anim_cast_speed	6
 	anim_release	BOTH_FORCEPUSH
 	anim_release_from	17
 	anim_release_speed	60
@@ -442,9 +441,9 @@ ability swtor_force_armor
 		shield		13		calc	// 0.134, without the coefficient 2.68
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for cb_buff_force_armor_01
-	anim_cast_from	60
-	anim_cast_speed	5
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_force_armor_01
+	anim_cast_from	90
+	anim_cast_speed	30
 	anim_hand		left
 	sound_start		"sound/weapons/force/protect"
 

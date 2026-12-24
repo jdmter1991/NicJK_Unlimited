@@ -5,7 +5,7 @@ The core's part runs when SWFX_TOOL names its test program (codemp/swtorfx/swfx_
 import os, pathlib, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-from swtorfx import fxspec, graph  # noqa: E402
+from swtorfx import fxspec, graph, pack  # noqa: E402
 
 TOOL = os.environ.get("SWFX_TOOL")
 
@@ -39,6 +39,17 @@ class Compile(unittest.TestCase):
         self.assertEqual((n["c"].ref("_fxAttachTo"), n["d"].ref("_fxAttachTo"), n["e"].ref("_fxAttachTo")),
                          (("", (2,)), ("?", ()), ("CASTER", ())))
         self.assertIn("letter-case", [p.code for p in g.problems])
+
+    def test_no_trails_behind_a_blade(self):
+        trail = dict(_fxAttachTo="TARGET", _fxAttachBone="fx_saber", _fxResourceName="\\\\art\\\\fx\\\\blade_trail_01.prt")
+        g = graph.build(fxspec.FxSpec(effect(emitters=[
+            item("blade", **trail), item("second", **dict(trail, _fxAttachBone="FX_Saber02", _fxAttachTo="CASTER")),
+            item("flame", **dict(trail, _fxResourceName="\\\\art\\\\trails\\\\fire.prt")), item("leg", **dict(trail, _fxAttachBone="vfx_knee_left")),
+            item("flies", **dict(trail, _fxAttachTo="flame"))])))
+        self.assertEqual(pack.no_blade_trails(g), 2)
+        self.assertEqual({n.name: n.start.event for n in g.nodes[1:]},
+                         {"blade": "NEVER", "second": "NEVER", "flame": "ONFXSTART", "leg": "ONFXSTART", "flies": "ONFXSTART"})
+        self.assertEqual(graph.to_text(graph.from_text(graph.to_text(g))), graph.to_text(g))
 
     def test_text_round_trip(self):
         d = effect(top="<f name='DisplayDescription'>say \"hi\"\r\n@fxTimeOut=0:00:03.000 \\o/</f>", emitters=[

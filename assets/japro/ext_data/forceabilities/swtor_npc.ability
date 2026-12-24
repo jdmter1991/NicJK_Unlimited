@@ -267,8 +267,8 @@ ability swtor_npc_force_shield
 		speed_ms	15000	src
 	}
 
-	anim_cast		BOTH_S1_S1_T_	// for cb_buff_unleash fp_1h_elect_instant_right_4
-	anim_cast_speed	35
+	anim_cast		TORSO_SURRENDER_START	// for cb_buff_unleash fp_1h_elect_instant_right_4
+	anim_cast_speed	60
 	anim_cast_ms	680
 	anim_loop		BOTH_ALORA_TAUNT
 	anim_loop_from	4560
@@ -377,7 +377,7 @@ ability swtor_npc_blink
 
 	cost			0		src
 
-	anim_cast		BOTH_R6__R_S6	// for cb_saber_blink_teleport_01
+	anim_cast		BOTH_FORCEPULL	// for cb_saber_blink_teleport_01
 	anim_cast_from	60
 	anim_hand		left
 	sound_start		"sound/weapons/force/speed"
@@ -481,9 +481,9 @@ ability swtor_npc_force_blast
 		damage		10		calc	// 0.1 of a standard health
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
-	anim_cast_from	60
-	anim_cast_speed	2
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_tele_cast_right_start_1 fp_1h_tele_cast_right_loop_1 fp_1h_tele_cast_right_end_1
+	anim_cast_from	180
+	anim_cast_speed	4
 	anim_release	BOTH_FORCELIGHTNING
 	anim_release_speed	60
 	anim_release_ms	70
@@ -539,9 +539,9 @@ ability swtor_npc_death_field
 	anim_cast		BOTH_ENGAGETAUNT	// for fp_1h_elect_charge_right_2 cb_buff_consumption_exit
 	anim_cast_from	120
 	anim_cast_speed	3
-	anim_release	BOTH_S6_S6_T_
-	anim_release_from	30
-	anim_release_speed	5
+	anim_release	BOTH_FORCEPULL
+	anim_release_from	12
+	anim_release_speed	12
 	anim_release_ms	320
 	anim_hand		left
 	sound_start		"sound/weapons/force/absorb"

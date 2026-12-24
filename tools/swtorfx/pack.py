@@ -60,6 +60,18 @@ class Material(NamedTuple):
         return text_key(f"{self.texture}|{self.hue}")
 
 
+def no_blade_trails(g: graph.Graph) -> int:
+    """The trails that SWTOR draws behind a lit blade never start: a saber of the game has its own. Everything else of the effect stays,
+    and so do the numbers of the nodes. Trails on arms, legs and what flies are no such trails."""
+    n = 0
+    for e in g.nodes:
+        if (e.kind == "emitter" and (e.value("_fxAttachBone") or "").lower().startswith("fx_saber") and e.ref("_fxAttachTo")[0] in ("CASTER", "TARGET")
+                and "trail" in re.split(r"[\\/]", (e.value("_fxResourceName") or "").lower())[-1]):
+            e.start = graph.When("NEVER", 0, ())
+            n += 1
+    return n
+
+
 def text_key(s: str) -> str:
     return "%016x" % int(tor.hashes([s.encode("latin-1", "replace")])[0])
 
@@ -374,6 +386,7 @@ class Pack:
                     self.model(prt.Prt(d, p).text("GrannyFileName"), p)
             elif f.kind == "fxspec" and p not in c.bad:
                 g = graph.build(FxSpec(d, p))
+                no_blade_trails(g)
                 self.files[base + ".swfx"] = graph.to_text(g)
                 if self.source:
                     self.files[base + ".fxspec"] = d

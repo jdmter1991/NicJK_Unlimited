@@ -33,13 +33,12 @@ ability swtor_force_scream
 		damage		17		calc	// 0.148 to 0.188, without the coefficient 1.68
 	}
 
-	anim_cast		BOTH_S1_S1_T_	// for cb_buff_frenzy
-	anim_cast_from	150
-	anim_cast_speed	60
-	anim_cast_ms	200
-	anim_loop		BOTH_A4__L__R
-	anim_loop_from	180
-	anim_loop_speed	35
+	anim_cast		TORSO_SURRENDER_START	// for cb_buff_frenzy
+	anim_cast_speed	130
+	anim_cast_ms	250
+	anim_loop		BOTH_ALORA_TAUNT
+	anim_loop_from	4560
+	anim_loop_speed	170
 	anim_hand		both
 	sound_start		"sound/weapons/force/push"
 

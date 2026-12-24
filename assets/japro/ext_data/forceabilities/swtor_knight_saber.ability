@@ -1,0 +1,447 @@
+// NicJK: what the Jedi Knight does with a lit saber, as expanded Force powers (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
+// In mode 1 the class's points (Focus) are not there: only the cooldown holds it back.
+
+ability swtor_blade_barrage
+{
+	name			"Blade Barrage"
+	source			"abl.jedi_knight.blade_barrage" 16140902513039667652
+	provenance		"the same numbers as Ravage, with an animation of its own that no set has: Ravage stands in for it"
+	visual			swtor_blade_barrage
+
+	kind			instant
+	target			enemy
+	power			speed
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			damage
+	saber			strike
+
+	cast_ms			233		src	// note 12 of its animation
+	recovery_ms		400		nicjk	// from the last blow on
+	cooldown_ms		18000	src
+	range			96		nicjk	// a lit blade reaches about there
+	arc				270		src
+	aim				40		nicjk
+	move			still	nicjk	// BaseJKA holds him in this animation anyway, JK2 1.02 does not
+	saber_block		1		nicjk
+
+	cost			30		nicjk
+	hits			"8@0 8@300 14@967" nicjk	// the times: src, the other two notes of its animation (0.533 and 1.2 s)
+
+	mode 1
+	{
+		range		124		calc	// 0.4 of a unit
+		cost		0		src
+		hits		"7@0 6@300 13@967" calc	// 0.065, 0.065 and 0.1313 of the standard health, 26 in all
+	}
+
+	anim_cast		BOTH_A3_SPECIAL
+	anim_cast_speed	118		// its blows then lie where the notes are
+	anim_hand		both
+
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_blade_barrage
+{
+	caster			"abilities/jedi_consular/jc_run_through_saber_effects"
+	from			caster target	// it hangs on the saber of its target: that is his own
+	param			caster @_fxAttachBone "fx_saber"
+	release			"abilities/jedi_knight/jk_blade_barrage_buff" 630	// note 60 of the animation
+	impact			"abilities/jedi_knight/jk_warding_strike_impact"
+	sound			caster "Play_abl_jk_blade_barrage_swing_light" 100
+	sound			caster "Play_abl_jk_blade_barrage_swing_light" 390
+	sound			caster "Play_abl_jk_blade_barrage_spin" 800
+	sound			caster "Play_abl_jk_blade_barrage_swing_heavy" 1050
+	hand			both
+}
+
+ability swtor_riposte
+{
+	name			"Riposte"
+	source			"abl.jedi_knight.riposte" 16141149169914357167
+	provenance		"ready for 8 s after he parried, or after his own blow was parried. Dodges and misses do not exist here. Its record says that it cannot be parried"
+	visual			swtor_riposte
+
+	kind			instant
+	target			enemy
+	power			speed
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			damage
+	saber			strike
+
+	cast_ms			271		calc	// the blow of BOTH_ROLL_STAB in the SWTOR sets: 0.502 s of the animation, played 1.85 times as fast
+	recovery_ms		500		nicjk	// from the last blow on
+	cooldown_ms		6000	src
+	range			96		nicjk	// a lit blade reaches about there
+	arc				270		src
+	aim				40		nicjk
+	move			free	nicjk
+	after_block_ms	8000	src:16141030085006731450
+	saber_block		0		src
+
+	cost			12		nicjk
+	damage			16		nicjk
+
+	mode 1
+	{
+		range		124		calc	// 0.4 of a unit
+		cost		0		src
+		damage		17		calc	// 0.173
+	}
+
+	anim_cast		BOTH_ROLL_STAB
+	anim_hand		right
+	sound_start		"sound/weapons/saber/saberhup5"
+
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_riposte
+{
+	release			"abilities/jedi_knight/jk_riposte_saber_dynamic"
+	impact			"all_saber_attack_hit_01"
+	sound			caster "Play_ability_sithwarrior_rupture_quickgrip"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 120
+}
+
+ability swtor_zealous_leap
+{
+	name			"Zealous Leap"
+	source			"abl.jedi_knight.skill.focus.zealous_leap" 16140925803124970014
+	provenance		"SWTOR moves him by the server (TeleportToTarget) and not at all from nearer than 0.4; the flight and its speed are ours. It strikes at 0.651 s of its animation"
+	visual			swtor_zealous_leap
+
+	kind			instant
+	target			enemy
+	power			jump
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			movement
+	saber			strike
+
+	leap			1		src
+	release_speed	1400	nicjk	// along the ground
+	cast_ms			440		calc	// the blow at 0.661 s, less the 0.22 s that the flight takes over the whole range
+	recovery_ms		600		nicjk	// from the blow on
+	cooldown_ms		15000	src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	root_ms			1000	src
+	saber_block		1		nicjk
+
+	cost			28		nicjk
+	damage			18		nicjk
+
+	mode 1
+	{
+		cost		0		src
+		damage		20		calc	// 0.202
+	}
+
+	anim_cast		BOTH_FORCELEAP2_T__B_
+	anim_hand		right
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_zealous_leap
+{
+	release			"abilities/jedi_knight/jk_zealous_leap_cast"
+	impact			"abilities/jedi_knight/jk_zealous_leap_impact"
+	target			"abilities/jedi_consular/jc_force_slow_debuff"	// while he is rooted; the record of the root names it
+	also			caster "abilities/all/all_dynamic_saber_hiltflare_01" target
+	sound			caster "Play_ability_jediknight_forceleap_leap"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 290
+}
+
+ability swtor_overhead_slash
+{
+	name			"Overhead Slash"
+	source			"abl.jedi_knight.skill.vigilance.overhead_slash" 16141102425927522003
+	provenance		"no set has its animation: a strong swing from above stands in for it, begun so late that its middle meets the moment of the record"
+	visual			swtor_overhead_slash
+
+	kind			instant
+	target			enemy
+	power			speed
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			damage
+	saber			strike
+
+	cast_ms			706		src	// note 12 of its animation
+	recovery_ms		500		nicjk	// from the last blow on
+	cooldown_ms		15000	src
+	range			96		nicjk	// a lit blade reaches about there
+	arc				270		src
+	aim				40		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			28		nicjk
+	damage			26		nicjk
+
+	mode 1
+	{
+		range		124		calc	// 0.4 of a unit
+		cost		0		src
+		damage		28		calc	// 0.278
+	}
+
+	anim_cast		BOTH_S2_S1_T_
+	anim_cast_ms	368	// then the swing: its middle comes 338 ms later
+	anim_loop		BOTH_A3_T__B_
+	anim_hand		right
+	sound_start		"sound/weapons/saber/saberhup7"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_overhead_slash
+{
+	release			"abilities/jedi_knight/jk_overhead_strike"
+	impact			"dynamic_spark_impact_01"
+	param			impact @bone_loc "vfx_Aim01"
+	also			caster "abilities/jedi_knight/jk_overhead_strike_dust" self
+	sound			caster "Play_ability_jediknight_overheadstrike_subtlemediumgrip"
+	sound			caster "Play_ability_jediknight_overheadstrike_swoosh" 550
+	sound			impact "Play_ability_jediknight_overheadstrike_hugehit"
+}
+
+ability swtor_plasma_brand
+{
+	name			"Plasma Brand"
+	source			"abl.jedi_knight.skill.vigilance.plasma_brand" 16141164668092964297
+	provenance		"its damage is not weapon damage there, so it is Force damage here. The spreading of a talent is left out"
+	visual			swtor_plasma_brand
+
+	kind			instant
+	target			enemy
+	power			push
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			damage
+	saber			held
+
+	cast_ms			726		calc	// the blow of BOTH_STABDOWN in the SWTOR sets: 0.672 s of the animation, played 0.925 times as fast
+	recovery_ms		600		nicjk	// from the last blow on
+	cooldown_ms		12000	src
+	range			96		nicjk	// a lit blade reaches about there
+	arc				270		src
+	aim				40		nicjk
+	move			free	nicjk
+	over_ms			12000	src
+	over_tick_ms	3000	src
+
+	cost			28		nicjk
+	damage			10		nicjk
+	damage_over		4		nicjk	// four times
+
+	mode 1
+	{
+		range		124		calc	// 0.4 of a unit
+		cost		0		src
+		damage		10		calc	// 0.081 to 0.128, without the coefficient 1.08
+		damage_over	5		calc	// 0.0488
+	}
+
+	anim_cast		BOTH_STABDOWN
+	anim_hand		right
+	sound_start		"sound/weapons/saber/saberhup7"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_plasma_brand
+{
+	caster			"abilities/jedi_knight/jk_plasma_brand_sword_flames"
+	impact			"abilities/jedi_knight/jk_plasma_brand_impact"
+	target			"abilities/jedi_knight/jk_plasma_brand_burn_blue"
+	sound			caster "Play_ability_general_forcewarrior_forceswell_medium"
+	sound			caster "Play_ability_sithwarrior_sunderingassault_medium" 570
+}
+
+ability swtor_vigilant_thrust
+{
+	name			"Vigilant Thrust"
+	source			"abl.jedi_knight.skill.vigilance.vigilant_thrust" 16140988312277181693
+	provenance		"its rule strikes after 0.5 s, its animation at 0.633 s: we take the animation. The stun of 3 s is for weak and standard enemies only and is left out"
+	visual			swtor_vigilant_thrust
+
+	kind			instant
+	target			aim
+	power			push
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			damage
+	saber			held
+
+	cast_ms			633		src	// note 12 of its animation. BOTH_A2_SPECIAL of the SWTOR sets strikes at 632
+	recovery_ms		600		nicjk
+	cooldown_ms		15000	src
+	group			"smash"	// timer 16141174855454023529 of the record
+	range			158		calc	// radius 0.51
+	cone			360		src
+	max_targets		8		src
+	move			still	nicjk	// BaseJKA holds him in this animation anyway, JK2 1.02 does not
+
+	cost			28		nicjk
+	damage			20		nicjk
+
+	mode 1
+	{
+		cost		0		src
+		damage		27		calc	// 0.237 to 0.296, without the coefficient 2.66
+	}
+
+	anim_cast		BOTH_A2_SPECIAL
+	anim_hand		right
+
+	bot_weight		35
+	bot_min			0
+}
+
+visual swtor_vigilant_thrust
+{
+	release			"abilities/jedi_knight/jk_vigilant_slash_aoe"
+	arc				"abilities/jedi_knight/jk_vigilant_slash_impact"
+	sound			caster "Play_ability_jediknight_vigilantslash_build_whoosh"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 480
+	sound			release "Play_ability_jediknight_vigilantslash_hit"
+}
+
+ability swtor_blade_storm
+{
+	name			"Blade Storm"
+	source			"abl.jedi_knight.blade_storm" 16140966219389712316
+	provenance		"no set has its animation: a strong swing stands in for it, begun so late that its middle meets note 12, where the wave leaves. The stun of 4 s is for weak and standard enemies only"
+	visual			swtor_blade_storm
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			damage
+	saber			held
+
+	cast_ms			648		src	// note 12 of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		12000	src
+	range			310		calc	// 1.0 unit
+	speed			930		calc	// 3.0 units a second
+	homing			1		src
+	arc				270		src
+	aim				30		nicjk
+	move			free	src
+
+	cost			22		nicjk
+	damage			17		nicjk
+
+	mode 1
+	{
+		cost		0		src
+		damage		17		calc	// 0.148 to 0.188, without the coefficient 1.68
+	}
+
+	anim_cast		BOTH_S2_S1_TL
+	anim_cast_ms	415	// then the swing: its middle comes 233 ms later
+	anim_loop		BOTH_A3_TL_BR
+	anim_hand		right
+	sound_start		"sound/weapons/saber/saberhup7"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_blade_storm
+{
+	projectile		"abilities/jedi_knight/jk_blade_storm_projectile"
+	impact			"abilities/jedi_knight/jk_blade_storm_impact"
+	also			caster "abilities/all/all_dynamic_saber_hiltflare_01" target
+	sound			caster "Play_ability_jediknight_mercystrike_mediumgrip"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 500
+	sound			impact "Play_ability_jediknight_bladestorm_impactlayer"
+}
+
+ability swtor_force_exhaustion
+{
+	name			"Force Exhaustion"
+	source			"abl.jedi_knight.skill.focus.force_exhaustion" 16141156621521669785
+	provenance		"the same numbers as Force Crush. The speed there is 50, 30, 10 and 5 percent; four equal steps give 50, 35, 20 and 5"
+	visual			swtor_force_exhaustion
+
+	kind			instant
+	target			enemy
+	power			grip
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			267		src	// note 12 of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		18000	src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	src
+	slow			50		src
+	slow_end		5		src	// the last of the four steps
+	slow_ms			3000	src
+	over_ms			3000	src
+	over_tick_ms	1000	src
+
+	cost			35		nicjk
+	damage			6		nicjk
+	damage_over		6		nicjk
+	damage_end		14		nicjk	// in place of the last damage_over
+
+	mode 1
+	{
+		cost		0		src
+		damage		5		calc	// 0.045, without the coefficient 0.45
+		damage_over	5		calc	// the same
+		damage_end	14		calc	// 0.138, without the coefficient 1.38
+	}
+
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_elect_instant_right_4
+	anim_cast_from	60
+	anim_cast_speed	170
+	anim_cast_ms	160
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/grip"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_force_exhaustion
+{
+	release			"abilities/jedi_knight/jk_exhaustion_cast"
+	impact			"abilities/jedi_knight/jk_exhaustion_target_tick_new"
+	target			"abilities/jedi_knight/jk_exhaustion_target_tick_new" 1000
+	again			target 1000
+	end				"abilities/jedi_knight/jk_exhaustion_target_crush_tick"
+	stop			end 2000
+	sound			release "Play_ability_jediknight_forceexhaustion_cast"
+	hand			left
+}

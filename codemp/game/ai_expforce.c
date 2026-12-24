@@ -89,6 +89,23 @@ static float Sense( const gentity_t *self, const gentity_t *enemy, const expForc
 	{	// in reach of his saber the hands are needed for something else
 		return 0;
 	}
+	if ( d->saber == EFR_STRIKE )
+	{	// between two swings, while he stands before him
+		float value = 1;
+		if ( enemy->client->ps.userInt3 )
+		{	// he holds his block: what passes it is worth more
+			value = d->saberBlock ? 0.2f : 2.0f;
+		}
+		if ( d->afterBlockMs )
+		{	// (open for a few seconds only)
+			value *= 2;
+		}
+		if ( d->hitCount > 1 && VectorLengthSquared( enemy->client->ps.velocity ) > 100 * 100 )
+		{
+			value *= 0.5f;
+		}
+		return dist < d->range * 0.9f ? value : 0;
+	}
 	if ( d->interruptMs && !d->damage && !d->damageTick )
 	{	// it is good for nothing else, and the moment is short
 		return ExpForce_Casting( enemy )

@@ -34,13 +34,12 @@ ability swtor_discharge
 		damage_over	4		calc	// 0.039 in each of 6 ticks, without the coefficient 0.39
 	}
 
-	anim_cast		BOTH_S6_S6__R	// for cb_pole_sp2_attack_right_9
-	anim_cast_from	60
-	anim_cast_speed	60
-	anim_cast_ms	440
-	anim_loop		BOTH_A4__L__R
-	anim_loop_from	180
-	anim_loop_speed	35
+	anim_cast		BOTH_ALORA_TAUNT	// SWTOR has a turn with the staff here (cb_pole_sp2_attack_right_9); a cast instead
+	anim_cast_from	140
+	anim_cast_speed	2
+	anim_cast_ms	353
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING
+	anim_loop_from	90
 	anim_hand		both
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
@@ -95,13 +94,12 @@ ability swtor_discharge_dark
 		damage		7		calc	// 0.046 to 0.086, without the coefficient 0.66
 	}
 
-	anim_cast		BOTH_S6_S6__R	// for cb_pole_sp2_attack_right_9
-	anim_cast_from	60
-	anim_cast_speed	35
-	anim_cast_ms	700
-	anim_loop		BOTH_A4__L__R
-	anim_loop_from	180
-	anim_loop_speed	35
+	anim_cast		BOTH_ALORA_TAUNT	// SWTOR has a turn with the staff here (cb_pole_sp2_attack_right_9); a cast instead
+	anim_cast_from	140
+	anim_cast_speed	2
+	anim_cast_ms	653
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING
+	anim_loop_from	90
 	anim_hand		both
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
@@ -148,13 +146,12 @@ ability swtor_discharge_surge
 		damage		7		calc	// 0.053 to 0.093, without the coefficient 0.73
 	}
 
-	anim_cast		BOTH_S6_S6__R	// for cb_pole_sp2_attack_right_9
-	anim_cast_from	60
-	anim_cast_speed	60
-	anim_cast_ms	440
-	anim_loop		BOTH_A4__L__R
-	anim_loop_from	180
-	anim_loop_speed	35
+	anim_cast		BOTH_ALORA_TAUNT	// SWTOR has a turn with the staff here (cb_pole_sp2_attack_right_9); a cast instead
+	anim_cast_from	140
+	anim_cast_speed	2
+	anim_cast_ms	353
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING
+	anim_loop_from	90
 	anim_hand		both
 	sound_start		"sound/weapons/force/lightning"
 	sound_hit		"sound/weapons/force/lightninghit1"
@@ -340,8 +337,9 @@ ability swtor_lightning_flash
 		damage		23		calc	// 0.2102 to 0.2542, without the coefficient 2.32
 	}
 
-	anim_cast		BOTH_S6_S6_T_	// for fp_1h_elect_instant_right_5
-	anim_cast_speed	12
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_elect_instant_right_5
+	anim_cast_from	90
+	anim_cast_speed	60
 	anim_cast_ms	280
 	anim_loop		BOTH_ENGAGETAUNT
 	anim_loop_from	120
@@ -631,9 +629,9 @@ ability swtor_dark_infusion
 		move		stop	nicjk
 	}
 
-	anim_cast		BOTH_TAVION_SWORDPOWER	// for cb_buff_dark_infusion_enter_01 cb_buff_dark_infusion_loop_01 cb_buff_dark_infusion_exit_02
-	anim_cast_from	180
-	anim_cast_speed	4
+	anim_cast		TORSO_SURRENDER_START	// for cb_buff_dark_infusion_enter_01 cb_buff_dark_infusion_loop_01 cb_buff_dark_infusion_exit_02
+	anim_cast_from	440
+	anim_cast_speed	5
 	anim_release	BOTH_ALORA_TAUNT
 	anim_release_from	4480
 	anim_release_speed	110
@@ -804,9 +802,9 @@ ability swtor_force_leech
 	anim_cast		BOTH_ENGAGETAUNT	// for fp_1h_elect_charge_right_2 cb_buff_consumption_exit
 	anim_cast_from	120
 	anim_cast_speed	3
-	anim_release	BOTH_S6_S6_T_
-	anim_release_from	30
-	anim_release_speed	5
+	anim_release	BOTH_FORCEPULL
+	anim_release_from	12
+	anim_release_speed	12
 	anim_release_ms	320
 	anim_hand		left
 	sound_start		"sound/weapons/force/absorb"
@@ -1048,9 +1046,9 @@ ability swtor_dark_ward
 		cost		0		src
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for cb_buff_kinetic_ward_01
-	anim_cast_from	60
-	anim_cast_speed	5
+	anim_cast		BOTH_FORCEPULL	// for cb_buff_kinetic_ward_01
+	anim_cast_from	90
+	anim_cast_speed	30
 	anim_hand		left
 	sound_start		"sound/weapons/force/protect"
 	bot_weight		35
@@ -1212,9 +1210,9 @@ ability swtor_extrication
 	cost			30		src
 
 	anim_cast		BOTH_FORCELIGHTNING_HOLD	// for fp_force_pull_1
-	anim_release	BOTH_T6_TR_BR
+	anim_release	BOTH_FORCEPULL
 	anim_release_from	60
-	anim_release_speed	4
+	anim_release_speed	35
 	anim_hand		left
 	sound_start		"sound/weapons/force/pull"
 	bot_weight		25
@@ -1304,13 +1302,13 @@ ability swtor_expunge
 
 	cost			15		src
 
-	anim_cast		BOTH_R6__R_S6	// for fp_1h_elect_instant_right_1
-	anim_cast_from	180
-	anim_cast_speed	5
+	anim_cast		BOTH_FORCELIGHTNING_START	// for fp_1h_elect_instant_right_1
+	anim_cast_from	30
+	anim_cast_speed	4
 	anim_cast_ms	360
 	anim_loop		BOTH_FORCELIGHTNING
 	anim_loop_from	30
-	anim_hand		both
+	anim_hand		left
 	sound_start		"sound/weapons/force/absorb"
 
 	bot_weight		30

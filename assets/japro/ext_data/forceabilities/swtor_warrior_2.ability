@@ -33,8 +33,9 @@ ability swtor_undying_rage
 		cost		0		src
 	}
 
-	anim_cast		BOTH_S5_S1_T_	// for cb_buff_unleash
-	anim_cast_speed	12
+	anim_cast		BOTH_FORCE_RAGE	// for cb_buff_unleash
+	anim_cast_from	700
+	anim_cast_speed	130
 	anim_hand		both
 	sound_start		"sound/weapons/force/rage"
 	bot_weight		45
@@ -82,12 +83,13 @@ ability swtor_raging_burst
 		damage		27		calc	// 0.244 to 0.292, without the coefficient 2.68
 	}
 
-	anim_cast		BOTH_S2_S1_BL	// for fp_force_projectile_02
-	anim_cast_speed	4
+	anim_cast		BOTH_ALORA_TAUNT	// for fp_force_projectile_02
+	anim_cast_from	140
+	anim_cast_speed	2
 	anim_cast_ms	400
 	anim_loop		BOTH_TOSS2
 	anim_loop_speed	60
-	anim_hand		right
+	anim_hand		both
 	sound_start		"sound/weapons/force/push"
 
 	bot_weight		40
@@ -142,9 +144,9 @@ ability swtor_force_rend
 		damage_over	4		calc	// the same
 	}
 
-	anim_cast		BOTH_R6__R_S6	// for fp_force_gash_01
-	anim_cast_from	40
-	anim_cast_speed	30
+	anim_cast		BOTH_FORCEPUSH	// for fp_force_gash_01
+	anim_cast_from	7
+	anim_cast_speed	25
 	anim_hand		left
 	sound_start		"sound/weapons/force/grip"
 
@@ -198,8 +200,9 @@ ability swtor_cloak_of_pain
 		cost		0		src
 	}
 
-	anim_cast		BOTH_S5_S1_T_	// for cb_buff_unleash
-	anim_cast_speed	12
+	anim_cast		BOTH_FORCE_RAGE	// for cb_buff_unleash
+	anim_cast_from	700
+	anim_cast_speed	130
 	anim_hand		both
 	sound_start		"sound/weapons/force/rage"
 	bot_weight		40
@@ -230,9 +233,10 @@ ability swtor_enraged_defense
 	wheel			defense
 
 	recovery_ms		0		nicjk
+	anim_cast		BOTH_FORCE_RAGE
+	anim_cast_from	700
+	anim_cast_speed	130
 	anim_hand		both
-	anim_cast_speed	12
-	anim_cast		BOTH_S5_S1_T_
 	cast_ms			726		nicjk
 	cooldown_ms		90000	nicjk
 	global_ms		0		src
@@ -281,9 +285,10 @@ ability swtor_force_camouflage
 	wheel			special
 
 	recovery_ms		0		nicjk
-	anim_hand		both
-	anim_cast_speed	12
-	anim_cast		BOTH_S5_S1_T_
+	anim_cast		BOTH_FORCEPULL
+	anim_cast_from	90
+	anim_cast_speed	60
+	anim_hand		left
 	cast_ms			351		src
 	cooldown_ms		45000	src
 	global_ms		0		src

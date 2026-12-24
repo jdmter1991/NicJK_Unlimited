@@ -25,6 +25,11 @@ is by then. The pictures are the native SWTOR effects (cg_swtorfx.h), or where o
 #define HELD_BLEND		250		// ms in which he takes up a pose that is held; a strike comes in 100, as the game has it
 
 extern stringID_table_t animTable[MAX_ANIMATIONS + 1];
+extern qboolean PM_SaberInParry( int move );
+extern qboolean PM_SaberInKnockaway( int move );
+extern qboolean PM_SaberInReflect( int move );
+extern qboolean PM_SaberInBounce( int move );
+extern qboolean PM_SaberInDeflect( int move );
 
 #define MAX_WITH		6
 typedef struct xfShown_s {
@@ -107,7 +112,7 @@ static int					frame;
 static qboolean				loaded, on, dirty;		// the files are read; the server has the powers on; look at both again
 static float				cooldownScale, costScale;
 static int					globalMs;				// after any power until the next one
-static char					rules[4][MAX_STRING_CHARS];	// what the powers were read from
+static char					rules[4][EXPFORCE_NAMES + 8];	// what the powers were read from
 static expForceCooldowns_t	cooldowns;				// of the player this client looks through, as far as it can tell
 static int					cooldownsOf;
 static qboolean				cooldownsShared;		// cg_expforceCooldowns has some
@@ -210,7 +215,7 @@ int CG_ExpForce_Order( int net )
 static void ShareCooldowns( void )
 {
 	const int	now = trap->Milliseconds(), all = BG_ExpForce_CooldownLeft( &cooldowns, 0, cg.time );
-	char		text[640];
+	char		text[16 + EXPFORCE_COOLDOWNS * 12];
 	int			i;
 
 	cooldownsStand = cg.time == cg.oldTime ? qtrue : qfalse;
@@ -272,7 +277,7 @@ static void Load( void )
 	const char	*info = CG_ConfigString( CS_NICJK_EXPFORCE );
 	int			version = 0, mode = 0, count = 0, i;
 	unsigned	hash = 0;
-	char		profile[EXPFORCE_ID] = "default", now[4][MAX_STRING_CHARS];
+	char		profile[EXPFORCE_ID] = "default", now[4][EXPFORCE_NAMES + 8];
 	float		rangeScale = 1;
 	qboolean	was = on;
 
@@ -1228,7 +1233,7 @@ static void Shakes( xfShown_t *s )
 	for ( i = 0; i < EXPFORCE_SHAKES && s->vis->shake[i].strength > 0; i++ )
 	{
 		const expForceShake_t	*k = &s->vis->shake[i];
-		const int				from = k->slot == EFV_RELEASE ? s->left : s->whole ? s->start : 0;
+		const int				from = k->slot == EFV_IMPACT ? 0 : k->slot == EFV_RELEASE ? s->left : s->whole ? s->start : 0;
 		if ( from && !( s->shook & ( 1 << i ) ) && cg.time >= from + k->delay )
 		{
 			s->shook |= 1 << i;
@@ -1236,6 +1241,24 @@ static void Shakes( xfShown_t *s )
 			{
 				CGCam_Shake( k->strength, k->ms );
 			}
+		}
+	}
+}
+
+/* the camera of who is hit, with each hit */
+static void ShakesHim( const xfShown_t *s )
+{
+	int i;
+
+	if ( s->target != cg.snap->ps.clientNum || s->blocked || cg_screenShake.integer < 2 || !Wears( s->vis ) || cg.time > s->hit + STALE )
+	{
+		return;
+	}
+	for ( i = 0; i < EXPFORCE_SHAKES && s->vis->shake[i].strength > 0; i++ )
+	{
+		if ( s->vis->shake[i].slot == EFV_IMPACT )
+		{
+			CGCam_Shake( s->vis->shake[i].strength, s->vis->shake[i].ms );
 		}
 	}
 }
@@ -1555,6 +1578,7 @@ static void Show( xfShown_t *s )
 	{
 		s->arrived = qtrue;
 		s->wears = Worn( s );
+		ShakesHim( s );
 	}
 	Sounds( s );
 	Shakes( s );
@@ -2077,6 +2101,31 @@ static void KeepChoice( void )
 /*
 	every frame, after the entities
 */
+/* he parried, or his blow was parried: the server counts it from the same moves (ExpForce_Tick) */
+static int parriedAt, parriedOf = -1, parriedMove;
+
+qboolean CG_ExpForce_Parried( int ms )
+{
+	return parriedAt && cg.snap && cg.snap->serverTime - parriedAt <= ms && cg.snap->serverTime >= parriedAt ? qtrue : qfalse;
+}
+
+static void WatchParries( const playerState_t *ps )
+{
+	const int move = ps->saberMove;
+
+	if ( parriedOf != ps->clientNum )
+	{
+		parriedOf = ps->clientNum;
+		parriedAt = 0;
+	}
+	else if ( move != parriedMove && ( PM_SaberInParry( move ) || PM_SaberInKnockaway( move ) || PM_SaberInReflect( move )
+		|| PM_SaberInBounce( move ) || PM_SaberInDeflect( move ) ) )
+	{
+		parriedAt = cg.snap->serverTime;
+	}
+	parriedMove = move;
+}
+
 void CG_ExpForceFrame( void )
 {
 	int i, k;
@@ -2095,6 +2144,7 @@ void CG_ExpForceFrame( void )
 		ForgetCooldowns();
 	}
 	KeepCooldowns();
+	WatchParries( &cg.snap->ps );
 	KeepNative();
 	if ( on )
 	{	// before the effects look for his hands
@@ -2307,7 +2357,7 @@ static void DrawLine( void )
 		{
 			const float f = Com_Clamp( 0, 1, (float)( cg.time - s->time ) / s->length );
 			CG_FillRect( 260, 412, 120, 5, back );
-			CG_FillRect( 260, 412, 120 * ( s->state == EFS_CHANNEL ? 1 - f : f ), 5, bar );
+			CG_FillRect( 260, 412, 120 * ( s->state != EFS_CHANNEL ? f : cast->hold ? 1 : 1 - f ), 5, bar );
 			d = cast;
 			break;
 		}

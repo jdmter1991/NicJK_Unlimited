@@ -11,6 +11,7 @@ int			CG_ExpForce_Selected( void );			// 0 = none
 void		CG_ExpForce_Choose( int net );
 qboolean	CG_ExpForce_StateKnown( void );			// the server said which powers he may use
 int			CG_ExpForce_Permission( int net );		// EFP_..., EFP_OK when not known
+qboolean	CG_ExpForce_Parried( int ms );		// he parried within this time
 int			CG_ExpForce_CooldownLeft( int net );
 float		CG_ExpForce_CooldownPart( int net );
 int			CG_ExpForce_Uses( int net );

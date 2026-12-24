@@ -15,7 +15,8 @@ ability valkorion_tutaminis
 	wheel			defense
 
 	cast_ms			450		nicjk
-	channel_ms		8000		nicjk
+	channel_ms		8000		nicjk	// for who has no key to hold: NPCs
+	hold			1			nicjk
 	tick_ms			500		nicjk
 	first_tick_ms	0		nicjk
 	recovery_ms		500		nicjk
@@ -27,7 +28,7 @@ ability valkorion_tutaminis
 	resist_what		weapon		nicjk
 	resist_ms		700		nicjk
 
-	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_ward_start cine_ward_loop cine_ward_end
+	anim_cast		BOTH_FORCELIGHTNING_START	// for cine_hand_start cine_hand_loop cine_hand_end
 	anim_cast_ms	300
 	anim_loop		BOTH_FORCELIGHTNING_HOLD
 	anim_release	BOTH_FORCELIGHTNING_RELEASE

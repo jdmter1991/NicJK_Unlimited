@@ -56,14 +56,15 @@
         ROW_MULTIFL(TAB4_PAGE1, 7, "Lightning and Drain", "The look of the game's own two powers. The rules stay. Own Set needs a cosmetic block named custom.", "cg_swtorForceVisuals", { "Jedi Academy" 0 "SWTOR" 1 "Own Set" 2 }, ACT_NONE)
         ROW_MULTIFL(TAB4_PAGE1, 8, "Powers on Screen", "The chosen expanded power with its cooldown. Name and Slots adds your eight quick slots.", "cg_expandedForceHud", { "Off" 0 "Name" 1 "Name and Slots" 2 }, ACT_NONE)
         ROW_YESNO(TAB4_PAGE1, 9, "Wheel Uses the Power", "Yes: letting go of the wheel key also uses what you chose.", "cg_expandedForceWheelUse", ACT_NONE)
+        ROW_YESNO(TAB4_PAGE1, 10, "SWTOR Animations", "Casts look as in SWTOR on models whose skeleton has its clips. No: Jedi Academy's own animations.", "cg_expandedForceAnims", ACT_NONE)
 
-        ROW_SECTION(TAB4_PAGE1, 11, "Set by the Server", "These come from the server you play on and cannot be changed here")
-        ROW_TEXT(TAB4_PAGE1, 12, "Force rank and disabled powers", "g_maxForceRank and g_forcePowerDisable of the server.")
-        ROW_TEXT(TAB4_PAGE1, 13, "Force regeneration", "g_forceRegenTime of the server.")
-        ROW_TEXT(TAB4_PAGE1, 14, "Force tweaks", "g_tweakForce of the server (grip - push - pull and drain rules).")
-        ROW_TEXT(TAB4_PAGE1, 15, "Saber system", "Base JKA - JK2 1.02 or jka_jk2_1.02: picked by the server's launcher.")
-        ROW_TEXT(TAB4_PAGE1, 16, "Light and dark together", "g_forceBothSides of the server: rank light and dark powers at once, as in single player (always in the campaign).")
-        ROW_TEXT(TAB4_PAGE1, 17, "Force power points", "Spend them in Profile - Force.")
+        ROW_SECTION(TAB4_PAGE1, 12, "Set by the Server", "These come from the server you play on and cannot be changed here")
+        ROW_TEXT(TAB4_PAGE1, 13, "Force rank and disabled powers", "g_maxForceRank and g_forcePowerDisable of the server.")
+        ROW_TEXT(TAB4_PAGE1, 14, "Force regeneration", "g_forceRegenTime of the server.")
+        ROW_TEXT(TAB4_PAGE1, 15, "Force tweaks", "g_tweakForce of the server (grip - push - pull and drain rules).")
+        ROW_TEXT(TAB4_PAGE1, 16, "Saber system", "Base JKA - JK2 1.02 or jka_jk2_1.02: picked by the server's launcher.")
+        ROW_TEXT(TAB4_PAGE1, 17, "Light and dark together", "g_forceBothSides of the server: rank light and dark powers at once, as in single player (always in the campaign).")
+        ROW_TEXT(TAB4_PAGE1, 18, "Force power points", "Spend them in Profile - Force.")
 
         // Page 2 - the server that this player starts
         ROW_SECTION(TAB4_PAGE2, 1, "Expanded Force Powers of a Server You Start", "Force powers of other games beside the game's own")
