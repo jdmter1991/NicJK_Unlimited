@@ -264,6 +264,22 @@ def clip(frames=30, kind='place', way=None):
     return out
 
 
+class Hips(unittest.TestCase):
+    def test_where_the_hips_look(self):
+        a = np.radians([0, 90, -30])
+        turns = np.array([[[np.cos(x), -np.sin(x), 0], [np.sin(x), np.cos(x), 0], [0, 0, 1]] for x in a])
+        self.assertEqual(ja_root.hips(turns), 'hips 1 3\n0 90 -30\n')
+
+    def test_a_spin_is_named(self):
+        self.assertTrue(ja_root.spun(np.array([10, 90, 150, -170])))
+        self.assertFalse(ja_root.spun(np.array([10, 90, -100])))
+        self.assertIn('\nwhole BOTH_A2__L__R\n', ja_root.table([], spins=['BOTH_A2__L__R']) + '\n')
+
+    def test_a_set_of_leaps_says_so(self):
+        self.assertIn('\nwhole\n', ja_root.table([], True))
+        self.assertNotIn('\nwhole\n', ja_root.table([]))
+
+
 class Files(unittest.TestCase):
     def test_animation_cfg(self):
         found = ja.read_animations('// x\nBOTH_A 0 10 -1 20\nBOTH_A 5 5 -1 5\n\nBOTH_B\t7\t3\t0\t-30.5 // back\nname first count\n')

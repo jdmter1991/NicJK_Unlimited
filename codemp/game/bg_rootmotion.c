@@ -49,6 +49,11 @@ struct bgRootSet_s {
 	int				numMoves;
 	bgRootKey_t		*keys;
 	int				sum;					// of the text of the file
+	qboolean		joined;					// the moves of a stroke follow each other without a break
+	qboolean		leaps;					// all strokes are leaps
+	byte			whole[MAX_ANIMATIONS];	// strokes that are always made with the legs
+	short			*hips;					// for every frame of the skeleton: where the hips look, degrees to the left
+	int				numHips;
 };
 
 static bgRootSet_t	rootSets[MAX_ROOTSETS];
@@ -71,6 +76,7 @@ void BG_RootMotion_Reset( void ) {
 	for ( i = 0; i < numRootSets; i++ ) {
 		free( rootSets[i].moves );
 		free( rootSets[i].keys );
+		free( rootSets[i].hips );
 	}
 	memset( rootSets, 0, sizeof( rootSets ) );
 	numRootSets = 0;
@@ -194,6 +200,17 @@ static void ParseRootMotion( bgRootSet_t *set, char *text ) {
 		}
 		if ( !known )
 			continue;
+		if ( !strncmp( line, "joined", 6 ) ) {
+			set->joined = qtrue;
+			continue;
+		}
+		if ( !strncmp( line, "whole", 5 ) ) {
+			if ( sscanf( line, "whole %63s", name ) != 1 )
+				set->leaps = qtrue;
+			else if ( ( version = GetIDForString( animTable, name ) ) >= 0 && version < MAX_ANIMATIONS )
+				set->whole[version] = 1;
+			continue;
+		}
 		if ( sscanf( line, "%f %f %f %f %f", &key.part, &key.forward, &key.left, &key.up, &key.yaw ) == 5 ) {
 			if ( move && move->numKeys < wantedKeys && ( !move->numKeys || key.part > set->keys[usedKeys - 1].part ) ) {
 				set->keys[usedKeys++] = key;
@@ -247,6 +264,35 @@ static void ReadRootMotion( bgRootSet_t *set ) {
 		trap->FS_Close( f );
 }
 
+// hips.cfg beside it: "hips 1", the number of frames, then a number for each
+static void ReadHips( bgRootSet_t *set ) {
+	char			path[MAX_QPATH + 32], *text, *at;
+	fileHandle_t	f = 0;
+	int				length, version = 0, count = 0, used = 0, i = 0;
+
+	Com_sprintf( path, sizeof( path ), "%ships.cfg", set->folder );
+	length = trap->FS_Open( path, &f, FS_READ );
+	if ( length > 0 && length < MAX_ROOTFILE && ( text = (char *)malloc( length + 1 ) ) != NULL ) {
+		trap->FS_Read( text, length, f );
+		text[length] = 0;
+		if ( sscanf( text, "hips %d %d %n", &version, &count, &used ) >= 2 && version == 1 && count > 0 && count <= 65536
+			&& ( set->hips = (short *)calloc( count, sizeof( *set->hips ) ) ) != NULL ) {
+			for ( at = text + used; i < count; i++ ) {
+				char *end;
+
+				set->hips[i] = (short)strtol( at, &end, 10 );
+				if ( end == at )
+					break;
+				at = end;
+			}
+			set->numHips = i;
+		}
+		free( text );
+	}
+	if ( f )
+		trap->FS_Close( f );
+}
+
 const bgRootSet_t *BG_RootMotion_Set( const char *gla ) {
 	char		folder[MAX_QPATH], *slash;
 	int			i;
@@ -271,6 +317,7 @@ const bgRootSet_t *BG_RootMotion_Set( const char *gla ) {
 		numRootSets++;
 		Q_strncpyz( set->folder, folder, sizeof( set->folder ) );
 		ReadRootMotion( set );
+		ReadHips( set );
 	}
 	return set->numMoves ? set : NULL;
 }
@@ -295,6 +342,48 @@ const bgRootSet_t *BG_RootMotion_AnimSet( int animIndex ) {
 		animSets[animIndex].known = qtrue;
 	}
 	return animSets[animIndex].set;
+}
+
+qboolean BG_RootMotion_Joined( const bgRootSet_t *set ) {
+	return set ? set->joined : qfalse;
+}
+
+qboolean BG_RootMotion_Whole( const bgRootSet_t *set, int anim ) {
+	if ( set && anim >= 0 && anim < MAX_ANIMATIONS && set->whole[anim] )
+		return qtrue;
+	return BG_RootMotion_Leaps( set, anim );
+}
+
+qboolean BG_RootMotion_Leaps( const bgRootSet_t *set, int anim ) {
+	return ( set && set->leaps && anim >= BOTH_A1_T__B_ && anim < BOTH_A1_T__B_ + 7 * SABER_ANIM_GROUP_SIZE
+		&& ( anim - BOTH_A1_T__B_ ) % SABER_ANIM_GROUP_SIZE < BOTH_R1_B__S1 - BOTH_A1_T__B_ ) ? qtrue : qfalse;
+}
+
+// so far the waist gives way; the legs take up to so much of what is beyond it. What is behind him nobody reaches by
+// turning: towards a half turn it becomes less again, so that a spin does not throw the legs from one side to the other
+#define WAIST_GIVES		45.0f
+#define LEGS_TAKE		60.0f
+#define LEGS_LEAST		130.0f
+
+static float HipsAt( const bgRootSet_t *set, float frame ) {
+	const int	one = (int)frame, other = one + 1 < set->numHips ? one + 1 : one;
+
+	if ( one < 0 || one >= set->numHips )
+		return 0.0f;
+	return set->hips[one] + AngleNormalize180( set->hips[other] - set->hips[one] ) * ( frame - one );
+}
+
+float BG_RootMotion_LegsTurn( const bgRootSet_t *set, float legsFrame, float torsoFrame, float turned ) {
+	float turn, size, share;
+
+	if ( !set || !set->numHips )
+		return 0.0f;
+	turn = AngleNormalize180( HipsAt( set, torsoFrame ) - HipsAt( set, legsFrame ) - turned );
+	size = fabsf( turn );
+	share = Com_Clamp( 0.0f, LEGS_TAKE, size - WAIST_GIVES );
+	if ( size > LEGS_LEAST )
+		share *= ( 180.0f - size ) / ( 180.0f - LEGS_LEAST );
+	return turn < 0.0f ? -share : share;
 }
 
 const bgRootMove_t *BG_RootMotion_Find( const bgRootSet_t *set, int anim ) {

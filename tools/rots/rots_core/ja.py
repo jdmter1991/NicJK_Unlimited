@@ -7,6 +7,7 @@ gives them the names of Jedi Academy's moves as profiles/ja_moves.json says.
   models/players/_humanoid_rots_anakin/   _humanoid.gla, animation.cfg, animevents.cfg   (the set)
                                           clips.txt        where each clip of the game lies in the .gla
                                           rootmotion.cfg   the ways the game's code has to make, see ja_root.py
+                                          hips.cfg         where the hips look in every frame, see ja_root.py
                                           rootway.txt      the complete way of every clip
   models/players/rots_anakin_ja/          model.glm, skins, icons, textures, sounds.cfg
   shaders/rots_anakin_ja.shader
@@ -30,8 +31,10 @@ STEP = 2                       # ticks from frame to frame: 30 frames a second
 RATE = 30.4                    # what animation.cfg says for 30, because the engine rounds a frame up to whole milliseconds
 MOST_FRAMES = 65535            # frame numbers of an animation.cfg have 16 bits
 MOVES = ja_map.packaged('ja_moves.json')
-# fighters who are not as large as people, and whose clips (first word of the name) were made for bodies of their size
-OWN_SIZE = {'yoda': ('yoda',), 'grievous': ('grievous', 'gbguard')}
+# {first word of a clip's name: the body for whose legs it was made}; all other clips were made for people
+MADE_FOR = {'yoda': 'yoda', 'grievous': 'grievous', 'gbguard': 'grievous'}
+PEOPLE = 'anakin'              # a body of the size of people
+FARTHEST = 130.0               # units that a clip of a dwarf may take people
 
 
 class JaBase:
@@ -98,7 +101,7 @@ class Clip:
 
 
 def resize(pose, size):
-    """Fits a clip of people to longer or shorter legs. The game stores how high the hips are and how far they go, both
+    """Fits a clip to longer or shorter legs than those it was made for. The game stores how high the hips are and how far they go, both
     for the legs of its owner; on others the feet would hang in the air or slide. Where the engine locks a clip to the
     ground it did that already for this body, so its lowest bone stays at that height."""
     back, first = np.linalg.inv(pose.origin), pose.world[:, 0, 3]
@@ -112,6 +115,22 @@ def resize(pose, size):
     pose.world[:] = standing @ pose.origin[:, None]
 
 
+def enlarge(pose, size, legs):
+    """Fits a clip of a dwarf to people. Two and a half times his leaps would be the leaps of a giant: what is higher than he
+    stands stays as high as it was, and the way grows only to FARTHEST. legs: how high his hips are."""
+    back, first = np.linalg.inv(pose.origin), pose.world[:, 0, 3]
+    place = (first[:, None] @ back)[:, 0, :3]
+    flat = first[:, [0, 2]]
+    far = np.linalg.norm(flat - flat[0], axis=1).max()
+    way = float(np.clip(FARTHEST / max(far, 0.01), 1, size))
+    shift = place * (way - 1)
+    shift[:, 1] = np.minimum(place[:, 1], 1.15 * legs) * (size - 1)
+    standing = pose.standing()
+    standing[:, :, 3, :3] += shift[:, None]
+    pose.origin[:, 3, [0, 2]] *= way
+    pose.world[:] = standing @ pose.origin[:, None]
+
+
 class Fighter:
     """A skeleton set and what is needed to fill it."""
 
@@ -120,16 +139,18 @@ class Fighter:
         self.game, self.base, self.name, self.plan = game, base, name, MOVES['sets'][name]
         self.humanoid = humanoid or base.humanoid()
         self.kyle = ghoul2.ModelFile(base.read('models/players/kyle/model.glm'))
-        self.bodies, self.own_joints = self.plan['bodies'], self.plan.get('own_joints', False)
+        # a set without a body of its own holds the moves of "like", played by the skeleton of people: for any model of Jedi Academy
+        self.like = self.plan.get('like', name)
+        self.bodies = self.plan['bodies'] or [PEOPLE]
+        self.own_joints = self.plan.get('own_joints', False)
         self.skeleton = Skeleton(native.body_mesh(game, self.bodies[0]).bones)
         self.bones = bones or ja_map.load(base.maps, name)
         if self.bones.changed:
             self.bones.check({bone.name for body in self.bodies for bone in native.body_mesh(game, body).bones}, self.humanoid.number)
         self.rest = ja_rest.Rest(self.skeleton, self.humanoid, self.own_joints, bones=self.bones)
         self.bone_names, keys = bnm.BoneNames(game.text(bnm.BoneNames.PATH)), ban.animation_keys(game)
-        self.size = self._size()
-        self.records, self.paths = {}, {}
-        for body in self.bodies:
+        self.legs, self.records, self.paths = {}, {}, {}
+        for body in self.plan.get('clips_of', self.bodies):
             for path, record in native.body_bindings(game, body, keys).items():
                 self.records.setdefault(path, record)
                 self.paths.setdefault(native.short(path).rsplit('/', 1)[-1], path)
@@ -152,8 +173,12 @@ class Fighter:
         path = self.paths[clip]
         animation = bnm.Animation(self.game.read(path), path)
         pose = Pose(self.skeleton, animation, self.bone_names, np.arange(0, animation.ticks, STEP) if ticks is None else ticks, self.records[path])
-        if self.size != 1 and clip.split('_')[0] not in OWN_SIZE[self.name]:
-            resize(pose, self.size)
+        owner = MADE_FOR.get(clip.split('_')[0], PEOPLE)
+        size = self._size(owner)
+        if size > 1.5:
+            enlarge(pose, size, self._hip(owner))
+        elif size != 1:
+            resize(pose, size)
         return pose
 
     def rest_of(self, skeleton):
@@ -162,12 +187,19 @@ class Fighter:
         rest.drape = self.cape.drape_on(skeleton) if self.cape and ja_cape.wears(skeleton) else None
         return rest
 
-    def _size(self):
-        """How long the legs are, 1 for people."""
-        if self.name not in OWN_SIZE:
+    def _size(self, body):
+        """How long the legs are against those of a body. All people count as equal."""
+        mine = MADE_FOR.get(self.bodies[0], PEOPLE)
+        if mine == body:
             return 1.0
-        hip = lambda skeleton: coords.points(skeleton.bind[skeleton.index('hip_L_g'), 3, :3][None])[0, 2]
-        return hip(self.skeleton) / hip(Skeleton(native.body_mesh(self.game, 'anakin').bones))
+        return self._hip(self.bodies[0]) / self._hip(body)
+
+    def _hip(self, body):
+        """How high the hips of a body are"""
+        if body not in self.legs:
+            skeleton = Skeleton(native.body_mesh(self.game, body).bones)
+            self.legs[body] = coords.points(skeleton.bind[skeleton.index('hip_L_g'), 3, :3][None])[0, 2]
+        return self.legs[body]
 
     def _grips(self):
         """How the hands hold their weapons in the fighter's stance."""
@@ -349,6 +381,9 @@ def build_set(fighter, write, progress=print):
     pieces = {name: (entry, fighter.clips[clip_key(entry)]) + piece(entry, fighter.clips[clip_key(entry)]) for name, entry in moves.items()}
     for lying in sorted({clip_key(entry) for name, entry in moves.items() if ja_floor.LYING.match(name)}):
         ja_floor.lift_lying(fighter, fighter.clips[lying])
+    if not fighter.plan.get('own_joints'):
+        for goes in sorted({clip_key(entry) for entry in moves.values() if entry.get('loop')}):
+            ja_floor.tilt_blades(fighter, fighter.clips[goes])
     packed += [fighter.clips[key].frames for key in chosen]
     lines, ways = ['// written by tools/rots of NicJK: Jedi Academy\'s own animations, some of them replaced', ''], []
 
@@ -359,7 +394,14 @@ def build_set(fighter, write, progress=print):
         packed.append(frames)
         at += len(frames)
     beside = ja_blend.Neighbours(fighter, stock, {name: value[:2] for name, value in pieces.items()}, piece, packed[0])
-    fitted = ja_blend.from_the_stance(beside)
+    fitted, timed = ja_blend.from_the_stance(beside)
+
+    def smooth(name, frames, final, rate):
+        """Frames of a move with the lightsaber without jolts; frames, if there are none"""
+        if fighter.plan.get('own_joints') or not re.match(r'BOTH_[ASRT]\d_', name):
+            return frames
+        made = beside.joiner.soften(final if frames is None else fighter.unpacked(frames), 1 / abs(rate))
+        return frames if made is None else ghoul2.pack_frames(fighter.humanoid.parents, made)
     for name, entry in moves.items():
         clip, first, end = pieces[name][1:]
         line = animation_line(name, entry, clip, places[clip_key(entry)], stock.get(name))
@@ -373,17 +415,18 @@ def build_set(fighter, write, progress=print):
             more(name, ghoul2.pack_frames(fighter.humanoid.parents, taken), int(count), int(loop), float(rate))
             ways += root_entry(name, entry, clip, first, end)
             continue
-        if name in fitted:
+        frames = smooth(name, fitted.get(name), clip.final[first:end + 1], float(line.split()[4])) if not entry.get('loop') else None
+        if frames is not None:
             count, loop, rate = line.split()[2:5]
-            more(name, fitted[name], int(count), int(loop), float(rate))
+            more(name, frames, int(count), int(loop), float(rate))
         else:
             lines.append(line)
-        ways += root_entry(name, entry, clip, first, end)
+        ways += root_entry(name, entry, clip, first, end, timed.get(name))
     joined = ja_blend.between(beside)
     if joined:
         lines += ['', '// Jedi Academy\'s own, fitted to the moves before and after them']
     for name, frames, (_, count, loop, rate) in joined:
-        more(name, frames, count, loop, abs(rate))
+        more(name, smooth(name, frames, None, rate), count, loop, abs(rate))
     written = {line.split()[0]: line for line in lines if line.startswith('BOTH_')}
     lines += ['', '// as in Jedi Academy']
     lines += ['%-32s %6d %5d %4d %8g' % ((name,) + values) for name, values in stock.items() if name not in written]
@@ -408,7 +451,14 @@ def build_set(fighter, write, progress=print):
     listed = [('%s%s' % (clip, '_lifted' if low else ''), places[clip, low], fighter.clips[clip, low]) for clip, low in chosen]
     write(folder + '/clips.txt', ('\n'.join(['// name of the clip, first frame, frames, length in ticks (60 a second)', 'step %d' % STEP]
                                             + ['%s %d %d %d' % (name, first, len(c.frames), c.ticks) for name, first, c in listed]) + '\n').encode())
-    write(folder + '/rootmotion.cfg', ja_root.table(ways).encode())
+    pelvis = fighter.humanoid.number['pelvis']
+    hips = np.concatenate([fighter.unpacked(some[i:i + 4000])[:, pelvis, :, :3] for some in packed for i in range(0, len(some), 4000)])
+    looks = ja_root.looks(hips)
+    replaced = fighter.moves()
+    spins = [name for name, (first, count, _, _) in read_animations('\n'.join(lines)).items()
+             if name in replaced and re.match(r'BOTH_[ASRT][1-7]_', name) and ja_root.spun(looks[first:first + max(count, 1)])]
+    write(folder + '/rootmotion.cfg', ja_root.table(ways, 'yoda' in fighter.name, spins).encode())
+    write(folder + '/hips.cfg', ja_root.hips(hips).encode())
     write(folder + '/rootway.txt', ja_root.side_file([(name, c.kind, c.ground, c.air) for name, _, c in listed if not c.low]).encode())
     return pieces, places, '%s: %d frames (%d of Jedi Academy), %d clips, %d moves replaced, %d fitted between them, %d ways, %.1f MB%s' % (
         fighter.name, at, len(file.packed), len(chosen), len(pieces), len(joined), len(ways), len(data) / 1e6,
@@ -443,13 +493,16 @@ def in_the_bones(entry, clip, first, end):
     return ja_root.carried(clip.final[first:end + 1], track)
 
 
-def root_entry(name, entry, clip, first, end):
-    """[the entry of rootmotion.cfg] for a move, or [] where the bones do it all."""
+def root_entry(name, entry, clip, first, end, times=None):
+    """[the entry of rootmotion.cfg] for a move, or [] where the bones do it all.
+    times: which moment of the piece each picture shows, if they do not follow evenly"""
     if clip.kind in ('place', 'bones') or entry.get('way') == 'home' or entry.get('loop') and entry.get('back') or end - first < 2:
         return []
     track = clip.ground[first:end + 1].copy()
     if clip.low:
         track[:, 2] += clip.air[first:end + 1]
+    if times is not None:
+        track = np.stack([np.interp(times, np.arange(len(track)), column) for column in track.T], 1)
     track = ja_root.from_start(track)
     if entry.get('back'):
         track = ja_root.from_start(track[::-1])
@@ -482,15 +535,17 @@ def build_model(fighter, body, write, lod=None):
         str(sum(len(s.lods[level].triangles) for s in model.surfaces if not s.flags)) for level in range(len(model.surfaces[0].lods))))
 
 
-def export(game, base, write, bodies=None, lod=None, progress=print, options=None):
+def export(game, base, write, bodies=None, lod=None, progress=print, options=None, sets=None):
     """write(path, bytes) gets every file. lod: makes the lower levels of detail of a .glm. Returns lines for a report.
+    sets: names of sets to be written without a body, for models of Jedi Academy; with neither bodies nor sets everything is written
     options: what the user chose, for provenance.py"""
+    everything = bodies is None and sets is None
     report, recorded, hilts = [], provenance.Recorder(game, write, 'ja', options or {}, base), []
     with recorded.common():
         humanoid = base.humanoid()
     for name, plan in MOVES['sets'].items():
-        mine = [body for body in plan['bodies'] if bodies is None or body in bodies]
-        if not mine:
+        mine = [body for body in plan['bodies'] if everything or body in (bodies or ())]
+        if not (mine or everything or name in (sets or ())):
             continue
         with recorded('%s_humanoid_rots_%s/' % (native.PLAYERS, name)) as writing:
             fighter = Fighter(game, base, name, humanoid)
@@ -501,6 +556,6 @@ def export(game, base, write, bodies=None, lod=None, progress=print, options=Non
             with recorded('%srots_%s_ja/' % (native.PLAYERS, body), bones=dict(drives=fighter.bones.drives, follows=fighter.bones.said)) as writing:
                 report.append(build_model(fighter, body, writing, lod))
         hilts += mine
-        if 'box' in plan:                              # Jedi Academy gives every player a box of 64 units
+        if mine and 'box' in plan:                              # Jedi Academy gives every player a box of 64 units
             report += ['  modelscale.cfg of the server needs: rots_%s_ja 1.0 %s   (height of his box and his eyes)' % (body, plan['box']) for body in mine]
     return report + native.export_hilts(game, hilts, recorded)

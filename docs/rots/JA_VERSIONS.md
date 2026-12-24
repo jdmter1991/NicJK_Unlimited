@@ -17,6 +17,7 @@ an export.
 | Option | Meaning |
 |---|---|
 | `--body BODY` | only this body and the skeleton of its fighter; may be given several times |
+| `--set SET` | only the skeleton with its moves, without a body, for a model of Jedi Academy; see [Sets for any model](#sets-for-any-model). May be given several times |
 | `--nicjk PACK` | NicJK's `japro-assets.pk3`, for climbing ledges. Without the option it is looked for beside `JA` |
 | `--map PATH` | your own mapping of the bones, see below |
 | `--no-lod` | only the finest level of detail |
@@ -92,6 +93,48 @@ swings back when the fighter runs, and stays outside the legs and mostly above t
 * With two sabers or a double-bladed one (Jedi Academy's own strokes) a half can jump to another place between two strokes.
 * The two bones belong to the legs. If legs and torso play different animations, the cape follows the legs.
 * Yoda's robe is no cape: it follows hips and thighs.
+
+## Sets for any model
+
+A set is one folder `_humanoid_rots_SET` with the moves of one fighter. Any humanoid model of Jedi Academy can use it by a line in
+`per-model-anims-config.cfg`:
+
+    skeleton kyle models/players/_humanoid_rots_obi/_humanoid
+
+| Set | Moves of | Proportions |
+|---|---|---|
+| `anakin`, `obi`, `obiold`, `dooku`, `mace`, `cin`, `vader` | that fighter | a human's |
+| `serra_people`, `yoda_people`, `grievous_people` | Serra Keto, Yoda, Grievous | a human's: for models of Jedi Academy |
+| `serra`, `yoda`, `grievous` | the same | the original's own: for the bodies `rots_*_ja` |
+
+A stroke is chosen by how near its blade comes to Jedi Academy's stroke of the same direction, posture and hips counted in. **Yoda is the exception**
+(`"unique"` in `profiles/ja_moves.json`): all 35 strokes are his own leaps, however far from Jedi Academy's, and they carry the player over
+the ground. On a human's joints the way over the ground and the height of the hips are fitted, the height of the flight is Yoda's own.
+
+### Seeing them beside Jedi Academy's
+
+**The poses are those of the original.** Strokes, stances, parries and all other moves that come from a clip are the clip, joint by joint (measured: about one
+degree, the rounding of the file). Only the following is touched. Moves of the lightsaber (`BOTH_A`, `S`, `R`, `T`) are looked after once more when a set is built:
+
+* No stroke, wind-up or return holds the point of the blade in the ground. The original's thrust into the ground (`atk_gf`) lies only on
+  Jedi Academy's own attack of that kind, `BOTH_STABDOWN` with its forms for two blades and the staff.
+* A wind-up comes out of the stance within 0.22 seconds and a return goes back into it as quickly (`ja_blend.EASE`); the rest is the clip. Its time runs a
+  little faster or slower towards the stroke, so that the speed is the same at the seam (`ja_blend.paced`); the poses stay.
+* Where Jedi Academy's own wind-ups and transitions stand between strokes of the original, they are bent to them (`Joiner.flowing`).
+* Where a joint changes its speed too suddenly, the pictures there are softened, no joint by more than 6 degrees (`Joiner.soften`).
+* Who stands or goes and would drag the point of the blade over the floor holds the weapon up to 8 degrees flatter in the hand
+  (`ja_floor.tilt_blades`). Hand, arm and body do not change.
+
+**Striking on the move.** While somebody runs, Jedi Academy plays the stroke on the upper body only and the legs run straight on. Strokes of the original turn the
+hips much further than Jedi Academy's do, which would wring the waist. `hips.cfg` beside the skeleton says for every frame where the hips look; beyond
+45 degrees the legs turn with the stroke, by up to 60 degrees away from the view, as they do when somebody runs sideways (`BG_RootMotion_LegsTurn`). Yoda's strokes are leaps: they
+are always made with the whole body and make their own way (`whole` in `rootmotion.cfg`). So are single strokes that turn the hips by more than 120 degrees, as Jedi
+Academy does it with its own spins.
+
+    showcase NAME        (console, with cheats; `showcase` alone ends it)
+
+plays the moves listed in `showcase/NAME.txt` on several NPCs side by side, each one a second time slowly, and prints how far everybody came.
+The words of such a file are explained at the top of `codemp/game/g_showcase.c`.
 
 ## Which bone belongs to which
 
@@ -172,11 +215,16 @@ The file lies beside the skeleton: `models/players/_humanoid_rots_obi/rootmotion
 fighters. Without the file nothing changes, whatever the settings are.
 
     rootmotion 1
+    joined
     anim BOTH_FORCELEAP2_T__B_ 1.333 34 ground up reach 281
     0.0000 0.00 0.00 0.00 0.0
     ...
     1.0000 138.40 12.02 0.00 0.0
 
+* `joined` in a line of its own: the moves of a stroke begin exactly as the one before ends. The client then blends them into each other for
+  30 ms at most instead of 100, which would hold the body up at every seam.
+* `whole` in a line of its own: wind-ups, strokes and transitions are made with the legs and make their own way, also while a movement key is held.
+* `whole NAME`: only this stroke is made with the legs, because it turns right around; the movement keys go on moving him.
 * `anim NAME SECONDS KEYS words`: an animation of Jedi Academy, the length of the original, the number of lines that follow.
 * Words: `ground`, `up`, `yaw` say what the way contains; `physics`: nobody makes it; `reach UNITS`: how far Jedi Academy's code takes the
   player in this move (0: he stays), for `g_rootMotion 2`. A second number is the height that he reaches there.

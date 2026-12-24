@@ -25,6 +25,11 @@ FALLS = {'1': '1', '2': '2', '3': '3', '4': '4', '5': '5', '_B': '1', '_F': '3',
 STANCES = {1: 'BOTH_SABERFAST_STANCE', 2: 'BOTH_STAND2', 3: 'BOTH_SABERSLOW_STANCE', 4: 'BOTH_STAND2', 5: 'BOTH_SABERFAST_STANCE',
            6: 'BOTH_SABERDUAL_STANCE', 7: 'BOTH_SABERSTAFF_STANCE'}
 BLADE, CLEAR = 40.0, 6.0       # length of a blade; how far it should stay from the middle of the body
+SWUNG, CARRIED = np.radians(15), 4.0     # a joint (the body: units) leaves its way at most so far to keep the speed of the stroke beside it
+JOLT = 15000.0                 # units a second, each second: a joint that changes its speed faster than this is softened
+SOFTENED = 6                    # times at most
+KEPT = np.radians(6)           # and no joint is taken farther from the original than this
+EASE = 0.22                    # seconds in which a clip comes out of the stance or goes back into it
 SETTLE = 4.0                   # units from picture to picture by which the body between two strokes may be put on the floor
 RISE = 6.0                     # units from picture to picture by which somebody who gets up may be kept out of the floor
 LIMBS, SIDE = 0.25, 0.6        # the parts of a get-up after which the limbs and the side he lies to are as in Jedi Academy
@@ -149,10 +154,10 @@ class Joiner:
             world[:, bones] = multiply(world[:, self.parents[bones]], own[:, bones])
         return multiply(world, invert(self.base)[None])
 
-    def fit(self, final, first, last, most=np.radians(40), over=None, share=0.0):
+    def fit(self, final, first, last, most=np.radians(40), over=None, share=0.0, speeds=None):
         """final [frames, bones, 3, 4] as the engine unpacks them; first, last [bones, 3, 4]: the poses at both ends.
         most: how far a joint may leave the straight way between them (radians); over: a pose that is passed on the way,
-        with this share in the middle"""
+        with this share in the middle; speeds: for flowing()"""
         own, (start, end) = self._apart(final), [self._apart(pose[None])[0] for pose in (first, last)]
         weights = fades(len(final))
         new = np.empty_like(own)
@@ -175,7 +180,86 @@ class Joiner:
         for side, step in steps:
             self._stand(out, final, first, last, turns.get(side, t), np.linalg.norm(step[:2]), side)
         out[0], out[-1] = first, last
+        return out if speeds is None else self.flowing(out, *speeds)
+
+    def flowing(self, final, before, after):
+        """The same way, but with the speed of the moves beside it at both ends: a stroke that begins or ends at full speed is
+        not stopped by the move before or after it. before, after: going() of those moves, None where he stands still"""
+        if len(final) < 4:
+            return final
+        own, t, count = self._apart(final), np.linspace(0, 1, len(final)), len(final) - 1
+        turns, ways = np.zeros(own.shape[:2] + (3,)), np.zeros(own.shape[:2] + (3,))
+        still = (np.zeros(own.shape[1:2] + (3,)),) * 2
+        for beside, a, b, shape in ((before, 0, 1, t * (1 - t) ** 2), (after, -2, -1, -t * t * (1 - t))):
+            turn, way = beside or still
+            for into, wanted_, here, most in ((turns, turn, logs(own[b, :, :, :3] @ np.swapaxes(own[a, :, :, :3], -1, -2)), SWUNG),
+                                              (ways, way, own[b, :, :, 3] - own[a, :, :, 3], CARRIED)):
+                apart = count * (wanted_ - here)
+                size = 4 / 27 * np.linalg.norm(apart, axis=-1, keepdims=True)        # the greatest value of both shapes
+                into += shape[:, None, None] * apart * np.minimum(1, most / np.maximum(size, 1e-9))
+        own[..., :3] = turns_of(turns) @ own[..., :3]
+        own[..., 3] += ways
+        out = self._together(own)
+        out[0], out[-1] = final[0], final[-1]
         return out
+
+    def soften(self, final, seconds):
+        """The same move without jolts: where a joint changes its speed faster than JOLT, the pictures there move towards the
+        middle of their neighbours. seconds: how long a picture is seen. The first and last one stay. -> None: nothing to do"""
+        if len(final) < 3:
+            return None
+        changed, start = False, final
+        for _ in range(SOFTENED):
+            places = np.einsum('fbij,bj->fbi', final[..., :3], self.base[..., 3]) + final[..., 3]
+            jolt = np.linalg.norm(places[2:] - 2 * places[1:-1] + places[:-2], axis=-1).max(1) / seconds ** 2
+            if jolt.max() <= JOLT:
+                break
+            part = np.zeros(len(final))
+            part[1:-1] = np.clip(jolt / JOLT - 1, 0, 1)
+            part[1:-1] = np.maximum(part[1:-1], 0.5 * np.maximum(part[:-2], part[2:]))
+            own, changed = self._apart(final), True
+            here = np.swapaxes(own[1:-1, :, :, :3], -1, -2)
+            turn = logs(own[:-2, :, :, :3] @ here) + logs(own[2:, :, :, :3] @ here)
+            way = own[:-2, :, :, 3] + own[2:, :, :, 3] - 2 * own[1:-1, :, :, 3]
+            part = part[1:-1, None, None] / 4
+            own[1:-1, :, :, :3] = turns_of(part * turn) @ own[1:-1, :, :, :3]
+            own[1:-1, :, :, 3] += part * way
+            made = self._together(own)
+            made[0], made[-1] = final[0], final[-1]
+            final = made
+        if not changed:
+            return None
+        old, own = self._apart(start), self._apart(final)
+        apart = logs(own[..., :3] @ np.swapaxes(old[..., :3], -1, -2))
+        size = np.linalg.norm(apart, axis=-1, keepdims=True)
+        own[..., :3] = turns_of(apart * np.minimum(1, KEPT / np.maximum(size, 1e-9))) @ old[..., :3]
+        out = self._together(own)
+        out[0], out[-1] = start[0], start[-1]
+        return out
+
+    def between_poses(self, one, other, part):
+        """[frames, bones, 3, 4] on the way from the poses one to the poses other, part [frames] of it, joint by joint"""
+        a, b = self._apart(one), self._apart(other)
+        part = np.asarray(part, float)[:, None, None]
+        out = a.copy()
+        out[..., :3] = turns_of(part * logs(b[..., :3] @ np.swapaxes(a[..., :3], -1, -2))) @ a[..., :3]
+        out[..., 3] = a[..., 3] + part * (b[..., 3] - a[..., 3])
+        return self._together(out)
+
+    def at_times(self, final, times):
+        low = np.minimum(np.floor(times).astype(int), len(final) - 2)
+        return self.between_poses(final[low], final[low + 1], times - low)
+
+    def eased(self, final, stance, part, start):
+        """A clip that comes out of a stance (start) or goes into it within this part of its length; all other pictures stay"""
+        t = np.linspace(0, 1, len(final)) / part
+        t = np.clip(t if start else t[::-1], 0, 1)
+        return self.between_poses(np.repeat(stance[None], len(final), 0), final, t * t * (3 - 2 * t))
+
+    def going(self, one, other, part):
+        """(turns, ways) of every joint from one pose to the next one, times part"""
+        a, b = (self._apart(pose[None])[0] for pose in (one, other))
+        return part * logs(b[..., :3] @ np.swapaxes(a[..., :3], -1, -2)), part * (b[..., 3] - a[..., 3])
 
     def _ankle(self, pose, side):
         bone = self.number[side + 'talus']
@@ -304,7 +388,7 @@ class Joiner:
             most = max(most, np.degrees(np.arccos(np.clip((line[1:] * line[:-1]).sum(1), -1, 1))).max())
         return float(near), float(most)
 
-    def best(self, final, first, last, blades, stance=None, limits=(40, 20, 0)):
+    def best(self, final, first, last, blades, stance=None, limits=(40, 20, 0), speeds=None):
         """The way that keeps the blade clear of the body and turns it least from picture to picture. limits: how far a
         joint may leave the straight way (degrees), the most wanted first"""
         tries = [dict(most=np.radians(most)) for most in limits]
@@ -312,7 +396,7 @@ class Joiner:
             tries += [dict(most=np.radians(20), over=stance, share=share) for share in (0.4, 0.8)]
         found, clear = [], CLEAR * min(self.joints[self.number['cranium']][2] / 59.6, 1)
         for number, how in enumerate(tries):
-            made = self.fit(final, first, last, **how)
+            made = self.fit(final, first, last, speeds=speeds, **how)
             near, most = self.clear(made, blades)
             if near >= clear and most < 30:
                 return made
@@ -343,6 +427,36 @@ class Neighbours:
         first, count, _, rate = self.stock[name]
         return self.fighter.unpacked(self.packed[[first + count - 1 if last != (rate < 0) else first]])[0]
 
+    def seconds(self, name):
+        """How long one picture of a move is seen"""
+        _, count, _, rate = self.stock[name]
+        if name not in self.moves:
+            return 1 / abs(rate)
+        first, end = self.piece(*self.moves[name])
+        return count / abs(rate) / (end - first + 1)
+
+    def speed(self, name, neighbour, last):
+        """How the joints go at the first or last picture of the neighbour, for one picture of the move; None for a stance"""
+        if neighbour in STANCES.values():
+            return None
+        if neighbour in self.moves:
+            entry, clip = self.moves[neighbour]
+            first, end = self.piece(entry, clip)
+            pictures = clip.final[first:end + 1][::-1 if entry.get('back') else 1]
+        else:
+            first, count, _, rate = self.stock[neighbour]
+            pictures = self.fighter.unpacked(self.packed[first:first + count][::-1 if rate < 0 else 1])
+        if len(pictures) < 3:
+            return None
+        return self.joiner.going(*(pictures[-2:] if last else pictures[:2]), self.seconds(name) / self.seconds(neighbour))
+
+    def speeds(self, name):
+        """For the ways between strokes: the speeds of the two moves beside it; None for all other moves"""
+        pair = neighbours(name) if re.match(r'BOTH_[TSR]\d_', name) else None
+        if not pair or not all(move in self.stock for move, _ in pair):
+            return None
+        return tuple(self.speed(name, *one) for one in pair)
+
     def stance(self, name):
         return self.picture(STANCES[int(name[6])], False)
 
@@ -352,10 +466,13 @@ class Neighbours:
         if ja_floor.LYING.match(name):
             made = ja_floor.held_up(self.fighter.flesh(), self.joiner, self.joiner.from_the_floor(np.asarray(final, float), before), RISE)
         else:
-            made = self.joiner.best(np.asarray(final, float), before, after, blades, **how)
+            made = self.joiner.best(np.asarray(final, float), before, after, blades, speeds=self.speeds(name), **how)
             if re.match(r'BOTH_[TSR]\d_', name):
                 low = self.fighter.flesh().lowest
                 made = ja_floor.raised(made, ja_floor.between(low(made, ''), low(np.asarray(final, float), ''), SETTLE))
+        return self.finished(name, made)
+
+    def finished(self, name, made):
         if self.fighter.cape:
             rate = abs(self.stock[name][3]) or 20
             self.fighter.cape.join(made, self.stock[name][1] / rate / max(len(made), 1))
@@ -375,15 +492,30 @@ def between(beside):
 
 
 def from_the_stance(beside):
-    """{name: frames} of the starts and returns that are cut out of a clip. The clip begins and ends somewhere else than the
-    fighter stands; here the start comes out of his stance and the return leads into it."""
-    out = {}
+    """({name: frames}, {name: which moment of the piece each picture shows}) of the starts, transitions and returns that are cut
+    out of a clip. They keep the poses of the original. Only out of the stance and into it the pose passes over from one to the
+    other within EASE; and the time runs so that the speed at the seam is that of the stroke."""
+    out, times = {}, {}
     for name, (entry, clip) in beside.moves.items():
-        kind = re.fullmatch(r'BOTH_([SR])\d_(S\d_..|.._S\d)', name)
+        kind = re.fullmatch(r'BOTH_([SRT])\d_(S\d_..|.._S\d|.._..)', name)
         first, end = beside.piece(entry, clip)
         if not kind or entry.get('back') or end - first < 2:
             continue
-        final, stance = clip.final[first:end + 1], beside.stance(name)
-        ends = (stance, final[-1]) if kind.group(1) == 'S' else (final[0], stance)
-        out[name] = beside.join(name, final, *ends, limits=(180, 90, 40, 0))
-    return out
+        final = np.asarray(clip.final[first:end + 1], float)
+        rates = [beside.seconds(name) / beside.seconds(stroke) if stroke in beside.moves and stroke in beside.stock and follows else 1.0
+                 for (stroke, _), follows in zip(neighbours(name), (kind.group(1) != 'S', kind.group(1) != 'R'))]
+        times[name] = paced(len(final), *rates)
+        final = beside.joiner.at_times(final, times[name])
+        part = min(EASE / (beside.seconds(name) * (len(final) - 1)), 0.6)
+        if kind.group(1) != 'T':
+            final = beside.joiner.eased(final, beside.stance(name), part, kind.group(1) == 'S')
+        out[name] = beside.finished(name, final)
+    return out, times
+
+
+def paced(count, before, after):
+    """[count] moments from 0 to count - 1. before, after: how fast the time runs at both ends against an even one"""
+    t = np.linspace(0, 1, count)
+    a, b = (float(np.clip(rate, 0.4, 2.5)) for rate in (before, after))         # up to 3 it never runs backwards
+    way = t * (1 - t) ** 2 * a + t * t * (3 - 2 * t) - t * t * (1 - t) * b
+    return np.maximum.accumulate(np.clip(way, 0, 1)) * (count - 1)

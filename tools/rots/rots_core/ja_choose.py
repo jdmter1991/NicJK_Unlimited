@@ -24,7 +24,11 @@ STEP = 20.0                     # units: a longer way during a swing counts agai
 GESTURES = re.compile(r'BOTH_(PAIN|DEATH_LYING|MINDTRICK|CHOKE|FORCE_?(PUSH|PULL|GRIP|LIGHTNING|2HANDED|HEAL|RAGE|DRAIN|ABSORB|PROTECT))')       # they must not push the player
 HELD = re.compile(r'BOTH_(FORCE_GETUP|VICTORY|SHOWOFF|\w*TAUNT)')      # the engine holds them without saying how far they are: no way can go with them
 NEAR = 48.0                     # units: so far a body may step out of the player's box and come back
-NO_SWINGS = re.compile(r'atkdf|grapple|trip|kick|rndhse|valor_superpush|test')
+FAR_UNIQUE = 90.0               # the same for the own strokes of a fighter with a way of his own ("unique" in ja_moves.json)
+VARIED = 8.0                    # units that such a stroke may be farther away for each other one out of the same clip
+NO_SWINGS = re.compile(r'atkdf|grapple|trip|kick|rndhse|valor_superpush|decaplunge|test')      # decaplunge: ends with the blade in somebody on the ground
+PLUNGE, UNDER = 0.8, 3.0        # a blade points at the floor from this on (1: straight down), and its tip is lower than this (units)
+PLUNGED = 3                     # pictures of that make a piece a thrust into the ground, which no swing of Jedi Academy is
 BLOCKS = re.compile(r'(alt)?block\d?_|blore|superdeflect')
 HARD_BLOCKS = re.compile(r'blore2|block2')
 DEFLECTED = re.compile(r'atkdf_')
@@ -131,7 +135,7 @@ TABLE = [
     ('SHOWOFF_FAST', 'superdeflect_alt', {'from': 0, 'to': 50}, 'whirls the blade before himself'),
     ('VICTORY_FAST VICTORY_MEDIUM VICTORY_STRONG', 'outro', {}, 'the end of a won fight'),
     ('LUNGE2_B__T_', 'atk_launcher', {'from': 14, 'to': 62}, 'the rising cut that throws the enemy up'),
-    ('STABDOWN STABDOWN_DUAL', 'atk_gf', {'from': 0, 'to': 70, 'physics': True}, 'kneels down and drives the blade into the ground; it is there when JA counts the hit'),
+    ('STABDOWN STABDOWN_DUAL STABDOWN_STAFF', 'atk_gf', {'from': 0, 'to': 70, 'physics': True}, 'kneels down and drives the blade into the ground; it is there when JA counts the hit'),
     ('A2_STABBACK1', 'atk_backfo', {}, 'strikes at the enemy behind him'),
     ('ATTACK_BACK', 'atk_altbackfo', {}, 'strikes at the enemy behind him'),
     ('A7_KICK_F', 'atk_gfe_backkick obi:atk_gfe_backkick', {'from': 10, 'to': 52}, 'turns and kicks forward'),
@@ -173,6 +177,12 @@ OWN = {
              ('ROLL_B', 'nav_dodgeb', {}, 'his evasion: the leap keeps its height in the bones and its way in rootmotion.cfg'),
              ('ROLL_L', 'nav_dodgel', {}, 'his evasion: the leap keeps its height in the bones and its way in rootmotion.cfg'),
              ('ROLL_R', 'nav_dodger', {}, 'his evasion: the leap keeps its height in the bones and its way in rootmotion.cfg'),
+             ('SABERSLOW_STANCE', 'nav_idle', {'loop': True}, 'his own guard'), ('WALK1', 'nav_stalkf', {'loop': True, 'steps': True, 'physics': True, 'pace': WALK * 1.5}, 'he goes in leaps'),
+             ('A1_SPECIAL', 'atk_so1', {}, 'the whole of his first spinning leap'), ('A2_SPECIAL', 'atk_so2', {}, 'the whole of his highest leap'),
+             ('A3_SPECIAL', 'atk_so3', {}, 'the whole of his third spinning leap'), ('LUNGE2_B__T_', 'atk_fe', {}, 'his leap with the wide cut'),
+             ('FLIP_B FLIP_BACK1 FLIP_BACK2 FLIP_BACK3 FORCEJUMPBACK1', 'nav_dodgeb', {'physics': True, 'lifted': True}, 'his own leap away'),
+             ('FLIP_L FORCEJUMPLEFT1 ARIAL_LEFT CARTWHEEL_LEFT', 'nav_dodgel', {'physics': True, 'lifted': True}, 'his own leap to the left'),
+             ('FLIP_R FORCEJUMPRIGHT1 ARIAL_RIGHT CARTWHEEL_RIGHT', 'nav_dodger', {'physics': True, 'lifted': True}, 'his own leap to the right'),
              ('FORCELEAP2_T__B_', 'atk_so2', {'lifted': True}, 'his highest leap at the enemy; its whole way is in rootmotion.cfg'),
              ('FLIP_F', 'frc_jump', {'from': 20, 'to': 70, 'physics': True, 'lifted': True}, 'the somersault of his Force jump'),
              ('PAIN1 PAIN5', 'hitre2_b', {}, 'a hit from behind; JA: back'), ('PAIN2 PAIN3 PAIN4 PAIN6 PAIN8 PAIN17', 'hitre2_f', {}, 'a hit from the front'),
@@ -185,7 +195,7 @@ OWN = {
                  # falls and get-ups of people and of his guards put his long arms through the floor; JA's own do not. His own fall
                  # on hands and knees (hitre4_b) lasts 1533 ms with the get-up, JA needs 2800
                  ('KNOCKDOWN1 KNOCKDOWN2 KNOCKDOWN3 KNOCKDOWN4 GETUP1 GETUP2 GETUP3 GETUP4 DEATH4 DEATH5 DEATH6 DEATH12 DEATH15 DEATH_LYING_UP DEATH_LYING_DN', '', None, ''),
-                 ('STABDOWN STABDOWN_DUAL BUTTON_HOLD CONSOLE1 FLIP_BACK1 FLIP_BACK2 FLIP_BACK3 ARIAL_LEFT ARIAL_RIGHT CARTWHEEL_LEFT CARTWHEEL_RIGHT', '', None, ''),
+                 ('STABDOWN STABDOWN_DUAL STABDOWN_STAFF BUTTON_HOLD CONSOLE1 FLIP_BACK1 FLIP_BACK2 FLIP_BACK3 ARIAL_LEFT ARIAL_RIGHT CARTWHEEL_LEFT CARTWHEEL_RIGHT', '', None, ''),
                  ('SPINATTACK6', 'chopper_fury', {'from': 16, 'to': 132, 'physics': True}, 'the whirling blades'),
                  ('ROLL_F', 'nav_dodgef', {}, 'his own evasion, a long step'), ('ROLL_B', 'nav_dodgeb', {}, 'his own evasion, a back flip'),
                  ('ROLL_L', 'nav_dodgel', {}, 'his own evasion, a flip to the side'), ('ROLL_R', 'nav_dodger', {}, 'his own evasion, a flip to the side'),
@@ -229,8 +239,11 @@ class Chooser:
         """tracks: {clip: Track}    stock: animation.cfg of Jedi Academy    paths(names): {name: way of the blades there}
         size: of the fighter against a human, for the limit FAR"""
         self.name, self.tracks, self.stock, self.paths = name, tracks, stock, paths
+        self.like = ja.MOVES['sets'].get(name, {}).get('like', name)
+        self.unique = ja.MOVES['sets'].get(name, {}).get('unique', False)      # his own strokes, however far from JA's
         self.moves, self.used, self.notes = {}, set(), []
         self.far = FAR * max(size, 1)
+        self.plunged = {}                              # {clip: how many pictures up to each one hold a blade in the floor}
 
     def seconds(self, name):
         _, count, _, rate = self.stock[name]
@@ -238,11 +251,22 @@ class Chooser:
 
     def preferred(self, clip, first, last):
         """Clips made for this fighter come first, and pieces that stay where they are: JA moves the player itself."""
-        prefixes = PREFIXES[self.name]
+        prefixes = PREFIXES[self.like]
         at = prefixes.index(clip.split('_')[0]) if clip.split('_')[0] in prefixes else len(prefixes)
         ground = self.tracks[clip].ground[:, :2]
         travel = np.linalg.norm(ground[last] - ground[first], axis=1)
         return (1 + 0.02 * min(at, 3)) * (1 + np.maximum(travel - STEP, 0) / 40)
+
+    def plunges(self, clip, first, last, pictures=PLUNGED):
+        """Whether a blade stands with its point in the floor in the pictures from first to last (arrays or numbers)"""
+        if clip not in self.plunged:
+            track = self.tracks[clip]
+            down = np.zeros(len(track.path), bool)
+            for at in ['rl'.index(hand) * 6 for hand in track.hands]:
+                line = track.path[:, at + 5]
+                down |= (line < -PLUNGE) & (track.path[:, at + 2] + ja_match.BLADE * line < UNDER)
+            self.plunged[clip] = np.concatenate([[0], np.cumsum(down)])
+        return self.plunged[clip][np.asarray(last) + 1] - self.plunged[clip][np.asarray(first)] >= pictures
 
     # ------------------------------------------------------------------------------------------- by the way of the blade
     def grounded(self, pattern, exclude=None, both=False):
@@ -264,6 +288,8 @@ class Chooser:
         """What an entry says about the way of a stroke. Jedi Academy leaves the player where he stands. The way in
         rootmotion.cfg takes him along where it is a real lunge or where his feet hold better with it than without. A
         blocked blow (P, K, H, V) is no lunge. No stroke lifts him: a flight stays in the bones."""
+        if self.unique and re.match('BOTH_[ASRT]', name):
+            return {}                                  # his leaps go as far as they went
         whole = self.tracks[clip]
         way, feet = ja_root.from_start(whole.ground[first // 2:last // 2 + 1]), whole.feet[first // 2:last // 2 + 1]
         far = np.linalg.norm(way[:, :2], axis=1).max()
@@ -273,11 +299,13 @@ class Chooser:
 
     def swings(self, style, hands):
         clips = self.grounded(re.compile('_atk_|chopper|dash_attack'), NO_SWINGS, both=len(hands) > 1)
+        if self.unique:
+            clips = {clip: path for clip, path in clips.items() if clip.split('_')[0] in OWN_CLIPS[self.like]}
         names = ['BOTH_A%d_%s' % (style, quarters) for quarters in QUARTERS]
         ways, lists = self.paths(names), {}
         for name, quarters in zip(names, QUARTERS):
-            lists[quarters] = [found for found in ja_match.search(ways[name], self.seconds(name), clips, hands, prefer=self.of_family(style), **LENGTHS)
-                               if found.away <= self.far][:12]
+            lists[quarters] = [found for found in ja_match.search(ways[name], self.seconds(name), clips, hands, prefer=self.leaping(name) if self.unique else self.of_family(style), **LENGTHS)
+                               if found.away <= (FAR_UNIQUE if self.unique else self.far)][:12]
             if not lists[quarters]:
                 self.notes.append('%s keeps its frames' % name)
         for quarters, best in self.phrased(lists).items():
@@ -291,7 +319,18 @@ class Chooser:
 
         def prefer(clip, first, last):
             family = OWN_FAMILY if families[0].search(clip) else NEXT_FAMILY if families[1].search(clip) else 1
-            return self.preferred(clip, first, last) * family * (1 if clip.split('_')[0] in OWN_CLIPS[self.name] else STRANGER)
+            own = 1 if clip.split('_')[0] in OWN_CLIPS[self.like] else STRANGER
+            return self.preferred(clip, first, last) * family * own * np.where(self.plunges(clip, first, last), 1e4, 1)
+        return prefer
+
+    def leaping(self, name):
+        """For a fighter who strikes in leaps: pieces that show as much of the flight as possible, with room for the take-off before them."""
+        most = self.seconds(name) / QUICKEST * 30
+
+        def prefer(clip, first, last):
+            air = self.tracks[clip].air
+            peak = np.array([air[a:b + 1].max() for a, b in zip(first, last)]) / max(0.7 * air.max(), 1)
+            return (2 - np.minimum(peak, 1)) * (1.4 - 0.4 * np.minimum((last - first) / most, 1)) * np.where(first < 4, 1.3, 1) * np.where(self.plunges(clip, first, last), 1e4, 1)
         return prefer
 
     @staticmethod
@@ -307,7 +346,8 @@ class Chooser:
             others = [other for name, other in taken.items() if name != quarters]
             links = sum(self.follows(piece, other) or self.follows(other, piece) for other in others)
             same = sum(piece.clip == other.clip and abs(piece.first - other.first) < 4 for other in others)      # the same stroke twice
-            return piece.cost - LINK * min(links, 2) + 2 * LINK * same
+            again = VARIED * sum(piece.clip == other.clip for other in others) if self.unique else 0
+            return piece.cost - LINK * min(links, 2) + 2 * LINK * same + again
         for _ in range(8):
             before = dict(taken)
             for quarters, found in lists.items():
@@ -326,7 +366,7 @@ class Chooser:
                     continue
                 first, last = 2 * (before.first + before.count - 1), 2 * after.first
                 factor = self.seconds(name) * 60 / max(last - first, 1)
-                if last - first >= 4 and QUICKEST <= factor <= SLOWEST:
+                if last - first >= 4 and QUICKEST <= factor <= SLOWEST and not self.plunges(before.clip, first // 2, last // 2):
                     self.moves[name] = dict(clip=before.clip, **{'from': first, 'to': last}, **self.stays(name, before.clip, first, last),
                                             why='what the clip does between the swings %s and %s' % (one, other))
 
@@ -335,14 +375,15 @@ class Chooser:
         own = 1 if style < 6 else style
         start, end = quarters[:2], quarters[3:]
         first, last = 2 * swing.first, 2 * (swing.first + swing.count - 1)
+        before, after = (1 / QUICKEST, 1 / QUICKEST) if self.unique else (1.4, 1.5)      # a leap from the ground to the ground, if it fits
         for name, at in (('BOTH_B%d_%s___' % (style, start), first), ('BOTH_D%d_%s___' % (style, end), last - 2)):
             if name in self.stock and self.tracks[swing.clip].upright[at // 2:at // 2 + 2].min() > 0.3:     # not head over heels
                 # Jedi Academy plays the start poses backwards, out of the stroke
                 back = {'back': True} if self.stock[name][3] < 0 else {}
                 self.moves.setdefault(name, dict(clip=swing.clip, **{'from': at, 'to': at + 2}, **back, why='the %s of the swing %s' % ('start' if at == first else 'end', quarters)))
-        for name, at, to in (('BOTH_S%d_S%d_%s' % (style, own, start), max(first - self.ticks('BOTH_S%d_S%d_%s' % (style, own, start), 1.4), 0), first),
-                             ('BOTH_R%d_%s_S%d' % (style, end, own), last, min(last + self.ticks('BOTH_R%d_%s_S%d' % (style, end, own), 1.5), 2 * len(self.tracks[swing.clip].path) - 2))):
-            if name in self.stock and to - at >= max(4, 60 * self.seconds(name) / SLOWEST / 1.3):
+        for name, at, to in (('BOTH_S%d_S%d_%s' % (style, own, start), max(first - self.ticks('BOTH_S%d_S%d_%s' % (style, own, start), before), 0), first),
+                             ('BOTH_R%d_%s_S%d' % (style, end, own), last, min(last + self.ticks('BOTH_R%d_%s_S%d' % (style, end, own), after), 2 * len(self.tracks[swing.clip].path) - 2))):
+            if name in self.stock and to - at >= max(4, 60 * self.seconds(name) / SLOWEST / 1.3) and not self.plunges(swing.clip, at // 2, to // 2, 2):
                 self.moves[name] = dict(clip=swing.clip, **{'from': at, 'to': to}, **self.stays(name, swing.clip, at, to), why='what the clip does %s the swing %s' % ('before' if to == first else 'after', quarters))
 
     def ticks(self, name, factor):
@@ -365,10 +406,16 @@ class Chooser:
                     self.notes.append('%s keeps its frames, nearest: %s' % (name, '%s %.0f u' % (found[0].clip, found[0].away) if found else 'none'))
 
     # ------------------------------------------------------------------------------------------------------- by the table
-    def clip(self, words):
-        """The first clip of the list that the fighter has; "name:clip" asks for the clip of another fighter."""
+    def clip(self, words, his=False):
+        """The first clip of the list that the fighter has; "name:clip" asks for the clip of another fighter.
+        his: every name is looked for among his own clips before others are asked. How he stands and goes is what one knows him by."""
+        if his:
+            own = [name for word in words.split() for prefix in PREFIXES[self.like] for name in ['%s_%s' % (prefix, word)]
+                   if prefix in OWN_CLIPS[self.like] and name in self.tracks]
+            if own:
+                return own[0]
         for word in words.split():
-            for prefix in [word.split(':')[0]] if ':' in word else PREFIXES[self.name]:
+            for prefix in [word.split(':')[0]] if ':' in word else PREFIXES[self.like]:
                 name = '%s_%s' % (prefix, word.split(':')[-1])
                 if name in self.tracks:
                     return name
@@ -376,7 +423,7 @@ class Chooser:
 
     def table(self, rows):
         for names, words, options, why in rows:
-            clip = self.clip(words)
+            clip = self.clip(words, bool(options and options.get('loop')))
             for name in ('BOTH_' + short for short in names.split()):
                 if options is None or clip is None:
                     if options is None:
@@ -409,7 +456,7 @@ class Chooser:
         elif not out.get('loop') and not dead and name in self.stock:
             piece = (options.get('to', last) - options.get('from', 0)) / 60
             factor = self.seconds(name) / piece
-            if not QUICKEST <= factor <= SLOWEST:
+            if not QUICKEST <= factor <= (1 / QUICKEST if self.unique else SLOWEST):
                 self.moves.pop(name, None)
                 self.notes.append('%s keeps its frames: %s lasts %.0f ms, JA needs %.0f' % (name, clip, 1000 * piece, 1000 * self.seconds(name)))
                 return
@@ -419,15 +466,19 @@ class Chooser:
         if dead:
             self.moves[name.replace('DEATH', 'DEAD')] = {'clip': clip, 'from': last, 'to': last, **{key: out[key] for key in out if key == 'way'}, 'why': 'how he lies then'}
 
+    def own(self):
+        """The rows of the fighter. What only his own body cannot do stays allowed for people."""
+        return [row for row in OWN.get(self.like, []) if self.like == self.name or row[2] is not None]
+
     def choose(self):
         for style in (1, 2, 3, 4, 5):
             self.swings(style, (0,))
         self.answers(1, (0,))
-        if self.name in TWO_BLADES:
+        if self.like in TWO_BLADES:
             self.swings(6, (0, 1))
             self.answers(6, (0, 1))
         self.table(TABLE)
-        self.table(OWN.get(self.name, []))
+        self.table(self.own())
         return {name: self.moves[name] for name in sorted(self.moves)}
 
 

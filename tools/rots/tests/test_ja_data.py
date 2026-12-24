@@ -191,6 +191,25 @@ class GettingUp(unittest.TestCase):
         for name, before in ('BOTH_T1_BR__L', 'BOTH_A1_TL_BR'), ('BOTH_GETUP1', 'BOTH_KNOCKDOWN1'), ('BOTH_FORCE_DRAIN_RELEASE', 'BOTH_FORCE_DRAIN_HOLD'):
             np.testing.assert_allclose(self.at(made[name], 'cranium')[0], self.at(clips[before][1].final, 'cranium')[-1], atol=0.05, err_msg=name)
 
+    def test_a_way_takes_over_the_speed_beside_it(self):
+        first, last = bent(self.humanoid, 5, 20), bent(self.humanoid, 6, 20)
+        final = self.joiner.fit(np.repeat(first[None], 12, 0), first, last, most=0)     # comes to rest at both ends
+        goes = self.joiner.going(first, last, 1 / 11)
+        made = self.joiner.flowing(final, None, goes)
+        np.testing.assert_array_equal(made[[0, -1]], final[[0, -1]])
+        off = lambda some, a, b, wanted: np.linalg.norm(self.joiner.going(some[a], some[b], 1)[0] - wanted, axis=-1).sum()
+        self.assertLess(off(made, -2, -1, goes[0]), 0.3 * off(final, -2, -1, goes[0]))
+        self.assertLessEqual(off(made, 0, 1, 0), off(final, 0, 1, 0))                   # and he starts out of standing still
+
+    def test_a_jolt_is_softened(self):
+        calm, other = bent(self.humanoid, 5, 20), bent(self.humanoid, 6, 20)
+        self.assertIsNone(self.joiner.soften(np.repeat(calm[None], 9, 0), 1 / 30))
+        final = np.concatenate([np.repeat(calm[None], 5, 0), np.repeat(other[None], 5, 0)])
+        made = self.joiner.soften(final, 1 / 30)
+        np.testing.assert_array_equal(made[[0, -1]], final[[0, -1]])
+        jolt = lambda some: max(np.linalg.norm(np.diff(self.at(some, bone), 2, 0), axis=-1).max() for bone in ('rhand', 'lhand', 'cranium', 'rtalus', 'ltalus'))
+        self.assertLess(jolt(made), 0.7 * jolt(final))
+
     def test_an_arm_is_raised_in_its_joints(self):
         final = np.repeat(bent(self.humanoid, 5, 20)[None], 3, 0)
         made, by = final.copy(), np.array([0, 1.0, 2.0])

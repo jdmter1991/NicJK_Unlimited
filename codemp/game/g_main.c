@@ -4585,6 +4585,7 @@ void G_RunFrame( int levelTime ) {
 			GPZ_POP();
 		}
 	}
+	G_ShowcaseFrame();	// NicJK: moves side by side (g_showcase.c)
 	G_RotsEndFrame();	// NicJK: where everybody is in this snapshot, for the Revenge of the Sith fighters
 #ifdef _G_FRAME_PERFANAL
 	iTimer_ClientEndframe = trap->PrecisionTimer_End(timer_ClientEndframe);
