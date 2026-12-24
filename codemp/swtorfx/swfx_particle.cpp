@@ -1151,6 +1151,8 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 	const float	gap = std::max( a.gap, len / MAX_CONTROL );
 	std::vector<Vec3>	cp;
 	std::vector<float>	ds;
+	cp.reserve( (size_t)( len / gap ) + 4 );
+	ds.reserve( (size_t)( len / gap ) + 4 );
 
 	for ( int i = (int)floorf( -gone / gap ), done = 0; !done; i++ ) {
 		float	d = i * gap + gone, ends = 1;
@@ -1197,6 +1199,7 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 	int points = (int)( len / ( a.tessellation > 0.005f ? a.tessellation : 0.005f ) ) + 2;
 	if ( points > MAX_ARC_POINTS ) points = MAX_ARC_POINTS;
 	points = std::max( points, std::max( (int)cp.size(), MIN_ARC_POINTS ) );		// its colour and width run along it, however short it is
+	st.points.reserve( points );
 	Random	r( Mix( a.seed, a.builds + 21 ) );
 	const float base = a.minWidth + ( a.maxWidth - a.minWidth ) * r.Unit();
 	float	dyn[4] = { 1, 1, 1, 1 };
@@ -1222,7 +1225,7 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 		for ( int q = 0; q < 4; q++ ) p.color[q] *= dyn[q];
 		st.points.push_back( p );
 	}
-	out.strips.push_back( st );
+	out.strips.push_back( std::move( st ) );
 }
 
 // ---------------------------------------------------------------- drawing

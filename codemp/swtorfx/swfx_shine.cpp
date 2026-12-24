@@ -119,18 +119,28 @@ int Shine::Drawn( int pass, const Small *const small[2], int *plane ) const {
 }
 
 // rgb may go beyond 1. False when nothing is to be seen here.
-bool Shine::At( int pass, const Small *const small[2], const Spot &x, float uv[2], float rgba[4] ) const {
+bool Shine::At( int pass, const Small *const small[2], const Spot &x, float uv[2], float rgba[4], float other[4] ) const {
 	int			plane;
 	const int	own = Drawn( pass, small, &plane );
-	float		c[4];
+	float		space[4], *c = other ? other : space;
 
 	layer[own].At( x, plane, two, uv, rgba );
 	if ( layers == 2 && small[!own] && ( join == 'm' || ( join == 'b' && additive && own == 0 ) ) ) {
-		layer[!own].Look( *small[!own], x, two, c );
+		if ( !other || other[0] < 0 ) layer[!own].Look( *small[!own], x, two, c );
 		if ( join == 'm' ) for ( int k = 0; k < 4; k++ ) rgba[k] *= c[k];
 		else rgba[3] *= 1 - Clamp( c[3] );
 	}
 	return rgba[3] > 0.002f;
+}
+
+// Every layer fades to nothing at the sides of its own box. A little more than that, for the rounding.
+bool Shine::Holds( const Vec3 &p ) const {
+	for ( int i = 0; i < layers; i++ ) {
+		const Layer	&l = layer[i];
+		const Vec3	d = Less( p, l.at.pos );
+		if ( fabsf( Dot( d, l.at.ax ) ) <= l.half.x * 1.001f && fabsf( Dot( d, l.at.ay ) ) <= l.half.y * 1.001f && fabsf( Dot( d, l.at.az ) ) <= l.half.z * 1.001f ) return true;
+	}
+	return false;
 }
 
 // What of it lies where dot( p, axis ) >= at, or <= at with a sign of -1.

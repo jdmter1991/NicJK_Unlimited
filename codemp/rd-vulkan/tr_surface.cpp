@@ -304,39 +304,42 @@ RB_SurfacePolychain
 =============
 */
 void RB_SurfacePolychain( const srfPoly_t *p ) {
-	int		i;
-	int		numv;
+	int				i;
+	int				numv;
+	const srfPoly_t	*end = p + p->run;
 
 #ifdef USE_VBO
 	VBO_Flush();
 #endif
 
-	RB_CHECKOVERFLOW( p->numVerts, 3*(p->numVerts - 2) );
+	for ( ; p < end; p++ ) {
+		RB_CHECKOVERFLOW( p->numVerts, 3*(p->numVerts - 2) );
 
 #ifdef USE_VBO
-	tess.surfType = SF_POLY;
+		tess.surfType = SF_POLY;
 #endif
 
-	// fan triangles into the tess array
-	numv = tess.numVertexes;
-	for ( i = 0; i < p->numVerts; i++ ) {
-		VectorCopy( p->verts[i].xyz, tess.xyz[numv] );
-		tess.texCoords[0][numv][0] = p->verts[i].st[0];
-		tess.texCoords[0][numv][1] = p->verts[i].st[1];
-		byteAlias_t *baDest = (byteAlias_t *)&tess.vertexColors[numv++],
-					*baSource = (byteAlias_t *)&p->verts[ i ].modulate;
-		baDest->i = baSource->i;
-	}
+		// fan triangles into the tess array
+		numv = tess.numVertexes;
+		for ( i = 0; i < p->numVerts; i++ ) {
+			VectorCopy( p->verts[i].xyz, tess.xyz[numv] );
+			tess.texCoords[0][numv][0] = p->verts[i].st[0];
+			tess.texCoords[0][numv][1] = p->verts[i].st[1];
+			byteAlias_t *baDest = (byteAlias_t *)&tess.vertexColors[numv++],
+						*baSource = (byteAlias_t *)&p->verts[ i ].modulate;
+			baDest->i = baSource->i;
+		}
 
-	// generate fan indexes into the tess array
-	for ( i = 0; i < p->numVerts-2; i++ ) {
-		tess.indexes[tess.numIndexes + 0] = tess.numVertexes;
-		tess.indexes[tess.numIndexes + 1] = tess.numVertexes + i + 1;
-		tess.indexes[tess.numIndexes + 2] = tess.numVertexes + i + 2;
-		tess.numIndexes += 3;
-	}
+		// generate fan indexes into the tess array
+		for ( i = 0; i < p->numVerts-2; i++ ) {
+			tess.indexes[tess.numIndexes + 0] = tess.numVertexes;
+			tess.indexes[tess.numIndexes + 1] = tess.numVertexes + i + 1;
+			tess.indexes[tess.numIndexes + 2] = tess.numVertexes + i + 2;
+			tess.numIndexes += 3;
+		}
 
-	tess.numVertexes = numv;
+		tess.numVertexes = numv;
+	}
 }
 
 inline static uint32_t ComputeFinalVertexColor( const byte *colors ) {

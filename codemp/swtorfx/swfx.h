@@ -570,7 +570,9 @@ struct Shine {
 
 	int Passes( const Small *const small[2] ) const;
 	int Drawn( int pass, const Small *const small[2], int *plane = NULL ) const;
-	bool At( int pass, const Small *const small[2], const Spot &x, float uv[2], float rgba[4] ) const;
+	// other: what the layer that is not drawn itself gives here. It is the same in all passes: other[0] < 0 before the first one that asks for it
+	bool At( int pass, const Small *const small[2], const Spot &x, float uv[2], float rgba[4], float other[4] = NULL ) const;
+	bool Holds( const Vec3 &p ) const;			// false: nothing of it can be seen here
 	void Cut( const Vec3 *points, int count, std::vector<Vec3> &out, std::vector<int> &counts ) const;
 };
 

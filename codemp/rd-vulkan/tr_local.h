@@ -928,6 +928,7 @@ typedef struct srfPoly_s {
 	surfaceType_t	surfaceType;
 	qhandle_t		hShader;
 	int				fogIndex;
+	int				run;			// so many polys from this one on came together, have the same fog and are one surface
 	int				numVerts;
 	polyVert_t		*verts;
 } srfPoly_t;

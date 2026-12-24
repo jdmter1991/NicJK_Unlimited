@@ -57,7 +57,7 @@ A package contains:
 | `fx_swtor_runner stop` | ends all that it started, the way the effects themselves end |
 | `fx_swtor_runner bones` | where the bones that they ask for are on the figure: units forwards, left and up from its ground point |
 | `swtorfx_list [text]` | the installed effects |
-| `swtorfx_info [effect]` | what plays now, what the last view cost and what was left out of it, or the parts of one effect |
+| `swtorfx_info [effect]` | what plays now, what the last view cost and what was left out of it, how long the processor took for it on average since the last call, or the parts of one effect |
 | `swtorfx_reload` | forgets what was loaded |
 
 | Cvar | Default | |

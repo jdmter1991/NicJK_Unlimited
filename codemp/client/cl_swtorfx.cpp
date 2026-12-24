@@ -18,6 +18,7 @@
 #include "qcommon/MiniHeap.h"
 #include "rd-common/mdx_format.h"
 
+#include <chrono>
 #include <algorithm>
 #include <map>
 #include <memory>
@@ -254,6 +255,16 @@ struct World {
 		frame( -1 ), spent( 0 ), level( NULL ) {}
 };
 static World	*world;
+
+// What the effects cost the processor since swtorfx_info was asked last: drawing them, and posing the bodies that light is thrown on.
+struct Clock {
+	double	&sum;
+	std::chrono::steady_clock::time_point since;
+	Clock( double &to ) : sum( to ), since( std::chrono::steady_clock::now() ) {}
+	~Clock() { sum += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - since ).count(); }
+};
+static double	costDraw, costPose;
+static int		costFrame;
 static bool S_Started( void ) { return Cvar_VariableIntegerValue( "s_initsound" ) != 0; }
 
 static void Tell( const std::string &what ) {
@@ -268,7 +279,11 @@ static void TellProblems( void ) {
 
 // kind: m for what stands in the air, d for what lies on a surface
 static qhandle_t Material( const std::string &key, char kind = 'm', bool extra = false ) {
-	const std::string name = std::string( "swtorfx/" ) + kind + "/" + key;
+	static std::string name;										// asked for many times in a frame: keeps its memory
+	name = "swtorfx/";
+	name += kind;
+	name += '/';
+	name += key;
 	std::map<std::string, qhandle_t>::iterator it = world->materials.find( name );
 	if ( it != world->materials.end() ) return it->second;
 	const qhandle_t h = re->RegisterShader( name.c_str() );
@@ -640,6 +655,7 @@ void CL_SwtorFx_Figure( int inst, qboolean target, void *ghoul2, const vec3_t an
 	Figure &f = *slot;
 	p->figure[target != qfalse] = &f;
 	if ( f.time == time ) return;								// another effect has it posed already
+	const Clock clock( costPose );
 	f.time = time;
 	f.spots.clear();
 	f.tris.clear();
@@ -716,11 +732,16 @@ struct Quad {
 	int			order;
 	float		depth;
 	polyVert_t	v[4];
-	bool operator<( const Quad &o ) const {
-		return order != o.order ? order < o.order : material != o.material ? material < o.material : depth > o.depth;	// far ones first
+};
+struct Turn {														// what the quads are sorted by; they are large and stay where they are
+	const Quad	*q;
+	bool operator<( const Turn &o ) const {
+		return q->order != o.q->order ? q->order < o.q->order : q->material != o.q->material ? q->material < o.q->material
+			: q->depth != o.q->depth ? q->depth > o.q->depth : q < o.q;	// far ones first
 	}
 };
 static std::vector<Quad>		quads;
+static std::vector<Turn>		turns;
 static std::vector<polyVert_t>	verts;
 
 static byte Byte( float x ) { return (byte)( x <= 0 ? 0 : x >= 1 ? 255 : x * 255 + 0.5f ); }
@@ -1074,57 +1095,73 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 	enum { MOST = 12 };
 	static std::vector<polyVert_t> lit, piles[MOST + 1];
 	static std::vector<float>	colors;								// may be brighter than a vertex can be
-	static std::vector<char>	seen;
+	static std::vector<char>	seen;								// -1: not worked out yet in this pass
+	static std::vector<char>	near;								// 1: it lies in one of the boxes; 2: its toEye is worked out
+	static std::vector<float>	others;								// the layer that is not drawn itself, for all passes
+	static std::vector<size_t>	facing;								// the first corner of each piece that can be seen, with its number
 	static std::vector<std::pair<size_t, int> > shown;				// the first point and the points of the pieces that are drawn
 	const swfx::Vec3			eye = In( rd->vieworg, 1 / UNITS );
 	const swfx::Small			*small[2] = { NULL, NULL };
 
 	if ( s.layers == 2 && s.join != 'a' ) for ( int k = 0; k < 2; k++ ) small[k] = SmallOf( s.layer[k].image );
-	for ( size_t i = 0; i < spots.size(); i++ ) {
-		const swfx::Vec3	view = eye - spots[i].p;
-		const float			size = sqrtf( Dot( view, view ) );
-		spots[i].toEye = size > 0 ? view * ( 1 / size ) : swfx::Vec3( 0, 1, 0 );
+	// most of a body looks away or lies outside: only the corners of pieces that may be seen are worked out
+	near.resize( spots.size() );
+	for ( size_t i = 0; i < spots.size(); i++ ) near[i] = s.Holds( spots[i].p );
+	facing.clear();
+	for ( size_t i = 0, first = 0; i < pieces; i++ ) {
+		const int		n = counts ? counts[i] : 3;
+		const size_t	at = first;
+		bool			any = false, front = bothSides;
+		first += n;
+		if ( n > MOST ) continue;
+		for ( int q = 0; q < n; q++ ) any |= near[corners ? corners[at + q] : at + q] != 0;
+		if ( !any ) continue;
+		for ( int q = 0; q < n && !front; q++ ) {
+			const swfx::Spot &x = spots[corners ? corners[at + q] : at + q];
+			front = Dot( x.normal, eye - x.p ) > 0;
+		}
+		if ( front ) facing.push_back( at * ( MOST + 1 ) + n );
 	}
+	if ( facing.empty() ) return;
+	others.assign( spots.size() * 4, -1 );
 	const int passes = s.Passes( small );
 	for ( int pass = 0; pass < passes; pass++ ) {
 		const qhandle_t	shader = Material( s.layer[s.Drawn( pass, small )].material, 'd' );
 		float			bright = 0;
 		if ( !shader ) continue;
 		lit.resize( spots.size() );
-		seen.resize( spots.size() );
+		seen.assign( spots.size(), -1 );
 		colors.resize( spots.size() * 3 );
-		for ( size_t i = 0; i < spots.size(); i++ ) {
-			float rgba[4];
-			seen[i] = s.At( pass, small, spots[i], lit[i].st, rgba );
-			Out( spots[i].p + spots[i].normal * ( lift / UNITS ), UNITS, lit[i].xyz );
-			lit[i].modulate[3] = Byte( rgba[3] );
-			for ( int k = 0; k < 3; k++ ) colors[i * 3 + k] = rgba[k];
-			if ( seen[i] ) bright = Q_max( bright, Q_max( rgba[0], Q_max( rgba[1], rgba[2] ) ) );
-		}
 		shown.clear();
-		for ( size_t i = 0, first = 0; i < pieces; i++ ) {
-			const int	n = counts ? counts[i] : 3;
-			const size_t at = first;
-			bool		any = false;
-			first += n;
-			if ( n > MOST ) continue;
-			for ( int q = 0; q < n; q++ ) any |= seen[corners ? corners[at + q] : at + q] != 0;
-			if ( !any ) continue;
-			if ( !bothSides ) {
-				bool front = false;
-				for ( int q = 0; q < n && !front; q++ ) {
-					const swfx::Spot &x = spots[corners ? corners[at + q] : at + q];
-					front = Dot( x.normal, x.toEye ) > 0;
+		for ( size_t f = 0; f < facing.size(); f++ ) {
+			const int		n = (int)( facing[f] % ( MOST + 1 ) );
+			const size_t	at = facing[f] / ( MOST + 1 );
+			bool			any = false;
+			for ( int q = 0; q < n; q++ ) {
+				const size_t i = corners ? corners[at + q] : at + q;
+				if ( seen[i] < 0 ) {
+					float rgba[4];
+					if ( near[i] != 2 ) {
+						const swfx::Vec3	view = eye - spots[i].p;
+						const float			size = sqrtf( Dot( view, view ) );
+						spots[i].toEye = size > 0 ? view * ( 1 / size ) : swfx::Vec3( 0, 1, 0 );
+						near[i] = 2;
+					}
+					seen[i] = s.At( pass, small, spots[i], lit[i].st, rgba, &others[i * 4] );
+					Out( spots[i].p + spots[i].normal * ( lift / UNITS ), UNITS, lit[i].xyz );
+					lit[i].modulate[3] = Byte( rgba[3] );
+					for ( int k = 0; k < 3; k++ ) colors[i * 3 + k] = rgba[k];
+					if ( seen[i] ) bright = Q_max( bright, Q_max( rgba[0], Q_max( rgba[1], rgba[2] ) ) );
 				}
-				if ( !front ) continue;
+				any |= seen[i] != 0;
 			}
-			shown.push_back( std::make_pair( at, n ) );
+			if ( any ) shown.push_back( std::make_pair( at, n ) );
 		}
 		if ( shown.empty() ) continue;
 		// a figure as a whole with less light before a part of it with all: each layer takes all its triangles again
 		const int most = Com_Clampi( 1, Level().layers, Left() / (int)shown.size() );
 		const int times = s.additive ? Com_Clampi( 1, most, (int)ceilf( bright - 0.01f ) ) : 1;
-		for ( size_t i = 0; i < spots.size(); i++ ) for ( int k = 0; k < 3; k++ ) lit[i].modulate[k] = Byte( colors[i * 3 + k] / times );
+		for ( size_t i = 0; i < spots.size(); i++ ) if ( seen[i] >= 0 ) for ( int k = 0; k < 3; k++ ) lit[i].modulate[k] = Byte( colors[i * 3 + k] / times );
 		for ( int k = 3; k <= MOST; k++ ) piles[k].clear();
 		for ( size_t i = 0; i < shown.size(); i++ ) {
 			const size_t	at = shown[i].first;
@@ -1315,6 +1352,7 @@ static int Kept( const swfx::DrawList &d ) {
 void CL_SwtorFx_Render( void ) {
 	const refdef_t *rd = theFxHelper.refdef;
 	if ( !world || !rd || ( rd->rdflags & RDF_SKYBOXPORTAL ) ) return;
+	const Clock clock( costDraw );
 	const int now = theFxHelper.GetTime();
 	Adapt();
 	world->list.Clear();
@@ -1385,13 +1423,16 @@ void CL_SwtorFx_Render( void ) {
 	for ( size_t i = 0; i < d.shines.size(); i++ ) if ( d.shines[i].onto & swfx::Shine::MODELS ) DrawShineOnModels( d.shines[i], *world->owners[i], rd );
 	for ( size_t i = 0; i < d.strips.size(); i++ ) DrawStrip( d.strips[i], rd );
 	DrawParticles( d, rd );
-	std::sort( quads.begin(), quads.end() );
-	for ( size_t i = 0, e; i < quads.size(); i = e ) {
+	turns.resize( quads.size() );
+	for ( size_t i = 0; i < quads.size(); i++ ) turns[i].q = &quads[i];
+	std::sort( turns.begin(), turns.end() );
+	for ( size_t i = 0, e; i < turns.size(); i = e ) {
+		const Quad &first = *turns[i].q;
 		verts.clear();
-		for ( e = i; e < quads.size() && quads[e].material == quads[i].material && quads[e].order == quads[i].order; e++ ) {
-			verts.insert( verts.end(), quads[e].v, quads[e].v + 4 );
+		for ( e = i; e < turns.size() && turns[e].q->material == first.material && turns[e].q->order == first.order; e++ ) {
+			verts.insert( verts.end(), turns[e].q->v, turns[e].q->v + 4 );
 		}
-		re->AddPolyToScene( quads[i].material, 4, &verts[0], (int)( e - i ) );
+		re->AddPolyToScene( first.material, 4, &verts[0], (int)( e - i ) );
 	}
 	DrawLamps( d, rd );
 	world->quads = (int)quads.size();
@@ -1444,6 +1485,10 @@ static void Info_f( void ) {
 			world->quads, world->triangles, MAX_POLYS, world->most, world->lamps, (int)world->list.lamps.size(), (int)world->list.shines.size(), world->ground, world->full, world->away );
 		Com_Printf( "cg_swtorFXQuality %d; loaded: %d effects, %d particle files, %d materials, %d of them soft and %d warped (the renderer can do %s)\n", (int)( &Level() - qualities ),
 			(int)world->fx.size(), (int)world->lib.Particles().size(), (int)world->materials.size(), better[0], better[1], able[Cvar_VariableIntegerValue( "r_nicFxCaps" ) & 3] );
+		const int frames = Q_max( 1, cls.framecount - costFrame );
+		Com_Printf( "processor, a frame in the last %d: %.3f ms to draw, %.3f ms for the bodies under projections\n", frames, costDraw / frames, costPose / frames );
+		costDraw = costPose = 0;
+		costFrame = cls.framecount;
 		return;
 	}
 	if ( !world ) world = new World;
