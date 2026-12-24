@@ -159,6 +159,9 @@ HEAD = """// NicJK: ways that the game's code has to make while an animation of 
 rootmotion 1
 """
 
+# The moves of a stroke (wind-up, stroke, transition, return) follow each other here in one flow (ja_blend.py)
+JOINED = 'joined\n'
+
 # How far Jedi Academy's own code takes a player with its own animations in the moves in which it moves him itself, from the
 # first to the last moment of the animation: measured with its PmoveSingle on a flat floor at 125 frames a second, the jump
 # attack and the rolls out of a run. At 30 to 250 frames a second it is up to 5 % more or less.
@@ -166,15 +169,37 @@ REACH = {'BOTH_FORCELEAP2_T__B_': (281, 67), 'BOTH_LUNGE2_B__T_': 101, 'BOTH_ROL
          'BOTH_A1_SPECIAL': 0, 'BOTH_A2_SPECIAL': 192, 'BOTH_A3_SPECIAL': 98}
 
 
-def table(entries):
-    """rootmotion.cfg. entries: [(name, track, parts, physics, note)], parts from 'ground up yaw'"""
-    lines = [HEAD]
+SPIN = 120                      # degrees
+
+
+def table(entries, whole=False, spins=()):
+    """rootmotion.cfg. entries: [(name, track, parts, physics, note)], parts from 'ground up yaw'.
+    whole: the strokes are leaps, which are made with the legs also when he runs    spins: names of single strokes of which that is true"""
+    lines = [HEAD, JOINED] + ['whole\n'] * whole + ['whole %s' % name for name in spins]
     for name, track, parts, physics, note in entries:
         picked = keys(track)
         words = parts + (['physics'] if physics else ['reach ' + ' '.join(map(str, np.atleast_1d(REACH[name])))] if name in REACH else [])
         lines.append('anim %s %.3f %d %s\t// %s' % (name, (len(track) - 1) * 2 / TICKS_PER_SECOND, len(picked), ' '.join(words), note))
         lines += ['%.4f %.2f %.2f %.2f %.1f' % ((i / (len(track) - 1),) + tuple(track[i] + 0.0)) for i in picked]
     return '\n'.join(lines) + '\n'
+
+
+def looks(turns):
+    ahead = -turns[:, :, 1]
+    angle = np.degrees(np.arctan2(ahead[:, 0], -ahead[:, 1]))
+    return np.where(np.hypot(ahead[:, 0], ahead[:, 1]) < 0.3, 0, angle)         # lying down they look up
+
+
+def spun(angles):
+    """Whether the hips turn so far away from the front that no waist can make up for legs that run straight on"""
+    return bool(np.abs(angles).max() > SPIN)
+
+
+def hips(turns):
+    """hips.cfg. turns [frames, 3, 3] of the pelvis against its place at rest: where the hips look in every frame, whole degrees to
+    the left. The game turns the upper body by the difference when it plays another animation than the legs."""
+    numbers = np.rint(looks(turns)).astype(int).astype(str)
+    return 'hips 1 %d\n' % len(numbers) + '\n'.join(' '.join(numbers[i:i + 40]) for i in range(0, len(numbers), 40)) + '\n'
 
 
 def parts_of(track):

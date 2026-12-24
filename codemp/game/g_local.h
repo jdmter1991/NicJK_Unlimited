@@ -1954,6 +1954,8 @@ void G_RotsFollow( gentity_t *watcher );
 void G_RotsBeforeMove( gentity_t *ent, pmove_t *move );
 void G_RotsEndFrame( void );
 void Cmd_RotsWatch_f( gentity_t *ent );		// g_rots_log.c
+void Cmd_Showcase_f( gentity_t *ent );		// g_showcase.c
+void G_ShowcaseFrame( void );
 qboolean G_RotsSaberUpdate( gentity_t *self );
 qboolean G_RotsPose( gentity_t *self );
 float G_RotsYaw( const gentity_t *ent );

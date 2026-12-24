@@ -23,6 +23,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_local.h"
 #include "bg_local.h"
 #include "w_saber.h"
+#include "bg_animremap.h"
+#include "bg_rootmotion.h"
 #include "ai_main.h"
 #include "ghoul2/G2.h"
 
@@ -1029,6 +1031,7 @@ static QINLINE void G_G2PlayerAngles( gentity_t *ent, matrix3_t legs, vec3_t leg
 			emplaced = &g_entities[ent->client->ps.emplacedIndex].s;
 		}
 
+		BG_G2HipsOf(G_AnimRemap_RootMotion(ent));
 		BG_G2PlayerAngles(ent->ghoul2, ent->client->renderInfo.motionBolt, &ent->s, level.time, lerpOrg, lerpAng, legs,
 			legsAngles, &tYawing, &tPitching, &lYawing, &tYawAngle, &tPitchAngle, &lYawAngle, FRAMETIME, turAngles,
 			ent->modelScale, ciLegs, ciTorso, &ent->client->corrTime, lookAngles, ent->client->lastHeadAngles,

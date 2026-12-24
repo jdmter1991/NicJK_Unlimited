@@ -144,10 +144,13 @@ def export_ja(game, options):
     unknown = [body for body in options.body or () if body not in native.BODIES]
     if unknown:
         raise FormatError('no body %s; there are %s' % (', '.join(unknown), ', '.join(native.BODIES)))
+    unknown = [name for name in options.set or () if name not in ja.MOVES['sets']]
+    if unknown:
+        raise FormatError('no set %s; there are %s' % (', '.join(unknown), ', '.join(ja.MOVES['sets'])))
     base = ja.JaBase(options.ja_base, options.nicjk, options.map)
     try:
         report = ja.export(game, base, write, options.body, None if options.no_lod else _levels_of_detail, options=dict(
-            no_lod=options.no_lod, map=[os.path.basename(path) for path in options.map], nicjk=base.nicjk and os.path.basename(base.nicjk)))
+            no_lod=options.no_lod, map=[os.path.basename(path) for path in options.map], nicjk=base.nicjk and os.path.basename(base.nicjk), set=options.set), sets=options.set)
     finally:
         base.close()
     print('\n'.join(report) + '\n%.0f seconds, written to %s' % (time.time() - started, folder))
@@ -227,6 +230,7 @@ def main(arguments=None):
     sub.add_argument('ja_base', help='the base folder of Jedi Academy with assets0.pk3 to assets3.pk3')
     sub.add_argument('-o', '--output', required=True)
     sub.add_argument('--body', action='append', help='only this body and the moves of its fighter (may be given several times)')
+    sub.add_argument('--set', action='append', help='only the moves of this set, without a body, for models of Jedi Academy (may be given several times): %s' % ', '.join(ja.MOVES['sets']))
     sub.add_argument('--no-lod', action='store_true', help='without lower levels of detail')
     sub.add_argument('--nicjk', metavar='PACK', help="NicJK's japro-assets.pk3 with the moves for climbing a ledge; looked for beside JA_BASE otherwise")
     sub.add_argument('--map', action='append', default=[], metavar='PATH', help='a mapping of the bones of your own (ja_map_SET.json) or a folder with some; see "map"')

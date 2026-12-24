@@ -4,7 +4,8 @@ Jedi Academy decides a hit with the blade itself, and the name of a swing says f
 chosen by the way of its tip, not by its name: the tip is followed over the length of the move and compared with the tip
 of the stock animation at the same part of the time.
 
-A path is [frames, 12]: hilt and direction of the right blade, then of the left one; forward, left, up from the feet.
+A path is [frames, 12 + 3 * len(JOINTS)]: hilt and direction of the right blade, then of the left one, then the joints that
+make the posture, measured from below the hips; forward, left, up from the feet.
 """
 import numpy as np
 
@@ -14,6 +15,8 @@ from .native import FLOOR
 BLADE = 40.0                   # length of a blade, for the way of its tip
 POINTS = 9                     # the ways are compared at so many moments
 FRAMES_PER_SECOND = 30
+KNEELS = 7.0                    # units: hips that are farther below or above those of the stock move count against a piece
+JOINTS = ('pelvis', 'cranium', 'ltibia', 'rtibia', 'ltalus', 'rtalus')
 
 
 def path(fighter, final):
@@ -22,6 +25,9 @@ def path(fighter, final):
         weapon = ghoul2.multiply(final[:, fighter.humanoid.number[side + 'hang_tag_bone']], fighter.hilts[side][None])
         for v in (weapon[..., 3] + [0, 0, FLOOR], weapon[..., 2]):
             out += [-v[:, 1], v[:, 0], v[:, 2]]
+    places = [(final[:, bone, :, :3] @ fighter.rest.joints[bone] + final[:, bone, :, 3]) for bone in map(fighter.humanoid.number.get, JOINTS)]
+    for v in places:
+        out += [places[0][:, 1] - v[:, 1], v[:, 0] - places[0][:, 0], v[:, 2] + FLOOR]
     return np.stack(out, 1)
 
 
@@ -60,22 +66,32 @@ class Found:
         return (self.count - 1) / FRAMES_PER_SECOND
 
 
-def search(stock, seconds, clips, hands=(0,), length=BLADE, slowest=2.2, quickest=0.6, most_turned=40.0, strike=True, prefer=None):
+def search(stock, seconds, clips, hands=(0,), length=BLADE, slowest=2.2, quickest=0.6, most_turned=40.0, strike=True, prefer=None, hilt=0.5, body=0.7):
     """The best piece of every clip, best first. stock: the path of the move, seconds: how long it lasts.
     clips: {name: path}. strike=False leaves the direction out, for poses and returns.
+    hilt: how much the way of the hands counts beside that of the tips, and body how much the posture.
     prefer(clip, first, last): factors on the cost of the pieces from the frames first to last, arrays"""
     goal = [sampled(tip(stock, hand, length), 0, len(stock)) for hand in hands]
     goal_way, _ = direction(goal[0][None])
+    held = [sampled(tip(stock, hand, 0), 0, len(stock)) for hand in hands]
+    posture = sampled(stock[:, 12:], 0, len(stock)).reshape(POINTS, -1, 3)
     out = []
     for name, blades in clips.items():
         best = None
         tips = [tip(blades, hand, length) for hand in hands]
+        grips = [tip(blades, hand, 0) for hand in hands]
         shortest = max(int(np.ceil(seconds * quickest * FRAMES_PER_SECOND)) + 1, 4)
         for count in range(shortest, min(max(int(seconds * slowest * FRAMES_PER_SECOND) + 1, shortest + 1), len(blades)) + 1):
             starts = np.arange(len(blades) - count + 1)
             ours = [sampled(t, starts, count) for t in tips]
             away = np.mean([np.linalg.norm(o - g, axis=2).mean(1) for o, g in zip(ours, goal)], 0)
-            cost = away * (1 + 0.25 * abs(np.log((count - 1) / FRAMES_PER_SECOND / seconds)))
+            grip = np.mean([np.linalg.norm(sampled(t, starts, count) - g, axis=2).mean(1) for t, g in zip(grips, held)], 0)
+            stands = 0
+            if posture.size:
+                ours_stand = sampled(blades[:, 12:], starts, count).reshape(len(starts), POINTS, -1, 3)
+                kneels = np.abs(ours_stand[:, :, 0, 2] - posture[:, 0, 2]).max(1)       # the hips, at the worst moment
+                stands = np.linalg.norm(ours_stand - posture, axis=3).mean((1, 2)) + 2 * np.maximum(kneels - KNEELS, 0)
+            cost = (away + hilt * grip + body * stands) * (1 + 0.25 * abs(np.log((count - 1) / FRAMES_PER_SECOND / seconds)))
             if prefer:
                 cost = cost * prefer(name, starts, starts + count - 1)
             turned = np.zeros(len(starts))

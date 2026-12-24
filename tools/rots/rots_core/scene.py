@@ -162,7 +162,7 @@ class OnHumanoid:
     def sets(self):
         return [dict(name=name, bodies=plan['bodies'], moves=[
             dict(name=move, **{k: v for k, v in entry.items() if isinstance(v, (str, int, float, bool))}) for move, entry in sorted(plan['moves'].items())])
-            for name, plan in ja.MOVES['sets'].items()]
+            for name, plan in ja.MOVES['sets'].items() if plan['bodies']]
 
     @staticmethod
     def set_of(body):

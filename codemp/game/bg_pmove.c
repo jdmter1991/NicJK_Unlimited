@@ -11986,7 +11986,7 @@ static const bgRootMove_t *PM_RootMotionNow( void ) {
 		return NULL;
 	if ( NJK_ROOTMOTION() == 2 && !( move->flags & ROOTMOTION_REACH ) && !dies )
 		return NULL;	// Jedi Academy leaves him where he stands
-	if ( ( pm->cmd.forwardmove || pm->cmd.rightmove || pm->cmd.upmove ) && !PM_KeysAreTheGames() )
+	if ( ( pm->cmd.forwardmove || pm->cmd.rightmove || pm->cmd.upmove ) && !PM_KeysAreTheGames() && !BG_RootMotion_Leaps( pm->rootMotion, pm->ps->legsAnim ) )
 		return NULL;
 	return move;
 }
@@ -13705,6 +13705,25 @@ qboolean BG_InRoll2( entityState_t *es )
 
 
 extern qboolean BG_SaberLockBreakAnim( int anim ); //bg_panimate.c
+// The skeleton of whom BG_G2PlayerAngles is called for next, if it says where its hips look (bg_rootmotion.h)
+static const bgRootSet_t *hipsSet;
+void BG_G2HipsOf( const bgRootSet_t *set ) {
+	hipsSet = set;
+}
+
+static float BG_G2LegsTurn( void *ghoul2, const entityState_t *cent, int time, float turned ) {
+	const bgRootSet_t	*set = hipsSet;
+	float				legs = 0.0f, torso = 0.0f, speed;
+	int					start, end, flags;
+
+	hipsSet = NULL;
+	if ( !set || cent->legsAnim == cent->torsoAnim || ( cent->eFlags & EF_DEAD ) || cent->groundEntityNum == ENTITYNUM_NONE
+		|| !trap->G2API_GetBoneAnim( ghoul2, "model_root", time, &legs, &start, &end, &flags, &speed, NULL, 0 )
+		|| !trap->G2API_GetBoneAnim( ghoul2, "lower_lumbar", time, &torso, &start, &end, &flags, &speed, NULL, 0 ) )
+		return 0.0f;
+	return BG_RootMotion_LegsTurn( set, legs, torso, turned );
+}
+
 void BG_G2PlayerAngles(void *ghoul2, int motionBolt, entityState_t *cent, int time, vec3_t cent_lerpOrigin,
 					   vec3_t cent_lerpAngles, matrix3_t legs, vec3_t legsAngles, qboolean *tYawing,
 					   qboolean *tPitching, qboolean *lYawing, float *tYawAngle, float *tPitchAngle,
@@ -13712,6 +13731,7 @@ void BG_G2PlayerAngles(void *ghoul2, int motionBolt, entityState_t *cent, int ti
 					   int ciTorso, int *corrTime, vec3_t lookAngles, vec3_t lastHeadAngles, int lookTime,
 					   entityState_t *emplaced, int *crazySmoothFactor)
 {
+	float				turnLegs;
 	int					adddir = 0;
 	static int			dir;
 	static int			i;
@@ -13917,6 +13937,11 @@ void BG_G2PlayerAngles(void *ghoul2, int motionBolt, entityState_t *cent, int ti
 			legsAngles[YAW] += dif;
 		}
 	}
+
+	// NicJK: a stroke that turns the hips takes the legs along, as far as they turn when he runs sideways
+	turnLegs = BG_G2LegsTurn( ghoul2, cent, time, AngleNormalize180( legsAngles[YAW] - headAngles[YAW] ) );
+	if ( turnLegs )
+		legsAngles[YAW] = headAngles[YAW] + Com_Clamp( -60.0f, 60.0f, AngleNormalize180( legsAngles[YAW] - headAngles[YAW] ) + turnLegs );
 
 	if (cent->m_iVehicleNum)
 	{ //swing instantly on vehicles

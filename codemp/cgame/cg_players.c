@@ -3757,6 +3757,31 @@ CG_SetLerpFrameAnimation
 qboolean BG_SaberStanceAnim( int anim );
 qboolean PM_RunningAnim( int anim );
 extern int bgNumAllAnims;
+// Whether an animation is wind-up, stroke, transition or return of a lightsaber (BOTH_A1_T__B_ to the returns of the staff)
+static qboolean CG_StrokeAnim( int anim ) {
+	return ( anim >= BOTH_A1_T__B_ && anim < BOTH_A1_T__B_ + 7 * SABER_ANIM_GROUP_SIZE ) ? qtrue : qfalse;
+}
+
+// NicJK: on a skeleton whose strokes are made in one flow ("joined" in rootmotion.cfg) the next move begins in the pose and with
+// the speed in which this one ends. The usual blend of 100 ms would hold the body up at every seam.
+#define JOINED_BLEND	30		// ms, for the part of a picture between the last one that was drawn and the seam
+static qboolean CG_FlowsOn( centity_t *cent, clientInfo_t *ci, const lerpFrame_t *lf, int newAnimation, qboolean torsoOnly ) {
+	const animation_t	*old = lf->animation;
+	const int			num = cent->currentState.number;
+	const bgRootSet_t	*set;
+	float				at = 0.0f;
+
+	if ( !old || old->numFrames < 2 || lf->animationNumber == newAnimation || !cent->ghoul2
+		|| !CG_StrokeAnim( lf->animationNumber ) || !CG_StrokeAnim( newAnimation ) )
+		return qfalse;
+	set = cent->localAnimIndex > 0 ? BG_RootMotion_AnimSet( cent->localAnimIndex )
+		: num < MAX_CLIENTS ? BG_RootMotion_ClientSet( num, ci->rotsModel ) : NULL;
+	if ( !BG_RootMotion_Joined( set )
+		|| !trap->G2API_GetBoneFrame( cent->ghoul2, torsoOnly ? BG_TorsoBone( cent->localAnimIndex ) : "model_root", cg.time, &at, NULL, 0 ) )
+		return qfalse;
+	return old->frameLerp > 0 && at >= old->firstFrame + old->numFrames - 3 && at <= old->firstFrame + old->numFrames;	// he was through with it
+}
+
 static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFrame_t *lf, int newAnimation, float animSpeedMult, qboolean torsoOnly, qboolean flipState) {
 	animation_t	*anim;
 	float animSpeed;
@@ -3764,6 +3789,7 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 	int oldAnim = -1;
 	int blendTime = 100;
 	float oldSpeed = lf->animationSpeed;
+	const qboolean flowsOn = CG_FlowsOn( cent, ci, lf, newAnimation, torsoOnly );
 
 	if (cent->localAnimIndex > 0)
 	{ //rockettroopers can't have broken arms, nor can anything else but humanoids
@@ -3950,6 +3976,9 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 				blendTime = 120;
 			}
 		}
+
+		if ( flowsOn && blendTime > JOINED_BLEND )
+			blendTime = JOINED_BLEND;
 
 		animSpeed *= animSpeedMult;
 
@@ -5904,6 +5933,8 @@ static void CG_G2PlayerAngles( centity_t *cent, matrix3_t legs, vec3_t legsAngle
 			emplaced = &cg_entities[cent->currentState.otherEntityNum2].currentState;
 		}
 
+		BG_G2HipsOf(cent->localAnimIndex > 0 ? BG_RootMotion_AnimSet(cent->localAnimIndex)
+			: cent->currentState.number < MAX_CLIENTS ? BG_RootMotion_ClientSet(cent->currentState.number, ci->rotsModel) : NULL);
 		BG_G2PlayerAngles(cent->ghoul2, ci->bolt_motion, &cent->currentState, cg.time,
 			cent->lerpOrigin, cent->lerpAngles, legs, legsAngles, &cent->pe.torso.yawing, &cent->pe.torso.pitching,
 			&cent->pe.legs.yawing, &cent->pe.torso.yawAngle, &cent->pe.torso.pitchAngle, &cent->pe.legs.yawAngle,

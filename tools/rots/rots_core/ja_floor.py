@@ -7,7 +7,7 @@ import re
 
 import numpy as np
 
-from . import coords, ghoul2, ja_body, native
+from . import coords, ghoul2, ja_blend, ja_body, native
 from .ja_rest import SIDES
 from .native import FLOOR
 
@@ -18,6 +18,7 @@ SOFT = 1.0                     # a body is not lifted faster than this from pict
 STANDS = 0.5                   # a body so near to the floor stands on it
 HANGS = 1.5                    # a foot that is higher than this does not stand
 ARM = re.compile(r'([lr])(humerus|humerusX|radius|radiusX|hand|_d\d_j\d)$')
+POINT, TILT = 7.0, 8            # units: so far a blade of 40 stays above the floor while he stands or goes, if it need not lean farther than this (degrees)
 CLOTH = re.compile(r'c_hip|ec_cape|c_sleeve')
 
 
@@ -106,6 +107,31 @@ def lift_lying(fighter, clip):
         clip.frames = ghoul2.pack_frames(fighter.humanoid.parents, clip.final)
         clip.final = fighter.unpacked(clip.frames)
     return float(by.max())
+
+
+def tilt_blades(fighter, clip, blade=40.0):
+    """Changes a Clip in which somebody stands or goes, so that no blade drags its point over the floor. The body keeps the pose of
+    the original; only the weapon leans in the grip, all the time by the same small angle. -> the angle in degrees"""
+    most = 0
+    for side in clip.hands:
+        tag = fighter.humanoid.number[side + 'hang_tag_bone']
+        hilt = ghoul2.multiply(clip.final[:, tag], fighter.hilts[side][None])
+        line = hilt[:, :, 2]
+        across = np.stack([line[:, 1], -line[:, 0], 0 * line[:, 0]], 1)         # to turn about it brings the point up
+        flat = np.linalg.norm(across, axis=1, keepdims=True)
+        across = across / np.maximum(flat, 1e-9) * np.minimum(1, flat / 0.3)    # a blade that hangs straight down has no side to lean to
+        for angle in range(TILT + 1):
+            turned = ja_blend.turns_of(np.radians(angle) * across) @ hilt[:, :, :3]
+            if (hilt[:, 2, 3] + blade * turned[:, 2, 2] + FLOOR).min() >= POINT:
+                break
+        if angle:
+            made = np.concatenate([turned, hilt[:, :, 3:]], 2)
+            clip.final[:, tag] = ghoul2.multiply(made, ghoul2.invert(fighter.hilts[side])[None])
+            most = max(most, angle)
+    if most:
+        clip.frames = ghoul2.pack_frames(fighter.humanoid.parents, clip.final)
+        clip.final = fighter.unpacked(clip.frames)
+    return most
 
 
 def lift_stock(fighter, packed, lines):

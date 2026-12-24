@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_public.h"
 #include "bg_local.h"
 #include "bg_animremap.h"
+#include "bg_rootmotion.h"
 
 extern bgEntity_t *pm_entSelf;
 #include "w_saber.h"
@@ -4358,6 +4359,8 @@ weapChecks:
    played on its entire body, running too. The game's own skeleton: never (its legs run on under a swing, as they did) */
 qboolean BG_OwnFullBodySwing( int anim )
 {
+	if ( pm && BG_RootMotion_Whole( pm->rootMotion, anim ) )
+		return qtrue;	// a skeleton whose strokes are leaps (rootmotion.cfg, "whole")
 	return (qboolean)( pm_entSelf && anim >= BOTH_A5_T__B_ && anim < BOTH_A5_T__B_ + SABER_ANIM_GROUP_SIZE
 		&& ( pm_entSelf->localAnimIndex > 1
 			 || ( pm_entSelf->localAnimIndex == 0 && pm && pm->ps && BG_AnimRemap_SwtorClient( pm->ps->clientNum ) ) ) );
@@ -4588,7 +4591,8 @@ void PM_SetSaberMove(short newMove)
 			parts = SETANIM_BOTH;
 		}
 		else if ( BG_OwnFullBodySwing( anim )
-			&& pm->ps->groundEntityNum != ENTITYNUM_NONE && !( pm->ps->pm_flags & PMF_DUCKED )
+			&& ( pm->ps->groundEntityNum != ENTITYNUM_NONE || ( BG_RootMotion_Whole( pm->rootMotion, pm->ps->legsAnim ) && pm->ps->legsTimer > 0 ) )
+			&& !( pm->ps->pm_flags & PMF_DUCKED )
 			&& !BG_InRoll( pm->ps, pm->ps->legsAnim ) && !PM_InKnockDown( pm->ps ) )
 		{//NicJK: a model on its own (SWTOR) skeleton: the Tavion style's swings are its acrobatic attacks - flips and spins -
 		 //played on its entire body, running too (the game's skeleton runs on with its legs, as it did)
