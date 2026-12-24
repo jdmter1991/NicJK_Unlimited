@@ -1788,12 +1788,14 @@ static struct {
 	const rotsData_t	*data;
 	qboolean			loud;
 	int					orders;
+	int					warnings;		// "not enough Force"
 } shows;
 
 static void Shows_Order( void *user, const rotsFunc_t *func, const rotsCell_t *args, int frame ) {
 	int	i;
 
 	shows.orders++;
+	shows.warnings += func->address == 0x2BB7E0;
 	if ( func->kind != ROTSK_PRESENTATION ) {
 		Fail( "%s is not to be seen", ROTS_STRING( shows.data, func->name ) );
 	}
@@ -1846,7 +1848,7 @@ static int Shows_Sequence( const rotsData_t *data, int cls, int slot, int word )
 	sim.slot = ROTS_NONE;
 	sim.partner = sim.target = sim.held = -1;
 	sim.force = sim.forceMax = sim.health = sim.healthMax = 1000.0f;
-	shows.orders = 0;
+	shows.orders = shows.warnings = 0;
 	if ( !BG_RotsShowStart( data, &sim, &env, slot, 0, word ) ) {
 		Fail( "%s cannot be shown", name );
 		return 0;
@@ -1859,6 +1861,24 @@ static int Shows_Sequence( const rotsData_t *data, int cls, int slot, int word )
 		Fail( "%s does more than show itself", name );
 	}
 	return shows.orders;
+}
+
+// These end with the warning when there is not enough Force: the first is a loop, the second ends before its clip does, the
+// third goes on elsewhere in the middle.
+static void Shows_Warning( const rotsData_t *data, int cls ) {
+	static const char *const	names[] = { "ForceHeal", "ForceStun", "ForceLightning" };
+	int							i;
+
+	for ( i = 0; i < (int)ARRAY_LEN( names ); i++ ) {
+		const int	slot = BG_RotsSlotByName( data, cls, BG_RotsNameByText( data, names[i] ) );
+
+		if ( slot >= 0 && BG_RotsClip( data, cls, slot ) ) {
+			Shows_Sequence( data, cls, slot, ROTS_SHOW_KNOWN );
+			if ( shows.warnings != 1 ) {
+				Fail( "%s without Force: %d warnings", names[i], shows.warnings );
+			}
+		}
+	}
 }
 
 static void Run_Shows( const rotsData_t *data, int only, const char *sequence ) {
@@ -1885,6 +1905,9 @@ static void Run_Shows( const rotsData_t *data, int only, const char *sequence ) 
 				printf( "  charged\n" );
 			}
 			charged += Shows_Sequence( data, cls, slot, ROTS_SHOW_KNOWN | ROTS_SHOW_HOLDS | ROTS_SHOW_ARMS | ROTS_SHOW_SHINES );
+		}
+		if ( !sequence ) {
+			Shows_Warning( data, cls );
 		}
 		printf( "%-10s %d sequences, %d orders for the client, %d when charged\n", ROTS_STRING( data, data->classes[cls].name ), count, plain, charged );
 	}

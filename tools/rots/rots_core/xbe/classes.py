@@ -8,7 +8,8 @@ from .flat import FlatMachine
 from .setup import give_services
 from .values import known
 
-SKIPPED = ('Cache_Init', 'TypeCache_Init', 'InitFX', 'StartFX', 'InitSound', 'VaderBreath', 'LightningTestHack', 'Death_InitiateFade', 'SA')
+SKIPPED = ('Cache_Init', 'TypeCache_Init', 'InitFX', 'StartFX', 'InitSound', 'VaderBreath', 'LightningTestHack', 'Death_InitiateFade', 'SA',
+           'CheckHealth')     # smoke from a damaged MagnaGuard
 STATE_PARTS = {0x10: 'canEnter', 0x8: 'exit', 0xC: 'enter', 0x4: 'start', 0x14: 'tick', 0x18: 'tick2', 0x1C: 'leave'}
 STATE_NAME, STATE_NUMBER, STATE_PRIORITY, STATE_MASK = 0x8, 0xC, 0x10, 0x14
 VARIANT = 0x1D6                     # variable: the class plays one of its variants for the computer
@@ -18,7 +19,7 @@ SUBSTITUTE, WALL_RULE, COUNTER = 0x173AB0, 0x179E40, 0x1779D0
 WALL_FIELDS = 'to', 'blend', 'start', 'low', 'high', 'angle', 'arc', 'flagsA', 'flagsB', 'minSpeed', 'stateMask', 'front', 'event'
 
 OBJECTS, OBJECT_NAME = 0x2EA700, 0x225A10
-SPAWNED = (14, 15) + tuple(range(29, 38)) + tuple(range(42, 49))
+SPAWNED = (14, 15) + tuple(range(29, 38)) + tuple(range(41, 49))
 TICKS = 60.0
 
 

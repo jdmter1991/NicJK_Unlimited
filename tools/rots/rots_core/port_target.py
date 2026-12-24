@@ -1,19 +1,23 @@
 """Where a ported model goes: a skeleton of the game together with one class of fighter.
 
 A class plays its own clips, and they exist only on the skeleton of its characters. So the class decides the skeleton."""
+import re
+
 import numpy as np
 
 from . import ban, bnm, ghoul2, native, port_bones
 from .common import FormatError
 from .port_fit import Body
 from .skeleton import Pose
+from .xbe.variants import VARIANTS
 
 
 class Fighter:
-    """A class of fighter. name (in rots.cfg), title, rig (native.Rig), body: its character whose bones are used."""
+    """A class of fighter. name (in rots.cfg), title, rig (native.Rig), body: its character whose bones are used. hilts: as in native.Body."""
 
-    def __init__(self, name, title, rig, body):
+    def __init__(self, name, title, rig, body, hilts=None):
         self.name, self.title, self.rig, self.body = name, title, rig, body
+        self.hilts = hilts or native.BODIES[body].hilts
 
 
 def fighters():
@@ -21,7 +25,11 @@ def fighters():
     out = {}
     for body, info in native.BODIES.items():
         rig = next(r for r in native.RIGS if body in r.bodies)
-        out.setdefault(info.rules.lower(), Fighter(info.rules, info.title.split(' (')[0], rig, body))
+        if info.rules not in VARIANTS:
+            out.setdefault(info.rules.lower(), Fighter(info.rules, info.title.split(' (')[0], rig, body))
+    for name, (source, title) in VARIANTS.items():
+        known = out[source.lower()]
+        out[name.lower()] = Fighter(name, title, known.rig, known.body, [('lsaberanakin', 'red')])
     return out
 
 
@@ -121,7 +129,10 @@ class Target:
         return native._tags(self.made, self.fighter.body)
 
     def text_files(self):
-        return native.body_files(self.fighter.body, self.made)
+        files, hilts = native.body_files(self.fighter.body, self.made), [native.hilt_name(h) + '_' + c for h, c in self.fighter.hilts]
+        for word, value in ('class', self.fighter.name), ('hilts', ' '.join(hilts)):
+            files['rots.cfg'] = re.sub(r'(?m)^%s .*$' % word, '%s %s' % (word, value), files['rots.cfg'])
+        return files
 
     def has_cape(self):
         return self.bone('ec_cape_01_g', 'ec_cape_01') is not None
@@ -129,5 +140,5 @@ class Target:
 
 def summary():
     """What can be chosen: a list of dicts."""
-    return [dict(name=f.name, title=f.title, rig=f.rig.name, hilts=[native.hilt_name(h) + '_' + c for h, c in native.BODIES[f.body].hilts])
+    return [dict(name=f.name, title=f.title, rig=f.rig.name, hilts=[native.hilt_name(h) + '_' + c for h, c in f.hilts])
             for f in fighters().values()]

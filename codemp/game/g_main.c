@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_ICARUScb.h"
 #include "g_nav.h"
 #include "bg_saga.h"
+#include "bg_rootmotion.h"
 #include "b_local.h"
 #include "game/bg_public.h"
 #include "qcommon/game_version.h"
@@ -583,6 +584,7 @@ void G_ShutdownGame( int restart ) {
 	G_CleanAllFakeClients(); //get rid of dynamically allocated fake client structs.
 
 	BG_ClearAnimsets(); //free all dynamic allocations made through the engine
+	BG_RootMotion_Reset();
 	G_RotsShutdown();
 
 //	Com_Printf("... Gameside GHOUL2 Cleanup\n");

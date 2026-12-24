@@ -30,6 +30,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_local.h"
 #include "ghoul2/G2.h"
 
+extern qboolean WP_SaberParseParms( const char *saberName, saberInfo_t *saber );
+
 char *ConcatArgs( int start );
 
 #define TRAIL_FRAMES		16
@@ -292,6 +294,16 @@ void G_RotsBeforeSpawn( gentity_t *ent, char *userinfo )
 	if ( !body && fighters[ent->s.number] && fighters[ent->s.number]->on )
 	{
 		ent->client->ps.fd.forceDoInit = 1;		// back to the Force powers the player has chosen
+	}
+	if ( !body && JK2SABER() && !Q_stricmpn( Info_ValueForKey( userinfo, "saber1" ), "rots_", 5 ) )
+	{
+		static saberInfo_t	hilt;
+
+		WP_SaberParseParms( Info_ValueForKey( userinfo, "saber1" ), &hilt );
+		if ( hilt.numBlades > 1 )
+		{
+			Info_SetValueForKey( userinfo, "saber1", DEFAULT_SABER );		// the mode has single blades only, see WP_SetSaber
+		}
 	}
 	for ( i = 0; body && body->numHilts && i < MAX_SABERS; i++ )
 	{
@@ -1179,7 +1191,7 @@ static void Ball_Show( gentity_t *ent, rotsFighter_t *fighter, int index, const 
 	fighter->balls[index] = ball->s.number;
 	if ( ball->s.weapon == WP_BLASTER )
 	{
-		G_Sound( ent, CHAN_AUTO, G_SoundIndex( "sound/weapons/blaster/fire.wav" ) );
+		G_Sound( ent, CHAN_AUTO, G_SoundIndex( object->type == 15 ? "sound/weapons/disruptor/fire.wav" : "sound/weapons/blaster/fire.wav" ) );
 	}
 }
 
@@ -1204,6 +1216,19 @@ static void Rules_Spawned( void *user, int entity, int index, const rotsObject_t
 	else if ( object->kind == ROTSO_FLIES && object->endRadius <= object->radius )
 	{
 		Ball_Show( ent, fighter, index, object );
+	}
+	else if ( object->type == 32 )		// a sweep all round: the feet are just off the ground
+	{
+		trace_t	trace;
+		vec3_t	below;
+
+		VectorCopy( ent->client->ps.origin, below );
+		below[2] += ent->r.mins[2] - 64.0f;
+		trap->Trace( &trace, ent->client->ps.origin, NULL, NULL, below, entity, MASK_SOLID, qfalse, 0, 0 );
+		if ( trace.fraction < 1.0f && !trace.startsolid )
+		{
+			G_PlayEffectID( G_EffectIndex( "env/impact_dust" ), trace.endpos, up );
+		}
 	}
 	else if ( object->type == 30 || object->type == 37 )		// a slam from the air
 	{

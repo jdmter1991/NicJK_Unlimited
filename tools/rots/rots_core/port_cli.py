@@ -84,6 +84,7 @@ def _choices(sub):
                      help='how far the joints go to those of the skeleton (1) or stay as they are (0): ' + ', '.join(port_fit.SLIDERS))
     sub.add_argument('--size', type=float, help='factor for the whole model; otherwise the height of the head decides')
     sub.add_argument('--cape', help='auto, off or the names of the surfaces that follow the cape of the original character')
+    sub.add_argument('--saber', action='append', default=[], metavar='NAME', help='a lightsaber of Jedi Academy instead of the one of the class; once more for the next hand')
     sub.add_argument('--no-face', action='store_true', help='jaw, lips and eyes stay still')
     sub.add_argument('--profile', action='append', default=[], metavar='DIR', help='folder with mappings that were kept')
 
@@ -132,6 +133,8 @@ def _settings(options, stored=None):
         chosen['cape'] = options.cape
     if options.no_face:
         chosen['face'] = False
+    if options.saber:
+        chosen['sabers'] = options.saber
     if getattr(options, 'copy_textures', False):
         chosen['textures'] = 'copy'
     return port_convert.settings(**chosen)
@@ -147,6 +150,7 @@ def words(settings):
         out += ['--size', repr(settings['size'])]
     if settings['cape'] != start['cape']:
         out += ['--cape', settings['cape']]
+    out += [word for name in settings['sabers'] for word in ('--saber', name)]
     return out + ['--no-face'] * (not settings['face']) + ['--copy-textures'] * (settings['textures'] == 'copy')
 
 

@@ -528,6 +528,10 @@
 			}
 		}
 
+#define MODEL_STYLE_X	210
+#define MODEL_STYLE_Y	206
+#include "ui/jamp/modelstyles.h"
+
 // Scroll box with portraits.
 		itemDef 
 		{

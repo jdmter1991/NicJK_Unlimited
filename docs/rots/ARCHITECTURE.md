@@ -99,11 +99,15 @@ lets a second, quiet copy of each fighter's script run along with the frames tha
 `BG_RotsShowLeave`), and carries out only these calls. So nothing depends on `sv_fps` or on lost packets.
 
 A copy knows neither the keys nor the Force of the other fighter. How his script decided is in the word `ROTS_SHOW_*` (see Network): a
-charged blow, an opponent in the grasp, enough Force, four arms. When the news of a charged blow comes late, the last frames are asked
-again. An order that was carried out is remembered for a quarter of a second, so that a corrected prediction does not do it twice.
+charged blow, an opponent in the grasp, enough Force, full health, four arms. When the news of a charged blow comes late, the copy runs
+once more from the start, and only the last frames of it are loud (`Shine_Late`). The last frames of a sequence are mostly never drawn,
+and many orders stand just there, so the copy catches up to the frame at which the script went on (`Tail_Run`). A
+sequence that plays again although it is not marked as a loop, like Grievous' charge, goes on counting (`Goes_Round`). An order that was
+carried out is remembered for a quarter of a second, so that a corrected prediction does not do it twice.
 Whoever comes into view gets what lasts, not the sounds and flashes of the way there.
 
-`cg_rots_show.c` has four tables: sounds, voices, effects, functions. A line has the name in the original, ours, and a note. Three
+`cg_rots_show.c` has five tables: sounds, voices, effects, functions, and the effects that the original makes together with a fighter
+(`showMade`), whose scripts only say "begin" and "end". A line has the name in the original, ours, and a note. Three
 things can stand there: something of Jedi Academy; `ELSEWHERE`, when other code shows it already; `LEFT_OUT` with the reason. The
 console command `rots_shows` lists what is shown otherwise or not at all, and every name of the present `rots.dat` for which there is no
 line. `cg_rotsDebug 2` prints each order when it is carried out.

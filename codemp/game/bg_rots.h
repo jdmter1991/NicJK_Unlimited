@@ -1716,6 +1716,8 @@ typedef struct rotsFight_s {	// what the server knows beside rotsSim_t
 	int64_t		begunTick;
 	int16_t		letGo;						// whom he let go last, and when: the next half may take him again at once
 	int64_t		letGoTick;
+	int16_t		lost;						// who died in a move of theirs and came back before its end, -1 = nobody, and rotsSim_t.starts of it
+	uint16_t	lostIn;
 } rotsFight_t;
 
 void		BG_RotsFightInit( rotsFight_t *fight );		// after BG_RotsSpawn: nobody is held, pushed or stunned

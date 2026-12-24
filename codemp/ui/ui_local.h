@@ -52,6 +52,11 @@ void UI_LoadArenas( void );
 void UI_LoadForceConfig_List( void );
 void UI_UpdateCurrentServerInfo( void );
 void UI_BuildQ3Model_List( void );
+void UI_ModelStyle_Begin( void );		// ui_modelstyle.c
+int UI_ModelStyle_Of( const char *model );
+void UI_ModelStyle_Set( int head, int style );
+qboolean UI_ModelStyle_Shown( int head );
+void UI_ModelStyle_Choose( int style, const char *( *shown )( int index, int *actual ) );
 void UI_BuildPlayerModel_List( qboolean inGameLoad );
 void UI_UpdateSaberHiltInfo( void );
 

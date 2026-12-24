@@ -487,6 +487,7 @@ static void UI_BuildFindPlayerList(qboolean force);
 static int QDECL UI_ServersQsortCompare( const void *arg1, const void *arg2 );
 static int UI_MapCountByGameType(qboolean singlePlayer);
 static int UI_HeadCountByColor( void );
+static const char *UI_SelectedTeamHead( int index, int *actual );
 static void UI_ParseGameInfo(const char *teamFile);
 static const char *UI_SelectedMap(int index, int *actual);
 static int UI_GetIndexFromSelection(int actual);
@@ -8733,6 +8734,13 @@ static void UI_RunMenuScript(char **args)
 		{
 			trap->Cvar_Set("ui_mousePitch", (trap->Cvar_VariableValue("m_pitch") >= 0) ? "0" : "1");
 		}
+		else if (Q_stricmp(name, "modelStyle") == 0)
+		{	// NicJK: a tab of the character menu
+			int style;
+
+			if (Int_Parse(args, &style))
+				UI_ModelStyle_Choose(style, UI_SelectedTeamHead);
+		}
 		else if (Q_stricmp(name, "clampmaxplayers") == 0)
 		{
 			UI_ClampMaxPlayers();
@@ -8972,7 +8980,7 @@ static int UI_HeadCountByColor(void) {
 	// Count each head with this color
 	for (i=0; i<uiInfo.q3HeadCount; i++)
 	{
-		if (uiInfo.q3HeadNames[i][0] && Q_stristr(uiInfo.q3HeadNames[i], "/") != NULL)
+		if (uiInfo.q3HeadNames[i][0] && UI_ModelStyle_Shown( i ) && Q_stristr(uiInfo.q3HeadNames[i], "/") != NULL)
 		{
 			skinName = uiInfo.q3HeadNames[i];
 			while (*skinName != '/') {
@@ -9864,7 +9872,7 @@ static const char *UI_SelectedTeamHead(int index, int *actual) {
 
 	for (i=0; i<uiInfo.q3HeadCount; i++)
 	{
-		if (uiInfo.q3HeadNames[i][0])
+		if (uiInfo.q3HeadNames[i][0] && UI_ModelStyle_Shown( i ))
 		{ //ugly mess below
 			skinName = uiInfo.q3HeadNames[i];
 			while (*skinName != '/') {
@@ -11323,11 +11331,13 @@ void UI_BuildQ3Model_List( void )
 	int			j, k, p, s;
 	int			dirlen;
 	int			filelen;
+	int			style;
 	qboolean	baseSkin;
 
 	uiInfo.q3HeadCount = 0;
 
 	// iterate directory of all player models
+	UI_ModelStyle_Begin();	// NicJK: the tabs of the character menu
 	numdirs = UI_PlayerModelDirList( dirlist, sizeof( dirlist ) );	// NicJK: with the folders of pk3s that have no folder entries
 	dirptr  = dirlist;
 	for (i=0; i<numdirs && uiInfo.q3HeadCount < MAX_Q3PLAYERMODELS; i++,dirptr+=dirlen+1)
@@ -11352,6 +11362,7 @@ void UI_BuildQ3Model_List( void )
 		}
 
 		numfiles = trap->FS_GetFileList( va("models/players/%s", dirptr), "skin", filelist, sizeof( filelist ) );
+		style = numfiles ? UI_ModelStyle_Of( dirptr ) : 0;
 		fileptr  = filelist;
 		for (j=0; j<numfiles && uiInfo.q3HeadCount < MAX_Q3PLAYERMODELS;j++,fileptr+=filelen+1)
 		{
@@ -11439,6 +11450,7 @@ void UI_BuildQ3Model_List( void )
 					}
 				}
 
+				UI_ModelStyle_Set( uiInfo.q3HeadCount, style );
 				uiInfo.q3HeadCount++;
 				//rww - we are now registering them as they are drawn like the TA feeder, so as to decrease UI load time.
 			}

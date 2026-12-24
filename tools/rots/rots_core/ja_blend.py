@@ -25,8 +25,14 @@ FALLS = {'1': '1', '2': '2', '3': '3', '4': '4', '5': '5', '_B': '1', '_F': '3',
 STANCES = {1: 'BOTH_SABERFAST_STANCE', 2: 'BOTH_STAND2', 3: 'BOTH_SABERSLOW_STANCE', 4: 'BOTH_STAND2', 5: 'BOTH_SABERFAST_STANCE',
            6: 'BOTH_SABERDUAL_STANCE', 7: 'BOTH_SABERSTAFF_STANCE'}
 BLADE, CLEAR = 40.0, 6.0       # length of a blade; how far it should stay from the middle of the body
+SETTLE = 4.0                   # units from picture to picture by which the body between two strokes may be put on the floor
 RISE = 6.0                     # units from picture to picture by which somebody who gets up may be kept out of the floor
 LIMBS, SIDE = 0.25, 0.6        # the parts of a get-up after which the limbs and the side he lies to are as in Jedi Academy
+DOWN, FORWARD = np.array([0.0, 0, -1]), np.array([0.0, -1, 0])
+LONG, EACH = 8, 0.6            # from so many pictures on two feet that have far to go do so one after the other, each in this part of the time
+FOLDED = 0.3                   # a foot does not come nearer to the hip than this part of the leg
+ASIDE = np.radians(75)         # a knee does not point farther away from its foot; one that seems to belongs to a stretched leg
+JERK = np.radians(60)          # no joint turns farther from one picture to the next to keep the way of Jedi Academy
 STEP_LIFT = 0.12, 3.5, 4.0     # a foot is lifted by this part of its way, at most so high, when it goes farther than this
 
 
@@ -107,7 +113,10 @@ def joined_turns(turns, first, last, late, most):
     if most <= 0:
         return way
     added = turns_of((1 - weight) * across(first, turns[0]) + weight * across(last, turns[-1])) @ turns
-    return limited(added @ np.swapaxes(way, -1, -2), most) @ way
+    made = limited(added @ np.swapaxes(way, -1, -2), most) @ way
+    quickest = lambda some: np.linalg.norm(across(some[1:], some[:-1]), axis=-1).max(0)
+    jumps = quickest(made) > np.maximum(quickest(way), JERK)       # in a spin the two ways may lie on opposite sides
+    return np.where(jumps[None, ..., None, None], way, made)
 
 
 def segments_apart(a, b, c, d, parts=12):
@@ -156,46 +165,85 @@ class Joiner:
             own[..., 3] += weight[:, None, None] * (pose[:, :, 3] - picture[:, :, 3])
         new[..., 3] = own[..., 3]
         out = self._together(new)
-        for side, _ in SIDES:
-            self._stand(out, final, first, last, weights, side)
+        steps = [(side, self._step(final, first, last, side)) for side, _ in SIDES]
+        t, turns = np.linspace(0, 1, len(final)), {}
+        if len(final) >= LONG and all(np.linalg.norm(step[:2]) > STEP_LIFT[2] for _, step in steps):
+            pelvis = self.number['pelvis']                            # both go: first the one on the side to which the body goes
+            goes = (last[pelvis] - first[pelvis]) @ np.append(self.joints[pelvis], 1)
+            steps.sort(key=lambda one: -(self._ankle(last, one[0]) - self._ankle(last, 'l' if one[0] == 'r' else 'r'))[:2] @ goes[:2])
+            turns = {steps[0][0]: np.clip(t / EACH, 0, 1), steps[1][0]: np.clip((t - 1 + EACH) / EACH, 0, 1)}
+        for side, step in steps:
+            self._stand(out, final, first, last, turns.get(side, t), np.linalg.norm(step[:2]), side)
         out[0], out[-1] = first, last
         return out
 
-    def _stand(self, out, final, first, last, weights, side):
-        """The feet go straight from their old places to the new ones, and the knees follow."""
+    def _ankle(self, pose, side):
+        bone = self.number[side + 'talus']
+        return _apply(pose[..., bone, :, :], self.joints[bone])
+
+    def _step(self, final, first, last, side):
+        """How far a foot has to go beside the way that it goes in final anyway"""
+        return self._ankle(last, side) - self._ankle(first, side) - self._ankle(final[-1], side) + self._ankle(final[0], side)
+
+    def _about(self, final, side):
+        """[frames, 4] How the leg lies about its own length: the knee, the shin and the two bones of the thigh, each as an
+        angle against what the foot below it would do. So a knee that goes from one pose to another stays over its toes."""
+        bone = lambda name: final[:, self.number[side + name]]
+        joint = lambda name: self.joints[self.number[side + name]]
+        hip, knee, ankle = (_apply(bone(name), joint(name)) for name in ('femurYZ', 'tibia', 'talus'))
+        upper, lower = joint('tibia') - joint('femurYZ'), joint('talus') - joint('tibia')
+        foot = bone('talus')[..., :3]
+        line = (ankle - hip) / np.linalg.norm(ankle - hip, axis=1, keepdims=True)
+        out = knee - hip
+        front = shortest_turn(foot @ DOWN, line) @ foot @ FORWARD
+        across = np.linalg.norm(np.cross(line, out), axis=1)
+        angle = np.arctan2((np.cross(front, out) * line).sum(1), (front * out).sum(1) - (front * line).sum(1) * (out * line).sum(1))
+        angles = [angle.clip(-ASIDE, ASIDE) * np.minimum(across / (0.1 * np.linalg.norm(upper)), 1)]          # a straight leg shows nothing
+        shin = bone('tibia')[..., :3]
+        for turn, below, along, way in ((shin, foot, lower, ankle - knee), (bone('femurYZ')[..., :3], shin, upper, knee - hip),
+                                        (bone('femurX')[..., :3], shin, upper, knee - hip)):
+            q = ghoul2.quaternions(turn @ np.swapaxes(shortest_turn(below @ along, way) @ below, 1, 2))
+            angles.append(2 * np.arctan2((q[:, 1:] * way).sum(1) / np.linalg.norm(way, axis=1), q[:, 0]))
+        return np.unwrap(np.stack(angles, 1), axis=0)
+
+    def _stand(self, out, final, first, last, t, far, side):
+        """A foot goes straight from its old place to the new one, and the leg follows. t: the part of its way in every
+        picture, far: how long that is"""
         number, joint = self.number, lambda bone: self.joints[self.number[side + bone]]
         foot, hip_bone, shin = (number[side + bone] for bone in ('talus', 'femurYZ', 'tibia'))
-        at = lambda pose: _apply(pose[..., foot, :, :], joint('talus'))
-        ankle, turn = at(final), final[:, foot, :, :3]
-        step = 0
-        for weight, pose, picture in zip(weights, (first, last), (final[0], final[-1])):
-            step = step + weight[:, None] * (at(pose) - at(picture))
-        ankle, turn = ankle + step, joined_turns(turn, first[foot, :, :3], last[foot, :, :3], weights[1], np.radians(40))
-        added = at(last) - at(first) - at(final[-1]) + at(final[0])                        # beside the way that the foot goes anyway
-        far, t = np.linalg.norm(added[:2]), np.linspace(0, 1, len(final))
+        late, height = t * t * (3 - 2 * t), fades(len(final))[1]           # its height goes with the body, or it would hang behind
+        ankle, about = self._ankle(final, side), self._about(final, side)
+        for weight, pose, at in ((1 - late, first, 0), (late, last, -1)):
+            up = height if at else 1 - height
+            ankle = ankle + np.stack([weight, weight, up], 1) * (self._ankle(pose, side) - self._ankle(final[at], side))
+            apart = self._about(pose[None], side)[0] - self._about(final[at][None], side)[0]
+            about = about + weight[:, None] * ((apart + np.pi) % (2 * np.pi) - np.pi)
+        turn = joined_turns(final[:, foot, :, :3], first[foot, :, :3], last[foot, :, :3], late, np.radians(40))
         share, most, least = STEP_LIFT
         if far > least:
             ankle[:, 2] += min(share * far, most) * 4 * t * (1 - t)
         if side in self.soles:
             low = lambda turns, places: (turns @ (self.soles[side] - joint('talus')).T)[..., 2, :].min(-1) + places[..., 2] + FLOOR
-            floor = np.minimum(0, np.interp(t, [0, 1], [low(first[foot, :, :3], at(first)), low(last[foot, :, :3], at(last))]))
+            floor = np.minimum(0, np.interp(t, [0, 1], [low(pose[foot, :, :3], self._ankle(pose, side)) for pose in (first, last)]))
             ankle[:, 2] += np.maximum(floor - low(turn, ankle), 0)
         tail = multiply(invert(out[:, hip_bone]), out[:, number[side + 'tail']])
         hip = _apply(out[:, number['pelvis']], joint('femurYZ'))
-        upper, lower = np.linalg.norm(joint('tibia') - joint('femurYZ')), np.linalg.norm(joint('talus') - joint('tibia'))
+        thigh, calf = joint('tibia') - joint('femurYZ'), joint('talus') - joint('tibia')
+        upper, lower = np.linalg.norm(thigh), np.linalg.norm(calf)
         line = ankle - hip
         length = np.linalg.norm(line, axis=1, keepdims=True)
-        ankle = ankle - np.maximum(length - REACH * (upper + lower), 0) * line / length
-        knee = bend(hip, ankle, upper, lower, _apply(out[:, shin], joint('tibia')))
-        for bone in ('femurYZ', 'femurX'):
-            old = out[:, number[side + bone], :, :3]
+        ankle = ankle + (np.clip(length, FOLDED * (upper + lower), REACH * (upper + lower)) - length) * line / length
+        line = line / length
+        turned = lambda ways, angles: turns_of(ways / np.linalg.norm(ways, axis=1, keepdims=True) * angles[:, None])
+        out_of_line = (turned(line, about[:, 0]) @ shortest_turn(turn @ DOWN, line) @ turn) @ FORWARD
+        knee = bend(hip, ankle, upper, lower, (hip + ankle) / 2 + upper * out_of_line)
+        below = turned(ankle - knee, about[:, 1]) @ shortest_turn(turn @ calf, ankle - knee) @ turn
+        out[:, shin] = moved(below, joint('tibia'), knee)
+        for angles, bone in ((about[:, 2], 'femurYZ'), (about[:, 3], 'femurX')):
             place = hip if bone == 'femurYZ' else _apply(out[:, hip_bone], joint(bone))
-            out[:, number[side + bone]] = moved(shortest_turn(old @ (joint('tibia') - joint('femurYZ')), knee - hip) @ old, joint(bone), place)
-        old = out[:, shin, :, :3]
-        out[:, shin] = moved(shortest_turn(old @ (joint('talus') - joint('tibia')), ankle - knee) @ old, joint('tibia'), knee)
+            out[:, number[side + bone]] = moved(turned(knee - hip, angles) @ shortest_turn(below @ thigh, knee - hip) @ below, joint(bone), place)
         out[:, foot] = moved(turn, joint('talus'), ankle)
         out[:, number[side + 'tail']] = multiply(out[:, hip_bone], tail)
-
 
     def from_the_floor(self, final, first):
         """The same for somebody who lies as he begins and gets up as in final. All joints are soon on their way there: who rolls
@@ -305,6 +353,9 @@ class Neighbours:
             made = ja_floor.held_up(self.fighter.flesh(), self.joiner, self.joiner.from_the_floor(np.asarray(final, float), before), RISE)
         else:
             made = self.joiner.best(np.asarray(final, float), before, after, blades, **how)
+            if re.match(r'BOTH_[TSR]\d_', name):
+                low = self.fighter.flesh().lowest
+                made = ja_floor.raised(made, ja_floor.between(low(made, ''), low(np.asarray(final, float), ''), SETTLE))
         if self.fighter.cape:
             rate = abs(self.stock[name][3]) or 20
             self.fighter.cape.join(made, self.stock[name][1] / rate / max(len(made), 1))

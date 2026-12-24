@@ -454,7 +454,7 @@ typedef struct clientInfo_s {
 	vec3_t		rgb1, rgb2;//rgb sabers, use different ones for strafetrails. oh no.
 
 	unsigned int	cosmetics;
-	qboolean		rootMotion;		// the server has the ways of this model's animations (rm)
+	int				rootMotion;		// not 0: the server has the ways of this model's animations; the number of its file (rm)
 	cosmeticItem_t	*hat;
 	cosmeticItem_t	*cape;
 
@@ -2980,6 +2980,8 @@ void CG_RotsShows_f( void );
 float CG_RotsBladeGlow( const centity_t *cent, int saberNum );		// cg_rots_show.c
 qboolean CG_RotsBladeOff( const centity_t *cent, int saberNum );
 int CG_RotsTrailMove( const centity_t *cent, int saberNum );
+qboolean CG_RotsTrailOff( const centity_t *cent, int saberNum );
+void CG_RotsShell( centity_t *cent, const refEntity_t *body );
 void CG_RotsBladeDrawn( const centity_t *cent, int saberNum, const vec3_t base, const vec3_t dir, float length, const vec3_t rgb );
 qboolean CG_RotsRushes( const centity_t *cent );
 void CG_RotsNews_f( void );
@@ -2988,6 +2990,7 @@ struct rotsBody_s;
 void CG_RotsCape( centity_t *cent, const struct rotsBody_s *body, qboolean played, qboolean fresh, float blend, qboolean idle );	// cg_rots_cape.c
 void CG_RotsForgetCapes( void );
 const struct rotsBody_s *CG_RotsBodyOf( const centity_t *cent );
+void CG_RotsNPCModel( char *path, int size );
 void *CG_RotsTwin( const centity_t *cent, int *serial );
 int CG_RotsLooks( const centity_t *cent );
 void CG_RotsArms( centity_t *cent, const refEntity_t *body, vec3_t angles );		// cg_rots_arms.c

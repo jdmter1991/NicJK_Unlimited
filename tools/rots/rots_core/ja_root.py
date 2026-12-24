@@ -13,8 +13,8 @@ That is what a clip can do. What a move of Jedi Academy does with it stands in j
   (nothing)     as the class says: the controller makes the way over the ground, the flight stays in the bones
   lifted        the controller makes the flight as well: only where Jedi Academy lifts the player (jumps, flips, leaps)
   physics       Jedi Academy moves the player itself (running, jumping, falling), or the way is too short to be seen
-  way: bones    the bones make the whole way although it ends somewhere else, the player stays: the dead
-  way: home     the same, and they glide back to their place before the end: he was hit or uses the Force
+  way: turn     the controller makes the way over the ground, so that walls stop it; the bones turn the body: the dead
+  way: home     the bones make the whole way and glide back to their place before the end: he was hit, uses the Force, gets up
 
 So a way is never made twice. Ways are measured from the first frame, in units of Jedi Academy and degrees:
 forward, left, up, yaw (to the left).
@@ -148,20 +148,21 @@ def keys(track):
 HEAD = """// NicJK: ways that the game's code has to make while an animation of this folder plays (codemp/game/bg_rootmotion.h).
 // Ways that are in the bones are not listed, so nothing is moved twice.
 //
-//   anim NAME SECONDS KEYS [ground] [up] [yaw] [physics] [reach UNITS]
+//   anim NAME SECONDS KEYS [ground] [up] [yaw] [physics] [reach UNITS [HEIGHT]]
 //   part forward left up yaw          one line for each key; part 0 is the start of the animation, 1 its end
 //
 // Units of the game, degrees to the left, measured from the start and the direction of view at the start.
 // SECONDS is the length in the original. "physics": nobody makes this way, because Jedi Academy moves the player itself
-// while this animation plays (running, jumping) or because it is too short to be seen. "reach": how far Jedi Academy
-// carries the player in this move, for servers with g_rootMotion 2.
+// while this animation plays (running, jumping), because it is too short to be seen, or because the game holds the pose and
+// does not know how far it is. "reach": how far (and how high) Jedi Academy carries the player in this move, for servers with
+// g_rootMotion 2. The dead (BOTH_DEATH*) have their way over the ground here; height and turns are in the bones.
 rootmotion 1
 """
 
 # How far Jedi Academy's own code takes a player with its own animations in the moves in which it moves him itself, from the
 # first to the last moment of the animation: measured with its PmoveSingle on a flat floor at 125 frames a second, the jump
 # attack and the rolls out of a run. At 30 to 250 frames a second it is up to 5 % more or less.
-REACH = {'BOTH_FORCELEAP2_T__B_': 281, 'BOTH_LUNGE2_B__T_': 101, 'BOTH_ROLL_F': 213, 'BOTH_ROLL_B': 260, 'BOTH_ROLL_L': 153, 'BOTH_ROLL_R': 172,
+REACH = {'BOTH_FORCELEAP2_T__B_': (281, 67), 'BOTH_LUNGE2_B__T_': 101, 'BOTH_ROLL_F': 213, 'BOTH_ROLL_B': 260, 'BOTH_ROLL_L': 153, 'BOTH_ROLL_R': 172,
          'BOTH_A1_SPECIAL': 0, 'BOTH_A2_SPECIAL': 192, 'BOTH_A3_SPECIAL': 98}
 
 
@@ -170,7 +171,7 @@ def table(entries):
     lines = [HEAD]
     for name, track, parts, physics, note in entries:
         picked = keys(track)
-        words = parts + (['physics'] if physics else ['reach %d' % REACH[name]] if name in REACH else [])
+        words = parts + (['physics'] if physics else ['reach ' + ' '.join(map(str, np.atleast_1d(REACH[name])))] if name in REACH else [])
         lines.append('anim %s %.3f %d %s\t// %s' % (name, (len(track) - 1) * 2 / TICKS_PER_SECOND, len(picked), ' '.join(words), note))
         lines += ['%.4f %.2f %.2f %.2f %.1f' % ((i / (len(track) - 1),) + tuple(track[i] + 0.0)) for i in picked]
     return '\n'.join(lines) + '\n'

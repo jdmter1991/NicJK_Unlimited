@@ -86,10 +86,10 @@ static const showSound_t showSounds[] = {
 	{ "force_lightning",		"sound/weapons/force/lightning.wav", 0, 0, CHAN_AUTO },
 	{ "for_lightning",			"sound/weapons/force/lightning.wav", 0, 0, CHAN_AUTO },
 	{ "amb_elecarc",			"sound/ambience/spark%d.wav", 1, 6, CHAN_AUTO },
-	{ "wep_battledroidBlaster",	"sound/weapons/blaster/fire.wav", 0, 0, CHAN_WEAPON },
-	{ "wep_droidsniper",		"sound/weapons/disruptor/fire.wav", 0, 0, CHAN_WEAPON },
 	{ "drd_charge",				"sound/weapons/bryar/altcharge.wav", 0, 0, CHAN_WEAPON },			// Grievous' gun
 
+	{ "wep_battledroidBlaster",	NULL, 0, 0, 0,	"the light shot of Grievous' gun: Ball_Show in g_rots.c plays it" },
+	{ "wep_droidsniper",		NULL, 0, 0, 0,	"the heavy one: Ball_Show" },
 	{ "LFE_",					NULL, 0, 0, 0,	"for the subwoofer alone, always beneath another sound" },
 	{ "grievous_",				NULL, 0, 0, 0,	"the servos of his body; Jedi Academy has nothing like them" },
 	{ "fly_PickAccessPanel",	NULL, 0, 0, 0,	"panels and doors of the levels" },
@@ -125,19 +125,24 @@ EFFECTS
 ===============================================================================
 */
 
-#define IMAGES		1		// in place of a file: the pictures that Force speed leaves behind a body
+// in place of a file, or beside it
+#define IMAGES		1		// the pictures that Force speed leaves behind a body
+#define SHELL		2		// the blue shell of Jedi Academy's Absorb around the body
+#define SHELL_GREEN	4		// that of Protect
+#define MUZZLE		8		// the flash before a gun; the files of the weapons bring the sound of a shot with them
 
 typedef struct showEffect_s {
 	const char	*name;				// in the original, without regard to case
 	const char	*effect;			// effects/<this>.efx, NULL = none
 	int			again;				// ms until an effect that lasts is played again
-	int			flags;				// IMAGES
+	int			flags;				// IMAGES, SHELL, SHELL_GREEN, MUZZLE
 	const char	*note;
+	int			lasts;				// ms, for one that is played again and that no script ends; 0 = a script does
 } showEffect_t;
 
 static const showEffect_t showEffects[] = {
 	{ "IDS_FX_LIGHTSABER_IMPACT_HEAVY",		"melee/kick_impact_silent", 0, 0,	"thrown to the ground in a paired move; the blood of a wound is EV_SABER_HIT, from the server" },
-	{ "IDS_FX_LIGHTSABER_BODY_IMPACT",		NULL, 0, 0,							"the wound of the same frame: EV_SABER_HIT, Hit_Show in g_rots.c. Only the cut arm at frame 30 of Kill_ArmCut_Stab_GR has none" },
+	{ "IDS_FX_LIGHTSABER_BODY_IMPACT",		NULL, 0, 0,							"the wound of the same frame: EV_SABER_HIT, Hit_Show in g_rots.c. None at the cut arm (frame 30 of Kill_ArmCut_Stab_GR and Grievous_Kill_ArmCut_Stab_GR) and the light blows of Obiwan_Grab_Launch_Grievous_GR" },
 	{ "IDS_FX_LIGHTSABER_Body_Impale",		"saber/blood_sparks_50_mp", 0, 0,	"the blade in the body, finishing moves" },
 	{ "IDS_FX_LIGHTSABER_Body_Impale_Rev",	"saber/blood_sparks_50_mp" },
 	{ "IDS_FX_BattleDroid_Impale",			"sparks/spark_exp_nosnd" },
@@ -145,9 +150,9 @@ static const showEffect_t showEffects[] = {
 	{ "IDS_FX_SuperBattleDroid_Impale",		"sparks/spark_exp_nosnd" },
 	{ "ids_fx_char_static_shock",			"env/small_electricity", 300 },
 	{ "ids_fx_char_flames",					"env/small_fire", 300 },
-	{ "IDS_FX_LIGHTSABER_ground_pound",		NULL, 0, 0,							"the shock wave of the same blow: Rules_Spawned in g_rots.c shows dust and shakes the view" },
+	{ "IDS_FX_LIGHTSABER_ground_pound",		NULL, 0, 0,							"the shock wave of the same blow: Rules_Spawned in g_rots.c shows dust or stones, and shakes the view for a slam" },
 	{ "IDS_FX_FURY_DiveBomb",				"scepter/recharge", 0 },
-	{ "IDS_FX_FURY_DiveBomb_Impact",		"env/impact_dust" },
+	{ "IDS_FX_FURY_DiveBomb_Impact",		NULL, 0, 0,							"the landing of the same blow: Rules_Spawned in g_rots.c shows dust and shakes the view" },
 	{ "IDS_FX_FURY_SHOCKWAVE",				"thermal/shockwave" },
 	{ "IDS_FX_FURY_DRILL_ATTACK",			"force/pushblur", 0, IMAGES },
 	{ "IDS_FX_FURY_Chargeup",				"force/kothos_recharge", 200 },
@@ -164,6 +169,67 @@ static const showEffect_t showEffects[] = {
 	{ "IDS_FX_Force_MindTricked",			"force/confusion" },
 	{ "IDS_FX_FORCE_HEAL_EXPLODE",			"force/heal2" },
 	{ "IDS_FX_Force_Throw",					"force/pushblur", 100, 0,			"the hand that throws somebody out of the grasp, until the arm has come forward" },
+	{ "IDS_FX_Force_Push_Fizzle",			"force/confusion_old", 50, 0,		"not enough Force: a short glow of the hand and nothing more", 300 },
+	{ "IDS_FX_Force_Block_Shield",			NULL, 50, SHELL,					"Force defence" },
+	{ "IDS_FX_LIGHTSABER_Deflect_Shield",	NULL, 50, SHELL_GREEN,				"the blade that throws every shot back" },
+	{ "IDS_FX_FORCE_HEAL_GATHER",			"force/confusion_old", 50 },
+	{ "IDS_FX_Force_Stunned",				"force/confusion", 1000 },
+	{ "IDS_FX_Force_Grasp",					"force/pushblur" },
+	{ "IDS_FX_2player_Grapple_Block",		"force/pushblur" },
+	{ "IDS_FX_dust_jackhammer",				"env/slide_dust", 60 },
+	{ "IDS_FX_Valor_Palm_Blast",			"concussion/alt_ring" },
+	{ "IDS_FX_Valor_Grab_Launch_GB",		"force/pushblur" },
+	{ "IDS_FX_Valor_Chargeup",				"force/confusion_old", 50 },
+	{ "IDS_FX_Valor_Chargeup_explode",		"thermal/shockwave" },
+	{ "IDS_FX_Valor_FORCESHOCK",			"thermal/shockwave" },
+	{ "IDS_FX_FURY_SHOCKWAVE08",			"thermal/shockwave" },
+	{ "IDS_FX_Grievous_tripple_chargeup_1",	"force/confusion_old", 50 },
+	{ "IDS_FX_Grievous_tripple_chargeup_2",	"force/kothos_recharge", 200 },
+	{ "IDS_FX_Grievous_tripple_chargeup_3",	"force/kothos_recharge", 100 },
+	{ "IDS_FX_grievous_chargeup_explode",	"thermal/shockwave" },
+	{ "IDS_FX_Grievous_Gun_Blast_Muzzle",		NULL, 0, MUZZLE,				"the flash; the sound is that of the shot" },
+	{ "IDS_FX_Grievous_Gun_Blast_lrg_Muzzle",	NULL, 0, MUZZLE,				"the flash; the sound is that of the shot" },
+	{ "IDS_FX_Body_Guard_Knee_sparks",		"sparks/spark_nosnd", 105 },
+	{ "IDS_FX_elec_sparks11",				"sparks/spark_nosnd", 105 },
+};
+
+// What the original makes once, when it sets up a fighter (0x410870 for everybody, the rest where it makes one of the
+// class). The scripts only let them begin and end, by the place that keeps them.
+typedef struct showMade_s {
+	const char	*cls;				// NULL = everybody
+	int			handle;
+	const char	*name;
+	const char	*bone;
+} showMade_t;
+
+static const showMade_t showMade[] = {
+	{ NULL,			0x2CC,	"IDS_FX_dust_jackhammer",				"ankle_R_g" },
+	{ NULL,			0x2D0,	"IDS_FX_dust_jackhammer",				"ankle_L_g" },
+	{ NULL,			0x2D4,	"IDS_FX_2player_Grapple_Block",			"spine2_g" },
+	{ NULL,			0x39C,	"IDS_FX_FORCE_HEAL_GATHER",				"root_pelvis_g" },
+	{ NULL,			0x3A4,	"IDS_FX_Force_Block_Shield",			"root_g" },
+	{ NULL,			0x3A8,	"IDS_FX_Force_Grasp",					"wrist_L_g" },
+	{ NULL,			0x3B8,	"IDS_FX_Force_Stunned",					"head_g" },
+	{ NULL,			0x3C0,	"IDS_FX_Force_Push_Fizzle",				"wrist_L_g" },
+	{ NULL,			0x3C4,	"IDS_FX_LIGHTSABER_Deflect_Shield",		"wrist_L_g" },
+	{ "Dooku",		0x434,	"IDS_FX_Valor_Palm_Blast",				"elbow_L_g" },
+	{ "Dooku",		0x438,	"IDS_FX_Valor_Grab_Launch_GB",			"wrist_L_g" },
+	{ "Dooku",		0x43C,	"IDS_FX_Valor_Chargeup",				"wrist_L_g" },
+	{ "Dooku",		0x440,	"IDS_FX_Valor_FORCESHOCK",				"ankle_L_g" },
+	{ "Dooku",		0x444,	"IDS_FX_Valor_Chargeup_explode",		"elbow_R_g" },
+	{ "CinDrallig",	0x434,	"IDS_FX_Valor_Palm_Blast",				"elbow_L_g" },
+	{ "CinDrallig",	0x438,	"IDS_FX_Valor_Grab_Launch_GB",			"wrist_L_g" },
+	{ "Yoda",		0x438,	"IDS_FX_FURY_SHOCKWAVE08",				"head_g" },
+	{ "Grievous",	0x524,	"IDS_FX_Grievous_tripple_chargeup_1",	"spine2_g" },
+	{ "Grievous",	0x528,	"IDS_FX_Grievous_tripple_chargeup_3",	"spine2_g" },
+	{ "Grievous",	0x52C,	"IDS_FX_Grievous_tripple_chargeup_2",	"spine2_g" },
+	{ "Grievous",	0x534,	"IDS_FX_Grievous_Gun_Blast_Muzzle",		"weapon_R" },
+	{ "Grievous",	0x53C,	"IDS_FX_Grievous_Gun_Blast_lrg_Muzzle",	"weapon_R" },
+	{ "Grievous",	0x540,	"IDS_FX_Body_Guard_Knee_sparks",		"ankle_L_g" },
+	{ "Grievous",	0x544,	"IDS_FX_Body_Guard_Knee_sparks",		"ankle_R_g" },
+	{ "Grievous",	0x548,	"IDS_FX_grievous_chargeup_explode",		"root_pelvis_g" },
+	{ "Grievous",	0x54C,	"IDS_FX_elec_sparks11",					"wrist_L_g" },
+	{ "Grievous",	0x550,	"IDS_FX_elec_sparks11",					"wrist_R_g" },
 };
 
 #define MAX_GHOSTS		40			// fighters in view at once
@@ -177,6 +243,8 @@ static const showEffect_t showEffects[] = {
 #define MAX_CATCH_UP	400			// frames
 #define LATE_SHINE		12			// frames: so late the news of a charged blow may come
 #define RUSH_MSEC		600
+#define MUZZLE_MSEC		70
+#define MUZZLE_AHEAD	16.0f		// from the hand
 
 typedef struct ghostFx_s {
 	const showEffect_t	*effect;
@@ -207,6 +275,8 @@ typedef struct ghost_s {
 	int			flash[HANDS];		// kind of a block
 	int			flashEnds[HANDS];
 	int			rushEnds;
+	int			muzzleEnds;
+	int			leaves;				// where the script went at the last frame, -1 = it goes on
 	vec3_t		middle[HANDS];		// of the blades
 	int			middleTime[HANDS];
 	struct {
@@ -304,6 +374,24 @@ static const showEffect_t *Effect_Find( const char *name )
 	return NULL;
 }
 
+// A class that NicJK has made out of one of the game (tools/rots, xbe/variants.py) has what that one has.
+static const showMade_t *Made_Find( const rotsData_t *data, int cls, int handle )
+{
+	size_t	i;
+
+	for ( ; cls != ROTS_NONE; cls = data->classes[cls].parent )
+	{
+		for ( i = 0; i < ARRAY_LEN( showMade ); i++ )
+		{
+			if ( showMade[i].handle == handle && ( !showMade[i].cls || !Q_stricmp( showMade[i].cls, ROTS_STRING( data, data->classes[cls].name ) ) ) )
+			{
+				return &showMade[i];
+			}
+		}
+	}
+	return NULL;
+}
+
 static const showLine_t *Line_Find( const char *name )
 {
 	size_t	i;
@@ -370,7 +458,7 @@ static ghostFx_t *Fx_Slot( int handle )
 		{
 			return &g->fx[i];
 		}
-		if ( !g->fx[i].handle )
+		if ( !g->fx[i].handle || ( !g->fx[i].on && g->fx[best].on ) )
 		{
 			best = i;
 		}
@@ -403,6 +491,10 @@ static void Fx_Play( ghost_t *g, centity_t *cent, const ghostFx_t *fx )
 	{
 		g->rushEnds = cg.time + RUSH_MSEC;
 	}
+	if ( fx->effect->flags & MUZZLE )
+	{
+		g->muzzleEnds = cg.time + MUZZLE_MSEC;
+	}
 	if ( !fx->effect->effect )
 	{
 		return;
@@ -418,21 +510,32 @@ static void Fx_Play( ghost_t *g, centity_t *cent, const ghostFx_t *fx )
 	trap->FX_PlayEffectID( trap->FX_RegisterEffect( fx->effect->effect ), origin, up, -1, -1, qfalse );
 }
 
+static const char *Effect_Ours( const showEffect_t *effect )
+{
+	return effect->effect ? effect->effect : ( effect->flags & IMAGES ) ? "the pictures of Force speed" : ( effect->flags & SHELL ) ? "the shell of Absorb"
+		: ( effect->flags & SHELL_GREEN ) ? "the shell of Protect" : ( effect->flags & MUZZLE ) ? "the flash of a muzzle" : effect->note;
+}
+
 static void Fx_Start( ghostFx_t *fx, int arg )
 {
 	if ( !fx->effect )
 	{
+		Tell( "effect", va( "%X", fx->handle ), "nobody knows what it is" );
 		return;
 	}
 	if ( fx->handle && fx->effect->again )
 	{
+		if ( fx->effect->lasts && ( show.quiet || Done_Before( arg ) ) )
+		{
+			return;
+		}
 		if ( !fx->on )
 		{
-			Tell( "effect starts", fx->effect->name, fx->effect->effect );
+			Tell( "effect starts", fx->effect->name, Effect_Ours( fx->effect ) );
 			fx->next = 0;
 		}
 		fx->on = qtrue;
-		fx->ends = cg.time + KEPT_MSEC;
+		fx->ends = cg.time + ( fx->effect->lasts ? fx->effect->lasts : ( fx->effect->flags & ( SHELL | SHELL_GREEN ) ) ? 3 * KEPT_MSEC : KEPT_MSEC );
 		return;
 	}
 	if ( fx->handle && ( fx->effect->flags & IMAGES ) )
@@ -446,7 +549,7 @@ static void Fx_Start( ghostFx_t *fx, int arg )
 	}
 	if ( !show.quiet && !Done_Before( arg ) )
 	{
-		Tell( "effect", fx->effect->name, ( fx->effect->flags & IMAGES ) ? "pictures of Force speed" : fx->effect->effect ? fx->effect->effect : fx->effect->note );
+		Tell( "effect", fx->effect->name, Effect_Ours( fx->effect ) );
 		Fx_Play( show.ghost, show.cent, fx );
 	}
 }
@@ -493,6 +596,16 @@ static void Do_FxMessage( const rotsCell_t *args )
 {
 	ghostFx_t	*fx = Fx_Slot( args[0].i );
 
+	if ( args[1].i == 4 && !fx->effect && args[0].i )
+	{
+		const showMade_t	*made = Made_Find( show.data, show.ghost->sim.cls, args[0].i );
+
+		if ( made )
+		{
+			fx->effect = Effect_Find( made->name );
+			fx->bone = made->bone;
+		}
+	}
 	if ( args[1].i == 4 )
 	{	// several of them can begin at the same frame, at different bones
 		Fx_Start( fx, args[0].i ? args[0].i : fx->bone ? (int)( fx->bone - show.data->strings ) : 0 );
@@ -636,6 +749,13 @@ static void Do_HandChargeEnds( const rotsCell_t *args )
 	Blades( &show.ghost->bright, Hand_Of( args[0].i ), qfalse );
 }
 
+// The blow is over, also one that somebody has ended early: 0x3A84D0 comes at a frame of its own.
+static void Do_HandPlain( const rotsCell_t *args )
+{
+	Blades( &show.ghost->charge, args[3].i, qfalse );
+	Blades( &show.ghost->bright, args[3].i, qfalse );
+}
+
 static void Do_Flash( const rotsCell_t *args )
 {
 	const int	hand = args[2].i;
@@ -730,10 +850,10 @@ static const showFunc_t showFuncs[] = {
 	{ 0x2BB7E0,	Do_NoForce, 0,			"Jedi Academy's flash of the HUD, for the own player" },
 	{ 0x2BB8E0,	LEFT_OUT "the limb that a finishing move cuts off; Jedi Academy cuts bodies on its own skeleton only" },
 	{ 0x2BC1B0,	Do_Trail, 2,			"the trail of a blow" },
-	{ 0x2BC210,	Do_Trail2, 3,			"a faint trail, or that of a blow" },
+	{ 0x2BC210,	Do_Trail2, 3,			"half as long a sweep of the blade, or the trail of a blow. The half one is there with the NicJK blades only (cg_SFXSabers)" },
 	{ 0x2BC270,	LEFT_OUT "the colour of the blade: every player has chosen one" },
-	{ 0x2BC300,	LEFT_OUT "the colour of the blade: every player has chosen one" },
-	{ 0x2BC3F0,	Do_Flash, 3,			"the blade that blocks lights up; sparks and sound are EV_SABER_BLOCK, from the server" },
+	{ 0x2BC300,	Do_HandPlain, 4,		"the blade as always, at the end of a charged blow of Grievous; its colour is the one that the player has chosen" },
+	{ 0x2BC3F0,	Do_Flash, 3,			"the blade that blocks lights up; sparks and sound are EV_SABER_BLOCK, from the server. In a saber lock when one of the two gains the upper hand; the small ones between, which chance orders, are left out" },
 	{ 0x2BC540,	Do_Blade, 2,			"ROTS_SHOW_OUT in the server's word, with the sound of the saber, in Jedi Academy's own time" },
 	{ 0x2BC590,	Do_Blade, 2,			"ROTS_SHOW_OUT in the server's word, with the sound of the saber, in Jedi Academy's own time" },
 	{ 0x2BC5E0,	ELSEWHERE "a weapon that is put away: ROTS_SHOW_AWAY in the server's word. Of the first two sabers only the blade goes" },
@@ -899,7 +1019,7 @@ static void Frames_Run( ghost_t *g, const rotsSeen_t *seen, int from, int to, in
 
 	for ( ; ( to - from ) * way >= 0 && left > 0; from += way, left-- )
 	{
-		BG_RotsShowFrame( seen->data, &g->sim, &show.env, from, g->word );
+		g->leaves = BG_RotsShowFrame( seen->data, &g->sim, &show.env, from, g->word );
 		g->at = from;
 	}
 }
@@ -965,17 +1085,126 @@ static void Fx_Keep( ghost_t *g, centity_t *cent )
 	}
 }
 
-// Few pictures a second leave out the last frames of a sequence. If there was time enough, it has come to its end.
+static void Show_Nothing( void *user, const rotsFunc_t *func, const rotsCell_t *args, int frame )
+{
+}
+
+// The frame at which the script goes on to the sequence that is seen now, by a run that nobody sees. -1 = at none of them.
+static int Tail_Find( const ghost_t *g, const rotsSeen_t *seen, int to )
+{
+	static rotsSim_t	sim;
+	rotsEnv_t			env = show.env;
+	int					frame, leaves;
+
+	sim = g->sim;
+	env.shown = Show_Nothing;
+	for ( frame = g->at + 1; frame <= to; frame++ )
+	{
+		leaves = BG_RotsShowFrame( seen->data, &sim, &env, frame, g->word );
+		if ( leaves == seen->slot || leaves == ROTS_NONE )
+		{
+			return frame;
+		}
+	}
+	return -1;
+}
+
+// The last frames of a sequence are mostly not drawn: the rules are ahead of the picture. If there was time enough for the
+// frame at which the script goes on, or for the last one, it has come so far. Many orders stand just there.
 static void Tail_Run( ghost_t *g, const rotsSeen_t *seen, int msec )
 {
-	const rotsClip_t	*clip = BG_RotsClip( seen->data, g->sim.cls, g->sim.slot );
-	const int			last = clip ? clip->ticks - 1 : -1;
+	const int	last = BG_RotsShowLast( seen->data, g->sim.cls, g->sim.slot );
+	const int	reach = g->at + 2 + (int)( msec * g->speed * ( ROTS_TICKS / 1000.0f ) );
+	int			to;
 
-	if ( g->at >= 0 && !g->looped && g->speed > 0.0f && last > g->at
-		&& last - g->at <= 2 + (int)( msec * g->speed * ( ROTS_TICKS / 1000.0f ) ) )
+	if ( g->at < 0 || g->speed <= 0.0f || last <= g->at || g->leaves == seen->slot )
 	{
-		Frames_Run( g, seen, g->at + 1, last, 1 );
+		return;
 	}
+	to = Tail_Find( g, seen, Q_min( reach, last ) );
+	if ( to < 0 && !g->looped && last <= reach )
+	{
+		to = last;
+	}
+	if ( to >= 0 )
+	{
+		Frames_Run( g, seen, g->at + 1, to, 1 );
+	}
+}
+
+// The news of a charged blow came later than its frame. The scripts ask at the start whether the button is held, so
+// everything runs once more, and what was to be seen or heard longer ago stays quiet.
+static void Shine_Late( ghost_t *g, const rotsSeen_t *seen, int way, int last )
+{
+	const int		at = g->at, slot = g->sim.slot;
+	const int		first = way > 0 ? 0 : last;
+	const int		loud = Com_Clampi( 0, Q_max( last, 0 ), at - LATE_SHINE * way );
+	const qboolean	quiet = show.quiet;
+
+	if ( at < 0 )
+	{
+		return;
+	}
+	show.quiet = qtrue;
+	show.frame = -1;
+	g->sim.slot = ROTS_NONE;		// he does not leave it
+	g->sim.force = g->sim.forceMax;	// it has been paid
+	BG_RotsShowStart( seen->data, &g->sim, &show.env, slot, first, g->word );
+	if ( ( loud - first ) * way > 0 )
+	{
+		Frames_Run( g, seen, first, loud - way, way );
+	}
+	show.quiet = quiet;
+	Frames_Run( g, seen, loud, at, way );
+}
+
+// Two locked sabers: the clip of both turns round when one of them gains the upper hand. The scripts count for it how
+// often each has pressed, which nobody knows here.
+static void Lock_Turns( ghost_t *g, const rotsSeen_t *seen )
+{
+	if ( !show.quiet && !Q_stricmpn( BG_RotsSequenceName( seen->data, seen->cls, seen->slot ), "SaberLockStrug", 14 ) )
+	{
+		Tell( "blade", "flash in a lock", "a short glow" );
+		g->flash[0] = 3;
+		g->flashEnds[0] = cg.time + 100 + 80 * 3;
+	}
+}
+
+// A play list can play the same frames several times: each shot of Grievous' light gun is one round of them. qtrue = he has
+// gone back to where the next step begins, and it is no correction of the prediction.
+static qboolean Step_Again( ghost_t *g, const rotsSeen_t *seen, int now )
+{
+	const rotsSeq_t	*seq = BG_RotsSeq( seen->data, seen->cls, seen->slot );
+	int				i;
+
+	for ( i = Q_max( g->sim.step, 0 ); seq && i + 1 < seq->numSteps; i++ )
+	{
+		const rotsStep_t	*step = &seen->data->steps[seq->firstStep + i], *next = step + 1;
+
+		if ( g->at < step->first || g->at > step->last )
+		{
+			break;
+		}
+		if ( next->first < step->last - 3 && next->first >= 0 && step->last - g->at <= 3 && now >= next->first && now < step->last - 3 )
+		{
+			Frames_Run( g, seen, g->at + 1, step->last, 1 );
+			memset( g->done, 0, sizeof( g->done ) );
+			g->sim.step = (int16_t)( i + 1 );
+			Frames_Run( g, seen, next->first, now, 1 );
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+// Without an order at its end a sequence plays again, also when it is not marked as a loop: Grievous curled up and charging.
+static qboolean Goes_Round( const ghost_t *g, const rotsSeen_t *seen, int now, int last, int msec )
+{
+	const rotsSeq_t	*seq = BG_RotsSeq( seen->data, seen->cls, seen->slot );
+
+	return (qboolean)( g->sim.slot == seen->slot && g->at >= 0 && !seen->looped && seen->speed > 0.0f && seen->frame >= 0.0f
+		&& seq && seq->pass[ROTSP_END] == ROTS_NONE && ( g->at - now ) > last / 2
+		&& last - g->at <= 2 + (int)( msec * seen->speed * ( ROTS_TICKS / 1000.0f ) ) );
 }
 
 /*
@@ -994,7 +1223,7 @@ void CG_RotsShowRun( centity_t *cent, const rotsSeen_t *seen )
 	const int			way = seen->speed < 0.0f ? -1 : 1;
 	const int			now = way > 0 ? (int)floorf( seen->frame ) : (int)ceilf( seen->frame );
 	int					msec, last;
-	qboolean			fresh, begins;
+	qboolean			fresh, begins, round;
 
 	if ( !g || !clip )
 	{
@@ -1025,11 +1254,13 @@ void CG_RotsShowRun( centity_t *cent, const rotsSeen_t *seen )
 	g->sim.force = seen->force;
 	g->sim.forceMax = 1500.0f;
 	g->sim.health = g->sim.healthMax = seen->data->classes[seen->cls].health;
+	g->sim.healLimit = g->sim.health + ( ( seen->word & ROTS_SHOW_WHOLE ) ? 0.0f : 1.0f );
 
 	last = clip->ticks - ( seen->looped ? 2 : 1 );
+	round = Goes_Round( g, seen, now, last, msec );
 	begins = (qboolean)( g->sim.slot != seen->slot
 		|| ( seen->frame < 0.0f && g->at >= 0 )
-		|| ( g->at >= 0 && !seen->looped && ( now - g->at ) * way < 0 && abs( now - g->at ) > clip->ticks / 2 ) );
+		|| ( g->at >= 0 && !seen->looped && !round && ( now - g->at ) * way < 0 && abs( now - g->at ) > clip->ticks / 2 ) );
 	if ( begins )
 	{
 		if ( !fresh )
@@ -1042,15 +1273,12 @@ void CG_RotsShowRun( centity_t *cent, const rotsSeen_t *seen )
 		{
 			return;
 		}
-		g->at = -1;
+		g->at = g->leaves = -1;
 	}
 	else if ( ( seen->word & ROTS_SHOW_SHINES ) && !( g->word & ROTS_SHOW_SHINES ) )
-	{	// the news of it came later than the frame
+	{
 		g->word = seen->word | ( g->word & ROTS_SHOW_HOLDS );
-		if ( g->at >= 0 )
-		{
-			g->at = Q_max( 0, g->at - LATE_SHINE * way );
-		}
+		Shine_Late( g, seen, way, last );
 	}
 	else
 	{	// the server lets go at the frame at which the script throws, or strikes: these two hold until the sequence ends
@@ -1070,11 +1298,18 @@ void CG_RotsShowRun( centity_t *cent, const rotsSeen_t *seen )
 		{
 			Frames_Run( g, seen, g->at + way, now, way );
 		}
-		else if ( seen->looped && abs( now - g->at ) > clip->ticks / 2 )
+		else if ( now < g->at && way > 0 && Step_Again( g, seen, now ) )
+		{
+		}
+		else if ( round || ( seen->looped && abs( now - g->at ) > clip->ticks / 2 ) )
 		{	// it has gone round
 			Frames_Run( g, seen, g->at + way, way > 0 ? last : 0, way );
 			Frames_Run( g, seen, way > 0 ? 0 : last, now, way );
 		}
+	}
+	if ( !begins && g->speed * seen->speed < 0.0f )
+	{
+		Lock_Turns( g, seen );
 	}
 	g->speed = seen->speed;
 	g->looped = seen->looped;
@@ -1146,6 +1381,60 @@ int CG_RotsTrailMove( const centity_t *cent, int saberNum )
 	return g->trail[saberNum] == 2 ? LS_A_T2B : LS_READY;
 }
 
+// The NicJK blades sweep a little without a move as well. The original's do only when a script says so.
+qboolean CG_RotsTrailOff( const centity_t *cent, int saberNum )
+{
+	const ghost_t	*g = Ghost_Now( cent );
+
+	return (qboolean)( g && g->trails && saberNum >= 0 && saberNum < HANDS && !g->trail[saberNum] );
+}
+
+// The body has been drawn: a shell around it, and the flash of a gun in the hand.
+void CG_RotsShell( centity_t *cent, const refEntity_t *body )
+{
+	const ghost_t	*g = Ghost_Now( cent );
+	refEntity_t		more;
+	vec3_t			forward;
+	int				i, flags = 0;
+
+	if ( !g || ( cent->currentState.eFlags & EF_DEAD ) )
+	{
+		return;
+	}
+	for ( i = 0; i < ONE_SHOT; i++ )
+	{
+		flags |= g->fx[i].on && g->fx[i].effect ? g->fx[i].effect->flags : 0;
+	}
+	if ( flags & ( SHELL | SHELL_GREEN ) )
+	{
+		more = *body;
+		more.renderfx &= ~( RF_RGB_TINT | RF_FORCE_ENT_ALPHA );
+		more.customShader = ( flags & SHELL ) ? cgs.media.playerShieldDamage : cgs.media.protectShader;
+		more.shaderRGBA[0] = 0;
+		more.shaderRGBA[1] = ( flags & SHELL ) ? 0 : 128;
+		more.shaderRGBA[2] = ( flags & SHELL ) ? 255 : 0;
+		more.shaderRGBA[3] = 254;
+		trap->R_AddRefEntityToScene( &more );
+	}
+	if ( g->muzzleEnds > cg.time )
+	{
+		memset( &more, 0, sizeof( more ) );
+		if ( !Bone_Place( cent, "weapon_R", more.origin ) )
+		{
+			return;
+		}
+		AngleVectors( cent->lerpAngles, forward, NULL, NULL );
+		VectorMA( more.origin, MUZZLE_AHEAD, forward, more.origin );
+		more.reType = RT_SPRITE;
+		more.customShader = trap->R_RegisterShader( "gfx/effects/blasterFrontFlash" );
+		more.radius = 10.0f;
+		more.rotation = (float)( g->muzzleEnds % 360 );
+		more.shaderRGBA[0] = more.shaderRGBA[1] = more.shaderRGBA[2] = more.shaderRGBA[3] = 255;
+		trap->R_AddRefEntityToScene( &more );
+		trap->R_AddLightToScene( more.origin, 120.0f, 1.0f, 0.5f, 0.3f );
+	}
+}
+
 // The pictures of Force speed, also in a move that rushes ahead.
 qboolean CG_RotsRushes( const centity_t *cent )
 {
@@ -1196,6 +1485,7 @@ THE LIST
 */
 
 #define MAX_LISTED	192
+#define MAX_HANDLES	64
 
 typedef struct listed_s {
 	const char	*kind;
@@ -1208,6 +1498,10 @@ static struct {
 	int			numNames;
 	int			*funcs;					// times each function is called
 	const rotsData_t	*data;
+	int			cls;
+	int			created[MAX_HANDLES], numCreated;	// effects that a script makes, and those that one lets begin
+	int			begun[MAX_HANDLES], numBegun;
+	char		unknown[MAX_HANDLES][16];
 } list;
 
 static void List_Name( const char *kind, const char *name )
@@ -1230,6 +1524,37 @@ static void List_Name( const char *kind, const char *name )
 	}
 }
 
+static void List_Handle( int *handles, int *count, int handle )
+{
+	int	i;
+
+	for ( i = 0; i < *count && handles[i] != handle; i++ )
+	{
+	}
+	if ( handle && i == *count && i < MAX_HANDLES )
+	{
+		handles[( *count )++] = handle;
+	}
+}
+
+// Effects that begin although no script makes them and showMade does not know them either.
+static void List_Unknown( void )
+{
+	int	i, k;
+
+	for ( i = 0; i < list.numBegun; i++ )
+	{
+		for ( k = 0; k < list.numCreated && list.created[k] != list.begun[i]; k++ )
+		{
+		}
+		if ( k == list.numCreated )
+		{
+			Com_sprintf( list.unknown[i], sizeof( list.unknown[i] ), "kept at %X", list.begun[i] );
+			List_Name( "effect", list.unknown[i] );
+		}
+	}
+}
+
 static void List_Call( void *user, const rotsFunc_t *func, const rotsCell_t *args, int frame )
 {
 	const showFunc_t	*one = Func_Find( func->address );
@@ -1242,6 +1567,20 @@ static void List_Call( void *user, const rotsFunc_t *func, const rotsCell_t *arg
 	if ( func->address == 0x175FA0 || func->address == 0x176000 )
 	{
 		List_Name( "effect", Text( list.data, args[1].i ) );
+		List_Handle( list.created, &list.numCreated, args[0].i );
+	}
+	else if ( func->address == 0x1760B0 && args[0].i && args[1].i == 4 )
+	{
+		const showMade_t	*made = Made_Find( list.data, list.cls, args[0].i );
+
+		if ( made )
+		{
+			List_Name( "effect", made->name );
+		}
+		else
+		{
+			List_Handle( list.begun, &list.numBegun, args[0].i );
+		}
 	}
 	else if ( func->address == 0x17AD20 )
 	{
@@ -1253,7 +1592,7 @@ static void List_Call( void *user, const rotsFunc_t *func, const rotsCell_t *arg
 	}
 }
 
-// Every sequence of every class once, plain and charged.
+// Every sequence of every class once: plain, charged, and without enough Force.
 static void List_Scripts( const rotsData_t *data )
 {
 	byte		*seen = (byte *)calloc( data->num[ROTSL_SEQS], 1 );
@@ -1279,15 +1618,18 @@ static void List_Scripts( const rotsData_t *data )
 				continue;
 			}
 			seen[one->seq] = 1;
-			for ( pass = 0; pass < 2; pass++ )
+			list.cls = cls;
+			for ( pass = 0; pass < 3; pass++ )
 			{
-				const int	word = ROTS_SHOW_KNOWN | ROTS_SHOW_HOLDS | ROTS_SHOW_ARMS | ( pass ? ROTS_SHOW_SHINES : 0 );
+				const int	word = ROTS_SHOW_KNOWN | ROTS_SHOW_HOLDS | ROTS_SHOW_ARMS | ( pass == 0 ? ROTS_SHOW_PAYS : pass == 1 ? ROTS_SHOW_SHINES : 0 );
 
 				memset( sim, 0, sizeof( *sim ) );
 				sim->cls = (uint8_t)cls;
 				sim->slot = ROTS_NONE;
 				sim->target = sim->partner = sim->held = -1;
-				sim->force = sim->forceMax = 1500.0f;
+				sim->force = pass == 2 ? 0.0f : 1500.0f;
+				sim->forceMax = 1500.0f;
+				sim->healLimit = 1.0f;
 				if ( !BG_RotsShowStart( data, sim, &env, slot, 0, word ) )
 				{
 					continue;
@@ -1302,6 +1644,7 @@ static void List_Scripts( const rotsData_t *data )
 	}
 	free( seen );
 	free( sim );
+	List_Unknown();
 }
 
 static const char *List_Answer( const listed_t *one, qboolean *open )
@@ -1321,7 +1664,7 @@ static const char *List_Answer( const listed_t *one, qboolean *open )
 	}
 	if ( effect )
 	{
-		return effect->effect ? effect->effect : ( effect->flags & IMAGES ) ? "the pictures of Force speed" : effect->note;
+		return Effect_Ours( effect );
 	}
 	return line->sound ? line->sound : line->note;
 }

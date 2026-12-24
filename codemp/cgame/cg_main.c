@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 // cg_main.c -- initialization and primary entry point for cgame
 #include "cg_local.h"
+#include "game/bg_rootmotion.h"
 
 #include "ui/ui_shared.h"
 
@@ -3510,6 +3511,7 @@ Called before every level change or subsystem restart
 void CG_Shutdown( void )
 {
 	BG_ClearAnimsets(); //free all dynamic allocations made through the engine
+	BG_RootMotion_Reset();
 
     CG_DestroyAllGhoul2();
 	CG_FreeHolsterGhoul2(); // NicJK: the hilts drawn on players' bodies (cg_players.c)

@@ -26,12 +26,16 @@ The same steps on the command line are below.
     python tools/rots/rots.py native GAME -o FOLDER
     python tools/rots/rots.py dat    GAME -o FOLDER/ext_data/rots
 
-1. `native` writes 15 bodies, their hilts, the five skeletons and 2,759 animations. `dat` writes `rots.dat`: the moves, the rules and the
+1. `native` writes 22 bodies, their weapons, the nine skeletons and 1,814 different animations (5,917 in all, as many skeletons share them). `dat` writes `rots.dat`: the moves, the rules and the
    numbers of the fighters, read from the game's own program and tables.
 2. Pack the contents of `FOLDER` (the folders `models`, `ext_data`, `gfx` and so on, not `FOLDER` itself) as a zip file, call it
    `zz_rots.pk3` and put it into the `nicjk` folder of your game or into `base`. Server and players need the same file.
 3. Start NicJK and choose a character whose name begins with "ROTS", or type `model rots_anakin` in the console.
 4. How to fight: [PLAYING](PLAYING.md). Which key does what is also in the game: options, tab for sabers, page **Episode III**.
+
+Better hilts, if you have a saber pack with them (it must stay installed; the colours, sounds and blades of the original stay):
+
+    python tools/rots/rots.py hilts GAME PACK.pk3 -o zz_rots_zhilts.pk3
 
 An opponent: `addbot "ROTS Obi-Wan Kenobi" 5`, or with cheats `npc spawn rots_obi`.
 

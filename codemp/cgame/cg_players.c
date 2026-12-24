@@ -2374,7 +2374,7 @@ void CG_NewClientInfo( int clientNum, qboolean entitiesInitialized ) {
 	// seasonal cosmetics
 	yo = Info_ValueForKey(configstring, "c5");
 	newInfo.cosmetics = atoi(yo);
-	newInfo.rootMotion = atoi( Info_ValueForKey( configstring, "rm" ) ) ? qtrue : qfalse;
+	newInfo.rootMotion = atoi( Info_ValueForKey( configstring, "rm" ) );
 
 	// Gender hints
 	newInfo.gender = GENDER_MALE; //reset this so default/missing models don't inherit it from deferred userinfo
@@ -3383,14 +3383,21 @@ animation_t *CG_AnimRemapPmove( int entNum, int animIndex )
 // model he has there, also when cg_forceModel shows another one
 const bgRootSet_t *CG_AnimRemapRootMotion( int entNum, int animIndex )
 {
-	const clientInfo_t *ci;
+	static int			told;
+	const clientInfo_t	*ci;
+	const bgRootSet_t	*set;
 
 	if ( !cgs.rootMotion || animIndex != 0 || entNum < 0 || entNum >= MAX_CLIENTS )
 		return NULL;
 	ci = &cgs.clientinfo[entNum];
 	if ( !ci->infoValid || !ci->rootMotion || !atoi( Info_ValueForKey( CG_ConfigString( CS_SERVERINFO ), "g_permodelanims" ) ) )
 		return NULL;
-	return BG_RootMotion_ClientSet( entNum, ci->rotsModel );
+	set = BG_RootMotion_ClientSet( entNum, ci->rotsModel );
+	if ( told != ci->rootMotion && ci->rootMotion != ( set ? BG_RootMotion_Sum( set ) : 0 ) ) {
+		told = ci->rootMotion;
+		trap->Print( S_COLOR_YELLOW "The server has another rootmotion.cfg for %s: your own moves will stutter. Use the same files.\n", ci->rotsModel );
+	}
+	return set;
 }
 
 /*
@@ -12650,6 +12657,8 @@ CheckTrail:
 				dirlen0 *= 1.0f;
 				dirlen1 *= 0.5f;
 			}
+			if (CG_RotsTrailOff( cent, rotsHand )) // NicJK: the script of a ROTS fighter has ended it
+				dirlen0 = dirlen1 = 0.0f;
 
 			lagscale = (cg.time - saberTrail->lastTime);
 			lagscale = 1 - (lagscale * 3 / 200); // Niksata Edit
@@ -13520,6 +13529,7 @@ void CG_G2AnimEntModelLoad(centity_t *cent)
 		}
 		else
 		{
+			CG_RotsNPCModel( modelName, sizeof( modelName ) ); // NicJK
 			skinID = CG_HandleAppendedSkin(modelName); //get the skin if there is one.
 		}
 
@@ -19193,6 +19203,7 @@ stillDoSaber:
 
 		trap->R_AddRefEntityToScene( &legs );
 	}
+	CG_RotsShell( cent, &legs );	// NicJK: Force defence and the gun of a ROTS fighter
 	//For now, these two are using the old shield shader. This is just so that you
 	//can tell it apart from the JM/duel shaders, but it's still very obvious.
 	if (cent->currentState.forcePowersActive & (1 << FP_PROTECT))

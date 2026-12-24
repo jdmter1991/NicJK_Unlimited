@@ -97,7 +97,9 @@ instructions of a small machine; 1,497 sequences and 289 functions were read wit
 those of the American version (MD5 `6460ef37862de3af364a0563a0a18c4e`); the reader refuses any other.
 
 The result is `rots.dat`. Its layout is section 1 of `codemp/game/bg_rots.h`: a head, a directory and tables of records of fixed
-size. The engine checks the version, the sizes and every index when it loads the file. `rots.dat` is made on the player's PC from
+size. The engine checks the version, the sizes and every index when it loads the file; the present version is 5, and a file of another version is refused
+(build it again). Beside the ways of the body and the blades it has the way of the hips, for fighters in the air, and the places from which a move sends
+something off. Such a place is a bone, or a point of the `.xbl_gat` of the body: Grievous' muzzle is `AttachmentPoint1` on his right wrist. `rots.dat` is made on the player's PC from
 the player's copy of the game and belongs in no repository.
 
 ## Text files of NicJK

@@ -20,7 +20,7 @@ import os
 import sys
 import time
 
-from rots_core import VERSION, attach, ban, bnm, ja, ja_map, msh, native, pak, port, port_cli, provenance, serve, stx
+from rots_core import VERSION, attach, ban, bnm, hilts, ja, ja_map, msh, native, pak, port, port_cli, provenance, serve, stx
 from rots_core.common import FormatError
 from rots_core.game import Game
 from rots_core.skeleton import Skeleton
@@ -237,6 +237,7 @@ def main(arguments=None):
     sub.add_argument('-o', '--output', metavar='FOLDER', help='write the proposal as ja_map_SET.json, to be edited and given to "ja --map"')
     moves.add_options(command('moves', export_moves, 'what the fighters can do, as program.json for the compiler'))
     dat.add_options(command('dat', export_dat, 'moves, tables and animations of the fighters as rots.dat for the engine'))
+    hilts.add_options(command('hilts', hilts.export, 'the lightsabers of the fighters with the finer models of another package'))
     port_cli.add(commands)
     serve.add(commands)
     options = parser.parse_args(arguments)

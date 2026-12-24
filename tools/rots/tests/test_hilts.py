@@ -1,0 +1,78 @@
+"""Finer hilts and the fighters that the game does not have. Needs no file of the game."""
+import copy
+import os
+import tempfile
+import unittest
+import zipfile
+from types import SimpleNamespace
+from unittest import mock
+
+from rots_core import hilts, native, port_build
+from rots_core.common import FormatError
+from rots_core.xbe import variants
+
+
+class Hilts(unittest.TestCase):
+    def setUp(self):
+        room = tempfile.TemporaryDirectory()
+        self.addCleanup(room.cleanup)
+        self.pack = os.path.join(room.name, 'fine.pk3')
+        with zipfile.ZipFile(self.pack, 'w') as z:
+            z.writestr('models/a/saber_anakin.glm', b'')
+            z.writestr('Ext_Data/Sabers/fine.sab', 'saber_anakin\n{\nname "A"\nsaberModel "models/a/saber_anakin.glm"\n}\nsaber_yoda // x\n{\nsaberModel "models/a/lost.glm"\n}\n')
+
+    def test_models(self):
+        self.assertEqual(hilts.models(self.pack), {'saber_anakin': 'models/a/saber_anakin.glm'})
+
+    def test_entries(self):
+        with mock.patch.object(native, 'Materials'), mock.patch.object(native, 'build_hilt', return_value=(b'', [37.3])):
+            files, _ = hilts.entries(None, hilts.models(self.pack), {})
+            text = files['ext_data/sabers/rots_anakin.sab']
+            self.assertEqual(text.count('saberModel\t"models/a/saber_anakin.glm"'), 3)          # blue, red and the Padawan's green
+            self.assertIn('saberLength\t37.3', text)
+            self.assertIn('models/weapons2/rots_yoda/saber_w.glm', files['ext_data/sabers/rots_yoda.sab'])     # its model is not there
+            for wrong in ({'rots_anakin': 'saber_none'}, {'rots_vader': 'saber_anakin'}):
+                with self.assertRaises(FormatError):
+                    hilts.entries(None, hilts.models(self.pack), wrong)
+
+    def test_foreign_package(self):
+        self.assertFalse(hilts._ours(self.pack))
+
+    def test_own_sabers(self):
+        files = {'a/rots.cfg': b'hilts rots_knight_green rots_knight_blue\n', 'x.npc': b'saber rots_knight_green\nplayerModel my_rots_knight_green\n', 'x.txt': b'rots_knight_green'}
+        port_build._own_sabers(files, [('lsaberknight', 'green'), ('lsaberknight', 'blue')], ['one', 'two'])
+        self.assertEqual(files, {'a/rots.cfg': b'hilts one two\n', 'x.npc': b'saber one\nplayerModel my_rots_knight_green\n', 'x.txt': b'rots_knight_green'})
+
+
+class Variants(unittest.TestCase):
+    """A small game with what the two fighters are made of."""
+
+    def setUp(self):
+        way = lambda to: {'do': 'branch', 'to': ['seq', to], 'blend': 4, 'start': 9}
+        seq = lambda name, owner, slot, events=(): dict(name=name, owner=owner, classes=[owner], slot=slot, func=1, anim='clip', events=list(events))
+        info = lambda index: dict(index=index, parent=None, init=[['set', variants._own('2DE'), 1]], slots=[], handlers={'StateManager': []})
+        self.program = {'classes': {'Anakin': info(0), 'CinDrallig': info(1)}, 'helpers': {}, 'sequences': [
+            seq('FO_Cin', 'CinDrallig', 5, [way('ValorAtk1_Cin')]), seq('FO_Cin_GU', 'CinDrallig', 6, [way('ValorAtk1_Cin')]),
+            seq(variants._LUNGE, 'Anakin', 718)]}
+        row = {'name': variants._LUNGE}
+        self.tables = {'attack': {'anakin': {'rows': [row, {'name': 'x'}]}, 'cindrallig': {'rows': []}},
+                       'react': {'anakin': [{'moves': {variants._LUNGE: '3', 'x': '4'}, 'rules': [{'Move': '3,4'}, {'Move': '4'}, {'Move': '!'}]}]}}
+        self.clips = {'clip': SimpleNamespace(hips={'Anakin': 1.0})}
+
+    def test_chancellor(self):
+        before = copy.deepcopy(self.program)
+        with mock.patch.object(variants, '_lightning', side_effect=lambda code: code):
+            variants.add(self.program, self.tables, self.clips)
+        self.assertEqual(self.program['classes'][variants.DARK_CIN]['index'], 2)
+        self.assertEqual(self.program['classes'][variants.CHANCELLOR]['parent'], variants.DARK_CIN)
+        ways = {c: [s['events'][0]['to'][1] for s in self.program['sequences'] if c in s['classes'] and s['events']] for c in self.program['classes']}
+        self.assertEqual(ways[variants.CHANCELLOR], [variants._LUNGE] * 2)
+        self.assertEqual(ways['CinDrallig'], ['ValorAtk1_Cin'] * 2)          # nobody else changes
+        self.assertEqual(ways[variants.DARK_CIN], ['ValorAtk1_Cin'] * 2)
+        self.assertEqual(self.program['classes']['CinDrallig'], before['classes']['CinDrallig'])
+        self.assertEqual([len(s['rules']) for s in self.tables['react']['chancellor']], [2])
+        self.assertEqual(self.tables['attack']['cindrallig']['rows'], [])
+
+    def test_every_variant_has_a_fighter(self):
+        from rots_core import port_target
+        self.assertLessEqual({n.lower() for n in variants.VARIANTS}, set(port_target.fighters()))

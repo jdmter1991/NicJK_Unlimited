@@ -325,6 +325,12 @@ class RealSkeletons(unittest.TestCase):
         others = [i for i in range(plain.shape[1]) if i not in tails]
         np.testing.assert_array_equal(dressed[:, others], plain[:, others])
         self.assertTrue((dressed[:, tails] != plain[:, tails]).any())
+        # a clip without an animation of the cape: it swings against his way, not to the side
+        walk = fighter.convert('vader_nav_walk')
+        self.assertIsNone(walk.cape)
+        down = np.median(-walk.final[:, tails, :, 2], axis=(0, 1))
+        self.assertGreater(down[1], 0.08)
+        self.assertLess(abs(down[0]), 0.05)
 
 
 if __name__ == '__main__':

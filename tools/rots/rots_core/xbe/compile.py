@@ -52,6 +52,10 @@ EVENTS = (('Init', ()), ('StateManager', ()), ('TickHealthCheck', ()), ('UpdateD
           ('Event_IncomingProjectile', ('any', 'any')), ('Event_PefectDeflectionCheck', ('any', 'float')),
           ('AllyAggression', ('any', 'any')), ('Event_Hit_By', ('any', 'any')), ('Killed', ('any', 'any')),
           ('Dismemberment_Notify', ('any', 'any')), ('SetTwoArms', ()), ('SetFourArms', ()))
+BLOCK_COUNTER = 'CheckBlockCounter'
+# Jedi Academy cuts limbs off its own way, and the game never calls the first; the others need a wall to climb or a second MagnaGuard
+LEFT_OUT = ('Dismemberment_Notify', 'JumpToWall', 'StartOnWall', 'DeltaStrikeNav', 'DeltaGrapple', 'DeltaGrappleReact_F',
+            'DeltaGrappleReact_B', 'DeltaGrappleReact_L', 'DeltaGrappleReact_R')
 EVENT_NUMBER = {name.lower(): number for number, (name, _) in enumerate(EVENTS)}
 
 CATEGORIES = {'idle': 0x1, 'walking': 0x2, 'turning': 0x4, 'stalking': 0x8, 'falling': 0x10, 'death': 0x20, 'altstance': 0x40,
@@ -609,16 +613,24 @@ class Compiler:
             for source in chain:
                 info = self.program['classes'][source]
                 code = info.get('init') if name == 'Init' else _of(info.get('handlers', {}), name)
-                if code is not None:
+                if code is not None and name not in LEFT_OUT:
+                    if name == 'UpdateDeflectionCounter':
+                        code = code + self._block_counter(chain)
                     self._where = '%s, %s of %s' % (where, name, source)
                     blocks[number] = self.block(code, (), parameters)
                     break
         self._where = where
         for source in chain:
             for name in self.program['classes'][source].get('handlers', {}):
-                if name.lower() not in EVENT_NUMBER:
+                if name.lower() not in EVENT_NUMBER and name not in (BLOCK_COUNTER, *LEFT_OUT):
                     self.problem('unknown handler %s' % name)
         return blocks
+
+    def _block_counter(self, chain):
+        """Some of the computer's fighters break out with an attack when they had to block too much. In the original this is a handler
+        of its own that runs at every tick, like the one that counts for deflected shots; here it stands behind that one's single line."""
+        codes = (_of(self.program['classes'][source].get('handlers', {}), BLOCK_COUNTER) for source in chain)
+        return next((code for code in codes if code is not None), [])
 
     # -------------------------------------------------------------------------------------------------------------- tables
     def _rows(self):

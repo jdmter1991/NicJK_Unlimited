@@ -45,6 +45,9 @@ typedef struct rotsBody_s {
 // modelName: "name" or "name/skin". NULL: not the body of a ROTS fighter. The answer stays valid.
 const rotsBody_t *BG_RotsBody( const char *modelName );
 
+// Is the skeleton that the body's model.glm names installed? The body and the skeletons are separate packs.
+qboolean BG_RotsBody_HasSkeleton( const rotsBody_t *body );
+
 // An animation of the original in the .gla of a skeleton.
 typedef struct rotsRigClip_s {
 	char	name[MAX_QPATH];						// as in rots.dat, "anakin/anakin_nav_walk"

@@ -5,7 +5,7 @@ import time
 
 from .. import clip_tracks, tables
 from ..common import FormatError
-from . import command, compile, image, reader
+from . import command, compile, image, reader, variants
 
 
 def add_options(parser):
@@ -37,7 +37,9 @@ def run(game, options, folder):
         print('%5.0f s  %s' % (time.time() - started, text), flush=True)
     program = _program(game, options, say)
     baker = clip_tracks.Baker(game, program, say)
-    data, notes, counts = compile.compile_moves(program, tables.load_all(game), baker.bake())
+    clips, rows = baker.bake(), tables.load_all(game)
+    variants.add(program, rows, clips)
+    data, notes, counts = compile.compile_moves(program, rows, clips)
     path = os.path.join(folder, 'rots.dat')
     with open(path, 'wb') as file:
         file.write(data)

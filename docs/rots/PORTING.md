@@ -54,7 +54,8 @@ Several models with a fighter each:
 
     python rots.py port export GAME JA kyle=Anakin jan=Serra marr_ja=Vader -o FOLDER
 
-The fighters are `Anakin`, `Obiwan`, `OldObiwan`, `Dooku`, `Mace`, `CinDrallig`, `Vader`, `Serra`, `Yoda` and `Grievous`. A line that
+The fighters are `Anakin`, `Obiwan`, `OldObiwan`, `Dooku`, `Mace`, `CinDrallig`, `Vader`, `Serra`, `Yoda` and `Grievous`; NicJK adds
+`CinDralligDark` (Cin Drallig with lightning instead of stun) and `Chancellor`. A line that
 begins with `PROBLEM` names a pack or a file that cannot be read; the others are used as usual.
 
 | If | then |
@@ -80,9 +81,10 @@ begins with `PROBLEM` names a pack or a file that cannot be read; the others are
 The computer can play it too: `addbot "ROTS kyle"` (or the menu of bots), `npc spawn kyle_rots` for an enemy, `npc spawn kyle_rots_ally`
 for a friend.
 
-The model fights by the rules of the fighter that you chose and holds his hilts. Without `rots.dat`, here or on the server, you see the
+The model fights by the rules of the fighter that you chose and holds his hilts, or those named with
+`--saber NAME` (a saber that you have installed). Without `rots.dat`, here or on the server, you see the
 ordinary model with the moves of Jedi Academy. With `rots.dat` but without the skeleton the game shows some other model: install all
-that `rots.py native` writes. The game has room for 48 fighters with an original body: the 15 originals and 33 of yours.
+that `rots.py native` writes. The game has room for 48 fighters with an original body: the 22 originals and 26 of yours.
 
 ## What the report says
 

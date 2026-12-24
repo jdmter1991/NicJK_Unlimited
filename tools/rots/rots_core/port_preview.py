@@ -52,10 +52,10 @@ class Hilts:
     """The hilts of a class, drawn in its hands."""
 
     def __init__(self, target):
-        self.items, body = [], native.BODIES[target.fighter.body]
+        self.items, hilts = [], target.fighter.hilts
         hands = [n for n in ('weapon_R', 'weapon_L', 'weapon_B_R', 'weapon_B_L') if n in target.number]
         made = {}
-        for bone, (hilt, colour) in zip(hands, body.hilts):
+        for bone, (hilt, colour) in zip(hands, hilts):
             if hilt not in made:
                 materials = native.Materials(target.game)
                 data, lengths = native.build_hilt(target.game, hilt, materials)

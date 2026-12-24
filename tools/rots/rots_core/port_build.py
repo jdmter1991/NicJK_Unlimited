@@ -251,6 +251,8 @@ def build(ported, name=None, title=None, checks=None, with_levels=True, drawn=No
     cape = native.CAPE_LINE if ported.facts['capes'] else ''
     files[folder + 'rots.cfg'] = (_fighter_text(texts['rots.cfg'], title, _stand_in(source, texts['rots.cfg'])) + cape).encode('latin1')
     files.update(computer_files(source, target, name, title, files[folder + 'sounds.cfg'].decode('latin1')))
+    if ported.settings['sabers']:
+        _own_sabers(files, target.fighter.hilts, ported.settings['sabers'])
     files.update(textures.result)
     if textures.texts:
         files[SHADERS % name] = '\n'.join(textures.texts).encode('latin1')
@@ -272,9 +274,19 @@ def _stand_in(source, text):
     return re.search(r'(?m)^standin (.+)$', text).group(1)
 
 
+def _own_sabers(files, hilts, sabers):
+    """Other lightsabers in the hands of the fighter, in the order of the different hilts of his class; the last one stands for the rest."""
+    usual = list(dict.fromkeys(native.hilt_name(hilt) + '_' + colour for hilt, colour in hilts))
+    for i, name in enumerate(usual):
+        word = re.compile(rb'(?<![\w])%s(?![\w])' % name.encode())
+        for path in files:
+            if path.endswith(('/rots.cfg', '.npc', '.bot')):
+                files[path] = word.sub(sabers[min(i, len(sabers) - 1)].encode('latin1'), files[path])
+
+
 def computer_files(source, target, name, title, sounds):
     """The model as an NPC and as a bot. Both hold the hilts of the class and wear what a player does who names no skin."""
-    hilts, voice = native.BODIES[target.fighter.body].hilts, (sounds.split() or ['kyle'])[0]
+    hilts, voice = target.fighter.hilts, (sounds.split() or ['kyle'])[0]
     skin = '|'.join(re.sub(r'^model_|\.skin$', '', n) for n in source.first_skins())
     skin = '' if skin == 'default' else skin
     called = re.sub(r'[\\;%]', ' ', title)[:MOST_BOT_NAME].strip() or name          # these letters mean something in the game's lists

@@ -9,9 +9,9 @@ HEALTH = 300                                           # like Alora and Tavion
 LIGHT = 'HEAL TELEPATHY PROTECT ABSORB SEE'.split()
 DARK = 'GRIP LIGHTNING RAGE DRAIN'.split()
 BOTH = 'LEVITATION SPEED PUSH PULL SABERTHROW SABER_DEFENSE SABER_OFFENSE'.split()
-SITH = {'dooku', 'darthvader', 'grievous'}
+SITH = {'dooku', 'darthvader', 'grievous', 'palpatine_grey'}
 NO_FORCE = {'grievous'}                                # he knows no Force powers; the saber and his leaps are his
-STYLES = {'dooku': (4, 5), 'darthvader': (3, 4), 'yoda': (1, 2), 'mace': (3, 2)}       # single blades; the others: 2, 1, 3
+STYLES = {'dooku': (4, 5), 'darthvader': (3, 4), 'yoda': (1, 2), 'mace': (3, 2), 'palpatine_grey': (5, 1)}       # single blades; the others: 2, 1, 3
 
 
 def model_name(body):

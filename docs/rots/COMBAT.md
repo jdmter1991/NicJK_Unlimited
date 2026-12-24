@@ -25,11 +25,15 @@ Nothing is decided by chance for a player: no roll whether a blow hits, none whe
 | In the air | Own moves; the strong one can end in a shock wave when he lands |
 
 **Hits** (`Swing_Test` and what follows in `bg_rots_rules.c`): blade, fists and feet are capsules that the sequence switches on for some
-frames. One switching on hits each victim once. The attack against the place of the hit, the class and the state of the victim gives reaction,
+frames. One switching on hits each victim once, and a charged blow or a later blow of the same move has its own power and damage. The attack against the place of the hit, the class and the state of the victim gives reaction,
 damage and knock back from the tables of the original (`r_*.csv`, then `b_*.csv`).
 
 **The stick** counts from 40 percent of its way on, and then in every direction it leans to, however little: half pushed, the fighter does the same as
-with the stick at the edge. A key is a stick at the edge.
+with the stick at the edge. A key is a stick at the edge. The direction of the stick against the body counts from the heading that the body has after the
+turn of the same tick.
+
+**The target** goes from one move to the next only when the new blow really reaches him. A move out of range, or one that is no blow (most dodges), starts
+without a target: the fighter turns to the stick for that tick and looks for a target again in the next one.
 
 ## Defence
 
@@ -80,10 +84,10 @@ The meter fills by 31 a second. In a duel push, grip, lightning, stun and saber 
 
 | Power | Rule |
 |---|---|
-| Push | Everybody within 600 units in front, later the farther he stands; damage and way fall with the distance (four steps). A pushed fighter does not hurt the one who pushed him |
-| Grip | Keep the push pressed; 200 Force a second; ends with a throw. The victim gets free with eight presses |
-| Stun, lightning | Stun: up to five targets, who stand helpless after 1.5 seconds. Lightning: jumps on to a second and a third one, each time with half the strength |
-| Saber throw | Up to 720 units, comes back faster; a block stops it from any side |
+| Push | Everybody within 600 units in front, later the farther he stands; damage and way fall with the distance (four steps). A pushed fighter does not hurt the one who pushed him. Who raises his block after the push has been sent can still hold it off. Yoda's push is a ball that flies 450 units a second and has reactions of its own |
+| Grip | Keep the push pressed; 200 Force a second. Somebody has to stand within 90 degrees of the front. He is lifted by 36 units; the end is a throw 360 units far (Grievous flies 180). The victim gets free with eight presses |
+| Stun, lightning | Stun: up to five targets, who stand helpless after 1.5 seconds; when all of them are stunned it ends by itself. Lightning: jumps on to a second and a third one, each time with half the strength |
+| Saber throw | Up to 720 units, comes back faster; the target has to be within 120 degrees of the front; a block stops it from any side |
 | Heal | 200 Force a second for 105 health |
 | Defence | Holding block opens a defence against all of them, for 10 Force and then 50 a second |
 
@@ -94,7 +98,7 @@ block stops him. After ten seconds without a hit it falls. `g_rotsRating 0` swit
 
 ## Fighters
 
-Ten classes with their own sequences, tables and limits: Anakin, Obi-Wan, old Obi-Wan, Dooku, Mace, Yoda, Grievous (four blades, no Force powers), Vader, Serra
+Ten classes with their own sequences, tables and limits: Anakin, Obi-Wan, old Obi-Wan, Dooku, Mace, Yoda, Grievous (four blades, no Force powers; his meter pays for the blaster, 200 a shot or 300 charged, for the charge, 200 a second, and for four arms, 120 a second), Vader, Serra
 (two blades) and Cin Drallig. Yoda has no parry before the blow arrives in the original either; his block shows only when he is struck. The body is separate from the class: the
 file `rots.cfg` of a model names the class (see [FORMATS.md](FORMATS.md)), so ported models fight like any of the ten.
 
@@ -116,8 +120,36 @@ These points are not in the original, or are not known for certain:
   (15 of 15 recordings), and a kick after a counter shunt can pass beside him. NicJK measures hands and feet against the whole body, as both games do
   with blades. So Vader's grapple works; nearly everywhere else the result is the same.
 * **Yoda in a duel.** The original has no duels with Yoda. Its doubled damage of duels does not know his class; in NicJK it holds for him as for everybody.
+* **Grievous' blaster.** The bolts leave the muzzle of the gun, about 50 units in front of him, and take 40, charged 120, in a duel. In the original the first
+  light bolt misses somebody who stands 300 units away and the second or third hits; in NicJK the first one hits. Why is not known.
+* **A leash.** The original never lets the two fighters of a duel get further than about 445 units from each other. NicJK does not hold anybody back.
+* **Two bodies in a move for two.** The original draws the victim to his place with a physical joint, so he sways for some ticks. NicJK puts him there at once.
 * **Shots of JA.** Which weapons count as heavy (only the super deflection turns them), and that a super deflection doubles the damage of the shot.
 * **Effects.** When and where something is to be seen or heard comes from the original's moves; what it is comes from JA and NicJK: blades,
-  trails, sparks, lightning, sounds. The time never slows down, and the view stays your own. `rots_shows` lists what is shown otherwise.
+  trails, sparks, lightning, sounds. The shield of the Force defence is the blue shell of Absorb, that of the super deflection the green one of
+  Protect. Without enough Force the hand glows for a moment, and your own Force bar flashes. The time never slows down, and the view stays
+  your own. Also left out: the shake of the pad, eyes that close, trails behind feet, limbs that a finishing move cuts off, the small flashes
+  between two locked sabers, the servos of Grievous. `rots_shows` lists every order and what becomes of it.
 * **Open.** The damage type of shock waves, how much knock back a push gives beside its speed, and the chance with which the original's own opponents
   break free of a grip.
+
+## The fighters whom only the computer plays in the original
+
+Two Jedi Knights (`rots_jdknight_a`, `rots_jdknight_b`), the Padawan (`rots_padwfem`), the Sentinel (`rots_jdsniper`) and the Brute with his
+double-bladed lightsaber (`rots_jdbrute_b`), and the MagnaGuard with his electrostaff (`rots_grievbguard`) can be chosen like the others. Bodies, animations, attacks, combinations, damage and reactions are
+theirs from the original. The Knight and the Brute also break out with an attack of their own after blocking too much (two blocks in quick succession). Different from the original:
+
+* **Health and Force are 1000**, as those of the other fighters. In the original the Jedi have 65 (Padawan), 100, 120 and 220 (Brute) and fall after a few hits.
+* They were not recorded in the original, so nothing here has been compared with it while it runs.
+* They have fewer moves than the heroes: one or two combinations each and no charged attacks.
+* The Brute's two blades count as one long one from tip to tip.
+* The MagnaGuard's staff glows at its ends with two short purple blades of Jedi Academy. He has 1000 health in the original too when a
+  player leads him, and no Force powers. Left out: climbing walls and ceilings, and the attacks that two guards do together.
+* The menu of the original has no picture of them; theirs are drawn from the models.
+
+## Two fighters that the original does not have
+
+`CinDralligDark` and `Chancellor` are made by NicJK from moves of the original (`tools/rots/rots_core/xbe/variants.py`); no recording of the
+original can confirm them. `CinDralligDark` is Cin Drallig with lightning in place of stun. The Chancellor (`rots_palpatine_grey`) fights the
+same way, and his charged fast attack while he moves forward is Anakin's leap with a turn;
+standing he has the quick strikes. The game has a body and a class for Palpatine, but that class cannot attack.

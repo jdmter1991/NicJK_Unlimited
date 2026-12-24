@@ -143,8 +143,12 @@ class Cape:
         moves = self._clip(clip, ticks)
         if moves is None:
             step = float(ticks[1] - ticks[0]) / 60 if len(ticks) > 1 else 1.0
-            speed = np.gradient(ground[:, :2], axis=0) / step if ground is not None and len(ground) > 2 else np.zeros((len(final), 2))
-            self.hang(final, step, np.concatenate([speed, 0 * speed[:, :1]], 1))
+            speed = np.zeros((len(final), 3))
+            if ground is not None and len(ground) > 2:
+                ahead, left = (np.gradient(ground[:, :2], axis=0) / step).T
+                c, s = np.cos(np.radians(ground[:, 3])), np.sin(np.radians(ground[:, 3]))      # the frames look ahead all the time
+                speed[:, 0], speed[:, 1] = c * left - s * ahead, -(c * ahead + s * left)       # x to the left, y backwards
+            self.hang(final, step, speed)
             return None
         goals = self.carry.places(self._drawn(moves).reshape(-1, 3)).reshape(len(final), -1, 3)
         chest, off = final[:, self.fighter.humanoid.number['thoracic']], 0
@@ -156,9 +160,10 @@ class Cape:
         return float(np.percentile(np.linalg.norm(off + (1 - whole) * self.rest - goals, axis=2), 90))
 
     # ------------------------------------------------------------------------------------------------ without a clip
-    def hang(self, final, step, speed=None):
+    def hang(self, final, step, speed=None, ends=False):
         """Lets the cape hang in frames that follow each other. final [frames, bones, 3, 4] is changed; step: seconds
-        between two of them; speed [frames, 3]: how the fighter goes beside what the frames show"""
+        between two of them; speed [frames, 3]: how the fighter goes beside what the frames show; ends: it hangs still at
+        both ends, because other frames go on from there that do not know how fast these are"""
         number, joints = self.fighter.humanoid.number, self.fighter.rest.joints
         chest = final[:, number['thoracic']]
         hinge = np.einsum('fij,j->fi', chest[..., :3], self.hinge) + chest[..., 3]
@@ -166,6 +171,9 @@ class Cape:
         if len(hinge) > 2:
             goes = goes + np.gradient(hinge, axis=0) / step
             goes = smooth(goes, 0.06 / step)
+            if ends:
+                time = np.arange(len(goes)) * step
+                goes = goes * np.minimum(np.minimum(time, time[::-1]) / 0.1, 1)[:, None]
         wind = -WIND * goes
         wind *= np.minimum(1, MOST_WIND / np.maximum(np.linalg.norm(wind, axis=1, keepdims=True), 1e-9))
         pull = np.einsum('fji,fj->fi', chest[..., :3], wind + [0, 0, -1.0])          # as the chest sees it
@@ -242,11 +250,17 @@ class Cape:
     def stock(self, packed, lines):
         """Jedi Academy's own frames with a cape that hangs: only the two bones change. packed [frames, bones, 7] u16,
         lines {name: (first, count, loop, rate)}"""
-        cuts, rates, goes = {0, len(packed)}, np.full(len(packed), 20.0), np.zeros((len(packed), 3))
-        for name, (first, count, _, rate) in lines.items():
+        cuts, rates, goes, loops = {0, len(packed)}, np.full(len(packed), 20.0), np.zeros((len(packed), 3)), set()
+        for name, (first, count, loop, rate) in sorted(lines.items(), key=lambda line: -('BACK' in line[0])):     # forwards counts where both share frames
             if count > 0 and first + count <= len(packed):
                 cuts |= {first, first + count}
                 rates[first:first + count] = max(abs(rate), 5)
+                loops |= {(first, first + count)} if loop == 0 and count > 2 else set()
+        for one in sorted(loops, key=lambda one: one[0] - one[1]):         # a loop is not cut by what shares its frames
+            if one in loops:
+                loops -= {other for other in loops if other != one and other[0] < one[1] and other[1] > one[0]}
+                cuts -= set(range(one[0] + 1, one[1]))
+                cuts |= set(one)
                 way = next((way for pattern, way in GOES if pattern.match(name)), None)
                 if way:
                     goes[first:first + count] = way[1], -way[0], 0
@@ -258,7 +272,13 @@ class Cape:
             start = mine[0][0]
             final = self.fighter.unpacked(packed[start:mine[-1][1]])
             for first, end in mine:
-                self.hang(final[first - start:end - start], 1 / rates[first], goes[first:end])
+                move = final[first - start:end - start]
+                if (first, end) in loops:                                      # its end goes on with its beginning
+                    three = np.concatenate([move] * 3)
+                    self.hang(three, 1 / rates[first], np.concatenate([goes[first:end]] * 3))
+                    move[:, self.number] = three[len(move):2 * len(move), self.number]
+                else:
+                    self.hang(move, 1 / rates[first], goes[first:end], ends=True)
             for tail in self.number:
                 out[start:mine[-1][1], tail] = ghoul2.pack(multiply(invert(final[:, parents[tail]]), final[:, tail]))
         return out

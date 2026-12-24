@@ -305,6 +305,11 @@ class Writer:
         self.unset = True
         return self.expression(self._without_junk(value), place, kind, needs)
 
+    def _e_junk(self, value, place, kind, needs):
+        """A part of a state's own object that nobody ever writes; the objects lie in memory that begins with 0."""
+        self.unset = True
+        return self.expression(self._without_junk(value), place, kind, needs)
+
     def _without_junk(self, value):
         if value.__class__ is not Node or value.op not in ('partly', 'junk'):
             return value

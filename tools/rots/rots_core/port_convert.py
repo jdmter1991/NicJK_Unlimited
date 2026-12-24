@@ -19,6 +19,7 @@ SETTINGS = {
     'bones': {},               # {bone of the model: part of the body or bone of the game}
     'face': True,              # mouth, jaw and eyes move with the face of the original character
     'cape': 'auto',            # 'auto', 'off', or names of surfaces with commas
+    'sabers': [],              # names of lightsabers instead of those of the class, in the order of its different hilts
     'textures': 'keep',        # 'keep': shaders and textures stay in the pack of the model; 'copy': they come along
 }
 # Where a slider stands for a skeleton unless the user moves it. The shoulders of Serra are so narrow that a woman of Jedi Academy
@@ -41,6 +42,8 @@ def settings(**changes):
     for name in ('fit', 'turns', 'bones'):
         if not isinstance(out[name], dict):
             raise FormatError('%s: {name: value} expected, not %s' % (name, out[name]))
+    if not isinstance(out['sabers'], list) or not all(isinstance(n, str) and re.fullmatch(r'\w{1,63}', n, re.A) for n in out['sabers']):
+        raise FormatError('sabers: names as in the .sab files expected')
     if out['size'] is not None:
         out['size'] = _number(out['size'], 'size')
         if not 1 / MOST_SIZE <= out['size'] <= MOST_SIZE:

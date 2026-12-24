@@ -933,6 +933,9 @@ static void Show_Function( rotsRun_t *run, int number, const rotsCell_t *args, r
 		native->call( run, args, result );
 	} else if ( func->address == 0x2BCE70 ) {		// StartStun: whoever stays in its sequence has found somebody
 		result->i = 1;
+	} else if ( func->address == 0x173DD0 || func->address == 0x38A140 ) {		// Branch, ToState
+		run->leaves = 1;
+		run->leavesTo = func->address == 0x173DD0 ? (uint16_t)args[0].i : ROTS_NONE;
 	}
 }
 
@@ -2159,6 +2162,10 @@ int BG_RotsShowFrame( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *e
 		Run_Pass( &run, Step_Of( &player, i )->block, ROTSP_COUNT + i );
 		if ( next < 0 ) {
 			break;
+		}
+		Step_Ends( &player, Step_Of( &player, i ), &first, &last );
+		if ( frame != last ) {
+			return Show_Leaves( &run );
 		}
 		Step_Ends( &player, Step_Of( &player, next ), &first, &last );
 		if ( first != frame ) {

@@ -53,14 +53,18 @@ it takes. What was chosen, and why, stands in `profiles/ja_moves.json`; `python 
 
 * **Between two strokes** (`BOTH_T1_BR__L` and the like), into the first and out of the last one, Jedi Academy's frames would begin and end in
   other poses than the strokes beside them. They get the difference to the pose before them at their beginning and to the one after them at
-  their end, both faded over the length (`ja_blend.py`). Feet go to their new place and are lifted if it is far.
+  their end, both faded over the length (`ja_blend.py`). Feet go to their new place and are lifted if it is far, one after the other when both have
+  far to go. A knee keeps its angle against the foot below it. The body stays as near to the floor as the two strokes and Jedi Academy's
+  own frames are; between two strokes that are cut out of leaps it stays in the air.
 * **Getting up** begins as the fighter lies after his fall. His limbs are on the way of Jedi Academy after a quarter of the move; the side to
   which he lies changes more slowly.
 * **On the floor** nobody lies deeper than 3 units, an arm 4. The body is lifted for trunk, head and legs; an arm that is too deep is bent. Poses of two
-  pictures that were cut out of a leap are put down on their feet (`ja_floor.py`).
+  pictures that were cut out of a leap are put down until their lowest part is on the floor; those in which the fighter is head over heels are
+  not taken (`ja_floor.py`). Robes and capes are not counted, so a hem may lie deeper.
 * **Footsteps** are heard where the feet come down in the clip.
 * **NicJK's own moves:** the stances of Tavion and Desann, the guard of the block button and Yoda's special attack take the moves that this
-  fighter has for them. The five for ledges are the frames in `japro-assets.pk3`.
+  fighter has for them. The five for ledges are the frames in `japro-assets.pk3`. Yoda and Grievous do not have them: the engine
+  hangs everybody up as high as a grown man, and their hands would be far from the edge.
 
 ### What stays Jedi Academy's, and why
 
@@ -80,11 +84,12 @@ it takes. What was chosen, and why, stands in `profiles/ja_moves.json`; `python 
 
 Jedi Academy's skeleton has no bones for cloth. Two bones that move nothing there (`ltail`, `rtail`) carry the two halves of a cape. Where
 the original has an animation of the cape for a clip, they follow it. In all other clips and in Jedi Academy's own frames the cape hangs,
-swings back when the fighter runs, and stays outside the legs and above the floor. This costs no frames.
+swings back when the fighter runs, and stays outside the legs and mostly above the floor. This costs no frames.
 
 * Two stiff halves do not show folds. On average the cloth is 3 to 4 units away from the original's.
 * If the fighter crouches or lies, a stiff half cannot fall over him: it stands out behind, and in one frame of a hundred its hem dips into the
   floor.
+* With two sabers or a double-bladed one (Jedi Academy's own strokes) a half can jump to another place between two strokes.
 * The two bones belong to the legs. If legs and torso play different animations, the cape follows the legs.
 * Yoda's robe is no cape: it follows hips and thighs.
 
@@ -95,7 +100,7 @@ yourself. The table and the skeletons of the original are never written.
 
 **In the window:** tab "Characters", choose a body, the button "Jedi Academy", then "Which bones belong together". The first list says from which
 bone of the game a bone of Jedi Academy takes its turns, the second where the skin of each bone of the game goes. The number is how sure the tool is on its own; the mouse
-over a line shows the reason and marks the bones in the view. "Apply" makes the figure anew, "Start over" goes back to the table, "Keep" writes
+over a line shows the reason and marks the bones in the view. "Apply" makes the figure anew, "Start over" goes back to the table (then "Keep" writes that over what was kept before), "Keep" writes
 `ja_map_SET.json` into the folder of the export. The next export into that folder uses it.
 
 **With commands:**
@@ -144,15 +149,22 @@ What a move of Jedi Academy does with its clip stands in `profiles/ja_moves.json
 |---|---|---|
 | none | the new code, over the ground; a flight stays in the bones | strokes that are a real lunge, kicks, katas, rolls |
 | `lifted` | the new code, the height too | moves in which Jedi Academy lifts the player: the jump attack |
-| `physics` | nobody or Jedi Academy: the way is in the file only for information | running and jumping; strokes that are no lunge |
-| `way: bones` | the bones; the player stays where he is | the dead |
-| `way: home` | the bones, and they glide back before the end | pain and the gestures of the Force (push, pull, grip, lightning, drain, heal and the like) |
+| `physics` | nobody or Jedi Academy: the way is in the file only for information | running and jumping; strokes that are no lunge; victory poses that go farther than 48 units |
+| `way: turn` | the new code, over the ground; height and turns stay in the bones | the dead |
+| `way: home` | the bones, and they glide back before the end | pain and the gestures of the Force (push, pull, grip, lightning, drain, heal and the like); getting up with the Force, short victory poses |
+
+The game holds get-ups, victory poses and taunts by setting their timer anew in every frame. So nobody can tell how far they are, and no way over the
+ground can go with them.
 
 `Chooser.stays` decides for strokes. The player goes along if the way is 24 units or longer and the move is an attack or the way into or
 out of one, or if it is 6 units or longer and the feet slide less with the way than without it (`ja_root.slip`). Jedi Academy's own feet
 slide too, 7 units in a typical stroke. A blocked blow is no lunge.
 
-No way turns a living player: his view would turn with him.
+No way turns a player: his view would turn with him.
+
+**The dead.** The deaths of the original go 26 to 173 units, those of Jedi Academy stay where they are. So a death has a way over the ground like a
+lunge (only `ground`): the box goes along with the body, stops at a wall and falls over an edge. The height and the turning of the body
+stay in the bones.
 
 ## rootmotion.cfg
 
@@ -167,7 +179,7 @@ fighters. Without the file nothing changes, whatever the settings are.
 
 * `anim NAME SECONDS KEYS words`: an animation of Jedi Academy, the length of the original, the number of lines that follow.
 * Words: `ground`, `up`, `yaw` say what the way contains; `physics`: nobody makes it; `reach UNITS`: how far Jedi Academy's code takes the
-  player in this move (0: he stays), for `g_rootMotion 2`.
+  player in this move (0: he stays), for `g_rootMotion 2`. A second number is the height that he reaches there.
 * A key: part of the animation from 0 to 1, forward, left, up in units, turn to the left in degrees. All are measured from the place and the
   direction at the start. Between two keys the way is straight.
 * `//` begins a comment. An animation with mistakes or a name that the game does not know is left out.
@@ -179,22 +191,31 @@ mistakes; the game does not read it.
 ## In the game
 
 `bg_rootmotion.c` reads the file and measures steps; it keeps no state of a player. `PM_RootMotion` (`bg_pmove.c`) runs on the server and
-in the client's prediction with the same numbers. It looks at how far `legsTimer` ran down in this command, so the frame rate, `sv_fps`
-and `pmove_fixed` make no difference, and an animation that is cut off or started again needs no special care.
+in the client's prediction with the same numbers. It looks at which part of the animation `legsTimer` had reached before and after this
+command, so the frame rate, `sv_fps` and `pmove_fixed` make no difference to a way.
 
-* **Walls, steps, slopes:** the way becomes a velocity, and Jedi Academy's own collision code does the rest.
-* **Flights:** the way owns the height only while it rises. Once it falls, the player falls by the way or by gravity, whichever is faster,
-  until he stands on the ground. If he is still in the air when the way is over, he keeps his speed as after any jump. The landing is Jedi
-  Academy's. Landing at the height of the take-off does no damage.
-* **It ends** with the animation, on death, in a saber lock, on a vehicle, when somebody holds him or grips him, and while a blow throws
-  him back.
+* **Beside his own speed:** each step is a movement of its own and never becomes a part of the player's velocity. When the animation ends or is cut
+  off, the way ends too and nobody slides on. A jump pad, a push or a blow works as in Jedi Academy; what his own speed does in the direction of
+  the way is not made twice.
+* **Walls, steps, slopes:** Jedi Academy's own collision code does the rest.
+* **Flights:** the way owns the height only while it rises, and until his head hits a roof. Then the player falls by the way or by gravity, whichever
+  is faster, until he stands on the ground. Landing at the height of the take-off does no damage. Jedi Academy starts the jump attack in the
+  air and the original on the ground: if the clip rises late, he comes down first and leaps then.
+* **Edges:** without ground under him he falls and flies on as fast as the way was, but not faster than he runs.
+* **It ends** with the animation, in a saber lock, on a vehicle, when somebody holds him or grips him, and while a blow throws
+  him back (the way of a death goes on). In water he swims.
+* **Held poses:** taunts, victory poses and getting up are held by a timer that the game sets anew in every frame. No way is made there, so
+  these animations must keep theirs in the bones.
 * **Keys:** whoever presses a movement key during a stroke walks as in Jedi Academy; the way is for a player who stands. In rolls, katas and
   the lunge the game itself writes the keys, so the way goes on.
 * **Races** never use it.
 
 Players, bots and computer-controlled characters are treated alike. A client learns from the server that its own player has such ways: `rm` in
-the player's settings (`ClientUserinfoChanged`), and the 12th number of `njkx` in the server's settings holds `g_rootMotion`. So a server without the
-files, or an older one, is predicted correctly too: nobody makes a way.
+the player's settings (`ClientUserinfoChanged`), a number made from the text of the server's file, and the 12th number of `njkx` in the server's settings holds `g_rootMotion`. So a server without the
+files, or an older one, is predicted correctly too: nobody makes a way. If the client's file is another one than the server's, his own moves
+stutter and the console says so once: everybody needs the same export.
+
+Under the JK2 1.02 saber system (`g_jk2_102sabersystem`) nobody makes a way, as with `g_rootMotion 0`.
 
 ### g_rootMotion
 
@@ -205,7 +226,7 @@ shorter or longer than those. The host decides:
 |---|---|
 | 0 | off: only Jedi Academy's code moves players. Feet slide in long strokes |
 | 1 | the way of the original (default) |
-| 2 | the way of the original, stretched to the distance of Jedi Academy in the moves named above, so that nobody gains or loses reach |
+| 2 | only in the moves named above, stretched to the distance of Jedi Academy; in all others the player stays where Jedi Academy leaves him, so that nobody gains reach. Feet slide in long strokes. The dead go their way |
 
 The setting can be changed while the game runs. It never adds one way to the other.
 
@@ -222,8 +243,7 @@ third column works as before. The number counts for the server and for the predi
 classes, with the JK2 1.02 saber system or for the original bodies (`rots_yoda` without `_ja`), which have their own.
 
 A hit has to cross the box first and then the model. So a part of the body outside the box cannot be hit: a blade that Grievous holds high,
-Yoda at the top of a flight that is in the bones, and a dead body that fell far from its place: some deaths of the original end 173 units
-from where the box stays. The width stays 30 units for everybody.
+or Yoda at the top of a flight that is in the bones. The width stays 30 units for everybody.
 
 Computer-controlled characters take the height of their box from `height` and `crouchheight` of their `.npc` file, not from this column. The
 export writes them there from the same number. Their eyes stay 36 units above the middle as in Jedi Academy.

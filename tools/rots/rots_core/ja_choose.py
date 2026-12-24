@@ -22,6 +22,8 @@ LENGTHS = {'quickest': 1 / SLOWEST, 'slowest': 1 / QUICKEST}
 FAR = 42.0                      # units: a piece whose blade is farther from JA's on average is no match
 STEP = 20.0                     # units: a longer way during a swing counts against the piece
 GESTURES = re.compile(r'BOTH_(PAIN|DEATH_LYING|MINDTRICK|CHOKE|FORCE_?(PUSH|PULL|GRIP|LIGHTNING|2HANDED|HEAL|RAGE|DRAIN|ABSORB|PROTECT))')       # they must not push the player
+HELD = re.compile(r'BOTH_(FORCE_GETUP|VICTORY|SHOWOFF|\w*TAUNT)')      # the engine holds them without saying how far they are: no way can go with them
+NEAR = 48.0                     # units: so far a body may step out of the player's box and come back
 NO_SWINGS = re.compile(r'atkdf|attempt|attmpt|atmpt|grapple|inair|_land|trip|kick|rndhse|valor_superpush|test')
 BLOCKS = re.compile(r'(alt)?block\d?_|blore|superdeflect')
 HARD_BLOCKS = re.compile(r'blore2|block2')
@@ -134,7 +136,7 @@ OWN = {
                ('DEATH17 DEATH18 DEATH19', '', None, '')],
     'dooku': [('A2_SPECIAL', 'atk_focus_whirlwind', {}, 'his whirlwind'), ('A3_SPECIAL', 'atk_focus_groundblast', {}, 'his blow into the ground')],
     'mace': [('A3_SPECIAL', 'atk_ssl', {}, 'the longest of his strokes, with a leap'),
-             ('FORCELEAP2_T__B_', 'atk_special1', {'lifted': True}, 'his own leap attack; its whole way is in rootmotion.cfg')],
+             ('FORCELEAP2_T__B_', 'atk_special1', {'lifted': True, 'physics': True}, 'his own leap attack; it hardly leaves the ground, so Jedi Academy makes the leap')],
     'cin': [('A2_SPECIAL', 'atk_valor_speedstrikes', {}, 'his row of quick strokes'), ('A3_SPECIAL', 'mace:atk_ssl', {}, 'the longest of his strokes, with a leap')],
     'vader': [('A2_SPECIAL', 'atk_valor', {}, 'his own great attack')],
     'serra': [('SABERDUAL_STANCE', 'nav_idle', {'loop': True}, GUARD), ('RUN_DUAL', 'nav_run', {'loop': True, 'steps': True, 'physics': True, 'pace': RUN}, 'the run'),
@@ -183,7 +185,7 @@ OWN = {
                  ('FLIP_R', 'gbguard:nav_jump_right', {'from': 14, 'to': 58, 'physics': True, 'lifted': True}, 'the flip of the guards, who are of his size')],
 }
 
-Track = namedtuple('Track', 'path ground air kind ticks hands feet')
+Track = namedtuple('Track', 'path ground air kind ticks hands feet upright')
 
 
 def track(fighter, name):
@@ -192,7 +194,9 @@ def track(fighter, name):
         points = fighter.rest.carry[side + 'talus'].places(fighter.mover.soles[side][0])
         foot = clip.final[:, fighter.humanoid.number[side + 'talus']]
         feet.append((foot[:, :, :3] @ points.T).swapaxes(1, 2) + foot[:, None, :, 3] + [0, 0, native.FLOOR])
-    return Track(ja_match.path(fighter, clip.final), clip.ground, clip.air, clip.kind, clip.ticks, clip.hands, np.stack(feet, 1))
+    head, hips = (clip.final[:, bone, 2, :3] @ fighter.rest.joints[bone] + clip.final[:, bone, 2, 3] for bone in map(fighter.humanoid.number.get, ('cranium', 'pelvis')))
+    length = np.linalg.norm(np.subtract(*(fighter.rest.joints[fighter.humanoid.number[bone]] for bone in ('cranium', 'pelvis'))))
+    return Track(ja_match.path(fighter, clip.final), clip.ground, clip.air, clip.kind, clip.ticks, clip.hands, np.stack(feet, 1), (head - hips) / length)
 
 
 def tracks(fighter, progress=print):
@@ -276,7 +280,8 @@ class Chooser:
         start, end = quarters[:2], quarters[3:]
         first, last = 2 * swing.first, 2 * (swing.first + swing.count - 1)
         for name, at in (('BOTH_B%d_%s___' % (style, start), first), ('BOTH_D%d_%s___' % (style, end), last - 2)):
-            if name in self.stock:                     # Jedi Academy plays the start poses backwards, out of the stroke
+            if name in self.stock and self.tracks[swing.clip].upright[at // 2:at // 2 + 2].min() > 0.3:     # not head over heels
+                # Jedi Academy plays the start poses backwards, out of the stroke
                 back = {'back': True} if self.stock[name][3] < 0 else {}
                 self.moves.setdefault(name, dict(clip=swing.clip, **{'from': at, 'to': at + 2}, **back, why='the %s of the swing %s' % ('start' if at == first else 'end', quarters)))
         for name, at, to in (('BOTH_S%d_S%d_%s' % (style, own, start), max(first - self.ticks('BOTH_S%d_S%d_%s' % (style, own, start), 1.4), 0), first),
@@ -333,8 +338,14 @@ class Chooser:
         if options.get('to', 0) > last:
             options['to'] = last
         out.update(options)
-        if track.kind in ('controller', 'hybrid') and (dead or GESTURES.match(name)):
-            out['way'] = 'bones' if dead else 'home'
+        if track.kind in ('controller', 'hybrid'):
+            far = np.linalg.norm(track.ground[:, :2], axis=1).max()
+            if dead:
+                out['way'] = 'turn'
+            elif GESTURES.match(name) or HELD.match(name) and far <= NEAR:
+                out['way'] = 'home'
+            elif HELD.match(name):
+                out['physics'] = True
         if pace:
             speed = np.linalg.norm(track.ground[-1, :2]) / ((len(track.ground) - 1) / 30)
             out['speed'] = round(float(np.clip(pace / speed, 0.7, 1.35)), 2)

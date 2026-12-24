@@ -2399,6 +2399,7 @@ void WP_SetSaber( int entNum, saberInfo_t *sabers, int saberNum, const char *sab
 	}
 #if defined(_GAME) || defined(_CGAME)
 	if ( JK2SABER() && saberNum == 0 && entNum < MAX_CLIENTS
+		&& Q_stricmpn( saberName, "rots_", 5 )	// a ROTS fighter has rules of his own; G_RotsBeforeSpawn keeps such hilts from others
 		&& ( sabers[0].numBlades > 1 || ( sabers[0].saberFlags & SFL_TWO_HANDED ) ) )
 	{ // JK2 1.02 had one single-bladed saber: a staff or two-handed main-hand hilt is kept, with its first blade only,
 	  // held as a single saber (server and every client load it the same way, so the blade drawn is the blade that hits)

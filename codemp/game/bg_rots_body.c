@@ -34,6 +34,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 static rotsBody_t	bodies[MAX_BODIES];
 static int			numBodies;
+static byte			skeletons[MAX_BODIES];		// 0 = not looked up yet, 1 = there, 2 = missing
 
 // models that are no such body, so that each is looked up on the disc only once
 static char			strangers[MAX_STRANGERS][MAX_QPATH];
@@ -155,6 +156,43 @@ const rotsBody_t *BG_RotsBody( const char *modelName )
 		Q_strncpyz( strangers[numStrangers++], folder, sizeof( strangers[0] ) );
 	}
 	return body;
+}
+
+static qboolean File_Read( const char *path, char *out, int size )
+{
+	fileHandle_t	f = 0;
+	int				len = trap->FS_Open( path, &f, FS_READ );
+
+	if ( !f )
+	{
+		return qfalse;
+	}
+	if ( len >= size && size )
+	{
+		trap->FS_Read( out, size, f );
+	}
+	trap->FS_Close( f );
+	return (qboolean)( len >= size );
+}
+
+qboolean BG_RotsBody_HasSkeleton( const rotsBody_t *body )
+{
+	const int	i = body - bodies;
+	char		head[8 + 2 * MAX_QPATH];			// ident, version, name of the model, name of the skeleton
+
+	if ( !skeletons[i] )
+	{
+		skeletons[i] = 2;
+		if ( File_Read( va( "models/players/%s/model.glm", body->folder ), head, sizeof( head ) ) )
+		{
+			head[sizeof( head ) - 1] = '\0';
+			if ( File_Read( va( "%s.gla", head + 8 + MAX_QPATH ), NULL, 0 ) )
+			{
+				skeletons[i] = 1;
+			}
+		}
+	}
+	return (qboolean)( skeletons[i] == 1 );
 }
 
 /*

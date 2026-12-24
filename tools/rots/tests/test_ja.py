@@ -297,17 +297,27 @@ class Files(unittest.TestCase):
         high.low = True
         self.assertIn('up', ja.root_entry('BOTH_A', entry, high, 0, 29)[0][2])                     # the controller lifts
 
-    def test_the_dead_and_the_hurt_do_not_push_the_player(self):
+    def test_the_hurt_stay_where_they_are(self):
         fallen, stands = clip(kind='controller'), np.zeros((30, 1, 3, 4))
         fallen.final = stands
         self.assertIsNone(ja.in_the_bones({'clip': 'probe'}, fallen, 0, 29))
-        self.assertIsNone(ja.in_the_bones({'clip': 'probe', 'way': 'bones'}, clip(kind='bones'), 0, 29))
-        for way, end in ('bones', -100), ('home', 0):
-            entry = {'clip': 'probe', 'way': way}
-            self.assertEqual(ja.root_entry('BOTH_DEATH1', entry, fallen, 0, 29), [])
-            self.assertAlmostEqual(ja.in_the_bones(entry, fallen, 0, 29)[-1, 0, 1, 3], end)
-        lies = ja.in_the_bones({'clip': 'probe', 'way': 'bones'}, fallen, 29, 29)                  # BOTH_DEAD1 after BOTH_DEATH1
-        self.assertAlmostEqual(lies[0, 0, 1, 3], -100)
+        entry = {'clip': 'probe', 'way': 'home'}
+        self.assertIsNone(ja.in_the_bones(entry, clip(kind='bones'), 0, 29))
+        self.assertEqual(ja.root_entry('BOTH_PAIN1', entry, fallen, 0, 29), [])
+        self.assertAlmostEqual(ja.in_the_bones(entry, fallen, 0, 29)[-1, 0, 1, 3], 0)
+
+    def test_the_way_of_the_dead(self):
+        """The code makes it over the ground, the bones turn him, and he lies then as he fell."""
+        fallen, entry = clip(kind='controller', way=track(50, yaw=40, ticks=30)), {'clip': 'probe', 'way': 'turn'}
+        fallen.final = np.repeat(np.eye(3, 4)[None, None], 30, 0)
+        (_, way, parts, physics, _), = ja.root_entry('BOTH_DEATH1', entry, fallen, 0, 29)
+        self.assertEqual((parts, physics), (['ground'], False))
+        self.assertAlmostEqual(np.linalg.norm(way[-1, :2]), np.linalg.norm(fallen.ground[-1, :2]))
+        falls, lies = ja.in_the_bones(entry, fallen, 0, 29), ja.in_the_bones(entry, fallen, 29, 29)
+        np.testing.assert_allclose(lies[0], falls[-1])
+        self.assertAlmostEqual(np.degrees(np.arctan2(lies[0, 0, 1, 0], lies[0, 0, 0, 0])), 40)
+        self.assertEqual(np.abs(lies[0, 0, :, 3]).max(), 0)
+        self.assertEqual(ja.root_entry('BOTH_DEAD1', entry, fallen, 29, 29), [])
 
     def test_a_box_of_his_own_is_in_the_file_for_npcs(self):
         self.assertNotIn('height', ja_files.npc_file('obi'))
@@ -377,6 +387,12 @@ class Profiles(unittest.TestCase):
                 self.assertTrue(entry['clip'] and entry['why'], where)
                 self.assertLessEqual(entry.get('from', 0), entry.get('to', 1 << 20), where)
 
+    def test_the_words_of_the_dead(self):
+        for name, plan in ja.MOVES['sets'].items():
+            for move, entry in plan['moves'].items():
+                if re.match('BOTH_DEA(D|TH)[0-9]', move):
+                    self.assertIn(entry.get('way'), (None, 'turn'), (name, move))
+
     def test_every_body_belongs_to_one_set(self):
         bodies = [b for plan in ja.MOVES['sets'].values() for b in plan['bodies']]
         self.assertEqual(sorted(bodies), sorted(native.BODIES))
@@ -440,6 +456,15 @@ class RealData(unittest.TestCase):
             with mock.patch('sys.stderr'):
                 self.assertNotEqual(rots.main(command), 0)
             self.assertFalse(os.path.exists(os.path.join(folder, 'new')))
+
+    def test_no_way_for_what_the_engine_holds(self):
+        """It sets the timers of these poses anew in every frame, so it cannot know how far they are."""
+        for name, fighter in self.fighters.items():
+            for move, entry in fighter.moves().items():
+                if re.match('BOTH_(FORCE_GETUP|VICTORY|SHOWOFF|ENGAGETAUNT)', move):
+                    clip = fighter.convert(*ja.clip_key(entry))
+                    for way in ja.root_entry(move, entry, clip, *ja.piece(entry, clip)):
+                        self.assertTrue(way[3], (name, move))
 
     def test_everyone_stands_on_the_floor(self):
         """Clips of people on the short legs of Yoda, too: the lowest point of the mesh in the guard, in strokes, in the run."""

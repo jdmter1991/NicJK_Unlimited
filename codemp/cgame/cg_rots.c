@@ -237,25 +237,29 @@ THE OTHERS, AS THE OWN FIGHTER SEES THEM
 */
 
 // cg_forceModel changes the body that is shown, not the one that says how he fights.
+static const rotsBody_t *Body_OfPath( const char *path )
+{	// models/players/<name>/model.glm
+	return Q_stricmpn( path, "models/players/", 15 ) ? NULL : BG_RotsBody( path + 15 );
+}
+
+// An NPC whose skeleton is not installed is shown as the character that his rots.cfg names, like a player.
+void CG_RotsNPCModel( char *path, int size )
+{
+	const rotsBody_t	*body = Body_OfPath( path );
+
+	if ( body && !BG_RotsBody_HasSkeleton( body ) )
+	{
+		Com_sprintf( path, size, "models/players/%s/model.glm", body->standIn );
+	}
+}
+
 static const rotsBody_t *Body_Of( const centity_t *cent, qboolean shown )
 {
 	if ( cent->currentState.eType == ET_NPC )
-	{	// models/players/<name>/model.glm
-		const char	*path = CG_ConfigString( CS_MODELS + cent->currentState.modelindex );
-		char		name[MAX_QPATH];
-		char		*end;
+	{
+		const rotsBody_t	*body = Body_OfPath( CG_ConfigString( CS_MODELS + cent->currentState.modelindex ) );
 
-		if ( Q_stricmpn( path, "models/players/", 15 ) )
-		{
-			return NULL;
-		}
-		Q_strncpyz( name, path + 15, sizeof( name ) );
-		end = strchr( name, '/' );
-		if ( end )
-		{
-			*end = '\0';
-		}
-		return BG_RotsBody( name );
+		return ( body && shown && !BG_RotsBody_HasSkeleton( body ) ) ? NULL : body;
 	}
 	if ( cent->currentState.eType != ET_PLAYER || cent->currentState.number >= MAX_CLIENTS )
 	{
@@ -1487,13 +1491,17 @@ static void Aim_Lightning( centity_t *cent )
 {
 	const int		target = cent->currentState.lookTarget;
 	const centity_t	*other = target >= 0 && target < ENTITYNUM_WORLD ? &cg_entities[target] : NULL;
-	vec3_t			way, angles;
+	vec3_t			way, angles, hand;
 
 	VectorSet( angles, 0.0f, cent->lerpAngles[YAW], 0.0f );
 	if ( other && other->currentValid )
 	{
-		VectorSubtract( other->lerpOrigin, cent->lerpOrigin, way );
-		way[2] -= 12.0f;		// from the hand to the chest
+		// from the hand at the end of the arm to the chest, which a body under current holds lower
+		AngleVectors( angles, hand, NULL, NULL );
+		VectorMA( cent->lerpOrigin, 28.0f, hand, hand );
+		hand[2] += 24.0f;
+		VectorSubtract( other->lerpOrigin, hand, way );
+		way[2] += 8.0f;
 		if ( VectorLengthSquared( way ) > 1.0f )
 		{
 			vectoangles( way, angles );

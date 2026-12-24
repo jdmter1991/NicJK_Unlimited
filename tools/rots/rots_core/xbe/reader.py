@@ -21,7 +21,7 @@ SCHEMA = 2
 PASSES = ('start', 'leave', 'end', 'frames')
 VARIABLE_TYPES = {'who': 'i32', 'seq': 'i32', 'dir': 'f32'}
 _FRAME = r'(-?\d+|last(?:-\d+)?)'
-_STEPS = (('range', re.compile(_FRAME + r'(?:\.\.' + _FRAME + ')?$')), ('var', re.compile(_FRAME + r'\.\.' + _FRAME + r' var$')),
+_STEPS = (('range', re.compile(_FRAME + r'(?: ?\.\. ?' + _FRAME + ')?$')), ('var', re.compile(_FRAME + r'\.\.' + _FRAME + r' var$')),
           ('repeat', re.compile(_FRAME + r' rep (\d+)$')), ('tween', re.compile(_FRAME + r'\[(\d+)\]' + _FRAME + '$')))
 
 
@@ -149,7 +149,8 @@ class Reader:
         where, events = 'sequence %s (%X)' % (first.name, function), []
         steps = [text for code, text in first.events if code >= 0]
         codes = [code for code, _ in first.events if code >= 0]
-        for on, code in [(on, on) for on in PASSES] + list(enumerate(codes)):
+        passes = [(on, on) for on in PASSES] + list(enumerate(codes))
+        for on, code in passes if not first.name.startswith(self.known.never) else ():
             events += [{'on': on, **item} for item in self.code.read('%s, %s' % (where, on), function, code)]
         others = [pair for pair in used if not self._same_object(layout, layouts[pair[0]])]
         used = [pair for pair in used if pair not in others]

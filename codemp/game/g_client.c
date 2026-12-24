@@ -2593,6 +2593,7 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 		className[MAX_QPATH] = { 0 }, color1[MAX_QPATH] = { 0 }, color2[MAX_QPATH] = { 0 }, cp_sbRGB1[MAX_QPATH] = { 0 }, cp_sbRGB2[MAX_QPATH] = { 0 }, cp_cosmetics[MAX_QPATH] = { 0 };
 	qboolean	modelChanged = qfalse;
 	gender_t	gender = GENDER_MALE;
+	const bgRootSet_t	*rootMotion;
 
 	trap->GetUserinfo(clientNum, userinfo, sizeof(userinfo));
 
@@ -3002,8 +3003,9 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 	Q_strcat(buf, sizeof(buf), va("t\\%i\\", client->sess.sessionTeam));
 	Q_strcat(buf, sizeof(buf), va("model\\%s\\", model));
 	G_AnimRemap_SetClientModel(clientNum, model);
-	if (BG_RootMotion_ClientSet(clientNum, model))
-		Q_strcat(buf, sizeof(buf), "rm\\1\\"); // this server has the ways of the model's animations: the client may predict them
+	rootMotion = BG_RootMotion_ClientSet(clientNum, model);
+	if (rootMotion)
+		Q_strcat(buf, sizeof(buf), va("rm\\%i\\", BG_RootMotion_Sum(rootMotion))); // this server has the ways of the model's animations: the client may predict them
 	if (gender == GENDER_FEMALE)	Q_strcat(buf, sizeof(buf), va("ds\\%c\\", 'f'));
 	else							Q_strcat(buf, sizeof(buf), va("ds\\%c\\", 'm'));
 	Q_strcat(buf, sizeof(buf), va("st\\%s\\", client->pers.saber1));

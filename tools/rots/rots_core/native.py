@@ -13,9 +13,11 @@ character are left out; the combat code moves the player with them.
   scripts/rots_dooku.bot          the character as a bot
   ext_data/sabers/, shaders/, gfx/rots/shine_*.png
 """
+import io
 import os
 
 import numpy as np
+from PIL import Image
 
 from . import attach, ban, bnm, coords, ghoul2, msh, provenance, stx
 from .bnm import LEFT_HAND, LOWER_LEFT, LOWER_RIGHT, RIGHT_HAND
@@ -28,6 +30,7 @@ SAME_PLACE, SAME_TURN = 0.02, 0.0005      # bones that rest closer together than
 TOO_FAR = 400                  # a weapon this far from its hand (units of the game) is broken data
 WEAPONS = {RIGHT_HAND: ('weapon_R', 'wrist_R_g'), LEFT_HAND: ('weapon_L', 'wrist_L_g'),
            LOWER_RIGHT: ('weapon_B_R', 'wrist_B_R_g'), LOWER_LEFT: ('weapon_B_L', 'wrist_B_L_g')}
+LONGEST_NAME = 63              # letters in the name of a shader
 MOST_FRAMES = 99999            # G2API_SetBoneAnim takes no higher frame
 TWO_SIDED = 0x20               # flag of a part of a mesh; every cape has it (inferred, not seen in the original's code)
 
@@ -49,6 +52,9 @@ class Body:
 PORTRAITS = {'obi': 'obiwan01', 'obiold': 'oldobi01', 'obiduel': 'obiwan01', 'obicloak': 'obiwan01', 'dooku': 'dooku01', 'mace': 'mace01',
              'cin': 'cin01', 'darthvader': 'vader01', 'serra': 'serra01', 'yoda': 'unlock_yoda01', 'grievous': 'grievous01'}
 
+# Pictures that hold more than a face: (picture, left edge, size)
+BUSTS = {'palpatine_grey': ('interfc\\front_end\\s_selduel_palpatinebust.stx', 48, 128)}
+
 BODIES = {
     'anakin': Body('Anakin Skywalker', 'Anakin', [('lsaberanakin', 'blue')], 'jaden_male', 'jedi_hm'),
     'anakinduel': Body('Anakin Skywalker (Mustafar)', 'Anakin', [('lsaberanakinduel', 'blue')], 'jaden_male', 'jedi_hm'),
@@ -61,11 +67,19 @@ BODIES = {
     'dooku': Body('Count Dooku', 'Dooku', [('lsaberdooku', 'red')], 'rax', 'rax_joris'),
     'mace': Body('Mace Windu', 'Mace', [('lsabermace', 'purple')], 'kyle', 'kyle'),
     'cin': Body('Cin Drallig', 'CinDrallig', [('lsaberobi', 'green')], 'luke', 'luke'),
+    'palpatine_grey': Body('Chancellor Palpatine', 'Chancellor', [('lsaberanakin', 'red')], 'rax', 'rax_joris'),     # his class: xbe/variants.py
     'darthvader': Body('Darth Vader', 'Vader', [('lsaberanakin', 'red')], 'cultist1', 'desann'),
     'serra': Body('Serra Keto', 'Serra', [('lsaberknight', 'green')] * 2, 'jaden_fmle', 'jedi_hf'),
     'yoda': Body('Yoda', 'Yoda', [('lsaberyoda', 'green')], 'luke', 'luke'),
     'grievous': Body('General Grievous', 'Grievous', [('lsaberknight', 'green'), ('lsaberknight', 'blue')] * 2,
                      'cultist1', 'desann'),
+    # those the computer plays in the original; each has a class of its own there, and no picture
+    'jdknight_a': Body('Jedi Knight', 'JediKnight', [('lsaberobi', 'blue')], 'jaden_male', 'jedi_hm'),
+    'jdknight_b': Body('Jedi Knight (second)', 'JediKnight', [('lsaberobi', 'blue')], 'jaden_male', 'jedi_hm'),
+    'jdsniper': Body('Jedi Sentinel', 'jdsniper', [('lsabersniper', 'green')], 'jaden_male', 'jedi_hm'),
+    'padwfem': Body('Jedi Padawan', 'PadwFem', [('lsaberanakin', 'green')], 'jaden_fmle', 'jedi_hf'),
+    'jdbrute_b': Body('Jedi Brute', 'JDBrute', [('lsaberjdbrute', 'green')], 'kyle', 'kyle'),
+    'grievbguard': Body('MagnaGuard', 'GrievBGuard', [('grievousbgstaff', 'purple')], 'cultist1', 'desann'),
 }
 
 # Jedi Academy's own names for the few animations other code asks for (previews, a client without ROTS support ...).
@@ -87,10 +101,19 @@ _STAND_INS = (
     ('BOTH_DEAD1 BOTH_DEAD2 BOTH_DEAD3 BOTH_DEADBACKWARD1 BOTH_DEADFORWARD1', 'death', None),       # its last frame
 )
 
+# Whose animations a body plays besides its own. The Chancellor never fights in the game; what he shares with the others has the
+# same heights to the last digit, so theirs hold for him.
+LENDERS = {'palpatine_grey': ('cin', 'anakin', 'dooku', 'obi', 'mace', 'obiold', 'darthvader')}
+
 RIGS = (
     Rig('human', ('anakinduel', 'anakin', 'anakincloak', 'anakinhooddown', 'obiduel', 'obi', 'obicloak', 'obiold', 'dooku', 'mace',
                   'cin', 'darthvader'),
         {RIGHT_HAND: 'anakin_nav_idle_combat'},
+        dict(idle='anakin_nav_idle_combat', walk='anakin_nav_walk', run='anakin_nav_run_loop', jump='anakin_nav_jump_in',
+             fall='anakin_nav_fall_loop', land='anakin_nav_jump_out', pain='anakin_hitre1_f', death='anakin_death_quick_b',
+             getup='anakin_nav_onback_flipup')),
+    # other proportions than the rest: on the skeleton above he would need 18 bones more, which all of them would carry
+    Rig('chancellor', ('palpatine_grey',), {RIGHT_HAND: 'anakin_nav_idle_combat'},
         dict(idle='anakin_nav_idle_combat', walk='anakin_nav_walk', run='anakin_nav_run_loop', jump='anakin_nav_jump_in',
              fall='anakin_nav_fall_loop', land='anakin_nav_jump_out', pain='anakin_hitre1_f', death='anakin_death_quick_b',
              getup='anakin_nav_onback_flipup')),
@@ -105,6 +128,20 @@ RIGS = (
         dict(idle='grievous_nav_combatidle', walk='grievous_nav_walk', run='grievous_nav_run', jump='grievous_nav_jump_in',
              fall='grievous_nav_fall_loop', land='grievous_nav_jump_out', pain='anakin_hitre1_f', death='anakin_death_quick_b',
              getup='anakin_nav_onback_flipup')),
+    # the Jedi of the computer have few bones: no fingers, no face
+    Rig('knight', ('jdknight_a', 'jdknight_b', 'jdsniper'), {RIGHT_HAND: 'jedik_nav_idle'},
+        dict(idle='jedik_nav_idle', walk='jedik_nav_walk', run='obi_nav_run2', jump='anakin_nav_jump_in', fall='anakin_nav_fall_loop',
+             land='anakin_nav_jump_out', pain='anakin_hitre1_f', death='anakin_death_quick_b', getup='anakin_nav_onback_flipup')),
+    Rig('padawan', ('padwfem',), {RIGHT_HAND: 'jedip_nav_idle'},
+        dict(idle='jedip_nav_idle', walk='jedip_nav_walk', run='serra_nav_run', jump='anakin_nav_jump_in', fall='anakin_nav_fall_loop',
+             land='anakin_nav_jump_out', pain='anakin_hitre1_f', death='anakin_death_quick_b', getup='anakin_nav_onback_flipup')),
+    Rig('brute', ('jdbrute_b',), {RIGHT_HAND: 'jedib_nav_idle'},
+        dict(idle='jedib_nav_idle', walk='jedib_nav_walk', run='jedib_nav_run', jump='anakin_nav_jump_in', fall='anakin_nav_fall_loop',
+             land='anakin_nav_jump_out', pain='anakin_hitre1_f', death='jedib_death_quick_b', getup='jedib_kd_b_getup_v1')),
+    Rig('guard', ('grievbguard',), {RIGHT_HAND: 'gbguard_nav_combatidle'},
+        dict(idle='gbguard_nav_combatidle', walk='gbguard_nav_walk', run='gbguard_nav_run', jump='gbguard_nav_jump_launch',
+             fall='gbguard_nav_jump_inair', land='gbguard_nav_jump_land', pain='anakin_hitre1_f', death='gbguard_kd_b_hitground_v1',
+             getup='gbguard_kd_b_getup_v1')),
 )
 
 
@@ -113,11 +150,71 @@ def body_mesh(game, body):
     return msh.MeshFile(game.read(path), path).models[0]
 
 
+def draw_portrait(body, materials, size=128, finer=3):
+    """A picture of the head and shoulders, drawn from the model: for those whom the original's menu does not show."""
+    game, folder, edge = materials.game, 'meshes\\chars\\' + body, size * finer
+    mesh_file = body_mesh(game, body)
+    skeleton = Skeleton(mesh_file.bones)
+    head = skeleton.bind[skeleton.index('head_g'), 3, :3]
+    centre, span = head + [0, 1.0, 0], head[1] * 0.27         # what is seen, in the units of the original
+    turn = np.radians(25.0)
+    side, front = np.array([np.cos(turn), 0, -np.sin(turn)]), np.array([np.sin(turn), 0, np.cos(turn)])
+    picture = np.zeros((edge, edge, 3)) + np.linspace(46, 14, edge)[:, None, None]
+    depth = np.full((edge, edge), -1e9)
+    for mesh in mesh_file.meshes:
+        for group in () if mesh.is_shadow else mesh.groups:
+            layers = [layer for layer in group.layers if layer.texture]
+            triangles = np.asarray(group.triangles())
+            if not len(triangles) or not layers:
+                continue
+            texture = materials.picture(_resource(folder, layers[0].texture)).astype(float)
+            places, uvs = np.asarray(group.positions) - centre, np.asarray(group.uvs)
+            light = np.clip(np.asarray(group.normals) @ (0.55 * front - 0.45 * side + [0, 0.6, 0]), 0, 1) * 0.75 + 0.45
+            x, y, z = (places @ side / span + 0.5) * edge, (0.5 - places[:, 1] / span) * edge, places @ front
+            for a, b, c in triangles:
+                left, right = int(max(min(x[a], x[b], x[c]), 0)), int(min(max(x[a], x[b], x[c]) + 1, edge))
+                top, bottom = int(max(min(y[a], y[b], y[c]), 0)), int(min(max(y[a], y[b], y[c]) + 1, edge))
+                area = (x[b] - x[a]) * (y[c] - y[a]) - (x[c] - x[a]) * (y[b] - y[a])
+                if left >= right or top >= bottom or abs(area) < 1e-9:
+                    continue
+                row, column = np.mgrid[top:bottom, left:right]
+                second = ((column + 0.5 - x[a]) * (y[c] - y[a]) - (x[c] - x[a]) * (row + 0.5 - y[a])) / area
+                third = ((x[b] - x[a]) * (row + 0.5 - y[a]) - (column + 0.5 - x[a]) * (y[b] - y[a])) / area
+                parts = np.stack([1 - second - third, second, third], -1)
+                far = parts @ z[[a, b, c]]
+                spot = parts @ uvs[[a, b, c]] % 1.0
+                colour = texture[(spot[..., 1] * texture.shape[0]).astype(int) % texture.shape[0],
+                                 (spot[..., 0] * texture.shape[1]).astype(int) % texture.shape[1]]
+                seen = (parts >= -1e-6).all(-1) & (far > depth[top:bottom, left:right])
+                depth[top:bottom, left:right][seen] = far[seen]
+                picture[top:bottom, left:right][seen] = (colour[..., :3] * (parts @ light[[a, b, c]])[..., None])[seen]
+    out = io.BytesIO()
+    Image.fromarray(np.clip(picture, 0, 255).astype(np.uint8)).resize((size, size), Image.LANCZOS).save(out, 'PNG')
+    return out.getvalue()
+
+
+def portrait_of(body, materials):
+    """The picture for the menu, as bytes of a .png"""
+    if body not in BUSTS and body not in PORTRAITS and not body.startswith('anakin'):
+        return draw_portrait(body, materials)
+    if body not in BUSTS:
+        return stx.png(materials.picture('interfc\\hud_b\\hud_face_%s.stx' % PORTRAITS.get(body, 'anakin01')))
+    path, left, size = BUSTS[body]
+    picture = Image.open(io.BytesIO(stx.png(materials.picture(path)))).convert('RGBA').crop((left, 0, left + size, size))
+    out = io.BytesIO()
+    Image.alpha_composite(Image.new('RGBA', picture.size, (0, 0, 0, 255)), picture).convert('RGB').save(out, 'PNG')
+    return out.getvalue()
+
+
 def body_bindings(game, body, keys):
     """{name of a clip: its record} for the animations this body may play."""
     path = 'meshes\\chars\\%s\\%s.ban' % (body, body)
     records = ban.BindingFile(game.read(path), path)
-    return {clip: record for clip, record in zip(records.resolve(keys), records.records) if clip}
+    out = {clip: record for clip, record in zip(records.resolve(keys), records.records) if clip}
+    for other in LENDERS.get(body, ()):
+        for clip, record in body_bindings(game, other, keys).items():
+            out.setdefault(clip, record)
+    return out
 
 
 def short(clip):
@@ -330,6 +427,8 @@ class Materials:
         two_sided, cut = bool(group.flags & TWO_SIDED), self._has_holes(path, group, layers)
         shine = self.shine(_resource(mesh_folder, layers[1].texture), layers[1].strength) if len(layers) > 1 and not cut else None
         name = texture + ('_holes' if cut else '') + ('_' + shine.rsplit('/', 1)[1] if shine else '') + ('_two' if two_sided else '')
+        if len(name) > LONGEST_NAME:
+            name = name.replace('_shine_', '_s').replace('_brushed_', '_b')
         lines = ['\tcull\ttwosided'] if two_sided else []
         if shine:
             # the highlight lies below; the picture is added and lets it through as far as its alpha says
@@ -453,10 +552,12 @@ def build_hilt(game, hilt, materials):
                          for i, part in enumerate(ghoul2.split(ghoul2.weld(_group_part(group))))]
     points = {p.name.lower(): p.position for p in attach.attachments(game.read('%s\\%s.xbl_gat' % (source, hilt)))}
     blades = []
-    for number, (start, middle, sign) in enumerate((('att_saber_base', 'att_saber_middle', 1),
-                                                    ('att_saber_base2', 'att_saber_middle2', -1)), 1):
+    for start, middle, sign in (('att_saber_base', 'att_saber_middle', 1), ('att_saber_base2', 'att_saber_middle2', -1),
+                                ('att_grievousbgstafffxb2', 'att_grievousbgstafffxb1', 1),        # the ends of the electrostaff glow
+                                ('att_grievousbgstafffxa2', 'att_grievousbgstafffxa1', -1)):
         if start not in points:
             continue
+        number = len(blades) + 1
         # the engine lets a blade run along -X of its tag
         surfaces.append(ghoul2.tag('*blade%d' % number, _matrix(coords.points(points[start]), (0, 0, -sign), (0, 1, 0)), 0, 1))
         end = points.get('att_sabertip' if sign > 0 else '', None)
@@ -466,7 +567,11 @@ def build_hilt(game, hilt, materials):
 
 
 def hilt_name(hilt):
-    return 'rots_' + hilt[len('lsaber'):]
+    return 'rots_' + hilt.removeprefix('lsaber')
+
+
+def hilt_title(hilt):
+    return 'Electrostaff' if hilt == 'grievousbgstaff' else hilt.removeprefix('lsaber').capitalize()
 
 
 def saber_entry(name, title, hilt, colour, blades):
@@ -559,7 +664,7 @@ def export_hilts(game, bodies, recorded):
             data, blades = build_hilt(game, hilt, materials)
             write('models/weapons2/%s/saber_w.glm' % name, data)
             finish(write, name.replace('rots_', 'rots_hilt_'), materials)
-            entries = [saber_entry('%s_%s' % (name, colour), '%s (Episode III, %s)' % (hilt[6:].capitalize(), colour), hilt, colour, blades)
+            entries = [saber_entry('%s_%s' % (name, colour), '%s (Episode III, %s)' % (hilt_title(hilt), colour), hilt, colour, blades)
                        for colour in sorted({colour for info in BODIES.values() for other, colour in info.hilts if other == hilt})]
             write('ext_data/sabers/%s.sab' % name, '\n'.join(['// written by tools/rots of NicJK\n'] + entries).encode())
         report.append('hilt %s: blades %s' % (hilt, ', '.join('%.1f' % blade for blade in blades)))
@@ -601,7 +706,7 @@ def export(game, write, step=2, bodies=None, only=None, lod=None, progress=print
                     write(folder + name, text.encode())
                 write('ext_data/npcs/rots_%s.npc' % body, npc_file(body).encode())
                 write('scripts/rots_%s.bot' % body, bot_file(body).encode())
-                portrait = stx.png(materials.picture('interfc\\hud_b\\hud_face_%s.stx' % PORTRAITS.get(body, 'anakin01')))
+                portrait = portrait_of(body, materials)
                 for name in skins:
                     write('%sicon_%s.png' % (folder, name), portrait)
                 finish(write, 'rots_' + body, materials)

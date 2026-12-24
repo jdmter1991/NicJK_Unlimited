@@ -203,7 +203,7 @@ class Fighter:
         moves, weapons = self.mover.moves(pose, stay), self.mover.weapons(pose, stay)
         final = self.mover.final(moves, weapons)
         if self.cape:
-            out.cape = self.cape.dress(clip, pose.ticks, final, track)
+            out.cape = self.cape.dress(clip, pose.ticks, final, None if out.kind == 'bones' else track)
         out.given = dict(self.mover.given)
         out.frames = ghoul2.pack_frames(self.humanoid.parents, final)
         out.final = self.unpacked(out.frames)
@@ -371,6 +371,7 @@ def build_set(fighter, write, progress=print):
         if taken is not None:
             count, loop, rate = line.split()[2:5]
             more(name, ghoul2.pack_frames(fighter.humanoid.parents, taken), int(count), int(loop), float(rate))
+            ways += root_entry(name, entry, clip, first, end)
             continue
         if name in fitted:
             count, loop, rate = line.split()[2:5]
@@ -389,7 +390,7 @@ def build_set(fighter, write, progress=print):
     lines += ['', '// moves of NicJK']
     lines += list(nicjk_lines(stock, written))
     ledges = fighter.base.ledges(fighter.humanoid)
-    if ledges:
+    if ledges and 'box' not in fighter.plan:           # the engine hangs everybody up as high as a grown man
         start = at
         climbs = fighter.on_joints(ledges.packed)
         packed.append(fighter.cape.stock(climbs, ledges.moves) if fighter.cape else climbs)
@@ -432,19 +433,19 @@ def nicjk_lines(stock, written):
 
 
 def in_the_bones(entry, clip, first, end):
-    """The final frames of a move whose whole way stays in the bones ("way" in ja_moves.json), None for all others."""
+    """The final frames of a move whose way stays in the bones, all of it or a part ("way" in ja_moves.json), None for all others."""
     if not entry.get('way') or clip.kind in ('place', 'bones'):
         return None
     if entry['way'] == 'home':
         track = ja_root.homeward(ja_root.from_start(clip.ground[first:end + 1]))
-    else:                                              # from the start of the clip: how he lies then fits to how he fell
-        track = ja_root.from_start(clip.ground)[first:end + 1]
+    else:                                              # 'turn', from the start of the clip: how he lies then fits to how he fell
+        track = ja_root.from_start(clip.ground)[first:end + 1] * [0, 0, 0, 1]
     return ja_root.carried(clip.final[first:end + 1], track)
 
 
 def root_entry(name, entry, clip, first, end):
     """[the entry of rootmotion.cfg] for a move, or [] where the bones do it all."""
-    if clip.kind in ('place', 'bones') or entry.get('way') or entry.get('loop') and entry.get('back') or end - first < 2:
+    if clip.kind in ('place', 'bones') or entry.get('way') == 'home' or entry.get('loop') and entry.get('back') or end - first < 2:
         return []
     track = clip.ground[first:end + 1].copy()
     if clip.low:
@@ -452,7 +453,7 @@ def root_entry(name, entry, clip, first, end):
     track = ja_root.from_start(track)
     if entry.get('back'):
         track = ja_root.from_start(track[::-1])
-    track[:, 3] = 0                                    # where a living player looks is his own business
+    track[:, 3] = 0                                    # where a player looks is his own business
     parts = ja_root.parts_of(track)
     if not parts:
         return []
@@ -470,7 +471,7 @@ def build_model(fighter, body, write, lod=None):
     data = lod(data) if lod else data
     model, info = ghoul2.ModelFile(data), native.BODIES[body]
     write(folder + '/model.glm', data)
-    portrait = stx.png(materials.picture('interfc\\hud_b\\hud_face_%s.stx' % native.PORTRAITS.get(body, 'anakin01')))
+    portrait = native.portrait_of(body, materials)
     for name, text in skins.items():
         write('%s/model_%s.skin' % (folder, name), text.encode())
         write('%s/icon_%s.png' % (folder, name), portrait)

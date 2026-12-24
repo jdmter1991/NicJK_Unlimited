@@ -19,16 +19,17 @@ copy of the game. The tools only read that copy, they never change it.
 | Part | State |
 |---|---|
 | Readers for the game's archives, meshes, animations, tables and its program | done, tested against real data |
-| 15 bodies with their hilts and 2,759 animations on the original skeletons (`rots.py native`) | done, compared with the original's own skinning |
+| 22 bodies with their weapons and 1,814 different animations on nine original skeletons (5,917 in all) (`rots.py native`) | done, compared with the original's own skinning |
 | Exact motion between two frames (`codemp/rd-common/g2_bonemix.h`) | in all four renderers; seen in the game in rd-nicjk, rd-rend2t and rd-vulkant |
 | The moves (`rots.py moves`) and the data file for the engine (`rots.py dat`) | done; 1,497 sequences and 289 functions of the original read without a gap |
 | Original movement and combat (`codemp/game/bg_rots*.c`, `g_rots.c`, `cg_rots.c`) | in the game: movement, combination trees, blocks, counters, saber lock, Force powers, thrown saber, deflected shots, reactions, throws and finishers, computer opponents. What was tested and how: [ACCEPTANCE](ACCEPTANCE.md) |
-| Comparison with recordings of the original program | in progress: 1,427 of 1,568 recordings show the same moves and the same damage, at most 3 ticks (a twentieth of a second) apart |
+| Comparison with recordings of the original program | in progress: 1,627 of 1,807 recordings show the same moves and the same damage; 1,213 of 1,918 are the same in every tick |
 | Characters on Jedi Academy's skeleton (`rots.py ja`) | playable, in progress: the engine moves the player along the animation's own way (`g_rootMotion`). Known faults, being corrected: after some blows he slides on, and some victory poses flicker |
 | Jedi Academy models on the original skeletons (`rots.py port`) | done; ported models were played in the game. Its limits: [PORTING](PORTING.md#what-it-cannot-do) |
 | Window with a view of models, animations, fighters and tables (`rots.py serve`) | done; a small module that shows it inside Durasteel Studio is written and waits for its owner's agreement |
 | Capes: the original's own animations, and hanging cloth where it has none; Grievous' four arms and sabers (`cg_rots_cape.c`, `cg_rots_arms.c`) | done, seen in the game on all six capes |
-| The effects and sounds that the original orders | most are shown, in progress: the shields of the Force defences, the glow of Grievous' charged blows and the muzzle flash of his gun are missing |
+| Character menu: tabs for the models of each skeleton: All, JA, ROTS, SWTOR, WoW, Other (`ui_modelstyle.c`) | new |
+| The effects and sounds that the original orders | done with Jedi Academy's own effects and sounds; a few are left out on purpose, `rots_shows` lists them with the reason |
 
 Servers and players without `rots.dat` and the bodies see no difference: every hook asks first whether the player is such a fighter.
 Diagnostics, off by default: `cg_rotsDebug 1` shows the state of the own fighter and of the target; on the server `rots` lists the
@@ -43,6 +44,7 @@ Settings: `g_rotsCombat` (0 = the bodies are shown as an ordinary character), `g
     python tools/rots/rots.py ja     GAME JA -o FOLDER writes the characters on Jedi Academy's skeleton (JA = its base folder)
     python tools/rots/rots.py map    GAME SET          which bones belong together there, and how to change that: JA_VERSIONS.md
     python tools/rots/rots.py port   --help            player models of Jedi Academy on the original skeletons, chosen one by one
+    python tools/rots/rots.py hilts  GAME PACK -o PK3  the fighters hold the hilts of a saber pack that you have
     python tools/rots/rots.py serve  GAME --ja JA --open   all of this in a window
 
     --dat rots.dat --logs FOLDER                       with `serve`: the tab "Fighters", see below

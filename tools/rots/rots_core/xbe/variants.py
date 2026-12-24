@@ -1,0 +1,145 @@
+"""Fighters that the original does not have: a class of the game with a power of another one.
+
+They are for ported models only. Each is a new class behind those of the game, a child of the class it comes from: whoever asks
+for that class finds the variant too. The classes of the game stay as they are."""
+import copy
+import json
+
+from ..common import FormatError
+
+# Fighters whom only the computer plays in the original. There they fall after a few hits (health 65 to 220 against 1000 of the others).
+EXTRAS = ('JediKnight', 'jdsniper', 'PadwFem', 'JDBrute', 'GrievBGuard')
+
+DARK_CIN = 'CinDralligDark'
+CHANCELLOR = 'Chancellor'
+
+# what was added to which class, for the lists of the porting tool: {class: (class it comes from, title)}
+VARIANTS = {DARK_CIN: ('CinDrallig', 'Cin Drallig, dark side'), CHANCELLOR: (DARK_CIN, 'Chancellor Palpatine')}
+
+_LUNGE = 'Fury_Attack_Lunge'            # Anakin's: a leap at the enemy, the blade ahead, turning about himself
+
+_LIGHTNING = ('ForceLightningB', '1F5440'), ('ForceLightningL', '1F5480'), ('ForceLightningR', '1F54C0')      # stick back, left, right
+
+
+def _changed(part, change):
+    """A copy of a part of the program. change( list or dict ) gives something else for it, or None."""
+    if isinstance(part, (list, dict)):
+        new = change(part)
+        if new is not None:
+            return new
+        return [_changed(p, change) for p in part] if isinstance(part, list) else {k: _changed(v, change) for k, v in part.items()}
+    return part
+
+
+def _swap(pairs, seen):
+    """For _changed: the first of a pair becomes the second. seen counts how often."""
+    def change(part):
+        for old, new in pairs:
+            if part == old:
+                seen[json.dumps(old)] = seen.get(json.dumps(old), 0) + 1
+                return copy.deepcopy(new)
+        return None
+    return change
+
+
+def _own(number):
+    return ['var', 'own', number]
+
+
+def _lightning(code):
+    """The chooser of moves with lightning where it had the stun: by the direction of the stick, as Dooku and Anakin have it."""
+    seen, out = {}, []
+    for item in _changed(code, _swap([(_own('2DE'), _own('2DD')), (_own('334'), _own('330'))], seen)):
+        name = item['to'][1] if item.get('do') == 'offer' and item['to'][0] == 'seq' else ''
+        if name not in ('ForceStun', 'ForceStun_Alt'):
+            out.append(item)
+            continue
+        end = name[len('ForceStun'):]
+        for move, asks in _LIGHTNING:
+            out.append({**item, 'to': ['seq', move + end], 'input': ['and', item['input'], ['call', asks, _own('FC')]]})
+        out.append({**item, 'to': ['seq', 'ForceLightning' + end]})
+    if len(out) != len(code) + 6 or len(seen) != 2:
+        raise FormatError('%s: the stun is not where it was expected' % DARK_CIN)
+    return out
+
+
+def _child(program, clips, source, name):
+    """A new class behind the others with all that the source has."""
+    info, classes = copy.deepcopy(program['classes'][source]), program['classes']
+    info.update(index=1 + max(c['index'] for c in classes.values()), parent=source)
+    classes[name] = info
+    for one in program['sequences'] + list(program.get('helpers', {}).values()):
+        if source in one.get('classes', ()):
+            one['classes'].append(name)
+    for clip in clips.values():
+        if source in clip.hips:
+            clip.hips[name] = clip.hips[source]
+    return info
+
+
+def _dark_cin(program, clips):
+    """Cin Drallig with lightning for the stun. All his moves and the damage of them stay."""
+    info, seen = _child(program, clips, 'CinDrallig', DARK_CIN), {}
+    info['init'] = _changed(info['init'], _swap([(_own('2DE'), _own('2DD'))], seen))
+    if list(seen.values()) != [1]:
+        raise FormatError('%s: the stun is not where it was expected' % DARK_CIN)
+    info['handlers']['StateManager'] = _lightning(info['handlers']['StateManager'])
+
+
+def _sequence(program, name, owner):
+    found = [s for s in program['sequences'] if s['name'] == name and owner in s['classes']]
+    if len(found) != 1:
+        raise FormatError('%d sequences %s of %s' % (len(found), name, owner))
+    return found[0]
+
+
+def _chancellor(program, tables, clips):
+    """Palpatine of the film: quick cuts and lunges from the wrist, lightning, a blast of the Force - all of that is in the dark Cin
+    Drallig - and the spinning leap with which he opens the fight in his office. The leap is Anakin's fury and takes the place
+    of the many quick strikes after a charged fast attack while he moves forward; standing he keeps those, as Anakin also has another
+    attack there. The game itself has a Palpatine without any attack."""
+    info = _child(program, clips, DARK_CIN, CHANCELLOR)
+    for name in 'FO_Cin', 'FO_Cin_GU':                                      # moving forward; the second starts from a block
+        old = _sequence(program, name, CHANCELLOR)
+        old['classes'].remove(CHANCELLOR)
+        new = {**copy.deepcopy(old), 'classes': [CHANCELLOR]}
+        ways = [e for e in new['events'] if e.get('do') == 'branch' and e['to'] == ['seq', 'ValorAtk1_Cin']]
+        if len(ways) != 1:
+            raise FormatError('%s: %s has %d ways into its fury' % (CHANCELLOR, name, len(ways)))
+        ways[0].update(to=['seq', _LUNGE], blend=1, start=0)                # as Anakin's own attack hands over to it
+        program['sequences'].append(new)
+    lunge = {**copy.deepcopy(_sequence(program, _LUNGE, 'Anakin')), 'classes': [CHANCELLOR]}
+    if any(slot == lunge['slot'] for slot, _, _, _ in info['slots']):
+        raise FormatError('%s: slot %d is taken' % (CHANCELLOR, lunge['slot']))
+    info['slots'].append([lunge['slot'], lunge['name'], lunge['func'], lunge['anim']])
+    program['sequences'].append(lunge)
+    clips[lunge['anim'].lower()].hips.setdefault(CHANCELLOR, clips[lunge['anim'].lower()].hips.get('Anakin', 0))
+    # what the leap does to those it hits
+    row = [r for r in tables['attack']['anakin']['rows'] if r['name'] == _LUNGE]
+    tables['attack'][CHANCELLOR.lower()] = {**tables['attack'][CHANCELLOR.lower()], 'rows': tables['attack'][CHANCELLOR.lower()]['rows'] + row}
+    sets = [{**one, 'moves': {_LUNGE: number}, 'rules': [r for r in one['rules'] if r['Move'] == '!' or number in r['Move'].split(',')]}
+            for one in tables['react']['anakin'] for number in [one['moves'].get(_LUNGE)] if number]
+    if len(row) != 1 or not sets:
+        raise FormatError('%s: the tables of the game do not have the lunge' % CHANCELLOR)
+    tables['react'][CHANCELLOR.lower()] = sets
+
+
+def _yoda_blocks(program):
+    """Yoda shows his own reaction whenever he blocks. His list of animations names it for one of the 32 sequences only, but the running
+    game was recorded with three others (from the right, the two spins) and played it in all of them. What makes the exchange was not
+    found; that it holds for the 28 without a recording is inferred."""
+    for one in program['classes'].get('Yoda', {}).get('slots', ()):
+        if one[1].startswith(('Block1_React_', 'Block2_React_')):
+            one[3] = 'Yoda_BlockRe1'
+
+
+def add(program, tables, clips):
+    """Puts the variants into what compile_moves takes."""
+    _yoda_blocks(program)
+    for name, info in program['classes'].items():
+        if name in EXTRAS and info.get('playable'):
+            info['values'].update(health=1000.0, force=1000.0, forceMax=1000.0)     # as the fighters of the players have it
+    _dark_cin(program, clips)
+    for name, (source, _) in VARIANTS.items():
+        tables['attack'][name.lower()] = tables['attack'][source.lower()]           # the reactions are found through the parent
+    _chancellor(program, tables, clips)

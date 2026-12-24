@@ -15,6 +15,7 @@ LYING = re.compile(r'BOTH_(DEATH|DEAD|KNOCKDOWN|GETUP|FORCE_GETUP)')
 POSE = re.compile(r'BOTH_[BD]\d_')
 DEEP = 3.0                     # units under the floor that nobody sees; Jedi Academy's own bodies lie so deep
 SOFT = 1.0                     # a body is not lifted faster than this from picture to picture
+STANDS = 0.5                   # a body so near to the floor stands on it
 HANGS = 1.5                    # a foot that is higher than this does not stand
 ARM = re.compile(r'([lr])(humerus|humerusX|radius|radiusX|hand|_d\d_j\d)$')
 CLOTH = re.compile(r'c_hip|ec_cape|c_sleeve')
@@ -55,6 +56,18 @@ def lift(lowest, deep=DEEP, soft=SOFT):
         return needed
     frames = np.arange(len(needed))
     return np.maximum((needed[None] - soft * np.abs(frames[:, None] - frames[None])).max(1), 0)
+
+
+def between(low, stock, soft):
+    """[frames] by how much the frames between two poses are lifted (or lowered, below 0), so that they neither hang in the air
+    nor sink into the floor more than their two ends or Jedi Academy's own frames do. low, stock: [frames] their lowest places"""
+    frames = np.arange(len(low))
+    ends = low[0] + (low[-1] - low[0]) * frames / max(len(low) - 1, 1)
+    way = lambda needed: (needed[None] + soft * np.abs(frames[:, None] - frames[None])).min(1)      # no jump, and nothing at the ends
+    top, deep = np.maximum(np.maximum(stock, ends), 0) + STANDS, np.minimum(np.minimum(stock, ends), -DEEP)
+    needed = np.maximum(deep - low, 0)
+    lifted = lift(-needed, 0, soft) if needed.any() else needed
+    return np.minimum(lifted, soft * np.minimum(frames, frames[::-1])) - way(np.maximum(low - top, 0))
 
 
 def raised(final, by):
@@ -112,6 +125,6 @@ def lift_stock(fighter, packed, lines):
 
 
 def standing(fighter, final):
-    """A pose of a few pictures, put down on its feet; None when it stands already."""
-    height = soles(fighter, final).min()
+    """A pose of a few pictures, put down on the floor; None when it is there already. A head or a hip may be lower than the feet."""
+    height = fighter.flesh().lowest(final, '').min()
     return raised(final, np.full(len(final), -height)) if height > HANGS else None

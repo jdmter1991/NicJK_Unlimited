@@ -19,6 +19,7 @@ import numpy as np
 
 TARGETS = [1.0, 0.55, 0.28, 0.14]
 MIN_TRIS_TO_REDUCE = 8          # smaller surfaces are kept whole in every level
+SOLE, FOOT_LOST = 0.05, 0.6     # what is nearer to the floor than this part of the height is a foot; it keeps this part of its length
 END_LOST = 0.02                 # a limb may become shorter by this part of the model's height, not more
 WHOLE_MODEL = True              # reduce all drawn surfaces together (meeting points move together) instead of one by one
 VERT_SIZE = 32                  # mdxmVertex_t
@@ -432,15 +433,24 @@ def limb_ends(P):
     return out
 
 
+def soles(P, floor, height):
+    """{side: how long the part of a model is that is close to the floor}: its feet"""
+    low = P[P[:, 2] < floor + SOLE * height]
+    return {side: float(np.ptp(mine[:, 1])) if len(mine) else 0.0 for side, mine in ((side, low[low[:, 0] * side > 0]) for side in (-1, 1))}
+
+
 def lost_ends(g, lod0, levels):
-    """The ends of limbs that one of the levels has lost."""
+    """The ends of limbs that one of the levels has lost. A leg that still reaches the floor may have lost its foot."""
     P = drawn(g, lod0)[0]
     if not len(P):
         return []
-    whole, most, lost = limb_ends(P), END_LOST * float(np.ptp(P[:, 2])), []
+    floor, height = float(P[:, 2].min()), float(np.ptp(P[:, 2]))
+    whole, most, stands, lost = limb_ends(P), END_LOST * height, soles(P, floor, height), []
     for level in levels:
         now = limb_ends(drawn(g, level)[0])
         lost += [end for end in whole if whole[end] - now.get(end, -1e9) > most and end not in lost]
+        feet = soles(drawn(g, level)[0], floor, height)
+        lost += [(2, -1, side) for side, long in feet.items() if long < FOOT_LOST * stands[side] and (2, -1, side) not in lost]
     return lost
 
 

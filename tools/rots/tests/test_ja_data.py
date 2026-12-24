@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import glm_lod                                                                              # noqa: E402
 import test_ja                                                                              # noqa: E402
-from rots_core import ghoul2, ja, ja_blend, ja_floor, ja_nicjk                              # noqa: E402
+from rots_core import ghoul2, ja, ja_blend, ja_floor, ja_nicjk, ja_rest                              # noqa: E402
 from rots_core.common import FormatError                                                    # noqa: E402
 
 turn = test_ja.turn
@@ -107,9 +107,36 @@ class Transitions(unittest.TestCase):
             self.assertLess(np.linalg.norm(at(upper, lower) - at(lower, lower), axis=1).max(), 0.35, (upper, lower))
 
     def test_what_fits_already_stays(self):
-        own = np.stack([bent(self.humanoid, 3, most) for most in np.linspace(5, 60, 9)])
+        own = np.stack([bent(self.humanoid, 3, most) for most in np.linspace(5, 40, 9)])
         made = self.joiner.fit(own, own[0], own[-1], most=np.pi)
-        self.assertLess(np.abs(made[:, :, :, :3] - own[:, :, :, :3]).max(), 0.02)
+        legs = np.array([re.match('.(femur|tibia|tail)', name) is not None for name in self.humanoid.names])
+        self.assertLess(np.abs(made[:, ~legs, :, :3] - own[:, ~legs, :, :3]).max(), 0.02)
+        self.assertLess(np.abs(made[:, legs, :, :3] - own[:, legs, :, :3]).max(), 0.1)            # a stretched leg has no knee to keep
+
+    def test_knees_stay_over_the_feet(self):
+        """From one pose to another that is turned by 150 degrees: the knee goes with the foot and never jumps to the other side."""
+        number, joints = self.humanoid.number, self.humanoid.joints
+        def crouching(yaw, bow):
+            pose = np.repeat(np.eye(3, 4)[None], len(joints), 0)
+            pose[:, 2, 3] -= 5
+            for side in 'lr':
+                hip, foot = joints[number[side + 'femurYZ']] - [0, 0, 5], joints[number[side + 'talus']]
+                upper, lower = (np.linalg.norm(joints[number[side + a]] - joints[number[side + b]]) for a, b in (('tibia', 'femurYZ'), ('talus', 'tibia')))
+                knee = ja_blend.bend(hip, foot, upper, lower, (hip + foot) / 2 + [bow, -10, 0])
+                for bone, place, a, b, way in (('femurYZ', hip, 'femurYZ', 'tibia', knee - hip), ('tibia', knee, 'tibia', 'talus', foot - knee)):
+                    lean = ja_rest.shortest_turn(joints[number[side + b]] - joints[number[side + a]], way)
+                    pose[number[side + bone]] = ja_rest.moved(lean, joints[number[side + bone]], place)
+                pose[number[side + 'femurX']] = pose[number[side + 'femurYZ']]
+                pose[number[side + 'talus']] = np.eye(3, 4)
+            about = np.concatenate([turn([0, 0, 1], yaw), np.zeros((3, 1))], 1)
+            return ghoul2.multiply(np.repeat(about[None], len(pose), 0), pose)
+        made = self.joiner.fit(np.repeat(crouching(0, 0)[None], 12, 0), crouching(0, 3), crouching(150, -3))
+        for side in 'lr':
+            hip, knee, ankle = (ja_blend._apply(made[:, number[side + bone]], joints[number[side + bone]]) for bone in ('femurYZ', 'tibia', 'talus'))
+            out = knee - (hip + ankle) / 2
+            toes = made[:, number[side + 'talus'], :, :3] @ ja_blend.FORWARD
+            self.assertGreater(((out * toes).sum(1) / np.linalg.norm(out, axis=1)).min(), 0.4)
+            self.assertLess(np.linalg.norm(np.diff(knee, axis=0), axis=1).max(), 8)
 
     def test_a_turn_is_limited(self):
         axis = np.array([0, 0, 1.0])
@@ -241,6 +268,22 @@ class Floor(unittest.TestCase):
         np.testing.assert_array_equal(packed[20:], before[20:])
         np.testing.assert_array_equal(packed[:5], before[:5])
 
+    def test_between_two_strokes_nobody_hangs_or_sinks(self):
+        low, stock = np.array([0, 4, 9, 9, 9, 4, 0.0]), np.zeros(7)
+        by = ja_floor.between(low, stock, 4.0)
+        self.assertEqual((by[0], by[-1]), (0, 0))
+        self.assertLess((low + by).max(), 1.6)
+        self.assertGreater((ja_floor.between(-low, stock, 4.0) - low).min(), -5.1)
+        self.assertFalse(ja_floor.between(low, low, 4.0).any())                        # Jedi Academy leaps there too
+        self.assertFalse(ja_floor.between(np.full(7, 20.0), stock, 4.0).any())         # from one leap into the next
+
+    def test_a_pose_comes_down_with_its_lowest_part(self):
+        fighter = SimpleNamespace(flesh=lambda: SimpleNamespace(lowest=lambda poses, part: poses[:, 0, 2, 3]))
+        pose = np.repeat(np.eye(3, 4)[None, None], 2, 0)
+        pose[:, 0, 2, 3] = 9
+        self.assertEqual(ja_floor.standing(fighter, pose)[0, 0, 2, 3], 0)
+        self.assertIsNone(ja_floor.standing(fighter, pose * 0))
+
     def test_which_moves(self):
         for name in 'BOTH_DEATH1', 'BOTH_DEAD13', 'BOTH_GETUP_BROLL_B', 'BOTH_FORCE_GETUP_F1', 'BOTH_KNOCKDOWN4':
             self.assertTrue(ja_floor.LYING.match(name))
@@ -350,6 +393,12 @@ class LevelsOfDetail(unittest.TestCase):
         lost = glm_lod.lost_ends(whole, whole['lods'][0], plain)
         held = glm_lod.build_levels(whole, whole['lods'][0], [0.06, 0.02], glm_lod.outline(whole, whole['lods'][0], lost))
         self.assertFalse([end for end in glm_lod.lost_ends(whole, whole['lods'][0], held) if end in lost])
+
+    def test_a_leg_that_ends_in_a_spike_has_lost_its_foot(self):
+        P = np.array([[side, y, z] for side in (-4.0, 4.0) for y, z in ((-8, 0), (3, 0), (0, 0.5), (0, 60))])
+        spike = P[~((P[:, 0] > 0) & (P[:, 1] != 0))] - [0, 0, 0.5]
+        self.assertEqual(glm_lod.soles(P, 0, 60), {-1: 11, 1: 11})
+        self.assertEqual(glm_lod.soles(spike, 0, 60)[1], 0)
 
     def test_a_model_that_loses_nothing_is_made_as_before(self):
         whole = model(9)

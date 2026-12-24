@@ -16,10 +16,11 @@ import struct
 
 import numpy as np
 
-from . import ban, bnm, native
+from . import attach, ban, bnm, native
 from .common import FormatError
 from .skeleton import REMOVE_TRANSLATION, Pose, Skeleton, track_matrices
 from .xbe.compile import Clip, Track, cape_clip, layer_clips
+from .xbe.variants import EXTRAS
 
 COMMON = 'meshes\\chars\\common\\'
 HIPS = 'root_g'
@@ -71,6 +72,12 @@ def weapon_capsules(source):
         numbers = source.take('8f')
         out.append((numbers[1], numbers[2:5], numbers[5:8]))
     return out
+
+
+def one_capsule(capsules):
+    """Two blades at the ends of one hilt become one long capsule: the engine has one for each hand. All of it lies on the hilt's axis."""
+    ends = [end for capsule in capsules for end in capsule[-2:]]
+    return capsules[0][0], min(ends, key=lambda end: end[1]), max(ends, key=lambda end: end[1])
 
 
 @_read
@@ -158,8 +165,19 @@ class _Body:
         self.weapons = []
         for hilt, _ in info.hilts:
             path = 'meshes\\weapons\\%s\\%s.xbl_gin' % (hilt, hilt)
-            self.weapons.append(weapon_capsules(game.read(path), path)[0])
+            found = weapon_capsules(game.read(path), path)
+            self.weapons.append(found[0] if len(found) == 1 else one_capsule(found))
         self.grips = {}
+        path = 'meshes\\chars\\%s\\%s.xbl_gat' % (key, key)
+        self.points = {p.name.lower(): p for p in attach.attachments(game.read(path), path)} if path in game.names(path) else {}
+
+    def place(self, pose, name):
+        """[ticks, 3]: where a bone or a point that hangs on one is, None if the body has no such thing."""
+        point = self.points.get(name.lower())
+        number = self.skeleton.index((point.bone if point else name).lower())
+        if number < 0:
+            return None
+        return np.einsum('i,tij->tj', np.append(point.position if point else np.zeros(3), 1.0), pose.world[:, number])[:, :3]
 
     def pose(self, game, path):
         return Pose(self.skeleton, bnm.Animation(game.read(path), path), self.names, None, self.records.get(path))
@@ -229,7 +247,8 @@ class Baker:
 
     def bake(self):
         sequences = {(name, one['slot']): one for one in self.program['sequences'] for name in one['classes']}
-        for name, info in sorted(self.program['classes'].items(), key=lambda pair: pair[1]['index']):
+        # what several play is measured on the first one's body: the playable characters of the original come before its extras
+        for name, info in sorted(self.program['classes'].items(), key=lambda pair: (pair[0] in EXTRAS, pair[1]['index'])):
             if info.get('playable'):
                 self._class(name, info, sequences)
                 self.say('%s, %d clips' % (name, len(self.clips)))
@@ -297,9 +316,11 @@ class Baker:
                 continue
             tracks.append(Track(Track.LIMB, limb, 0, _ends(pose.world[:, number], pose.origin, (radius, start, end)), radius))
         for bone in sorted(wish.bones):
-            number = body.skeleton.index(bone.lower())
-            if number >= 0:
-                places = _seen(pose.world[:, number, 3, :3], pose.origin)
+            places = body.place(pose, bone)
+            if places is None:
+                self.notes.append('%s: this body has no %s' % (name, bone))
+            else:
+                places = _seen(places, pose.origin)
                 tracks.append(Track(Track.PLACE, bone, 0, np.concatenate([places, np.zeros((len(places), 1))], 1).tolist()))
         return tracks
 

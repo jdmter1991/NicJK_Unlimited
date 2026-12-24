@@ -444,6 +444,9 @@ static qboolean Offer( rotsRun_t *run, const rotsCell_t *args, int flags ) {
 	Link_Clear( &link, ROTSLINK_OFFER, args[1].i, args[2].i, args[3].i );
 	if ( Offer_Target( run, row, lucky ? 0 : flags, lucky, &link )
 		&& ( !Mask_Has( run->data->seqs[slot->seq].flags, ROTSQ_COUNTER ) || Counter_Allowed( run, (uint16_t)args[1].i, link.target ) ) ) {
+		if ( !( link.flags & ROTSLF_HOME ) ) {
+			link.target = -1;		// 0x172450: only a row whose range holds the target hands it on
+		}
 		BG_RotsOffer( run, &link );
 		return qtrue;
 	}
@@ -721,7 +724,7 @@ static void Read_Stick( const rotsRun_t *run, int back, rotsStick_t *stick ) {
 		stick->right = -run->sim->input.stick[entry][1] / (float)ROTS_STICK_ONE;
 		stick->ahead = run->sim->input.stick[entry][0] / (float)ROTS_STICK_ONE;
 		// a short push is brought to the length 1 before, a longer one stays as it is (0x178250)
-		stick->angle = From_Cosine( BG_RotsAngle( Facing( run ) - Pushed_Yaw( run->sim, entry ) ), Q_max( length, 1.0f ) );
+		stick->angle = From_Cosine( BG_RotsAngle( run->sim->yaw - Pushed_Yaw( run->sim, entry ) ), Q_max( length, 1.0f ) );
 	}
 }
 

@@ -1092,6 +1092,7 @@ They hit with the name and the row of the move that sent them (0x148B60), as a s
 ===========================================================================
 */
 
+#define LAST_BOLT		15			// types 0 to 15 are shots of a blaster, Grievous' are 14 and 15
 #define BURST_TYPE		46			// the second ball of Cin Drallig: where it hits a wave spreads, 10 to 120 units in 15 ticks
 #define BURST_FROM		10.0f
 #define BURST_TO		120.0f
@@ -1119,7 +1120,8 @@ static void Spawned_Place( const rotsData_t *data, const rotsSpawned_t *spawned,
 	const rotsObject_t	*object = &data->objects[spawned->object];
 	const float			grows = spawned->burst ? BURST_SECONDS : object->growSeconds;		// it lives on at its full size
 	const float			from = spawned->burst ? BURST_FROM : object->radius, to = spawned->burst ? BURST_TO : object->endRadius;
-	const float			seconds = Q_max( tick - spawned->since, 0 ) * TICK_SECONDS;
+	const int			ahead = object->type <= LAST_BOLT ? 1 : 0;		// a shot flies in the tick in which it is fired
+	const float			seconds = Q_max( tick - spawned->since + ahead, 0 ) * TICK_SECONDS;
 	const float			part = grows > 0.0f ? Com_Clamp( 0.0f, 1.0f, seconds / grows ) : 1.0f;
 
 	memset( out, 0, sizeof( *out ) );
@@ -1212,7 +1214,7 @@ static void Spawned_Test( const rotsRules_t *rules, rotsFight_t *owner ) {
 		}
 		flies = rules->data->objects[spawned->object].kind == ROTSO_FLIES ? qtrue : qfalse;
 		object = &rules->data->objects[spawned->object];
-		if ( ( rules->tick - spawned->since ) * TICK_SECONDS > ( spawned->burst ? BURST_SECONDS : object->seconds ) ) {
+		if ( ( rules->tick - spawned->since - 0.5f ) * TICK_SECONDS > ( spawned->burst ? BURST_SECONDS : object->seconds ) ) {
 			spawned->since = 0;
 			Spawned_Tell( rules, owner, i );
 			continue;
@@ -1237,7 +1239,7 @@ static void Spawned_Test( const rotsRules_t *rules, rotsFight_t *owner ) {
 		cut.victims = spawned->victims;
 		cut.attack = spawned->attack;
 		cut.row = spawned->row;
-		cut.type = TYPE_BALL;
+		cut.type = object->type <= LAST_BOLT ? TYPE_SHOT : TYPE_BALL;
 		cut.only = -1;
 		with.blast = spawned->row == ROTS_NONE ? Blast_ForType( object->type ) : NULL;
 		Volume_Test( &with, owner, &swing, &cut );
@@ -1419,6 +1421,12 @@ static void Pair_Alone( const rotsRules_t *rules, rotsFight_t *fight ) {
 	}
 }
 
+// He died in a move of these two and has a new life already, but the move goes on, and the next one ends it. Nothing in it is
+// meant for the new life. (The original knows no return.)
+static qboolean Is_Back( const rotsFight_t *fight, int entity ) {
+	return (qboolean)( fight->lost == entity && (uint16_t)( fight->sim.starts - fight->lostIn ) <= 1 );
+}
+
 // 0x1A7620 asks for his partner, his target and the one who struck him, in this order, and knows only two fighters. Here
 // a third one may be his target. What two have begun they do with each other.
 static rotsFight_t *Grab_Whom( const rotsRules_t *rules, const rotsFight_t *fight ) {
@@ -1428,7 +1436,7 @@ static rotsFight_t *Grab_Whom( const rotsRules_t *rules, const rotsFight_t *figh
 	for ( i = 0; i < ARRAY_LEN( asked ); i++ ) {
 		rotsFight_t	*other = Fighter( rules, asked[i] );
 
-		if ( other && other != fight ) {
+		if ( other && other != fight && ( i < 3 || !Is_Back( fight, asked[i] ) ) ) {
 			return other;
 		}
 	}
@@ -1478,6 +1486,9 @@ static void Order_PartnerPlay( const rotsData_t *data, const rotsRulesEnv_t *env
 
 	if ( !partner ) {
 		partner = Fighter( &rules, fight->sim.target );
+		if ( partner && Is_Back( fight, partner->sim.entity ) ) {
+			return;
+		}
 	}
 	if ( !partner || partner == fight || ( args[3].i && partner->sim.target != fight->sim.entity ) ) {
 		return;
@@ -2356,6 +2367,7 @@ void BG_RotsFightInit( rotsFight_t *fight ) {
 	fight->alone = 0;
 	fight->begunFor = fight->letGo = -1;
 	fight->begunTick = fight->letGoTick = -1;
+	fight->lost = -1;
 }
 
 void BG_RotsFightLeave( const rotsData_t *data, const rotsRulesEnv_t *env, rotsFight_t *fight ) {
@@ -2383,6 +2395,8 @@ void BG_RotsFightLeave( const rotsData_t *data, const rotsRulesEnv_t *env, rotsF
 		if ( other->sim.partner == entity ) {
 			if ( fight->sim.dead ) {
 				Goes_On_Alone( other );		// whoever has killed him ends his move in peace
+				other->lost = (int16_t)entity;
+				other->lostIn = other->sim.starts;
 			}
 			Pair_End( &rules, other );
 		}
