@@ -21,6 +21,8 @@ VARIANTS = {DARK_CIN: ('CinDrallig', 'Cin Drallig, dark side'), CHANCELLOR: (DAR
 
 _LUNGE = 'Fury_Attack_Lunge'            # Anakin's: a leap at the enemy, the blade ahead, turning about himself
 
+_KNEELING, _SLASH = 'SSE3_Cin', 'SSE2_Backclock_Spin_Slice'
+
 # the Chancellor stands as Anakin does and guards himself as Mace Windu does, the blade level beside the shoulder as in his office
 _POSES = (('Anakin', re.compile(r'(Alt_)?Idle')),
           ('Mace', re.compile(r'(Alt)?StrafeI|Strafe[FBLR](_In)?|IdleToStalkIdle(_Alt)?|Block[12]_(High|(Low|Spin)?(Left|Right))(_Alt)?')))
@@ -124,6 +126,46 @@ def _poses(program, clips, name):
                 hips[name] = hips[source]
 
 
+def _borrow(program, tables, clips, name, source, move, slot):
+    """A class gets a move of another one, in a slot of its own list, with what the move does to those it hits."""
+    new = {**copy.deepcopy(_sequence(program, move, source)), 'classes': [name], 'slot': slot}
+    slots = program['classes'][name]['slots']
+    if any(one[0] == slot for one in slots):
+        raise FormatError('%s: slot %d is taken' % (name, slot))
+    slots.append([slot, new['name'], new['func'], new['anim']])
+    program['sequences'].append(new)
+    hips = clips[new['anim'].lower()].hips
+    hips.setdefault(name, hips.get(source, 0))
+    row = [one for one in tables['attack'][source.lower()]['rows'] if one['name'] == move]
+    mine = tables['attack'][name.lower()]
+    tables['attack'][name.lower()] = {**mine, 'rows': mine['rows'] + row}
+    sets = [{**one, 'moves': {move: number}, 'rules': [rule for rule in one['rules'] if rule['Move'] == '!' or number in rule['Move'].split(',')]}
+            for one in tables['react'][source.lower()] for number in [one['moves'].get(move)] if number]
+    if len(row) != 1 or not sets:
+        raise FormatError('%s: the tables of the game do not have %s' % (name, move))
+    tables['react'].setdefault(name.lower(), []).extend(sets)
+
+
+def _spinning_slash(program, tables, clips):
+    """Both combos of the Chancellor that ended with Cin Drallig's turn on the knee end with Dooku's turn with the back to the enemy."""
+    info, seen = program['classes'][CHANCELLOR], {}
+    old = _sequence(program, _KNEELING, CHANCELLOR)
+    old['classes'].remove(CHANCELLOR)
+    info['slots'] = [one for one in info['slots'] if one[1] != _KNEELING]
+    _borrow(program, tables, clips, CHANCELLOR, 'Dooku', _SLASH, old['slot'])
+    before = _sequence(program, 'SFL_Cin', CHANCELLOR)
+    before['classes'].remove(CHANCELLOR)
+    new = {**copy.deepcopy(before), 'classes': [CHANCELLOR]}
+    for event in new['events']:
+        if event.get('to') == ['seq', _KNEELING]:
+            event.update(to=['seq', _SLASH], blend=3, start=3)              # as Dooku's stroke before it hands over to it
+            seen[event['on']] = 1
+    if len(seen) != 2:
+        raise FormatError('%s: the ways to %s are not where they were expected' % (CHANCELLOR, _KNEELING))
+    program['sequences'].append(new)
+    info['handlers'] = _changed(info['handlers'], _swap([(['seq', _KNEELING], ['seq', _SLASH])], {}))
+
+
 def _chancellor(program, tables, clips):
     """Palpatine of the film: quick cuts and lunges from the wrist, lightning, a blast of the Force - all of that is in the dark Cin
     Drallig - and the spinning leap with which he opens the fight in his office. The leap is Anakin's fury and takes the place
@@ -140,20 +182,8 @@ def _chancellor(program, tables, clips):
             raise FormatError('%s: %s has %d ways into its fury' % (CHANCELLOR, name, len(ways)))
         ways[0].update(to=['seq', _LUNGE], blend=1, start=0)                # as Anakin's own attack hands over to it
         program['sequences'].append(new)
-    lunge = {**copy.deepcopy(_sequence(program, _LUNGE, 'Anakin')), 'classes': [CHANCELLOR]}
-    if any(slot == lunge['slot'] for slot, _, _, _ in info['slots']):
-        raise FormatError('%s: slot %d is taken' % (CHANCELLOR, lunge['slot']))
-    info['slots'].append([lunge['slot'], lunge['name'], lunge['func'], lunge['anim']])
-    program['sequences'].append(lunge)
-    clips[lunge['anim'].lower()].hips.setdefault(CHANCELLOR, clips[lunge['anim'].lower()].hips.get('Anakin', 0))
-    # what the leap does to those it hits
-    row = [r for r in tables['attack']['anakin']['rows'] if r['name'] == _LUNGE]
-    tables['attack'][CHANCELLOR.lower()] = {**tables['attack'][CHANCELLOR.lower()], 'rows': tables['attack'][CHANCELLOR.lower()]['rows'] + row}
-    sets = [{**one, 'moves': {_LUNGE: number}, 'rules': [r for r in one['rules'] if r['Move'] == '!' or number in r['Move'].split(',')]}
-            for one in tables['react']['anakin'] for number in [one['moves'].get(_LUNGE)] if number]
-    if len(row) != 1 or not sets:
-        raise FormatError('%s: the tables of the game do not have the lunge' % CHANCELLOR)
-    tables['react'][CHANCELLOR.lower()] = sets
+    _borrow(program, tables, clips, CHANCELLOR, 'Anakin', _LUNGE, _sequence(program, _LUNGE, 'Anakin')['slot'])
+    _spinning_slash(program, tables, clips)
 
 
 def _yoda_blocks(program):

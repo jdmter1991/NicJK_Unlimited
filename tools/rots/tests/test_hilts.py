@@ -53,30 +53,38 @@ class Variants(unittest.TestCase):
         info = lambda index: dict(index=index, parent=None, init=[['set', variants._own('2DE'), 1]], slots=[], handlers={'StateManager': []})
         anakin = {**info(0), 'init': [['set', variants._own('2DE'), ['not', ['call', '2BC120']]], ['set', variants._own('2DD'), ['call', '2BC120']]]}
         anakin['slots'] = [[7, 'Idle', 1, 'clip']]
-        cin, mace = {**info(1), 'slots': [[7, 'Idle', 1, 'c'], [13, 'StrafeI', 1, 'c'], [14, 'WalkF', 1, 'c']]}, {**info(2), 'slots': [[13, 'StrafeI', 1, 'mace_guard']]}
-        self.program = {'classes': {'Anakin': anakin, 'CinDrallig': cin, 'Mace': mace}, 'helpers': {}, 'sequences': [
+        strong = lambda on: {'on': on, 'do': 'offer', 'to': ['seq', variants._KNEELING], 'blend': 10, 'start': 19}
+        cin, mace = {**info(1), 'slots': [[7, 'Idle', 1, 'c'], [13, 'StrafeI', 1, 'c'], [14, 'WalkF', 1, 'c'],
+                                             [668, variants._KNEELING, 1, 'clip']]}, {**info(2), 'slots': [[13, 'StrafeI', 1, 'mace_guard']]}
+        self.program = {'classes': {'Anakin': anakin, 'CinDrallig': cin, 'Mace': mace, 'Dooku': info(3)}, 'helpers': {}, 'sequences': [
             seq('FO_Cin', 'CinDrallig', 5, [way('ValorAtk1_Cin')]), seq('FO_Cin_GU', 'CinDrallig', 6, [way('ValorAtk1_Cin')]),
-            seq(variants._LUNGE, 'Anakin', 718)]}
+            seq(variants._LUNGE, 'Anakin', 718), seq(variants._KNEELING, 'CinDrallig', 668), seq(variants._SLASH, 'Dooku', 676),
+            seq('SFL_Cin', 'CinDrallig', 9, [strong(1), strong(2)])]}
         row = {'name': variants._LUNGE}
-        self.tables = {'attack': {'anakin': {'rows': [row, {'name': 'x'}]}, 'cindrallig': {'rows': []}},
-                       'react': {'anakin': [{'moves': {variants._LUNGE: '3', 'x': '4'}, 'rules': [{'Move': '3,4'}, {'Move': '4'}, {'Move': '!'}]}]}}
+        self.tables = {'attack': {'anakin': {'rows': [row, {'name': 'x'}]}, 'cindrallig': {'rows': []}, 'dooku': {'rows': [{'name': variants._SLASH}]}},
+                       'react': {'anakin': [{'moves': {variants._LUNGE: '3', 'x': '4'}, 'rules': [{'Move': '3,4'}, {'Move': '4'}, {'Move': '!'}]}],
+                                 'dooku': [{'moves': {variants._SLASH: '6'}, 'rules': [{'Move': '6'}]}]}}
         self.clips = {'clip': SimpleNamespace(hips={'Anakin': 1.0}), 'mace_guard': SimpleNamespace(hips={'Mace': 2.0})}
 
     def test_chancellor(self):
         before = copy.deepcopy(self.program)
         with mock.patch.object(variants, '_lightning', side_effect=lambda code: code):
             variants.add(self.program, self.tables, self.clips)
-        self.assertEqual(self.program['classes'][variants.DARK_CIN]['index'], 3)
+        self.assertEqual(self.program['classes'][variants.DARK_CIN]['index'], 4)
         self.assertEqual(self.program['classes'][variants.CHANCELLOR]['parent'], variants.DARK_CIN)
         ways = {c: [s['events'][0]['to'][1] for s in self.program['sequences'] if c in s['classes'] and s['events']] for c in self.program['classes']}
-        self.assertEqual(ways[variants.CHANCELLOR], [variants._LUNGE] * 2)
-        self.assertEqual(ways['CinDrallig'], ['ValorAtk1_Cin'] * 2)          # nobody else changes
-        self.assertEqual(ways[variants.DARK_CIN], ['ValorAtk1_Cin'] * 2)
+        self.assertEqual(ways[variants.CHANCELLOR], [variants._LUNGE] * 2 + [variants._SLASH])
+        self.assertEqual(ways['CinDrallig'], ['ValorAtk1_Cin'] * 2 + [variants._KNEELING])          # nobody else changes
+        self.assertEqual(ways[variants.DARK_CIN], ['ValorAtk1_Cin'] * 2 + [variants._KNEELING])
+        his = [s for s in self.program['sequences'] if variants.CHANCELLOR in s['classes']]
+        self.assertEqual([(e['to'][1], e['blend'], e['start']) for s in his if s['name'] == 'SFL_Cin' for e in s['events']], [(variants._SLASH, 3, 3)] * 2)
+        self.assertNotIn(variants._KNEELING, [s['name'] for s in his] + [s[1] for s in self.program['classes'][variants.CHANCELLOR]['slots']])
+        self.assertIn([668, variants._SLASH, 1, 'clip'], self.program['classes'][variants.CHANCELLOR]['slots'])
         self.assertEqual(self.program['classes']['CinDrallig'], before['classes']['CinDrallig'])
         self.assertEqual([s[3] for s in self.program['classes'][variants.CHANCELLOR]['slots'][:3]], ['clip', 'mace_guard', 'c'])       # stands, guards
-        self.assertEqual([s[3] for s in self.program['classes'][variants.DARK_CIN]['slots']], ['c'] * 3)
+        self.assertEqual([s[3] for s in self.program['classes'][variants.DARK_CIN]['slots']], ['c'] * 3 + ['clip'])
         self.assertEqual(self.clips['mace_guard'].hips[variants.CHANCELLOR], 2.0)
-        self.assertEqual([len(s['rules']) for s in self.tables['react']['chancellor']], [2])
+        self.assertEqual([len(s['rules']) for s in self.tables['react']['chancellor']], [2, 1])
         self.assertEqual(self.tables['attack']['cindrallig']['rows'], [])
 
     def test_dark_anakin(self):
@@ -84,10 +92,14 @@ class Variants(unittest.TestCase):
         with mock.patch.object(variants, '_lightning', side_effect=lambda code: code):
             variants.add(self.program, self.tables, self.clips)
         made = self.program['classes'][variants.DARK_ANAKIN]
-        self.assertEqual((made['index'], made['parent']), (5, 'Anakin'))
+        self.assertEqual((made['index'], made['parent']), (6, 'Anakin'))
         self.assertEqual(made['init'], [['set', variants._own('2DE'), 0], ['set', variants._own('2DD'), 1]])      # lightning, no stun
         self.assertEqual(self.program['classes']['Anakin'], before)
         self.assertIn(variants.DARK_ANAKIN, next(s for s in self.program['sequences'] if s['classes'][0] == 'Anakin')['classes'])
+
+    def test_unread_parts_that_nobody_needs(self):
+        from rots_core.xbe import dat
+        self.assertEqual(dat.unread([('JDBrute, Dismemberment_Notify', 'x'), ('sequence FO_Cin', 'y')]), [('sequence FO_Cin', 'y')])
 
     def test_every_variant_has_a_fighter(self):
         from rots_core import port_target

@@ -161,5 +161,6 @@ original contains both; its duels, and so the recordings, have only the stun.
 `CinDralligDark` and `Chancellor` are made by NicJK from moves of the original (`tools/rots/rots_core/xbe/variants.py`); no recording of the
 original can confirm them. `CinDralligDark` is Cin Drallig with lightning in place of stun. The Chancellor (`rots_palpatine_grey`) fights the
 same way, and his charged fast attack while he moves forward is Anakin's leap with a turn;
-standing he has the quick strikes. He stands as Anakin does and guards himself as Mace Windu does, with the blade level beside the shoulder. His lightsaber is his own,
+standing he has the quick strikes. Where Cin Drallig's standing combos end with a turn on the knee (fast, fast, strong and strong, fast,
+strong), his end with Dooku's turn with the back to the enemy. He stands as Anakin does and guards himself as Mace Windu does, with the blade level beside the shoulder. His lightsaber is his own,
 `rots_chancellor_red`: the hilt of the saber pack `saber_sidious_hd` (hero version) if `rots.py hilts` was given that pack, else Anakin's. The game has a body and a class for Palpatine, but that class cannot attack.
