@@ -850,6 +850,42 @@ static void Check_Ways( rotsData_t *data ) {
 	printf( "ways and enemies looked at\n" );
 }
 
+// Six around one target: so many at work as the class allows, each in a quarter of his own; a closer one takes over.
+static void Check_Places( void ) {
+	static const int	most[] = { 4, 2, 1 };
+	int					m, i, step;
+
+	for ( m = 0; m < 3; m++ ) {
+		int			count = 0, quarters = 0;
+		qboolean	closer;
+
+		memset( bots, 0, sizeof( bots ) );
+		level.time = 10000;
+		for ( step = 0; step < 4; step++, level.time += PLACE_MSEC ) {
+			for ( i = 1; i <= 6; i++ ) {
+				bots[i].lastTime = level.time;
+				Take_Place( i, 20, 100.0f + i, 10.0f * i, most[m], 200.0f, qfalse );
+			}
+		}
+		for ( i = 1; i <= 6; i++ ) {
+			count += bots[i].place != 0;
+			quarters |= bots[i].place ? 1 << bots[i].place : 0;
+		}
+		bots[7].lastTime = level.time;
+		Take_Place( 7, 20, 50.0f, 200.0f, most[m], 200.0f, qfalse );
+		closer = (qboolean)( bots[7].place != 0 );
+		for ( step = 0, i = 1; i <= 7; i++ ) {
+			step += bots[i].place != 0;
+		}
+		Take_Place( 8, 21, 300.0f, 0.0f, most[m], 200.0f, qfalse );		// another target has quarters of its own
+		printf( "around one target, %d at most: %d at work, the closest in %d, then %d\n", most[m], count, closer, step );
+		if ( count != most[m] || step != most[m] || !closer || !bots[8].place || quarters != ( most[m] == 4 ? 30 : quarters ) ) {
+			Fail( "the quarters around a target are wrong" );
+		}
+	}
+	memset( bots, 0, sizeof( bots ) );
+}
+
 int main( int argc, char **argv ) {
 	rotsData_t	*data = argc > 1 ? Load( argv[1] ) : NULL;
 
@@ -874,6 +910,7 @@ int main( int argc, char **argv ) {
 		Check_Ways( data );
 		Check_Lock( data );
 		Check_Word();
+		Check_Places();
 		Check_Two_Defences( data );
 		Check_Heal( data );
 		Check_Own_Force( data );

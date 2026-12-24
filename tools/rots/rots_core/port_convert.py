@@ -19,7 +19,7 @@ SETTINGS = {
     'bones': {},               # {bone of the model: part of the body or bone of the game}
     'face': True,              # mouth, jaw and eyes move with the face of the original character
     'cape': 'auto',            # 'auto', 'off', or names of surfaces with commas
-    'sabers': [],              # names of lightsabers instead of those of the class, in the order of its different hilts
+    'sabers': [], 'blade': None,              # names of lightsabers instead of those of the class, in the order of its different hilts
     'textures': 'keep',        # 'keep': shaders and textures stay in the pack of the model; 'copy': they come along
 }
 # Where a slider stands for a skeleton unless the user moves it. The shoulders of Serra are so narrow that a woman of Jedi Academy
@@ -31,6 +31,7 @@ CAPE_TOP = 0.15                # so much of a cape, from its top, stays with the
 FROM_RIG = ('*r_hand', '*l_hand', '*r_hand2', '*l_hand2', '*r_leg_foot', '*l_leg_foot', 'lower_lumbar')
 SMALL = 0.02                   # a vertex may lose this much of its weights without being counted
 MOST_SIZE = 1000
+BLADES = ('red', 'orange', 'yellow', 'green', 'blue', 'purple')          # in the order of color1 of Jedi Academy
 
 
 def settings(**changes):
@@ -44,6 +45,8 @@ def settings(**changes):
             raise FormatError('%s: {name: value} expected, not %s' % (name, out[name]))
     if not isinstance(out['sabers'], list) or not all(isinstance(n, str) and re.fullmatch(r'\w{1,63}', n, re.A) for n in out['sabers']):
         raise FormatError('sabers: names as in the .sab files expected')
+    if out['blade'] not in (None,) + BLADES:
+        raise FormatError('blade %s: there are %s' % (out['blade'], ', '.join(BLADES)))
     if out['size'] is not None:
         out['size'] = _number(out['size'], 'size')
         if not 1 / MOST_SIZE <= out['size'] <= MOST_SIZE:

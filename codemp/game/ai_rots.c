@@ -41,14 +41,17 @@ typedef struct character_s {
 	float		blockRange;
 	float		aggression;
 	int			grab;				// the keys of the move that takes hold of somebody who blocks
+	int			most;				// so many attack one target at the same time
+	float		zone;				// the others wait at this distance
 } character_t;
 
 static const character_t characters[] = {
-	{ "OldObiWan",		0.7f, 100.0f, 1.0f, BUTTON_ATTACK | BUTTON_ALT_ATTACK },
-	{ "ObiWan",			1.0f, 100.0f, 0.9f, BUTTON_ATTACK | BUTTON_ALT_ATTACK },
-	{ "Grievous",		0.0f, 250.0f, 1.0f, BUTTON_ATTACK | BUTTON_ALT_ATTACK },
-	{ "Yoda",			1.0f, 100.0f, 1.0f, BUTTON_FORCE_LIGHTNING },		// no grab: his blast goes through a block
-	{ "",				1.0f, 100.0f, 1.0f, BUTTON_ATTACK | BUTTON_ALT_ATTACK },
+	{ "OldObiWan",		0.7f, 100.0f, 1.0f, BUTTON_ATTACK | BUTTON_ALT_ATTACK, 4, 200.0f },
+	{ "ObiWan",			1.0f, 100.0f, 0.9f, BUTTON_ATTACK | BUTTON_ALT_ATTACK, 4, 200.0f },
+	{ "Grievous",		0.0f, 250.0f, 1.0f, BUTTON_ATTACK | BUTTON_ALT_ATTACK, 1, 300.0f },
+	{ "JDBrute",		1.0f, 150.0f, 0.8f, BUTTON_ATTACK | BUTTON_ALT_ATTACK, 2, 200.0f },
+	{ "Yoda",			1.0f, 100.0f, 1.0f, BUTTON_FORCE_LIGHTNING, 4, 200.0f },		// no grab: his blast goes through a block
+	{ "",				1.0f, 100.0f, 1.0f, BUTTON_ATTACK | BUTTON_ALT_ATTACK, 4, 200.0f },
 };
 
 typedef enum {
@@ -119,9 +122,14 @@ typedef struct rotsBot_s {
 	int			side;
 	int			mashTime;
 	int			riseTime;
+	int			enemy;				// entity + 1
+	float		range;				// to it
+	int			place;				// quarter around the enemy + 1; 0: waits
+	int			placeTime;
 } rotsBot_t;
 
 static rotsBot_t bots[MAX_GENTITIES];		// NPCs too
+static float firstQuarter[MAX_GENTITIES];	// where the quarters around somebody begin, in degrees
 
 static const character_t *Character( const rotsPm_t *me )
 {
@@ -778,6 +786,91 @@ static void Add_Pressed( const rotsBot_t *bot, usercmd_t *cmd )
 	}
 }
 
+#define PLACES			4
+#define PLACE_MSEC		500
+#define ZONE_DEPTH		40.0f
+
+// 0x17E8A0: around everybody who is attacked are four quarters, one for each computer fighter. They begin 45 degrees beside the
+// first one. Who finds no quarter free, or as many at work as his class allows, waits; every half second he tries again,
+// and whoever is closer than the farthest of those at work takes the place of that one.
+static void Take_Place( int self, int enemy, float range, float bearing, int most, float zone, qboolean out )
+{
+	rotsBot_t	*bot = &bots[self];
+	qboolean	taken[PLACES] = { qfalse };
+	int			farthest = -1, count = 0, mine, i;
+
+	if ( bot->enemy != enemy + 1 )
+	{
+		bot->place = bot->placeTime = 0;
+	}
+	bot->enemy = enemy + 1;
+	bot->range = range;
+	if ( out && range > zone )
+	{	// 0x18F180: thrown out of the fight
+		bot->place = 0;
+	}
+	if ( level.time < bot->placeTime )
+	{
+		return;
+	}
+	bot->placeTime = level.time + PLACE_MSEC;
+	bot->place = 0;
+	for ( i = 0; i < MAX_GENTITIES; i++ )
+	{
+		const rotsBot_t	*other = &bots[i];
+
+		if ( i == self || !other->place || other->enemy != enemy + 1 || level.time - other->lastTime > PLACE_MSEC || other->lastTime > level.time )
+		{
+			continue;
+		}
+		if ( !taken[other->place - 1] )
+		{
+			taken[other->place - 1] = qtrue;
+			count++;
+		}
+		if ( farthest < 0 || other->range > bots[farthest].range )
+		{
+			farthest = i;
+		}
+	}
+	if ( !count )
+	{
+		firstQuarter[enemy] = bearing - 45.0f;
+	}
+	mine = Com_Clampi( 0, PLACES - 1, (int)( AngleNormalize360( bearing - firstQuarter[enemy] ) / 90.0f ) );
+	if ( count >= Q_min( most, PLACES ) )
+	{
+		if ( range < bots[farthest].range )
+		{
+			bot->place = bots[farthest].place;
+			bots[farthest].place = 0;
+		}
+		return;
+	}
+	if ( taken[mine] )
+	{	// the next one on the nearer side, then the other side, then across
+		const float	within = AngleNormalize360( bearing - firstQuarter[enemy] ) - 90.0f * mine;
+		const int	side = within > 45.0f ? 1 : PLACES - 1;
+
+		mine = !taken[( mine + side ) % PLACES] ? ( mine + side ) % PLACES
+			: !taken[( mine + PLACES - side ) % PLACES] ? ( mine + PLACES - side ) % PLACES : ( mine + 2 ) % PLACES;
+	}
+	bot->place = mine + 1;
+}
+
+// Without a place: at the edge of the zone, face to the enemy, going round him.
+static void Wait_Outside( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, float zone, float range )
+{
+	if ( level.time >= bot->sideTime )
+	{
+		bot->side = Q_irand( -1, 1 );
+		bot->sideTime = level.time + Q_irand( 1000, 2500 );
+	}
+	cmd->forwardmove = (signed char)( range > zone ? 127 : range < zone - ZONE_DEPTH ? -90 : 0 );
+	cmd->rightmove = (signed char)( bot->side * 64 );
+	Think_Force( bot, cmd, me, range );
+}
+
 // Everything a fighter does while he sees an enemy he can reach.
 static void Fight( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, const gentity_t *enemy, float skill, float range )
 {
@@ -820,6 +913,11 @@ static void Fight( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, const gen
 	}
 	if ( level.time < bot->healUntil )
 	{
+		return;
+	}
+	if ( !bot->place && !attacks && !bot->combo[bot->at] )
+	{
+		Wait_Outside( bot, cmd, me, character->zone, range );
 		return;
 	}
 	if ( range > NEAR_RANGE )
@@ -932,6 +1030,19 @@ qboolean G_RotsBotCommand( int clientNum, float skill, usercmd_t *cmd, vec3_t vi
 	}
 	skill = Com_Clamp( 1.0f, 5.0f, skill );
 	range = enemy ? Range( self, enemy ) : 0.0f;
+	if ( enemy )
+	{
+		const character_t	*character = Character( me );
+		vec3_t				from;
+
+		VectorSubtract( self->client->ps.origin, enemy->client->ps.origin, from );
+		Take_Place( clientNum, enemy->s.number, range, vectoyaw( from ), character->most, character->zone,
+			(qboolean)( BG_RotsHasFlag( me->sim, ROTSQ_REACTION ) || BG_RotsHasFlag( me->sim, ROTSQ_KNOCKDOWN ) ) );
+	}
+	else
+	{
+		bot->place = bot->enemy = 0;
+	}
 	press = *cmd;
 	press.buttons &= ~BUTTON_USE;
 	press.upmove = press.forwardmove = press.rightmove = 0;
