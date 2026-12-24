@@ -238,7 +238,7 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
   multiplies its own number by 20 units; that the client hands it the one of the file as it stands is inferred. Without the 20 it would look natural
   too, so a picture of SWTOR has to settle it. It is one constant, `SOFT_LENGTH` in `pack.py`.
 - Our own addition: smoke, dust, fog, steam, clouds and mist (by the name of the picture) that are not soft in their file and always face the
-  viewer get a soft edge of 25 JA units. SWTOR lets the floor cut them off in a straight line. Everything else follows its file.
+  viewer get a soft edge of 25 JA units, and glows that are added to the picture and reach 0.4 of a unit or more to each side one of 50. SWTOR lets the floor cut them off in a straight line. Everything else follows its file.
 - `DepthBias` (16,946 particles, 42% of them other than 1): a picture is drawn that many times nearer to the viewer, at the same size on the screen. It
   is 1,000 in the pictures that white or black out the whole view, 150 to 425 in lens flares, more than 1 in most flares, hits and heat, and 0.01 to 0.4
   in the moon, the planets and the galaxy behind everything. So above 1 means nearer, and values such as 1.02 and 0.95 would do nothing as a distance. That the

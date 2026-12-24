@@ -564,6 +564,8 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 	}
 	if ( !material.empty() && !soft && erodeMaterial.empty() && facing == FA_CAMERA && src == BL_SRCALPHA && dst == BL_INVSRCALPHA && Haze( texture ) ) {
 		softMaterial = material + "_s400_1000";
+	} else if ( !material.empty() && !soft && erodeMaterial.empty() && facing == FA_CAMERA && src == BL_SRCALPHA && dst == BL_ONE && size.Most() >= 0.4f ) {
+		softMaterial = material + "_s800_1000";		// (a glow that is wider than a man: the same line)
 	}
 	if ( trail && type == PT_BILLBOARD ) {
 		static const char *const edges[2][2] = { { "TrailVertex1", "TrailVertex2" }, { "SecondaryTrailVertex1", "SecondaryTrailVertex2" } };

@@ -877,6 +877,14 @@ HAZE = [({"DestBlend": "D3DBLEND_INVSRCALPHA", "TextureName": "art\\fx\\texture\
     ("a\\dust.dds", dict(UseSoftParticles="false"), True), ("a\\dust.dds", ERODE[0], False), ("a\\dust.dds", dict(SOFT[4]), False))]
 
 
+# and glows that are wider than a man
+WIDE = [(kw, on) for kw, on in (
+    (dict(Size2D="0.4"), True), (dict(Size2D="0.39"), False), (dict(Size2D="[0:0.1:L][1:2.6:L]O;0.6"), True), (dict(Size2D="<0.1,0.5>"), True), (dict(Size2D="<0.5,0.1>"), True),
+    (dict(Size2D="[0:<0.1,0.2>:L][1:0:L]O"), False), (dict(Size2D="2", OrientationAxis="Z"), False), (dict(Size2D="2", AlignToTrajectory="true"), False),
+    (dict(Size2D="2", SourceBlend="D3DBLEND_ONE"), False), (dict(Size2D="2", DestBlend="D3DBLEND_INVSRCALPHA"), False), (dict(ERODE[0], Size2D="2"), False),
+    (dict(SOFT[4], Size2D="2"), False), (dict(Size2D="2x"), False), (dict(Size2D=""), False))]
+
+
 class Materials(unittest.TestCase):
     def test_the_clock_of_the_models(self):
         # the game clears its refdef and draws the effects before it writes the time into it: read there, every moving texture stands still
@@ -895,7 +903,7 @@ class Materials(unittest.TestCase):
     @unittest.skipUnless(TOOL, "SWFX_TOOL is not set")
     def test_same_names_in_the_core(self):
         cases = [("/a.prt", particle(BIT, **kw)) for kw in ({}, dict(UseParticleHueing="true", ParticleHueColors=" [0:#0,0,0,1:L][1:#1,0,0,1:L]O "),
-                 dict(BloomMode="FULLBASE_MEDIUM", BackFace="false"), dict(DestBlend="D3DBLEND_INVSRCALPHA", TextureName="Art/FX/y.PSD"), dict(SourceBlend="D3DBLEND_ONE"), *SOFT, *ERODE, *(x for x, on in HAZE), RIBBON,
+                 dict(BloomMode="FULLBASE_MEDIUM", BackFace="false"), dict(DestBlend="D3DBLEND_INVSRCALPHA", TextureName="Art/FX/y.PSD"), dict(SourceBlend="D3DBLEND_ONE"), *SOFT, *ERODE, *(x for x, on in HAZE), *(x for x, on in WIDE), RIBBON,
                  dict(RIBBON, DestBlend="D3DBLEND_INVSRCALPHA"), dict(RIBBON, SourceBlend="D3DBLEND_ONE"), dict(RIBBON, SourceBlend="D3DBLEND_ZERO", DestBlend="D3DBLEND_ZERO"),
                  dict(RIBBON, TrailTexture="", BackFace="false", UseParticleHueing="true", ParticleHueColors="[0:#0,0,0,1:L][1:#1,0,0,1:L]O"), dict(RIBBON, TrailDecay="0"),
                  *(dict(RIBBON, TrailDecay=d) for d in ("<0.1,0.2,1,0>", "<-0.02,0.1,1,0.167>", "[0:1:L][1:0:L]O;1", "", "-1", "0.5x", "P(1)<1,2>")))]
@@ -926,11 +934,12 @@ class Materials(unittest.TestCase):
 
     def test_soft_particles(self):
         """The same picture twice: the second with the word that only a renderer with soft particles knows. Those that are not soft have the same text as ever."""
-        plain = pack.of_particle(prt.Prt(particle(BIT)))
-        of = lambda kw: pack.softness(prt.Prt(particle(BIT, **kw)))
+        plain = pack.of_particle(prt.Prt(particle(dict(BIT, Size2D="0.1"))))
+        of = lambda kw: pack.softness(prt.Prt(particle(dict(BIT, Size2D="0.1"), **kw)))
         self.assertEqual([of(x) for x in SOFT], [(2000, 1000), (3000, 2000), (15, 580), (50000, 2000), None, None, None, (50000, 10)])
         self.assertIsNone(of({}))
         self.assertEqual([of(x) for x, on in HAZE], [(400, 1000) if on else None for x, on in HAZE])
+        self.assertEqual([of(x) for x, on in WIDE], [(800, 1000) if on else None for x, on in WIDE])
         text = pack.shader(plain, soft=(2000, 1000))
         self.assertIn("\tcull\ttwosided\n\tq3map_nicSoft 124 1\n\t{\n", text)
         self.assertEqual(text.replace("\tq3map_nicSoft 124 1\n", "").replace("_s2000_1000", ""), pack.shader(plain))
@@ -940,7 +949,7 @@ class Materials(unittest.TestCase):
         have = {"/art/fx/texture/x.dds": im.getvalue()}
         for i, kw in enumerate(({}, SOFT[0], SOFT[1])):                                                     # one picture, one plain material, two soft ones
             have[f"/art/fx/fxspec/x{i}.fxspec"] = effect(emitters=[item("e", _fxResourceName=f"/art/fx/particles/bit{i}.prt")])
-            have[f"/art/fx/particles/bit{i}.prt"] = particle(BIT, **kw)
+            have[f"/art/fx/particles/bit{i}.prt"] = particle(dict(BIT, Size2D="0.1"), **kw)
         def text(*which):
             p = pack.Pack(have.get, "t")
             for i in which:

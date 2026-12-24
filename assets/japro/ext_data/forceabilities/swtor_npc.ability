@@ -339,10 +339,10 @@ visual swtor_npc_blastwave
 	param			mark @AOE_Scale "(24,1,24)"
 	param			mark @Color "#.95,.568,.21,1.0"
 	param			mark @Duration "00:00:05.000"
-	param			mark @ConeProjAngleNeg "(0,0,-45)"
-	param			mark @ConeProjAnglePos "(0,0,45)"
-	param			mark @ConeRotateNeg "(0,-45,0)"
-	param			mark @ConeRotatePos "(0,45,0)"
+	param			mark @ConeProjAngleNeg "(0,0,135)"
+	param			mark @ConeProjAnglePos "(0,0,-135)"
+	param			mark @ConeRotateNeg "(0,135,0)"
+	param			mark @ConeRotatePos "(0,-135,0)"	// 45 degrees to each side, turned round (inferred): by itself the effect opens behind him
 	release			"abilities/sith_inquisitor/si_overload_cone_cast"
 	impact			"abilities/sith_inquisitor/si_overload_target"
 	sound			caster "Play_ability_sithinquisitor_forcelightning_targetloop" loop
