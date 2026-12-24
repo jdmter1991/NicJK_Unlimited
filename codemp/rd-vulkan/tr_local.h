@@ -714,6 +714,8 @@ typedef struct shader_s {
 	float		softLength, softSharp;				// q3map_nicSoft: the fade in front of other surfaces, JA units and exponent; 0 = hard
 	image_t		*warpMap;							// q3map_nicWarp: its red and green bend the texture coordinates, NULL = none
 	float		warpStrength;
+	float		erodeRange;							// q3map_nicErode: warpMap dissolves the picture instead; the width of the edge
+	int			erodeCells[2];						// columns and rows of the picture that it lies over one of, 0 = it does not dissolve
 	float		warpMoves[2][10];					// movement of the texture and of warpMap: tile, offset, pivot, angle, turn, scroll
 
 	int			hasScreenMap;

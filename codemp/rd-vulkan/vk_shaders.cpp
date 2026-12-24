@@ -190,8 +190,10 @@ void vk_create_shader_modules( void )
     vk.shaders.soft_fs[0][1] = SHADER_MODULE(frag_swfx_soft_fog_spv);
     vk.shaders.soft_fs[1][0] = SHADER_MODULE(frag_swfx_soft_ms_spv);
     vk.shaders.soft_fs[1][1] = SHADER_MODULE(frag_swfx_soft_ms_fog_spv);
-    vk.shaders.warp_fs[0] = SHADER_MODULE(frag_swfx_warp_spv);
-    vk.shaders.warp_fs[1] = SHADER_MODULE(frag_swfx_warp_fog_spv);
+    vk.shaders.warp_fs[0][0] = SHADER_MODULE(frag_swfx_warp_spv);
+    vk.shaders.warp_fs[0][1] = SHADER_MODULE(frag_swfx_warp_fog_spv);
+    vk.shaders.warp_fs[1][0] = SHADER_MODULE(frag_swfx_erode_spv);
+    vk.shaders.warp_fs[1][1] = SHADER_MODULE(frag_swfx_erode_fog_spv);
 
     VK_SET_OBJECT_NAME(vk.shaders.color_vs, "refraction vertex module", VK_DEBUG_REPORT_OBJECT_TYPE_SHADER_MODULE_EXT);
     VK_SET_OBJECT_NAME(vk.shaders.color_fs, "refraction fragment module", VK_DEBUG_REPORT_OBJECT_TYPE_SHADER_MODULE_EXT);
@@ -325,9 +327,9 @@ void vk_destroy_shader_modules( void )
             vk.shaders.mulrgb_fs[v][i] = VK_NULL_HANDLE;
             qvkDestroyShaderModule(vk.device, vk.shaders.soft_fs[v][i], NULL);
             vk.shaders.soft_fs[v][i] = VK_NULL_HANDLE;
+            qvkDestroyShaderModule(vk.device, vk.shaders.warp_fs[v][i], NULL);
+            vk.shaders.warp_fs[v][i] = VK_NULL_HANDLE;
         }
-        qvkDestroyShaderModule(vk.device, vk.shaders.warp_fs[i], NULL);
-        vk.shaders.warp_fs[i] = VK_NULL_HANDLE;
     }
 
     for ( i = 0; i < 3; i++ )

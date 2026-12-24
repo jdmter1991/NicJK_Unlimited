@@ -1139,9 +1139,9 @@ void R_Init( void ) {
 	R_InitWorldEffects();
 	RestoreGhoul2InfoArray();
 
-	// told to the client: 1 = q3map_nicSoft, 2 = q3map_nicWarp
-	ri.Cvar_Get( "r_nicFxCaps", "0", CVAR_ROM, "What the renderer can do for effects (sum): 1 = soft particles, 2 = texture warp per pixel" );
-	ri.Cvar_Set( "r_nicFxCaps", vk.softActive ? "3" : "2" );
+	// told to the client: 1 = q3map_nicSoft, 2 = q3map_nicWarp, 4 = q3map_nicErode
+	ri.Cvar_Get( "r_nicFxCaps", "0", CVAR_ROM, "What the renderer can do for effects (sum): 1 = soft particles, 2 = texture warp per pixel, 4 = pictures that dissolve" );
+	ri.Cvar_Set( "r_nicFxCaps", vk.softActive ? "7" : "6" );
 
 	vk_debug("----- finished R_Init -----\n" );
 }

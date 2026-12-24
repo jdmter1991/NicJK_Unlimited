@@ -564,6 +564,25 @@ in vec3 var_WSPosition;
 out vec4 out_Color;
 out vec4 out_Glow;
 
+// pictures that dissolve (q3map_nicErode), as in rd-vulkan: columns and rows of the texture, width of the edge; 0 = they do not
+#if !defined(USE_FLARE_TEST)
+uniform sampler2D u_NormalMap;
+uniform vec3 u_Erode;
+
+vec4 ErodedTexture(in vec2 st)
+{
+	vec2 dx = dFdx(st), dy = dFdy(st);
+	float n = floor((st.x + 0.5) * 0.5);
+	st.x -= 2.0 * n;
+	float left = textureGrad(u_NormalMap, fract(st * u_Erode.xy), dx * u_Erode.xy, dy * u_Erode.xy).r - n / 255.0;
+	if (left < 0.0)
+		discard;
+	vec4 c = textureGrad(u_DiffuseMap, st, dx, dy);
+	c.a *= u_Erode.z > 0.0 ? min(left / u_Erode.z, 1.0) : 1.0;
+	return c;
+}
+#endif
+
 // soft pictures (q3map_nicSoft): projection [10] and [14], 1/length, sharpness; the share of the colour and of the alpha, both 0 = hard
 #if !defined(USE_FLARE_TEST)
 uniform sampler2D u_ScreenDepthMap;
@@ -651,7 +670,11 @@ vec4 CalcFog(in vec3 viewOrigin, in vec3 position, in Fog fog)
 
 void main()
 {
+#if defined(USE_FLARE_TEST)
 	vec4 color  = texture(u_DiffuseMap, var_DiffuseTex);
+#else
+	vec4 color  = u_Erode.x > 0.0 ? ErodedTexture(var_DiffuseTex) : texture(u_DiffuseMap, var_DiffuseTex);
+#endif
 	color *= var_Color;
 #if !defined(USE_FLARE_TEST)
 	if (u_SoftParts.x + u_SoftParts.y > 0.0)

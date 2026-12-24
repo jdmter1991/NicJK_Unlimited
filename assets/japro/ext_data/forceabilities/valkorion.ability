@@ -94,6 +94,7 @@ visual valkorion_lightning
 	release			"Cinematics/exp/seasons/01/ep_08/cine_vfx_dark_side_force_blast_pulse"
 	also			release "Cinematics/exp/seasons/01/ep_08/cine_vfx_dark_side_force_blast" with
 	also			release "Cinematics/exp/seasons/01/ep_08/cine_vfx_dark_side_force_blast_beam" 750 with
+	param			release NICJK_AIM "0.12"
 	end				"Cinematics/exp/seasons/01/ep_08/cine_vfx_dark_side_force_blast_pulse_small"
 	also			end "Cinematics/exp/seasons/01/ep_01/cine_vfx_ep8sc10_dark_force_blast_impact" target
 	sound			caster "Play_cine_force_valkorian_death_blast_ability" 500
@@ -334,6 +335,7 @@ ability valkorion_power_drain
 visual valkorion_power_drain
 {
 	caster			"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_ritual_start"
+	param			caster NICJK_BACK "1"
 	end				"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_ritual_stop"
 	sound			caster "Play_cine_force_valkorian_powerdrain_start_01" 110
 	sound			caster "Play_cine_force_valkorian_powerdrain_loop_01" 2380 loop
@@ -1266,6 +1268,7 @@ visual vitiate_devour_force
 	caster			"alliance/emperor_encounter/valkorion_devour_force_channel"
 	from			caster self
 	release			"operations/iokath/boss/scyva/fx_boss_scyva_destruction_beam_loop_target_parent_rig_03"
+	param			release NICJK_BACK "1"
 	sound			caster "Play_sfx_ability_aivelesne_energy_burst_electricity"
 	sound			release "Play_sfx_ability_aivelesne_charge_fire"
 	sound			release "Play_ability_universal_boom_rumble" 900
@@ -1402,7 +1405,9 @@ visual vitiate_soul_trap
 	caster			"Cinematics/exp/seasons/02/ep_09/cine_vfx_ch9_sc07_valkorion_both_hands_whisps"
 	also			caster "alliance/emperor_encounter/vitiate_wrath_soul_trap_orb_creation" target with
 	target			"operations/iokath/boss/scyva/fx_boss_scyva_p4_aoe_target_node_passive_active"
-	impact			"abilities/sith_inquisitor/si_overload_casterimpacts"
+	impact			"abilities/sith_inquisitor/si_force_barrier_loop"
+	stop			impact 2500
+	sound			impact "Play_ability_jediconsular_unity_buffcast"
 	sound			caster "Play_sfx_ability_vitiate_soul_trap_warning"
 	sound			release "Play_sfx_ability_vitiate_trap_ring_active" target
 	hand			both

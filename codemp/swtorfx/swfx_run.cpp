@@ -420,11 +420,22 @@ void Effect::Place( int node, bool first ) {
 	Frame	f;
 
 	Locate( node, first );
+	if ( Param( "NICJK_AIM" ) ) Aim( node );
 	p.unturned = p.frame;
 	if ( g.nodes[node].kind == K_EMITTER && host.Turned( node, now - p.started, f ) ) {
 		p.frame = p.unturned.Turned( f );
 		turning = true;
 	}
+}
+
+// A cutscene knows where its victim stands, so its bolts end at places so many units ahead of the caster. In a fight they go to the target.
+void Effect::Aim( int node ) {
+	Part	&p = parts[node];
+	Frame	f;
+
+	if ( p.offset.z < 0.5f || p.moving || p.flown || p.pinned || Root( node, p.attach ) != 1 || !host.Place( true, "vfx_aim01", f ) ) return;
+	const float	spread = (float)atof( Param( "NICJK_AIM" ) ), off = sqrtf( p.offset.x * p.offset.x + p.offset.y * p.offset.y ), k = off > spread ? spread / off : 1;
+	p.frame.pos = Plus( f.pos, Plus( Times( p.base.ax, p.offset.x * k ), Times( p.base.ay, p.offset.y * k ) ) );
 }
 
 // The same without the turns of its own definition.

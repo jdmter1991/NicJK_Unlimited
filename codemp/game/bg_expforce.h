@@ -13,7 +13,7 @@
 #define MAX_EXPFORCE_PROFILES	32
 #define MAX_EXPFORCE_SETS		512			// values that a mode or a profile changes
 #define MAX_EXPFORCE_PARAMS		256			// values that all visuals together give to their effects
-#define MAX_EXPFORCE_SOUNDS		256			// events that all visuals together play
+#define MAX_EXPFORCE_SOUNDS		320			// events that all visuals together play
 #define MAX_EXPFORCE_EXTRAS		192			// further effects that all visuals together start
 #define EXPFORCE_SHAKES			2			// of one visual
 #define EXPFORCE_SOUNDS			8			// of one visual

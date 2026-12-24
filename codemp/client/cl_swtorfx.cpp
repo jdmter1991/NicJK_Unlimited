@@ -45,7 +45,7 @@ struct Quality {
 	bool	ribbons, fade;								// fade: from one cell of a flipbook to the next
 	int		body;										// triangles of a figure that a projector shines on
 	int		layers;										// how often light may be laid on when it is brighter than one can be
-	bool	soft, warp;									// where the renderer can do it
+	bool	soft, warp;									// where the renderer can do it (what dissolves does so at each of them)
 };
 static const Quality qualities[] = {
 	{ 512, 0.5f, 3000, 3000, 0, false, false, 1500, 1, false, false },
@@ -291,7 +291,7 @@ static qhandle_t Material( const std::string &key, char kind = 'm', bool extra =
 	return world->materials[name] = h;
 }
 
-enum { CAN_SOFT = 1, CAN_WARP = 2 };							// r_nicFxCaps: the renderer sets it when it starts
+enum { CAN_SOFT = 1, CAN_WARP = 2, CAN_ERODE = 4 };							// r_nicFxCaps: the renderer sets it when it starts
 
 // The material with a word that only some renderers know, or the plain one: packages of before have no other.
 static qhandle_t Better( bool wanted, int can, const std::string &better, const std::string &plain ) {
@@ -335,6 +335,7 @@ static const swfx::Small *SmallOf( const std::string &image ) {
 static qhandle_t MaterialOf( const swfx::Prt *p ) {
 	if ( p->id >= (int)world->ofPrt.size() ) world->ofPrt.resize( p->id + 64, -1 );
 	qhandle_t &h = world->ofPrt[p->id];
+	if ( h < 0 && !p->erodeMaterial.empty() ) h = Better( true, CAN_ERODE, p->erodeMaterial, p->material );
 	if ( h < 0 ) h = p->material.empty() ? 0 : Better( Level().soft && !p->softMaterial.empty(), CAN_SOFT, p->softMaterial, p->material );
 	return h;
 }
@@ -816,9 +817,14 @@ static void DrawSprite( const swfx::Sprite &s, const refdef_t *rd, float seen ) 
 	const bool byAlpha = s.def->src == swfx::BL_SRCALPHA, byColor = s.def->src == swfx::BL_ONE && s.def->dst != swfx::BL_ZERO;
 	const bool fades = s.blend > 0 && s.cell1 != s.cell0 && Level().fade && ( byAlpha || byColor );
 
+	// How far it has dissolved goes along with the texture coordinates, in pairs of whole pictures; without a renderer for it all of it gets weaker.
+	const bool dissolves = s.erode >= 0 && ( Cvar_VariableIntegerValue( "r_nicFxCaps" ) & CAN_ERODE ) && h != Material( s.def->material );
+	const float gone = dissolves ? 2 * floorf( s.erode * 255 + 0.5f ) : 0;
+	if ( s.erode > 0 && !dissolves ) seen *= Com_Clamp( 0, 1, 1 - s.erode );
+
 	for ( int pass = 0; pass < ( fades ? 2 : 1 ) && Room( s.few ); pass++ ) {	// neighbouring cells fade into each other
 		const int cell = pass ? s.cell1 : s.cell0, cx = cell % s.def->across, cy = cell / s.def->across;
-		const float s0 = (float)cx / s.def->across, s1 = (float)( cx + 1 ) / s.def->across, t0 = (float)cy / s.def->down, t1 = (float)( cy + 1 ) / s.def->down;
+		const float s0 = gone + (float)cx / s.def->across, s1 = gone + (float)( cx + 1 ) / s.def->across, t0 = (float)cy / s.def->down, t1 = (float)( cy + 1 ) / s.def->down;
 		const float part = seen * ( !fades ? 1 : pass ? s.blend : 1 - s.blend ), dim = byColor ? part : 1;
 		const float color[4] = { s.color[0] * dim, s.color[1] * dim, s.color[2] * dim, s.color[3] };
 		Quad q;
@@ -913,7 +919,7 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 	const Shape &shape = ShapeOf( m.model, m.adds );
 	if ( shape.model.surfaces.empty() || m.color[3] <= 0 ) return;
 	const swfx::Vec3 eye = In( rd->vieworg, 1 / UNITS );
-	const double seconds = rd->time * 0.001;
+	const double seconds = theFxHelper.GetTime() * 0.001;				// not rd->time: the game fills that in after its effects have been drawn
 	vec3_t	ambient = { 255, 255, 255 }, directed = { 0, 0, 0 }, lightDir = { 0, 0, 1 };
 	bool	lit = false;
 
@@ -1474,7 +1480,7 @@ static void Info_f( void ) {
 			active++;
 			Com_Printf( "%d: %s, %d particles%s\n", p->serial, world->fx[p->fx - 1].path.c_str(), p->run->Particles(), p->stopped ? ", stopping" : "" );
 		}
-		static const char *const able[] = { "neither", "soft ones", "warped ones", "both" };
+		static const char *const able[] = { "neither", "soft ones", "warped ones", "both" };		// (4: what dissolves)
 		int better[2] = { 0, 0 };								// those with a word for the renderer: "<key>_s<depth>_<sharpness>", "<key>_w"
 		for ( std::map<std::string, qhandle_t>::iterator it = world->materials.begin(); it != world->materials.end(); ++it ) {
 			const size_t tail = it->first.find( '_' );

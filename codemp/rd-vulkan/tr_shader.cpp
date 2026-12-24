@@ -2568,6 +2568,40 @@ static void ParseNicWarp( const char **text, char *picture )
 
 /*
 =================
+ParseNicErode
+
+q3map_nicErode <picture> <width of the edge> <columns> <rows>
+What the red of the picture leaves above a threshold stays, over that width. The picture lies over one cell of the texture, and the threshold
+comes with the vertices: the first texture coordinate has 2 * threshold * 255 added to it, which other renderers do not see.
+=================
+*/
+static void ParseNicErode( const char **text, char *picture )
+{
+	char		name[MAX_QPATH];
+	float		v[3] = { 0, 0, 0 };
+	size_t		i;
+	const char	*token = COM_ParseExt( text, qfalse );
+
+	Q_strncpyz( name, token, sizeof( name ) );
+	for ( i = 0; token[0] && i < ARRAY_LEN( v ); i++ ) {
+		token = COM_ParseExt( text, qfalse );
+		v[i] = atof( token );
+	}
+	if ( token[0] )		// after an empty token the reader is already on the next line
+		SkipRestOfLine( text );
+
+	if ( !token[0] || !( v[0] >= 0 && v[0] < 1000 && v[1] >= 1 && v[1] <= 64 && v[2] >= 1 && v[2] <= 64 ) ) {
+		ri.Printf( PRINT_WARNING, "WARNING: q3map_nicErode needs a picture, a width, columns and rows in shader '%s'\n", shader.name );
+		return;
+	}
+	Q_strncpyz( picture, name, MAX_QPATH );
+	shader.erodeRange = v[0];
+	shader.erodeCells[0] = (int)v[1];
+	shader.erodeCells[1] = (int)v[2];
+}
+
+/*
+=================
 FindWarpMap
 
 After the whole text of the shader, which can have nomipmaps and nopicmip below q3map_nicWarp
@@ -2584,7 +2618,7 @@ static void FindWarpMap( const char *picture )
 
 	shader.warpMap = R_FindImageFile( picture, flags );
 	if ( !shader.warpMap )
-		ri.Printf( PRINT_WARNING, "WARNING: R_FindImageFile could not find q3map_nicWarp '%s' in shader '%s'\n", picture, shader.name );
+		ri.Printf( PRINT_WARNING, "WARNING: R_FindImageFile could not find '%s' of q3map_nicWarp or q3map_nicErode in shader '%s'\n", picture, shader.name );
 }
 
 /*
@@ -2725,6 +2759,10 @@ static qboolean ParseShader( const char **text )
 		}
 		else if (!Q_stricmp(token, "q3map_nicWarp")) {
 			ParseNicWarp(text, warpPicture);
+			continue;
+		}
+		else if (!Q_stricmp(token, "q3map_nicErode")) {
+			ParseNicErode(text, warpPicture);
 			continue;
 		}
 		// skip stuff that only the q3map needs
@@ -4289,7 +4327,7 @@ static qboolean PrecacheFxPipeline( uint32_t pipeline )
 		return qfalse;
 
 	if ( shader.warpMap )
-		def.warp = 1;
+		def.warp = shader.erodeCells[0] ? 2 : 1;
 	else if ( shader.softLength > 0 && vk_soft_parts( def.state_bits ) )
 		def.soft = vkSamples > VK_SAMPLE_COUNT_1_BIT ? 2 : 1;
 	else

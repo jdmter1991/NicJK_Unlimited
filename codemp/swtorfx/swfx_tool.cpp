@@ -218,8 +218,10 @@ static int Show( const std::string &name, const Run &r, const std::string &dir, 
 		printf( "%7.3f sprites %u strips %u meshes %u lamps %u ribbons %u\n", t + r.step, (unsigned)d.sprites.size(), (unsigned)d.strips.size(), (unsigned)d.meshes.size(), (unsigned)d.lamps.size(), (unsigned)d.ribbons.size() );
 		for ( size_t i = 0; all && i < d.sprites.size(); i++ ) {
 			const swfx::Sprite &s = d.sprites[i];
-			printf( "   %-52s %8.4f %8.4f %8.4f size %.4f %.4f roll %.2f rgba %.2f %.2f %.2f %.2f cell %d>%d %.2f\n", s.def->path.substr( s.def->path.rfind( '/' ) + 1 ).c_str(),
+			printf( "   %-52s %8.4f %8.4f %8.4f size %.4f %.4f roll %.2f rgba %.2f %.2f %.2f %.2f cell %d>%d %.2f", s.def->path.substr( s.def->path.rfind( '/' ) + 1 ).c_str(),
 				s.pos.x, s.pos.y, s.pos.z, s.width, s.height, s.roll, s.color[0], s.color[1], s.color[2], s.color[3], s.cell0, s.cell1, s.blend );
+			if ( s.erode >= 0 ) printf( " gone %.3f", s.erode );
+			printf( "\n" );
 		}
 		for ( size_t i = 0; all && i < d.strips.size(); i++ ) {
 			printf( "   strip of node %d: %u points, column %d of %d\n", d.strips[i].node, (unsigned)d.strips[i].points.size(), d.strips[i].cell, d.strips[i].cells );
@@ -350,6 +352,7 @@ int main( int argc, char **argv ) {
 				if ( prt.Parse( src.data(), src.size(), error ) ) {
 					out += " " + prt.material;
 					if ( !prt.softMaterial.empty() ) out += " " + prt.softMaterial;
+					if ( !prt.erodeMaterial.empty() ) out += " " + prt.erodeMaterial;
 					if ( prt.trails ) out += " " + prt.trailMaterial;
 				}
 			} else if ( swfx::GraphFromSource( path.c_str(), src.data(), src.size(), one, error ) ) {

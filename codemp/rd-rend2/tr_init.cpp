@@ -2188,9 +2188,9 @@ void R_Init( void ) {
 	GfxInfo_f();
 	r_inited = true;
 
-	// told to the client: 1 = q3map_nicSoft
-	ri.Cvar_Get( "r_nicFxCaps", "0", CVAR_ROM, "What the renderer can do for effects (sum): 1 = soft particles, 2 = texture warp per pixel" );
-	ri.Cvar_Set( "r_nicFxCaps", tr.renderFbo && !tr.msaaResolveFbo ? "1" : "0" );
+	// told to the client: 1 = q3map_nicSoft, 4 = q3map_nicErode
+	ri.Cvar_Get( "r_nicFxCaps", "0", CVAR_ROM, "What the renderer can do for effects (sum): 1 = soft particles, 2 = texture warp per pixel, 4 = pictures that dissolve" );
+	ri.Cvar_Set( "r_nicFxCaps", tr.renderFbo && !tr.msaaResolveFbo ? "5" : "4" );
 	ri.Printf( PRINT_ALL, "----- finished R_Init -----\n" );
 }
 

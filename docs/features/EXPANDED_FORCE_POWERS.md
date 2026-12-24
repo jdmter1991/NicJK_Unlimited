@@ -260,7 +260,7 @@ those of the scene that `provenance` names, the animation is a piece of its own;
 
 His dark missile is `dark_blast_cinematic_playable`, above. Where a scene shows something the game cannot do, the power does the nearest thing: Domination and Possession hold the victim, nobody fights
 for him or plays on as another; Raise the Fallen heals, it brings nobody back; Time Stop holds who is near, all clocks go on. Harmful Wave, Devour Force, Lightning Burst and Immortal Form come from his
-fights and not from a scene. Not there yet: Grasping Darkness (a mark on the ground), Soul Trap and the shadows that he leaves behind. The profile `valkorion` has only his powers.
+fights and not from a scene. Not there yet: the shadows that he leaves behind, and the burst at the end of Soul Trap. The profile `valkorion` has only his powers.
 
 ## Maps, scripts and NPCs
 
@@ -380,7 +380,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `caster`, `projectile`, `impact`, `target`, `end`, `release`, `arc` | a native effect: its path or a short name of `ext_data/swtorfx.cfg`, then a delay in ms if it has one |
 | `fallback <one of these> "<effect>"` | an effect of the game where the native one is not installed. For an `impact` that names no native one: where nothing native shows the hit, that is no `arc`, no `target` and no projectile that flies by itself |
 | `again <caster, projectile or target> <ms>` | that effect starts again each time so long after its beginning: for one that ends by itself before the power does. With `over_ms` also at its very end, where the last tick is |
-| `stop <place> <ms>` | that effect ends so long after its beginning |
+| `stop <place> <ms>` | that effect ends so long after its beginning. For the `impact` of an area: it stays on a victim for that long and does not start again with each tick |
 | `from <caster or arc> target` | that effect runs from the target to the caster |
 | `from <caster or release> self` | that effect has the caster at both its ends: for one of a scene that names a target and means him |
 | `also <place> "<effect>" [ms] [target or self] [stop <ms> or with]` | a further effect that begins with that of the place, so long after it. `target`, `self`: it lies on him alone. `stop`: it ends so long after its beginning. `with` (`caster`, `release`, `target`): it goes on and ends with that place, a `release` with the power. 6 of these in one visual, 192 lines in all |

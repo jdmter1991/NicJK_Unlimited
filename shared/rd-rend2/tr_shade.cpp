@@ -1825,6 +1825,14 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 				samplerBindingsWriter.AddStaticImage( tr.renderDepthImage, TB_SHADOWMAP );
 			}
 			uniformDataWriter.SetUniformVec2( UNIFORM_SOFTPARTS, softParts );
+
+			vec3_t erode = {};
+			if ( input->shader->erodeMap )
+			{
+				VectorSet( erode, input->shader->erodeCells[0], input->shader->erodeCells[1], input->shader->erodeRange );
+				samplerBindingsWriter.AddStaticImage( input->shader->erodeMap, TB_NORMALMAP );
+			}
+			uniformDataWriter.SetUniformVec3( UNIFORM_ERODE, erode );
 		}
 
 		if ( backEnd.currentEntity == &backEnd.entityFlare )

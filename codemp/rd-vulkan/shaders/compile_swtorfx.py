@@ -1,7 +1,7 @@
 """Compile the soft and the warped variants of the generic single-texture fragment shader to SPIR-V as C arrays.
   py compile_swtorfx.py [folder for the output, spirv without it]
 Input : glsl/gen_frag.tmpl with USE_SOFT (shaders with q3map_nicSoft; USE_SOFT_MS: a multisampled depth copy) and
-        USE_WARP (q3map_nicWarp), see tr_shader.cpp and vk_shade_geometry.cpp
+        USE_WARP (q3map_nicWarp), USE_ERODE (q3map_nicErode), see tr_shader.cpp and vk_shade_geometry.cpp
 Output: spirv/swtorfx_data.c
 compile.bat is not involved, so the large generated shader_data.c stays as it is. After a change of gen_frag.tmpl run
 compile_mul2x.py, compile_pbr.py and this script again. Needs a glslangValidator, on the PATH or named in GLSLANG
@@ -14,7 +14,7 @@ if not GLSLANG:
     sys.exit("no glslangValidator: set GLSLANG to one")
 
 VARIANTS = []
-for name, defs in (("soft", ["USE_SOFT"]), ("soft_ms", ["USE_SOFT", "USE_SOFT_MS"]), ("warp", ["USE_WARP"])):
+for name, defs in (("soft", ["USE_SOFT"]), ("soft_ms", ["USE_SOFT", "USE_SOFT_MS"]), ("warp", ["USE_WARP"]), ("erode", ["USE_ERODE"])):
     for fog_id, fog in (("", []), ("_fog", ["USE_FOG"])):
         VARIANTS.append(("frag_swfx_%s%s" % (name, fog_id), defs + fog + ["USE_ATEST"]))
 

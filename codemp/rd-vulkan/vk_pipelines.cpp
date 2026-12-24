@@ -811,7 +811,7 @@ VkPipeline vk_create_pipeline( const Vk_Pipeline_Def *def, renderPass_t renderPa
             }
             if ( ( def->soft || def->warp ) && !vbo ) {
                 vs_module = &vk.shaders.vert.gen[0][0][0][0][0];
-                fs_module = def->soft ? &vk.shaders.soft_fs[def->soft - 1][0] : &vk.shaders.warp_fs[0];
+                fs_module = def->soft ? &vk.shaders.soft_fs[def->soft - 1][0] : &vk.shaders.warp_fs[def->warp - 1][0];
                 break;
             }
             vs_module = &vk.shaders.vert.gen[vbo][0][0][0][0];
