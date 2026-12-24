@@ -1310,7 +1310,7 @@ class CommandLine(Made):
         """The window hands the settings of each model to the command line."""
         parser = argparse.ArgumentParser()
         port_cli.add(parser.add_subparsers(dest='command'))
-        for chosen in ({}, dict(size=1.07, turns={'rhand': [1.5, -2, 0]}, fit={'arms': 0.25}, bones={'a': 'lhand'}, cape='x,y', face=False, textures='copy', sabers=['a_b'])):
+        for chosen in ({}, dict(size=1.07, turns={'rhand': [1.5, -2, 0]}, fit={'arms': 0.25}, bones={'a': 'lhand'}, cape='x,y', face=False, textures='copy', sabers=['a_b'], blade='green')):
             settings = port_convert.settings(**chosen)
             options = parser.parse_args(['port', 'export', 'g', 'j', 'a', '-o', 'o'] + port_cli.words(settings))
             self.assertEqual(port_cli._settings(options), settings)
@@ -1340,7 +1340,7 @@ class CommandLine(Made):
         words = ['port', 'export', 'g', 'j', 'a', '-o', 'o', '--bone', 'x=rhand', '--turn', 'lhand=1,2,3', '--fit', 'arms=0.5', '--no-face', '--copy-textures']
         chosen = port_cli._settings(parser.parse_args(words), {'size': 1.2, 'fit': {'legs': 0.1}})
         self.assertEqual(chosen, {'size': 1.2, 'fit': {'legs': 0.1, 'arms': 0.5}, 'turns': {'lhand': [1, 2, 3]}, 'bones': {'x': 'rhand'},
-                                  'face': False, 'cape': 'auto', 'textures': 'copy', 'sabers': []})
+                                  'face': False, 'cape': 'auto', 'textures': 'copy', 'sabers': [], 'blade': None})
         for bad in (['--turn', 'lhand=1,2'], ['--fit', 'arms=x'], ['--bone', 'x']):
             with self.assertRaises(FormatError):
                 port_cli._settings(parser.parse_args(words + bad))

@@ -70,6 +70,7 @@ begins with `PROBLEM` names a pack or a file that cannot be read; the others are
 | the model is in another folder | `--add FOLDER_OR_PACK` |
 | the pack should not need the pack of the original model | `--copy-textures` |
 | you want another name | `--name NAME`, and `--title "Name for players"`; a name that a model, an NPC or a file of the installation has is refused |
+| the bot or NPC should have another blade | `--saber NAME --blade green` (a hilt of the original keeps its colour) |
 | all animations should be tried | `--all-clips` |
 
 ## Into the game
@@ -85,6 +86,11 @@ The model fights by the rules of the fighter that you chose and holds his hilts,
 `--saber NAME` (a saber that you have installed). Without `rots.dat`, here or on the server, you see the
 ordinary model with the moves of Jedi Academy. With `rots.dat` but without the skeleton the game shows some other model: install all
 that `rots.py native` writes. The game has room for 48 fighters with an original body: the 22 originals and 26 of yours.
+
+**How big it is.** The tool brings every model to the height of the fighters, so a tall character looks small at first. Give it a line in
+`modelscale.cfg`: `NAME_rots` with (scale of the original model) x (its height) / (height of the copy). The size counts for the picture, the
+blade, hits and steps alike, and for NPCs too, unless their `.npc` file has a `scale`. Dooku's class (1.04) and Vader's (1.1) bring
+a size of their own, as in the original; both are multiplied.
 
 ## What the report says
 

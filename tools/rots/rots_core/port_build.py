@@ -253,6 +253,8 @@ def build(ported, name=None, title=None, checks=None, with_levels=True, drawn=No
     files.update(computer_files(source, target, name, title, files[folder + 'sounds.cfg'].decode('latin1')))
     if ported.settings['sabers']:
         _own_sabers(files, target.fighter.hilts, ported.settings['sabers'])
+    if ported.settings['blade']:
+        _own_blade(files, ported.settings['blade'])
     files.update(textures.result)
     if textures.texts:
         files[SHADERS % name] = '\n'.join(textures.texts).encode('latin1')
@@ -282,6 +284,16 @@ def _own_sabers(files, hilts, sabers):
         for path in files:
             if path.endswith(('/rots.cfg', '.npc', '.bot')):
                 files[path] = word.sub(sabers[min(i, len(sabers) - 1)].encode('latin1'), files[path])
+
+
+def _own_blade(files, colour):
+    """Blades of another colour for bot and NPC. The hilts of the original keep theirs: it is a part of them."""
+    number = str(port_convert.BLADES.index(colour)).encode()
+    for path in files:
+        if path.endswith('.bot'):
+            files[path] = re.sub(rb'(?m)^(color\d\t+)\d', rb'\g<1>' + number, files[path])
+        elif path.endswith('.npc'):
+            files[path] = re.sub(rb'(?m)^(\tsaber\t.*)$', rb'\g<1>\n\tsaberColor\t' + colour.encode(), files[path])
 
 
 def computer_files(source, target, name, title, sounds):
