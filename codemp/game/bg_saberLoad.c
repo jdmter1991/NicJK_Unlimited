@@ -577,6 +577,19 @@ static void Saber_ParseSaberModel( saberInfo_t *saber, const char **p ) {
 	if ( COM_ParseString( p, &value ) )
 		return;
 	Q_strncpyz( saber->model, value, sizeof( saber->model ) );
+	if ( saber->model[0] )
+	{	// NicJK: without its hilt a blade has no hand to follow and hangs in the middle of the body
+		fileHandle_t	f = 0;
+		const int		length = trap->FS_Open( saber->model, &f, FS_READ );
+
+		if ( f )
+			trap->FS_Close( f );
+		if ( length <= 0 )
+		{
+			Com_Printf( S_COLOR_YELLOW "The hilt %s is not installed: using %s\n", saber->model, DEFAULT_SABER_MODEL );
+			Q_strncpyz( saber->model, DEFAULT_SABER_MODEL, sizeof( saber->model ) );
+		}
+	}
 }
 static void Saber_ParseCustomSkin( saberInfo_t *saber, const char **p ) {
 	const char *value;

@@ -917,7 +917,7 @@ static void Strike_Other( const rotsRules_t *rules, rotsFight_t *attacker, const
 	Rating_Change( rules, attacker, Rating_ForHit( swingFlags, hit->blocked, qtrue ) );
 }
 
-static void Strike( const rotsRules_t *rules, rotsFight_t *attacker, const rotsTick_t *swing, int entity, const rotsTick_t *body, const rotsCut_t *cut, const vec3_t point ) {
+static void Strike( const rotsRules_t *rules, rotsFight_t *attacker, const rotsTick_t *swing, int entity, const rotsTick_t *body, const rotsCut_t *cut, const vec3_t point, qboolean met ) {
 	rotsFight_t	*victim = Fighter( rules, entity );
 	rotsHit_t	hit;
 
@@ -925,6 +925,7 @@ static void Strike( const rotsRules_t *rules, rotsFight_t *attacker, const rotsT
 	hit.attack = (uint16_t)cut->attack;
 	hit.row = (uint16_t)cut->row;
 	hit.damageType = cut->type;
+	hit.met = met ? 1 : 0;
 	VectorCopy( point, hit.point );
 	if ( victim ) {
 		Strike_Fighter( rules, attacker, victim, swing, body, cut->now, &hit );
@@ -1033,12 +1034,19 @@ static void Volume_Test( const rotsRules_t *rules, rotsFight_t *attacker, const 
 		if ( !body || !body->bodyOn || !rules->env->mayHurt( rules->env->env.user, attacker->sim.entity, entity ) ) {
 			continue;
 		}
+		if ( rules->env->meets && cut->type == TYPE_SABER && cut->now->kind == ROTSV_BLADE && cut->row != ROTS_NONE && cut->only < 0
+			&& !Fighter( rules, entity ) && !Is_Masterful( rules, &attacker->sim )
+			&& rules->env->meets( rules->env->env.user, attacker->sim.entity, entity, cut->before, cut->now, rules->data->rows[cut->row].power, point ) ) {
+			Victim_List( cut->victims, entity );
+			Strike( rules, attacker, swing, entity, body, cut, point, qtrue );
+			continue;
+		}
 		bodyBefore = Body( rules, world, entity, rules->tick - 1, &madeBefore );
 		if ( !BG_RotsSweep( cut->before, cut->now, bodyBefore, body, point ) ) {
 			continue;
 		}
 		Victim_List( cut->victims, entity );
-		Strike( rules, attacker, swing, entity, body, cut, point );
+		Strike( rules, attacker, swing, entity, body, cut, point, qfalse );
 	}
 }
 

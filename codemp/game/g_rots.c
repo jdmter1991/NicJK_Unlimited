@@ -1077,6 +1077,166 @@ static void Other_Pushed( gentity_t *attacker, gentity_t *target, int strength, 
 	G_Knockdown( target );
 }
 
+// Fighters of Jedi Academy against these blades. Their parry takes a moment, so it begins when the blade is on its way.
+#define BLADE_STEPS		4			// so many places of a blade between two ticks
+#define BLADE_NEAR		5.0f		// units between the middles of two blades that touch
+#define BLADE_AHEAD		7.0f		// ticks: so early a parry begins
+#define BODY_AROUND		20.0f		// units from the middle of the body
+#define PARRY_STANDS	400			// msec: so long the parry waits for the blow that it was meant for
+
+static struct {
+	int		by;						// attacker
+	int		time;					// of the question, 0 = never
+	qboolean	parries;
+} parry[MAX_GENTITIES];
+
+// The shortest way between two pieces of a line; point is in its middle.
+static float Lines_Apart( const vec3_t a, const vec3_t b, const vec3_t c, const vec3_t d, vec3_t point )
+{
+	vec3_t	u, v, w, onA, onB;
+	float	uu, vv, uv, uw, vw, below, s, t;
+
+	VectorSubtract( b, a, u );
+	VectorSubtract( d, c, v );
+	VectorSubtract( a, c, w );
+	uu = Q_max( DotProduct( u, u ), 0.001f );
+	vv = Q_max( DotProduct( v, v ), 0.001f );
+	uv = DotProduct( u, v );
+	uw = DotProduct( u, w );
+	vw = DotProduct( v, w );
+	below = uu * vv - uv * uv;
+	s = below > 0.001f * uu * vv ? Com_Clamp( 0.0f, 1.0f, ( uv * vw - vv * uw ) / below ) : 0.5f;
+	t = Com_Clamp( 0.0f, 1.0f, ( uv * s + vw ) / vv );
+	s = Com_Clamp( 0.0f, 1.0f, ( uv * t - uw ) / uu );
+	VectorMA( a, s, u, onA );
+	VectorMA( c, t, v, onB );
+	VectorAdd( onA, onB, point );
+	VectorScale( point, 0.5f, point );
+	return Distance( onA, onB );
+}
+
+static void Between( const vec3_t from, const vec3_t to, float part, vec3_t out )		// also beyond the end
+{
+	int	i;
+
+	for ( i = 0; i < 3; i++ )
+	{
+		out[i] = from[i] + ( to[i] - from[i] ) * part;
+	}
+}
+
+static qboolean Has_Blade( const gentity_t *ent )
+{
+	const playerState_t	*ps = &ent->client->ps;
+
+	return (qboolean)( ent->health > 0 && ps->weapon == WP_SABER && ps->saberEntityNum && !ps->saberInFlight && !BG_SabersOff( (playerState_t *)ps ) );
+}
+
+static void Parry_Begins( gentity_t *target, int attacker, const rotsVolume_t *before, const rotsVolume_t *now, int power )
+{
+	vec3_t	low, high, a, b, point;
+	int		i;
+
+	if ( parry[target->s.number].time && parry[target->s.number].by == attacker && level.time >= parry[target->s.number].time
+		&& level.time - parry[target->s.number].time < PARRY_STANDS )
+	{
+		return;
+	}
+	VectorCopy( target->client->ps.origin, low );
+	VectorCopy( low, high );
+	low[2] += target->r.mins[2] * 0.6f;
+	high[2] += target->r.maxs[2] * 0.8f;
+	for ( i = 1; i <= BLADE_STEPS; i++ )
+	{
+		const float	ahead = 1.0f + BLADE_AHEAD * i / BLADE_STEPS;
+
+		Between( before->a, now->a, ahead, a );
+		Between( before->b, now->b, ahead, b );
+		if ( Lines_Apart( a, b, low, high, point ) > BODY_AROUND + now->radius )
+		{
+			continue;
+		}
+		parry[target->s.number].by = attacker;
+		parry[target->s.number].time = level.time;
+		parry[target->s.number].parries = (qboolean)( !target->client->ps.userInt3		// the held block answers at the touch
+			&& WP_SaberCanBlock( target, point, 0, MOD_SABER, qfalse, Com_Clampi( FORCE_LEVEL_1, FORCE_LEVEL_3, power ) ) );
+		if ( parry[target->s.number].parries )
+		{
+			WP_SaberBlockNonRandom( target, point, qfalse );
+		}
+		return;
+	}
+}
+
+static qboolean Rules_Meets( void *user, int attacker, int victim, const rotsVolume_t *before, const rotsVolume_t *now, int power, vec3_t point )
+{
+	gentity_t	*target = &g_entities[victim];
+	int			i, k, step;
+
+	(void)user;
+	if ( !target->inuse || !target->client || !Has_Blade( target ) )
+	{
+		return qfalse;
+	}
+	for ( i = 0; i < MAX_SABERS; i++ )
+	{
+		if ( !target->client->saber[i].model[0] || ( i && target->client->ps.saberHolstered ) )
+		{
+			continue;
+		}
+		for ( k = 0; k < target->client->saber[i].numBlades; k++ )
+		{
+			const bladeInfo_t	*blade = &target->client->saber[i].blade[k];
+
+			if ( ( k && target->client->ps.saberHolstered ) )
+			{
+				continue;
+			}
+			for ( step = before ? 1 : BLADE_STEPS; step <= BLADE_STEPS; step++ )
+			{
+				const float	part = (float)step / BLADE_STEPS;
+				vec3_t		a, b, base, tip;
+
+				VectorCopy( now->a, a );
+				VectorCopy( now->b, b );
+				if ( before )
+				{
+					Between( before->a, now->a, part, a );
+					Between( before->b, now->b, part, b );
+				}
+				VectorCopy( blade->muzzlePoint, base );
+				VectorMA( base, blade->lengthMax, blade->muzzleDir, tip );
+				if ( Lines_Apart( a, b, base, tip, point ) <= BLADE_NEAR )
+				{
+					return qtrue;
+				}
+			}
+		}
+	}
+	if ( before )
+	{
+		Parry_Begins( target, attacker, before, now, power );
+	}
+	return qfalse;
+}
+
+// Two blades have met: sparks, and his own swing goes back as after any clash.
+static void Blades_Clash( const rotsHit_t *hit, const gentity_t *attacker, gentity_t *target )
+{
+	rotsHit_t	shown = *hit;
+
+	shown.blocked = 1;
+	Hit_Show( &shown, attacker, target );
+	if ( BG_SaberInAttack( target->client->ps.saberMove ) && !BG_SaberInSpecial( target->client->ps.saberMove ) )
+	{
+		target->client->ps.saberBlocked = BLOCKED_ATK_BOUNCE;
+	}
+	else if ( target->client->ps.saberMove == LS_READY )
+	{
+		WP_SaberBlockNonRandom( target, (float *)hit->point, qfalse );
+	}
+}
+
 // A player or NPC who fights by other rules: he defends himself by his own. qtrue: he has parried.
 static qboolean Hit_Other( const rotsHit_t *hit )
 {
@@ -1106,6 +1266,12 @@ static qboolean Hit_Other( const rotsHit_t *hit )
 		}
 		return qfalse;
 	}
+	if ( hit->damageType == 1 && !target->client->ps.userInt3 && ( hit->met || ( parry[hit->victim].parries && parry[hit->victim].by == hit->attacker
+		&& Has_Blade( target ) && level.time >= parry[hit->victim].time && level.time - parry[hit->victim].time < PARRY_STANDS ) ) )
+	{
+		Blades_Clash( hit, attacker, target );
+		return qtrue;
+	}
 	if ( hit->damageType == 1 && WP_SaberCanBlock( target, point, 0, MOD_SABER, qfalse, Com_Clampi( FORCE_LEVEL_1, FORCE_LEVEL_3, hit->power ) ) )
 	{
 		if ( target->client->ps.userInt3 )
@@ -1115,8 +1281,13 @@ static qboolean Hit_Other( const rotsHit_t *hit )
 		}
 		else
 		{
-			WP_SaberBlockNonRandom( target, point, qfalse );
+			Blades_Clash( hit, attacker, target );
 		}
+		return qtrue;
+	}
+	if ( hit->met )
+	{	// the held block was open to this one, but the blades have met
+		Blades_Clash( hit, attacker, target );
 		return qtrue;
 	}
 	if ( damage > 0 )
@@ -1254,6 +1425,7 @@ static rotsRulesEnv_t Rules_Env( void )
 	rules.mayHurt = Rules_MayHurt;
 	rules.hit = Rules_Hit;
 	rules.hitOther = Rules_HitOther;
+	rules.meets = Rules_Meets;
 	rules.pushes = Rules_Pushes;
 	rules.spawned = Rules_Spawned;
 	return rules;
