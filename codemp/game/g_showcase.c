@@ -121,7 +121,7 @@ static int Showcase_Play( int anim )
 		if ( !ent )
 			continue;
 		G_SetAnim( ent, NULL, SETANIM_BOTH, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART, 100 );
-		length = ent->client->ps.legsTimer;		// the way of the animation (PM_RootMotion) is measured by it
+		length = ent->client->ps.legsTimer = BG_SaberMoveTime( &bgAllAnims[ent->localAnimIndex].anims[anim], anim, 1.0f );	// the way of the animation (PM_RootMotion) is measured by it
 		if ( length > longest )
 			longest = length;
 		// Pmove must not go over to another animation before we do

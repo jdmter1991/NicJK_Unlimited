@@ -2045,6 +2045,9 @@ void BG_FixSaberMoveData( void );
 void BG_FixWeaponAttackAnim( void );
 
 void BG_SaberStartTransAnim( int clientNum, int saberAnimLevel, int weapon, int anim, float *animSpeed, int broken );
+int BG_SaberMoveTime( const animation_t *a, int anim, float speed );
+qboolean BG_SaberMovePaced( const struct bgRootSet_s *set, int anim );
+float BG_SaberMovePace( const struct bgRootSet_s *set, const animation_t *timed, const animation_t *shown, int anim, float speed );
 
 void BG_ForcePowerDrain( playerState_t *ps, forcePowers_t forcePower, int overrideAmt );
 

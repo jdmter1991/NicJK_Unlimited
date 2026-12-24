@@ -323,11 +323,12 @@ def footsteps(fighter, clip, first, end, loop):
     return sorted(out)
 
 
-def animation_events(text, fighter, pieces, stock):
+def animation_events(text, fighter, pieces, stock, counts={}):
     """animevents.cfg with the frames of the moves that changed. pieces: {name: (entry, clip, first, end)}
     The feet of a landing or a get-up are heard where they come down in the clip; if they stand all the time, where Jedi
-    Academy has the sound."""
+    Academy has the sound. counts: {name: pictures} of the moves that have not as many as their piece"""
     out, depth, steps_done, own = [], 0, set(), {}
+    at = lambda name, frame, last: int(round(frame / max(last, 1) * (counts[name] - 1))) if name in counts else frame
     for line in text.splitlines():
         words = line.split('//')[0].split()
         name = words[0] if words else ''
@@ -338,12 +339,15 @@ def animation_events(text, fighter, pieces, stock):
             if words[1] == 'AEV_FOOTSTEP' and end > first:
                 if (depth, name) not in own:
                     own[depth, name] = [(end - first - frame if entry.get('back') else frame, side) for frame, side in footsteps(fighter, clip, first, end, entry.get('loop'))]
-                    out += ['\t%s AEV_FOOTSTEP %d footstep_%s 0' % (name, frame, side) for frame, side in sorted(own[depth, name])]
+                    out += ['\t%s AEV_FOOTSTEP %d footstep_%s 0' % (name, at(name, frame, end - first), side) for frame, side in sorted(own[depth, name])]
                 if own[depth, name]:
                     continue
             count = max(stock[name][1] - 1, 1)
-            frame = round(min(int(words[2]), count) / count * (end - first))
+            frame = at(name, round(min(int(words[2]), count) / count * (end - first)), end - first)
             out.append('\t%s %s %d %s' % (name, words[1], frame, ' '.join(words[3:])))
+            continue
+        if len(words) > 2 and words[1].startswith('AEV_') and name in counts and name in stock:       # fitted to its neighbours
+            out.append('\t%s %s %d %s' % (name, words[1], at(name, min(int(words[2]), stock[name][1] - 1), stock[name][1] - 1), ' '.join(words[3:])))
             continue
         if line.strip() == '}' and depth and 'LOWEREVENTS' in out[depth - 1]:
             for name, (entry, clip, first, end) in pieces.items():
@@ -351,7 +355,7 @@ def animation_events(text, fighter, pieces, stock):
                     steps_done.add(name)
                     for frame, side in footsteps(fighter, clip, first, end, entry.get('loop')):
                         frame = end - first - frame if entry.get('back') else frame
-                        out.append('\t%s AEV_FOOTSTEP %d footstep_%s 0' % (name, frame, side))
+                        out.append('\t%s AEV_FOOTSTEP %d footstep_%s 0' % (name, at(name, frame, end - first), side))
         if line.strip() == '{':
             depth = len(out)
         out.append(line.rstrip())
@@ -360,6 +364,18 @@ def animation_events(text, fighter, pieces, stock):
 
 def numbers_line(name, first, count, loop, rate):
     return '%-32s %6d %5d %4d %8.2f' % (name, first, count, loop, rate)
+
+
+FLOW = 60.0                    # pictures a second of the moves with the lightsaber
+SWORDPLAY = re.compile(r'BOTH_[A-Z][1-7]_(?!SPECIAL|STAB|SOUL|KICK|FATAL)[SBTLRF_0-9]')
+
+
+def pictures(name, line):
+    """How many pictures a move with the lightsaber gets. line: its (first, count, loop, rate) in Jedi Academy, whose game goes
+    on to the next move one picture before the end, except after a return to the stance (BG_SaberMoveTime)"""
+    _, count, _, rate = line
+    seconds = (count if name[5] == 'R' else max(count - 1, 1)) / abs(rate)
+    return max(int(round(seconds * FLOW)) + 1, 3)
 
 
 def build_set(fighter, write, progress=print):
@@ -396,6 +412,18 @@ def build_set(fighter, write, progress=print):
     beside = ja_blend.Neighbours(fighter, stock, {name: value[:2] for name, value in pieces.items()}, piece, packed[0])
     fitted, timed = ja_blend.from_the_stance(beside)
 
+    counts = {}
+
+    def flow(name, frames, back=False):
+        """The frames of a move with the lightsaber at FLOW pictures a second, on curves through the pictures of the original, which
+        are as few as 19 a second where a move is shown slowly; the game itself goes straight from one to the next"""
+        if name not in stock or not stock[name][3] or not SWORDPLAY.match(name) or len(frames) < 3:
+            return frames[::-1] if back else frames
+        frames = frames[::-1] if back else frames
+        counts[name] = max(pictures(name, stock[name]), len(frames))
+        made = beside.joiner.curved(fighter.unpacked(frames), np.linspace(0, len(frames) - 1, counts[name]))
+        return ghoul2.pack_frames(fighter.humanoid.parents, made)
+
     def smooth(name, frames, final, rate):
         """Frames of a move with the lightsaber without jolts; frames, if there are none"""
         if fighter.plan.get('own_joints') or not re.match(r'BOTH_[ASRT]\d_', name):
@@ -416,9 +444,15 @@ def build_set(fighter, write, progress=print):
             ways += root_entry(name, entry, clip, first, end)
             continue
         frames = smooth(name, fitted.get(name), clip.final[first:end + 1], float(line.split()[4])) if not entry.get('loop') else None
+        if frames is None and name in stock and SWORDPLAY.match(name) and end - first > 1 and not entry.get('loop') and not entry.get('free'):
+            frames = clip.frames[first:end + 1]
         if frames is not None:
             count, loop, rate = line.split()[2:5]
-            more(name, frames, int(count), int(loop), float(rate))
+            count, rate = int(count), float(rate)
+            if name not in fitted or not entry.get('back'):
+                frames = flow(name, frames, bool(entry.get('back')))
+                rate = abs(rate) if entry.get('back') else rate
+            more(name, frames, len(frames), int(loop), rate * len(frames) / count)
         else:
             lines.append(line)
         ways += root_entry(name, entry, clip, first, end, timed.get(name))
@@ -426,7 +460,8 @@ def build_set(fighter, write, progress=print):
     if joined:
         lines += ['', '// Jedi Academy\'s own, fitted to the moves before and after them']
     for name, frames, (_, count, loop, rate) in joined:
-        more(name, smooth(name, frames, None, rate), count, loop, abs(rate))
+        made = flow(name, smooth(name, frames, None, rate))
+        more(name, made, len(made), loop, abs(rate) * len(made) / count)
     written = {line.split()[0]: line for line in lines if line.startswith('BOTH_')}
     lines += ['', '// as in Jedi Academy']
     lines += ['%-32s %6d %5d %4d %8g' % ((name,) + values) for name, values in stock.items() if name not in written]
@@ -447,7 +482,7 @@ def build_set(fighter, write, progress=print):
                                [flag | ghoul2.TURN_AT_JOINT for flag in file.flags]).write()
     write(fighter.path() + '.gla', data)
     write(folder + '/animation.cfg', ('\n'.join(lines) + '\n').encode())
-    write(folder + '/animevents.cfg', animation_events(fighter.base.text(HUMANOID + 'animevents.cfg'), fighter, pieces, stock).encode())
+    write(folder + '/animevents.cfg', animation_events(fighter.base.text(HUMANOID + 'animevents.cfg'), fighter, pieces, stock, counts).encode())
     listed = [('%s%s' % (clip, '_lifted' if low else ''), places[clip, low], fighter.clips[clip, low]) for clip, low in chosen]
     write(folder + '/clips.txt', ('\n'.join(['// name of the clip, first frame, frames, length in ticks (60 a second)', 'step %d' % STEP]
                                             + ['%s %d %d %d' % (name, first, len(c.frames), c.ticks) for name, first, c in listed]) + '\n').encode())

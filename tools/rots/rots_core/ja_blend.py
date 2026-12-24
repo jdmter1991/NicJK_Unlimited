@@ -38,6 +38,7 @@ LONG, EACH = 8, 0.6            # from so many pictures on two feet that have far
 FOLDED = 0.3                   # a foot does not come nearer to the hip than this part of the leg
 ASIDE = np.radians(75)         # a knee does not point farther away from its foot; one that seems to belongs to a stretched leg
 JERK = np.radians(60)          # no joint turns farther from one picture to the next to keep the way of Jedi Academy
+WILD = np.radians(100)         # a joint that turns farther than this from one picture to the next goes straight between them
 STEP_LIFT = 0.12, 3.5, 4.0     # a foot is lifted by this part of its way, at most so high, when it goes farther than this
 
 
@@ -249,6 +250,26 @@ class Joiner:
     def at_times(self, final, times):
         low = np.minimum(np.floor(times).astype(int), len(final) - 2)
         return self.between_poses(final[low], final[low + 1], times - low)
+
+    def curved(self, final, times):
+        """The same as at_times, but on a curve through the pictures: no joint changes its speed at once when a picture is
+        reached. Between two pictures it goes on with the mean speed of the ways before and after each of them."""
+        own, count = self._apart(final), len(final)
+        low = np.clip(np.floor(times).astype(int), 0, count - 2)
+        t = (np.asarray(times, float) - low)[:, None, None]
+        turns = logs(own[1:, :, :, :3] @ np.swapaxes(own[:-1, :, :, :3], -1, -2))
+        ways = own[1:, :, :, 3] - own[:-1, :, :, 3]
+        out = np.empty((len(low),) + own.shape[1:])
+        shapes = t * t * (3 - 2 * t), t * (1 - t) ** 2, -t * t * (1 - t)
+        for steps, turned in ((turns, True), (ways, False)):
+            speeds = np.concatenate([steps[:1], (steps[1:] + steps[:-1]) / 2, steps[-1:]])
+            if turned:                                 # where a joint turns back or jumps to another turn the straight way is the safe one
+                wild = np.linalg.norm(steps, axis=-1, keepdims=True).max(0, keepdims=True) > WILD
+                part = np.where(wild, t * steps[low], shapes[0] * steps[low] + shapes[1] * speeds[low] + shapes[2] * speeds[low + 1])
+                out[..., :3] = turns_of(part) @ own[low][..., :3]
+            else:
+                out[..., 3] = own[low][..., 3] + shapes[0] * steps[low] + shapes[1] * speeds[low] + shapes[2] * speeds[low + 1]
+        return self._together(out)
 
     def eased(self, final, stance, part, start):
         """A clip that comes out of a stance (start) or goes into it within this part of its length; all other pictures stay"""

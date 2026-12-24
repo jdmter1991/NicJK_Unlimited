@@ -11994,24 +11994,17 @@ static const bgRootMove_t *PM_RootMotionNow( void ) {
 }
 
 // The part of the way that is reached when legsTimer has run down to this. Not more than 0: the animation begins.
-// A saber move's timer ends one frame early and knows the speed of the saber, only its return to the stance (BOTH_R*) is
-// timed like all other animations: see the flags in saberMoveData and BG_SetAnimFinal.
 static float PM_RootMotionPart( const bgRootMove_t *move, int timer ) {
 	const int			anim = pm->ps->legsAnim;
 	const animation_t	*a = &pm->animations[anim];
-	const int			lerp = abs( a->frameLerp ), whole = a->numFrames * lerp;
-	const int			inGroup = ( anim - BOTH_A1_T__B_ ) % SABER_ANIM_GROUP_SIZE;
-	const qboolean		returns = ( anim < BOTH_P1_S1_T_ && inGroup >= BOTH_R1_B__S1 - BOTH_A1_T__B_ && inGroup <= BOTH_R1_TR_S1 - BOTH_A1_T__B_ ) ? qtrue : qfalse;
-	int					length = whole;
+	int					length;
 	float				speed = 1.0f;
 
 	BG_SaberStartTransAnim( pm->ps->clientNum, pm->ps->fd.saberAnimLevel, pm->ps->weapon, anim, &speed, pm->ps->brokenLimbs );
-	if ( anim >= BOTH_A1_T__B_ && anim <= BOTH_ROLL_STAB && !returns ) {
-		length -= lerp;
-		length += (int)( length - length * speed );
-		length = length > 1 ? length - 1 : lerp;
-	}
-	return BG_RootMotion_Part( move, whole, ( length - timer ) * speed );
+	length = BG_SaberMoveTime( a, anim, speed );
+	if ( BG_SaberMovePaced( pm->rootMotion, anim ) )
+		return Com_Clamp( 0.0f, 1.0f, ( length - timer ) / (float)length );		// as it is drawn (BG_SaberMovePace)
+	return BG_RootMotion_Part( move, a->numFrames * abs( a->frameLerp ), ( length - timer ) * speed );
 }
 
 // one step over the ground with the speed in ps->velocity, as fast on a slope as PM_WalkMove
