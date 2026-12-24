@@ -35,7 +35,7 @@ The same steps on the command line are below.
 
 Better hilts, if you have a saber pack with them (it must stay installed; the colours, sounds and blades of the original stay):
 
-    python tools/rots/rots.py hilts GAME PACK.pk3 -o zz_rots_zhilts.pk3
+    python tools/rots/rots.py hilts GAME PACK.pk3 [PACK2.pk3 ...] -o zz_rots_zhilts.pk3
 
 An opponent: `addbot "ROTS Obi-Wan Kenobi" 5`, or with cheats `npc spawn rots_obi`.
 

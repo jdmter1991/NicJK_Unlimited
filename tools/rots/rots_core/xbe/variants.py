@@ -4,6 +4,7 @@ They are for ported models only. Each is a new class behind those of the game, a
 for that class finds the variant too. The classes of the game stay as they are."""
 import copy
 import json
+import re
 
 from ..common import FormatError
 
@@ -19,6 +20,10 @@ VARIANTS = {DARK_CIN: ('CinDrallig', 'Cin Drallig, dark side'), CHANCELLOR: (DAR
             DARK_ANAKIN: ('Anakin', 'Anakin, dark side')}
 
 _LUNGE = 'Fury_Attack_Lunge'            # Anakin's: a leap at the enemy, the blade ahead, turning about himself
+
+# the Chancellor stands as Anakin does and guards himself as Mace Windu does, the blade level beside the shoulder as in his office
+_POSES = (('Anakin', re.compile(r'(Alt_)?Idle')),
+          ('Mace', re.compile(r'(Alt)?StrafeI|Strafe[FBLR](_In)?|IdleToStalkIdle(_Alt)?|Block[12]_(High|(Low|Spin)?(Left|Right))(_Alt)?')))
 
 _LIGHTNING = ('ForceLightningB', '1F5440'), ('ForceLightningL', '1F5480'), ('ForceLightningR', '1F54C0')      # stick back, left, right
 
@@ -104,12 +109,28 @@ def _sequence(program, name, owner):
     return found[0]
 
 
+def _poses(program, clips, name):
+    """The clips of others for the stances of a class: _POSES"""
+    info = program['classes'][name]
+    for source, wanted in _POSES:
+        theirs = {slot: clip for slot, _, _, clip in program['classes'][source]['slots']}
+        mine = [one for one in info['slots'] if wanted.fullmatch(one[1])]
+        if not mine or any(one[0] not in theirs for one in mine):
+            raise FormatError('%s: the stances of %s are not where they were expected' % (name, source))
+        for one in mine:
+            one[3] = theirs[one[0]]
+            hips = clips[one[3].lower()].hips
+            if source in hips:
+                hips[name] = hips[source]
+
+
 def _chancellor(program, tables, clips):
     """Palpatine of the film: quick cuts and lunges from the wrist, lightning, a blast of the Force - all of that is in the dark Cin
     Drallig - and the spinning leap with which he opens the fight in his office. The leap is Anakin's fury and takes the place
     of the many quick strikes after a charged fast attack while he moves forward; standing he keeps those, as Anakin also has another
     attack there. The game itself has a Palpatine without any attack."""
     info = _child(program, clips, DARK_CIN, CHANCELLOR)
+    _poses(program, clips, CHANCELLOR)
     for name in 'FO_Cin', 'FO_Cin_GU':                                      # moving forward; the second starts from a block
         old = _sequence(program, name, CHANCELLOR)
         old['classes'].remove(CHANCELLOR)

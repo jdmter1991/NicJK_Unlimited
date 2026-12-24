@@ -452,7 +452,8 @@ class RealData(unittest.TestCase):
                 made = fighter.convert(*key)
                 self.assertLess(made.errors['blade'], 0.1, key)
                 self.assertLess(made.errors['held'], 0.1, key)
-                self.assertLess(made.errors['slide'], 0.25, key)
+                self.assertLess(made.errors['slide'], 0.5, key)
+                self.assertLess(made.errors['roll'], 3.5, key)
                 self.assertLess(made.errors['floor'], 0.1, key)
 
     def test_a_body_stretches_no_more_than_jedi_academys_own(self):

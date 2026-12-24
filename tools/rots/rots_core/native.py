@@ -52,6 +52,9 @@ class Body:
 PORTRAITS = {'obi': 'obiwan01', 'obiold': 'oldobi01', 'obiduel': 'obiwan01', 'obicloak': 'obiwan01', 'dooku': 'dooku01', 'mace': 'mace01',
              'cin': 'cin01', 'darthvader': 'vader01', 'serra': 'serra01', 'yoda': 'unlock_yoda01', 'grievous': 'grievous01'}
 
+# Lightsabers that the game does not have, with the hilt of the game that stands in for them until a finer one is there (hilts.py)
+MESHES = {'lsaberchancellor': 'lsaberanakin'}
+
 # Pictures that hold more than a face: (picture, left edge, size)
 BUSTS = {'palpatine_grey': ('interfc\\front_end\\s_selduel_palpatinebust.stx', 48, 128)}
 
@@ -67,7 +70,7 @@ BODIES = {
     'dooku': Body('Count Dooku', 'Dooku', [('lsaberdooku', 'red')], 'rax', 'rax_joris'),
     'mace': Body('Mace Windu', 'Mace', [('lsabermace', 'purple')], 'kyle', 'kyle'),
     'cin': Body('Cin Drallig', 'CinDrallig', [('lsaberobi', 'green')], 'luke', 'luke'),
-    'palpatine_grey': Body('Chancellor Palpatine', 'Chancellor', [('lsaberanakin', 'red')], 'rax', 'rax_joris'),     # his class: xbe/variants.py
+    'palpatine_grey': Body('Chancellor Palpatine', 'Chancellor', [('lsaberchancellor', 'red')], 'rax', 'rax_joris'),     # his class: xbe/variants.py
     'darthvader': Body('Darth Vader', 'Vader', [('lsaberanakin', 'red')], 'cultist1', 'desann'),
     'serra': Body('Serra Keto', 'Serra', [('lsaberknight', 'green')] * 2, 'jaden_fmle', 'jedi_hf'),
     'yoda': Body('Yoda', 'Yoda', [('lsaberyoda', 'green')], 'luke', 'luke'),
@@ -539,9 +542,10 @@ def build_body(game, body, rig_name, made, materials):
 
 def build_hilt(game, hilt, materials):
     """A hilt with its blades. Its origin lies in the hand, its blade runs up."""
-    source = 'meshes\\weapons\\' + hilt
+    shape = MESHES.get(hilt, hilt)
+    source = 'meshes\\weapons\\' + shape
     folder = 'models/weapons2/' + hilt_name(hilt)
-    mesh_file = msh.MeshFile(game.read('%s\\%s.msh' % (source, hilt)), hilt).models[0]
+    mesh_file = msh.MeshFile(game.read('%s\\%s.msh' % (source, shape)), shape).models[0]
     surfaces = [_root_surface()]
     for mesh in mesh_file.meshes:
         for group in mesh.groups:
@@ -550,7 +554,7 @@ def build_hilt(game, hilt, materials):
             shader = materials.shader(folder, source, group)
             surfaces += [ghoul2.Surface('hilt_%02d' % (len(surfaces) + i), shader, [part])
                          for i, part in enumerate(ghoul2.split(ghoul2.weld(_group_part(group))))]
-    points = {p.name.lower(): p.position for p in attach.attachments(game.read('%s\\%s.xbl_gat' % (source, hilt)))}
+    points = {p.name.lower(): p.position for p in attach.attachments(game.read('%s\\%s.xbl_gat' % (source, shape)))}
     blades = []
     for start, middle, sign in (('att_saber_base', 'att_saber_middle', 1), ('att_saber_base2', 'att_saber_middle2', -1),
                                 ('att_grievousbgstafffxb2', 'att_grievousbgstafffxb1', 1),        # the ends of the electrostaff glow
