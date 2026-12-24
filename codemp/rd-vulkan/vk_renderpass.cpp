@@ -247,11 +247,11 @@ static void vk_create_dglow_renderpasses( void )
         // color buffer
         def->attachments[0].loadOp           = VK_ATTACHMENT_LOAD_OP_CLEAR;
 
-        // depth buffer
+        // depth buffer. Stored for a second round (blend_more)
         def->attachments[1].loadOp           = VK_ATTACHMENT_LOAD_OP_LOAD;
-        def->attachments[1].storeOp          = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        def->attachments[1].storeOp          = VK_ATTACHMENT_STORE_OP_STORE;
         def->attachments[1].stencilLoadOp    = VK_ATTACHMENT_LOAD_OP_LOAD;
-        def->attachments[1].stencilStoreOp   = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        def->attachments[1].stencilStoreOp   = VK_ATTACHMENT_STORE_OP_STORE;
 
         if ( vk.msaaActive ) {
             def->attachments[2].loadOp       = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -304,23 +304,24 @@ static void vk_create_dglow_renderpasses( void )
     }
 
     //
-    // blend
+    // blend. The second one keeps the depth of the scene for another round
     //
+    for ( i = 0; i < 2; i++ )
     {
-        rp = &vk.render_pass.dglow.blend;
+        rp = i ? &vk.render_pass.dglow.blend_more : &vk.render_pass.dglow.blend;
         Com_Memset( rp, 0, sizeof(vkRenderPass_t) );
         Com_Memcpy( &rp->def, &vk.render_pass.main.def, sizeof(vkRenderPassDef_t) );
 
-        rp->name = "dglow blend";
+        rp->name = i ? "dglow blend, more" : "dglow blend";
         vkRenderPassDef_t *def = &rp->def;
 
         // color buffer
         def->attachments[0].loadOp           = VK_ATTACHMENT_LOAD_OP_LOAD; // load from previous pass
 
         // depth buffer
-        def->attachments[1].loadOp           = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        def->attachments[1].loadOp           = i ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
         def->attachments[1].storeOp          = VK_ATTACHMENT_STORE_OP_STORE;
-        def->attachments[1].stencilLoadOp    = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        def->attachments[1].stencilLoadOp    = i ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
         def->attachments[1].stencilStoreOp   = VK_ATTACHMENT_STORE_OP_STORE;
 
         if ( vk.msaaActive ) {
@@ -655,6 +656,7 @@ void vk_destroy_render_passes( void )
     vk_destroy_render_pass( &vk.render_pass.capture );
     vk_destroy_render_pass( &vk.render_pass.dglow.extract );
     vk_destroy_render_pass( &vk.render_pass.dglow.blend );
+    vk_destroy_render_pass( &vk.render_pass.dglow.blend_more );
 
     for ( i = 0; i < ARRAY_LEN( vk.render_pass.bloom.blur ); i++ )
         vk_destroy_render_pass( &vk.render_pass.bloom.blur[i] );

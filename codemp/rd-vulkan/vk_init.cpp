@@ -563,7 +563,7 @@ void vk_initialize( void )
 		vk.bloomActive = qtrue;
 
 	// Dynamic glow
-	if ( vk.fboActive && glConfig.maxActiveTextures >= 4 && r_DynamicGlow->integer )
+	if ( vk.fboActive && glConfig.maxActiveTextures >= 4 && ( r_DynamicGlowSabers->integer || r_DynamicGlow->integer ) )
 		vk.dglowActive = qtrue;
 
 	// "Hardware" fog mode

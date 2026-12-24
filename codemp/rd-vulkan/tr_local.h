@@ -709,6 +709,7 @@ typedef struct shader_s {
 	
 	qboolean	useDistortion;
 	qboolean	hasGlow;							// True if this shader has a stage with glow in it (just an optimization).
+	qboolean	isSaber;							// its glow follows r_DynamicGlowSabers, that of all others r_DynamicGlow
 
 	float		softLength, softSharp;				// q3map_nicSoft: the fade in front of other surfaces, JA units and exponent; 0 = hard
 	image_t		*warpMap;							// q3map_nicWarp: its red and green bend the texture coordinates, NULL = none
@@ -1582,6 +1583,9 @@ enum {
 
 // all state modified by the back end is seperated
 // from the front end state
+#define GLOW_EFFECTS	1		// r_DynamicGlow
+#define GLOW_SABERS		2		// r_DynamicGlowSabers
+
 typedef struct backEndState_s {
 	trRefdef_t			refdef;
 	viewParms_t			viewParms;
@@ -1609,8 +1613,8 @@ typedef struct backEndState_s {
 	qboolean screenMapDone;
 	qboolean doneBloom;
 
-	qboolean hasGlowSurfaces;					// renderdoc shows empty dglow pass, or passes with 2 or 3 surfaces. maybe use a min surf count instead?
-	qboolean isGlowPass;
+	int hasGlowSurfaces;		// GLOW_ bits. 				// renderdoc shows empty dglow pass, or passes with 2 or 3 surfaces. maybe use a min surf count instead?
+	int isGlowPass;				// GLOW_ bits of what it draws, 0 = no glow pass
 
 	qboolean hasRefractionSurfaces;
 	qboolean refractionFill;
@@ -1902,10 +1906,12 @@ extern cvar_t	*r_ext_texture_filter_anisotropic;
 
 extern cvar_t	*r_environmentMapping;
 
-extern cvar_t	*r_DynamicGlow;
+extern cvar_t	*r_DynamicGlowSabers;
 extern cvar_t	*r_DynamicGlowAllStages;
 extern cvar_t	*r_DynamicGlowPasses;
 extern cvar_t	*r_DynamicGlowDelta;
+extern cvar_t	*r_DynamicGlowSabersIntensity;
+extern cvar_t	*r_DynamicGlow;			// all but the lightsabers
 extern cvar_t	*r_DynamicGlowIntensity;
 extern cvar_t	*r_DynamicGlowSoft;
 extern cvar_t	*r_DynamicGlowWidth;

@@ -2616,6 +2616,23 @@ static qboolean ParseShader( const char **text )
 
 			continue;
 		}
+		// q3map_nicSoft <length in JA units> <sharpness>, as in rd-vulkan
+		else if ( !Q_stricmp( token, "q3map_nicSoft" ) ) {
+			token = COM_ParseExt( text, qfalse );
+			shader.softLength = Com_Clamp( 0, 100000, atof( token ) );
+			shader.softSharp = 1;
+			if ( token[0] ) {
+				token = COM_ParseExt( text, qfalse );
+				if ( token[0] )
+					shader.softSharp = Com_Clamp( 0, 16, atof( token ) );
+			}
+			if ( !( shader.softLength > 0 && shader.softSharp > 0 ) ) {
+				ri.Printf( PRINT_WARNING, "WARNING: q3map_nicSoft needs a length and a sharpness above 0 in shader '%s'\n", shader.name );
+				shader.softLength = 0;
+			}
+			if ( token[0] )		// after an empty token the reader is already on the next line
+				SkipRestOfLine( text );
+		}
 		// skip stuff that only the QuakeEdRadient needs
 		else if ( !Q_stricmpn( token, "qer", 3 ) ) {
 			SkipRestOfLine( text );
@@ -3821,6 +3838,12 @@ static void SortNewShader( void ) {
 GeneratePermanentShader
 ====================
 */
+/* what belongs to a lightsaber, by the names of its shaders: gfx/effects/sabers/..., SFX_Sabers/..., models/weapons2/saber_... SWTOR's effects are no sabers */
+static qboolean R_IsSaberShader( const char *name )
+{
+	return ( Q_stristr( name, "saber" ) && Q_stricmpn( name, "swtorfx/", 8 ) ) ? qtrue : qfalse;
+}
+
 static shader_t *GeneratePermanentShader( void ) {
 	shader_t	*newShader;
 	int			i, b;
@@ -3834,6 +3857,7 @@ static shader_t *GeneratePermanentShader( void ) {
 	newShader = (shader_t *)Hunk_Alloc( sizeof( shader_t ), h_low );
 
 	*newShader = shader;
+	newShader->isSaber = R_IsSaberShader( shader.name );
 
 	if ( shader.sort <= SS_SEE_THROUGH ) {
 		newShader->fogPass = FP_EQUAL;

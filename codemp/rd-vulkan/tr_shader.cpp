@@ -5161,6 +5161,12 @@ static void SortNewShader( void )
 	tr.sortedShaders[i + 1] = newShader;
 }
 
+/* what belongs to a lightsaber, by the names of its shaders: gfx/effects/sabers/..., SFX_Sabers/..., models/weapons2/saber_... SWTOR's effects are no sabers */
+static qboolean R_IsSaberShader( const char *name )
+{
+	return ( Q_stristr( name, "saber" ) && Q_stricmpn( name, "swtorfx/", 8 ) ) ? qtrue : qfalse;
+}
+
 shader_t *GeneratePermanentShader( void )
 {
 	shader_t	*newShader;
@@ -5174,6 +5180,7 @@ shader_t *GeneratePermanentShader( void )
 	newShader = (shader_t*)ri.Hunk_Alloc( sizeof(shader_t), h_low );
 
 	*newShader = shader;
+	newShader->isSaber = R_IsSaberShader( shader.name );
 
 	tr.shaders[tr.numShaders] = newShader;
 	newShader->index = tr.numShaders;

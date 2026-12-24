@@ -27,6 +27,8 @@ everything the effect needs. It lists what is missing or cannot be used; without
 `icon:<file name>=<icon name>` among the effects adds a picture for the menu of the expanded Force powers, for example
 `icon:swtor_force_lightning=sithsorcerer`. The file name is the id of the power, or the last part of its `icon` key.
 `@tools/swtorfx/power_icons.txt` adds the icons of all powers that the game has: the ones that SWTOR's own records name.
+`sound:<event>` adds a sound event that no effect names but the record of a power (the lines `sound` of its visual), with the effect that plays such
+a one, `audio_ability_general_dummy`. `@tools/swtorfx/power_sounds.txt` has those of all powers. Sounds need `--studio`.
 
 Sounds need `--studio <Durasteel Studio folder>`: they are in Wwise's own Vorbis form, and the decoder is the one in the user's Studio. Its code
 is not part of this repository. Without it the package is silent, and the packer says so.
@@ -321,7 +323,17 @@ a particle starts gets the parameter as well (our choice). The pictures for each
 
 The Dark Force Blast (`cine_vfx_dark_force_blast`) was compared with the cutscene in which Valkorion kills Marr. The hand, the way down to the
 target's feet, the colours, the time of flight and the light on the ground agree. It needs the engine's glow to come close
-(`r_DynamicGlow 1` with `r_fbo 1`); the glow is off by default. The white middle of our impact is about 1.5 figures in radius, SWTOR's about 1.1.
+(`r_DynamicGlow 1`, the default, with `r_fbo 1`; see below). The white middle of our impact is about 1.5 figures in radius, SWTOR's about 1.1.
+
+Lightsabers and effects have separate glow settings in rd-vulkan and rd-rend2:
+
+| cvar | default | what |
+|---|---|---|
+| `r_DynamicGlow`, `r_DynamicGlowIntensity` | `1`, `1.13` | effects, lamps and all else but the lightsabers |
+| `r_DynamicGlowSabers`, `r_DynamicGlowSabersIntensity` | `0`, `1.13` | lightsabers only: all shaders with "saber" in their names, and what is drawn as a blade's glow. Off, as NicJK always had it |
+
+In rd-vulkan they need a `vid_restart`. With both on and different strengths rd-vulkan draws the glow in two rounds. The bloom (`r_bloom`) works on the
+finished picture and stays common to both. In the OpenGL renderer `r_DynamicGlow` is still the glow of everything, sabers too. Its default strength of 0.65 is too weak for these two: a config saved with it needs `r_DynamicGlowIntensity 1.13`.
 
 A Sorcerer's lightning in play shows arcs as ours: together at the hand, up to about a metre apart on the way, some of them curling back.
 Barriers enclose the whole body there as well.
@@ -346,7 +358,8 @@ The engine names these when an effect uses them, and strict mode refuses the eff
 - `BlurFactor` and the fading by camera distance are read but not used. Attractors are not read: the unit of their strength is not known.
 - `LinkChildren` of a particle that carries an emitter is ignored (8 of the 122 have it, all of them beams); the one of the emitter itself counts.
 
-Soft particles and bent textures are the work of the renderer at each pixel; only the Vulkan one does it. The packer writes a second material beside the
+Soft particles and bent textures are the work of the renderer at each pixel. The Vulkan one does both. rd-rend2 does the soft ones, but not with
+multisampling (`r_ext_multisample` above 0), in mirrors and portals or in menus; there they stay hard, as in rd-vanilla. The packer writes a second material beside the
 plain one, `<material>_s<depth>_<sharpness>` with the line `q3map_nicSoft <JA units> <sharpness>` or `<material>_w` with
 `q3map_nicWarp <noise> <strength> <movement of the texture> <movement of the noise>`. A movement is ten numbers: tile, offset, pivot (two each), angle,
 turn a second (radians), scroll a second (two). Every renderer skips a word that begins with `q3map` and that it does not know. The engine asks for the
@@ -367,6 +380,8 @@ processor and takes its triangles (the finest level of detail with up to 6,000, 
 - `swtorfx_info` tells how many projections the last view had and on how many pieces of the map they lie.
 - On bodies only the caster and the target are known: effects that shine on everybody around them reach just these two. A picture is as sharp as
   the figure's triangles are small, and weapons and other models hung on the figure take none. One's own body has none in first person, vehicles never.
+- A picture brighter than one can be is laid on in up to four layers. Room for the particles, arcs and models of the view is kept free first (at most half);
+  where the rest does not hold all layers, the figure gets fewer of them.
 - Two multiplied pictures: one is drawn, the other is looked up at the vertices in a copy of 32 by 32 cells.
 - A `UVSPACE` picture follows the coordinates of the JA figure, which are laid out in another way than those of SWTOR's bodies.
 

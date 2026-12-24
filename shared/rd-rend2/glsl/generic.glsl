@@ -564,6 +564,24 @@ in vec3 var_WSPosition;
 out vec4 out_Color;
 out vec4 out_Glow;
 
+// soft pictures (q3map_nicSoft): projection [10] and [14], 1/length, sharpness; the share of the colour and of the alpha, both 0 = hard
+#if !defined(USE_FLARE_TEST)
+uniform sampler2D u_ScreenDepthMap;
+uniform vec4 u_SoftFade;
+uniform vec2 u_SoftParts;
+
+// as in rd-vulkan: what is left where something lies close behind it, and no fade from 4650 to 5890 units on
+float SoftFade()
+{
+	float behind = texelFetch(u_ScreenDepthMap, ivec2(gl_FragCoord.xy), 0).r;
+	float mine = 1.0 / gl_FragCoord.w;
+	if (behind >= 1.0)
+		return 1.0;
+	float f = clamp((u_SoftFade.y / (behind * 2.0 - 1.0 + u_SoftFade.x) - mine) * u_SoftFade.z, 0.0, 1.0);
+	f = f > 0.0 ? pow(f, u_SoftFade.w) : 0.0;
+	return mix(f, 1.0, clamp((mine - 4650.0) / 1240.0, 0.0, 1.0));
+}
+#endif
 
 #if defined(USE_FOG)
 #if defined(USE_VOLUMETRIC_FOG)
@@ -635,6 +653,10 @@ void main()
 {
 	vec4 color  = texture(u_DiffuseMap, var_DiffuseTex);
 	color *= var_Color;
+#if !defined(USE_FLARE_TEST)
+	if (u_SoftParts.x + u_SoftParts.y > 0.0)
+		color *= mix(vec4(1.0), vec4(SoftFade()), u_SoftParts.xxxy);
+#endif
 #if defined(USE_ALPHA_TEST)
 	if (u_AlphaTestType == ALPHA_TEST_GT0)
 	{

@@ -28,6 +28,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define VK_POSTFX_PIPELINE_BLOOM_BLEND		2
 #define VK_POSTFX_PIPELINE_CAPTURE			3
 #define VK_POSTFX_PIPELINE_DGLOW_BLEND		4
+#define VK_POSTFX_PIPELINE_DGLOW_BLEND_FX	5
 
 #define ALLOC_SPEC_ENTRY( arr, index, struct_type, struct_data, member ) \
     arr[index].constantID = (index); \
@@ -1513,7 +1514,8 @@ static void vk_create_post_process_pipeline( int program_index, uint32_t width, 
             blend               = qfalse;
             break;
         case VK_POSTFX_PIPELINE_DGLOW_BLEND:
-            pipeline            = &vk.dglow_blend_pipeline;
+        case VK_POSTFX_PIPELINE_DGLOW_BLEND_FX:
+            pipeline            = &vk.dglow_blend_pipeline[program_index - VK_POSTFX_PIPELINE_DGLOW_BLEND];
             fs_module           = vk.shaders.blend_fs;
             renderpass          = vk.render_pass.dglow.blend.handle;
             layout              = vk.pipeline_layout_blend;
@@ -1572,10 +1574,10 @@ static void vk_create_post_process_pipeline( int program_index, uint32_t width, 
     frag_spec_data.bloom_modulate = r_bloom_modulate->integer;
     frag_spec_data.dither = r_dither->integer;
 
-    if ( program_index == VK_POSTFX_PIPELINE_DGLOW_BLEND ) 
+    if ( program_index == VK_POSTFX_PIPELINE_DGLOW_BLEND || program_index == VK_POSTFX_PIPELINE_DGLOW_BLEND_FX )
     {
-        // adjust for legacy bias: r_DynamicGlowIntensity default ~1.13, subtract 1.0 to align with old bloom intensity defaults
-        frag_spec_data.bloom_intensity = MAX( 0.01f, MIN( (r_DynamicGlowIntensity->value - 1.0f), 4.0f ) );
+        // adjust for legacy bias: r_DynamicGlowSabersIntensity default ~1.13, subtract 1.0 to align with old bloom intensity defaults
+        frag_spec_data.bloom_intensity = MAX( 0.01f, MIN( ( ( program_index == VK_POSTFX_PIPELINE_DGLOW_BLEND ? r_DynamicGlowSabersIntensity : r_DynamicGlowIntensity )->value - 1.0f ), 4.0f ) );
     }
 
     if ( !vk_surface_format_color_depth( vk.present_format.format, &frag_spec_data.depth_r, &frag_spec_data.depth_g, &frag_spec_data.depth_b ) )
@@ -2352,6 +2354,7 @@ static void vk_create_dglow_pipelines( void )
     }
 
     vk_create_post_process_pipeline( VK_POSTFX_PIPELINE_DGLOW_BLEND, glConfig.vidWidth, glConfig.vidHeight ); // post process blending
+    vk_create_post_process_pipeline( VK_POSTFX_PIPELINE_DGLOW_BLEND_FX, glConfig.vidWidth, glConfig.vidHeight );
 }
 
 void vk_update_post_process_pipelines( void )
@@ -2400,7 +2403,8 @@ void vk_destroy_pipelines( qboolean resetCounter )
     vk_destroy_pipeline( &vk.gamma_pipeline );
     vk_destroy_pipeline( &vk.bloom_extract_pipeline );
     vk_destroy_pipeline( &vk.bloom_blend_pipeline );
-    vk_destroy_pipeline( &vk.dglow_blend_pipeline );
+    vk_destroy_pipeline( &vk.dglow_blend_pipeline[0] );
+    vk_destroy_pipeline( &vk.dglow_blend_pipeline[1] );
     vk_destroy_pipeline( &vk.capture_pipeline );
 
     for ( i = 0; i < ARRAY_LEN( vk.bloom_blur_pipeline ); i++ )

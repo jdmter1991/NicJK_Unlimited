@@ -744,6 +744,7 @@ typedef struct {
 			vkRenderPass_t blur[VK_NUM_BLUR_PASSES * 2];
 			vkRenderPass_t extract;
 			vkRenderPass_t blend;
+			vkRenderPass_t blend_more;	// keeps the depth of the scene
 		} dglow;
 	} render_pass;
 
@@ -845,7 +846,7 @@ typedef struct {
 	VkPipeline bloom_blend_pipeline;
 	VkPipeline capture_pipeline;
 	VkPipeline dglow_blur_pipeline[VK_NUM_BLUR_PASSES * 2]; // horizontal & vertical pairs
-	VkPipeline dglow_blend_pipeline;
+	VkPipeline dglow_blend_pipeline[2];	// r_DynamicGlowSabersIntensity, r_DynamicGlowIntensity
 
 	VkPipeline refraction_capture_pipeline;
 
@@ -1203,7 +1204,7 @@ int			vk_soft_parts( uint32_t state_bits );
 // dynamic glow
 void		vk_begin_dglow_extract_render_pass( void );
 void		vk_begin_dglow_blur_render_pass( uint32_t index );
-qboolean	vk_begin_dglow_blur( void );
+qboolean	vk_begin_dglow_blur( int strength, qboolean more );
 
 // info
 const char	*vk_format_string( VkFormat format );

@@ -266,11 +266,13 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		}
 
 		// check if we have amy dynamic glow surfaces before dglow pass
-		if( !backEnd.hasGlowSurfaces && vk.dglowActive && !backEnd.isGlowPass && shader->hasGlow )
-			backEnd.hasGlowSurfaces = qtrue;
+		const int glowPart = !shader->hasGlow ? 0 : ( shader->isSaber
+			|| ( entityNum != REFENTITYNUM_WORLD && backEnd.refdef.entities[entityNum].e.reType == RT_SABER_GLOW ) ) ? GLOW_SABERS : GLOW_EFFECTS;
+		if ( vk.dglowActive && !backEnd.isGlowPass )
+			backEnd.hasGlowSurfaces |= glowPart;
 
 		// if we're rendering glowing objects, but this shader has no stages with glow, skip it!
-		if ( backEnd.isGlowPass && !shader->hasGlow )
+		if ( backEnd.isGlowPass && !( backEnd.isGlowPass & glowPart ) )
 		{
 			shader = oldShader;
 			entityNum = oldEntityNum;
@@ -1054,8 +1056,8 @@ const void	*RB_DrawSurfs( const void *data ) {
 	backEnd.refdef = cmd->refdef;
 	backEnd.viewParms = cmd->viewParms;
 
-	backEnd.hasGlowSurfaces = qfalse;
-	backEnd.isGlowPass = qfalse;
+	backEnd.hasGlowSurfaces = 0;
+	backEnd.isGlowPass = 0;
 
 	backEnd.hasRefractionSurfaces = qfalse;
 	backEnd.softDepthDone = qfalse;
@@ -1120,17 +1122,25 @@ const void	*RB_DrawSurfs( const void *data ) {
 	}
 
 	// checked in previous RB_RenderDrawSurfList() if there is at least one glowing surface
-	if ( vk.dglowActive && !( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) && backEnd.hasGlowSurfaces )
+	if ( vk.dglowActive && !( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) )
 	{
-		vk_end_render_pass();
+		int parts = backEnd.hasGlowSurfaces & ( ( r_DynamicGlowSabers->integer ? GLOW_SABERS : 0 ) | ( r_DynamicGlow->integer ? GLOW_EFFECTS : 0 ) );
 
-		backEnd.isGlowPass = qtrue;
-		vk_begin_dglow_extract_render_pass();
+		while ( parts )
+		{	// the lightsabers and all else, together only where both are to glow alike
+			const int now = ( parts == ( GLOW_SABERS | GLOW_EFFECTS ) && r_DynamicGlowSabersIntensity->value != r_DynamicGlowIntensity->value ) ? GLOW_EFFECTS : parts;
 
-		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
+			parts &= ~now;
+			vk_end_render_pass();
 
-		vk_begin_dglow_blur();
-		backEnd.isGlowPass = qfalse;
+			backEnd.isGlowPass = now;
+			vk_begin_dglow_extract_render_pass();
+
+			RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
+
+			vk_begin_dglow_blur( ( now & GLOW_EFFECTS ) ? 1 : 0, parts ? qtrue : qfalse );
+			backEnd.isGlowPass = 0;
+		}
 	}
 
 	//TODO Maybe check for rdf_noworld stuff but q3mme has full 3d ui

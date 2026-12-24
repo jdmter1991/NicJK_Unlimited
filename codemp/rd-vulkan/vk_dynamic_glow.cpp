@@ -23,14 +23,16 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "tr_local.h"
 
-qboolean vk_begin_dglow_blur( void )
+/* strength: 0 = the lightsabers', 1 = that of all else. more: another round follows, which needs the depth of the scene */
+qboolean vk_begin_dglow_blur( int strength, qboolean more )
 {
 	uint32_t i;
 
 	if ( vk.renderPassIndex == RENDER_PASS_SCREENMAP )
 		return qfalse;
 
-	vk_clear_depthstencil_attachments( qtrue );
+	if ( !more )
+		vk_clear_depthstencil_attachments( qtrue );
 	vk_end_render_pass(); // end dglow extract
 
 	vk_record_image_layout_transition( vk.cmd->command_buffer, vk.dglow_image[0],
@@ -68,7 +70,7 @@ qboolean vk_begin_dglow_blur( void )
 			0, 0 );
 	}
 
-	vk_begin_post_blend_render_pass( vk.render_pass.dglow.blend.handle, qtrue );
+	vk_begin_post_blend_render_pass( more ? vk.render_pass.dglow.blend_more.handle : vk.render_pass.dglow.blend.handle, qtrue );
 	{
 		VkDescriptorSet dset[VK_NUM_BLUR_PASSES];
 
@@ -76,7 +78,7 @@ qboolean vk_begin_dglow_blur( void )
 			dset[i] = vk.dglow_image_descriptor[(i + 1) * 2];
 
 		// blend downscaled buffers to main fbo
-		qvkCmdBindPipeline( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.dglow_blend_pipeline );
+		qvkCmdBindPipeline( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.dglow_blend_pipeline[strength] );
 		qvkCmdBindDescriptorSets( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout_blend, 0, ARRAY_LEN(dset), dset, 0, NULL );
 		qvkCmdDraw( vk.cmd->command_buffer, 4, 1, 0, 0 );
 	}
