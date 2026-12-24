@@ -2616,6 +2616,27 @@ static qboolean ParseShader( const char **text )
 
 			continue;
 		}
+		// q3map_nicErode <picture> <width of the edge> <columns> <rows>, as in rd-vulkan
+		else if ( !Q_stricmp( token, "q3map_nicErode" ) ) {
+			char	name[MAX_QPATH];
+			float	v[3] = {};
+			token = COM_ParseExt( text, qfalse );
+			Q_strncpyz( name, token, sizeof( name ) );
+			for ( int i = 0; token[0] && i < 3; i++ ) {
+				token = COM_ParseExt( text, qfalse );
+				v[i] = atof( token );
+			}
+			if ( token[0] && v[0] >= 0 && v[0] < 1000 && v[1] >= 1 && v[1] <= 64 && v[2] >= 1 && v[2] <= 64 ) {
+				shader.erodeMap = R_FindImageFile( name, IMGTYPE_COLORALPHA, IMGFLAG_MIPMAP | IMGFLAG_NO_COMPRESSION );
+				shader.erodeRange = v[0];
+				shader.erodeCells[0] = (int)v[1];
+				shader.erodeCells[1] = (int)v[2];
+			}
+			if ( !shader.erodeMap )
+				ri.Printf( PRINT_WARNING, "WARNING: q3map_nicErode needs a picture, a width, columns and rows in shader '%s'\n", shader.name );
+			if ( token[0] )		// after an empty token the reader is already on the next line
+				SkipRestOfLine( text );
+		}
 		// q3map_nicSoft <length in JA units> <sharpness>, as in rd-vulkan
 		else if ( !Q_stricmp( token, "q3map_nicSoft" ) ) {
 			token = COM_ParseExt( text, qfalse );

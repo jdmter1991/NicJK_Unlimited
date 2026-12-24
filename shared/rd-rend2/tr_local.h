@@ -1042,6 +1042,9 @@ typedef struct shader_s {
 	fogParms_t	fogParms;
 
 	float		portalRange;			// distance to fog out at
+	image_t		*erodeMap;				// q3map_nicErode: its red dissolves the picture, NULL = none
+	float		erodeRange;				// the width of the edge
+	int			erodeCells[2];			// columns and rows of the picture that it lies over one of
 	float		softLength, softSharp;	// q3map_nicSoft: the fade in front of other surfaces, JA units and exponent; 0 = hard
 	qboolean	isSaber;				// its glow follows r_dynamicGlowSabers, that of all others r_dynamicGlow
 	qboolean	isPortal;
@@ -1524,6 +1527,7 @@ typedef enum
 
 	UNIFORM_SOFTFADE,
 	UNIFORM_SOFTPARTS,
+	UNIFORM_ERODE,
 
 	UNIFORM_COUNT
 } uniform_t;

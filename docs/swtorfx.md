@@ -193,7 +193,10 @@ Assumed, because the data does not settle it. These are values in `Tuning` or pl
   high field of a portable cover, which would lie below the floor otherwise. x is then to the side, and Force Speed uses that: the axis of its cone is x, and its
   way is random in the plane across the run but never towards +x, so the cone always opens ahead, turned about the run at random. `InitialRotation3D` and `DeltaRotation3D` turn it before that, so it spins about its way.
   A ribbon and what a particle carries are not turned by it: 27 ribbons have their edges only along y and would have no width.
-- An emitter with frequency 0 emits at each of its updates: 60, 30, 20 or 10 per second by `UpdateRate`.
+- An emitter emits once at each of its updates at most: 60, 30, 20 or 10 per second by `UpdateRate`; one with frequency 0 at each. That a shorter
+  `EmitFrequency` (about 1,800 of them, down to 0.001) does not make up for the time between two updates is inferred from `MaxActiveEmissions`: where the
+  artists set it, 444 slower emitters have half of it alive at a time (median), 194 of these have 1.2 times as many this way and 4 times as many the other
+  way; one cloud with room for 8,000 would want 70,000.
 - The strength of gravity and drag; `Trajectory` as a speed and `Motion` as an offset.
 - `InitialRotation3D` (degrees) and `DeltaRotation3D` (radians per second) of an emitter or a dummy turn the part itself, and what hangs on it turns
   along. 905 files have one of them. Many are dummies that emit nothing and carry other parts beside their middle, and templates called `rot157` and
@@ -363,8 +366,14 @@ multisampling (`r_ext_multisample` above 0), in mirrors and portals or in menus;
 plain one, `<material>_s<depth>_<sharpness>` with the line `q3map_nicSoft <JA units> <sharpness>` or `<material>_w` with
 `q3map_nicWarp <noise> <strength> <movement of the texture> <movement of the noise>`. A movement is ten numbers: tile, offset, pivot (two each), angle,
 turn a second (radians), scroll a second (two). Every renderer skips a word that begins with `q3map` and that it does not know. The engine asks for the
-second material only when the renderer says in `r_nicFxCaps` that it can do it (1 = soft, 2 = bent), and takes the plain one when a package has no other.
+second material only when the renderer says in `r_nicFxCaps` that it can do it (1 = soft, 2 = bent, 4 = dissolving), and takes the plain one when a package has no other.
 Arcs, ribbons and projectors have no soft material.
+
+Particles that dissolve (`TextureName2`, `AlphaTestReference`, `AlphaThresholdRange`; 45 of the archive have all that it takes): a pixel is gone where the
+red of the second picture is below the reference, which runs over the life, and comes in over the range above it. Without a range the edge is hard. Their
+second material is `<material>_e<picture>_<range in 1000ths>` with the line `q3map_nicErode <picture> <range> <columns> <rows>`; the reference comes with
+the vertices, as pairs of whole pictures added to the first texture coordinate. rd-vulkan and rd-rend2 do it; elsewhere such a particle fades as a whole.
+One that is soft as well is only soft. A range that changes over the life counts as at birth.
 
 Old packages work with this engine, but new ones need it: many of their models are of version 2, and an engine that knows only version 1 refuses those
 as "not a model of this version". Install the engine before the packages, or both together.
@@ -400,3 +409,15 @@ python -m unittest discover -s tools/swtorfx/tests
 
 `python -m swtorfx.preview <swfx_tool> <unpacked package> <effect> out.png times=0.1,0.5` draws those particles, ribbons and arcs without the game. It is a
 quick check of an effect's look, not of the engine. It leaves models out.
+
+## Where NicJK departs from the files
+
+- `NICJK_AIM <units>` (a `param` of a visual): a cutscene sends its bolts to places at a fixed distance ahead of the caster. With this value they go to the target,
+  at most that far beside it, and a bolt that stands out from the caster turns towards the target (within 35 degrees) and ends there. Used by Dark Side Barrage.
+- `NICJK_BACK 1`: the arcs from the caster to the target run from the target back to the caster. Power Drain and Devour Force are the only two of the drains whose
+  files run the other way; all drains go to the caster.
+- Both count for the further effects (`also`) of the same moment too.
+- `_fxLightningRandomWidthPercent` is rolled at the bends of an arc and blended between them. That is inferred: nothing in the files says how often it is rolled,
+  but at each point of a `_fxTessellationDist` of 0.001 it shears the picture.
+- The textures of the models move by the effect system's clock. (`refdef.time` is still 0 when the effects are drawn: until 24 December 2026 every moving
+  model texture stood still because of that.)

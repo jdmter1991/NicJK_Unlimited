@@ -473,7 +473,8 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 		{ "ShellThickness", &shell }, { "SprayAngle", &spray }, { "InitialRotation2D", &rotation2d }, { "InitialRotation3D", &rotation3d },
 		{ "Trajectory", &trajectory }, { "Motion", &motion }, { "Drag", &drag }, { "Buoyancy", &buoyancy }, { "DeltaRotation2D", &spin2d },
 		{ "DeltaRotation3D", &spin3d }, { "Size2D", &size }, { "XScale2D", &scaleX }, { "YScale2D", &scaleY }, { "UPivotOffset", &pivotU },
-		{ "VPivotOffset", &pivotV }, { "Scale3D", &scale3d }, { "UniformScale3D", &uniform3d }, { "DiffuseColor", &color }, { "ParticleHueColors", &hue }
+		{ "VPivotOffset", &pivotV }, { "Scale3D", &scale3d }, { "UniformScale3D", &uniform3d }, { "DiffuseColor", &color }, { "ParticleHueColors", &hue },
+		{ "AlphaTestReference", &erode }
 	};
 	for ( size_t i = 0; i < sizeof( values ) / sizeof( values[0] ); i++ ) {
 		std::string why;
@@ -542,6 +543,13 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 		material = MaterialKey( texture, ramp, src, dst, bloom != BM_NONE, twoSided );
 		const double depth = floor( softDepth * 100000.0 + 0.5 ), sharp = floor( softSharp * 1000.0 + 0.5 );
 		if ( soft && depth > 0 && sharp > 0 && depth < 1e7 && sharp < 1e6 ) softMaterial = material + "_s" + std::to_string( (int)depth ) + "_" + std::to_string( (int)sharp );
+	}
+	// The second picture lies over the whole of the sprite, not over a cell. A range that changes counts as at birth; without one the edge is hard.
+	if ( !material.empty() && erode.Set() && softMaterial.empty() && !Get( t, "TextureName2" ).empty() ) {
+		Value range;
+		range.Parse( Get( t, "AlphaThresholdRange" ).c_str(), NULL );
+		const double r = floor( range.Num( 0, 1, 0, 0 ) * 1000.0 + 0.5 );
+		erodeMaterial = material + "_e" + ImageKey( TexturePath( Get( t, "TextureName2" ) ), "" ) + "_" + std::to_string( r > 0 && r < 1e6 ? (int)r : 0 );
 	}
 	if ( trail && type == PT_BILLBOARD ) {
 		static const char *const edges[2][2] = { { "TrailVertex1", "TrailVertex2" }, { "SecondaryTrailVertex1", "SecondaryTrailVertex2" } };

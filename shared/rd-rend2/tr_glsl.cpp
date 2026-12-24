@@ -138,6 +138,7 @@ static uniformInfo_t uniformsInfo[] =
 
 	{ "u_SoftFade",			GLSL_VEC4, 1 },
 	{ "u_SoftParts",			GLSL_VEC2, 1 },
+	{ "u_Erode",				GLSL_VEC3, 1 },
 };
 
 static void GLSL_PrintProgramInfoLog(GLuint object, qboolean developerOnly)
@@ -1531,6 +1532,7 @@ static int GLSL_LoadGPUProgramGeneric(
 		GLSL_SetUniformInt(&tr.genericShader[i], UNIFORM_LIGHTMAP,   TB_LIGHTMAP);
 		GLSL_SetUniformInt(&tr.genericShader[i], UNIFORM_VOLUMETRICLIGHTMAP, 2);
 		GLSL_SetUniformInt(&tr.genericShader[i], UNIFORM_SCREENDEPTHMAP, TB_SHADOWMAP);
+		GLSL_SetUniformInt(&tr.genericShader[i], UNIFORM_NORMALMAP, TB_NORMALMAP);
 		qglUseProgram(0);
 
 		GLSL_FinishGPUShader(&tr.genericShader[i]);

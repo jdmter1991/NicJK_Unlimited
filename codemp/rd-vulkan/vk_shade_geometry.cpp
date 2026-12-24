@@ -2443,6 +2443,11 @@ static void vk_set_warp_params( const shader_t *shader, vkUniform_t *params )
 	float tex[6], warp[6], *row;
 	int i;
 
+	if ( shader->erodeCells[0] ) {	// q3map_nicErode: the threshold comes with the vertices
+		VectorSet4( params->lightPos, shader->erodeCells[0], shader->erodeCells[1], shader->erodeRange, 0.0f );
+		return;
+	}
+
 	vk_warp_motion( shader->warpMoves[0], seconds, tex );
 	vk_warp_motion( shader->warpMoves[1], seconds, warp );
 
@@ -2720,8 +2725,10 @@ void RB_StageIteratorGeneric( void )
 					soft_parts = vk_soft_parts( def.state_bits );
 				if ( soft_parts )
 					def.soft = vkSamples > VK_SAMPLE_COUNT_1_BIT ? 2 : 1;
-				else if ( tess.shader->warpMap )
-					def.warp = use_warp = qtrue;
+				else if ( tess.shader->warpMap ) {
+					use_warp = qtrue;
+					def.warp = tess.shader->erodeCells[0] ? 2 : 1;
+				}
 			}
 
 			pipeline = vk_find_pipeline_ext( 0, &def, qfalse );

@@ -38,7 +38,7 @@ class Draw(unittest.TestCase):
         for ln in r.stdout.decode().splitlines():
             f = ln.split()
             if ln.startswith("   ") and f[0].endswith(".prt"):
-                now.append(dict(x=float(f[1]), y=float(f[2]), z=float(f[3]), w=float(f[5]), a=float(f[13]), cell=f[15]))
+                now.append(dict(x=float(f[1]), y=float(f[2]), z=float(f[3]), w=float(f[5]), a=float(f[13]), cell=f[15], gone=float(f[18]) if len(f) > 18 else None))
             elif "sprites" in ln:
                 now = out[round(float(f[0]), 3)] = []
         self.assertNotIn(b"problem", r.stdout)
@@ -55,6 +55,23 @@ class Draw(unittest.TestCase):
         for step in ("0.05", "0.01", "0.25"):
             c = self.counts(self.one(), None, None, "step=" + step)
             self.assertEqual({t: c[t] for t in (0.25, 0.5, 0.75)}, {0.25: 2, 0.5: 3, 0.75: 2}, step)
+
+    def test_dissolves(self):
+        """The threshold of the second picture runs over the life; one without a picture or without a threshold has none."""
+        kw = dict(TextureName2="/art/fx/texture/y.dds", AlphaTestReference="[0:0:L][1:1:L]O")
+        once = dict(MaxActiveEmissions="1", EmitFrequency="0.5")
+        s = self.draw(self.one(), once, kw, "step=0.05")
+        self.assertEqual([round(s[t][0]["gone"], 2) for t in (0.05, 0.1, 0.2)], [0.2, 0.4, 0.8])
+        for less in (dict(kw, TextureName2=""), dict(kw, AlphaTestReference=""), dict(kw, UseSoftParticles="true")):
+            self.assertIsNone(self.draw(self.one(), once, less, "step=0.05")[0.1][0]["gone"])
+
+    def test_aim_and_back(self):
+        """NICJK_AIM: what a cutscene puts far ahead of the caster goes to the target, bolts that stand out from him turn to it."""
+        far = self.one(_fxAttachTo="CASTER", _fxAttachPosition="(0.3,0,1.08)")
+        at = lambda *a: [round(self.draw(far, dict(MaxActiveEmissions="1"), None, "step=0.05", *a)[0.1][0][k], 2) for k in "xyz"]
+        plain, aimed = at("distance=2"), at("distance=2", "NICJK_AIM=0.12")
+        self.assertEqual((plain[0], plain[2]), (0.3, 1.08))
+        self.assertEqual((aimed[0], aimed[2]), (0.12, 2))
 
     def test_most_at_once(self):
         self.assertEqual(max(self.counts(self.one(), dict(EmitFrequency="0.01", MaxActiveEmissions="4")).values()), 4)
@@ -401,6 +418,15 @@ class Moves(unittest.TestCase):
         self.assertGreater(far["O"], 0.05)
         self.assertLess(far["L"], 0.03)
 
+    def test_random_width_is_smooth(self):
+        # rolled at the bends of the arc and blended between them: rolled at each of its points, it would shear the picture into a comb
+        zap = item("z", _fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="TARGET", _fxLightningMinWidth="0.1", _fxLightningMaxWidth="0.1",
+                   _fxLightningRandomWidthPercent="0.5", _fxCPointSpacing="0.4", _fxTessellationDist="0.001", _fxCPointRecreateTime="10")
+        wide = [p[3] for p in self.frames([], {"_fxLightningList": [zap]})[0.2]["strips"][0][-1]]
+        self.assertGreater(max(wide) - min(wide), 0.02)
+        self.assertTrue(all(0.05 <= w <= 0.15 for w in wide))
+        self.assertLess(max(abs(a - b) for a, b in zip(wide, wide[1:])), 0.008)
+
     def test_lightning_over_time(self):
         # the width of the envelope is a curve with its own time. The arc's ends are where the bones are
         zap = item("z", _fxTextureName="art/fx/texture/arc", _fxAttachTo="CASTER", _fxTargetName="TARGET", _fxEnvelopeShape="[0:0:L][0.5:1:L][1:0:L]O", _fxEnvelopeMinRadius="0.1", _fxEnvelopeMaxRadius="0.1", _fxCPointSpacing="0.2", _fxTessellationDist="0.1",
@@ -657,12 +683,19 @@ class Moves(unittest.TestCase):
                          (dict(_fxRotation="(-90,0,0)"), ahead), (dict(_fxRotation="(-90,0,0)", _fxAttachRotation="(90,0,0)"), down), (dict(_fxAttachRotation="(0,90,0)"), left)):
             self.assertEqual([x + 0 for x in place(**kw)], want, kw)
 
+    def test_no_more_than_once_an_update(self):
+        # a frequency shorter than the time between two updates counts as that time
+        for rate, n in (("HIGH", 60), ("NORMAL", 30), ("LOWNORMAL", 20), ("LOW", 10)):
+            for gap in ("0", "0.001"):
+                s = self.frames([self.part()], None, dict(EmitFrequency=gap, UpdateRate=rate), dict(LifeSpan="9"), "step=0.05")[1.0]["sprites"]
+                self.assertAlmostEqual(len(s), n + 1, delta=1, msg=(rate, gap))
+
     def test_directions_between_two_frames(self):
-        # one turn in a second and a hundred particles: a hundred directions at every frame rate, not one a frame
-        throw = dict(EmitFrequency="0.01", UpdateRate="HIGH", DeltaRotation3D="(0,6.28318531,0)")
+        # one turn in a second and fifty particles: fifty directions at every frame rate, not one a frame
+        throw = dict(EmitFrequency="0.02", UpdateRate="HIGH", DeltaRotation3D="(0,6.28318531,0)")
         for step in ("step=0.1", "step=0.05", "step=0.01"):
             s = self.frames([self.part()], None, throw, dict(Trajectory="(1,0,0)"), step)[1.0]["sprites"]
-            self.assertEqual(len(s), 101)
+            self.assertEqual(len(s), 51)
             for x in s:                                                                                         # one that has flown for t was thrown at 1 - t
                 far = math.hypot(x[5][0], x[5][2])
                 off = (math.degrees(math.atan2(-x[5][2], x[5][0])) - 360 * (1 - far) + 180) % 360 - 180
@@ -797,7 +830,7 @@ class Moves(unittest.TestCase):
                            ("carried models", {"cue": emits("carrier"), "carrier": {**seen, "DiffuseColor": "#0,0,0,0", "DoChildEmitter": "true", "EmitSpec": "/art/fx/particles/kid.prt"}, "kid": emits("rock", "999")})):
             self.more = {"rock": rock, **more}
             parts = [self.part(), self.part("cue", _fxResourceName="/art/fx/particles/cue.prt")]
-            full, less = (self.frames(parts, None, dict(EmitFrequency="0.002", MaxActiveEmissions="1000"), None, *a)[0.9] for a in ((), ("share=0.5", "most=100")))
+            full, less = (self.frames(parts, None, dict(EmitFrequency="0.05", NumberToEmit="20", MaxActiveEmissions="1000"), None, *a)[0.9] for a in ((), ("share=0.5", "most=100")))
             self.assertGreater(len(full["sprites"]), 200, name)
             self.assertLessEqual(len(less["sprites"]), 100, name)
             self.assertGreater(len(full["meshes"]), 15, name)
@@ -819,7 +852,17 @@ SOFT = [dict(UseSoftParticles="true", SoftParticle_MaxDepth=a, SoftParticle_Shar
         for a, b in (("0.02", "1"), ("", ""), ("0.00015", "0.58"), ("0.5", "x"), ("0.5", "0"), ("-1", "2"), ("0", "1"), ("0.5m", "0.01"))]
 
 
+ERODE = [dict(TextureName2=r"\art\fx\texture\y.dds", AlphaTestReference=a, AlphaThresholdRange=r, **more) for a, r, more in (
+    ("[0:0:L][1:1:L]O", "0.5", {}), ("0.1", "", {}), ("0.3", "x", dict(RowSize="8", ColumnSize="4")), ("0", "0.0305", dict(TextureNumber="3")), ("", "0.5", {}), ("0.5", "1", SOFT[0]))]
+
+
 class Materials(unittest.TestCase):
+    def test_the_clock_of_the_models(self):
+        # the game clears its refdef and draws the effects before it writes the time into it: read there, every moving texture stands still
+        source = (pathlib.Path(__file__).parents[3] / "codemp/client/cl_swtorfx.cpp").read_text(encoding="utf-8")
+        self.assertNotIn("= rd->time", source)
+        self.assertIn("seconds = theFxHelper.GetTime()", source)
+
     def test_names(self):
         p = prt.Prt(particle(BIT, UseParticleHueing="true", ParticleHueColors="[0:#0,0,0,1:L][1:#1,0,0,1:L]O"))
         m = pack.of_particle(p)
@@ -831,7 +874,7 @@ class Materials(unittest.TestCase):
     @unittest.skipUnless(TOOL, "SWFX_TOOL is not set")
     def test_same_names_in_the_core(self):
         cases = [("/a.prt", particle(BIT, **kw)) for kw in ({}, dict(UseParticleHueing="true", ParticleHueColors=" [0:#0,0,0,1:L][1:#1,0,0,1:L]O "),
-                 dict(BloomMode="FULLBASE_MEDIUM", BackFace="false"), dict(DestBlend="D3DBLEND_INVSRCALPHA", TextureName="Art/FX/y.PSD"), dict(SourceBlend="D3DBLEND_ONE"), *SOFT, RIBBON,
+                 dict(BloomMode="FULLBASE_MEDIUM", BackFace="false"), dict(DestBlend="D3DBLEND_INVSRCALPHA", TextureName="Art/FX/y.PSD"), dict(SourceBlend="D3DBLEND_ONE"), *SOFT, *ERODE, RIBBON,
                  dict(RIBBON, DestBlend="D3DBLEND_INVSRCALPHA"), dict(RIBBON, SourceBlend="D3DBLEND_ONE"), dict(RIBBON, SourceBlend="D3DBLEND_ZERO", DestBlend="D3DBLEND_ZERO"),
                  dict(RIBBON, TrailTexture="", BackFace="false", UseParticleHueing="true", ParticleHueColors="[0:#0,0,0,1:L][1:#1,0,0,1:L]O"), dict(RIBBON, TrailDecay="0"),
                  *(dict(RIBBON, TrailDecay=d) for d in ("<0.1,0.2,1,0>", "<-0.02,0.1,1,0.167>", "[0:1:L][1:0:L]O;1", "", "-1", "0.5x", "P(1)<1,2>")))]
@@ -845,11 +888,20 @@ class Materials(unittest.TestCase):
             if name.endswith("prt"):
                 p = prt.Prt(d)
                 m, soft = pack.of_particle(p), pack.softness(p)
-                want = [m and m.key, pack.soft_name(m, soft) if m and soft else None, getattr(pack.of_ribbon(p), "key", None)]
+                want = [m and m.key, pack.soft_name(m, soft) if m and soft else None,
+                        pack.erode_name(m, pack.erosion(p)) if m and pack.erosion(p) else None, getattr(pack.of_ribbon(p), "key", None)]
             else:
                 want = [pack.of_zap(x).key for x in graph.build(FxSpec(d)).nodes if x.kind == "zap"]
             self.assertEqual(got, ["%016x" % tor.key(name)] + [x for x in want if x])
         self.assertEqual([pack.of_ribbon(prt.Prt(d)) is not None for n, d in cases[-8:-1]], [True, True, True, False, False, False, True])
+
+    def test_dissolving(self):
+        plain = pack.of_particle(prt.Prt(particle(BIT)))
+        y = "/art/fx/texture/y.dds"
+        self.assertEqual([pack.erosion(prt.Prt(particle(BIT, **x))) for x in ERODE], [(y, 500, 1, 1), (y, 0, 1, 1), (y, 0, 8, 4), (y, 31, 2, 2), None, None])
+        text, name = pack.shader(plain, erode=(y, 500, 8, 4)), pack.text_key(y + "|")
+        self.assertIn(f"\tcull\ttwosided\n\tq3map_nicErode swtorfx/t/{name}.png 0.5 8 4\n\t{{\n", text)
+        self.assertEqual(text.replace(f"\tq3map_nicErode swtorfx/t/{name}.png 0.5 8 4\n", "").replace(f"_e{name}_500", ""), pack.shader(plain))
 
     def test_soft_particles(self):
         """The same picture twice: the second with the word that only a renderer with soft particles knows. Those that are not soft have the same text as ever."""

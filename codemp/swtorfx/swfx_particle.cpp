@@ -52,7 +52,8 @@ static Vec3 InBall( Random &r ) {
 enum Field { F_LIFE = 1, F_SPEED, F_ROLL, F_SPIN, F_TURN, F_SIZE, F_SX, F_SY, F_PU, F_PV, F_COLOR, F_TRAJ, F_MOTION, F_DRAG, F_BUOY, F_FRAME, F_PLACE,
 	F_FREQ, F_SHAPE, F_SCALE, F_UNIFORM, F_SPIN3,
 	F_TRAIL,									// the first of nine: a ribbon's length, four edges, four colours
-	F_WEAPON = F_TRAIL + 9 };
+	F_WEAPON = F_TRAIL + 9,
+	F_ERODE = F_WEAPON + 16, F_AIM };
 
 struct Instance::Bit {
 	Vec3		pos, vel;						// in the emitter's space when it is linked, else in the world
@@ -319,7 +320,7 @@ void Instance::Begin( Source &s ) {
 // Seconds to the next emission.
 float Instance::Gap( const Source &s ) const {
 	const float gap = s.def->frequency.Num( std::max( 0.0f, (float)( s.next - Sec( s.Zero() - s.begin ) ) ), s.life, Mix( s.seed, F_FREQ + s.emissions * 31u ), 0 );
-	return gap > 1.0f / 240 ? gap : gap > 0 ? 1.0f / 240 : 1.0f / s.def->updates;
+	return std::max( gap, 1.0f / s.def->updates );				// once at each update at most, see docs/swtorfx.md
 }
 
 void Instance::SizeUp( Source &s ) const {
@@ -745,6 +746,7 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 		Child &c = *children.back();
 		c.run.tuning = tuning;
 		c.run.limits = limits;
+		if ( effect.Param( "NICJK_AIM" ) ) c.run.effect.SetParam( "NICJK_AIM", effect.Param( "NICJK_AIM" ) );
 		if ( weapon >= 0 ) c.run.effect.SetParam( "WEAPONCOLOR", effect.Param( "WEAPONCOLOR" ) );
 		c.from = s.Linked() ? s.id : 0;
 		c.pos = c.from ? off : f.pos;
@@ -1150,7 +1152,8 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 	const float	wide = a.widthAmt.Num( a.age, 1, a.seed, 1 ), high = a.heightAmt.Num( a.age, 1, a.seed, 1 ), deep = a.depthAmt.Num( a.age, 1, a.seed, 1 );
 	const float	gap = std::max( a.gap, len / MAX_CONTROL );
 	std::vector<Vec3>	cp;
-	std::vector<float>	ds;
+	std::vector<float>	ds, ws;
+	const float			near = effect.Param( "NICJK_AIM" ) ? (float)atof( effect.Param( "NICJK_AIM" ) ) : 1e9f;	// the scene's bolts spread as far as its set
 	cp.reserve( (size_t)( len / gap ) + 4 );
 	ds.reserve( (size_t)( len / gap ) + 4 );
 
@@ -1171,12 +1174,13 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 		}
 		Random		r( Mix( a.seed, a.builds * 7919u + (uint32_t)number ) );
 		const float	ang = r.Unit() * 6.28318530718f, far = a.minRadius + ( a.maxRadius - a.minRadius ) * r.Unit(), along = r.Unit() * 2 - 1;
-		const float	k = a.shape.Num( a.Place( a.shape, d / len, len ), 1, a.seed, 0 ) * far;
+		const float	k = a.shape.Num( a.Place( a.shape, d / len, len ), 1, a.seed, 0 ) * std::min( far, near );
 		const Vec3	o( cosf( ang ) * k * wide, sinf( ang ) * k * high, along * k * deep * ends );
 		Vec3		p = Add( Add( from.pos, Mul( dir, d + o.z ) ), Add( Mul( side, o.x * c - o.y * s ), Mul( up, o.x * s + o.y * c ) ) );
 		p.y += rise * ends;
 		cp.push_back( p );
 		ds.push_back( d );
+		ws.push_back( 1 + a.randomWidth.Num( 0, 1, Mix( a.seed, a.builds * 131u + (uint32_t)number ), 0 ) * ( r.Unit() * 2 - 1 ) );
 	}
 
 	Strip st;
@@ -1196,12 +1200,17 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 			st.cell = a.frameSeconds > 0 ? (int)( a.age / a.frameSeconds ) % cells : 0;
 		}
 	}
+	Frame host[2];
+	const bool back = effect.Param( "NICJK_BACK" ) && outer.Place( false, "", host[0] ) && outer.Place( true, "", host[1] )
+		&& Dot( dir, Sub( host[1].pos, host[0].pos ) ) > 0.5f * Len( Sub( host[1].pos, host[0].pos ) ) && len > 0.5f * Len( Sub( host[1].pos, host[0].pos ) );
 	int points = (int)( len / ( a.tessellation > 0.005f ? a.tessellation : 0.005f ) ) + 2;
 	if ( points > MAX_ARC_POINTS ) points = MAX_ARC_POINTS;
 	points = std::max( points, std::max( (int)cp.size(), MIN_ARC_POINTS ) );		// its colour and width run along it, however short it is
 	st.points.reserve( points );
 	Random	r( Mix( a.seed, a.builds + 21 ) );
-	const float base = a.minWidth + ( a.maxWidth - a.minWidth ) * r.Unit();
+	const float thick = a.maxWidth > near ? near / a.maxWidth : 1;				// and are as thick as it is far: here they are short
+	const float tile = std::max( a.tile * thick, 0.001f );
+	const float base = ( a.minWidth + ( a.maxWidth - a.minWidth ) * r.Unit() ) * thick;
 	float	dyn[4] = { 1, 1, 1, 1 };
 	a.dynamicColor.Eval( a.recolor ? a.sinceBuild : a.age, 1, a.seed, dyn, 4 );
 	// Where the colour over the length begins and how much of the arc it takes. Both are curves over time: so the light runs out along the arc, or comes in.
@@ -1217,10 +1226,10 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 		const Vec3	m2 = Mul( Sub( cp[after], p1 ), a.tension * ( after > k + 1 ? h / ( ds[after] - ds[k] ) : 0.5f ) );
 		Strip::Point p;
 		p.pos = Add( Add( Mul( p1, 2 * f3 - 3 * f2 + 1 ), Mul( m1, f3 - 2 * f2 + f ) ), Add( Mul( p2, -2 * f3 + 3 * f2 ), Mul( m2, f3 - f2 ) ) );
-		p.width = base * a.profile.Num( a.Place( a.profile, t, len ), 1, a.seed, 1 ) * ( 1 + a.randomWidth.Num( 0, 1, Mix( a.seed, a.builds * 131u + i ), 0 ) * ( r.Unit() * 2 - 1 ) );
-		p.along = t * len / ( a.tile > 0.001f ? a.tile : 0.001f ) - a.uv;		// a positive scroll runs from the beginning to the end
+		p.width = base * a.profile.Num( a.Place( a.profile, t, len ), 1, a.seed, 1 ) * ( ws[k] + ( ws[k + 1] - ws[k] ) * ( 3 * f2 - 2 * f3 ) );
+		p.along = ( back ? 1 - t : t ) * len / tile - a.uv;		// a positive scroll runs from the beginning to the end
 		p.color[0] = p.color[1] = p.color[2] = p.color[3] = 1;
-		const float place = fabsf( range ) > 0.001f ? ( t - start ) / range : t < start ? 0.0f : 1.0f;
+		const float place = fabsf( range ) > 0.001f ? ( ( back ? 1 - t : t ) - start ) / range : ( back ? 1 - t : t ) < start ? 0.0f : 1.0f;
 		a.lengthColor.Eval( place < 0 ? 0 : place > 1 ? 1 : place, 1, a.seed, p.color, 4 );
 		for ( int q = 0; q < 4; q++ ) p.color[q] *= dyn[q];
 		st.points.push_back( p );
@@ -1340,6 +1349,24 @@ void Instance::Draw( DrawList &out ) const {
 				const int d = w->direction < 0 ? -1 : 1;
 				p.cell0 = ( ( first + d * step ) % cells + cells ) % cells;
 				p.cell1 = w->frameSeconds > 0 ? ( ( first + d * ( step + 1 ) ) % cells + cells ) % cells : p.cell0;
+			}
+			p.erode = w->erodeMaterial.empty() ? -1 : std::max( 0.0f, std::min( w->erode.Num( age, b.life, Mix( b.seed, F_ERODE ), 0 ), 2.0f ) );
+			Frame to;
+			if ( w->facing == FA_CAMERA && fabsf( p.pivotV ) > 0.45f && effect.Param( "NICJK_AIM" ) && outer.Place( true, "vfx_aim01", to ) ) {
+				const Vec3 way = Sub( to.pos, pos );						// a bolt that stands out from the caster: within 35 degrees of the target
+				if ( Len( way ) > 0.12f ) {
+					Random		r( Mix( b.seed, F_AIM ) );
+					const Vec3	d = Unit( way, f.az ), side = Unit( Cross( fabsf( d.y ) > 0.99f ? Vec3( 1, 0, 0 ) : Vec3( 0, 1, 0 ), d ), Vec3( 1, 0, 0 ) ), over = Cross( d, side );
+					const float	a = r.Unit() * 6.28318530718f, o = r.Unit() * 35 * RAD, sign = p.pivotV < 0 ? 1.0f : -1.0f;
+					const float	most = Len( way ) * 1.1f / ( 0.5f + fabsf( p.pivotV ) );	// and it ends there
+					if ( p.height > most ) {
+						p.width *= most / p.height;
+						p.height = most;
+					}
+					p.facing = FA_FLIGHT;
+					p.roll = 0;
+					p.axis = Mul( Add( Mul( d, cosf( o ) ), Mul( Add( Mul( side, cosf( a ) ), Mul( over, sinf( a ) ) ), sinf( o ) ) ), sign );
+				}
 			}
 			p.order = order;
 			out.sprites.push_back( p );

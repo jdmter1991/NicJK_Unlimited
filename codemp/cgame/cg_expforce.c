@@ -57,6 +57,7 @@ typedef struct xfShown_s {
 	int						hits;				// the server's count, of those that were heard
 	int						first;				// of an echo: the main target
 	qboolean				blocked;			// nothing got through
+	qboolean				arrived, wears;		// it has hit; that was a tick of an area on one who still has the impact effect of an earlier one
 	int						shook;				// a bit for each shake that is done
 	int						sound[EXPFORCE_SOUNDS];
 	qboolean				heard[EXPFORCE_SOUNDS];
@@ -100,6 +101,7 @@ static xfPose_t				poses[MAX_GENTITIES];
 static xfHands_t			hands[MAX_GENTITIES];
 static xfCosmetic_t			cosmetic[MAX_COSMETIC];
 static int					hitShown[MAX_GENTITIES];	// when he last had a hit that SWTOR's effects show, 0 = never
+static struct { const expForceVisual_t *vis; int since, until; }	worn[MAX_GENTITIES];	// the impact effect that an area holds on him
 static struct { int fx, since, until; }	loose[SWFX_MAX_ACTIVE];	// what nobody stops: as many as can play at once
 static int					frame;
 static qboolean				loaded, on, dirty;		// the files are read; the server has the powers on; look at both again
@@ -443,6 +445,7 @@ void CG_ExpForceInit( void )
 	memset( loose, 0, sizeof( loose ) );
 	memset( flights, 0, sizeof( flights ) );
 	memset( hitShown, 0, sizeof( hitShown ) );
+	memset( worn, 0, sizeof( worn ) );
 	native = Native();
 	loaded = qfalse;
 	selected = 0;
@@ -867,14 +870,15 @@ static void Poses( const snapshot_t *snap, qboolean own )
 	one cast
 */
 /* the values that the visual gives to an effect which has just been started. A name with '@' stands for fields, its value is taken as it is */
-static void GiveParams( const expForceVisual_t *vis, int slot, int fx, int seed )
+/* own: only NicJK's own two (swfx.h), which count for the further effects of a place as well */
+static void GiveParams( const expForceVisual_t *vis, int slot, int fx, int seed, qboolean own )
 {
 	int i;
 
 	for ( i = 0; i < bgNumExpForceParams && fx; i++ )
 	{
 		const expForceParam_t *p = &bgExpForceParams[i];
-		if ( p->slot == slot && vis == &bgExpForceVisuals[p->visual] )
+		if ( p->slot == slot && vis == &bgExpForceVisuals[p->visual] && ( !own || !Q_strncmp( p->name, "NICJK_", 6 ) ) )
 		{
 			CG_SwtorFx_Param( fx, p->name, p->name[0] == '@' ? p->value : BG_ExpForce_OneOf( p->value, seed ) );
 		}
@@ -916,6 +920,7 @@ static void PlayExtras( xfShown_t *s, int slot, const swfxAnchor_t *caster, cons
 			continue;
 		}
 		fx = CG_SwtorFx_Play( ExtraEffect( i ), e->onTarget ? target : caster, e->onSelf ? caster : target, begin, s->seed );
+		GiveParams( s->vis, e->slot, fx, s->seed, qtrue );
 		if ( e->with )
 		{
 			int k;
@@ -946,7 +951,7 @@ static void Play( xfShown_t *s, int slot, const swfxAnchor_t *caster, const swfx
 	{
 		const qboolean swap = s->vis->swap[slot] && target ? qtrue : qfalse;
 		s->fx[slot] = CG_SwtorFx_Play( fx, swap && s->vis->swap[slot] == 1 ? target : caster, swap ? caster : target, time, s->seed );
-		GiveParams( s->vis, slot, s->fx[slot], s->seed );
+		GiveParams( s->vis, slot, s->fx[slot], s->seed, qfalse );
 		if ( stop || PlaysOut( slot ) )
 		{
 			LetPlay( s->fx[slot], Q_min( Q_max( time, cg.time ), cg.time + LONGEST ) + ( stop ? stop : LONGEST ) );
@@ -1103,6 +1108,25 @@ static qboolean Twice( const xfShown_t *s, const expForceSound_t *e )
 	return qfalse;
 }
 
+/* an area strikes several times a second. An impact effect that is stopped after a time stays on the victim for that long: one, not one for each tick */
+static qboolean Worn( const xfShown_t *s )
+{
+	const int stop = s->vis->stop[EFV_IMPACT];
+
+	if ( !stop || ( s->vis->needsHit && s->blocked ) || !BG_ExpForce_Net( s->net )->areaMs || !There( s->target ) )
+	{
+		return qfalse;
+	}
+	if ( worn[s->target].vis == s->vis && cg.time >= worn[s->target].since && cg.time < worn[s->target].until )
+	{
+		return qtrue;
+	}
+	worn[s->target].vis = s->vis;
+	worn[s->target].since = cg.time;
+	worn[s->target].until = cg.time + stop;
+	return qfalse;
+}
+
 /* those that SWTOR's record names, each played as there: by an effect that is nothing but one sound */
 static void Sounds( xfShown_t *s )
 {
@@ -1138,7 +1162,7 @@ static void Sounds( xfShown_t *s )
 			*fx = 0;
 			continue;
 		}
-		if ( !from || ( his && s->echo ) || cg.time < from + e->delay || ( e->loop ? *fx != 0 : s->heard[k] ) || s->cutOff )
+		if ( !from || ( his && s->echo ) || ( s->wears && e->slot == EFV_IMPACT ) || cg.time < from + e->delay || ( e->loop ? *fx != 0 : s->heard[k] ) || s->cutOff )
 		{
 			continue;
 		}
@@ -1267,7 +1291,7 @@ static void FlyArc( const xfShown_t *s )
 	f->length = s->vis->flight;
 	AtPoint( &at, f->from, dir );
 	f->fx = CG_SwtorFx_Play( fx, &at, &at, f->start, s->seed );
-	GiveParams( s->vis, EFV_ARC, f->fx, s->seed );
+	GiveParams( s->vis, EFV_ARC, f->fx, s->seed, qfalse );
 }
 
 /* The power has hit already, its look only sets out: from here on it goes its own way. qfalse: it cannot be shown */
@@ -1293,7 +1317,7 @@ static qboolean FlyOut( xfShown_t *s )
 	vectoangles( dir, dir );
 	AtPoint( &at, f->from, dir );
 	f->fx = CG_SwtorFx_Play( fx, &at, &at, s->time, s->seed );
-	GiveParams( s->vis, EFV_PROJECTILE, f->fx, s->seed );
+	GiveParams( s->vis, EFV_PROJECTILE, f->fx, s->seed, qfalse );
 	return f->fx ? qtrue : qfalse;
 }
 
@@ -1339,11 +1363,13 @@ static void Flights( void )
 				AtEntity( &at, f->target );
 			}
 			else
-			{
-				AtPoint( &at, f->to, vec3_origin );
+			{	// nobody there any more: it looks the way it flew
+				VectorSubtract( f->to, f->from, dir );
+				vectoangles( dir, dir );
+				AtPoint( &at, f->to, dir );
 			}
 			fx = CG_SwtorFx_Play( Effect( f->vis, EFV_IMPACT ), &at, &at, f->start + f->length, f->seed );
-			GiveParams( f->vis, EFV_IMPACT, fx, f->seed );
+			GiveParams( f->vis, EFV_IMPACT, fx, f->seed, qfalse );
 			LetPlay( fx, cg.time + ( f->vis->stop[EFV_IMPACT] ? f->vis->stop[EFV_IMPACT] : LONGEST ) );
 		}
 	}
@@ -1458,7 +1484,7 @@ static void Arrive( xfShown_t *s, const swfxAnchor_t *caster, vec3_t at, vec3_t 
 	if ( BG_ExpForce_Net( s->net )->cone > 0 && !s->echo )
 	{	// (it hits nobody first: each victim has an entity of its own)
 	}
-	else if ( !( s->vis->needsHit && s->blocked ) && !( s->echo && s->vis->once[EFV_IMPACT] ) && !( s->vis->flies > 0 && FlyOut( s ) ) )
+	else if ( !( s->vis->needsHit && s->blocked ) && !( s->echo && s->vis->once[EFV_IMPACT] ) && !( s->vis->flies > 0 && FlyOut( s ) ) && !s->wears )
 	{
 		Play( s, EFV_IMPACT, &first, &target, s->time + s->vis->delay[EFV_IMPACT], at, dir );
 	}
@@ -1520,6 +1546,11 @@ static void Show( xfShown_t *s )
 	if ( s->state >= EFS_CHANNEL && s->state != EFS_GONE )
 	{
 		Leave( s, &caster, up );
+	}
+	if ( s->hit && !s->arrived )
+	{
+		s->arrived = qtrue;
+		s->wears = Worn( s );
 	}
 	Sounds( s );
 	Shakes( s );
@@ -1883,7 +1914,7 @@ static int PlayCosmetic( const xfCosmetic_t *c, int slot, const swfxAnchor_t *ca
 	const int	*swap = &c->vis->swap[slot];
 	const int	fx = CG_SwtorFx_Play( Effect( c->vis, slot ), *swap ? target : caster, *swap ? caster : target, time, c->start );
 
-	GiveParams( c->vis, slot, fx, c->start );
+	GiveParams( c->vis, slot, fx, c->start, qfalse );
 	return fx;
 }
 
@@ -1985,10 +2016,11 @@ qboolean CG_ExpForceStock( const centity_t *cent )
 	{
 		return qtrue;
 	}
-	for ( i = 0; on && i < cg.snap->numEntities; i++ )
-	{	// (looked up here: he is drawn before the entity of his cast)
-		const entityState_t	*c = &cg.snap->entities[i];
-		if ( c->eType == ET_INVISIBLE && c->modelindex2 == EXPFORCE_CARRIER && c->clientNum == es->number && c->eventParm == EFS_CHANNEL )
+	for ( i = 0; on && i < cg.snap->numEntities + ( cg.nextSnap ? cg.nextSnap->numEntities : 0 ); i++ )
+	{	// (looked up here: he is drawn before the entity of his cast. His own beam is predicted, so it comes before the cast is known to have
+		// reached that far, and it can outlast it by a frame: then the game's beam would shoot through the target for a moment)
+		const entityState_t	*c = i < cg.snap->numEntities ? &cg.snap->entities[i] : &cg.nextSnap->entities[i - cg.snap->numEntities];
+		if ( c->eType == ET_INVISIBLE && c->modelindex2 == EXPFORCE_CARRIER && c->clientNum == es->number )
 		{
 			const expForceDef_t		*d = BG_ExpForce_Net( c->weapon );
 			const expForceVisual_t	*v = d ? BG_ExpForce_Visual( d->visual ) : NULL;
@@ -2001,7 +2033,7 @@ qboolean CG_ExpForceStock( const centity_t *cent )
 					return qtrue;
 				}
 			}
-			return v && Effect( v, EFV_CASTER ) ? qfalse : qtrue;
+			return v && ( Effect( v, EFV_CASTER ) || Effect( v, EFV_ARC ) || Effect( v, EFV_RELEASE ) ) ? qfalse : qtrue;
 		}
 	}
 	if ( cg_swtorForceVisuals.integer && !( cgs.serverMod == SVMOD_JAPLUS && ( es->eFlags & EF_JAPLUS_FLAMETHROWER ) ) )
@@ -2133,6 +2165,7 @@ void CG_ExpForceReset( void )
 	memset( loose, 0, sizeof( loose ) );
 	memset( flights, 0, sizeof( flights ) );
 	memset( hitShown, 0, sizeof( hitShown ) );
+	memset( worn, 0, sizeof( worn ) );
 	ForgetCooldowns();
 	CG_ExpForce_CloseWheel();
 }

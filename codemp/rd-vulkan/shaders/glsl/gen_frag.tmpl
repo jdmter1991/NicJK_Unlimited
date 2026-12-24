@@ -28,8 +28,8 @@
 	};
 #endif
 
-#if defined(USE_SOFT) || defined(USE_WARP)
-	// NicJK effect stages (q3map_nicSoft, q3map_nicWarp): never lit, so the light's parameters carry theirs
+#if defined(USE_SOFT) || defined(USE_WARP) || defined(USE_ERODE)
+	// NicJK effect stages (q3map_nicSoft, q3map_nicWarp, q3map_nicErode): never lit, so the light's parameters carry theirs
 	#ifndef USE_FOG
 	layout(set = VK_DESC_UNIFORM, binding = VK_DESC_UNIFORM_MAIN_BINDING) uniform UBO {
 		vec4 eyePos;
@@ -39,7 +39,7 @@
 	};
 	#endif
 
-	#if defined(USE_WARP)
+	#if defined(USE_WARP) || defined(USE_ERODE)
 	layout(set = VK_DESC_TEXTURE1, binding = 0) uniform sampler2D warpMap;
 	#elif defined(USE_SOFT_MS)
 	layout(set = VK_DESC_TEXTURE1, binding = 0) uniform sampler2DMS depthCopy;
@@ -190,6 +190,21 @@ vec4 WarpedTexture( vec2 st ) {
 }
 #endif
 
+#ifdef USE_ERODE
+// lightPos: columns and rows of the texture, width of the edge. The threshold is in whole pictures on the first coordinate, two for each 255th.
+vec4 ErodedTexture( vec2 st ) {
+	float n = floor( ( st.x + 0.5 ) * 0.5 );
+	st.x -= 2.0 * n;
+	vec2 at = st * lightPos.xy;
+	float left = textureGrad( warpMap, fract( at ), dFdx( frag_tex_coord0 ) * lightPos.xy, dFdy( frag_tex_coord0 ) * lightPos.xy ).r - n / 255.0;
+	if ( left < 0.0 )
+		discard;
+	vec4 c = textureGrad( texture0, st, dFdx( frag_tex_coord0 ), dFdy( frag_tex_coord0 ) );
+	c.a *= lightPos.z > 0.0 ? min( left / lightPos.z, 1.0 ) : 1.0;
+	return c;
+}
+#endif
+
 void main() {
 	vec4 diffuse;
 	float attenuation;
@@ -205,6 +220,8 @@ void main() {
 #else
 #ifdef USE_WARP
 	vec4 color0 = WarpedTexture( frag_tex_coord0 ) * frag_color0;
+#elif defined(USE_ERODE)
+	vec4 color0 = ErodedTexture( frag_tex_coord0 ) * frag_color0;
 #else
 	vec4 color0 = texture(texture0, frag_tex_coord0) * frag_color0;
 #endif

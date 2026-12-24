@@ -113,6 +113,22 @@ def soft_name(m: Material, soft: Tuple[int, int]) -> str:       # the same as Pr
     return f"{m.key}_s{soft[0]}_{soft[1]}"
 
 
+def erosion(p: prt.Prt) -> Optional[Tuple[str, int, int, int]]:
+    """What dissolves a billboard over its life (AlphaTestReference): the second picture, the width of the edge in 1000ths, columns and rows of the first one."""
+    if not p.text("TextureName2").strip() or not p.text("AlphaTestReference").strip() or softness(p) or not of_particle(p):
+        return None
+    width = re.sub(r"^\[[^:]*:", "", p.text("AlphaThresholdRange").strip())            # one that changes: as at birth
+    r = math.floor(_float(width, 0) * 1000 + 0.5)
+    sides = [int(_float(p.text(k), 1)) for k in ("RowSize", "ColumnSize")]
+    if p.text("TextureNumber").strip() not in ("", "0") and sides == [1, 1]:
+        sides = [2, 2]
+    return vpath.texture(p.text("TextureName2")).path, r if 0 < r < 1e6 else 0, *[x if 1 <= x <= 64 else 1 for x in sides]
+
+
+def erode_name(m: Material, e: Tuple[str, int, int, int]) -> str:       # the same as Prt::erodeMaterial in codemp/swtorfx
+    return f"{m.key}_e{text_key(e[0] + '|')}_{e[1]}"
+
+
 def _lasts(decay: str) -> bool:
     """Whether a ribbon can be there at all: a number above 0, or one that is random or changes. The core has the same rule (Lasts)."""
     return any(c in decay for c in "<[") or _number(decay) > 0
@@ -196,10 +212,15 @@ def bake(dds: bytes, hue: str) -> Tuple[bytes, str]:
     return out.getvalue(), note
 
 
-def shader(m: Material, decal: bool = False, soft: Optional[Tuple[int, int]] = None) -> str:
+def shader(m: Material, decal: bool = False, soft: Optional[Tuple[int, int]] = None, erode: Optional[Tuple[str, int, int, int]] = None) -> str:
     """soft: a second material of its own, with a word that renderers without soft particles skip, as every one that begins with q3map"""
-    word = f"\tq3map_nicSoft {soft[0] * SOFT_LENGTH / 1e5:g} {soft[1] / 1000:g}\n" if soft else "\tpolygonOffset\n" if decal else ""
-    return (f"swtorfx/{'d' if decal else 'm'}/{soft_name(m, soft) if soft else m.key}\n{{\n\tcull\ttwosided\n{word}\t{{\n\t\tmap swtorfx/t/{m.image}.png\n\t\tblendFunc {SRC[m.src]} {DST[m.dst]}\n"
+    if erode:
+        word = f"\tq3map_nicErode swtorfx/t/{text_key(erode[0] + '|')}.png {erode[1] / 1000:g} {erode[2]} {erode[3]}\n"
+        name = erode_name(m, erode)
+    else:
+        word, name = "", soft_name(m, soft) if soft else m.key
+    word = word or (f"\tq3map_nicSoft {soft[0] * SOFT_LENGTH / 1e5:g} {soft[1] / 1000:g}\n" if soft else "\tpolygonOffset\n" if decal else "")
+    return (f"swtorfx/{'d' if decal else 'm'}/{name}\n{{\n\tcull\ttwosided\n{word}\t{{\n\t\tmap swtorfx/t/{m.image}.png\n\t\tblendFunc {SRC[m.src]} {DST[m.dst]}\n"
             f"\t\trgbGen vertex\n\t\talphaGen vertex\n{chr(9) * 2 + 'glow' + chr(10) if m.glow else ''}\t}}\n}}\n")
 
 
@@ -305,6 +326,14 @@ class Pack:
                 self.material(m, p)
                 if soft and m and m.key in self.materials:
                     self.shaders["m/" + soft_name(m, soft)] = shader(m, soft=soft)
+                gone = erosion(prt.Prt(d, p))
+                if gone and m and m.key in self.materials:
+                    picture = self.read(gone[0])
+                    if picture:
+                        self.files[f"swtorfx/t/{text_key(gone[0] + '|')}.png"] = bake(picture, "")[0]
+                        self.shaders["m/" + erode_name(m, gone)] = shader(m, erode=gone)
+                    else:
+                        self.note(f"{p}: missing {gone[0]}")
                 self.material(of_ribbon(prt.Prt(d, p)), p)
                 if prt.Prt(d, p).type == "GRANNY":
                     self.model(prt.Prt(d, p).text("GrannyFileName"), p)

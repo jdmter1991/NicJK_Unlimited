@@ -474,7 +474,7 @@ typedef struct {
 	int pbr; // shader-level PBR (normalMap / ormMap ... stage) on a VBO model: TYPE_SINGLE_TEXTURE uses the pbr modules
 	int mul2x; // "layerModulate" gain: 1 = 2x (TYPE_BLEND2_MUL, mul2x modules), 2 / 3 = rgb2x / rgb4x (TYPE_BLEND3_MUL, mulrgb modules)
 	int soft; // q3map_nicSoft, TYPE_SINGLE_TEXTURE without a vbo: 1 = soft modules, 2 = those that read a multisampled depth copy
-	int warp; // q3map_nicWarp, TYPE_SINGLE_TEXTURE without a vbo: 1 = warp modules
+	int warp; // q3map_nicWarp, TYPE_SINGLE_TEXTURE without a vbo: 1 = warp modules, 2 = those that dissolve (q3map_nicErode)
 	struct {
 		byte rgb;
 		byte alpha;
@@ -935,7 +935,7 @@ typedef struct {
 		VkShaderModule mul2x_fs[3][2];	// "layerModulate 2x": [vbo][fog]
 		VkShaderModule mulrgb_fs[2][2];	// "layerModulate rgb2x / rgb4x", three textures, no vbo: [2x, 4x][fog]
 		VkShaderModule soft_fs[2][2];	// q3map_nicSoft, no vbo: [depth copy with one sample, multisampled][fog]
-		VkShaderModule warp_fs[2];		// q3map_nicWarp, no vbo: [fog]
+		VkShaderModule warp_fs[2][2];	// q3map_nicWarp and q3map_nicErode, no vbo: [erode][fog]
 
 		VkShaderModule bloom_fs;
 		VkShaderModule blur_fs;

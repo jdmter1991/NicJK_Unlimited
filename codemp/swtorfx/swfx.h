@@ -163,7 +163,10 @@ class Effect {
 public:
 	Effect( const Graph &graph, Host &host );
 
-	void SetParam( const std::string &name, const std::string &value );		// before Start
+	// Before Start. Two names are NicJK's own: NICJK_AIM (a number of units) lets what a cutscene sends to fixed places far ahead of the caster go
+	// to the target, that far around it at most, and turns bolts that stand out from him that way too; NICJK_BACK lets the arcs from the caster to
+	// the target run back to him.
+	void SetParam( const std::string &name, const std::string &value );
 	const char *Param( const char *name ) const;		// NULL when it was not given
 	void Start();
 	void Stop();
@@ -258,6 +261,7 @@ private:
 	bool MoverTarget( int node, Vec3 &out ) const;
 	bool Leg( int node );
 	void Place( int node, bool first );
+	void Aim( int node );
 	void Locate( int node, bool first );
 	void Hang( int node, bool keep );
 	void Begin( int node );
@@ -356,7 +360,7 @@ struct Prt {								// one .prt file
 	// emitter
 	Value		life, frequency, velocity, radius, box, ellipsoid, capsule, height, posRadius, negRadius, shell, spray;
 	int			number, maxActive;
-	float		perMeter, updates;			// updates: how often per second, for frequency 0
+	float		perMeter, updates;			// updates: how often per second at most
 	Shape		shape;
 	bool		linked, subFrame, runUp, momentum, alignNormal;
 	Value		rotation2d, rotation3d;		// degrees at birth: of its particles, or of the part when it emits nothing
@@ -386,6 +390,8 @@ struct Prt {								// one .prt file
 	float		frameSeconds, depthBias, blur, nearDist, farDist, nearFade, farFade, softDepth, softSharp;
 	std::string	material;					// see MaterialKey; empty when it draws nothing itself
 	std::string	softMaterial;				// the same for a renderer that fades it where it meets a surface; empty when it is not soft
+	std::string	erodeMaterial;				// the same for a renderer that can dissolve it with a second picture; empty when it is not dissolved
+	Value		erode;						// over its life: up to which brightness of the second picture it is gone
 	int			id;							// its place in the library; free for the host to hang its material on
 	std::vector<std::string> problems;
 	Prt();
@@ -447,6 +453,7 @@ struct Sprite {
 	float		color[4];
 	int			cell0, cell1;				// flipbook cells, row by row, and how far cell1 has faded in
 	float		blend;
+	float		erode;						// how far the second picture has dissolved it, below 0 = it has none
 	int			order;
 	bool		few;						// its emitter has at most FEW at once: a flash, a glow, an icon. These are never left out
 };
