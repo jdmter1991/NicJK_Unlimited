@@ -126,6 +126,8 @@ typedef struct rotsBot_s {
 	float		range;				// to it
 	int			place;				// quarter around the enemy + 1; 0: waits
 	int			placeTime;
+	qboolean	shares;				// others have places around the same enemy
+	float		bearing;			// from the enemy to this one, degrees
 } rotsBot_t;
 
 static rotsBot_t bots[MAX_GENTITIES];		// NPCs too
@@ -805,6 +807,7 @@ static void Take_Place( int self, int enemy, float range, float bearing, int mos
 	}
 	bot->enemy = enemy + 1;
 	bot->range = range;
+	bot->bearing = bearing;
 	if ( out && range > zone )
 	{	// 0x18F180: thrown out of the fight
 		bot->place = 0;
@@ -833,6 +836,7 @@ static void Take_Place( int self, int enemy, float range, float bearing, int mos
 			farthest = i;
 		}
 	}
+	bot->shares = (qboolean)( count > 0 );
 	if ( !count )
 	{
 		firstQuarter[enemy] = bearing - 45.0f;
@@ -858,6 +862,12 @@ static void Take_Place( int self, int enemy, float range, float bearing, int mos
 	bot->place = mine + 1;
 }
 
+// How far it is to the middle of the own quarter, in degrees.
+static float From_Quarter( const rotsBot_t *bot )
+{
+	return AngleNormalize180( firstQuarter[bot->enemy - 1] + 90.0f * ( bot->place - 1 ) + 45.0f - bot->bearing );
+}
+
 // "rots groups": whom each computer fighter attacks, from which quarter and how far away
 void G_RotsListGroups( void )
 {
@@ -870,9 +880,45 @@ void G_RotsListGroups( void )
 
 		if ( fighter && bot->enemy && level.time - bot->lastTime < PLACE_MSEC )
 		{
-			trap->Print( "%4d attacks %4d %s, distance %.0f, %s\n", i, bot->enemy - 1,
-				bot->place ? va( "from quarter %d", bot->place ) : "waits", bot->range, BG_RotsHasFlag( fighter->sim, ROTSQ_ATTACK ) ? "strikes" : "" );
+			trap->Print( "%4d attacks %4d %s, bearing %.0f, distance %.0f, %s\n", i, bot->enemy - 1,
+				bot->place ? va( "from quarter %d (%.0f to go)", bot->place, From_Quarter( bot ) ) : "waits", AngleNormalize360( bot->bearing ), bot->range, BG_RotsHasFlag( fighter->sim, ROTSQ_ATTACK ) ? "strikes" : "" );
 		}
+	}
+}
+
+// Walks to a point beside the enemy, face to him. "to" is the bearing from the enemy, "distance" how far from him.
+static void Walk_To( const rotsBot_t *bot, usercmd_t *cmd, float to, float distance )
+{
+	const gentity_t	*self = &g_entities[bot - bots];
+	const float		turn = DEG2RAD( to - bot->bearing );
+	float			ahead = bot->range - distance * cosf( turn ), right = -distance * sinf( turn );		// he looks at the enemy
+	const float		way = sqrtf( ahead * ahead + right * right );
+	const float		yaw = DEG2RAD( bot->bearing + 180.0f );
+	vec3_t			from, there;
+	trace_t			trace;
+
+	cmd->forwardmove = cmd->rightmove = 0;
+	if ( way < 12.0f )
+	{
+		return;
+	}
+	ahead /= way;
+	right /= way;
+	VectorCopy( self->client->ps.origin, from );
+	VectorSet( there, from[0] + 48.0f * ( cosf( yaw ) * ahead + sinf( yaw ) * right ), from[1] + 48.0f * ( sinf( yaw ) * ahead - cosf( yaw ) * right ), from[2] );
+	trap->Trace( &trace, from, NULL, NULL, there, self->s.number, MASK_PLAYERSOLID, qfalse, 0, 0 );
+	if ( trace.fraction < 1.0f )
+	{	// a wall or somebody: straight on instead
+		cmd->forwardmove = (signed char)( bot->range > distance ? 127 : 0 );
+		return;
+	}
+	VectorCopy( there, from );
+	there[2] -= DROP;
+	trap->Trace( &trace, from, NULL, NULL, there, self->s.number, MASK_PLAYERSOLID, qfalse, 0, 0 );
+	if ( trace.fraction < 1.0f )
+	{
+		cmd->forwardmove = (signed char)( ahead * 127.0f );
+		cmd->rightmove = (signed char)( right * 127.0f );
 	}
 }
 
@@ -884,8 +930,7 @@ static void Wait_Outside( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, fl
 		bot->side = Q_irand( -1, 1 );
 		bot->sideTime = level.time + Q_irand( 1000, 2500 );
 	}
-	cmd->forwardmove = (signed char)( range > zone ? 127 : range < zone - ZONE_DEPTH ? -90 : 0 );
-	cmd->rightmove = (signed char)( bot->side * 64 );
+	Walk_To( bot, cmd, bot->bearing + bot->side * 20.0f, Com_Clamp( zone - ZONE_DEPTH, zone, range ) );
 	Think_Force( bot, cmd, me, range );
 }
 
@@ -941,8 +986,12 @@ static void Fight( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, const gen
 	if ( range > NEAR_RANGE )
 	{
 		cmd->forwardmove = 127;
+		if ( bot->shares && fabsf( From_Quarter( bot ) ) > 15.0f )
+		{	// 0x186A20: into the own quarter on the way to him
+			Walk_To( bot, cmd, bot->bearing + From_Quarter( bot ), Q_max( 0.35f * character->zone, 0.5f * range ) );
+		}
 		Think_Force( bot, cmd, me, range );
-		if ( range < NEAR_RANGE * 1.6f && bot->attacks && !bot->combo[bot->at] && level.time >= bot->keyTime )
+		if ( range < NEAR_RANGE * 1.6f && ( !bot->shares || fabsf( From_Quarter( bot ) ) <= 45.0f ) && bot->attacks && !bot->combo[bot->at] && level.time >= bot->keyTime )
 		{
 			Choose_Combo( bot, me, blocking, finish );
 		}
@@ -967,6 +1016,10 @@ static void Fight( rotsBot_t *bot, usercmd_t *cmd, const rotsPm_t *me, const gen
 			}
 			cmd->forwardmove = 0;
 			cmd->rightmove = (signed char)( bot->side * 100 );
+			if ( bot->shares && fabsf( From_Quarter( bot ) ) > 15.0f )
+			{
+				Walk_To( bot, cmd, bot->bearing + From_Quarter( bot ), Q_max( 0.35f * character->zone, 0.5f * range ) );
+			}
 		}
 	}
 	Play_Combo( bot, me );
