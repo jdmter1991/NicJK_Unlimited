@@ -517,11 +517,11 @@ static qboolean Env_Other( void *user, int entity, rotsOther_t *out )
 	out->enemy = G_RotsMayHurt( &g_entities[world->entity], ent );
 	if ( fighter )
 	{
-		const rotsClass_t	*cls = &rotsData->classes[fighter->fight.sim.cls];
+		const float	size = BG_RotsSize( rotsData, &fighter->fight.sim );
 
 		out->sim = &fighter->fight.sim;
-		out->radius = fighter->fight.sim.bodyRadius * cls->scale * ROTS_UNIT;
-		out->height = fighter->fight.sim.bodyHeight * cls->scale * ROTS_UNIT;
+		out->radius = fighter->fight.sim.bodyRadius * size * ROTS_UNIT;
+		out->height = fighter->fight.sim.bodyHeight * size * ROTS_UNIT;
 		out->airborne = fighter->fight.sim.airborne;
 		if ( entity == world->entity )
 		{
@@ -653,7 +653,6 @@ static void Spawn_Equip( gentity_t *ent, const rotsClass_t *cls )
 		ps->fd.forcePowerLevel[i] = ( ps->fd.forcePowersKnown & ( 1 << i ) ) ? FORCE_LEVEL_3 : FORCE_LEVEL_0;
 	}
 	ps->fd.saberAnimLevel = ps->fd.saberAnimLevelBase = ps->fd.saberDrawAnimLevel = SS_MEDIUM;
-	ps->standheight = ps->crouchheight = BG_RotsStandHeight( cls );
 	ps->fd.forceJumpZStart = 0.0f;
 	ps->jetpackFuel = ps->cloakFuel = 0;
 }
@@ -730,6 +729,31 @@ static void Explain_StandIn( gentity_t *ent )
 	standInTold[client] = reason;
 }
 
+// How big a body of these fighters is by itself, beside what modelscale.cfg says: Dooku 1.04, Vader 1.1.
+float G_RotsModelSize( const char *model )
+{
+	const rotsBody_t	*body = BG_RotsBody( model );
+	const int			cls = body && G_RotsData() ? BG_RotsClassByName( rotsData, body->className ) : -1;
+
+	return cls < 0 ? 1.0f : rotsData->classes[cls].scale;
+}
+
+// A player has his size from G_ApplyPlayerModelScale. An NPC gets the same one, unless his .npc file has a "scale".
+static void Spawn_Size( gentity_t *ent, rotsFighter_t *fighter )
+{
+	playerState_t	*ps = &ent->client->ps;
+
+	if ( ent->s.eType == ET_NPC && !ps->iModelScale )
+	{
+		const char	*model = ent->client->pers.rotsModel;
+
+		ps->iModelScale = (int)( GetModelScale( model ) * G_RotsModelSize( model ) * 100.0f + 0.5f );
+		ent->modelScale[0] = ent->modelScale[1] = ent->modelScale[2] = ps->iModelScale / 100.0f;
+	}
+	fighter->fight.sim.size = (uint16_t)Q_max( ps->iModelScale, 0 );
+	ps->standheight = ps->crouchheight = BG_RotsStandHeight( rotsData, &fighter->fight.sim );
+}
+
 void G_RotsSpawn( gentity_t *ent )
 {
 	const rotsBody_t	*body = ent->client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime ? G_RotsBody( ent ) : NULL;
@@ -748,6 +772,7 @@ void G_RotsSpawn( gentity_t *ent )
 		VectorClear( ent->client->ps.velocity );
 		BG_RotsSpawn( rotsData, &fighter->fight.sim, &fighter->env, cls, ent->s.number, ent->client->ps.viewangles[YAW],
 			BG_RotsTickAt( level.time - 100 ) );
+		Spawn_Size( ent, fighter );
 		fighter->fight.sim.ai = ( ent->s.eType == ET_NPC || ( ent->r.svFlags & SVF_BOT ) ) ? 1 : 0;
 		fighter->fight.done = fighter->fight.sim.tick;
 		BG_RotsFightInit( &fighter->fight );

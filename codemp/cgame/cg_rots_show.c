@@ -1019,6 +1019,7 @@ static void Ghost_Clear( ghost_t *g, const centity_t *cent, const rotsSeen_t *se
 	g->teleport = cent->currentState.eFlags & EF_TELEPORT_BIT;
 	g->sim.entity = (uint16_t)entity;
 	g->sim.cls = (uint8_t)seen->cls;
+	g->sim.size = (uint16_t)cent->currentState.iModelScale;
 	g->sim.slot = ROTS_NONE;
 	g->blades = seen->data->classes[seen->cls].blades;
 	g->sim.partner = g->sim.target = g->sim.held = -1;

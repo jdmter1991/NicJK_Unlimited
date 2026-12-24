@@ -2544,8 +2544,8 @@ void G_ApplyPlayerModelScale( gentity_t *ent, const char *modelWithSkin, qboolea
 	if ( slash ) {
 		*slash = 0;
 	}
-	scale = GetModelScale( model ); // also with the JK2 1.02 saber system (the user's modelscale.cfg is not part of the 1.02 rules)
-	ent->client->ps.iModelScale = (int)( scale * 100.0f );
+	scale = GetModelScale( model ) * G_RotsModelSize( model ); // also with the JK2 1.02 saber system (the user's modelscale.cfg is not part of the 1.02 rules)
+	ent->client->ps.iModelScale = (int)( scale * 100.0f + 0.5f );
 	ownBox = G_ModelBoxHeights( ent, model, &stand, &crouch );
 	VectorScale( playerMins, ownBox ? 1.0f : scale, mins );
 	VectorScale( playerMaxs, ownBox ? 1.0f : scale, maxs );

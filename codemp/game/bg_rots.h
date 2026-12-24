@@ -39,7 +39,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // x forward, y left, z up, yaw in degrees counter-clockwise. The original has x right, y up, z forward; a direction of it
 // has yaw = atan2( -x, z ), and its angles against the body (0x177EB0) are positive to the left, like yaw.
 // rotsEnv_t, rotsMove_t and rotsTick_t speak the units of the map:
-// map = game * ROTS_UNIT * rotsClass_t.scale for root motion and capsules, game * ROTS_UNIT for all other distances.
+// map = game * ROTS_UNIT * BG_RotsSize() for root motion and capsules, game * ROTS_UNIT for all other distances.
 //
 // A tick is 1/60 s. Its number is commandTime * 60 / 1000 in 64 bits.
 
@@ -971,6 +971,7 @@ typedef struct rotsSim_s {
 	uint8_t			critical;			// may be finished
 	uint8_t			stance;				// flag 50 as it was when the sequence started
 	uint8_t			state;				// index in the class's states, 0xFF = none
+	uint16_t		size;				// percent, as he is drawn (iModelScale); 0 = the size of his class
 
 	// the running sequence
 	uint16_t		slot;
@@ -1546,7 +1547,8 @@ qboolean	BG_RotsWall( const rotsData_t *data, rotsSim_t *sim, const rotsEnv_t *e
 void		BG_RotsRootDelta( const rotsData_t *data, int clip, float from, float to, vec3_t delta, float *yaw );
 // Capsule or partner of a clip at a frame, game units, axes of the character. qfalse = no such track there.
 qboolean	BG_RotsTrackAt( const rotsData_t *data, int clip, rotsTrackKind_t kind, int index, float frame, vec3_t a, vec3_t b, float *radius );
-qboolean	BG_RotsHiltAt( const rotsData_t *data, int cls, const rotsTick_t *record, int hand, vec3_t out );
+float		BG_RotsSize( const rotsData_t *data, const rotsSim_t *sim );
+qboolean	BG_RotsHiltAt( const rotsData_t *data, const rotsSim_t *sim, const rotsTick_t *record, int hand, vec3_t out );
 // Where the victim of a pair stands and looks: his clip tells where its partner is. qfalse = he moves by himself.
 qboolean	BG_RotsPairPlace( const rotsData_t *data, const rotsSim_t *victim, const rotsOther_t *leader, vec3_t floor, float *yaw );
 // Two fighters are round to each other. way: where one of them goes in these seconds; it is changed so that he stops at the

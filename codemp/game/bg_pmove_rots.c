@@ -419,9 +419,9 @@ THE MAP AND THE OTHERS
 ===============================================================================
 */
 
-int BG_RotsStandHeight( const rotsClass_t *cls )
+int BG_RotsStandHeight( const rotsData_t *data, const rotsSim_t *sim )
 {
-	return (int)( cls->bodyHeight * cls->scale * ROTS_UNIT + 0.5f ) + MINS_Z;
+	return (int)( data->classes[sim->cls].bodyHeight * BG_RotsSize( data, sim ) * ROTS_UNIT + 0.5f ) + MINS_Z;
 }
 
 float BG_RotsGround( void *user, const vec3_t origin, float reach )
@@ -477,8 +477,7 @@ static void Rots_Trace( trace_t *trace, const vec3_t start, const vec3_t end )
 static void Rots_KeepApart( vec3_t velocity )
 {
 	const rotsPm_t		*rots = pm->rots;
-	const rotsClass_t	*cls = &rots->data->classes[rots->sim->cls];
-	const float			unit = ROTS_UNIT * cls->scale;
+	const float			unit = ROTS_UNIT * BG_RotsSize( rots->data, rots->sim );
 	int					list[ROTS_MAX_NEIGHBOURS], count, i;
 	vec3_t				floor, way;
 
@@ -773,7 +772,7 @@ static void Rots_HitWall( const vec3_t wall, rotsTick_t *record )
 {
 	const rotsPm_t		*rots = pm->rots;
 	const rotsClass_t	*cls = &rots->data->classes[rots->sim->cls];
-	const float			height = cls->bodyHeight * cls->scale * ROTS_UNIT;
+	const float			height = cls->bodyHeight * BG_RotsSize( rots->data, rots->sim ) * ROTS_UNIT;
 	const vec3_t		*velocity = &rots->sim->velocity;
 	const float			speed = sqrtf( (*velocity)[0] * (*velocity)[0] + (*velocity)[1] * (*velocity)[1] );
 	vec3_t				start, end, into;
@@ -815,7 +814,7 @@ static void Rots_SetBox( const rotsPm_t *rots )
 	}
 	else
 	{
-		ps->standheight = ps->crouchheight = BG_RotsStandHeight( &rots->data->classes[rots->sim->cls] );
+		ps->standheight = ps->crouchheight = BG_RotsStandHeight( rots->data, rots->sim );
 		pm->maxs[2] = ps->standheight;
 		ps->viewheight = ps->standheight + STANDARD_VIEWHEIGHT_OFFSET;
 	}
@@ -1017,6 +1016,7 @@ void PM_RotsMove( pmove_t *pmove )
 	{	// nothing is known about this fighter yet
 		return;
 	}
+	rots->sim->size = (uint16_t)Q_max( ps->iModelScale, 0 );
 	Rots_SetBox( rots );
 	world = (rotsWorld_t *)rots->env->user;
 	world->time = cmd.serverTime;

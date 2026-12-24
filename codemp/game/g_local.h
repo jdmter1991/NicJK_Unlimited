@@ -1968,6 +1968,8 @@ qboolean G_RotsScene( void );
 void G_RotsBringDown( int entity, qboolean lies );
 qboolean G_RotsNpcThink( gentity_t *self );
 const char *G_RotsNpcModel( gentity_t *ent, const char *model );
+float G_RotsModelSize( const char *model );
+float GetModelScale( const char *modelName );
 int G_RotsBlocks( gentity_t *self, const vec3_t point, qboolean projectile, int means, int attackStrength );
 void G_RotsShotFlies( gentity_t *shot );
 qboolean G_RotsShotTouches( gentity_t *target, gentity_t *shot, const vec3_t normal );

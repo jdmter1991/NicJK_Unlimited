@@ -31,6 +31,9 @@ STEP = 2                       # ticks from frame to frame: 30 frames a second
 RATE = 30.4                    # what animation.cfg says for 30, because the engine rounds a frame up to whole milliseconds
 MOST_FRAMES = 65535            # frame numbers of an animation.cfg have 16 bits
 MOVES = ja_map.packaged('ja_moves.json')
+for _plan in MOVES['sets'].values():               # a set with a base has all moves of that one except those it names
+    if 'base' in _plan:
+        _plan['moves'] = {**MOVES['sets'][_plan['base']]['moves'], **_plan['moves']}
 # {first word of a clip's name: the body for whose legs it was made}; all other clips were made for people
 MADE_FOR = {'yoda': 'yoda', 'grievous': 'grievous', 'gbguard': 'grievous'}
 PEOPLE = 'anakin'              # a body of the size of people
