@@ -15479,7 +15479,7 @@ static qboolean CG_HolsterOverrideRoot( void *ghoul2, const mdxaBone_t *m, int p
 
 // NicJK: a power that throws both lightsabers (cg_expforce.c has the line and the times): each spins out from its own
 // hand, a little to its own side, and comes back to where that hand is by then. They are the sabers he holds, drawn
-// from instances of their own; the hilts in his hands are out of sight meanwhile (CG_Player). qfalse: not thrown
+// from instances of their own; the hilts in his hands are taken off meanwhile (CG_HiltsInHands). qfalse: not thrown
 #define THROW_APART		62.0f	// at the end of the line, to each side
 #define THROW_LEAVES	150		// ms in which they take up the line from the hand
 #define THROW_SPIN		1.44f	// degrees in a ms
@@ -15611,6 +15611,33 @@ static qboolean CG_DrawThrownSabers( centity_t *cent, clientInfo_t *ci, const re
 		}
 	}
 	return qtrue;
+}
+
+// The hilts leave the hands with the blades. Their models are taken off the player, as the game does it with the one saber of its own
+// throw: shrunk to nothing they would be seen, since the renderer smooths the bones of a player's models and gives them their size back
+static void CG_HiltsInHands( centity_t *cent, qboolean there )
+{
+	static qboolean	off[MAX_GENTITIES];
+	qboolean		*const isOff = &off[cent->currentState.number];
+	int				s;
+
+	if ( there )
+	{
+		if ( *isOff && !trap->G2API_HasGhoul2ModelOnIndex( &(cent->ghoul2), 1 ) )
+		{
+			CG_CopyG2WeaponInstance( cent, WP_SABER, cent->ghoul2 );
+		}
+		*isOff = qfalse;
+		return;
+	}
+	for ( s = MAX_SABERS; s > 0; s-- )
+	{
+		if ( trap->G2API_HasGhoul2ModelOnIndex( &(cent->ghoul2), s ) )
+		{
+			trap->G2API_RemoveGhoul2Model( &(cent->ghoul2), s );
+		}
+	}
+	*isOff = qtrue;
 }
 
 static void CG_DrawWeaponSwitchHolsters( centity_t *cent, clientInfo_t *ci, const refEntity_t *body )
@@ -18403,6 +18430,8 @@ stillDoSaber:
 		const qboolean ownSkel = CG_OwnSkeletonPlayer( ci->modelName );
 		const qboolean thrown = ( drawPlayerSaber && ci->saber[1].model[0] && CG_ExpForce_Thrown( cent->currentState.number ) ) ? qtrue : qfalse;
 		int s, b;
+		CG_HiltsInHands( cent, thrown ? qfalse : qtrue );
+		g2HasWeapon = trap->G2API_HasGhoul2ModelOnIndex( &(cent->ghoul2), 1 );
 		for ( s = 0; s < MAX_SABERS; s++ )
 		{
 			int holster = -1, link, place = 0, hsrc = 0;
@@ -18415,12 +18444,6 @@ stillDoSaber:
 
 			if ( !ci->saber[s].model[0] || !trap->G2API_HasGhoul2ModelOnIndex( &(cent->ghoul2), s + 1 ) )
 			{
-				continue;
-			}
-			if ( thrown )
-			{ // both are on their way (CG_DrawThrownSabers): what is in the hand shrinks to nothing
-				static const float gone[12] = { 0.001f, 0, 0, 0, 0, 0.001f, 0, 0, 0, 0, 0.001f, 0 };
-				CG_SetHolsterMatrix( cent, s, CG_HOLSTER_CFG, qfalse, gone );
 				continue;
 			}
 			if ( !ownSkel && ( s == 1 ? !cg_offhandHolster.integer : ( !cg_saberHolster.integer || !sword ) )

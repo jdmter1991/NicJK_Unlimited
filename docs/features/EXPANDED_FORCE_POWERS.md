@@ -243,7 +243,8 @@ Shatter, Plasma Brand, Vengeful Slam, Vigilant Thrust and the wave of Blade Stor
 these cost Rage or Focus, which NicJK does not have: in mode 1 only the cooldown holds them back.
 SWTOR's coloured trails behind the blade are left out on purpose: the saber keeps the look that the game gives it. The packer leaves them out of every effect.
 
-Dual Saber Throw and Twin Saber Throw throw the player's own two sabers, with his hilts and colours; his hands are empty meanwhile. Until they are back,
+Dual Saber Throw and Twin Saber Throw throw the player's own two sabers, hilts and blades, in his colours; his hands are empty meanwhile.
+Each has SWTOR's own throw, wait and catch where the model's skeleton file has the clips; without them both have the game's `BOTH_ALORA_SPIN_THROW`. Until they are back,
 1.2 s, he can neither strike nor block, also when something else has taken his hands. Walls stop them, the bubble that repels sabers sends them back at
 once, and who holds the Manual Block Button is not hurt. Who dies has them back at once. SWTOR hits everybody in the line half a second after the key,
 here each one when the sabers come to him, on the way out or back (NicJK's own); line, width, number, slow and the time until the catch are SWTOR's.
