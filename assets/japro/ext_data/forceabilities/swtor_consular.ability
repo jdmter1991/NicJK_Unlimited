@@ -401,6 +401,7 @@ ability swtor_force_stun
 
 visual swtor_force_stun
 {
+	weapon_away		target
 	caster			"abilities/jedi_consular/jc_force_slow_cast"
 	stop			caster 1125
 	target			"199"	// the effect has only a number for a name

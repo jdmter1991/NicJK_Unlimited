@@ -174,6 +174,7 @@ ability swtor_chain_lightning
 
 visual swtor_chain_lightning
 {
+	weapon_away		caster 0 3786	// until 1.286 s of the clip after the cast
 	caster			"abilities/sith_inquisitor/si_chainlightning_caster_01"
 	arc				"abilities/sith_inquisitor/si_chainlightning_lightningcast_01"
 	impact			"abilities/sith_inquisitor/si_chainlightning_chaintarget_01"
@@ -409,6 +410,7 @@ ability swtor_electrocute
 
 visual swtor_electrocute
 {
+	weapon_away		target
 	arc				"abilities/sith_inquisitor/si_electrocute_01"
 	target			"abilities/sith_inquisitor/si_electrocute_target_01"
 	sound			caster "Play_ability_general_forcedark_subtleslowgrip"

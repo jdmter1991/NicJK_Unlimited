@@ -173,6 +173,8 @@ typedef struct expForceVisual_s {
 	int		fromFirst;				// the impact on a further victim comes from the first one
 	char	startBone[32];			// where the projectile leaves the caster, "" = where the server has it
 	float	tilt;					// of thrown sabers: degrees that their spin leans to the side, each to its own
+	int		away[2];				// his weapon is out of his hands from so many ms after the beginning of the cast until so many; until -1 = as long as the hands are at it
+	int		awayTarget;				// so is the victim's while it holds him
 	int		flight;					// the arc flies from its first side to its second one in so many ms
 	float	flies;					// the projectile of a power that hits at once: only its look flies, so fast, and the impact waits for it
 	expForceShake_t	shake[EXPFORCE_SHAKES];

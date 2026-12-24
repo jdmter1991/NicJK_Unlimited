@@ -1229,6 +1229,7 @@ ability swtor_forcequake
 
 visual swtor_forcequake
 {
+	weapon_away		caster
 	caster			"abilities/jedi_consular/jc_telekineticblast_cast_extended_audio"
 	target			"abilities/jedi_consular/jc_forcequake_targetarea_01"
 	again			target 1000

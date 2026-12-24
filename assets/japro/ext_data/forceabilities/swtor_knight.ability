@@ -146,6 +146,7 @@ ability swtor_awe
 
 visual swtor_awe
 {
+	weapon_away		target
 	caster			"abilities/jedi_knight/jk_awe_cast_01"
 	stop			caster 2500
 	target			"367"
@@ -414,6 +415,4 @@ visual swtor_saber_reflect_knight
 	arc				"abilities/jedi_knight/jk_guardian_saber_reflect_projectile"
 	sound			caster "Play_jk_saber_reflect"
 	also			release "abilities/jedi_knight/jk_saberward_saber_flare" 637 self stop 1400
-	sound			caster "play_weapon_lightsaber_awesomeness_right" 300
-	sound			caster "play_weapon_lightsaber_awesomeness_left" 1067
 }

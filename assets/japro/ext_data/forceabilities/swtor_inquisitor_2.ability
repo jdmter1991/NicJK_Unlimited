@@ -1000,6 +1000,7 @@ ability swtor_overload
 
 visual swtor_overload
 {
+	weapon_away		caster 24 1067
 	caster			"abilities/sith_inquisitor/si_overload_casterhandglow"
 	stop			caster 1200
 	also			caster "abilities/sith_inquisitor/si_overload_cone_cast_orientation"
