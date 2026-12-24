@@ -19203,7 +19203,6 @@ stillDoSaber:
 
 		trap->R_AddRefEntityToScene( &legs );
 	}
-	CG_RotsShell( cent, &legs );	// NicJK: Force defence and the gun of a ROTS fighter
 	//For now, these two are using the old shield shader. This is just so that you
 	//can tell it apart from the JM/duel shaders, but it's still very obvious.
 	if (cent->currentState.forcePowersActive & (1 << FP_PROTECT))
@@ -19233,6 +19232,7 @@ stillDoSaber:
 
 		trap->R_AddRefEntityToScene( &prot );
 	}
+	CG_RotsShell( cent, &legs );	// NicJK: Force defence and the gun of a ROTS fighter
 	//if (cent->currentState.forcePowersActive & (1 << FP_ABSORB))
 	//Showing only when the power has been active (absorbed something) recently now, instead of always.
 	//AND
