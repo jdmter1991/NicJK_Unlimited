@@ -11979,6 +11979,8 @@ static const bgRootMove_t *PM_RootMotionNow( void ) {
 		return NULL;
 	if ( pm->ps->saberLockTime >= pm->cmd.serverTime || pm->ps->heldByClient || pm->ps->fd.forceGripCripple )
 		return NULL;
+	if ( !pm->ps->basespeed && !dies )
+		return NULL;	// the game holds him where he is (the pause before a duel, rooted or stunned by a power)
 	if ( ( pm->ps->pm_flags & PMF_TIME_KNOCKBACK ) && !dies )
 		return NULL;	// struck: the blow carries him. The blow that kills begins the fall
 	move = BG_RootMotion_Find( pm->rootMotion, pm->ps->legsAnim );
