@@ -326,7 +326,8 @@ static qboolean MayChoose( void )
 	char away[16];
 
 	if ( !CG_ExpForce_On() || !cg.snap || cg.demoPlayback || cg.snap->ps.clientNum != cg.clientNum || cg.snap->ps.stats[STAT_HEALTH] <= 0
-		|| cg.snap->ps.pm_type == PM_SPECTATOR || cg.snap->ps.pm_type == PM_INTERMISSION || ( cg.snap->ps.pm_flags & PMF_FOLLOW ) || trap->Key_GetCatcher() )
+		|| cg.snap->ps.pm_type == PM_SPECTATOR || cg.snap->ps.pm_type == PM_INTERMISSION || ( cg.snap->ps.pm_flags & PMF_FOLLOW ) || trap->Key_GetCatcher()
+		|| ( cg.snap->ps.eFlags & EF_ROTS_COMBAT ) )	// (under the rules of ROTS he has none of these powers)
 	{
 		return qfalse;
 	}
