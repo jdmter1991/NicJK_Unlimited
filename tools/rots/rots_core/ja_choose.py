@@ -24,10 +24,21 @@ STEP = 20.0                     # units: a longer way during a swing counts agai
 GESTURES = re.compile(r'BOTH_(PAIN|DEATH_LYING|MINDTRICK|CHOKE|FORCE_?(PUSH|PULL|GRIP|LIGHTNING|2HANDED|HEAL|RAGE|DRAIN|ABSORB|PROTECT))')       # they must not push the player
 HELD = re.compile(r'BOTH_(FORCE_GETUP|VICTORY|SHOWOFF|\w*TAUNT)')      # the engine holds them without saying how far they are: no way can go with them
 NEAR = 48.0                     # units: so far a body may step out of the player's box and come back
-NO_SWINGS = re.compile(r'atkdf|attempt|attmpt|atmpt|grapple|inair|_land|trip|kick|rndhse|valor_superpush|test')
+NO_SWINGS = re.compile(r'atkdf|grapple|trip|kick|rndhse|valor_superpush|test')
 BLOCKS = re.compile(r'(alt)?block\d?_|blore|superdeflect')
 HARD_BLOCKS = re.compile(r'blore2|block2')
 DEFLECTED = re.compile(r'atkdf_')
+
+# The game builds a combination out of an opener, a link and an ender (FO, FL, FE), each a clip of its own, in families:
+# fast (F), fast after strong (SF), strong (S) and strong after strong (SS). Of strokes that are equally near to Jedi Academy's,
+# a style takes the one of its family. style: (first choice, second choice)
+FAST, MIXED, STRONG, HEAVY = r'j?f[ole]\d?', r'(rto)?sf[ole]\d?', r's[ole]\d?(_hit2|_new|_v\d)?', r'(rto)?ss[ole]\d?(_hit2)?'
+SINGLE = r'(alt)?(left|right|back)fo(_alt|_reg)?|atg_[flrb]|gfe_\w*slash(_alt)?|gse_(alt)?(clearing|launcher)|(alt)?launcher'
+GREAT = r'fury_\w+|focus_\w+|valor\w*|special\d|(alt)?gf|clear\w*'
+FAMILIES = {1: (FAST, SINGLE), 2: (MIXED, FAST), 3: (HEAVY, STRONG), 4: (STRONG, GREAT), 5: (SINGLE, MIXED), 6: (STRONG + '|' + HEAVY, GREAT)}
+OWN_FAMILY, NEXT_FAMILY, STRANGER = 0.96, 0.98, 1.05    # factors on the distance, for near ties only: what is nearest to Jedi Academy's move wins
+LINK = 1.0                      # units that a stroke may be farther away if another one follows it in the same clip
+BETWEEN = 1.0                   # seconds: so long may the way between the two be
 
 # whose clips a fighter uses, the first ones preferred
 PREFIXES = {
@@ -35,6 +46,8 @@ PREFIXES = {
     'mace': ['mace', 'anakin', 'dooku', 'obi'], 'cin': ['cin', 'obi', 'dooku', 'mace', 'anakin'], 'vader': ['vader', 'anakin', 'obi'],
     'serra': ['serra', 'obi', 'anakin'], 'yoda': ['yoda', 'anakin', 'obi'], 'grievous': ['grievous', 'gbguard', 'anakin', 'obi'],
 }
+# clips that show the fighter himself; the others are borrowed
+OWN_CLIPS = {name: tuple(clips[:2] if name in ('obiold', 'grievous') else clips[:1]) for name, clips in PREFIXES.items()}
 TWO_BLADES = ('serra', 'grievous')
 RUN, WALK, WALK_BACK, STRAFE = 230, 80, 80, 80   # units a second the feet should make; JA's own feet: 141, 37, 15, 25
 
@@ -229,7 +242,7 @@ class Chooser:
         at = prefixes.index(clip.split('_')[0]) if clip.split('_')[0] in prefixes else len(prefixes)
         ground = self.tracks[clip].ground[:, :2]
         travel = np.linalg.norm(ground[last] - ground[first], axis=1)
-        return (0.8 + 0.12 * min(at, 3)) * (1 + np.maximum(travel - STEP, 0) / 40)
+        return (1 + 0.02 * min(at, 3)) * (1 + np.maximum(travel - STEP, 0) / 40)
 
     # ------------------------------------------------------------------------------------------- by the way of the blade
     def grounded(self, pattern, exclude=None, both=False):
@@ -237,7 +250,7 @@ class Chooser:
         out = {}
         for clip, track in self.tracks.items():
             if pattern.search(clip) and not (exclude and exclude.search(clip)) and set('rl' if both else 'r') <= set(track.hands):
-                out[clip] = track.path - track.air[:, None] * np.array([0, 0, 1, 0, 0, 0] * 2)
+                out[clip] = track.path - track.air[:, None] * np.array([0, 0, 1, 0, 0, 0] * 2 + [0, 0, 1] * len(ja_match.JOINTS))
         return out
 
     def entry(self, found, name, why):
@@ -254,25 +267,68 @@ class Chooser:
         whole = self.tracks[clip]
         way, feet = ja_root.from_start(whole.ground[first // 2:last // 2 + 1]), whole.feet[first // 2:last // 2 + 1]
         far = np.linalg.norm(way[:, :2], axis=1).max()
-        if far >= ja_root.RETURNS and re.match('BOTH_[ASR]', name) or far >= ja_root.SHOWS and ja_root.slip(feet, way) < ja_root.slip(feet):
+        if far >= ja_root.RETURNS and re.match('BOTH_[ASRT]', name) or far >= ja_root.SHOWS and ja_root.slip(feet, way) < ja_root.slip(feet):
             return {}
         return {'physics': True}
 
     def swings(self, style, hands):
         clips = self.grounded(re.compile('_atk_|chopper|dash_attack'), NO_SWINGS, both=len(hands) > 1)
         names = ['BOTH_A%d_%s' % (style, quarters) for quarters in QUARTERS]
-        ways = self.paths(names)
+        ways, lists = self.paths(names), {}
         for name, quarters in zip(names, QUARTERS):
-            def prefer(clip, first, last):
-                return self.preferred(clip, first, last) * (1.25 if (clip, quarters) in self.used else 1)
-            found = ja_match.search(ways[name], self.seconds(name), clips, hands, prefer=prefer, **LENGTHS)
-            if not found or found[0].away > self.far:
-                self.notes.append('%s keeps its frames, nearest: %s' % (name, '%s %.0f u' % (found[0].clip, found[0].away) if found else 'none'))
-                continue
-            best = found[0]
-            self.used.add((best.clip, quarters))
+            lists[quarters] = [found for found in ja_match.search(ways[name], self.seconds(name), clips, hands, prefer=self.of_family(style), **LENGTHS)
+                               if found.away <= self.far][:12]
+            if not lists[quarters]:
+                self.notes.append('%s keeps its frames' % name)
+        for quarters, best in self.phrased(lists).items():
+            name = 'BOTH_A%d_%s' % (style, quarters)
             self.moves[name] = self.entry(best, name, 'nearest swing')
             self.around(style, quarters, best)
+        self.linked(style)
+
+    def of_family(self, style):
+        families = [re.compile(r'_atk_(%s)$' % family) for family in FAMILIES[style]]
+
+        def prefer(clip, first, last):
+            family = OWN_FAMILY if families[0].search(clip) else NEXT_FAMILY if families[1].search(clip) else 1
+            return self.preferred(clip, first, last) * family * (1 if clip.split('_')[0] in OWN_CLIPS[self.name] else STRANGER)
+        return prefer
+
+    @staticmethod
+    def follows(one, other):
+        return one.clip == other.clip and 0 <= other.first - one.first - one.count + 1 <= BETWEEN * 30
+
+    def phrased(self, lists):
+        """One piece for every quarter: near to Jedi Academy's stroke, and as many as possible follow each other in a clip."""
+        lists = {quarters: found for quarters, found in lists.items() if found}
+        taken = {quarters: found[0] for quarters, found in lists.items()}
+
+        def cost(quarters, piece):
+            others = [other for name, other in taken.items() if name != quarters]
+            links = sum(self.follows(piece, other) or self.follows(other, piece) for other in others)
+            same = sum(piece.clip == other.clip and abs(piece.first - other.first) < 4 for other in others)      # the same stroke twice
+            return piece.cost - LINK * min(links, 2) + 2 * LINK * same
+        for _ in range(8):
+            before = dict(taken)
+            for quarters, found in lists.items():
+                taken[quarters] = min(found, key=lambda piece: cost(quarters, piece))
+            if taken == before:
+                break
+        self.taken = taken
+        return taken
+
+    def linked(self, style):
+        """Jedi Academy's way from the end of a stroke to the start of the next: what the clip itself does there."""
+        for one, before in self.taken.items():
+            for other, after in self.taken.items():
+                name = 'BOTH_T%d_%s_%s' % (style, one[3:], other[:2])
+                if one == other or name not in self.stock or not self.follows(before, after):
+                    continue
+                first, last = 2 * (before.first + before.count - 1), 2 * after.first
+                factor = self.seconds(name) * 60 / max(last - first, 1)
+                if last - first >= 4 and QUICKEST <= factor <= SLOWEST:
+                    self.moves[name] = dict(clip=before.clip, **{'from': first, 'to': last}, **self.stays(name, before.clip, first, last),
+                                            why='what the clip does between the swings %s and %s' % (one, other))
 
     def around(self, style, quarters, swing):
         """The pieces of the clip before and after the swing: wind-up, start and end pose, return."""
