@@ -23,7 +23,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // Words of a script:
 //   cast TYPE TYPE ...            the NPC types, from left to right (at most SHOW_CAST)
 //   stance ANIM                   how they stand between two moves
-//   slow FACTOR                   every move is shown a second time at this speed; 1 leaves that out
+//   slow FACTOR                   the moves after this line are shown a second time at this speed; 1 leaves that out
+//   title "WORDS"                 stands on the screen until the first move
+//   then NAME                     goes on with showcase/NAME.txt at the end
 //   show "TITLE" ANIM ANIM ...    animations played one after the other
 //   go "TITLE" ANIM ANIM ...      the same for walks, jumps and rolls: the fighters also make the way of the animation, which in
 //                                 the game is the player's business ("physics" in rootmotion.cfg)
@@ -48,6 +50,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 extern stringID_table_t animTable[MAX_ANIMATIONS+1];
 extern gentity_t *NPC_SpawnType( gentity_t *ent, char *npc_type, char *targetname, qboolean isVehicle );
 
+static void Showcase_Start( gentity_t *ent, const char *name );
+
 static struct {
 	qboolean	on;
 	int			viewer;
@@ -56,9 +60,11 @@ static struct {
 	vec3_t		places[SHOW_CAST];
 	float		yaw;
 	int			stance;
-	float		slow;
+	char		title[96];
+	char		then[MAX_QPATH];
 	struct {
 		char	title[96];
+		float	slow;
 		qboolean	go;				// the fighters also make the ways that the game leaves to the player's keys
 		int		anims[SHOW_ANIMS], count;
 	} items[SHOW_ITEMS];
@@ -189,17 +195,27 @@ static void Showcase_Direct( void )
 		return;
 	if ( show.item >= show.numItems )
 	{
+		if ( show.then[0] )
+		{
+			char name[MAX_QPATH];
+
+			Q_strncpyz( name, show.then, sizeof( name ) );
+			Showcase_End();
+			Showcase_Start( &g_entities[show.viewer], name );
+			return;
+		}
 		trap->SendServerCommand( show.viewer, "cp \"The end\n\"" );
+		trap->Print( "showcase: the end\n" );
 		Showcase_End();
 		return;
 	}
 	if ( show.step < 0 )
 	{
-		trap->Cvar_Set( "timescale", show.slowly ? va( "%f", show.slow ) : "1" );
+		trap->Cvar_Set( "timescale", show.slowly ? va( "%f", show.items[show.item].slow ) : "1" );
 		Showcase_Stand();
 		Showcase_Play( show.stance );
 		trap->SendServerCommand( show.viewer, va( "cp \"%s%s\n\"", show.items[show.item].title, show.slowly ? " (slowly)" : "" ) );
-		show.next = level.time + (int)( SHOW_REST * ( show.slowly ? show.slow : 1 ) );
+		show.next = level.time + (int)( SHOW_REST * ( show.slowly ? show.items[show.item].slow : 1 ) );
 		if ( !show.item && !show.slowly )
 			show.next += SHOW_IGNITE;
 		show.step = 0;
@@ -227,7 +243,7 @@ static void Showcase_Direct( void )
 		trap->SendServerCommand( show.viewer, va( "print \"%s: units from the start, from left to right: %s\n\"", show.items[show.item].title, far ) );
 	}
 	show.step = -1;
-	if ( !show.slowly && show.slow < 1 )
+	if ( !show.slowly && show.items[show.item].slow < 1 )
 		show.slowly = qtrue;
 	else
 	{
@@ -290,6 +306,8 @@ static const char *Showcase_Read( const char *text, char cast[SHOW_CAST][MAX_QPA
 {
 	const char *p = text, *token;
 
+	float slow = 1;
+
 	COM_BeginParseSession( "showcase" );
 	while ( ( token = COM_ParseExt( &p, qtrue ) )[0] )
 	{
@@ -309,7 +327,11 @@ static const char *Showcase_Read( const char *text, char cast[SHOW_CAST][MAX_QPA
 				return "no such stance";
 		}
 		else if ( !Q_stricmp( token, "slow" ) )
-			show.slow = Com_Clamp( 0.1f, 1.0f, atof( COM_ParseExt( &p, qfalse ) ) );
+			slow = Com_Clamp( 0.1f, 1.0f, atof( COM_ParseExt( &p, qfalse ) ) );
+		else if ( !Q_stricmp( token, "title" ) )
+			Q_strncpyz( show.title, COM_ParseExt( &p, qfalse ), sizeof( show.title ) );
+		else if ( !Q_stricmp( token, "then" ) )
+			Q_strncpyz( show.then, COM_ParseExt( &p, qfalse ), sizeof( show.then ) );
 		else if ( !Q_stricmp( token, "show" ) || !Q_stricmp( token, "go" ) )
 		{
 			const qboolean go = !Q_stricmp( token, "go" ) ? qtrue : qfalse;
@@ -317,6 +339,7 @@ static const char *Showcase_Read( const char *text, char cast[SHOW_CAST][MAX_QPA
 			if ( show.numItems == SHOW_ITEMS )
 				return "too many moves";
 			show.items[show.numItems].go = go;
+			show.items[show.numItems].slow = slow;
 			Q_strncpyz( show.items[show.numItems].title, COM_ParseExt( &p, qfalse ), sizeof( show.items[0].title ) );
 			while ( ( token = COM_ParseExt( &p, qfalse ) )[0] )
 			{
@@ -339,17 +362,24 @@ static const char *Showcase_Read( const char *text, char cast[SHOW_CAST][MAX_QPA
 
 void Cmd_Showcase_f( gentity_t *ent )
 {
-	static char		text[SHOW_FILE];
-	char			name[MAX_QPATH], cast[SHOW_CAST][MAX_QPATH];
-	const char		*wrong;
-	fileHandle_t	f;
-	int				length, i;
-	vec3_t			angles, forward, right, middle;
+	char name[MAX_QPATH];
 
 	Showcase_End();
 	if ( trap->Argc() < 2 )
 		return;
 	trap->Argv( 1, name, sizeof( name ) );
+	Showcase_Start( ent, name );
+}
+
+static void Showcase_Start( gentity_t *ent, const char *name )
+{
+	static char		text[SHOW_FILE];
+	char			cast[SHOW_CAST][MAX_QPATH];
+	const char		*wrong;
+	fileHandle_t	f;
+	int				length, i;
+	vec3_t			angles, forward, right, middle;
+
 	length = trap->FS_Open( va( "showcase/%s.txt", name ), &f, FS_READ );
 	if ( !f || length <= 0 || length >= SHOW_FILE )
 	{
@@ -363,7 +393,6 @@ void Cmd_Showcase_f( gentity_t *ent )
 	text[length] = 0;
 
 	memset( &show, 0, sizeof( show ) );
-	show.slow = 1;
 	show.stance = BOTH_STAND2;
 	show.step = -1;
 	show.viewer = ent - g_entities;
@@ -418,4 +447,9 @@ void Cmd_Showcase_f( gentity_t *ent )
 	}
 	show.on = qtrue;
 	show.next = level.time + SHOW_ENTER;
+	if ( show.title[0] )
+	{
+		trap->SendServerCommand( show.viewer, va( "cp \"%s\n\"", show.title ) );
+		trap->Print( "showcase: %s\n", name );
+	}
 }
