@@ -20,7 +20,7 @@ leaves in two cvars:
 void Item_RunScript( itemDef_t *item, const char *s );		// ui_shared.c
 
 static qboolean		on, connected, differs;	// differs: the files here are not the server's
-static char			rules[4][MAX_STRING_CHARS];
+static char			rules[4][EXPFORCE_NAMES + 8];
 static float		cooldownScale, rangeScale, costScale;
 static int			rows[MAX_EXPFORCE], numRows;	// the server's numbers
 static char			chosen[EXPFORCE_ID];
@@ -61,7 +61,7 @@ static void SlotNames( void )
 static void ReadRules( void )
 {
 	static char	big[BIG_INFO_STRING];
-	char		now[4][MAX_STRING_CHARS], profile[EXPFORCE_ID] = "default";
+	char		now[4][EXPFORCE_NAMES + 8], profile[EXPFORCE_ID] = "default";
 	int			i, version = 0, mode = 0, count = 0, has = 0;
 	unsigned	hash = 0;
 
@@ -101,7 +101,7 @@ static void ReadRules( void )
 static void ReadState( void )
 {
 	static char		big[BIG_INFO_STRING];
-	char			text[640], had[MAX_EXPFORCE + 1] = "", map[16] = "";
+	char			text[640 + EXPFORCE_COOLDOWNS * 12], had[MAX_EXPFORCE + 1] = "", map[16] = "";
 	const char		*p;
 	unsigned		hash = 0, ours = 1;
 	int				classes, i, net, left, written = 0, all = 0, gone;
@@ -429,7 +429,7 @@ void UI_ExpForce_DrawDetail( const rectDef_t *rect, float scale, vec4_t color, i
 					tick = BG_ExpForce_Scale( d->costTick, costScale );
 
 		Com_sprintf( text, sizeof( text ), "%s", d->kind != EFK_CHANNEL && d->castMs > 0 ? va( "Cast %s", Seconds( d->castMs ) ) : d->kind != EFK_CHANNEL ? "At once"
-			: va( "Channel %s", Seconds( d->channelMs ) ) );
+			: d->hold ? "Hold the key" : va( "Channel %s", Seconds( d->channelMs ) ) );
 		Q_strcat( text, sizeof( text ), d->kind == EFK_PROJECTILE ? " - it flies" : "" );
 		Q_strcat( text, sizeof( text ), wait ? va( " - cooldown %s", Seconds( wait ) ) : " - no cooldown" );
 		Q_strcat( text, sizeof( text ), d->charges > 1 ? va( ", %d uses", d->charges ) : "" );

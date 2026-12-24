@@ -30,9 +30,9 @@ ability swtor_force_kick
 		cost		0		src
 	}
 
-	anim_cast		BOTH_BF1RETURN	// for cb_saber_kick_attack_right_2
-	anim_cast_from	30
-	anim_cast_speed	4
+	anim_cast		BOTH_FORCEPUSH	// for cb_saber_kick_attack_right_2
+	anim_cast_from	60
+	anim_cast_speed	60
 	anim_hand		left
 	sound_start		"sound/weapons/force/push"
 
@@ -85,9 +85,8 @@ ability swtor_guarded_by_the_force
 		cost		0		src
 	}
 
-	anim_cast		BOTH_S3_S1_TL	// for cb_buff_gather_strength
-	anim_cast_from	180
-	anim_cast_speed	60
+	anim_cast		BOTH_FORCE_PROTECT_FAST	// for cb_buff_gather_strength
+	anim_cast_speed	170
 	anim_hand		both
 	sound_start		"sound/weapons/force/protect"
 	bot_weight		45
@@ -187,14 +186,14 @@ ability swtor_focused_burst
 		damage		27		calc	// 0.244 to 0.292, without the coefficient 2.68
 	}
 
-	anim_cast		BOTH_R2_TR_S1	// for fp_force_projectile_01
-	anim_cast_from	420
-	anim_cast_speed	60
+	anim_cast		BOTH_ALORA_TAUNT	// for fp_force_projectile_01
+	anim_cast_from	140
+	anim_cast_speed	2
 	anim_cast_ms	400
 	anim_loop		BOTH_TOSS2
 	anim_loop_from	870
 	anim_loop_speed	20
-	anim_hand		right
+	anim_hand		both
 	sound_start		"sound/weapons/force/push"
 
 	bot_weight		40
@@ -247,8 +246,8 @@ ability swtor_rebuke
 		cost		0		src
 	}
 
-	anim_cast		BOTH_S5_S1_T_	// for cb_buff_unleash
-	anim_cast_speed	12
+	anim_cast		BOTH_FORCE_PROTECT_FAST	// for cb_buff_unleash
+	anim_cast_speed	130
 	anim_hand		both
 	sound_start		"sound/weapons/force/protect"
 	bot_weight		40
@@ -331,9 +330,10 @@ ability swtor_force_camouflage_knight
 	wheel			special
 
 	recovery_ms		0		nicjk
-	anim_hand		both
-	anim_cast_speed	12
-	anim_cast		BOTH_S5_S1_T_
+	anim_cast		BOTH_FORCEPULL
+	anim_cast_from	90
+	anim_cast_speed	60
+	anim_hand		left
 	cast_ms			351		src
 	cooldown_ms		45000	src
 	global_ms		0		src
@@ -413,4 +413,7 @@ visual swtor_saber_reflect_knight
 	target			"abilities/jedi_knight/jk_guardian_saber_reflect"
 	arc				"abilities/jedi_knight/jk_guardian_saber_reflect_projectile"
 	sound			caster "Play_jk_saber_reflect"
+	also			release "abilities/jedi_knight/jk_saberward_saber_flare" 637 self stop 1400
+	sound			caster "play_weapon_lightsaber_awesomeness_right" 300
+	sound			caster "play_weapon_lightsaber_awesomeness_left" 1067
 }

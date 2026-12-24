@@ -34,37 +34,39 @@ static const char *ServerString( int index )
 	return ofs ? cl.gameState.stringData + ofs : "";
 }
 
-#define COMMON_START	"swtor_"		// (as in bg_expforce.c: '~' stands for it)
-#define COMMON_LENGTH	6
+#define LONGEST_NAME	48			// EXPFORCE_ID of bg_expforce.h
+#define MAX_SHARED		25			// (as there)
 
-/* the names in the order of their numbers, from 1. With id: the number of that one, 0 = none */
+/* The names in the order of their numbers, from 1. With id: the number of that one, 0 = none. A capital at the beginning says how many
+   characters a name has in common with the one before it, the first of each string is whole (ShortName in bg_expforce.c) */
 static int Names( const char *id )
 {
 	int number = 0;
 
 	for ( int part = 1; part < MAX_NICJK_EXPFORCE; part++ )
 	{
-		const char *p = ServerString( CS_NICJK_EXPFORCE + part );
+		const char	*p = ServerString( CS_NICJK_EXPFORCE + part );
+		char		name[LONGEST_NAME] = "";
+
 		while ( *p )
 		{
 			const int	len = (int)strcspn( p, " " );
-			const bool	brief = *p == '~';
-			const char	*rest = brief ? p + 1 : p;
-			const int	restLen = brief ? len - 1 : len;
 			if ( len > 0 )
 			{
+				int shared = *p - 'A';
+				if ( shared < 1 || shared > MAX_SHARED || shared > (int)strlen( name ) )
+				{
+					shared = 0;
+				}
+				Com_sprintf( name + shared, sizeof( name ) - shared, "%.*s", shared ? len - 1 : len, shared ? p + 1 : p );
 				number++;
 				if ( !id )
 				{
-					Com_Printf( "%3d %s%.*s\n", number, brief ? COMMON_START : "", restLen, rest );
+					Com_Printf( "%3d %s\n", number, name );
 				}
-				else if ( !brief || !Q_stricmpn( id, COMMON_START, COMMON_LENGTH ) )
+				else if ( !Q_stricmp( id, name ) )
 				{
-					const char *own = brief ? id + COMMON_LENGTH : id;
-					if ( !Q_stricmpn( own, rest, restLen ) && !own[restLen] )
-					{
-						return number;
-					}
+					return number;
 				}
 			}
 			p += len;

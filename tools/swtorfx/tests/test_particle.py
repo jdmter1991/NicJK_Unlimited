@@ -606,6 +606,20 @@ class Moves(unittest.TestCase):
             f = self.frames([self.part()], None, dict(EmitFrequency="999"), how)
             self.near(f[1.0]["sprites"][0], (0, 0, -1), 0.005)
 
+    def test_motion_is_a_speed(self):
+        # "falling dust" has nothing else that would let it fall. Drag does not take it, and one that looks where it flies turns with it
+        for linked in ("true", "false"):
+            for more, place in ((dict(Motion="(0,-0.5,0)"), (0, -0.5, 0)), (dict(Motion="(0,-0.5,0)", Drag="1"), (0, -0.5, 0)),
+                                (dict(Motion="(0,-0.5,0)", Trajectory="(1,0,0)"), (1, -0.5, 0)),
+                                (dict(Motion="[0:(0,0,0):L][1:(1,0,0):L]O"), (0.5, 0, 0)),
+                                (dict(Motion="[0:(1,0,0):L][0.5:(1,0,0):I][0.5:(-1,0,0):L][1:(-1,0,0):L]O"), (0, 0, 0))):
+                f = self.frames([self.part()], None, dict(EmitFrequency="999", LinkChildren=linked), dict(LifeSpan="1.001", **more))
+                np.testing.assert_allclose(f[1.0]["sprites"][0][5], place, atol=0.04, err_msg=str((linked, more)))
+                self.assertLess(max(math.dist(f[a]["sprites"][0][5], f[b]["sprites"][0][5]) for a, b in ((0.25, 0.3), (0.5, 0.55), (0.75, 0.8))), 0.06)
+        f = self.frames([self.part()], None, dict(EmitFrequency="999"), dict(LifeSpan="9", Motion="(1,0,0)", AlignToTrajectory="true"))
+        g = self.frames([self.part()], None, dict(EmitFrequency="999"), dict(LifeSpan="9", Trajectory="(1,0,0)", AlignToTrajectory="true"))
+        self.assertEqual(f[0.5]["sprites"], g[0.5]["sprites"])
+
     def test_the_motion_of_a_particle_moves_all_of_it(self):
         # a circle on top of its way: its ribbon's head and what it carries are where the particle is seen
         self.more = {"kid": {**EMIT, "LinkChildren": "true", "EmitSpec": "/art/fx/particles/seen.prt"}, "seen": {**BIT, "LifeSpan": "0.11", "Size2D": "3"}}
@@ -622,10 +636,10 @@ class Moves(unittest.TestCase):
                 np.testing.assert_allclose([(points[0][i] + points[0][i + 3]) / 2 for i in range(3)], own, atol=1e-4)
                 self.assertTrue(kid)
                 np.testing.assert_allclose(kid, [own] * len(kid), atol=1e-4)
-                self.assertAlmostEqual(math.hypot(own[0] - 1, own[1]), 0.2, delta=0.06)
-                seen.add(tuple(round(x, 2) for x in own[:2]))
+                self.assertLess(math.hypot(own[0] - 1, own[1]), 0.05)                                       # 0.2 per second, round in 0.4 s
+                seen.add(tuple(round(x, 3) for x in own[:2]))
             wide = [(p[0] + p[3]) / 2 for p in points]
-            self.assertGreater(max(wide) - min(wide), 0.1)                                                      # the ribbon goes round as well
+            self.assertGreater(max(wide) - min(wide), 0.01)                                                      # the ribbon goes round as well
         self.assertGreater(len(seen), 3)
 
     def test_the_target_of_an_effect_that_a_particle_starts(self):
@@ -856,6 +870,21 @@ ERODE = [dict(TextureName2=r"\art\fx\texture\y.dds", AlphaTestReference=a, Alpha
     ("[0:0:L][1:1:L]O", "0.5", {}), ("0.1", "", {}), ("0.3", "x", dict(RowSize="8", ColumnSize="4")), ("0", "0.0305", dict(TextureNumber="3")), ("", "0.5", {}), ("0.5", "1", SOFT[0]))]
 
 
+# smoke and dust get a short soft edge of our own: those with True
+HAZE = [({"DestBlend": "D3DBLEND_INVSRCALPHA", "TextureName": "art\\fx\\texture\\" + name, **more}, on) for name, more, on in (
+    ("smoke\\8x8_Smoke.dds", {}, True), ("debris\\2x2_fx_dirt_blast_bw.dds", {}, True), ("smoke\\bw_2x2_rocks.dds", {}, False),
+    ("a\\dust.dds", dict(DestBlend="D3DBLEND_ONE"), False), ("a\\dust.dds", dict(OrientationAxis="NONE"), False), ("a\\dust.dds", dict(AlignToTrajectory="true"), False),
+    ("a\\dust.dds", dict(UseSoftParticles="false"), True), ("a\\dust.dds", ERODE[0], False), ("a\\dust.dds", dict(SOFT[4]), False))]
+
+
+# and glows that are wider than a man
+WIDE = [(kw, on) for kw, on in (
+    (dict(Size2D="0.4"), True), (dict(Size2D="0.39"), False), (dict(Size2D="[0:0.1:L][1:2.6:L]O;0.6"), True), (dict(Size2D="<0.1,0.5>"), True), (dict(Size2D="<0.5,0.1>"), True),
+    (dict(Size2D="[0:<0.1,0.2>:L][1:0:L]O"), False), (dict(Size2D="2", OrientationAxis="Z"), False), (dict(Size2D="2", AlignToTrajectory="true"), False),
+    (dict(Size2D="2", SourceBlend="D3DBLEND_ONE"), False), (dict(Size2D="2", DestBlend="D3DBLEND_INVSRCALPHA"), False), (dict(ERODE[0], Size2D="2"), False),
+    (dict(SOFT[4], Size2D="2"), False), (dict(Size2D="2x"), False), (dict(Size2D=""), False))]
+
+
 class Materials(unittest.TestCase):
     def test_the_clock_of_the_models(self):
         # the game clears its refdef and draws the effects before it writes the time into it: read there, every moving texture stands still
@@ -874,7 +903,7 @@ class Materials(unittest.TestCase):
     @unittest.skipUnless(TOOL, "SWFX_TOOL is not set")
     def test_same_names_in_the_core(self):
         cases = [("/a.prt", particle(BIT, **kw)) for kw in ({}, dict(UseParticleHueing="true", ParticleHueColors=" [0:#0,0,0,1:L][1:#1,0,0,1:L]O "),
-                 dict(BloomMode="FULLBASE_MEDIUM", BackFace="false"), dict(DestBlend="D3DBLEND_INVSRCALPHA", TextureName="Art/FX/y.PSD"), dict(SourceBlend="D3DBLEND_ONE"), *SOFT, *ERODE, RIBBON,
+                 dict(BloomMode="FULLBASE_MEDIUM", BackFace="false"), dict(DestBlend="D3DBLEND_INVSRCALPHA", TextureName="Art/FX/y.PSD"), dict(SourceBlend="D3DBLEND_ONE"), *SOFT, *ERODE, *(x for x, on in HAZE), *(x for x, on in WIDE), RIBBON,
                  dict(RIBBON, DestBlend="D3DBLEND_INVSRCALPHA"), dict(RIBBON, SourceBlend="D3DBLEND_ONE"), dict(RIBBON, SourceBlend="D3DBLEND_ZERO", DestBlend="D3DBLEND_ZERO"),
                  dict(RIBBON, TrailTexture="", BackFace="false", UseParticleHueing="true", ParticleHueColors="[0:#0,0,0,1:L][1:#1,0,0,1:L]O"), dict(RIBBON, TrailDecay="0"),
                  *(dict(RIBBON, TrailDecay=d) for d in ("<0.1,0.2,1,0>", "<-0.02,0.1,1,0.167>", "[0:1:L][1:0:L]O;1", "", "-1", "0.5x", "P(1)<1,2>")))]
@@ -905,10 +934,12 @@ class Materials(unittest.TestCase):
 
     def test_soft_particles(self):
         """The same picture twice: the second with the word that only a renderer with soft particles knows. Those that are not soft have the same text as ever."""
-        plain = pack.of_particle(prt.Prt(particle(BIT)))
-        of = lambda kw: pack.softness(prt.Prt(particle(BIT, **kw)))
+        plain = pack.of_particle(prt.Prt(particle(dict(BIT, Size2D="0.1"))))
+        of = lambda kw: pack.softness(prt.Prt(particle(dict(BIT, Size2D="0.1"), **kw)))
         self.assertEqual([of(x) for x in SOFT], [(2000, 1000), (3000, 2000), (15, 580), (50000, 2000), None, None, None, (50000, 10)])
         self.assertIsNone(of({}))
+        self.assertEqual([of(x) for x, on in HAZE], [(400, 1000) if on else None for x, on in HAZE])
+        self.assertEqual([of(x) for x, on in WIDE], [(800, 1000) if on else None for x, on in WIDE])
         text = pack.shader(plain, soft=(2000, 1000))
         self.assertIn("\tcull\ttwosided\n\tq3map_nicSoft 124 1\n\t{\n", text)
         self.assertEqual(text.replace("\tq3map_nicSoft 124 1\n", "").replace("_s2000_1000", ""), pack.shader(plain))
@@ -918,7 +949,7 @@ class Materials(unittest.TestCase):
         have = {"/art/fx/texture/x.dds": im.getvalue()}
         for i, kw in enumerate(({}, SOFT[0], SOFT[1])):                                                     # one picture, one plain material, two soft ones
             have[f"/art/fx/fxspec/x{i}.fxspec"] = effect(emitters=[item("e", _fxResourceName=f"/art/fx/particles/bit{i}.prt")])
-            have[f"/art/fx/particles/bit{i}.prt"] = particle(BIT, **kw)
+            have[f"/art/fx/particles/bit{i}.prt"] = particle(dict(BIT, Size2D="0.1"), **kw)
         def text(*which):
             p = pack.Pack(have.get, "t")
             for i in which:

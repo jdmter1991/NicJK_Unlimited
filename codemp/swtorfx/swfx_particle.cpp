@@ -55,6 +55,15 @@ enum Field { F_LIFE = 1, F_SPEED, F_ROLL, F_SPIN, F_TURN, F_SIZE, F_SX, F_SY, F_
 	F_WEAPON = F_TRAIL + 9,
 	F_ERODE = F_WEAPON + 16, F_AIM };
 
+// The speed that its file adds at an age, which drag does not take: a Trajectory that changes, and Motion. In the directions it was born with.
+static bool Driven( const Prt *w, float age, float life, uint32_t seed, Vec3 &v ) {
+	Vec3		m;
+	const bool	drives = w->trajectory.Moves() && Vec( w->trajectory, age, life, Mix( seed, F_TRAJ ), v );
+	if ( !Vec( w->motion, age, life, Mix( seed, F_MOTION ), m ) ) return drives;
+	v = drives ? Add( v, m ) : m;
+	return true;
+}
+
 struct Instance::Bit {
 	Vec3		pos, vel;						// in the emitter's space when it is linked, else in the world
 	Frame		at;								// where it was born: for sprites and models that keep their direction
@@ -64,7 +73,7 @@ struct Instance::Bit {
 	uint32_t	seed;
 	float		roll, spin;
 	Vec3		turn, spin3;
-	Vec3		way;							// where it flew last, in the space of vel: vel and a Trajectory that changes
+	Vec3		way;							// where it flew last, in the space of vel: vel and what Driven adds
 	uint32_t	child;							// the emitter that it carries, or 0
 	struct Piece { ticks_t at; Vec3 pos; Frame f; };
 	std::vector<Piece> path;					// oldest first, for the ribbon
@@ -780,7 +789,7 @@ bool Instance::Birth( Source &s, ticks_t when, const Frame &at, const Vec3 &spee
 		if ( def && def->momentum ) b.vel = Add( b.vel, speed );
 	}
 	b.way = b.vel;
-	if ( what->trajectory.Moves() && Vec( what->trajectory, 0, b.life, Mix( id, F_TRAJ ), t ) ) b.way = Add( b.way, def && def->linked ? t : Turn( at, Each( t, s.space ) ) );
+	if ( Driven( what, 0, b.life, id, t ) ) b.way = Add( b.way, def && def->linked ? t : Turn( at, Each( t, s.space ) ) );
 	b.child = 0;
 	s.bits.push_back( b );
 	if ( what->childEmitter ) Carry( s, when );
@@ -883,12 +892,9 @@ void Instance::Step( Source &s, ticks_t from, ticks_t to ) {
 }
 
 // ---------------------------------------------------------------- particles
-// Where a particle is in the world: its Motion moves its picture, its ribbon and what it carries. on: where its emitter is, for one that goes along.
+// Where a particle is in the world. on: where its emitter is, for one that goes along.
 Vec3 Instance::Bit::Where( const Source &s, const Frame &on ) const {
-	const bool	linked = s.Linked();
-	Vec3		p = pos, m;
-	if ( Vec( s.what->motion, Sec( last - born ), life, Mix( seed, F_MOTION ), m ) ) p = Add( p, linked ? m : Turn( at, Each( m, space ) ) );
-	return linked ? on.Point( Each( p, s.space ) ) : p;
+	return s.Linked() ? on.Point( Each( pos, s.space ) ) : pos;
 }
 
 // The same with its own directions.
@@ -989,7 +995,7 @@ void Instance::Fly( Source &s, Bit &b, ticks_t to ) {
 		if ( pull ) b.vel = linked ? Add( b.vel, Vec3( s.at.ax.y * pull, s.at.ay.y * pull, s.at.az.y * pull ) ) : Add( b.vel, Vec3( 0, pull, 0 ) );
 		if ( drag > 0 ) b.vel = Mul( b.vel, expf( -drag * tuning.dragRate * dt ) );
 		Vec3 v = b.vel, t;
-		if ( w->trajectory.Moves() && Vec( w->trajectory, age, b.life, Mix( b.seed, F_TRAJ ), t ) ) v = Add( v, linked ? t : Turn( b.at, Each( t, b.space ) ) );
+		if ( Driven( w, age, b.life, b.seed, t ) ) v = Add( v, linked ? t : Turn( b.at, Each( t, b.space ) ) );
 		b.pos = Add( b.pos, Mul( v, dt ) );
 		if ( Dot( v, v ) > 1e-12f ) b.way = v;
 		b.roll += ( w->spin2d.Moves() ? w->spin2d.Num( age, b.life, Mix( b.seed, F_SPIN ), 0 ) : b.spin ) * dt;

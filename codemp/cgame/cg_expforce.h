@@ -11,6 +11,7 @@ int			CG_ExpForce_Selected( void );			// 0 = none
 void		CG_ExpForce_Choose( int net );
 qboolean	CG_ExpForce_StateKnown( void );			// the server said which powers he may use
 int			CG_ExpForce_Permission( int net );		// EFP_..., EFP_OK when not known
+qboolean	CG_ExpForce_Parried( int ms );		// he parried within this time
 int			CG_ExpForce_CooldownLeft( int net );
 float		CG_ExpForce_CooldownPart( int net );
 int			CG_ExpForce_Uses( int net );
@@ -19,6 +20,15 @@ void		CG_ExpForce_Icon( int net, float x, float y, float size, float alpha );	//
 void		CG_ExpForceState_f( void );
 void		CG_ExpForce_ShareState( void );
 qboolean	CG_ExpForce_ShowsHit( int entity );		// a hit just now that is SWTOR's to show
+
+// both sabers of a fighter on their way out and back
+typedef struct xfThrow_s {
+	int		caster, carrier;
+	int		start, out, back;	// ms: when they left, how long out, how long back
+	vec3_t	from, to;
+	float	tilt;				// degrees that their spin leans over
+} xfThrow_t;
+const xfThrow_t	*CG_ExpForce_Thrown( int entity );	// NULL: they are in his hands
 
 // cg_expforce_ui.c
 void		CG_ExpForce_DrawExtras( void );

@@ -422,6 +422,17 @@ static int Find( const Word *w, const std::string &s, int otherwise, const char 
 	return otherwise;
 }
 
+// Smoke, dust and the like by the name of the picture. Our own addition: such a puff gets a short soft edge where its file has none, else
+// the floor cuts it off in a straight line (docs/swtorfx.md). tools/swtorfx/pack.py has the same rule.
+static bool Haze( const std::string &texture ) {
+	static const char *const words[] = { "smoke", "dust", "fog", "steam", "cloud", "mist", "dirt_blast" };
+	const size_t slash = texture.rfind( '/' );
+	for ( size_t i = 0; i < sizeof( words ) / sizeof( words[0] ); i++ ) {
+		if ( texture.find( words[i], slash == std::string::npos ? 0 : slash ) != std::string::npos ) return true;
+	}
+	return false;
+}
+
 bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 	Table		t;
 	std::string	lines;
@@ -550,6 +561,11 @@ bool Prt::Parse( const char *text, size_t len, std::string &error ) {
 		range.Parse( Get( t, "AlphaThresholdRange" ).c_str(), NULL );
 		const double r = floor( range.Num( 0, 1, 0, 0 ) * 1000.0 + 0.5 );
 		erodeMaterial = material + "_e" + ImageKey( TexturePath( Get( t, "TextureName2" ) ), "" ) + "_" + std::to_string( r > 0 && r < 1e6 ? (int)r : 0 );
+	}
+	if ( !material.empty() && !soft && erodeMaterial.empty() && facing == FA_CAMERA && src == BL_SRCALPHA && dst == BL_INVSRCALPHA && Haze( texture ) ) {
+		softMaterial = material + "_s400_1000";
+	} else if ( !material.empty() && !soft && erodeMaterial.empty() && facing == FA_CAMERA && src == BL_SRCALPHA && dst == BL_ONE && size.Most() >= 0.4f ) {
+		softMaterial = material + "_s800_1000";		// (a glow that is wider than a man: the same line)
 	}
 	if ( trail && type == PT_BILLBOARD ) {
 		static const char *const edges[2][2] = { { "TrailVertex1", "TrailVertex2" }, { "SecondaryTrailVertex1", "SecondaryTrailVertex2" } };

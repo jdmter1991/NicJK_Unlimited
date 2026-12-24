@@ -72,6 +72,8 @@ static const swPower_t powers[] = {
 	{ "swtor_volt_rush",				{ NULL, NULL, "fp_volt_rush_1" }, 433 },				// inferred
 	{ "swtor_force_scream",				{ NULL, NULL, "cb_buff_frenzy" }, 321 },
 	{ "swtor_disruption",				{ NULL, NULL, "fp_1h_elect_instant_right_4" }, 267 },
+	{ "swtor_dual_saber_throw",			{ "cb_2saber_throw_start_01", "cb_2saber_throw_loop_01", "cb_2saber_throw_end_01" }, 100 },	// its strike is the catch
+	{ "swtor_twin_saber_throw",			{ "cb_2saber_throw_start_02", "cb_2saber_throw_loop_02", "cb_2saber_throw_end_02" }, 200 },
 	// more of them, by tools of the work folder from the same records
 	{ "swtor_force_breach",               { NULL, NULL, "cb_buff_benevolence_end" }, 467 },
 	{ "swtor_force_breach_combat",        { NULL, NULL, "cb_buff_benevolence_end" }, 467 },
@@ -89,9 +91,9 @@ static const swPower_t powers[] = {
 	{ "swtor_healing_trance",             { "cb_buff_rejuvenate_start", "cb_buff_rejuvenate_loop", NULL, "fp_2h_elect_drain_end" } },
 	{ "swtor_force_slow_consular",        { NULL, NULL, "cb_buff_force_slow_01" }, 667 },
 	{ "swtor_telekinetic_blitz",          { NULL, NULL, "fp_power_surge_1" }, 467 },
-	{ "swtor_discharge",                  { NULL, NULL, "cb_pole_sp2_attack_right_9" }, 533 },
-	{ "swtor_discharge_dark",             { NULL, NULL, "cb_pole_sp2_attack_right_9" }, 533 },
-	{ "swtor_discharge_surge",            { NULL, NULL, "cb_pole_sp2_attack_right_9" }, 533 },
+	{ "swtor_discharge",                  { NULL, NULL, "fp_force_wave" }, 335 },
+	{ "swtor_discharge_dark",             { NULL, NULL, "fp_force_wave" }, 335 },
+	{ "swtor_discharge_surge",            { NULL, NULL, "fp_force_wave" }, 335 },
 	{ "swtor_ball_lightning",             { NULL, NULL, "fp_pole_spin_blast_01" }, 133 },
 	{ "swtor_lightning_bolt",             { "fp_burst_enter_01", "fp_burst_loop_01", "fp_burst_exit_01" }, 367 },
 	{ "swtor_lightning_flash",            { NULL, NULL, "fp_1h_elect_instant_right_5" }, 433 },
@@ -138,7 +140,7 @@ static const swPower_t powers[] = {
 	{ "swtor_force_camouflage_knight",    { NULL, NULL, "cb_buff_feint" }, 351 },
 	{ "swtor_saber_reflect_knight",       { NULL, NULL, "cb_buff_saber_reflect_01" }, 330 },
 	// the scenes of Valkorion: pieces of the animations of the conversations
-	{ "valkorion_tutaminis",              { "cine_ward_start", "cine_ward_loop", NULL, "cine_ward_end" } },
+	{ "valkorion_tutaminis",              { "cine_hand_start", "cine_hand_loop", NULL, "cine_hand_end" } },
 	{ "valkorion_lightning",              { "cine_lightning_start", "cine_lightning_loop", NULL, "cine_lightning_end" } },
 	{ "valkorion_power_wave",             { NULL, NULL, "cine_thrust" }, 1050 },
 	{ "valkorion_implosion",              { NULL, NULL, "cine_explosion" }, 3700 },
@@ -174,6 +176,33 @@ static const swPower_t powers[] = {
 	{ "valkorion_electrocution",          { NULL, NULL, "fp_1h_elect_instant_right_1" }, 229 },
 	{ "valkorion_project_tree",           { "cine_brace_start", "cine_brace_loop", "cine_thrust" }, 1050 },
 	{ "valkorion_project_stalactite",     { "cine_brace_start", "cine_brace_loop", "cine_thrust" }, 1050 },
+	// SWTOR's opponents
+	{ "swtor_npc_force_storm",            { "fp_lightning_storm_start", "fp_lightning_storm_loop", NULL, "fp_lightning_storm_end" } },
+	{ "swtor_npc_force_storm_stay",       { NULL, "fp_1h_elect_charge_right_1", "fp_1h_elect_instant_right_1" }, 229 },
+	{ "swtor_npc_shockwave",              { "fp_2h_elect_drain_start", "fp_2h_elect_drain_loop", "fp_2h_elect_drain_end" } },
+	{ "swtor_npc_shockwave_light",        { "fp_force_lift_start", "fp_force_lift_loop", "cb_buff_gather_strength" } },
+	{ "swtor_npc_force_shield",           { NULL, NULL, "cb_buff_unleash" }, 831 },
+	{ "swtor_npc_blastwave",              { "fp_2h_elect_drain_start", "fp_2h_elect_drain_loop", "fp_1h_elect_instant_right_1" }, 229 },
+	{ "swtor_npc_blink",                  { NULL, NULL, "cb_saber_blink_teleport_01" }, 133 },
+	{ "swtor_npc_force_slam",             { NULL, NULL, "fp_force_slam_1" }, 933 },
+	{ "swtor_npc_force_blast",            { "fp_1h_tele_cast_right_start_1", "fp_1h_tele_cast_right_loop_1", "fp_1h_tele_cast_right_end_1" }, 267 },
+	{ "swtor_npc_death_field",            { NULL, "fp_1h_elect_charge_right_2", "cb_buff_consumption_exit" }, 344 },
+	// with a lit saber
+	{ "swtor_ravage",                     { NULL, NULL, "cb_saber_ravage_whole" }, 233 },
+	{ "swtor_retaliation",                { NULL, NULL, "cb_saber_sp1_attack_right_5" }, 502 },
+	{ "swtor_furious_strike",             { NULL, NULL, "cb_saber_sp1_attack_right_9" }, 433 },
+	{ "swtor_obliterate",                 { NULL, NULL, "cb_saber_charge_4" }, 661 },
+	{ "swtor_impale",                     { NULL, NULL, "cb_saber_sp2_attack_right_13" }, 807 },
+	{ "swtor_shatter",                    { NULL, NULL, "cb_saber_sp2_attack_right_4" }, 672 },
+	{ "swtor_vengeful_slam",              { NULL, NULL, "cb_saber_360_smash_01" }, 633 },
+	{ "swtor_blade_barrage",              { NULL, NULL, "cb_saber_blade_barrage_whole" }, 233 },
+	{ "swtor_riposte",                    { NULL, NULL, "cb_saber_sp1_attack_right_5" }, 502 },
+	{ "swtor_zealous_leap",               { NULL, NULL, "cb_saber_charge_3" }, 651 },
+	{ "swtor_overhead_slash",             { NULL, NULL, "cb_saber_sp2_attack_right_2" }, 706 },
+	{ "swtor_plasma_brand",               { NULL, NULL, "cb_saber_sp2_attack_right_4" }, 672 },
+	{ "swtor_vigilant_thrust",            { NULL, NULL, "cb_saber_360_smash_02" }, 633 },
+	{ "swtor_blade_storm",                { NULL, NULL, "cb_saber_crit_attack_right_1" }, 648 },
+	{ "swtor_force_exhaustion",           { NULL, NULL, "fp_1h_elect_instant_right_4" }, 267 },
 };
 
 enum { SW_CASTS, SW_HOLDS, SW_NUM };		// what he does, and what holds him
@@ -716,7 +745,7 @@ static void Times( swCast_t *c, const entityState_t *es, const expForceDef_t *d 
 		return;
 	case EFS_CAST:
 		c->start = time;
-		c->strike = time + Com_Clampi( 0, 60000, es->pos.trDuration ) + d->releaseMs;
+		c->strike = time + Com_Clampi( 0, 60000, es->pos.trDuration ) + d->releaseMs + ( d->saber == EFR_THROW ? d->flightMs + d->returnMs : 0 );
 		c->timed = qtrue;
 		break;
 	case EFS_RELEASE:
@@ -738,6 +767,11 @@ static void Times( swCast_t *c, const entityState_t *es, const expForceDef_t *d 
 			c->start = c->channel ? time : time - windUp;
 			c->strike = time;
 			c->timed = windUp > 0 ? qtrue : qfalse;
+		}
+		if ( d->saber == EFR_THROW && es->eventParm == EFS_TRAVEL )
+		{	// his last clip catches them: that is its strike
+			c->strike = time + es->pos.trDuration + d->returnMs;
+			c->timed = qtrue;
 		}
 		if ( c->channel && es->eventParm != EFS_CHANNEL && !c->ended )
 		{

@@ -355,6 +355,7 @@ void SaberUpdateSelf(gentity_t *ent)
 		//RWW ADDED 7-19-03 END
 		g_entities[ent->r.ownerNum].health < 1 ||
 		BG_SabersOff( &g_entities[ent->r.ownerNum].client->ps ) ||
+		ExpForce_SabersAway( &g_entities[ent->r.ownerNum] ) ||	// NicJK: both are thrown (g_expforce.c)
 		(!g_entities[ent->r.ownerNum].client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] && g_entities[ent->r.ownerNum].s.eType != ET_NPC))
 	{ //owner is not using saber, spectating, dead, saber holstered, or has no attack level
 		ent->r.contents = 0;
@@ -6482,8 +6483,22 @@ static QINLINE qboolean CheckThrownSaberDamaged(gentity_t *saberent, gentity_t *
 		VectorSubtract(saberent->r.currentOrigin, ent->client->ps.origin, vecsub);
 		veclen = VectorLength(vecsub);
 
-		if (veclen < Q_max(dist, ExpForce_RepelRadius(ent)))
-		{ //within range (NicJK: or at the bubble around him)
+		if (veclen < Q_max(dist, ExpForce_RepelRadius(ent)) && ExpForce_RepelRadius(ent))
+		{ // NicJK: at the bubble around him (g_expforce.c) it bounces off. Only a wall is in the way, not his own blade
+			trace_t	wall;
+
+			trap->Trace(&wall, saberent->r.currentOrigin, NULL, NULL, ent->client->ps.origin, saberent->s.number, MASK_SOLID, qfalse, 0, 0);
+			if (wall.fraction == 1 && ExpForce_Repels(ent, saberOwner))
+			{
+				if (!returning)
+					thrownSaberTouch(saberent, saberent, NULL);
+				saberOwner->client->ps.saberAttackWound = level.time + 500;
+				return qfalse;
+			}
+		}
+
+		if (veclen < dist)
+		{ //within range
 			trace_t tr;
 
 			JP_Trace(&tr, saberent->r.currentOrigin, NULL, NULL, ent->client->ps.origin, saberent->s.number, MASK_SHOT, qfalse, 0, 0); //ayy, JP_Trace here fucks up saberblocking of saberthrows in force duels.
@@ -6492,14 +6507,7 @@ static QINLINE qboolean CheckThrownSaberDamaged(gentity_t *saberent, gentity_t *
 
 			if (tr.fraction == 1 || tr.entityNum == ent->s.number)
 			{ //Slice them
-				if (ExpForce_Repels(ent, saberOwner))
-				{ // NicJK: it bounces off his ward (g_expforce.c)
-					if (!returning)
-						thrownSaberTouch(saberent, saberent, NULL);
-					saberOwner->client->ps.saberAttackWound = level.time + 500;
-					return qfalse;
-				}
-				else if (!saberOwner->client->ps.isJediMaster && WP_SaberCanBlock(ent, tr.endpos, 0, MOD_SABER, qfalse, 999))
+				if (!saberOwner->client->ps.isJediMaster && WP_SaberCanBlock(ent, tr.endpos, 0, MOD_SABER, qfalse, 999))
 				{ //they blocked it
 					WP_SaberBlockNonRandom(ent, tr.endpos, qfalse);
 
@@ -10561,6 +10569,11 @@ int WP_SaberCanBlock(gentity_t* self, vec3_t point, int dflags, int mod, qboolea
 
 	if ( manual )
 		g_manualBlockFail[0]++;	// checks made while the block was held
+
+	if (ExpForce_SabersAway(self))
+	{ // NicJK: he has thrown both (g_expforce.c)
+		return 0;
+	}
 
 	if (g_jk2_102sabersystem.integer)
 	{ // JK2 1.02 saber system: the 1.02 random block table (also for projectiles and thrown sabers)

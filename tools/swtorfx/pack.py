@@ -60,6 +60,18 @@ class Material(NamedTuple):
         return text_key(f"{self.texture}|{self.hue}")
 
 
+def no_blade_trails(g: graph.Graph) -> int:
+    """The trails that SWTOR draws behind a lit blade never start: a saber of the game has its own. Everything else of the effect stays,
+    and so do the numbers of the nodes. Trails on arms, legs and what flies are no such trails."""
+    n = 0
+    for e in g.nodes:
+        if (e.kind == "emitter" and (e.value("_fxAttachBone") or "").lower().startswith("fx_saber") and e.ref("_fxAttachTo")[0] in ("CASTER", "TARGET")
+                and "trail" in re.split(r"[\\/]", (e.value("_fxResourceName") or "").lower())[-1]):
+            e.start = graph.When("NEVER", 0, ())
+            n += 1
+    return n
+
+
 def text_key(s: str) -> str:
     return "%016x" % int(tor.hashes([s.encode("latin-1", "replace")])[0])
 
@@ -99,11 +111,44 @@ def of_particle(p: prt.Prt) -> Optional[Material]:
                     p.text("BloomMode") not in ("", "NONE"), _true(p.text("BackFace"), True))
 
 
+HAZE = ("smoke", "dust", "fog", "steam", "cloud", "mist", "dirt_blast")
+
+
+def _haze(p: prt.Prt) -> bool:
+    """Smoke, dust and the like by the name of the picture. Our own addition: such a puff gets a short soft edge where its file has none,
+    else the floor cuts it off in a straight line (docs/swtorfx.md). Prt::Parse in codemp/swtorfx has the same rule."""
+    m = of_particle(p)
+    return bool(m and (m.src, m.dst) == ("SRCALPHA", "INVSRCALPHA") and p.text("OrientationAxis") in ("", "XYZ")
+                and not _true(p.text("AlignToTrajectory"), False) and any(w in m.texture.rsplit("/", 1)[-1] for w in HAZE))
+
+
+def _most(v) -> float:
+    """The largest first number that a value can give, as Value::Most in codemp/swtorfx."""
+    if v is None:
+        return 0
+    if v[0] == "vec":
+        return _most(v[1][0])
+    if v[0] == "curve":
+        return max(_most(x[1]) for x in v[2])
+    return max(v[1]) if v[0] == "rand" else v[1] if v[0] == "num" else 0
+
+
+def _wide_glow(p: prt.Prt) -> bool:
+    """A glow that is wider than a man, without a soft edge of its own: the floor cuts it off as it does smoke. Prt::Parse has the same rule."""
+    m = of_particle(p)
+    if not m or (m.src, m.dst) != ("SRCALPHA", "ONE") or p.text("OrientationAxis") not in ("", "XYZ") or _true(p.text("AlignToTrajectory"), False):
+        return False
+    try:
+        return _most(values.parse(p.text("Size2D"))) >= 0.4
+    except values.ValueSyntax:
+        return False
+
+
 def softness(p: prt.Prt) -> Optional[Tuple[int, int]]:
     """How a billboard fades where it meets a surface: SoftParticle_MaxDepth in 100000ths and its sharpness in 1000ths, or None.
     Without a number it has what the client's own shader begins with."""
     if not _true(p.text("UseSoftParticles"), False):
-        return None
+        return None if erosion(p) else (400, 1000) if _haze(p) else (800, 1000) if _wide_glow(p) else None
     depth, sharp = _float(p.text("SoftParticle_MaxDepth"), 0.03), _float(p.text("SoftParticle_Sharpness"), 2)
     depth, sharp = math.floor(depth * 100000 + 0.5), math.floor(sharp * 1000 + 0.5)
     return (depth, sharp) if 0 < depth < 1e7 and 0 < sharp < 1e6 else None
@@ -115,7 +160,9 @@ def soft_name(m: Material, soft: Tuple[int, int]) -> str:       # the same as Pr
 
 def erosion(p: prt.Prt) -> Optional[Tuple[str, int, int, int]]:
     """What dissolves a billboard over its life (AlphaTestReference): the second picture, the width of the edge in 1000ths, columns and rows of the first one."""
-    if not p.text("TextureName2").strip() or not p.text("AlphaTestReference").strip() or softness(p) or not of_particle(p):
+    if not p.text("TextureName2").strip() or not p.text("AlphaTestReference").strip() or not of_particle(p):
+        return None
+    if _true(p.text("UseSoftParticles"), False) and softness(p):
         return None
     width = re.sub(r"^\[[^:]*:", "", p.text("AlphaThresholdRange").strip())            # one that changes: as at birth
     r = math.floor(_float(width, 0) * 1000 + 0.5)
@@ -339,6 +386,7 @@ class Pack:
                     self.model(prt.Prt(d, p).text("GrannyFileName"), p)
             elif f.kind == "fxspec" and p not in c.bad:
                 g = graph.build(FxSpec(d, p))
+                no_blade_trails(g)
                 self.files[base + ".swfx"] = graph.to_text(g)
                 if self.source:
                     self.files[base + ".fxspec"] = d

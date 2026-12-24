@@ -1,0 +1,440 @@
+// NicJK: what the Sith Warrior does with a lit saber, as expanded Force powers (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
+// In mode 1 the class's points (Rage) are not there: only the cooldown holds it back.
+
+ability swtor_ravage
+{
+	name			"Ravage"
+	source			"abl.sith_warrior.ravage" 16140910037834900133
+	provenance		"the hidden effect strikes at ticks 1, 3 and 7 of 0.1 s; the times here are the notes of the animation. The hits of a second saber and the root of a talent are left out"
+	visual			swtor_ravage
+
+	kind			instant
+	target			enemy
+	power			speed
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			damage
+	saber			strike
+
+	cast_ms			233		src	// note 12 of its animation
+	recovery_ms		400		nicjk	// from the last blow on
+	cooldown_ms		18000	src
+	range			96		nicjk	// a lit blade reaches about there
+	arc				270		src
+	aim				40		nicjk
+	move			still	nicjk	// BaseJKA holds him in this animation anyway, JK2 1.02 does not
+	saber_block		1		nicjk
+
+	cost			30		nicjk
+	hits			"8@0 8@300 14@967" nicjk	// the times: src, the other two notes of its animation (0.533 and 1.2 s)
+
+	mode 1
+	{
+		range		124		calc	// 0.4 of a unit
+		cost		0		src
+		hits		"7@0 6@300 13@967" calc	// 0.065, 0.065 and 0.1313 of the standard health, 26 in all
+	}
+
+	anim_cast		BOTH_A3_SPECIAL
+	anim_cast_speed	118		// its blows then lie where the notes are
+	anim_hand		right
+
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_ravage
+{
+	release			"sw_sunderingassault_hiltglow"
+	from			release self
+	impact			"abilities/sith_warrior/sw_aegis_assult_impact"
+	sound			caster "Play_ability_sithwarrior_sunderingassault_quickcharge"
+	sound			caster "Play_abl_sw_ravage_swing_light" 100
+	sound			caster "Play_abl_sw_ravage_swing_light" 390
+	sound			caster "Play_abl_sw_ravage_spin" 800
+	sound			caster "Play_abl_sw_ravage_swing_heavy" 1050
+	sound			impact "Play_abl_sw_ravage_impact_heavy"
+}
+
+ability swtor_retaliation
+{
+	name			"Retaliation"
+	source			"abl.sith_warrior.retaliation" 16141001218410826078
+	provenance		"ready for 8 s after he parried, or after his own blow was parried. Dodges and misses do not exist here. Its record says that it cannot be parried"
+	visual			swtor_retaliation
+
+	kind			instant
+	target			enemy
+	power			speed
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			damage
+	saber			strike
+
+	cast_ms			271		calc	// the blow of BOTH_ROLL_STAB in the SWTOR sets: 0.502 s of the animation, played 1.85 times as fast
+	recovery_ms		500		nicjk	// from the last blow on
+	cooldown_ms		6000	src
+	range			96		nicjk	// a lit blade reaches about there
+	arc				270		src
+	aim				40		nicjk
+	move			free	nicjk
+	after_block_ms	8000	src:16141082898732244790
+	saber_block		0		src
+
+	cost			12		nicjk
+	damage			16		nicjk
+
+	mode 1
+	{
+		range		124		calc	// 0.4 of a unit
+		cost		0		src
+		damage		17		calc	// 0.173
+	}
+
+	anim_cast		BOTH_ROLL_STAB
+	anim_hand		right
+	sound_start		"sound/weapons/saber/saberhup5"
+
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_retaliation
+{
+	arc				"abilities/sith_warrior/sw_rupture_splat_01"
+	impact			"abilities/sith_warrior/sw_rupture_hit_01"
+	sound			caster "Play_ability_sithwarrior_rupture_quickgrip"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 120
+}
+
+ability swtor_furious_strike
+{
+	name			"Furious Strike"
+	source			"abl.sith_warrior.skill.rage.furious_strike" 16140988761205655817
+	provenance		"no set has its animation: a strong swing stands in for it, begun so late that its middle meets the moment of the record"
+	visual			swtor_furious_strike
+
+	kind			instant
+	target			enemy
+	power			speed
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			damage
+	saber			strike
+
+	cast_ms			433		src	// note 12 of its animation
+	recovery_ms		500		nicjk	// from the last blow on
+	cooldown_ms		9000	src
+	range			96		nicjk	// a lit blade reaches about there
+	arc				270		src
+	aim				40		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			28		nicjk
+	damage			24		nicjk
+
+	mode 1
+	{
+		range		124		calc	// 0.4 of a unit
+		cost		0		src
+		damage		29		calc	// 0.291
+	}
+
+	anim_cast		BOTH_S2_S1_TL
+	anim_cast_ms	200	// then the swing: its middle comes 233 ms later
+	anim_loop		BOTH_A3_TL_BR
+	anim_hand		right
+	sound_start		"sound/weapons/saber/saberhup4"
+
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_furious_strike
+{
+	impact			"abilities/sith_warrior/sw_furious_strike_impact_01"
+	also			caster "sw_sunderingassault_hiltglow" target
+	sound			caster "Play_ability_sithwarrior_furiousstrike_saber_tell"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 280
+	sound			impact "Play_ability_sithwarrior_furiousstrike_hit_hard"
+}
+
+ability swtor_obliterate
+{
+	name			"Obliterate"
+	source			"abl.sith_warrior.skill.rage.obliterate" 16141114026665579712
+	provenance		"SWTOR moves him by the server (TeleportToTarget) and not at all from nearer than 0.4; the flight and its speed are ours. It strikes at 0.661 s of its animation"
+	visual			swtor_obliterate
+
+	kind			instant
+	target			enemy
+	power			jump
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			movement
+	saber			strike
+
+	leap			1		src
+	release_speed	1400	nicjk	// along the ground
+	cast_ms			440		calc	// the blow at 0.661 s, less the 0.22 s that the flight takes over the whole range
+	recovery_ms		600		nicjk	// from the blow on
+	cooldown_ms		15000	src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	root_ms			1000	src
+	saber_block		1		nicjk
+
+	cost			28		nicjk
+	damage			18		nicjk
+
+	mode 1
+	{
+		cost		0		src
+		damage		20		calc	// 0.202
+	}
+
+	anim_cast		BOTH_FORCELEAP2_T__B_
+	anim_hand		right
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_obliterate
+{
+	release			"399"
+	from			release self
+	impact			"abilities/sith_warrior/sw_obliterate_impact"
+	target			"abilities/jedi_consular/jc_force_slow_debuff"	// while he is rooted; the record of the root names it
+	also			caster "abilities/all/all_dynamic_saber_hiltflare_01" target
+	sound			caster "Play_ability_general_forcewarrior_forceswell_medium"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 290
+	sound			impact "Play_ability_sithwarrior_obliterate_hit_hard"
+}
+
+ability swtor_impale
+{
+	name			"Impale"
+	source			"abl.sith_warrior.skill.vengeance.impale" 16141076998008876702
+	provenance		"its blow is a stab from below, as in its animation"
+	visual			swtor_impale
+
+	kind			instant
+	target			enemy
+	power			speed
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			damage
+	saber			strike
+
+	cast_ms			436		calc	// the blow of BOTH_LUNGE2_B__T_ in the SWTOR sets: 0.807 s of the animation, played 1.85 times as fast
+	recovery_ms		450		nicjk	// from the last blow on
+	cooldown_ms		15000	src
+	range			96		nicjk	// a lit blade reaches about there
+	arc				270		src
+	aim				40		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			28		nicjk
+	damage			26		nicjk
+
+	mode 1
+	{
+		range		124		calc	// 0.4 of a unit
+		cost		0		src
+		damage		28		calc	// 0.278
+	}
+
+	anim_cast		BOTH_LUNGE2_B__T_
+	anim_hand		right
+	sound_start		"sound/weapons/saber/saberhup7"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_impale
+{
+	impact			"abilities/sith_warrior/sw_impale_impact_01"
+	also			caster "abilities/all/all_dynamic_saber_hiltflare_01" target
+	sound			caster "Play_ability_sithwarrior_impale_mediumgrip"
+	sound			caster "Play_abl_sw_ravage_swing_heavy" 290
+	sound			impact "Play_ability_sithwarrior_impale_impact"
+}
+
+ability swtor_shatter
+{
+	name			"Shatter"
+	source			"abl.sith_warrior.skill.vengeance.shatter" 16141078904347466584
+	provenance		"its damage is not weapon damage there, so it is Force damage here. The spreading of a talent is left out"
+	visual			swtor_shatter
+
+	kind			instant
+	target			enemy
+	power			push
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			damage
+	saber			held
+
+	cast_ms			726		calc	// the blow of BOTH_STABDOWN in the SWTOR sets: 0.672 s of the animation, played 0.925 times as fast
+	recovery_ms		600		nicjk	// from the last blow on
+	cooldown_ms		12000	src
+	range			96		nicjk	// a lit blade reaches about there
+	arc				270		src
+	aim				40		nicjk
+	move			free	nicjk
+	over_ms			12000	src
+	over_tick_ms	3000	src
+
+	cost			28		nicjk
+	damage			10		nicjk
+	damage_over		4		nicjk	// four times
+
+	mode 1
+	{
+		range		124		calc	// 0.4 of a unit
+		cost		0		src
+		damage		10		calc	// 0.081 to 0.128, without the coefficient 1.08
+		damage_over	5		calc	// 0.0488
+	}
+
+	anim_cast		BOTH_STABDOWN
+	anim_hand		right
+	sound_start		"sound/weapons/saber/saberhup7"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_shatter
+{
+	impact			"abilities/sith_warrior/sw_shatter_impact_01"
+	target			"abilities/sith_warrior/sw_shatter_dot"
+	also			caster "abilities/all/all_dynamic_saber_hiltflare_01" target
+	sound			caster "Play_ability_general_forcewarrior_forceswell_medium"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 570
+	sound			impact "Play_ability_sithwarrior_shatter_armorbreak"
+}
+
+ability swtor_vengeful_slam
+{
+	name			"Vengeful Slam"
+	source			"abl.sith_warrior.skill.vengeance.vengeful_slam" 16140903160482262036
+	provenance		"its rule strikes after 0.5 s, its animation at 0.633 s: we take the animation. The stun of 3 s is for weak and standard enemies only and is left out"
+	visual			swtor_vengeful_slam
+
+	kind			instant
+	target			aim
+	power			push
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			damage
+	saber			held
+
+	cast_ms			633		src	// note 12 of its animation. BOTH_A2_SPECIAL of the SWTOR sets strikes at 632
+	recovery_ms		600		nicjk
+	cooldown_ms		15000	src
+	group			"smash"	// timer 16141174855454023529 of the record
+	range			158		calc	// radius 0.51
+	cone			360		src
+	max_targets		8		src
+	move			still	nicjk	// BaseJKA holds him in this animation anyway, JK2 1.02 does not
+
+	cost			28		nicjk
+	damage			20		nicjk
+
+	mode 1
+	{
+		cost		0		src
+		damage		27		calc	// 0.237 to 0.296, without the coefficient 2.66
+	}
+
+	anim_cast		BOTH_A2_SPECIAL
+	anim_hand		right
+
+	bot_weight		35
+	bot_min			0
+}
+
+visual swtor_vengeful_slam
+{
+	release			"abilities/sith_warrior/sw_vengeful_slash_aoe"
+	param			release @fxStartDelay "0:00:00"
+	arc				"abilities/sith_warrior/sw_vengeful_slash_impact"
+	sound			caster "Play_ability_sithwarrior_vengeful_slash_build_whoosh"
+	sound			caster "Play_ability_sithwarrior_smash_lightsaber_trail"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 480
+	sound			release "Play_ability_sithwarrior_vengefulslash_hit"
+}
+
+ability swtor_dual_saber_throw
+{
+	name			"Dual Saber Throw"
+	source			"abl.sith_warrior.dual_saber_throw" 16140916562293900791
+	provenance		"SWTOR hits all in the line 0.5 s after the key, here the sabers do when they reach them. Its 1.5 s until the catch are kept, its own blade trails are not"
+	visual			swtor_dual_saber_throw
+
+	kind			projectile
+	target			aim
+	power			push
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			damage
+	saber			throw
+
+	cast_ms			389		src	// note 47 of its animation: they leave the hands
+	flight_ms		667		calc	// 3.0 units at 4.5 units a second
+	return_ms		544		calc	// what is left until the catch, 1.5 s and the note in its animation
+	recovery_ms		1711	nicjk
+	cooldown_ms		18000	src
+	range			930		calc	// 3.0 units
+	radius			78		calc	// 0.25 units: how near to the line
+	max_targets		8		src
+	aim				10		nicjk
+	arc				270		src
+	move			free	src
+
+	cost			30		nicjk
+	damage			25		nicjk
+	slow			50		src
+	slow_ms			6000	src
+	saber_block		1		nicjk	// the Manual Block Button
+
+	mode 1
+	{
+		cost		0		src
+		damage		13		calc	// 0.1264, without the coefficient 1.26
+	}
+
+	anim_cast		BOTH_ALORA_SPIN_THROW
+	anim_cast_speed	121
+	anim_hand		both
+	sound_start		"sound/weapons/saber/saberhup7"
+
+	bot_weight		45
+	bot_min			150
+}
+
+visual swtor_dual_saber_throw
+{
+	impact			"abilities/sith_warrior/sw_dual_saber_throw_impact"
+	target			"abilities/sith_warrior/sw_dual_saber_slow"
+	needs_hit		impact
+	tilt			0
+	sound			caster "Play_sm_dual_lightsaber_throw_cast"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 389
+	sound			release "Play_ability_sithwarrior_saberthrow_sabercatch" 1211
+}

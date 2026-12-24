@@ -16,6 +16,7 @@ is by then. The pictures are the native SWTOR effects (cg_swtorfx.h), or where o
 #define MAX_COSMETIC	96
 #define STALE			500		// ms after which a hit or an end that was not seen is not shown any more
 #define LONGEST			8000	// what plays to its own end is stopped after this many ms: some take 10 s and more
+#define MAX_THROWS		16
 #define MAX_FLIGHTS		24
 #define SHELL			900		// ms that the shell of one hit lasts (electrifyTime), and the way of a snapshot
 #define LINE_REACH		2048	// of the game's own powers, as in w_force.c: levels 1 and 2 go along a line, level 3 takes who is within
@@ -25,6 +26,11 @@ is by then. The pictures are the native SWTOR effects (cg_swtorfx.h), or where o
 #define HELD_BLEND		250		// ms in which he takes up a pose that is held; a strike comes in 100, as the game has it
 
 extern stringID_table_t animTable[MAX_ANIMATIONS + 1];
+extern qboolean PM_SaberInParry( int move );
+extern qboolean PM_SaberInKnockaway( int move );
+extern qboolean PM_SaberInReflect( int move );
+extern qboolean PM_SaberInBounce( int move );
+extern qboolean PM_SaberInDeflect( int move );
 
 #define MAX_WITH		6
 typedef struct xfShown_s {
@@ -97,6 +103,8 @@ typedef struct xfFlight_s {						// the look of one flight that the rules know n
 
 static xfShown_t			shown[MAX_SHOWN];
 static xfFlight_t			flights[MAX_FLIGHTS];
+static xfThrow_t			throws[MAX_THROWS];
+static int					numThrows;
 static xfPose_t				poses[MAX_GENTITIES];
 static xfHands_t			hands[MAX_GENTITIES];
 static xfCosmetic_t			cosmetic[MAX_COSMETIC];
@@ -107,7 +115,7 @@ static int					frame;
 static qboolean				loaded, on, dirty;		// the files are read; the server has the powers on; look at both again
 static float				cooldownScale, costScale;
 static int					globalMs;				// after any power until the next one
-static char					rules[4][MAX_STRING_CHARS];	// what the powers were read from
+static char					rules[4][EXPFORCE_NAMES + 8];	// what the powers were read from
 static expForceCooldowns_t	cooldowns;				// of the player this client looks through, as far as it can tell
 static int					cooldownsOf;
 static qboolean				cooldownsShared;		// cg_expforceCooldowns has some
@@ -210,7 +218,7 @@ int CG_ExpForce_Order( int net )
 static void ShareCooldowns( void )
 {
 	const int	now = trap->Milliseconds(), all = BG_ExpForce_CooldownLeft( &cooldowns, 0, cg.time );
-	char		text[640];
+	char		text[16 + EXPFORCE_COOLDOWNS * 12];
 	int			i;
 
 	cooldownsStand = cg.time == cg.oldTime ? qtrue : qfalse;
@@ -272,7 +280,7 @@ static void Load( void )
 	const char	*info = CG_ConfigString( CS_NICJK_EXPFORCE );
 	int			version = 0, mode = 0, count = 0, i;
 	unsigned	hash = 0;
-	char		profile[EXPFORCE_ID] = "default", now[4][MAX_STRING_CHARS];
+	char		profile[EXPFORCE_ID] = "default", now[4][EXPFORCE_NAMES + 8];
 	float		rangeScale = 1;
 	qboolean	was = on;
 
@@ -833,6 +841,52 @@ static qboolean Done( const entityState_t *es, const expForceDef_t *d )
 	return qtrue;
 }
 
+/*
+	thrown sabers: the server sends the line and the time that they need to its end, the ability has the time back
+*/
+static void Throws( const snapshot_t *snap )
+{
+	int i;
+
+	numThrows = 0;
+	for ( i = 0; i < snap->numEntities && numThrows < MAX_THROWS; i++ )
+	{
+		const entityState_t	*es = &snap->entities[i];
+		const expForceDef_t	*d = IsCarrier( es ) && es->eventParm == EFS_TRAVEL ? BG_ExpForce_Net( es->weapon ) : NULL;
+
+		if ( d && d->saber == EFR_THROW && es->clientNum >= 0 && es->clientNum < ENTITYNUM_WORLD )
+		{
+			const expForceVisual_t	*v = BG_ExpForce_Visual( d->visual );
+			xfThrow_t				*t = &throws[numThrows++];
+
+			t->caster = es->clientNum;
+			t->carrier = es->number;
+			t->start = es->pos.trTime;
+			t->out = Q_max( es->pos.trDuration, 1 );
+			t->back = Q_max( d->returnMs, 1 );
+			t->tilt = v ? v->tilt : 0;
+			VectorCopy( es->pos.trBase, t->from );
+			VectorMA( t->from, t->out * 0.001f, es->pos.trDelta, t->to );
+		}
+	}
+}
+
+/* from CG_Player */
+const xfThrow_t *CG_ExpForce_Thrown( int entity )
+{
+	int i;
+
+	for ( i = 0; i < numThrows; i++ )
+	{
+		const int since = cg.time - throws[i].start;
+		if ( throws[i].caster == entity && since >= 0 && since < throws[i].out + throws[i].back )
+		{
+			return &throws[i];
+		}
+	}
+	return NULL;
+}
+
 /* His newest cast has his hands. The own player is drawn as the next snapshot has him (CG_PredictPlayerState) */
 static void Poses( const snapshot_t *snap, qboolean own )
 {
@@ -993,6 +1047,10 @@ static void Stop( xfShown_t *s, int slot )
 /* the state that it belongs to is over: one with a time of its own ends then */
 static void Leaves( xfShown_t *s, int slot )
 {
+	if ( slot == EFV_CASTER )
+	{	// (the warning is for the cast alone)
+		Stop( s, EFV_MARK );
+	}
 	if ( s->vis->stop[slot] )
 	{
 		StopWith( s, slot );
@@ -1224,7 +1282,7 @@ static void Shakes( xfShown_t *s )
 	for ( i = 0; i < EXPFORCE_SHAKES && s->vis->shake[i].strength > 0; i++ )
 	{
 		const expForceShake_t	*k = &s->vis->shake[i];
-		const int				from = k->slot == EFV_RELEASE ? s->left : s->whole ? s->start : 0;
+		const int				from = k->slot == EFV_IMPACT ? 0 : k->slot == EFV_RELEASE ? s->left : s->whole ? s->start : 0;
 		if ( from && !( s->shook & ( 1 << i ) ) && cg.time >= from + k->delay )
 		{
 			s->shook |= 1 << i;
@@ -1232,6 +1290,24 @@ static void Shakes( xfShown_t *s )
 			{
 				CGCam_Shake( k->strength, k->ms );
 			}
+		}
+	}
+}
+
+/* the camera of who is hit, with each hit */
+static void ShakesHim( const xfShown_t *s )
+{
+	int i;
+
+	if ( s->target != cg.snap->ps.clientNum || s->blocked || cg_screenShake.integer < 2 || !Wears( s->vis ) || cg.time > s->hit + STALE )
+	{
+		return;
+	}
+	for ( i = 0; i < EXPFORCE_SHAKES && s->vis->shake[i].strength > 0; i++ )
+	{
+		if ( s->vis->shake[i].slot == EFV_IMPACT )
+		{
+			CGCam_Shake( s->vis->shake[i].strength, s->vis->shake[i].ms );
 		}
 	}
 }
@@ -1415,7 +1491,7 @@ static qboolean Due( xfShown_t *s, int slot, int since )
 /* It hit: the wind-up ends, and what belongs to the hit is shown when it is not too old. dir: where it came from */
 static qboolean Wards( const expForceDef_t *d )
 {
-	return ( d->resistMs || d->repelMs ) ? qtrue : qfalse;
+	return ( d->resistMs || d->repelMs || d->reflectMs || d->mendMs ) ? qtrue : qfalse;
 }
 
 /* what is on the ground looks where he looked, but lies flat */
@@ -1551,6 +1627,7 @@ static void Show( xfShown_t *s )
 	{
 		s->arrived = qtrue;
 		s->wears = Worn( s );
+		ShakesHim( s );
 	}
 	Sounds( s );
 	Shakes( s );
@@ -1576,6 +1653,11 @@ static void Show( xfShown_t *s )
 			AngleVectors( s->angles, forward, NULL, NULL );
 			VectorMA( s->from, 256, forward, end );
 			AtPoint( &target, end, s->angles );
+		}
+		if ( s->state == EFS_CAST && Effect( s->vis, EFV_MARK ) && ( d->target == EFT_GROUND || There( s->caster ) ) && Due( s, EFV_MARK, s->start ) )
+		{	// where it will strike: the place on the ground, or round him
+			const swfxAnchor_t *place = d->target == EFT_GROUND ? &target : &caster;
+			Play( s, EFV_MARK, place, place, s->played[EFV_MARK], s->from, up );
 		}
 		if ( There( s->caster ) && Due( s, EFV_CASTER, s->start ) )
 		{
@@ -2068,6 +2150,31 @@ static void KeepChoice( void )
 /*
 	every frame, after the entities
 */
+/* he parried, or his blow was parried: the server counts it from the same moves (ExpForce_Tick) */
+static int parriedAt, parriedOf = -1, parriedMove;
+
+qboolean CG_ExpForce_Parried( int ms )
+{
+	return parriedAt && cg.snap && cg.snap->serverTime - parriedAt <= ms && cg.snap->serverTime >= parriedAt ? qtrue : qfalse;
+}
+
+static void WatchParries( const playerState_t *ps )
+{
+	const int move = ps->saberMove;
+
+	if ( parriedOf != ps->clientNum )
+	{
+		parriedOf = ps->clientNum;
+		parriedAt = 0;
+	}
+	else if ( move != parriedMove && ( PM_SaberInParry( move ) || PM_SaberInKnockaway( move ) || PM_SaberInReflect( move )
+		|| PM_SaberInBounce( move ) || PM_SaberInDeflect( move ) ) )
+	{
+		parriedAt = cg.snap->serverTime;
+	}
+	parriedMove = move;
+}
+
 void CG_ExpForceFrame( void )
 {
 	int i, k;
@@ -2086,10 +2193,13 @@ void CG_ExpForceFrame( void )
 		ForgetCooldowns();
 	}
 	KeepCooldowns();
+	WatchParries( &cg.snap->ps );
 	KeepNative();
+	numThrows = 0;
 	if ( on )
 	{	// before the effects look for his hands
 		const snapshot_t *own = cg.nextSnap && !cg.nextFrameTeleport && !cg.thisFrameTeleport ? cg.nextSnap : cg.snap;
+		Throws( cg.snap );
 		Poses( cg.snap, qfalse );
 		Poses( own, qtrue );
 		CG_SwtorCast_Frame( cg.snap, own );
@@ -2158,6 +2268,7 @@ void CG_ExpForceFrame( void )
 void CG_ExpForceReset( void )
 {
 	CG_SwtorCast_Reset();
+	numThrows = 0;
 	memset( shown, 0, sizeof( shown ) );
 	memset( poses, 0, sizeof( poses ) );
 	memset( hands, 0, sizeof( hands ) );
@@ -2298,7 +2409,7 @@ static void DrawLine( void )
 		{
 			const float f = Com_Clamp( 0, 1, (float)( cg.time - s->time ) / s->length );
 			CG_FillRect( 260, 412, 120, 5, back );
-			CG_FillRect( 260, 412, 120 * ( s->state == EFS_CHANNEL ? 1 - f : f ), 5, bar );
+			CG_FillRect( 260, 412, 120 * ( s->state != EFS_CHANNEL ? f : cast->hold ? 1 : 1 - f ), 5, bar );
 			d = cast;
 			break;
 		}

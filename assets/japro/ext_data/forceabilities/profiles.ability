@@ -53,28 +53,34 @@ profile shadow		// combat, infiltration and serenity
 profile juggernaut		// vengeance, immortal and rage
 {
 	allow	"swtor_force_scream swtor_disruption swtor_raging_burst swtor_enraged_defense"
+	allow	"swtor_ravage swtor_retaliation swtor_impale swtor_shatter swtor_vengeful_slam"
 }
 
 profile marauder		// annihilation, carnage and fury
 {
 	allow	"swtor_force_scream swtor_disruption swtor_force_rend swtor_raging_burst swtor_cloak_of_pain swtor_undying_rage"
 	allow	"swtor_force_camouflage"
+	allow	"swtor_ravage swtor_retaliation swtor_furious_strike swtor_obliterate swtor_dual_saber_throw"
 }
 
 profile guardian		// vigilance, defense and focus
 {
 	allow	"swtor_force_kick swtor_focused_burst swtor_awe swtor_focused_defense swtor_saber_reflect_knight"
+	allow	"swtor_blade_barrage swtor_riposte swtor_overhead_slash swtor_plasma_brand swtor_vigilant_thrust swtor_blade_storm"
 }
 
 profile sentinel		// watchman, combat and concentration
 {
 	allow	"swtor_force_kick swtor_focused_burst swtor_awe swtor_rebuke swtor_guarded_by_the_force swtor_force_camouflage_knight"
+	allow	"swtor_blade_barrage swtor_riposte swtor_zealous_leap swtor_force_exhaustion swtor_blade_storm swtor_twin_saber_throw"
 }
 
 profile warrior
 {
 	allow	"swtor_force_scream swtor_disruption swtor_undying_rage swtor_raging_burst swtor_force_rend swtor_cloak_of_pain swtor_enraged_defense"
 	allow	"swtor_force_camouflage"
+	allow	"swtor_ravage swtor_retaliation swtor_furious_strike swtor_obliterate swtor_impale swtor_shatter swtor_vengeful_slam"
+	allow	"swtor_dual_saber_throw"
 }
 
 profile jedi			// nothing of the dark side
@@ -86,6 +92,7 @@ profile jedi			// nothing of the dark side
 	allow	"swtor_forcequake swtor_wandering_mend swtor_rescue swtor_resilience swtor_shadow_stride swtor_force_speed_consular"
 	allow	"swtor_force_cloak_consular swtor_guarded_by_the_force swtor_awe swtor_focused_burst swtor_rebuke swtor_focused_defense"
 	allow	"swtor_force_camouflage_knight swtor_saber_reflect_knight"
+	allow	"swtor_blade_barrage swtor_riposte swtor_overhead_slash swtor_plasma_brand swtor_vigilant_thrust swtor_blade_storm swtor_zealous_leap swtor_force_exhaustion swtor_twin_saber_throw"
 }
 
 profile nocontrol		// nothing whose purpose it is to hold or to slow somebody
@@ -102,7 +109,7 @@ profile valkorion		// him, the Emperor and Tenebrae, as in the cinematics
 
 profile npc				// for NPCs and scripts only
 {
-	allow	"dark_blast_npc dark_blast_cinematic_projectile"
+	allow	"dark_blast_npc dark_blast_cinematic_projectile swtor_npc_*"
 }
 
 profile cinematic		// nothing that does anything
