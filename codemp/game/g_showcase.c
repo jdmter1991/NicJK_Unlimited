@@ -117,11 +117,13 @@ static int Showcase_Play( int anim )
 	{
 		gentity_t	*ent = Fighter( i );
 		int			length;
+		float		speed = 1.0f;
 
 		if ( !ent )
 			continue;
 		G_SetAnim( ent, NULL, SETANIM_BOTH, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART, 100 );
-		length = ent->client->ps.legsTimer = BG_SaberMoveTime( &bgAllAnims[ent->localAnimIndex].anims[anim], anim, 1.0f );	// the way of the animation (PM_RootMotion) is measured by it
+		BG_SaberStartTransAnim( ent->s.number, ent->client->ps.fd.saberAnimLevel, ent->client->ps.weapon, anim, &speed, ent->client->ps.brokenLimbs );
+		length = ent->client->ps.legsTimer = BG_SaberMoveTime( &bgAllAnims[ent->localAnimIndex].anims[anim], anim, speed );	// the way of the animation (PM_RootMotion) is measured by it
 		if ( length > longest )
 			longest = length;
 		// Pmove must not go over to another animation before we do
@@ -284,6 +286,8 @@ void G_ShowcaseFrame( void )
 		}
 		if ( ent->client->ps.commandTime >= level.time )	// its own thoughts were ahead of the time
 			ent->client->ps.commandTime = level.time - 1;
+		if ( ent->client->ps.legsTimer > 0 && ent->client->ps.legsTimer <= level.time - ent->client->ps.commandTime )	// the legs wait for the next move too
+			ent->client->ps.legsTimer = level.time - ent->client->ps.commandTime + 1;
 		memset( &cmd, 0, sizeof( cmd ) );
 		cmd.serverTime = level.time;
 		cmd.angles[PITCH] = ANGLE2SHORT( 0 ) - ent->client->ps.delta_angles[PITCH];

@@ -3766,6 +3766,15 @@ static qboolean CG_StrokeAnim( int anim ) {
 // NicJK: on a skeleton whose strokes are made in one flow ("joined" in rootmotion.cfg) the next move begins in the pose and with
 // the speed in which this one ends. The usual blend of 100 ms would hold the body up at every seam.
 #define JOINED_BLEND	30		// ms, for the part of a picture between the last one that was drawn and the seam
+// Whether a move begins in the very pose in which the last one ends: both of one style, and the blade is where it was
+// (BOTH_A1_TL_BR > BOTH_T1_BR__R > BOTH_A1__R__L > BOTH_R1__L_S1)
+static qboolean CG_SamePose( int oldAnim, int newAnim ) {
+	const char *before = GetStringForID( animTable, oldAnim ), *after = GetStringForID( animTable, newAnim );
+
+	return ( before && after && strlen( before ) >= 13 && strlen( after ) >= 13 && before[6] == after[6] && before[5] != 'R' && after[5] != 'S'
+		&& before[11] == after[8] && before[12] == after[9] ) ? qtrue : qfalse;
+}
+
 static const bgRootSet_t *CG_RootSet( const centity_t *cent, const clientInfo_t *ci ) {
 	return cent->localAnimIndex > 0 ? BG_RootMotion_AnimSet( cent->localAnimIndex )
 		: cent->currentState.number < MAX_CLIENTS ? BG_RootMotion_ClientSet( cent->currentState.number, ci->rotsModel ) : NULL;
@@ -3981,7 +3990,9 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 			}
 		}
 
-		if ( flowsOn && blendTime > JOINED_BLEND )
+		if ( flowsOn && CG_SamePose( oldAnim, newAnimation ) )
+			flags &= ~BONE_ANIM_BLEND;	// the blend holds the old picture and fades it out: he would stand still for a moment
+		else if ( flowsOn && blendTime > JOINED_BLEND )
 			blendTime = JOINED_BLEND;
 
 		animSpeed *= animSpeedMult;

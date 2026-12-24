@@ -12,9 +12,11 @@ EXTRAS = ('JediKnight', 'jdsniper', 'PadwFem', 'JDBrute', 'GrievBGuard')
 
 DARK_CIN = 'CinDralligDark'
 CHANCELLOR = 'Chancellor'
+DARK_ANAKIN = 'AnakinDark'
 
 # what was added to which class, for the lists of the porting tool: {class: (class it comes from, title)}
-VARIANTS = {DARK_CIN: ('CinDrallig', 'Cin Drallig, dark side'), CHANCELLOR: (DARK_CIN, 'Chancellor Palpatine')}
+VARIANTS = {DARK_CIN: ('CinDrallig', 'Cin Drallig, dark side'), CHANCELLOR: (DARK_CIN, 'Chancellor Palpatine'),
+            DARK_ANAKIN: ('Anakin', 'Anakin, dark side')}
 
 _LUNGE = 'Fury_Attack_Lunge'            # Anakin's: a leap at the enemy, the blade ahead, turning about himself
 
@@ -86,6 +88,15 @@ def _dark_cin(program, clips):
     info['handlers']['StateManager'] = _lightning(info['handlers']['StateManager'])
 
 
+def _dark_anakin(program, clips):
+    """Anakin as he is from the tenth mission of the story on: the original asks one function (Skill10) whether he has lightning or still
+    the stun. In a duel it says no; here the answer is yes. Everything else is Anakin's: his finishers and lunges are the dark ones anyway."""
+    info, seen, dark = _child(program, clips, 'Anakin', DARK_ANAKIN), {}, ['call', '2BC120']
+    info['init'] = _changed(info['init'], _swap([(['not', dark], 0), (dark, 1)], seen))
+    if sorted(seen.values()) != [1, 1]:
+        raise FormatError('%s: the choice between stun and lightning is not where it was expected' % DARK_ANAKIN)
+
+
 def _sequence(program, name, owner):
     found = [s for s in program['sequences'] if s['name'] == name and owner in s['classes']]
     if len(found) != 1:
@@ -143,3 +154,4 @@ def add(program, tables, clips):
     for name, (source, _) in VARIANTS.items():
         tables['attack'][name.lower()] = tables['attack'][source.lower()]           # the reactions are found through the parent
     _chancellor(program, tables, clips)
+    _dark_anakin(program, clips)               # last, so the numbers of the others stay

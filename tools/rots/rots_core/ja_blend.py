@@ -81,6 +81,19 @@ def logs(turns):
     return q[..., 1:] * np.where(size > 1e-9, angle / np.maximum(size, 1e-9), 2)
 
 
+def followed(turns, at=None):
+    """[frames, ..., 3, 3] -> [frames, ..., 3]: logs() of turns that are followed from picture to picture, so more than half a
+    turn is not taken for the other way round. at: the picture in which the turn is the shorter one of the two, else the first"""
+    q = ghoul2.quaternions(turns)
+    same = np.sign((q[1:] * q[:-1]).sum(-1))
+    q[1:] *= np.cumprod(np.where(same == 0, 1, same), 0)[..., None]
+    if at is not None:
+        q *= np.where(q[at, ..., :1] < 0, -1, 1)[None]
+    size = np.linalg.norm(q[..., 1:], axis=-1, keepdims=True)
+    angle = 2 * np.arctan2(size, q[..., :1])
+    return q[..., 1:] * np.where(size > 1e-9, angle / np.maximum(size, 1e-9), 2)
+
+
 def turns_of(vectors):
     angle = np.linalg.norm(vectors, axis=-1, keepdims=True)
     return ghoul2._rotations(np.concatenate([np.cos(angle / 2), vectors * (0.5 * np.sinc(angle / 2 / np.pi))], -1))
@@ -100,14 +113,9 @@ def straight(first, last, late):
 
 def limited(turns, most):
     """[frames, ..., 3, 3] turns that go from nothing to nothing; where they become larger than most (radians) they are made
-    smaller as a whole. They are followed from picture to picture, so more than half a turn is not taken for the other way round."""
-    q = ghoul2.quaternions(turns)
-    same = np.sign((q[1:] * q[:-1]).sum(-1))
-    q[1:] *= np.cumprod(np.where(same == 0, 1, same), 0)[..., None]
-    size = np.linalg.norm(q[..., 1:], axis=-1, keepdims=True)
-    angle = 2 * np.arctan2(size, q[..., :1])
-    vectors = q[..., 1:] * np.where(size > 1e-9, angle / np.maximum(size, 1e-9), 2)
-    return turns_of(vectors * np.minimum(1, most / np.maximum(np.abs(angle).max(0, keepdims=True), 1e-9)))
+    smaller as a whole."""
+    vectors = followed(turns)
+    return turns_of(vectors * np.minimum(1, most / np.maximum(np.linalg.norm(vectors, axis=-1, keepdims=True).max(0, keepdims=True), 1e-9)))
 
 
 def joined_turns(turns, first, last, late, most):
@@ -238,12 +246,15 @@ class Joiner:
         out[0], out[-1] = start[0], start[-1]
         return out
 
-    def between_poses(self, one, other, part):
-        """[frames, bones, 3, 4] on the way from the poses one to the poses other, part [frames] of it, joint by joint"""
+    def between_poses(self, one, other, part, flows=False):
+        """[frames, bones, 3, 4] on the way from the poses one to the poses other, part [frames] of it, joint by joint.
+        flows: the poses are pictures of one move, and so is what is made: no joint changes to the other way round on its way"""
         a, b = self._apart(one), self._apart(other)
         part = np.asarray(part, float)[:, None, None]
         out = a.copy()
-        out[..., :3] = turns_of(part * logs(b[..., :3] @ np.swapaxes(a[..., :3], -1, -2))) @ a[..., :3]
+        turns = b[..., :3] @ np.swapaxes(a[..., :3], -1, -2)
+        turns = followed(turns, int(np.abs(part[:, 0, 0] - 0.5).argmin())) if flows else logs(turns)
+        out[..., :3] = turns_of(part * turns) @ a[..., :3]
         out[..., 3] = a[..., 3] + part * (b[..., 3] - a[..., 3])
         return self._together(out)
 
@@ -275,7 +286,7 @@ class Joiner:
         """A clip that comes out of a stance (start) or goes into it within this part of its length; all other pictures stay"""
         t = np.linspace(0, 1, len(final)) / part
         t = np.clip(t if start else t[::-1], 0, 1)
-        return self.between_poses(np.repeat(stance[None], len(final), 0), final, t * t * (3 - 2 * t))
+        return self.between_poses(np.repeat(stance[None], len(final), 0), final, t * t * (3 - 2 * t), flows=True)
 
     def going(self, one, other, part):
         """(turns, ways) of every joint from one pose to the next one, times part"""
@@ -527,7 +538,7 @@ def from_the_stance(beside):
                  for (stroke, _), follows in zip(neighbours(name), (kind.group(1) != 'S', kind.group(1) != 'R'))]
         times[name] = paced(len(final), *rates)
         final = beside.joiner.at_times(final, times[name])
-        part = min(EASE / (beside.seconds(name) * (len(final) - 1)), 0.6)
+        part = min(EASE / (beside.seconds(name) * (len(final) - 1)), 0.9)
         if kind.group(1) != 'T':
             final = beside.joiner.eased(final, beside.stance(name), part, kind.group(1) == 'S')
         out[name] = beside.finished(name, final)

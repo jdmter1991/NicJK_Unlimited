@@ -51,7 +51,8 @@ class Variants(unittest.TestCase):
         way = lambda to: {'do': 'branch', 'to': ['seq', to], 'blend': 4, 'start': 9}
         seq = lambda name, owner, slot, events=(): dict(name=name, owner=owner, classes=[owner], slot=slot, func=1, anim='clip', events=list(events))
         info = lambda index: dict(index=index, parent=None, init=[['set', variants._own('2DE'), 1]], slots=[], handlers={'StateManager': []})
-        self.program = {'classes': {'Anakin': info(0), 'CinDrallig': info(1)}, 'helpers': {}, 'sequences': [
+        anakin = {**info(0), 'init': [['set', variants._own('2DE'), ['not', ['call', '2BC120']]], ['set', variants._own('2DD'), ['call', '2BC120']]]}
+        self.program = {'classes': {'Anakin': anakin, 'CinDrallig': info(1)}, 'helpers': {}, 'sequences': [
             seq('FO_Cin', 'CinDrallig', 5, [way('ValorAtk1_Cin')]), seq('FO_Cin_GU', 'CinDrallig', 6, [way('ValorAtk1_Cin')]),
             seq(variants._LUNGE, 'Anakin', 718)]}
         row = {'name': variants._LUNGE}
@@ -72,6 +73,16 @@ class Variants(unittest.TestCase):
         self.assertEqual(self.program['classes']['CinDrallig'], before['classes']['CinDrallig'])
         self.assertEqual([len(s['rules']) for s in self.tables['react']['chancellor']], [2])
         self.assertEqual(self.tables['attack']['cindrallig']['rows'], [])
+
+    def test_dark_anakin(self):
+        before = copy.deepcopy(self.program['classes']['Anakin'])
+        with mock.patch.object(variants, '_lightning', side_effect=lambda code: code):
+            variants.add(self.program, self.tables, self.clips)
+        made = self.program['classes'][variants.DARK_ANAKIN]
+        self.assertEqual((made['index'], made['parent']), (4, 'Anakin'))
+        self.assertEqual(made['init'], [['set', variants._own('2DE'), 0], ['set', variants._own('2DD'), 1]])      # lightning, no stun
+        self.assertEqual(self.program['classes']['Anakin'], before)
+        self.assertIn(variants.DARK_ANAKIN, next(s for s in self.program['sequences'] if s['classes'][0] == 'Anakin')['classes'])
 
     def test_every_variant_has_a_fighter(self):
         from rots_core import port_target

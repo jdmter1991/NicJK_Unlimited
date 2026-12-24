@@ -55,7 +55,7 @@ Several models with a fighter each:
     python rots.py port export GAME JA kyle=Anakin jan=Serra marr_ja=Vader -o FOLDER
 
 The fighters are `Anakin`, `Obiwan`, `OldObiwan`, `Dooku`, `Mace`, `CinDrallig`, `Vader`, `Serra`, `Yoda` and `Grievous`; NicJK adds
-`CinDralligDark` (Cin Drallig with lightning instead of stun) and `Chancellor`. A line that
+`AnakinDark` (Anakin with lightning instead of stun, as late in the story), `CinDralligDark` (the same for Cin Drallig) and `Chancellor`. A line that
 begins with `PROBLEM` names a pack or a file that cannot be read; the others are used as usual.
 
 | If | then |
