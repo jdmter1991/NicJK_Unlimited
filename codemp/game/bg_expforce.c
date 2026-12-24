@@ -64,7 +64,7 @@ const char *const bgExpForceKindNames[] = { "instant", "cast", "channel", "proje
 const char *const bgExpForceTargetNames[] = { "enemy", "aim", "self", "ally", "ground", NULL };
 static const char *const resistNames[] = { "all", "force", "weapon", NULL };
 const char *const bgExpForceMoveNames[] = { "free", "stop", "still", NULL };
-static const char *const saberNames[] = { "none", "held", "strike", NULL };
+static const char *const saberNames[] = { "none", "held", "strike", "throw", NULL };
 const char *const bgExpForceWheelNames[] = { "damage", "control", "defense", "movement", "support", "special", NULL };
 const char *const bgExpForceSlotNames[] = { "caster", "projectile", "impact", "target", "end", "release", "arc", "mark", NULL };
 const char *const bgExpForceClassNames[] = { "knight", "consular", "trooper", "smuggler", "warrior", "inquisitor", "hunter", "agent", NULL };
@@ -194,6 +194,7 @@ static const field_t fields[] = {
 	{ "radius",				FT_FLOAT,	OFS( radius ),		0, 4096, NULL,		FF_RULE },
 	{ "speed",				FT_FLOAT,	OFS( speed ),		0, 20000, NULL,		FF_RULE },
 	{ "flight_ms",			FT_INT,		OFS( flightMs ),	0, 10000, NULL,		FF_RULE },	// in place of speed
+	{ "return_ms",			FT_INT,		OFS( returnMs ),	0, 10000, NULL,		FF_RULE },
 	{ "anim_cast",			FT_STRING,	OFS( animCast ),	STR( animCast ),	0 },
 	{ "anim_cast_ms",		FT_INT,		OFS( animCastMs ),	0, 60000, NULL,		0 },
 	{ "anim_hold_ms",		FT_INT,		OFS( animHoldMs ),	0, 10000, NULL,		0 },
@@ -763,6 +764,11 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	{
 		ParseMsg( ps, qtrue, "%s strikes with the saber: it has to be instant, on one enemy, with damage or hits", d->id );
 	}
+	if ( d->saber == EFR_THROW ? ( d->kind != EFK_PROJECTILE || d->target != EFT_AIM || d->flightMs < 100 || d->returnMs < 100 || d->radius <= 0 || !d->damage || d->homing
+		|| d->releaseMs || d->releaseSpeed > 0 || d->recoveryMs < d->flightMs + d->returnMs ) : d->returnMs != 0 )
+	{
+		ParseMsg( ps, qtrue, "%s: saber throw is for kind projectile and target aim, with damage, radius, flight_ms and return_ms (100 or more) and a recovery_ms that is no shorter than both; return_ms needs it", d->id );
+	}
 	if ( d->hits[0] && ( d->saber != EFR_STRIKE || d->leap || d->stride || d->releaseMs || d->releaseSpeed > 0 || d->overMs ) )
 	{
 		ParseMsg( ps, qtrue, "%s: hits needs saber strike, without leap, stride, release_ms, release_speed and over_ms", d->id );
@@ -1169,6 +1175,21 @@ static void ParseOnce( parser_t *ps, int *once )
 	EndLine( ps );
 }
 
+/* tilt <degrees>: how far the spin of thrown sabers leans over */
+static void ParseTilt( parser_t *ps, float *tilt )
+{
+	double n;
+
+	if ( !ParseNumber( Token( ps, qfalse ), &n ) || n < 0 || n > 90 )
+	{
+		ParseMsg( ps, qtrue, "tilt needs degrees from 0 to 90" );
+		SkipLine( ps );
+		return;
+	}
+	*tilt = (float)n;
+	EndLine( ps );
+}
+
 /* flies <units per second> */
 static void ParseFlies( parser_t *ps, float *speed )
 {
@@ -1502,6 +1523,11 @@ static void ParseVisual( parser_t *ps, const char *name )
 		if ( !Q_stricmp( key, "also" ) )
 		{
 			ParseExtra( ps );
+			continue;
+		}
+		if ( !Q_stricmp( key, "tilt" ) )
+		{
+			ParseTilt( ps, &v.tilt );
 			continue;
 		}
 		if ( !Q_stricmp( key, "flies" ) )

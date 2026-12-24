@@ -560,6 +560,11 @@ int WP_SaberCanBlock_JK2( gentity_t *self, vec3_t point, int dflags, int mod, qb
 	const qboolean manualFromMove = ( manual && ( PM_SaberInReturn( self->client->ps.saberMove )
 		|| PM_SaberInTransition( self->client->ps.saberMove ) ) ) ? qtrue : qfalse;
 
+	if (ExpForce_SabersAway(self))
+	{ // NicJK: he has thrown both (g_expforce.c)
+		return 0;
+	}
+
 	if ( manual )
 	{	// NicJK: the Manual Block Button held - always blocks while block points remain (as WP_SaberCanBlock)
 		extern qboolean PM_SaberInBrokenParry( int move );

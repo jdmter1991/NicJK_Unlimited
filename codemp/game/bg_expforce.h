@@ -59,7 +59,7 @@ typedef enum {
 typedef enum { EFT_ENEMY, EFT_AIM, EFT_SELF, EFT_ALLY, EFT_GROUND, EFT_NUM } expForceTarget_t;
 typedef enum { ERW_ALL, ERW_FORCE, ERW_WEAPON, ERW_NUM } expForceResist_t;	// what a ward keeps off
 typedef enum { EFM_FREE, EFM_STOP, EFM_STILL, EFM_NUM } expForceMove_t;	// may the caster walk; EFM_STOP: moving ends it; EFM_STILL: he cannot
-typedef enum { EFR_NONE, EFR_HELD, EFR_STRIKE, EFR_NUM } expForceSaber_t;	// its own lit saber has to be in his hand; EFR_STRIKE: and that is what hits
+typedef enum { EFR_NONE, EFR_HELD, EFR_STRIKE, EFR_THROW, EFR_NUM } expForceSaber_t;	// its own lit saber has to be in his hand; EFR_STRIKE: and that is what hits
 typedef enum { EFW_DAMAGE, EFW_CONTROL, EFW_DEFENSE, EFW_MOVEMENT, EFW_SUPPORT, EFW_SPECIAL, EFW_NUM } expForceWheel_t;	// pages of the selector
 
 // where a visual hangs
@@ -101,6 +101,7 @@ typedef struct expForceDef_s {
 	int		castMs, channelMs, tickMs, firstTickMs, recoveryMs, cooldownMs, globalMs;
 	int		releaseMs;				// after the wind-up, until its animation strikes: only then it leaves the hand or hits
 	int		flightMs;				// so long it flies, however far. In place of speed
+	int		returnMs;				// EFR_THROW: and so long back to his hands
 	int		charges;				// so many uses are stored, cooldownMs is the time for each
 	char	group[24], resets[96];	// who shares the cooldown; the ids whose cooldown it ends
 	char	combo[96];				// when one of these of the same caster runs on the victim, comboScale percent of the damage
@@ -171,6 +172,7 @@ typedef struct expForceVisual_s {
 	int		once[EFV_NUM];			// not for the further victims
 	int		fromFirst;				// the impact on a further victim comes from the first one
 	char	startBone[32];			// where the projectile leaves the caster, "" = where the server has it
+	float	tilt;					// of thrown sabers: degrees that their spin leans to the side, each to its own
 	int		flight;					// the arc flies from its first side to its second one in so many ms
 	float	flies;					// the projectile of a power that hits at once: only its look flies, so fast, and the impact waits for it
 	expForceShake_t	shake[EXPFORCE_SHAKES];
@@ -325,6 +327,7 @@ const char *ExpForce_Refuse( struct gentity_s *ent, int net );									// why no
 const char *ExpForce_Cast( struct gentity_s *ent, int net, qboolean held, struct gentity_s *target );	// target: NULL = where it looks. NULL = began
 qboolean	ExpForce_Reaches( struct gentity_s *ent, int net, struct gentity_s *target );		// range and line of sight
 qboolean	ExpForce_InRange( const struct gentity_s *ent, int net, const struct gentity_s *target );	// of these the range alone, and he is not protected now
+qboolean	ExpForce_SabersAway( const struct gentity_s *ent );								// he has thrown both, his hands are empty
 qboolean	ExpForce_SaberBlocks( const struct gentity_s *victim );							// a power that a saber blocks
 expForceDef_t *ExpForce_Casting( const struct gentity_s *ent );									// NULL = nothing
 qboolean	ExpForce_Friends( struct gentity_s *a, struct gentity_s *b );

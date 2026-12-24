@@ -233,3 +233,6 @@ sound:Play_abl_sw_ravage_spin
 sound:Play_abl_sw_ravage_swing_heavy
 sound:Play_abl_sw_ravage_swing_light
 sound:Play_weapon_melee_righthand_swing_normal
+sound:Play_sm_dual_lightsaber_throw_cast
+sound:Play_jk_dual_lightsaber_throw_cast
+sound:Play_ability_sithwarrior_saberthrow_sabercatch

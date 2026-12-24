@@ -28,6 +28,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "game/bg_animremap.h"
 #include "cJSON.h"
 #include "hud_tribes.h"
+#include "cg_expforce.h"
 
 extern int			cgSiegeTeam1PlShader;
 extern int			cgSiegeTeam2PlShader;
@@ -15389,14 +15390,15 @@ static qboolean cgHadSaber[MAX_CLIENTS];
 // The hilts drawn on the body: an instance of each client's saber model of its own. The saber instances the hands
 // use (clientInfo_t.ghoul2Weapons) are bolt-linked to a hand and are not drawn on their own. Made again when the
 // saber model or skin changes; freed at cgame shutdown (CG_FreeHolsterGhoul2).
-static void *cgHolsterG2[MAX_CLIENTS][MAX_SABERS];
-static char cgHolsterG2Model[MAX_CLIENTS][MAX_SABERS][MAX_QPATH];
-static int cgHolsterG2Skin[MAX_CLIENTS][MAX_SABERS];
+#define HOLSTER_NPCS	8	// (thrown sabers of NPCs: they share these)
+static void *cgHolsterG2[MAX_CLIENTS + HOLSTER_NPCS][MAX_SABERS];
+static char cgHolsterG2Model[MAX_CLIENTS + HOLSTER_NPCS][MAX_SABERS][MAX_QPATH];
+static int cgHolsterG2Skin[MAX_CLIENTS + HOLSTER_NPCS][MAX_SABERS];
 
 void CG_FreeHolsterGhoul2( void )
 {
 	int c, s;
-	for ( c = 0; c < MAX_CLIENTS; c++ )
+	for ( c = 0; c < MAX_CLIENTS + HOLSTER_NPCS; c++ )
 	{
 		for ( s = 0; s < MAX_SABERS; s++ )
 		{
@@ -15470,6 +15472,142 @@ static qboolean CG_HolsterOverrideRoot( void *ghoul2, const mdxaBone_t *m, int p
 			place ? BONE_ANGLES_PREMULT : 0, 0, cg.time ) )
 		{
 			break;
+		}
+	}
+	return qtrue;
+}
+
+// NicJK: a power that throws both lightsabers (cg_expforce.c has the line and the times): each spins out from its own
+// hand, a little to its own side, and comes back to where that hand is by then. They are the sabers he holds, drawn
+// from instances of their own; the hilts in his hands are out of sight meanwhile (CG_Player). qfalse: not thrown
+#define THROW_APART		62.0f	// at the end of the line, to each side
+#define THROW_LEAVES	150		// ms in which they take up the line from the hand
+#define THROW_SPIN		1.44f	// degrees in a ms
+#define THROW_MIDDLE	14.0f	// from the hilt's end to the point about which it turns
+
+static qboolean CG_DrawThrownSabers( centity_t *cent, clientInfo_t *ci, const refEntity_t *body )
+{
+	static centity_t	flying[MAX_SABERS];
+	const xfThrow_t		*t = CG_ExpForce_Thrown( cent->currentState.number );
+	const int			num = cent->currentState.number;
+	const int			slot = num < MAX_CLIENTS ? num : MAX_CLIENTS + num % HOLSTER_NPCS;
+	const int			since = t ? cg.time - t->start : 0;
+	vec3_t				line, forward, right, up;
+	int					s, i, b;
+
+	if ( !t || !ci->saber[1].model[0] || !cent->ghoul2 )
+	{
+		return qfalse;
+	}
+	VectorSubtract( t->to, t->from, line );
+	if ( VectorNormalize2( line, forward ) < 1.0f )
+	{
+		AngleVectors( cent->turAngles, forward, NULL, NULL );
+	}
+	VectorSet( right, forward[1], -forward[0], 0 );
+	if ( VectorNormalize( right ) < 0.01f )
+	{	// straight up or down
+		AngleVectors( cent->turAngles, NULL, right, NULL );
+	}
+	CrossProduct( right, forward, up );
+
+	for ( s = 0; s < MAX_SABERS; s++ )
+	{
+		saberInfo_t			*saber = &ci->saber[s];
+		centity_t			*fly = &flying[s];
+		const float			side = s ? -1.0f : 1.0f, turn = DEG2RAD( since * THROW_SPIN * side ), lean = DEG2RAD( t->tilt * side );
+		void				*g2 = CG_HolsterGhoul2( slot, s, saber );
+		mdxaBone_t			hand;
+		vec3_t				home, far, at, across, axis[3], angles;
+		refEntity_t			ent;
+		trace_t				tr;
+		float				f;
+
+		if ( !g2 )
+		{
+			continue;
+		}
+		trap->G2API_GetBoltMatrix( cent->ghoul2, 0, s ? ci->bolt_lhand : ci->bolt_rhand, &hand, cent->turAngles, cent->lerpOrigin, cg.time,
+			cgs.gameModels, cent->modelScale );
+		BG_GiveMeVectorFromMatrix( &hand, ORIGIN, home );
+		VectorMA( t->to, THROW_APART * side, right, far );
+		CG_Trace( &tr, t->to, NULL, NULL, far, num, CONTENTS_SOLID );
+		VectorCopy( tr.endpos, far );
+		if ( since < t->out )
+		{	// (the line starts at his chest, the saber in his hand)
+			const float	leaves = Com_Clamp( 0, 1, (float)since / THROW_LEAVES );
+			f = (float)since / t->out;
+			for ( i = 0; i < 3; i++ )
+			{
+				const float start = home[i] + ( t->from[i] - home[i] ) * leaves;
+				at[i] = start + ( far[i] - start ) * f;
+			}
+		}
+		else
+		{
+			f = (float)( since - t->out ) / t->back;
+			for ( i = 0; i < 3; i++ )
+			{
+				at[i] = far[i] + ( home[i] - far[i] ) * f;
+			}
+		}
+
+		// the blade goes round in a plane that has the line of flight in it; the blade is the model's own upwards axis
+		for ( i = 0; i < 3; i++ )
+		{
+			across[i] = right[i] * cosf( lean ) + up[i] * sinf( lean );
+		}
+		for ( i = 0; i < 3; i++ )
+		{
+			axis[2][i] = forward[i] * cosf( turn ) + across[i] * sinf( turn );
+		}
+		CrossProduct( forward, across, axis[1] );
+		VectorNormalize( axis[1] );
+		CrossProduct( axis[1], axis[2], axis[0] );
+		CG_AxisToAnglesNJ( axis, angles );
+		VectorMA( at, -THROW_MIDDLE, axis[2], at );
+
+		// (as on his belt, this instance may have a turn of its own there)
+		{
+			mdxaBone_t straight;
+			CG_HolsterOffsetMatrix( 0, qfalse, NULL, &straight );
+			CG_HolsterOverrideRoot( g2, &straight, 0 );
+		}
+		for ( b = 0; b < saber->numBlades; b++ )
+		{
+			if ( trap->G2API_AddBolt( g2, 0, va( "*blade%i", b + 1 ) ) == -1 && !b )
+			{
+				trap->G2API_AddBolt( g2, 0, "*flash" );
+				break;
+			}
+		}
+
+		memset( &ent, 0, sizeof( ent ) );
+		VectorCopy( at, ent.origin );
+		VectorCopy( at, ent.oldorigin );
+		VectorCopy( angles, ent.angles );
+		AnglesToAxis( angles, ent.axis );
+		ent.renderfx = body->renderfx & RF_MINLIGHT;
+		ent.ghoul2 = g2;
+		ent.radius = 64;
+		trap->R_AddRefEntityToScene( &ent );
+
+		memset( fly, 0, sizeof( *fly ) );
+		fly->currentState.number = ENTITYNUM_NONE;
+		fly->ghoul2 = g2;
+		VectorCopy( at, fly->lerpOrigin );
+		VectorCopy( angles, fly->lerpAngles );
+		for ( b = 0; b < saber->numBlades; b++ )
+		{
+			CG_AddSaberBlade( cent, fly, NULL, 0, 0, s, b, at, angles, qtrue, qfalse );
+		}
+		if ( saber->numBlades > 2 )
+		{
+			CG_DoSaberLight( saber, cent->currentState.clientNum, s );
+		}
+		if ( !s )
+		{
+			trap->S_AddLoopingSound( t->carrier, at, vec3_origin, trap->S_RegisterSound( "sound/weapons/saber/saberspin.wav" ) );
 		}
 	}
 	return qtrue;
@@ -18263,6 +18401,7 @@ stillDoSaber:
 	  // Fast. In the hand again the moment it is lit. The hilt follows the bolt it is linked to (G2 model link), so
 	  // the blade code below and the blade effects find it wherever it is.
 		const qboolean ownSkel = CG_OwnSkeletonPlayer( ci->modelName );
+		const qboolean thrown = ( drawPlayerSaber && ci->saber[1].model[0] && CG_ExpForce_Thrown( cent->currentState.number ) ) ? qtrue : qfalse;
 		int s, b;
 		for ( s = 0; s < MAX_SABERS; s++ )
 		{
@@ -18276,6 +18415,12 @@ stillDoSaber:
 
 			if ( !ci->saber[s].model[0] || !trap->G2API_HasGhoul2ModelOnIndex( &(cent->ghoul2), s + 1 ) )
 			{
+				continue;
+			}
+			if ( thrown )
+			{ // both are on their way (CG_DrawThrownSabers): what is in the hand shrinks to nothing
+				static const float gone[12] = { 0.001f, 0, 0, 0, 0, 0.001f, 0, 0, 0, 0, 0.001f, 0 };
+				CG_SetHolsterMatrix( cent, s, CG_HOLSTER_CFG, qfalse, gone );
 				continue;
 			}
 			if ( !ownSkel && ( s == 1 ? !cg_offhandHolster.integer : ( !cg_saberHolster.integer || !sword ) )
@@ -18391,7 +18536,7 @@ stillDoSaber:
 
 	CG_DrawWeaponSwitchHolsters( cent, ci, &legs );
 
-	if (drawPlayerSaber)
+	if (drawPlayerSaber && !CG_DrawThrownSabers( cent, ci, &legs ))
 	{
 		centity_t *saberEnt;
 		int k = 0;

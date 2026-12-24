@@ -4984,6 +4984,10 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 
 	pmove.ps = &client->ps;
 	pmove.cmd = *ucmd;
+	if ( ExpForce_SabersAway( ent ) )
+	{	// NicJK: both his sabers are thrown (g_expforce.c), there is nothing to strike or to block with
+		pmove.cmd.buttons &= ~( BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_BLOCK );
+	}
 	if ( pmove.ps->pm_type == PM_DEAD ) {
 		pmove.tracemask = MASK_PLAYERSOLID & ~CONTENTS_BODY;
 	}

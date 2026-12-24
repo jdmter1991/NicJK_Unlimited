@@ -353,6 +353,7 @@ void SaberUpdateSelf(gentity_t *ent)
 		//RWW ADDED 7-19-03 END
 		g_entities[ent->r.ownerNum].health < 1 ||
 		BG_SabersOff( &g_entities[ent->r.ownerNum].client->ps ) ||
+		ExpForce_SabersAway( &g_entities[ent->r.ownerNum] ) ||	// NicJK: both are thrown (g_expforce.c)
 		(!g_entities[ent->r.ownerNum].client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] && g_entities[ent->r.ownerNum].s.eType != ET_NPC))
 	{ //owner is not using saber, spectating, dead, saber holstered, or has no attack level
 		ent->r.contents = 0;
@@ -10550,6 +10551,11 @@ int WP_SaberCanBlock(gentity_t* self, vec3_t point, int dflags, int mod, qboolea
 
 	if ( manual )
 		g_manualBlockFail[0]++;	// checks made while the block was held
+
+	if (ExpForce_SabersAway(self))
+	{ // NicJK: he has thrown both (g_expforce.c)
+		return 0;
+	}
 
 	if (g_jk2_102sabersystem.integer)
 	{ // JK2 1.02 saber system: the 1.02 random block table (also for projectiles and thrown sabers)

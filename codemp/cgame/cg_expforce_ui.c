@@ -146,7 +146,8 @@ static expForceAvailable_t Available( int net )
 	const expForceDef_t *d = BG_ExpForce_Net( net );
 	const playerState_t	*ps = &cg.snap->ps;
 
-	if ( d && ( ( d->saber && ( ps->weapon != WP_SABER || ps->saberInFlight || ps->saberHolstered == 2 ) ) || ( d->afterBlockMs && !CG_ExpForce_Parried( d->afterBlockMs ) ) )
+	if ( d && ( ( d->saber && ( ps->weapon != WP_SABER || ps->saberInFlight || ps->saberHolstered == 2 ) )
+		|| ( d->saber == EFR_THROW && ( ps->saberHolstered || !cgs.clientinfo[ps->clientNum].saber[1].model[0] ) ) || ( d->afterBlockMs && !CG_ExpForce_Parried( d->afterBlockMs ) ) )
 		&& CG_ExpForce_Permission( net ) == EFP_OK && CG_ExpForce_CooldownLeft( net ) <= 0 )
 	{	// grey, as without enough Force
 		return EFA_FORCE;

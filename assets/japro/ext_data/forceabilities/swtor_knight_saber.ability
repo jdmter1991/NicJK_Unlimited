@@ -445,3 +445,63 @@ visual swtor_force_exhaustion
 	sound			release "Play_ability_jediknight_forceexhaustion_cast"
 	hand			left
 }
+
+ability swtor_twin_saber_throw
+{
+	name			"Twin Saber Throw"
+	source			"abl.jedi_knight.dual_saber_throw" 16141118772211673815
+	provenance		"SWTOR hits all in the line 0.5 s after the key, here the sabers do when they reach them. Its 1.5 s until the catch are kept, its own blade trails are not"
+	visual			swtor_twin_saber_throw
+
+	kind			projectile
+	target			aim
+	power			push
+	side			light
+	class			"knight"
+	users			"player bot npc"
+	wheel			damage
+	saber			throw
+
+	cast_ms			427		src	// note 47 of its animation: they leave the hands
+	flight_ms		667		calc	// 3.0 units at 4.5 units a second
+	return_ms		544		calc	// what is left until the catch, 1.5 s and the note in its animation
+	recovery_ms		1711	nicjk
+	cooldown_ms		18000	src
+	range			930		calc	// 3.0 units
+	radius			78		calc	// 0.25 units: how near to the line
+	max_targets		8		src
+	aim				10		nicjk
+	arc				270		src
+	move			free	src
+
+	cost			30		nicjk
+	damage			25		nicjk
+	slow			50		src
+	slow_ms			6000	src
+	saber_block		1		nicjk	// the Manual Block Button
+
+	mode 1
+	{
+		cost		0		src
+		damage		13		calc	// 0.1264, without the coefficient 1.26
+	}
+
+	anim_cast		BOTH_ALORA_SPIN_THROW
+	anim_cast_speed	121
+	anim_hand		both
+	sound_start		"sound/weapons/saber/saberhup7"
+
+	bot_weight		45
+	bot_min			150
+}
+
+visual swtor_twin_saber_throw
+{
+	impact			"abilities/jedi_knight/jk_dual_saber_throw_impact"
+	target			"abilities/jedi_knight/jk_dual_saber_slow"
+	needs_hit		impact
+	tilt			50
+	sound			caster "Play_jk_dual_lightsaber_throw_cast"
+	sound			caster "Play_weapon_melee_righthand_swing_normal" 427
+	sound			release "Play_ability_sithwarrior_saberthrow_sabercatch" 1211
+}

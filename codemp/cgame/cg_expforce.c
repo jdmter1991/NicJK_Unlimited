@@ -16,6 +16,7 @@ is by then. The pictures are the native SWTOR effects (cg_swtorfx.h), or where o
 #define MAX_COSMETIC	96
 #define STALE			500		// ms after which a hit or an end that was not seen is not shown any more
 #define LONGEST			8000	// what plays to its own end is stopped after this many ms: some take 10 s and more
+#define MAX_THROWS		16
 #define MAX_FLIGHTS		24
 #define SHELL			900		// ms that the shell of one hit lasts (electrifyTime), and the way of a snapshot
 #define LINE_REACH		2048	// of the game's own powers, as in w_force.c: levels 1 and 2 go along a line, level 3 takes who is within
@@ -102,6 +103,8 @@ typedef struct xfFlight_s {						// the look of one flight that the rules know n
 
 static xfShown_t			shown[MAX_SHOWN];
 static xfFlight_t			flights[MAX_FLIGHTS];
+static xfThrow_t			throws[MAX_THROWS];
+static int					numThrows;
 static xfPose_t				poses[MAX_GENTITIES];
 static xfHands_t			hands[MAX_GENTITIES];
 static xfCosmetic_t			cosmetic[MAX_COSMETIC];
@@ -836,6 +839,52 @@ static qboolean Done( const entityState_t *es, const expForceDef_t *d )
 		}
 	}
 	return qtrue;
+}
+
+/*
+	thrown sabers: the server sends the line and the time that they need to its end, the ability has the time back
+*/
+static void Throws( const snapshot_t *snap )
+{
+	int i;
+
+	numThrows = 0;
+	for ( i = 0; i < snap->numEntities && numThrows < MAX_THROWS; i++ )
+	{
+		const entityState_t	*es = &snap->entities[i];
+		const expForceDef_t	*d = IsCarrier( es ) && es->eventParm == EFS_TRAVEL ? BG_ExpForce_Net( es->weapon ) : NULL;
+
+		if ( d && d->saber == EFR_THROW && es->clientNum >= 0 && es->clientNum < ENTITYNUM_WORLD )
+		{
+			const expForceVisual_t	*v = BG_ExpForce_Visual( d->visual );
+			xfThrow_t				*t = &throws[numThrows++];
+
+			t->caster = es->clientNum;
+			t->carrier = es->number;
+			t->start = es->pos.trTime;
+			t->out = Q_max( es->pos.trDuration, 1 );
+			t->back = Q_max( d->returnMs, 1 );
+			t->tilt = v ? v->tilt : 0;
+			VectorCopy( es->pos.trBase, t->from );
+			VectorMA( t->from, t->out * 0.001f, es->pos.trDelta, t->to );
+		}
+	}
+}
+
+/* from CG_Player */
+const xfThrow_t *CG_ExpForce_Thrown( int entity )
+{
+	int i;
+
+	for ( i = 0; i < numThrows; i++ )
+	{
+		const int since = cg.time - throws[i].start;
+		if ( throws[i].caster == entity && since >= 0 && since < throws[i].out + throws[i].back )
+		{
+			return &throws[i];
+		}
+	}
+	return NULL;
 }
 
 /* His newest cast has his hands. The own player is drawn as the next snapshot has him (CG_PredictPlayerState) */
@@ -2146,9 +2195,11 @@ void CG_ExpForceFrame( void )
 	KeepCooldowns();
 	WatchParries( &cg.snap->ps );
 	KeepNative();
+	numThrows = 0;
 	if ( on )
 	{	// before the effects look for his hands
 		const snapshot_t *own = cg.nextSnap && !cg.nextFrameTeleport && !cg.thisFrameTeleport ? cg.nextSnap : cg.snap;
+		Throws( cg.snap );
 		Poses( cg.snap, qfalse );
 		Poses( own, qtrue );
 		CG_SwtorCast_Frame( cg.snap, own );
@@ -2217,6 +2268,7 @@ void CG_ExpForceFrame( void )
 void CG_ExpForceReset( void )
 {
 	CG_SwtorCast_Reset();
+	numThrows = 0;
 	memset( shown, 0, sizeof( shown ) );
 	memset( poses, 0, sizeof( poses ) );
 	memset( hands, 0, sizeof( hands ) );

@@ -165,6 +165,7 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 | Retaliation | `retaliation` | 0.3 s | 6 s | 12 | a blow, 16 damage. Only in the 8 s after a block. Manual Block does not stop it |
 | Furious Strike | `furious_strike` | 0.4 s | 9 s | 28 | a blow, 24 damage |
 | Obliterate | `obliterate` | 0.4 s | 15 s | 28 | leaps to him from 310 units, a blow, 18 damage, rooted for 1 s |
+| Dual Saber Throw | `dual_saber_throw` | 0.4 s | 18 s | 30 | both lightsabers fly 930 units along his line of sight and come back: up to 8 enemies within 78 units of the line, each once, 25 damage and 50 % speed for 6 s. Only with two lit sabers |
 | Impale | `impale` | 0.4 s | 15 s | 28 | a blow, 26 damage |
 | Shatter | `shatter` | 0.7 s | 12 s | 28 | Force damage by way of the saber, 10 and 4 x 4 in 12 s |
 | Vengeful Slam | `vengeful_slam` | 0.6 s | 15 s | 28 | all round him within 158 units, 20 damage |
@@ -217,6 +218,7 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 | Blade Barrage | `blade_barrage` | 0.3 s | 18 s | 30 | as Ravage |
 | Riposte | `riposte` | 0.3 s | 6 s | 12 | as Retaliation |
 | Zealous Leap | `zealous_leap` | 0.4 s | 15 s | 28 | as Obliterate |
+| Twin Saber Throw | `twin_saber_throw` | 0.4 s | 18 s | 30 | as Dual Saber Throw |
 | Overhead Slash | `overhead_slash` | 0.7 s | 15 s | 28 | a blow, 26 damage |
 | Plasma Brand | `plasma_brand` | 0.7 s | 12 s | 28 | as Shatter |
 | Vigilant Thrust | `vigilant_thrust` | 0.6 s | 15 s | 28 | as Vengeful Slam |
@@ -240,6 +242,14 @@ for all blows of one power. A bubble from which sabers bounce lets none through.
 Shatter, Plasma Brand, Vengeful Slam, Vigilant Thrust and the wave of Blade Storm are Force damage, as in SWTOR, only made with the blade. In SWTOR most of
 these cost Rage or Focus, which NicJK does not have: in mode 1 only the cooldown holds them back.
 SWTOR's coloured trails behind the blade are left out on purpose: the saber keeps the look that the game gives it. The packer leaves them out of every effect.
+
+Dual Saber Throw and Twin Saber Throw throw the player's own two sabers, with his hilts and colours; his hands are empty meanwhile. Until they are back,
+1.2 s, he can neither strike nor block, also when something else has taken his hands. Walls stop them, the bubble that repels sabers sends them back at
+once, and who holds the Manual Block Button is not hurt. Who dies has them back at once. SWTOR hits everybody in the line half a second after the key,
+here each one when the sabers come to him, on the way out or back (NicJK's own); line, width, number, slow and the time until the catch are SWTOR's.
+With `g_jk2_102sabersystem 1` nobody has a second saber, so there they cannot be used.
+A client without this cgame sees the pose and the hits, not the flight.
+
 Left out: a second blow of a second saber, what talents add, the stuns that SWTOR has for weak enemies only.
 
 ### Valkorion, the Emperor and Tenebrae
@@ -384,6 +394,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `shield`, `shield_ms`, `shield_lock_ms` | how much damage it takes and for how long; so long after its beginning he gets no other |
 | `range`, `radius`, `speed` | units, units per second |
 | `flight_ms` | in place of `speed`: a projectile that takes so long from near as from far |
+| `return_ms` | of `saber throw`: so long the sabers need back to his hands, after `flight_ms` out |
 | `range_min` | nearer than this it cannot be begun; who comes nearer afterwards is still hit |
 | `aim`, `arc` | how far from the crosshair a target may be when it is chosen, in degrees; the whole angle in which it must stay. Both count to the nearest point between the target's feet and head |
 | `max_targets`, `homing`, `saber_block`, `break_hit` | `max_targets`: with a `radius`, the target and the nearest others round it that it can see. `break_hit`: a hit of at least this much interrupts it, 0 = none does |
@@ -411,7 +422,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `blink` | with `target self`: moves him so far to where he looks, or as far as there is room. Not with a flag, not in a vehicle |
 | `self_below` | can only be used when his own health is at or below so many percent |
 | `move` | `free`; `stop`: a step interrupts it; `still`: he cannot walk until the last blow or the end of the channel |
-| `saber` | `held`: only with his own lit saber in his hand; `strike`: and it is the blade that hits, for `instant` on one enemy |
+| `saber` | `held`: only with his own lit saber in his hand; `strike`: and it is the blade that hits, for `instant` on one enemy; `throw`: both his sabers fly out and back, for `projectile` with `target aim`, `damage`, `radius` (how near to the line), `flight_ms`, `return_ms` and a `recovery_ms` that covers both |
 | `hits "8@0 14@1167"` | of `saber strike`: several blows, damage and ms after the first, 8 at most. `damage` is then their sum |
 | `after_block_ms` | only so long after he parried or sent off a shot, or after his own blow was parried, and once for each time |
 | `leap 1` | with `target enemy`: during the cast he flies to the target with `release_speed` |

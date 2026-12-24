@@ -155,3 +155,5 @@ icon:swtor_plasma_brand=abl_jk_gu_PlasmaBrand
 icon:swtor_vigilant_thrust=abl_jk_gu_vigilant_strike
 icon:swtor_blade_storm=whirling_blow
 icon:swtor_force_exhaustion=forceexhaustion
+icon:swtor_dual_saber_throw=conaldualsaberthrowmarauder
+icon:swtor_twin_saber_throw=conaldualsaberthrowsentinal

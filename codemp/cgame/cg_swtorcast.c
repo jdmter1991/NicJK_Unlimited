@@ -72,6 +72,8 @@ static const swPower_t powers[] = {
 	{ "swtor_volt_rush",				{ NULL, NULL, "fp_volt_rush_1" }, 433 },				// inferred
 	{ "swtor_force_scream",				{ NULL, NULL, "cb_buff_frenzy" }, 321 },
 	{ "swtor_disruption",				{ NULL, NULL, "fp_1h_elect_instant_right_4" }, 267 },
+	{ "swtor_dual_saber_throw",			{ "cb_2saber_throw_start_01", "cb_2saber_throw_loop_01", "cb_2saber_throw_end_01" }, 100 },	// its strike is the catch
+	{ "swtor_twin_saber_throw",			{ "cb_2saber_throw_start_02", "cb_2saber_throw_loop_02", "cb_2saber_throw_end_02" }, 200 },
 	// more of them, by tools of the work folder from the same records
 	{ "swtor_force_breach",               { NULL, NULL, "cb_buff_benevolence_end" }, 467 },
 	{ "swtor_force_breach_combat",        { NULL, NULL, "cb_buff_benevolence_end" }, 467 },
@@ -743,7 +745,7 @@ static void Times( swCast_t *c, const entityState_t *es, const expForceDef_t *d 
 		return;
 	case EFS_CAST:
 		c->start = time;
-		c->strike = time + Com_Clampi( 0, 60000, es->pos.trDuration ) + d->releaseMs;
+		c->strike = time + Com_Clampi( 0, 60000, es->pos.trDuration ) + d->releaseMs + ( d->saber == EFR_THROW ? d->flightMs + d->returnMs : 0 );
 		c->timed = qtrue;
 		break;
 	case EFS_RELEASE:
@@ -765,6 +767,11 @@ static void Times( swCast_t *c, const entityState_t *es, const expForceDef_t *d 
 			c->start = c->channel ? time : time - windUp;
 			c->strike = time;
 			c->timed = windUp > 0 ? qtrue : qfalse;
+		}
+		if ( d->saber == EFR_THROW && es->eventParm == EFS_TRAVEL )
+		{	// his last clip catches them: that is its strike
+			c->strike = time + es->pos.trDuration + d->returnMs;
+			c->timed = qtrue;
 		}
 		if ( c->channel && es->eventParm != EFS_CHANNEL && !c->ended )
 		{

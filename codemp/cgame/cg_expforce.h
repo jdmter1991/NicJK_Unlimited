@@ -21,6 +21,15 @@ void		CG_ExpForceState_f( void );
 void		CG_ExpForce_ShareState( void );
 qboolean	CG_ExpForce_ShowsHit( int entity );		// a hit just now that is SWTOR's to show
 
+// both sabers of a fighter on their way out and back
+typedef struct xfThrow_s {
+	int		caster, carrier;
+	int		start, out, back;	// ms: when they left, how long out, how long back
+	vec3_t	from, to;
+	float	tilt;				// degrees that their spin leans over
+} xfThrow_t;
+const xfThrow_t	*CG_ExpForce_Thrown( int entity );	// NULL: they are in his hands
+
 // cg_expforce_ui.c
 void		CG_ExpForce_DrawExtras( void );
 void		CG_ExpForce_WheelFrame( void );

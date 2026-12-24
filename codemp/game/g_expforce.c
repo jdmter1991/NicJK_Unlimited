@@ -60,6 +60,9 @@ typedef struct expCast_s {
 	float			leechRest;				// of the health that it brings him, less than 1
 	int				hit;					// the next blow of a strike
 	qboolean		charged;				// the victim has paid for the block of this strike
+	qboolean		back;					// both thrown sabers are on their way home
+	qboolean		gained;
+	byte			met[MAX_GENTITIES / 8];	// whom they have come to: nobody is hit twice
 } expCast_t;
 
 typedef struct expStatus_s {				// what a power left on somebody
@@ -352,6 +355,21 @@ static void Sound( const expCast_t *c, gentity_t *ent, int channel, int sound, q
 		te->s.saberEntityNum = channel;
 		Viewers( c, te, qtrue );
 	}
+}
+
+/* both his sabers are on their way: he can neither strike nor block with them */
+qboolean ExpForce_SabersAway( const gentity_t *ent )
+{
+	int i;
+
+	for ( i = 0; i < MAX_CASTS && on && ent && ent->client; i++ )
+	{
+		if ( casts[i].state == ECS_TRAVEL && casts[i].caster == ent->s.number && BG_ExpForce_Net( casts[i].net )->saber == EFR_THROW )
+		{
+			return qtrue;
+		}
+	}
+	return qfalse;
 }
 
 /*
@@ -1225,6 +1243,10 @@ static const char *Forbidden( gentity_t *ent, const expForceDef_t *d )
 	{
 		return "needs a lit saber in your hand";
 	}
+	if ( d->saber == EFR_THROW && ( !client->saber[1].model[0] || ps->saberHolstered ) )
+	{
+		return "needs two lit sabers";
+	}
 	if ( !ps->saberHolstered && client->saber[0].model[0] && ( ( !d->saber && g_saberRestrictForce.integer && ( needHand & bit ) )
 		|| ( ( client->saber[0].forceRestrictions | client->saber[1].forceRestrictions ) & bit ) ) )
 	{
@@ -1449,7 +1471,7 @@ qboolean ExpForce_SaberBlocks( const gentity_t *victim )
 {
 	playerState_t *ps = &victim->client->ps;
 
-	return ( g_lightningBlockEnabled.integer && ps->weapon == WP_SABER && !BG_SabersOff( ps ) && ps->saberBlocking
+	return ( g_lightningBlockEnabled.integer && !ExpForce_SabersAway( victim ) && ps->weapon == WP_SABER && !BG_SabersOff( ps ) && ps->saberBlocking
 		&& ps->fd.forcePower >= g_lightningBlockCost.integer ) ? qtrue : qfalse;
 }
 
@@ -1604,7 +1626,12 @@ static qboolean Blow( expCast_t *c, gentity_t *self, gentity_t *victim, const ex
 	else if ( d->saberBlock && victim->client->ps.userInt3 && WP_SaberCanBlock( victim, at, 0, MOD_SABER, qfalse, 3 ) )
 	{
 		stopped = qtrue;
-		if ( !Marked( victim ) && !c->charged )
+		if ( d->saber == EFR_THROW )
+		{	// (who threw it stands too far away to be thrown back)
+			WP_SaberBlockNonRandom( victim, at, qfalse );
+			G_Sound( victim, CHAN_AUTO, G_SoundIndex( va( "sound/weapons/saber/saberblock%d.wav", Q_irand( 1, 9 ) ) ) );
+		}
+		else if ( !Marked( victim ) && !c->charged )
 		{	// (a fighter under the ROTS rules has a guard of his own)
 			c->charged = qtrue;
 			G_ManualBlockReact( self, victim, at, Q_max( damage, 2 ) );
@@ -1961,14 +1988,14 @@ static qboolean Strike( expCast_t *c, gentity_t *self, const expForceDef_t *d, g
 	{
 		const expStatus_t	*ward = Has( other, EST_RESIST );
 		const expForceDef_t	*w = ward && ward->value >= 100 && !Marked( other ) ? BG_ExpForce_Net( ward->net ) : NULL;
-		if ( w && w->resistWhat != ( d->saber == EFR_STRIKE ? ERW_FORCE : ERW_WEAPON ) )
+		if ( w && w->resistWhat != ( d->saber >= EFR_STRIKE ? ERW_FORCE : ERW_WEAPON ) )
 		{	// nothing of it gets through, also not what does no damage
 			Pulse( other, self, ward->net );
 			*heard = qtrue;
 			return qfalse;
 		}
 	}
-	got = d->saber == EFR_STRIKE ? Blow( c, self, other, d, damage, heard ) : Hurt( c, self, other, d, c->net, damage, spent, heard );
+	got = d->saber >= EFR_STRIKE ? Blow( c, self, other, d, damage, heard ) : Hurt( c, self, other, d, c->net, damage, spent, heard );
 	if ( d->leech && got && Entity( self->s.number, own ) )
 	{
 		Leech( c, self, d, before - ( Entity( other->s.number, gen ) ? Q_max( other->health, 0 ) : 0 ) );
@@ -2283,6 +2310,10 @@ const char *ExpForce_Refuse( gentity_t *ent, int net )
 	{
 		why = "cannot be used now";
 	}
+	if ( !why && d->saber && ExpForce_SabersAway( ent ) )
+	{
+		why = "needs a lit saber in your hand";
+	}
 	if ( !why && Has( ent, EST_STUN ) )
 	{
 		why = "cannot be used now";
@@ -2455,6 +2486,28 @@ static void LetFly( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 		return;
 	}
 
+	if ( d->saber == EFR_THROW )
+	{	// along the line of his eyes, or to the chest of who is in it, up to a wall
+		vec3_t	dir;
+		trace_t	tr;
+		Chest( self, c->origin );
+		if ( target )
+		{
+			Chest( target, c->end );
+			VectorSubtract( c->end, c->origin, dir );
+			VectorNormalize( dir );
+		}
+		else
+		{
+			AngleVectors( self->client->ps.viewangles, dir, NULL, NULL );
+		}
+		c->target = ENTITYNUM_NONE;
+		VectorMA( c->origin, Range( d ), dir, c->end );
+		JP_Trace( &tr, c->origin, NULL, NULL, c->end, self->s.number, MASK_SOLID, qfalse, 0, 0 );
+		VectorMA( tr.endpos, tr.fraction < 1.0f ? -Q_min( 8.0f, tr.fraction * Range( d ) ) : 0, dir, c->end );
+		Launch( c, d, 0 );
+		return;
+	}
 	if ( d->kind == EFK_PROJECTILE )
 	{
 		Hand( self, c->origin );
@@ -3100,6 +3153,128 @@ void ExpForce_Tick( gentity_t *self )
 	}
 }
 
+/* Whom the two sabers have come to. qfalse: they do not get any farther this way */
+static qboolean ThrowMeets( expCast_t *c, gentity_t *self, const expForceDef_t *d, const vec3_t at )
+{
+	int		list[MAX_VICTIMS], i, n;
+	vec3_t	way, to;
+
+	n = Gather( self, d, at, self, MAX_VICTIMS, list );
+	VectorSubtract( c->end, c->origin, way );
+	for ( i = 0; i < n && c->hit < d->maxTargets; i++ )
+	{
+		gentity_t	*other = &g_entities[list[i]];
+		qboolean	got, heard = qfalse;
+
+		if ( !other->inuse || !other->client || ( c->met[list[i] >> 3] & ( 1 << ( list[i] & 7 ) ) ) )
+		{
+			continue;
+		}
+		Chest( other, to );
+		VectorSubtract( to, c->origin, to );
+		if ( DotProduct( to, way ) < 0 )
+		{	// (behind him)
+			continue;
+		}
+		c->met[list[i] >> 3] |= 1 << ( list[i] & 7 );
+		got = Strike( c, self, d, other, d->damage, 0, 0, &heard );
+		c->hit++;
+		if ( c->state != ECS_TRAVEL || !Entity( c->caster, c->casterGen ) )
+		{	// (what the damage set off has ended it)
+			return qfalse;
+		}
+		if ( got && !c->gained )
+		{
+			c->gained = qtrue;
+			Gain( self, d );
+		}
+		if ( !other->inuse || !other->client )
+		{
+			continue;
+		}
+		if ( got || heard )
+		{
+			Echo( c, other, !got );
+		}
+		if ( !got && !c->back && Has( other, EST_REPEL ) )
+		{
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+/* both sabers out to the end of the line, and back to where he is by now. The clients draw the same from the same numbers */
+static void ThrowFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d )
+{
+	vec3_t	was, now, to, at;
+	float	frac, dist;
+	int		i, k, steps;
+
+	if ( !self || self->health <= 0 || self->client->ps.weapon != WP_SABER || BG_SabersOff( &self->client->ps ) )
+	{
+		Finish( c, EFS_GONE );
+		return;
+	}
+	RestBlade( self );
+	if ( !c->back )
+	{
+		frac = Com_Clamp( 0.0f, 1.0f, (float)( level.time - c->stateStart ) / Q_max( 1, c->stateEnd - c->stateStart ) );
+		VectorCopy( c->origin, was );
+		VectorCopy( c->end, to );
+	}
+	else
+	{
+		frac = Com_Clamp( 0.0f, 1.0f, (float)( level.time - c->stateEnd ) / d->returnMs );
+		VectorCopy( c->end, was );
+		Chest( self, to );
+	}
+	for ( i = 0; i < 3; i++ )
+	{
+		now[i] = was[i] + ( to[i] - was[i] ) * frac;
+	}
+	VectorCopy( c->pos, was );
+	VectorCopy( now, c->pos );
+	dist = Distance( was, now );
+	steps = Jumped( was, now ) ? 0 : 1 + (int)( dist / d->radius );		// (he was moved elsewhere: nobody in between is hit)
+	for ( k = 1; k <= steps; k++ )
+	{
+		for ( i = 0; i < 3; i++ )
+		{
+			at[i] = was[i] + ( now[i] - was[i] ) * k / steps;
+		}
+		if ( !ThrowMeets( c, self, d, at ) )
+		{
+			if ( c->state == ECS_TRAVEL && Entity( c->caster, c->casterGen ) )
+			{	// they bounce off a ward: home from here, and his hands are free so much earlier
+				const int less = c->stateEnd - level.time;
+				VectorCopy( at, c->pos );
+				VectorCopy( at, c->end );
+				c->back = qtrue;
+				c->stateEnd = level.time;
+				if ( c->posed )
+				{
+					c->poseStart -= less;
+					c->poseEnd -= less;
+				}
+				if ( c->carrier )
+				{
+					g_entities[c->carrier].s.pos.trDuration = Q_max( 1, level.time - c->stateStart );
+				}
+			}
+			return;
+		}
+	}
+	if ( !c->back && level.time >= c->stateEnd )
+	{
+		c->back = qtrue;
+	}
+	else if ( c->back && level.time >= c->stateEnd + d->returnMs )
+	{
+		Finish( c, EFS_GONE );
+	}
+}
+
 static void Travel( expCast_t *c )
 {
 	const expForceDef_t	*d = BG_ExpForce_Net( c->net );
@@ -3109,6 +3284,11 @@ static void Travel( expCast_t *c )
 	trace_t				tr;
 	int					i;
 
+	if ( d->saber == EFR_THROW && c->caster != ENTITYNUM_NONE )
+	{
+		ThrowFrame( c, self, d );
+		return;
+	}
 	if ( target && target->health > 0 )
 	{	// it follows him, and takes as long as at the start
 		Chest( target, next );
