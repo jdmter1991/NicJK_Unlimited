@@ -6,7 +6,8 @@ A value that depends on the way (phi) becomes a condition ? a : b if that says t
 import struct
 
 from . import values as v
-from .script import PARTNER_INSTANCE
+from .machine import STACK
+from .script import HEAP, PARTNER_INSTANCE
 from .values import Node, known
 
 MOST_REPEATED = 12                  # a condition of this size may be repeated on several items instead of a jump
@@ -306,7 +307,10 @@ class Writer:
         return self.expression(self._without_junk(value), place, kind, needs)
 
     def _e_junk(self, value, place, kind, needs):
-        """A part of a state's own object that nobody ever writes; the objects lie in memory that begins with 0."""
+        """A part of a state's own object that nobody ever writes; the objects lie in memory that begins with 0. What an earlier call
+        left on the stack is not that: it stays unreadable."""
+        if value.args[0] != 'never written' or len(value.args) < 2 or not HEAP <= value.args[1] < STACK - 0x100000:
+            raise Unwritable(_short(value))
         self.unset = True
         return self.expression(self._without_junk(value), place, kind, needs)
 

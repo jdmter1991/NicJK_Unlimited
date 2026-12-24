@@ -307,7 +307,7 @@ class RealSkeletons(unittest.TestCase):
         cls.base.close()
 
     def test_the_proposal_is_the_table(self):
-        for name in native.BODIES:
+        for name in sorted(set(native.BODIES) - {'jdbrute_b'}):          # he has a finger more, and no version on JA's skeleton
             found = ja_map.differences(Skeleton(native.body_mesh(self.game, name).bones), ja_map.Bones())
             self.assertEqual([(bone, said, guess.to) for bone, said, guess in found], [], name)
 

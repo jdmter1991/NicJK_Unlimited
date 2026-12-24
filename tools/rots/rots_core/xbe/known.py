@@ -13,7 +13,7 @@
               are found without a line here
   sounds      offset in the instance -> name of the sound that the constructor has put there
   ignored     address ranges where the scripts write and that nothing of a match reads
-  never       moves that nobody can reach in a match, by the beginning of their names; their events are left out
+  unreachable moves that nobody can reach in a match, by the beginning of their names; their events are left out
   classes     name -> places of the class's table and constructor
   facts       numbers of the classes that no script says: name of the value -> class -> number, "" = all others
 
@@ -137,7 +137,7 @@ class Known:
         self.never = {int(address, 16) for address in data['entered']['except']}
         self.globals = {int(address, 16): value for address, value in data['globals'].items()}
         self.ignored = _ranges(data['ignored'])
-        self.never = tuple(data['never'])
+        self.unreachable = tuple(data.get('unreachable', ()))
         self.sounds = {int(offset, 16): name for offset, name in data.get('sounds', {}).items()}
         self.named = named_objects(program.memory)
         self.variables = {}

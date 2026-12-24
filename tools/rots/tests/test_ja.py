@@ -20,6 +20,7 @@ from rots_core import coords, ghoul2, ja, ja_body, ja_clips, ja_files, ja_match,
 from rots_core.common import FormatError                                                    # noqa: E402
 from rots_core.game import Game                                                             # noqa: E402
 from rots_core.skeleton import Skeleton                                                     # noqa: E402
+from rots_core.xbe.variants import EXTRAS                                                    # noqa: E402
 
 ANIMATION_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'codemp', 'cgame', 'animtable.h')
 
@@ -395,7 +396,10 @@ class Profiles(unittest.TestCase):
 
     def test_every_body_belongs_to_one_set(self):
         bodies = [b for plan in ja.MOVES['sets'].values() for b in plan['bodies']]
-        self.assertEqual(sorted(bodies), sorted(native.BODIES))
+        # the fighters whom only the computer plays in the original exist on their own skeletons alone
+        without = {name for name, body in native.BODIES.items() if body.rules in EXTRAS}
+        self.assertEqual(len(without), 6)
+        self.assertEqual(sorted(bodies), sorted(set(native.BODIES) - without))
 
     @unittest.skipUnless(os.path.exists(ANIMATION_TABLE), 'the engine is not here')
     def test_the_engine_knows_every_name(self):

@@ -150,7 +150,7 @@ class Reader:
         steps = [text for code, text in first.events if code >= 0]
         codes = [code for code, _ in first.events if code >= 0]
         passes = [(on, on) for on in PASSES] + list(enumerate(codes))
-        for on, code in passes if not first.name.startswith(self.known.never) else ():
+        for on, code in passes if not first.name.startswith(self.known.unreachable) else ():
             events += [{'on': on, **item} for item in self.code.read('%s, %s' % (where, on), function, code)]
         others = [pair for pair in used if not self._same_object(layout, layouts[pair[0]])]
         used = [pair for pair in used if pair not in others]
