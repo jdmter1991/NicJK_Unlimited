@@ -195,11 +195,36 @@ static float Height( const gentity_t *self, const gentity_t *other )
 	return fabsf( other->client->ps.origin[2] - self->client->ps.origin[2] );
 }
 
-// The nearest one, with a liking for the one that is fought already and for who can be finished.
+#define PLACES			4
+#define PLACE_MSEC		500
+
+// How many computer fighters have a place around somebody, counted once a frame
+static int At_Work( int enemy )
+{
+	static int	counted = -1, working[MAX_GENTITIES];
+	int			i;
+
+	if ( counted != level.time )
+	{
+		counted = level.time;
+		memset( working, 0, sizeof( working ) );
+		for ( i = 0; i < level.num_entities; i++ )
+		{
+			if ( bots[i].place && bots[i].enemy && level.time - bots[i].lastTime < PLACE_MSEC )
+			{
+				working[bots[i].enemy - 1]++;
+			}
+		}
+	}
+	return working[enemy];
+}
+
+// The nearest one, with a liking for the one that is fought already and for who can be finished. Where all places are taken he
+// goes only when nobody else is about: the original has one or two players, a server here has up to 32.
 static gentity_t *Enemy( const gentity_t *self, const rotsPm_t *me )
 {
 	gentity_t	*best = NULL;
-	float		bestValue = SEES_RANGE;
+	float		bestValue = 2.0f * SEES_RANGE + 1.0f;
 	int			i;
 
 	for ( i = 0; i < level.num_entities; i++ )
@@ -227,6 +252,10 @@ static gentity_t *Enemy( const gentity_t *self, const rotsPm_t *me )
 		if ( fighter && fighter->sim->critical )
 		{
 			value *= 0.5f;
+		}
+		if ( !( bots[self->s.number].place && bots[self->s.number].enemy == i + 1 ) && At_Work( i ) >= Q_min( Character( me )->most, PLACES ) )
+		{
+			value = SEES_RANGE + value;
 		}
 		if ( value < bestValue && Sees( self, other ) )
 		{
@@ -788,8 +817,6 @@ static void Add_Pressed( const rotsBot_t *bot, usercmd_t *cmd )
 	}
 }
 
-#define PLACES			4
-#define PLACE_MSEC		500
 #define ZONE_DEPTH		40.0f
 
 // 0x17E8A0: around everybody who is attacked are four quarters, one for each computer fighter. They begin 45 degrees beside the
