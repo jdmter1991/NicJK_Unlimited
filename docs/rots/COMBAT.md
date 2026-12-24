@@ -148,7 +148,10 @@ theirs from the original. The Knight and the Brute also break out with an attack
   player leads him, and no Force powers. Left out: climbing walls and ceilings, and the attacks that two guards do together.
 * The menu of the original has no picture of them; theirs are drawn from the models.
 
-## Two fighters that the original does not have
+## Three fighters made from those of the original
+
+`AnakinDark` is Anakin as he is from the tenth mission of the story on: lightning instead of stun, all other moves are the same. The program of the
+original contains both; its duels, and so the recordings, have only the stun.
 
 `CinDralligDark` and `Chancellor` are made by NicJK from moves of the original (`tools/rots/rots_core/xbe/variants.py`); no recording of the
 original can confirm them. `CinDralligDark` is Cin Drallig with lightning in place of stun. The Chancellor (`rots_palpatine_grey`) fights the
