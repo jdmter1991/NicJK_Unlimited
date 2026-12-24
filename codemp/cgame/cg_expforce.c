@@ -253,6 +253,8 @@ static void KeepCooldowns( void )
 /*
 	the powers of this server
 */
+static void Preload( void );
+
 static void Load( void )
 {
 	const char	*info = CG_ConfigString( CS_NICJK_EXPFORCE );
@@ -325,6 +327,7 @@ static void Load( void )
 		{
 			selected = 0;
 		}
+		Preload();
 	}
 }
 
@@ -508,6 +511,43 @@ static int Fallback( const expForceVisual_t *v, int slot )
 		*fx = v->fallback[slot][0] ? trap->FX_RegisterEffect( v->fallback[slot] ) : 0;
 	}
 	return *fx;
+}
+
+/*
+	everything that the server's powers can show and play is read with the map: the first cast in a fight would stop the picture for it
+*/
+static void Preload( void )
+{
+	int net, i, k;
+
+	for ( net = 1; net <= BG_ExpForce_Count(); net++ )
+	{
+		const expForceDef_t		*d = BG_ExpForce_Net( net );
+		const expForceVisual_t	*v = d ? BG_ExpForce_Visual( d->visual ) : NULL;
+
+		if ( !v )
+		{
+			continue;
+		}
+		for ( k = 0; k < EFV_NUM; k++ )
+		{
+			if ( !Effect( v, k ) )
+			{
+				Fallback( v, k );
+			}
+		}
+		if ( !Wears( v ) || !Speaker() )
+		{
+			continue;
+		}
+		for ( i = 0; i < bgNumExpForceSounds; i++ )
+		{
+			if ( bgExpForceSounds[i].visual == v - bgExpForceVisuals )
+			{
+				CG_SwtorFx_Register( va( "event:%s", bgExpForceSounds[i].event ) );
+			}
+		}
+	}
 }
 
 /*

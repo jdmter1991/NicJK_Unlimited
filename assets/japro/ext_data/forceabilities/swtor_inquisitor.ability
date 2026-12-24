@@ -432,7 +432,7 @@ ability swtor_static_barrier
 	users			"player bot npc"
 	wheel			defense
 
-	recovery_ms		400		nicjk
+	recovery_ms		900		nicjk	// until SWTOR's clip has struck, at 726
 	cooldown_ms		0		src
 	range			930		calc
 	arc				360		src
@@ -452,6 +452,7 @@ ability swtor_static_barrier
 
 	anim_cast		BOTH_S5_S1_T_	// for cb_buff_unleash
 	anim_cast_speed	12
+	anim_hold_ms	880
 	anim_hand		both
 	sound_start		"sound/weapons/force/protect"
 

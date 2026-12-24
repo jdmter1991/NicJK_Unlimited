@@ -419,6 +419,10 @@ int CL_SwtorFx_Register( const char *name ) {
 	}
 	if ( !world ) world = new World;
 	Adapt();
+	if ( !strncmp( name, "event:", 6 ) ) {					// a sound event that is played later: only its files are read. No handle
+		SoundEvent( name + 6 );
+		return 0;
+	}
 	const std::string path = swfx::EffectPath( name );
 	std::map<std::string, int>::iterator it = world->names.find( path );
 	if ( it != world->names.end() ) return it->second;
