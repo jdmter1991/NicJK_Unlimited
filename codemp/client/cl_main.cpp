@@ -572,6 +572,14 @@ static void CL_PlayDemo_f( void ) {
 	arg = Cmd_Args();
 
 	CL_Disconnect( qtrue );
+	if ( com_sv_running->integer )
+	{	// at once: a server that ends in the next frame clears the collision map that the demo has loaded by then
+		static char	demoArgs[MAX_STRING_CHARS];
+		Q_strncpyz( demoArgs, arg, sizeof( demoArgs ) );
+		arg = demoArgs;
+		SV_Shutdown( "Server was killed.\n" );
+		Cvar_Set( "sv_killserver", "0" );
+	}
 
 	if (!VALIDSTRING(arg)) {
 		Com_Error(ERR_DROP, "couldn't open file");

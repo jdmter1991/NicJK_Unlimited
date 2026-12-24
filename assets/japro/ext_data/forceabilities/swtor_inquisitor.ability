@@ -52,6 +52,7 @@ visual swtor_shock
 	arc				"si_shock_01"	// hangs on the caster only: the discharge at his left hand
 	impact			"si_shock_target_01"
 	sound			caster "Play_ability_sithinquisitor_shock_buildup"
+	sound			impact "Play_ability_sithinquisitor_shock_explode"
 	beam			lightning
 	hand			left
 }
@@ -632,6 +633,7 @@ visual swtor_volt_rush
 	impact			"abilities/sith_inquisitor/si_volt_rush_impact_01"
 	sound			caster "Play_ability_sithinquisitor_shock_buildup"
 	sound			release "Play_ability_sithinquisitor_lightningbolt_caster_cast"
+	sound			release "Play_ability_sithinquisitor_lightningbolt_target_cast" target
 	needs_hit		impact
 	stop			caster 1500
 	stop			impact 500	// it has no end of its own

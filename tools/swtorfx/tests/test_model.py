@@ -86,6 +86,17 @@ class Convert(unittest.TestCase):
         np.testing.assert_allclose(k.layers[1].image[0, :, 0], [0, 0.25], atol=0.01)
         self.assertEqual((k.layers[1].uv, k.layers[1].blend), (1, model.LIGHT))
 
+    def test_what_is_nearly_all_glow(self):
+        pics = dict(a=(102, 102, 102, 255), b=(0, 0, 0, 230))
+        k = self.look(mat("AnimatedUV", DiffuseMap="a", AnimatedTexture2="b", bloomMaterialParams="0,10"), **pics)
+        self.assertEqual((len(k.layers), k.layers[0].glow, k.layers[0].masks), (1, True, ()))         # nothing hides it, and it glows
+        self.assertAlmostEqual(float(k.layers[0].image[0, 0, 0]), 0.4 * 10 * (1 - 230 / 255), delta=0.02)
+        k = self.look(mat("AnimatedUV", DiffuseMap="a", AnimatedTexture2="b", bloomMaterialParams="1,2"), **pics)
+        self.assertFalse(k.layers[0].glow)
+        self.assertEqual(len(k.layers[0].masks), 1)
+        self.assertIn("\t\tglow\n", model.shader("x", "y", model.LIGHT, "", True))
+        self.assertNotIn("glow", model.shader("x", "y", model.LIGHT))
+
     def vfx(self, alpha="Add", **kw):
         pics = dict(a=(128, 128, 128, 255), b=(51, 102, 204, 128))
         pics.update({k: kw.pop(k) for k in ("a", "b") if k in kw})

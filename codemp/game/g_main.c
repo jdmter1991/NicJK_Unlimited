@@ -4360,7 +4360,7 @@ void G_RunFrame( int levelTime ) {
 
 #define CLOAK_DEFUEL_RATE		200 //approx. 20 seconds of idle use from a fully charged fuel amt
 #define CLOAK_REFUEL_RATE		150 //seems fair
-			if (ent->client->ps.powerups[PW_CLOAKED])
+			if (ent->client->ps.powerups[PW_CLOAKED] && !ExpForce_HasStatus(ent, EST_CLOAK))
 			{ //using cloak, drain battery
 				if (ent->client->cloakDebReduce < level.time)
 				{

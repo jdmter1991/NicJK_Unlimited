@@ -1,0 +1,321 @@
+// NicJK: more of the Sith Warrior's powers as expanded Force powers (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
+
+ability swtor_undying_rage
+{
+	name			"Undying Rage"
+	source			"abl.sith_warrior.undying_rage" 16141181907883385770
+	provenance		"this record has no price in health; an older one may have had"
+	visual			swtor_undying_rage
+
+	kind			instant
+	target			self
+	power			rage
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		200		nicjk
+	cast_ms			726		src
+	cooldown_ms		90000	nicjk
+	global_ms		0		src
+	move			free	src
+	resist			99		src
+	resist_ms		3000	nicjk
+	resist_what		all		src
+
+	cost			50		nicjk
+
+	mode 1
+	{
+		cooldown_ms	150000	src
+		resist_ms	6000	src
+		cost		0		src
+	}
+
+	anim_cast		BOTH_S5_S1_T_	// for cb_buff_unleash
+	anim_cast_speed	12
+	anim_hand		both
+	sound_start		"sound/weapons/force/rage"
+	bot_weight		45
+}
+
+visual swtor_undying_rage
+{
+	release			"abilities/sith_warrior/sw_undying_rage_cast"
+	target			"abilities/sith_warrior/sw_undying_rage_buff_loop"
+	sound			caster "Play_ability_sithwarrior_bloodthirst_subtleslowgrip"
+	hand			both
+}
+
+ability swtor_raging_burst
+{
+	name			"Raging Burst"
+	source			"abl.sith_warrior.skill.rage.raging_burst" 16141092888610495662
+	provenance		"both hands throw it, no saber takes part. The rule has its damage at once and the picture flies: we let it fly. The area of a talent is left out"
+	visual			swtor_raging_burst
+
+	kind			projectile
+	target			enemy
+	power			push
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			800		src	// note 12 of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		15000	src
+	range			310		calc	// 1.0 unit
+	speed			775		calc	// 2.5 units a second
+	homing			1		src
+	arc				270		src
+	aim				30		nicjk
+	move			free	src
+
+	cost			26		nicjk
+	damage			20		nicjk
+
+	mode 1
+	{
+		cost		0		src
+		damage		27		calc	// 0.244 to 0.292, without the coefficient 2.68
+	}
+
+	anim_cast		BOTH_S2_S1_BL	// for fp_force_projectile_02
+	anim_cast_speed	4
+	anim_cast_ms	400
+	anim_loop		BOTH_TOSS2
+	anim_loop_speed	60
+	anim_hand		right
+	sound_start		"sound/weapons/force/push"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_raging_burst
+{
+	moves			both
+	projectile		"abilities/sith_warrior/sw_raging_burst_projectile"
+	impact			"abilities/sith_warrior/sw_raging_burst_impact"
+	sound			release "Play_ability_sithwarrior_ragingburst_cast"
+	sound			impact "Play_ability_jediknight_focusedburst_cast"
+	shake			release 1 650
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+}
+
+ability swtor_force_rend
+{
+	name			"Force Rend"
+	source			"abl.sith_warrior.skill.annihilation.force_gash" 16141113152532997283
+	provenance		"the left hand casts it, no saber takes part. The rule gives 3 Rage, the text of the power says 4"
+	visual			swtor_force_rend
+
+	kind			instant
+	target			enemy
+	power			push
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			533		src	// note 12 of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		15000	src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	src
+	over_ms			9000	src
+	over_tick_ms	3000	src
+
+	cost			15		nicjk
+	damage			6		nicjk
+	damage_over		4		nicjk	// three times
+
+	mode 1
+	{
+		cost		0		src
+		damage		4		calc	// 0.042, without the coefficient 0.42
+		damage_over	4		calc	// the same
+	}
+
+	anim_cast		BOTH_R6__R_S6	// for fp_force_gash_01
+	anim_cast_from	40
+	anim_cast_speed	30
+	anim_hand		left
+	sound_start		"sound/weapons/force/grip"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_force_rend
+{
+	caster			"abilities/sith_warrior/sw_force_gash_hand"
+	impact			"abilities/sith_warrior/sw_force_gash_impact"
+	target			"abilities/sith_warrior/sw_force_gash_bleed"
+	sound			caster "Play_ability_sithwarrior_berserk_cast"
+	sound			caster "Play_ability_sithwarrior_bloodthirst_subtleslowgrip"
+	sound			impact "Play_ability_sithwarrior_forcegash_impact"
+	sound			target "Play_ability_sithwarrior_traumaticslash_bleedloop" loop
+	hand			left
+}
+
+ability swtor_cloak_of_pain
+{
+	name			"Cloak of Pain"
+	source			"abl.sith_warrior.cloak_of_pain" 16140945593416948208
+	provenance		"the attacker must be within 4.0 units there: 1240 here"
+	visual			swtor_cloak_of_pain
+
+	kind			instant
+	target			self
+	power			rage
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		200		nicjk
+	cast_ms			726		src
+	cooldown_ms		60000	src
+	global_ms		0		src
+	move			free	src
+	resist			20		src
+	resist_ms		6000	src
+	resist_what		all		src
+	renew_ms		30000	src	// each hit starts the 6 s anew, but it never lasts longer than this
+	thorns			3		nicjk	// at most once a second
+
+	cost			25		nicjk
+
+	mode 1
+	{
+		thorns		2		calc	// 0.024 of a standard health, without the coefficient 0.242
+		cost		0		src
+	}
+
+	anim_cast		BOTH_S5_S1_T_	// for cb_buff_unleash
+	anim_cast_speed	12
+	anim_hand		both
+	sound_start		"sound/weapons/force/rage"
+	bot_weight		40
+}
+
+visual swtor_cloak_of_pain
+{
+	release			"sw_cloak_of_pain_buff_cast"
+	target			"abilities/sith_warrior/sw_cloak_of_pain_buff_loop"
+	arc				"abilities/sith_warrior/sw_cloak_of_pain_proc_01"
+	sound			caster "Play_ability_general_forcewarrior_forcebuild_medium"
+	hand			both
+}
+
+ability swtor_enraged_defense
+{
+	name			"Enraged Defense"
+	source			"abl.sith_warrior.enraged_defense" 16141123407264162649
+	provenance		"each damage he takes heals him and uses up one charge. The version of Immortal: from 80 percent health, 20 s, 15 charges"
+	visual			swtor_enraged_defense
+
+	kind			instant
+	target			self
+	power			rage
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		0		nicjk
+	anim_hand		both
+	anim_cast_speed	12
+	anim_cast		BOTH_S5_S1_T_
+	cast_ms			726		nicjk
+	cooldown_ms		90000	nicjk
+	global_ms		0		src
+	move			free	src
+	self_below		70		src	// (corrected by critic4: it was below_health)
+	mend_ms			10000	nicjk
+	mend_wait_ms	0		src
+	mend_hits		8		nicjk
+
+	cost			35		nicjk
+	mend			4		nicjk
+
+	mode 1
+	{
+		cooldown_ms	120000	src
+		mend_ms		15000	src
+		mend_hits	12		src
+		cost		0		src
+		mend		14		calc	// 0.136 of a standard health for each hit, without the coefficient 2.72
+	}
+
+	sound_start		"sound/weapons/force/rage"
+	bot_weight		45
+}
+
+visual swtor_enraged_defense
+{
+	target			"abilities/sith_warrior/sw_enraged_defense"
+	arc				"abilities/sith_warrior/sw_enraged_defense_heal_proc"
+	hand			both
+}
+
+ability swtor_force_camouflage
+{
+	name			"Force Camouflage"
+	source			"abl.sith_warrior.force_camouflage" 16141040193360895033
+	provenance		"the loops and ends of the two records make the figure invisible themselves, the state does that here. That nothing can root, slow, lift or throw him for these 6 s is left out"
+	visual			swtor_force_camouflage
+
+	kind			instant
+	target			self
+	power			telepathy
+	side			dark
+	class			"warrior"
+	users			"player bot npc"
+	wheel			special
+
+	recovery_ms		0		nicjk
+	anim_hand		both
+	anim_cast_speed	12
+	anim_cast		BOTH_S5_S1_T_
+	cast_ms			351		src
+	cooldown_ms		45000	src
+	global_ms		0		src
+	move			free	src
+	cloak_ms		4000	nicjk
+	speed_scale		150		src
+	speed_ms		4000	nicjk
+	resist			50		src
+	resist_ms		4000	nicjk
+	resist_what		all		src
+	cleanse			4		nicjk	// the record takes away all of four kinds
+
+	cost			40		nicjk
+
+	mode 1
+	{
+		cloak_ms	6000	src
+		speed_ms	6000	src
+		resist_ms	6000	src
+		cost		0		src
+	}
+
+	sound_start		"sound/weapons/force/distract"
+	bot_weight		40
+}
+
+visual swtor_force_camouflage
+{
+	caster			"abilities/sith_warrior/sw_stealth_cast"
+	stop			caster 1500
+	target			"abilities/sith_warrior/sw_stealth_loop"
+	end				"abilities/sith_warrior/sw_stealth_end"
+	sound			caster "Play_ability_sithwarrior_feint_activate"
+	sound			end "Play_ability_sithwarrior_feint_deactivate"
+}

@@ -47,7 +47,7 @@ ability swtor_force_lightning
 	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
 	anim_hand		both
 	sound_start		"sound/weapons/force/lightning"
-	sound_hit		"sound/weapons/lightning/lg_hum"
+	sound_hit		"sound/weapons/force/lightninghit2"
 
 	bot_weight		50
 	bot_min			160

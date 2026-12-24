@@ -1,0 +1,1324 @@
+// NicJK: more of the Sith Inquisitor's powers as expanded Force powers (g_expandedforcepowers 1). What src, calc and nicjk mean is said in force_lightning.ability.
+
+ability swtor_discharge
+{
+	name			"Discharge"
+	source			"abl.sith_inquisitor.discharge" 16141124959059639739
+	provenance		"the version of the base class and of Hatred. The weapon it asks for (a double-bladed lightsaber or a staff) and what other powers add to it are left out"
+	visual			swtor_discharge
+
+	kind			instant
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			533		src:16141084141235362253	// note 12
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	over_ms			18000	src
+	over_tick_ms	3000	src
+
+	cost			20		src
+	damage			4		calc	// 0.039 of a standard health, without the coefficient 0.39
+	damage_over		3		nicjk
+
+	mode 1
+	{
+		damage_over	4		calc	// 0.039 in each of 6 ticks, without the coefficient 0.39
+	}
+
+	anim_cast		BOTH_S6_S6__R	// for cb_pole_sp2_attack_right_9
+	anim_cast_from	60
+	anim_cast_speed	60
+	anim_cast_ms	440
+	anim_loop		BOTH_A4__L__R
+	anim_loop_from	180
+	anim_loop_speed	35
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_discharge
+{
+	release			"abilities/sith_inquisitor/si_discharge_01"
+	impact			"si_shock_target_01"
+	param			impact "@audio" "Play_damage_electrical_lightshock"
+	target			"si_shock_target_01" 3000
+	param			target "@audio" "Play_damage_electrical_lightshock"
+	again			target 3000
+	sound			caster "Play_ability_sithinquisitor_shock_buildup"
+	sound			impact "Play_damage_electrical_hissburstshort"
+	hand			left
+}
+
+ability swtor_discharge_dark
+{
+	name			"Discharge (Darkness)"
+	source			"abl.sith_inquisitor.skill.darkness.discharge_dark" 16141025007307850747
+	provenance		"needs the stance Dark Charge there. The 5 percent less accuracy for 45 s is left out"
+	visual			swtor_discharge_dark
+
+	kind			instant
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			833		calc	// note 12 and 0.3 s, which the record waits
+	recovery_ms		400		nicjk
+	cooldown_ms		10000	src
+	range			310		calc	// 1.0 unit
+	radius			248		calc	// 0.8 units round the target, 0.3 s later in the record
+	max_targets		8		src
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+
+	cost			25		nicjk
+	damage			14		nicjk
+
+	mode 1
+	{
+		cost		20		src
+		damage		7		calc	// 0.046 to 0.086, without the coefficient 0.66
+	}
+
+	anim_cast		BOTH_S6_S6__R	// for cb_pole_sp2_attack_right_9
+	anim_cast_from	60
+	anim_cast_speed	35
+	anim_cast_ms	700
+	anim_loop		BOTH_A4__L__R
+	anim_loop_from	180
+	anim_loop_speed	35
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_discharge_dark
+{
+	release			"abilities/sith_inquisitor/si_discharge_01"
+	impact			"abilities/sith_inquisitor/si_chainlightning_chaintarget_01" 300
+	sound			caster "Play_ability_sithinquisitor_shock_buildup"
+	hand			left
+}
+
+ability swtor_discharge_surge
+{
+	name			"Discharge (Deception)"
+	source			"abl.sith_inquisitor.skill.deception.discharge_surging" 16140983935301628178
+	provenance		"there it spends the charges that Static Charge gives and needs a stance; without that count ours has a cooldown, the record has none"
+	visual			swtor_discharge_surge
+
+	kind			instant
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			533		calc	// note 12 of its animation
+	recovery_ms		400		nicjk
+	cooldown_ms		8000	nicjk
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+
+	cost			20		src
+	damage			16		nicjk
+
+	mode 1
+	{
+		damage		7		calc	// 0.053 to 0.093, without the coefficient 0.73
+	}
+
+	anim_cast		BOTH_S6_S6__R	// for cb_pole_sp2_attack_right_9
+	anim_cast_from	60
+	anim_cast_speed	60
+	anim_cast_ms	440
+	anim_loop		BOTH_A4__L__R
+	anim_loop_from	180
+	anim_loop_speed	35
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_discharge_surge
+{
+	release			"abilities/sith_inquisitor/si_discharge_01"
+	arc				"si_chargedsaber_proc_01"
+	impact			"abilities/sith_inquisitor/si_ubreakablewill_caster_01"
+	sound			caster "Play_ability_sithinquisitor_shock_buildup"
+	hand			left
+}
+
+ability swtor_ball_lightning
+{
+	name			"Ball Lightning"
+	source			"abl.sith_inquisitor.skill.deception.ball_lightning" 16141078985118687640
+	provenance		"the stun of 3 s is for weak and standard enemies only and is left out, the second hit is a talent. Its polesaber trail needs the hilt"
+	visual			swtor_ball_lightning
+
+	kind			projectile
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			133		calc	// note 12 of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		6000	src
+	range			310		calc	// 1.0 unit
+	speed			775		calc
+	homing			1		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			30		nicjk
+	damage			24		nicjk
+
+	mode 1
+	{
+		cost		32		src
+		damage		18		calc	// 0.164 to 0.204, without the coefficient 1.84
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING	// for fp_pole_spin_blast_01
+	anim_cast_from	67
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+	bot_weight		45
+	bot_min			60
+}
+
+visual swtor_ball_lightning
+{
+	moves			host
+	caster			"abilities/sith_inquisitor/si_ball_lightning_projectile_muzzle"
+	stop			caster 1400
+	projectile		"abilities/sith_inquisitor/si_ball_lightning_projectile_01"
+	impact			"abilities/sith_inquisitor/si_ball_lightning_impact_01"
+	sound			caster "Play_ability_sithinquisitor_balllightning_buildup"
+	sound			caster "Play_weapon_melee_righthand_swing_double"
+	sound			impact "Play_ability_sithinquisitor_balllightning_impact"
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+	hand			left
+}
+
+ability swtor_lightning_bolt
+{
+	name			"Lightning Bolt"
+	source			"abl.sith_inquisitor.skill.lightning.lightning_bolt" 16141113992903251699
+	provenance		"it leaves the hand 0.367 s after the cast there"
+	visual			swtor_lightning_bolt
+
+	kind			projectile
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1500	src
+	release_ms		367		src
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			930		calc	// 3.0 units
+	speed			1860		calc
+	homing			1		src
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+	slow			70		src	// what is left of his speed, in percent
+	slow_ms			3000	src
+
+	cost			28		nicjk
+	damage			22		nicjk
+
+	mode 1
+	{
+		cost		33		src
+		damage		15		calc	// 0.126 to 0.166, without the coefficient 1.46
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_ALORA_TAUNT	// for fp_burst_enter_01 fp_burst_loop_01 fp_burst_exit_01
+	anim_cast_from	150
+	anim_cast_speed	3
+	anim_release	BOTH_FORCEPUSH
+	anim_release_from	80
+	anim_release_speed	60
+	anim_release_ms	100
+	anim_hand		both
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+	bot_weight		45
+	bot_min			300
+}
+
+visual swtor_lightning_bolt
+{
+	moves			both
+	caster			"abilities/sith_inquisitor/si_lightning_bolt_hand_loop"
+	release			"abilities/sith_inquisitor/si_lightning_bolt_target_01" 367
+	also			release "abilities/sith_inquisitor/si_lightning_bolt_projectile_muzzle_01" 367
+	also			release "abilities/sith_inquisitor/si_lightning_bolt_bodyarcs_01" 367 target stop 1000
+	projectile		"abilities/sith_inquisitor/si_lightning_bolt_projectile_01"
+	impact			"abilities/sith_inquisitor/si_lightning_bolt_impact_01"
+	stop			impact 1200
+	target			"abilities/sith_inquisitor/si_force_slow_target"
+	param			target "@_fxStartDelay" "0:00:00.500"
+	again			target 2000
+	stop			target 2500
+	sound			caster "Play_ability_sithinquisitor_lightningbolt_cast_loop" loop
+	sound			release "Play_ability_sithinquisitor_lightningbolt_target_cast" 367 target
+	sound			release "Play_ability_sithinquisitor_lightningbolt_caster_cast" 367
+	sound			release "Play_ability_sithinquisitor_lightningbolt_target_loop" 367 target loop
+	sound			impact "Play_ability_sithinquisitor_lightningbolt_target_impact"
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+	hand			left
+}
+
+ability swtor_lightning_flash
+{
+	name			"Lightning Flash"
+	source			"abl.sith_inquisitor.skill.lightning.lightning_flash" 16140982279645195688
+	provenance		"that the next Crushing Darkness within 12 s is cast in half the time is left out"
+	visual			swtor_lightning_flash
+
+	kind			instant
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			433		calc	// note 12 of its animation
+	recovery_ms		400		nicjk
+	cooldown_ms		15000	src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	saber_block		1		nicjk
+
+	cost			35		nicjk
+	damage			28		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		23		calc	// 0.2102 to 0.2542, without the coefficient 2.32
+	}
+
+	anim_cast		BOTH_S6_S6_T_	// for fp_1h_elect_instant_right_5
+	anim_cast_speed	12
+	anim_cast_ms	280
+	anim_loop		BOTH_ENGAGETAUNT
+	anim_loop_from	120
+	anim_loop_speed	80
+	anim_hand		left
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+	bot_weight		45
+	bot_min			200
+}
+
+visual swtor_lightning_flash
+{
+	release			"abilities/sith_inquisitor/si_lightning_flash_target_01"
+	arc				"abilities/sith_inquisitor/si_lightning_flash_impact_01"
+	param			arc "@audio" "Play_ability_sithinquisitor_shock_explode"
+	sound			caster "Play_ability_sithinquisitor_shock_buildup"
+	sound			impact "Play_ability_sithinquisitor_lightning_flash_impact"
+	sound			impact "Play_ability_sithinquisitor_lightning_flash_explode"
+	sound			impact "Play_ability_sithinquisitor_lightningbolt_target_cast" caster
+	beam			lightning
+	hand			left
+}
+
+ability swtor_demolish
+{
+	name			"Demolish"
+	source			"abl.sith_inquisitor.skill.madness.demolish" 16141089624171549665
+	provenance		"it is Kinetic. That the target takes 5 percent more from channelled Force powers for 45 s is left out"
+	visual			swtor_demolish
+
+	kind			cast
+	target			enemy
+	power			push
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			2000	src
+	release_ms		229		src
+	recovery_ms		400		nicjk
+	cooldown_ms		15000	src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	over_ms			6000	src
+	over_tick_ms	1000	src
+
+	cost			30		src
+	damage			12		calc	// 0.102 to 0.142, without the coefficient 1.22
+	damage_over		3		nicjk
+
+	mode 1
+	{
+		damage_over	4		calc	// 0.0363 in each of 6 ticks, without the coefficient 0.36
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_ENGAGETAUNT	// for fp_1h_elect_charge_right_2 fp_1h_elect_instant_right_1
+	anim_cast_from	120
+	anim_cast_speed	3
+	anim_release	BOTH_FORCELIGHTNING
+	anim_release_ms	200
+	anim_hand		left
+	sound_start		"sound/weapons/force/pull"
+	sound_hit		"sound/weapons/force/push"
+	bot_weight		45
+	bot_min			250
+}
+
+visual swtor_demolish
+{
+	caster			"abilities/sith_inquisitor/si_demolish_cast_hand"
+	release			"abilities/sith_inquisitor/si_demolish_cast_hand_throw"
+	impact			"abilities/sith_inquisitor/si_demolish_cast_end"
+	target			"abilities/sith_inquisitor/si_demolish_cast"
+	sound			caster "Play_ability_sithinquisitor_demolish_cast" loop
+	sound			release "Play_ability_sithinquisitor_crushingdarkness_cast"
+	sound			release "Play_ability_sithinquisitor_consumption_handcast" 229
+	sound			impact "Play_ability_sithinquisitor_demolish_impact"
+	sound			target "Play_ability_sithinquisitor_demolish_charge"
+	hand			left
+}
+
+ability swtor_creeping_terror
+{
+	name			"Creeping Terror"
+	source			"abl.sith_inquisitor.skill.madness.creeping_terror" 16141052674873262518
+	provenance		"the root comes there only every 9 s from the same caster; an enemy it cannot root has half his speed for 2 s"
+	visual			swtor_creeping_terror
+
+	kind			instant
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			229		calc	// note 12 of its animation
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	root_ms			1500	nicjk
+	over_ms			18000	src
+	over_tick_ms	3000	src
+
+	cost			25		nicjk
+	damage			3		calc	// 0.0347 of a standard health, without the coefficient 0.35
+	damage_over		3		calc	// 0.0347 in each of 6 ticks
+
+	mode 1
+	{
+		root_ms		2000	src
+		cost		20		src
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING	// for fp_1h_elect_instant_right_1
+	anim_cast_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/lightning"
+	bot_weight		45
+	bot_min			150
+}
+
+visual swtor_creeping_terror
+{
+	arc				"abilities/sith_inquisitor/si_creepingterror_cast_01"
+	stop			arc 1600
+	impact			"abilities/sith_inquisitor/si_creeping_terror_root"
+	also			impact "abilities/jedi_consular/jc_force_slow_debuff" target stop 2000
+	target			"abilities/sith_inquisitor/si_creepingterror_target_01"
+	hand			left
+}
+
+ability swtor_affliction
+{
+	name			"Affliction"
+	source			"abl.sith_inquisitor.affliction" 16141051889010930666
+	provenance		"the slow of 70 percent is a talent"
+	visual			swtor_affliction
+
+	kind			instant
+	target			enemy
+	power			telepathy
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			267		calc	// note 12 of its animation
+	recovery_ms		400		nicjk
+	cooldown_ms		0		src
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				25		nicjk
+	move			free	nicjk
+	over_ms			18000	src
+	over_tick_ms	3000	src
+
+	cost			20		nicjk
+	damage			3		calc	// 0.031 of a standard health, without the coefficient 0.31
+	damage_over		3		calc	// 0.031 in each of 6 ticks
+
+	mode 1
+	{
+		cost		35		src
+	}
+
+	anim_cast		BOTH_FORCEPULL	// for fp_1h_elect_instant_right_4
+	anim_cast_from	60
+	anim_cast_speed	170
+	anim_cast_ms	160
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/distract"
+	bot_weight		45
+	bot_min			150
+}
+
+visual swtor_affliction
+{
+	caster			"abilities/sith_inquisitor/si_consumingdarkness_cast"
+	stop			caster 1200
+	target			"si_darkaffliction_target"
+	hand			left
+}
+
+ability swtor_depredating_volts
+{
+	name			"Depredating Volts"
+	source			"abl.sith_inquisitor.skill.darkness.depredating_volts" 16141056428685320464
+	provenance		"the stun of 1 s is for weak and standard enemies only. No life comes back: its record has no such rule"
+	visual			swtor_depredating_volts
+
+	kind			channel
+	target			enemy
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	channel_ms		3000	src
+	tick_ms			1000	src
+	first_tick_ms	0		src	// one at once
+	recovery_ms		300		nicjk
+	cooldown_ms		6000	src
+	range			310		calc	// 1.0 unit
+	arc				270		src
+	aim				30		nicjk
+	move			free	nicjk
+	slow			50		src
+	slow_ms			1000	src	// again with each tick
+
+	cost_tick		10		src
+	damage_tick		10		nicjk
+
+	mode 1
+	{
+		damage_tick	16		calc	// 0.16, without the coefficient 1.16
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING_START	// for fp_pole_multicast_start fp_pole_multicast_loop fp_pole_multicast_end
+	anim_cast_speed	60
+	anim_cast_ms	200
+	anim_loop		BOTH_FORCELIGHTNING_HOLD
+	anim_release	BOTH_FORCELIGHTNING_RELEASE
+	anim_hand		left
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+	bot_weight		50
+	bot_min			0
+}
+
+visual swtor_depredating_volts
+{
+	caster			"abilities/sith_inquisitor/si_depredating_volts_caster" 233
+	again			caster 1000
+	target			"abilities/sith_inquisitor/si_depredating_volts_bodyarcs" 233
+	param			target "@audio" "Play_ability_sithinquisitor_forcelightning_targetloop,Stop_ability_sithinquisitor_forcelightning_targetloop"
+	sound			caster "Play_ability_sithinquisitor_depredating_volts_loop" target loop
+	sound			caster "Play_ability_sithinquisitor_thunderingblast_impact" 233 target
+	beam			lightning
+	hand			left
+}
+
+ability swtor_dark_infusion
+{
+	name			"Dark Infusion"
+	source			"abl.sith_inquisitor.skill.corruption.dark_infusion" 16141017099704152675
+	provenance		"its record has no cooldown; ours keeps a duel from lasting for ever"
+	visual			swtor_dark_infusion
+
+	kind			cast
+	target			ally	// nobody at the crosshair: himself
+	power			heal
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			2500	src
+	release_ms		300		src
+	recovery_ms		300		nicjk
+	cooldown_ms		6000	nicjk
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				15		nicjk
+	move			free	nicjk
+	break_hit		15		nicjk
+
+	cost			45		src
+	heal			26		nicjk
+
+	mode 1
+	{
+		cooldown_ms	0		src
+		heal		13		calc	// 0.111 to 0.151 of a standard health, without the coefficient 2.62
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_TAVION_SWORDPOWER	// for cb_buff_dark_infusion_enter_01 cb_buff_dark_infusion_loop_01 cb_buff_dark_infusion_exit_02
+	anim_cast_from	180
+	anim_cast_speed	4
+	anim_release	BOTH_ALORA_TAUNT
+	anim_release_from	4480
+	anim_release_speed	110
+	anim_release_ms	200
+	anim_hand		both
+	sound_start		"sound/weapons/force/heal"
+	bot_weight		35
+}
+
+visual swtor_dark_infusion
+{
+	caster			"abilities/sith_inquisitor/si_darkinfusion_cast"
+	impact			"abilities/sith_inquisitor/si_darkinfusion_target" 433
+	sound			release "Play_ability_sithinquisitor_darkinfusion_cast"
+	fallback		impact "force/heal2"
+	hand			both
+}
+
+ability swtor_resurgence
+{
+	name			"Resurgence"
+	source			"abl.sith_inquisitor.resurgence" 16140915821216130380
+	provenance		"what talents add (Force Bending, less damage taken) is left out"
+	visual			swtor_resurgence
+
+	kind			instant
+	target			ally	// nobody at the crosshair: himself
+	power			heal
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			229		calc	// note of its animation at which the effect comes
+	recovery_ms		300		nicjk
+	cooldown_ms		6000	src
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				15		nicjk
+	move			free	nicjk
+	over_ms			9000	src
+	over_tick_ms	3000	src
+
+	cost			30		nicjk
+	heal			4		nicjk
+	heal_over		3		nicjk
+
+	mode 1
+	{
+		cost		60		src
+		heal		3		calc	// 0.0195 to 0.0395, without the coefficient 0.59
+		heal_over	2		calc	// 0.02 in each of 3 ticks, without the coefficient 0.4
+	}
+
+	anim_cast		BOTH_FORCEPUSH	// for fp_1h_elect_instant_right_1
+	anim_cast_from	3
+	anim_cast_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/heal"
+	bot_weight		40
+}
+
+visual swtor_resurgence
+{
+	release			"abilities/sith_inquisitor/si_resurgence_heal_hand_cast"
+	stop			release 1400
+	impact			"abilities/sith_inquisitor/si_resurgence_heal"
+	target			"abilities/sith_inquisitor/si_resurgence_heal_pulse" 3000
+	again			target 3000
+	sound			impact "Play_ability_sithinquisitor_resurgence_targetbuff"
+	fallback		impact "force/heal2"
+	hand			left
+}
+
+ability swtor_innervate
+{
+	name			"Innervate"
+	source			"abl.sith_inquisitor.skill.corruption.innervate" 16141143145991194120
+	provenance		"for himself the record has the effect si_innervate_caster_is_target, which has no slot of its own here"
+	visual			swtor_innervate
+
+	kind			channel
+	target			ally	// nobody at the crosshair: himself
+	power			heal
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			support
+
+	channel_ms		3000	src
+	tick_ms			1000	src
+	first_tick_ms	0		src	// one at once
+	recovery_ms		300		nicjk
+	cooldown_ms		9000	src
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				20		nicjk
+	move			free	nicjk
+	break_hit		15		nicjk
+
+	cost_tick		14		nicjk
+	heal_tick		7		nicjk
+
+	mode 1
+	{
+		cost_tick	15		src
+		heal_tick	5		calc	// 0.05, without the coefficient 1.0
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START	// for fp_2h_elect_drain_start fp_2h_elect_drain_loop fp_2h_elect_drain_end
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	anim_hand		both
+	sound_start		"sound/weapons/force/teamheal"
+	bot_weight		40
+}
+
+visual swtor_innervate
+{
+	caster			"abilities/sith_inquisitor/si_innervate_caster" 200
+	target			"abilities/sith_inquisitor/si_innervate_target"
+	again			target 1000
+	sound			caster "Play_ability_general_forceinquisitor_forceswell_medium"
+	sound			caster "Play_ability_general_forceinquisitor_forceswell_large" 200
+	fallback		target "force/heal2"
+	hand			both
+}
+
+ability swtor_force_leech
+{
+	name			"Force Leech"
+	source			"abl.sith_inquisitor.skill.madness.force_leech" 16140923768140656070
+	provenance		"it hits 0.344 s after the cast there"
+	visual			swtor_force_leech
+
+	kind			cast
+	target			enemy
+	power			drain
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			1500	src
+	release_ms		344		src
+	recovery_ms		500		nicjk
+	cooldown_ms		12000	src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				25		nicjk
+	move			free	nicjk
+	leech			35		src
+	gain			8		nicjk	// the record gives 15 back each time
+
+	cost			35		nicjk
+	damage			24		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		18		calc	// 0.1617 to 0.2057, without the coefficient 1.84
+		gain		15		src
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_ENGAGETAUNT	// for fp_1h_elect_charge_right_2 cb_buff_consumption_exit
+	anim_cast_from	120
+	anim_cast_speed	3
+	anim_release	BOTH_S6_S6_T_
+	anim_release_from	30
+	anim_release_speed	5
+	anim_release_ms	320
+	anim_hand		left
+	sound_start		"sound/weapons/force/absorb"
+	bot_weight		45
+	bot_min			250
+}
+
+visual swtor_force_leech
+{
+	caster			"abilities/sith_inquisitor/si_force_leech_cast_hand"
+	impact			"abilities/sith_inquisitor/si_force_leech_target"
+	arc				"abilities/sith_inquisitor/si_force_leech_projectile02"
+	from			arc target
+	flight			arc 400
+	release			"abilities/sith_inquisitor/si_force_leech_caster" 744
+	also			release "abilities/shared/fx_abl_shared_life_steal_caster" 344
+	sound			caster "Play_ability_sithsorcerer_force_leech_cast" loop
+	sound			release "Play_ability_sithsorcerer_force_leech_cast_impact" 744
+	sound			impact "Play_ability_sithsorcerer_force_leech_target_impact"
+	sound			impact "Play_ability_sithsorcerer_force_leech_drain"
+	hand			left
+}
+
+ability swtor_death_field
+{
+	name			"Death Field"
+	source			"abl.sith_inquisitor.skill.madness.death_field" 16141101885491928867
+	provenance		"that each one hit takes 10 percent more from attacks on an area for 45 s is left out, as is its mark (Deathmark) for the damage over time"
+	visual			swtor_death_field
+
+	kind			instant
+	target			ground
+	power			drain
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	cast_ms			344		calc	// note 12 of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		15000	src
+	range			310		calc	// 1.0 unit
+	radius			155		calc	// 0.5 units
+	max_targets		8		src
+	arc				360		src
+	aim				1		nicjk
+	move			free	nicjk
+	leech			10		src
+
+	cost			35		nicjk
+	damage			20		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		damage		17		calc	// 0.149 to 0.189, without the coefficient 1.69
+	}
+
+	anim_cast		BOTH_ENGAGETAUNT	// for cb_buff_consumption_exit
+	anim_cast_from	864
+	anim_cast_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/absorb"
+	bot_weight		45
+	bot_min			0
+}
+
+visual swtor_death_field
+{
+	caster			"abilities/sith_inquisitor/si_death_field_hand_cast"
+	release			"abilities/sith_inquisitor/si_death_field_cast" 500
+	also			release "abilities/sith_inquisitor/si_death_field_aoe" target stop 2500
+	stop			release 2500
+	arc				"abilities/shared/fx_abl_shared_life_steal_projectile"
+	from			arc target
+	flight			arc 600
+	impact			"abilities/shared/fx_abl_shared_life_steal_projectile_start"
+	needs_hit		impact
+	sound			caster "Play_ability_general_forceinquisitor_forcebuild_small"
+	sound			impact "Play_ability_sithinquisitor_deathfield_target"
+	shake			release 1 1000
+	hand			left
+}
+
+ability swtor_force_storm
+{
+	name			"Force Storm"
+	source			"abl.sith_inquisitor.force_storm" 16141084411310502082
+	provenance		"the chance to stun weak and standard enemies is left out"
+	visual			swtor_force_storm
+
+	kind			channel
+	target			ground
+	power			lightning
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			damage
+
+	channel_ms		3000	src
+	anim_hand		both
+	tick_ms			1000	src
+	first_tick_ms	1000	src	// ticks at 1, 2 and 3 s
+	recovery_ms		300		nicjk
+	cooldown_ms		8000	nicjk
+	range			930		calc
+	radius			248		calc	// 0.8 units
+	max_targets		8		src
+	arc				360		src
+	aim				8		nicjk	// an enemy this close to the crosshair draws the place to his feet
+	move			free	nicjk
+	saber_block		0		nicjk	// it comes from above
+
+	cost_tick		14		nicjk
+	damage_tick		11		nicjk
+
+	mode 1
+	{
+		cooldown_ms	0		src
+		cost_tick	20		src
+		damage_tick	5		calc	// 0.052, without the coefficient 0.52
+		move		stop	nicjk
+	}
+
+	anim_cast		BOTH_FORCE_2HANDEDLIGHTNING_START
+	anim_cast_ms	250
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_release	BOTH_FORCE_2HANDEDLIGHTNING_RELEASE
+	sound_start		"sound/weapons/force/lightning"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		35
+	bot_min			300
+}
+
+visual swtor_force_storm
+{
+	caster			"abilities/sith_inquisitor/si_forcestorm_cast"
+	target			"abilities/sith_inquisitor/si_forcestorm_targetarea"
+	arc				"abilities/sith_inquisitor/si_forcestorm_individualtarget"
+	stop			arc 1000
+	sound			impact "Play_ability_sithinquisitor_lightningdrain_cast_target"
+	hand			both
+}
+
+ability swtor_overload
+{
+	name			"Overload"
+	source			"abl.sith_inquisitor.overload" 16140905961156182083
+	provenance		"momentum 1.9 at 30 degrees; what that is in units per second is not known. Knockdown for weak and standard enemies only"
+	visual			swtor_overload
+
+	kind			instant
+	target			aim
+	power			push
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			control
+
+	cast_ms			331		src:16140989158578401326	// note 12
+	anim_loop		BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+	anim_hand		both
+	recovery_ms		500		nicjk
+	cooldown_ms		15000	nicjk
+	range			468		calc	// 1.51 units
+	cone			120		src
+	max_targets		8		src
+	move			free	nicjk
+	knockback		450		nicjk
+	knockup			200		nicjk
+
+	cost			25		nicjk
+	damage			8		nicjk
+
+	mode 1
+	{
+		cooldown_ms	20000	src
+		cost		10		src
+		damage		6		calc	// 0.035 to 0.075, without the coefficient 0.55
+		root_ms		5000	src
+		status_break_ms	2000	src	// from then on damage ends it
+	}
+
+	anim_cast		BOTH_FORCEPUSH
+	anim_cast_ms	331
+	sound_start		"sound/weapons/force/push"
+	sound_hit		"sound/weapons/force/lightninghit1"
+
+	bot_weight		40
+	bot_min			0
+}
+
+visual swtor_overload
+{
+	caster			"abilities/sith_inquisitor/si_overload_casterhandglow"
+	stop			caster 1200
+	also			caster "abilities/sith_inquisitor/si_overload_cone_cast_orientation"
+	also			caster "abilities/sith_inquisitor/si_overload_hand_impact" 397 self
+	impact			"abilities/sith_inquisitor/si_overload_target"
+	sound			caster "Play_ability_sithinquisitor_overload_quickcharge"
+	sound			caster "Play_ability_sithinquisitor_overload_swoosh"
+	sound			caster "Play_ability_sithinquisitor_overload_usplode"
+	shake			caster 2 500
+	hand			right
+}
+
+ability swtor_dark_ward
+{
+	name			"Dark Ward"
+	source			"abl.sith_inquisitor.skill.darkness.dark_ward" 16141110224546619244
+	provenance		"how much of a hit the shield takes is a value of the item there and not in this record: our part is one of our own"
+	visual			swtor_dark_ward
+
+	kind			instant
+	target			self
+	power			protect
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			defense
+
+	cast_ms			533		src
+	recovery_ms		200		nicjk
+	cooldown_ms		30000	nicjk
+	move			free	src
+	resist			15		nicjk	// there: 15 percent more chance that a shield generator takes a part of the hit
+	resist_ms		15000	nicjk
+	resist_what		all		src
+	resist_hits		10		nicjk
+
+	cost			20		nicjk
+
+	mode 1
+	{
+		cooldown_ms	15000	src
+		resist_ms	20000	src
+		resist_hits	15		src
+		cost		0		src
+	}
+
+	anim_cast		BOTH_R6__R_S6	// for cb_buff_kinetic_ward_01
+	anim_cast_from	60
+	anim_cast_speed	5
+	anim_hand		left
+	sound_start		"sound/weapons/force/protect"
+	bot_weight		35
+}
+
+visual swtor_dark_ward
+{
+	release			"abilities/sith_inquisitor/si_darkward_cast" 534
+	also			release "abilities/sith_inquisitor/si_dark_ward_loop_fast" stop 1500
+	target			"abilities/sith_inquisitor/si_dark_ward_barrier_loop"
+	arc				"abilities/sith_inquisitor/si_darkward_impact"
+	hand			left
+}
+
+ability swtor_revivification
+{
+	name			"Revivification"
+	source			"abl.sith_inquisitor.skill.corruption.revivification" 16141012138626181515
+	provenance		"the numbers are those of swtor_salvation, its mirror"
+	visual			swtor_revivification
+
+	kind			cast
+	target			ground
+	power			teamheal
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			2000	src
+	release_ms		275		src
+	heal			3		nicjk
+	recovery_ms		400		nicjk
+	cooldown_ms		20000	nicjk
+	range			930		calc
+	radius			248		calc	// 0.8 units
+	max_targets		8		src
+	arc				360		src
+	aim				1		nicjk
+	move			free	nicjk
+	break_hit		15		nicjk
+	area_ms			10000	src
+	tick_ms			1000	src	// how often it looks who stands in it
+
+	cost			50		nicjk
+
+	mode 1
+	{
+		cooldown_ms	12000	src
+		cost		60		src
+		move		stop	nicjk
+	}
+
+	anim_cast		TORSO_SURRENDER_START	// for fp_telekinetic_blast_loop fp_telekinetic_blast_end
+	anim_cast_from	440
+	anim_cast_speed	10
+	anim_release	BOTH_COME_ON1
+	anim_release_from	720
+	anim_release_speed	60
+	anim_release_ms	270
+	anim_hand		both
+	sound_start		"sound/weapons/force/heal"
+
+	bot_weight		25
+}
+
+visual swtor_revivification
+{
+	caster			"abilities/sith_inquisitor/si_revivification_caster_loop"
+	target			"abilities/sith_inquisitor/si_revivification_area_loop"
+	also			target "abilities/sith_inquisitor/si_revivification_aoe" stop 2000
+	impact			"abilities/sith_inquisitor/si_revivification_heal_pulse"
+	sound			caster "Play_ability_sithinquisitor_revivification_castloop" loop
+	sound			release "Play_ability_general_forceinquisitor_forceswell_medium"
+	hand			both
+}
+
+ability swtor_roaming_mend
+{
+	name			"Roaming Mend"
+	source			"abl.sith_inquisitor.skill.corruption.roaming_mend" 16141141796785834825
+	provenance		"there it is gone when nobody else is near after a heal; the same here. It flies on with 3.0 units per second there, ours is there at once and the picture follows"
+	visual			swtor_roaming_mend
+
+	kind			instant
+	target			ally	// nobody at the crosshair: himself
+	power			teamheal
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			229		calc	// note 12 of its animation
+	recovery_ms		300		nicjk
+	cooldown_ms		15000	src
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				15		nicjk
+	move			free	nicjk
+	mend_ms			30000	src	// so long it waits on one of them
+	mend_wait_ms	2000	src
+	mend_hits		4		src
+	mend_jump		651		calc	// 2.1 units
+	speed			930		calc	// 3.0 units per second, from friend to friend: for the picture only
+
+	cost			40		nicjk
+	mend			7		nicjk
+
+	mode 1
+	{
+		cost		50		src
+		mend		7		calc	// 0.0495 to 0.0895, without the coefficient 1.39
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING	// for fp_1h_elect_instant_right_1
+	anim_cast_speed	60
+	anim_hand		both
+	sound_start		"sound/weapons/force/teamheal"
+	bot_weight		35
+}
+
+visual swtor_roaming_mend
+{
+	release			"abilities/sith_inquisitor/si_roaming_mend_heal_01"
+	also			release "abilities/sith_inquisitor/si_roaming_mend_cast_hand_01" self stop 1300
+	target			"abilities/sith_inquisitor/si_roaming_mend_heal_target"
+	arc				"abilities/sith_inquisitor/si_roaming_mend_heal_loop"
+	sound			release "Play_ability_sithinquisitor_roamingmend_cast" target
+	sound			arc "Play_ability_asation_dread_guard_forceleech_feed"
+	sound			arc "Play_ability_sithinquisitor_roamingmend_heal"
+	hand			left
+}
+
+ability swtor_extrication
+{
+	name			"Extrication"
+	source			"abl.sith_inquisitor.extrication" 16141062391147035345
+	provenance		"the way there is BallisticToCaster with height 2.0; the 25 percent less threat has no use here. The time of the flight is ours"
+	visual			swtor_extrication
+
+	kind			instant
+	target			ally
+	power			pull
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			600		calc	// note of its animation
+	recovery_ms		500		nicjk
+	cooldown_ms		60000	src
+	range			930		calc	// 3.0 units
+	arc				270		src
+	aim				15		nicjk
+	move			free	nicjk
+	pull			1		src
+	speed			700		nicjk
+
+	cost			30		src
+
+	anim_cast		BOTH_FORCELIGHTNING_HOLD	// for fp_force_pull_1
+	anim_release	BOTH_T6_TR_BR
+	anim_release_from	60
+	anim_release_speed	4
+	anim_hand		left
+	sound_start		"sound/weapons/force/pull"
+	bot_weight		25
+	bot_min			300
+}
+
+visual swtor_extrication
+{
+	release			"abilities/sith_inquisitor/si_extricate_target"
+	also			release "abilities/sith_inquisitor/si_purge_hand_cast" self
+	sound			caster "Play_ability_jediconsular_forcepull_longgrip"
+	sound			release "Play_ability_jediconsular_forcepull_pull" target
+	hand			left
+}
+
+ability swtor_force_shroud
+{
+	name			"Force Shroud"
+	source			"abl.sith_inquisitor.force_shroud" 16141119194759850976
+	provenance		"plus 200 percent chance to resist Force and tech attacks for 3 s: that is all of them"
+	visual			swtor_force_shroud
+
+	kind			instant
+	target			self
+	power			absorb
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			defense
+
+	recovery_ms		300		nicjk
+	cast_ms			344		src
+	cooldown_ms		60000	src
+	global_ms		0		src
+	move			free	src
+	resist			100		src	// each such attack is resisted
+	resist_ms		3000	src
+	resist_what		force	src	// Force and tech; saber and gun still hurt
+	cleanse			4		nicjk	// the record takes away all of five kinds
+
+	cost			30		nicjk
+
+	mode 1
+	{
+		cost		0		src
+	}
+
+	anim_cast		BOTH_FORCELIGHTNING	// for cb_buff_consumption_exit
+	anim_cast_from	540
+	anim_cast_speed	60
+	anim_hand		left
+	sound_start		"sound/weapons/force/absorb"
+	bot_weight		40
+}
+
+visual swtor_force_shroud
+{
+	release			"abilities/sith_inquisitor/si_force_shroud_cast"
+	target			"cinematics/force_ghost_projector_assasin"
+	sound			release "Play_ability_sithinquisitor_meditation_lowfreqloop"
+	hand			left
+}
+
+ability swtor_expunge
+{
+	name			"Expunge"
+	source			"abl.sith_inquisitor.expunge" 16141150222516813860
+	provenance		"the numbers are those of swtor_restoration, its mirror"
+	visual			swtor_expunge
+
+	kind			instant
+	target			ally
+	power			teamheal
+	side			dark
+	class			"inquisitor"
+	users			"player bot npc"
+	wheel			support
+
+	cast_ms			467		calc	// note 12
+	recovery_ms		400		nicjk
+	cooldown_ms		12000	src
+	range			930		calc	// 3.0 units
+	arc				360		src
+	aim				15		nicjk
+	move			free	src
+	cleanse			2		src
+
+	cost			15		src
+
+	anim_cast		BOTH_R6__R_S6	// for fp_1h_elect_instant_right_1
+	anim_cast_from	180
+	anim_cast_speed	5
+	anim_cast_ms	360
+	anim_loop		BOTH_FORCELIGHTNING
+	anim_loop_from	30
+	anim_hand		both
+	sound_start		"sound/weapons/force/absorb"
+
+	bot_weight		30
+}
+
+visual swtor_expunge
+{
+	release			"abilities/sith_inquisitor/si_purge_dispel"
+	also			release "abilities/sith_inquisitor/si_purge_hand_cast" self
+	hand			left
+}

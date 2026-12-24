@@ -34,6 +34,9 @@ static const char *ServerString( int index )
 	return ofs ? cl.gameState.stringData + ofs : "";
 }
 
+#define COMMON_START	"swtor_"		// (as in bg_expforce.c: '~' stands for it)
+#define COMMON_LENGTH	6
+
 /* the names in the order of their numbers, from 1. With id: the number of that one, 0 = none */
 static int Names( const char *id )
 {
@@ -44,17 +47,24 @@ static int Names( const char *id )
 		const char *p = ServerString( CS_NICJK_EXPFORCE + part );
 		while ( *p )
 		{
-			const int len = (int)strcspn( p, " " );
+			const int	len = (int)strcspn( p, " " );
+			const bool	brief = *p == '~';
+			const char	*rest = brief ? p + 1 : p;
+			const int	restLen = brief ? len - 1 : len;
 			if ( len > 0 )
 			{
 				number++;
 				if ( !id )
 				{
-					Com_Printf( "%3d %.*s\n", number, len, p );
+					Com_Printf( "%3d %s%.*s\n", number, brief ? COMMON_START : "", restLen, rest );
 				}
-				else if ( !Q_stricmpn( id, p, len ) && !id[len] )
+				else if ( !brief || !Q_stricmpn( id, COMMON_START, COMMON_LENGTH ) )
 				{
-					return number;
+					const char *own = brief ? id + COMMON_LENGTH : id;
+					if ( !Q_stricmpn( own, rest, restLen ) && !own[restLen] )
+					{
+						return number;
+					}
 				}
 			}
 			p += len;

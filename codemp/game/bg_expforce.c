@@ -30,6 +30,8 @@ expForceVisual_t	bgExpForceVisuals[MAX_EXPFORCE_VISUALS];
 int					bgNumExpForceVisuals;
 expForceParam_t		bgExpForceParams[MAX_EXPFORCE_PARAMS];
 int					bgNumExpForceParams;
+expForceExtra_t		bgExpForceExtras[MAX_EXPFORCE_EXTRAS];
+int					bgNumExpForceExtras;
 expForceSound_t		bgExpForceSounds[MAX_EXPFORCE_SOUNDS];
 int					bgNumExpForceSounds;
 expForceProfile_t	bgExpForceProfiles[MAX_EXPFORCE_PROFILES];
@@ -59,7 +61,8 @@ static char						netNames[MAX_EXPFORCE + 1][EXPFORCE_ID];
 static int						numNet;
 
 const char *const bgExpForceKindNames[] = { "instant", "cast", "channel", "projectile", "cinematic", NULL };
-const char *const bgExpForceTargetNames[] = { "enemy", "aim", "self", "ally", NULL };
+const char *const bgExpForceTargetNames[] = { "enemy", "aim", "self", "ally", "ground", NULL };
+static const char *const resistNames[] = { "all", "force", "weapon", NULL };
 const char *const bgExpForceMoveNames[] = { "free", "stop", NULL };
 const char *const bgExpForceWheelNames[] = { "damage", "control", "defense", "movement", "support", "special", NULL };
 const char *const bgExpForceSlotNames[] = { "caster", "projectile", "impact", "target", "end", "release", "arc", NULL };
@@ -121,6 +124,8 @@ static const field_t fields[] = {
 	{ "charges",			FT_INT,		OFS( charges ),		1, 8, NULL,			FF_RULE },
 	{ "group",				FT_STRING,	OFS( group ),		STR( group ),		FF_COUNTS },
 	{ "resets",				FT_STRING,	OFS( resets ),		STR( resets ),		FF_COUNTS },
+	{ "combo",				FT_STRING,	OFS( combo ),		STR( combo ),		FF_COUNTS },	// powers of the same caster that run on the victim
+	{ "combo_scale",		FT_INT,		OFS( comboScale ),	0, 1000, NULL,		FF_RULE },	// percent of the damage that it does then
 	{ "cost",				FT_INT,		OFS( costStart ),	0, 1000, NULL,		FF_RULE },
 	{ "cost_tick",			FT_INT,		OFS( costTick ),	0, 1000, NULL,		FF_RULE },
 	{ "damage",				FT_INT,		OFS( damage ),		0, 10000, NULL,		FF_RULE },
@@ -138,11 +143,44 @@ static const field_t fields[] = {
 	{ "over_tick_ms",		FT_INT,		OFS( overTickMs ),	0, 60000, NULL,		FF_RULE },
 	{ "damage_over",		FT_INT,		OFS( damageOver ),	0, 10000, NULL,		FF_RULE },	// each tick
 	{ "heal_over",			FT_INT,		OFS( healOver ),	0, 10000, NULL,		FF_RULE },
+	{ "leech",				FT_INT,		OFS( leech ),		0, 100, NULL,		FF_RULE },	// percent of the health that it takes, for the caster
+	{ "repel_ms",			FT_INT,		OFS( repelMs ),		0, 600000, NULL,	FF_RULE },	// so long every lightsaber bounces off
+	{ "repel_radius",		FT_INT,		OFS( repelRadius ),	0, 200, NULL,	FF_RULE },	// and so far around him
+	{ "resist",				FT_INT,		OFS( resist ),		0, 100, NULL,		FF_RULE },	// percent of the damage that is kept off
+	{ "resist_hits",		FT_INT,		OFS( resistHits ),	0, 100, NULL,		FF_RULE },	// over after so many, 0 = by its time alone
+	{ "resist_ms",			FT_INT,		OFS( resistMs ),	0, 600000, NULL,	FF_RULE },
+	{ "resist_what",		FT_NAME,	OFS( resistWhat ),	0, 0, resistNames,				FF_RULE },
+	{ "self_below",			FT_INT,		OFS( selfBelow ),	0, 100, NULL,		FF_RULE },	// percent of his own health
+	{ "thorns",				FT_INT,		OFS( thorns ),		0, 10000, NULL,		FF_RULE },	// damage for who hits him
 	{ "shield",				FT_INT,		OFS( shield ),		0, 10000, NULL,		FF_RULE },	// the damage that it takes
 	{ "shield_ms",			FT_INT,		OFS( shieldMs ),	0, 600000, NULL,	FF_RULE },
 	{ "shield_lock_ms",		FT_INT,		OFS( shieldLockMs ),	0, 600000, NULL,	FF_RULE },	// so long nobody gives him the next
 	{ "range",				FT_FLOAT,	OFS( range ),		0, 16384, NULL,		FF_RULE },
 	{ "range_min",			FT_FLOAT,	OFS( rangeMin ),	0, 16384, NULL,		FF_RULE },	// nobody nearer can be chosen
+	{ "cone",				FT_FLOAT,	OFS( cone ),		0, 360, NULL,		FF_RULE },
+	{ "knockback",			FT_INT,		OFS( knockback ),	0, 2000, NULL,		FF_RULE },
+	{ "knock_last",			FT_INT,		OFS( knockLast ),	0, 1, NULL,			FF_RULE },
+	{ "saber_off",			FT_INT,		OFS( saberOff ),	0, 1, NULL,			FF_RULE },
+	{ "renew_ms",			FT_INT,		OFS( renewMs ),		0, 600000, NULL,	FF_RULE },	// resist_ms begins anew with each hit, no longer than this in all
+	{ "speed_scale",		FT_INT,		OFS( speedScale ),	0, 300, NULL,		FF_RULE },
+	{ "speed_ms",			FT_INT,		OFS( speedMs ),		0, 60000, NULL,		FF_RULE },
+	{ "cloak_ms",			FT_INT,		OFS( cloakMs ),		0, 60000, NULL,		FF_RULE },
+	{ "reflect",			FT_INT,		OFS( reflect ),		0, 100, NULL,		FF_RULE },
+	{ "reflect_ms",			FT_INT,		OFS( reflectMs ),	0, 60000, NULL,		FF_RULE },
+	{ "mend",				FT_INT,		OFS( mend ),		0, 10000, NULL,		FF_RULE },	// each time he is hit
+	{ "mend_ms",			FT_INT,		OFS( mendMs ),		0, 600000, NULL,	FF_RULE },
+	{ "mend_wait_ms",		FT_INT,		OFS( mendWaitMs ),	0, 60000, NULL,		FF_RULE },
+	{ "mend_hits",			FT_INT,		OFS( mendHits ),	0, 100, NULL,		FF_RULE },
+	{ "mend_jump",			FT_FLOAT,	OFS( mendJump ),	0, 16384, NULL,		FF_RULE },	// 0 = it stays
+	{ "cleanse",			FT_INT,		OFS( cleanse ),		0, 4, NULL,			FF_RULE },
+	{ "pull",				FT_INT,		OFS( pull ),		0, 1, NULL,			FF_RULE },
+	{ "stride",				FT_INT,		OFS( stride ),		0, 1, NULL,			FF_RULE },
+	{ "empower",			FT_INT,		OFS( empower ),		0, 300, NULL,		FF_RULE },	// percent more damage from his own powers
+	{ "empower_ms",			FT_INT,		OFS( empowerMs ),	0, 60000, NULL,		FF_RULE },
+	{ "area_ms",			FT_INT,		OFS( areaMs ),		0, 60000, NULL,		FF_RULE },
+	{ "blink",				FT_INT,		OFS( blink ),		0, 4096, NULL,		FF_RULE },
+	{ "knockdown",			FT_INT,		OFS( knockdown ),	0, 1, NULL,			FF_RULE },
+	{ "knockup",			FT_INT,		OFS( knockup ),		0, 1000, NULL,		FF_RULE },
 	{ "arc",				FT_FLOAT,	OFS( arc ),			1, 360, NULL,		FF_RULE },
 	{ "aim",				FT_FLOAT,	OFS( aim ),			1, 360, NULL,		FF_RULE },
 	{ "radius",				FT_FLOAT,	OFS( radius ),		0, 4096, NULL,		FF_RULE },
@@ -587,8 +625,10 @@ static const char *SetField( expForceDef_t *def, const field_t *f, const char *v
 /* do its values fit together */
 static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 {
-	const qboolean	hostile = d->damage || d->damageTick || d->damageOver || d->stunMs || d->rootMs || d->slowMs || d->interruptMs ? qtrue : qfalse;
-	const qboolean	kindly = d->heal || d->healTick || d->healOver || d->shield ? qtrue : qfalse;
+	const qboolean	hostile = d->damage || d->damageTick || d->damageOver || d->stunMs || d->rootMs || d->slowMs || d->interruptMs
+		|| d->knockback || d->knockup || d->knockdown || d->saberOff || d->stride ? qtrue : qfalse;
+	const qboolean	kindly = d->heal || d->healTick || d->healOver || d->shield || d->resist || d->repelMs || d->empower || d->blink
+		|| ( d->speedMs && !d->stride ) || d->cloakMs || d->reflect || d->mend || d->cleanse || d->pull ? qtrue : qfalse;
 
 	if ( !d->name[0] )
 	{
@@ -662,7 +702,7 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	{
 		ParseMsg( ps, qtrue, "%s has no cast_ms", d->id );
 	}
-	if ( ( d->target == EFT_ENEMY || d->target == EFT_AIM ) ? kindly : hostile )
+	if ( BG_ExpForce_Helps( d ) ? hostile : kindly )
 	{
 		ParseMsg( ps, qtrue, "%s would hurt a friend or heal an enemy", d->id );
 	}
@@ -675,6 +715,14 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	{
 		ParseMsg( ps, qtrue, "%s: over_ms, over_tick_ms (100 or more) and damage_over or heal_over belong together, with %d ticks at most", d->id, MAX_EXPFORCE_TICKS );
 	}
+	if ( d->leech && !d->damage && !d->damageTick )
+	{
+		ParseMsg( ps, qtrue, "%s: leech needs damage or damage_tick", d->id );
+	}
+	if ( !d->combo[0] != !d->comboScale || ( d->comboScale && !d->damage && !d->damageTick ) )
+	{
+		ParseMsg( ps, qtrue, "%s: combo and combo_scale belong together, and they need damage or damage_tick", d->id );
+	}
 	if ( !d->slow != !d->slowMs )
 	{
 		ParseMsg( ps, qtrue, "%s: slow and slow_ms belong together", d->id );
@@ -682,6 +730,62 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	if ( !d->shield != !d->shieldMs || ( d->shieldLockMs && !d->shield ) )
 	{
 		ParseMsg( ps, qtrue, "%s: shield and shield_ms belong together, shield_lock_ms needs them", d->id );
+	}
+	if ( d->cone > 0 && ( d->target != EFT_AIM || d->kind == EFK_PROJECTILE || d->kind == EFK_CHANNEL || d->radius > 0 ) )
+	{
+		ParseMsg( ps, qtrue, "%s: cone needs target aim and kind instant or cast, and no radius: its size is the range", d->id );
+	}
+	if ( d->target == EFT_GROUND && ( d->radius <= 0 || d->kind == EFK_PROJECTILE || d->knockLast ) )
+	{
+		ParseMsg( ps, qtrue, "%s: target ground needs a radius and kind instant, cast or channel, without knock_last", d->id );
+	}
+	if ( d->areaMs && ( d->target != EFT_GROUND || d->kind == EFK_CHANNEL || d->tickMs < 100 || d->areaMs < d->tickMs || BG_ExpForce_NumTicks( d ) > MAX_EXPFORCE_TICKS ) )
+	{
+		ParseMsg( ps, qtrue, "%s: area_ms needs target ground, kind instant or cast and tick_ms (100 or more), with %d ticks at most", d->id, MAX_EXPFORCE_TICKS );
+	}
+	if ( d->knockLast && ( d->kind != EFK_CHANNEL || !( d->knockback || d->knockup || d->knockdown ) ) )
+	{
+		ParseMsg( ps, qtrue, "%s: knock_last is for a channel with knockback, knockup or knockdown", d->id );
+	}
+	if ( !d->empower != !d->empowerMs )
+	{
+		ParseMsg( ps, qtrue, "%s: empower and empower_ms belong together", d->id );
+	}
+	if ( !d->speedScale != !d->speedMs || !d->reflect != !d->reflectMs || !d->mend != !d->mendMs || !d->mend != !d->mendHits || ( !d->mend && ( d->mendWaitMs || d->mendJump > 0 ) ) )
+	{
+		ParseMsg( ps, qtrue, "%s: speed_scale and speed_ms, reflect and reflect_ms, mend and mend_ms and mend_hits belong together, mend_wait_ms and mend_jump need mend", d->id );
+	}
+	if ( ( d->speedMs || d->cloakMs || d->reflect ) && ( ( d->target != EFT_SELF && !d->stride ) || d->kind == EFK_CHANNEL || ( d->stride && ( d->cloakMs || d->reflect ) ) ) )
+	{
+		ParseMsg( ps, qtrue, "%s: speed_scale, cloak_ms and reflect are for a power on oneself that is no channel, speed_scale also for stride", d->id );
+	}
+	if ( d->renewMs && d->renewMs <= d->resistMs )
+	{
+		ParseMsg( ps, qtrue, "%s: renew_ms must be longer than resist_ms", d->id );
+	}
+	if ( d->pull && ( d->target != EFT_ALLY || d->kind == EFK_CHANNEL || d->kind == EFK_PROJECTILE || d->speed < 300 ) )
+	{
+		ParseMsg( ps, qtrue, "%s: pull is for target ally, kind instant or cast, with speed of 300 or more", d->id );
+	}
+	if ( d->stride && ( d->target != EFT_ENEMY || d->kind == EFK_CHANNEL || d->kind == EFK_PROJECTILE ) )
+	{
+		ParseMsg( ps, qtrue, "%s: stride is for target enemy, kind instant or cast", d->id );
+	}
+	if ( d->blink && ( d->target != EFT_SELF || d->kind == EFK_CHANNEL ) )
+	{
+		ParseMsg( ps, qtrue, "%s: blink is for a power on oneself that is no channel", d->id );
+	}
+	if ( !d->resist != !d->resistMs || ( !d->resist && ( d->resistWhat || d->resistHits || d->thorns ) ) )
+	{
+		ParseMsg( ps, qtrue, "%s: resist and resist_ms belong together, resist_what, resist_hits and thorns need them", d->id );
+	}
+	if ( d->kind == EFK_CHANNEL && ( ( d->resistMs && d->resistMs <= d->tickMs ) || ( d->repelMs && d->repelMs <= d->tickMs ) ) )
+	{
+		ParseMsg( ps, qtrue, "%s is a channel: each tick gives its ward anew, so resist_ms and repel_ms must be longer than tick_ms", d->id );
+	}
+	if ( d->repelRadius && !d->repelMs )
+	{
+		ParseMsg( ps, qtrue, "%s: repel_radius needs repel_ms", d->id );
 	}
 	if ( d->statusBreakMs && !d->stunMs && !d->rootMs )
 	{
@@ -952,9 +1056,22 @@ static void ParseFrom( parser_t *ps, expForceVisual_t *v )
 		EndLine( ps );
 		return;
 	}
+	if ( slot == EFV_RELEASE || slot == EFV_CASTER )
+	{
+		const char *at = ps->p;
+		const int	line = ps->line;
+		if ( !Q_stricmp( Token( ps, qfalse ), "self" ) )
+		{
+			v->swap[slot] = 2;
+			EndLine( ps );
+			return;
+		}
+		ps->p = at;
+		ps->line = line;
+	}
 	if ( slot != EFV_CASTER && slot != EFV_ARC )
 	{	// the others lie on one of the two
-		ParseMsg( ps, qtrue, "from is followed by caster, arc, impact or projectile, not by '%s'", ps->tok );
+		ParseMsg( ps, qtrue, "from is followed by caster, arc, impact or projectile, or by release self, not by '%s'", ps->tok );
 		SkipLine( ps );
 		return;
 	}
@@ -1053,6 +1170,84 @@ static void ParseNeedsHit( parser_t *ps, int *needsHit )
 	EndLine( ps );
 }
 
+/* flight arc <ms> */
+static void ParseFlight( parser_t *ps, int *flight )
+{
+	double n;
+
+	if ( NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) ) != EFV_ARC || !ParseNumber( Token( ps, qfalse ), &n ) || n < 100 || n > 5000 )
+	{
+		ParseMsg( ps, qtrue, "flight is followed by arc and a number from 100 to 5000" );
+		SkipLine( ps );
+		return;
+	}
+	*flight = (int)n;
+	EndLine( ps );
+}
+
+/* also <slot> "<effect>" [delay] [target or self] [stop <ms> or with], for the visual that is read now */
+static void ParseExtra( parser_t *ps )
+{
+	expForceExtra_t	e;
+	double			n;
+
+	memset( &e, 0, sizeof( e ) );
+	e.visual = bgNumExpForceVisuals;
+	e.slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
+	if ( e.slot < 0 )
+	{
+		ParseMsg( ps, qtrue, "also is followed by a place, '%s' is none", ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	Token( ps, qfalse );
+	if ( !ps->tok[0] || strlen( ps->tok ) >= sizeof( e.fx ) )
+	{
+		ParseMsg( ps, qtrue, "also %s needs the name of an effect of up to %d characters", bgExpForceSlotNames[e.slot], (int)sizeof( e.fx ) - 1 );
+		SkipLine( ps );
+		return;
+	}
+	Q_strncpyz( e.fx, ps->tok, sizeof( e.fx ) );
+	Token( ps, qfalse );
+	if ( ParseNumber( ps->tok, &n ) && n >= 0 && n <= 60000 )
+	{
+		e.delay = (int)n;
+		Token( ps, qfalse );
+	}
+	if ( !Q_stricmp( ps->tok, "target" ) )
+	{
+		e.onTarget = 1;
+		Token( ps, qfalse );
+	}
+	else if ( !Q_stricmp( ps->tok, "self" ) )
+	{
+		e.onSelf = 1;
+		Token( ps, qfalse );
+	}
+	if ( !Q_stricmp( ps->tok, "stop" ) && ParseNumber( Token( ps, qfalse ), &n ) && n >= 100 && n <= 60000 )
+	{
+		e.stop = (int)n;
+		Token( ps, qfalse );
+	}
+	else if ( !Q_stricmp( ps->tok, "with" ) && ( e.slot == EFV_CASTER || e.slot == EFV_RELEASE || e.slot == EFV_TARGET ) )
+	{
+		e.with = 1;
+		Token( ps, qfalse );
+	}
+	if ( ps->tok[0] )
+	{
+		ParseMsg( ps, qtrue, "'%s' does not fit on this line: a delay, target or self, stop and a number from 100 to 60000, or with (caster, release and target only) may follow", ps->tok );
+		SkipLine( ps );
+		return;
+	}
+	if ( bgNumExpForceExtras >= MAX_EXPFORCE_EXTRAS )
+	{
+		ParseMsg( ps, qtrue, "more than %d further effects", MAX_EXPFORCE_EXTRAS );
+		return;
+	}
+	bgExpForceExtras[bgNumExpForceExtras++] = e;
+}
+
 /* param <slot> <name> "<value>", for the visual that is read now */
 static void ParseParam( parser_t *ps )
 {
@@ -1091,7 +1286,7 @@ static void ParseParam( parser_t *ps )
 	bgExpForceParams[bgNumExpForceParams++] = p;
 }
 
-/* sound <caster|release|impact|target> "<event>" [ms] [caster|target] [loop], for the visual that is read now */
+/* sound <caster|release|impact|target|arc|end> "<event>" [ms] [caster|target] [loop], for the visual that is read now */
 static void ParseSound( parser_t *ps, int first )
 {
 	expForceSound_t	s;
@@ -1100,13 +1295,13 @@ static void ParseSound( parser_t *ps, int first )
 	memset( &s, 0, sizeof( s ) );
 	s.visual = bgNumExpForceVisuals;
 	s.slot = NameIndex( bgExpForceSlotNames, Token( ps, qfalse ) );
-	if ( s.slot != EFV_CASTER && s.slot != EFV_RELEASE && s.slot != EFV_IMPACT && s.slot != EFV_TARGET )
+	if ( s.slot != EFV_CASTER && s.slot != EFV_RELEASE && s.slot != EFV_IMPACT && s.slot != EFV_TARGET && s.slot != EFV_ARC && s.slot != EFV_END )
 	{
-		ParseMsg( ps, qtrue, "sound is followed by caster, release, impact or target, not by '%s'", ps->tok );
+		ParseMsg( ps, qtrue, "sound is followed by caster, release, impact, arc, target or end, not by '%s'", ps->tok );
 		SkipLine( ps );
 		return;
 	}
-	s.onTarget = s.slot == EFV_IMPACT || s.slot == EFV_TARGET;
+	s.onTarget = s.slot == EFV_IMPACT || s.slot == EFV_TARGET || s.slot == EFV_END;
 	Token( ps, qfalse );
 	if ( Q_stricmpn( ps->tok, "Play_", 5 ) || strlen( ps->tok ) >= sizeof( s.event ) || strpbrk( ps->tok, ", " ) )
 	{
@@ -1137,9 +1332,9 @@ static void ParseSound( parser_t *ps, int first )
 		s.loop = 1;
 		Token( ps, qfalse );
 	}
-	if ( ps->tok[0] )
+	if ( ps->tok[0] || ( s.loop && s.slot == EFV_END ) )
 	{
-		ParseMsg( ps, qtrue, "'%s' is too much on this line", ps->tok );
+		ParseMsg( ps, qtrue, "'%s' is too much on this line", ps->tok[0] ? ps->tok : "loop" );
 		SkipLine( ps );
 		return;
 	}
@@ -1152,11 +1347,12 @@ static void ParseSound( parser_t *ps, int first )
 }
 
 /* <slot> "effect" [delay], fallback <slot> "effect", param <slot> <name> "<value>", again and stop <slot> <ms>, beam <name>, moves self|host|both,
-   hand none|left|right|both, needs_hit impact, from, once, flies, shake and ParseSound */
+   hand none|left|right|both, needs_hit impact, from, once, flies, flight, also, shake and ParseSound */
 static void ParseVisual( parser_t *ps, const char *name )
 {
 	static expForceVisual_t	v;
-	const int				line = ps->tokLine, errors = ps->errors, firstParam = bgNumExpForceParams, firstSound = bgNumExpForceSounds;
+	const int				line = ps->tokLine, errors = ps->errors, firstParam = bgNumExpForceParams, firstSound = bgNumExpForceSounds,
+							firstExtra = bgNumExpForceExtras;
 
 	memset( &v, 0, sizeof( v ) );
 	Q_strncpyz( v.name, name, sizeof( v.name ) );
@@ -1229,6 +1425,16 @@ static void ParseVisual( parser_t *ps, const char *name )
 			ParseOnce( ps, v.once );
 			continue;
 		}
+		if ( !Q_stricmp( key, "flight" ) )
+		{
+			ParseFlight( ps, &v.flight );
+			continue;
+		}
+		if ( !Q_stricmp( key, "also" ) )
+		{
+			ParseExtra( ps );
+			continue;
+		}
 		if ( !Q_stricmp( key, "flies" ) )
 		{
 			ParseFlies( ps, &v.flies );
@@ -1284,6 +1490,7 @@ static void ParseVisual( parser_t *ps, const char *name )
 	{
 		bgNumExpForceParams = firstParam;
 		bgNumExpForceSounds = firstSound;
+		bgNumExpForceExtras = firstExtra;
 		Com_Printf( S_COLOR_YELLOW "%s:%d: visual %s is left out\n", ps->file, line, name );
 		return;
 	}
@@ -1422,7 +1629,7 @@ static void ParseCosmetic( parser_t *ps, const char *name )
 
 void BG_ExpForce_Clear( void )
 {
-	bgNumExpForce = bgNumExpForceVisuals = bgNumExpForceProfiles = bgNumExpForceParams = bgNumExpForceSounds = 0;
+	bgNumExpForce = bgNumExpForceVisuals = bgNumExpForceProfiles = bgNumExpForceParams = bgNumExpForceSounds = bgNumExpForceExtras = 0;
 	numSets = numCosmetics = numNet = 0;
 	bgExpForceErrors = bgExpForceWarnings = 0;
 }
@@ -1659,6 +1866,7 @@ static void CheckRegistry( void )
 			ParseMsg( &ps, qfalse, "%s: there is no visual %s", base->id, base->visual );
 		}
 		CheckNames( &ps, va( "%s, resets", base->id ), base->resets );
+		CheckNames( &ps, va( "%s, combo", base->id ), base->combo );
 		for ( mode = 1; mode <= 2; mode++ )
 		{
 			for ( k = -1; k < ( mode == 2 ? bgNumExpForceProfiles : 0 ); k++ )
@@ -1836,15 +2044,31 @@ static void MakeKeys( void )
 	}
 }
 
+// Most ids begin like this. In the config strings one character stands for it, or the names of all powers would not fit
+#define COMMON_START		"swtor_"
+#define COMMON_LENGTH		6
+#define COMMON_SHORT		'~'
+
+static const char *ShortName( const char *id, char *out, int size )
+{
+	if ( strncmp( id, COMMON_START, COMMON_LENGTH ) )
+	{
+		return id;
+	}
+	Com_sprintf( out, size, "%c%s", COMMON_SHORT, id + COMMON_LENGTH );
+	return out;
+}
+
 void BG_ExpForce_MakeList( const expForceProfile_t *profile )
 {
+	char brief[EXPFORCE_ID];
 	int i, part = 0, len = 0;
 
 	numNet = 0;
 	for ( i = 0; i < bgNumExpForce; i++ )
 	{
 		const expForceDef_t	*d = &bgExpForce[i];
-		const int			n = (int)strlen( d->id ) + 1;
+		const int			n = (int)strlen( ShortName( d->id, brief, sizeof( brief ) ) ) + 1;
 
 		if ( !profile || d->bad || !BG_ExpForce_InList( profile->allow, d->id ) || BG_ExpForce_InList( profile->deny, d->id ) )
 		{
@@ -1870,12 +2094,14 @@ void BG_ExpForce_MakeList( const expForceProfile_t *profile )
 /* (cut where BG_ExpForce_MakeList counted) */
 void BG_ExpForce_ListString( int part, char *out, int size )
 {
-	int n, at = 0, len = 0;
+	int		n, at = 0, len = 0;
+	char	brief[EXPFORCE_ID];
 
 	out[0] = 0;
 	for ( n = 1; n <= numNet; n++ )
 	{
-		const int l = (int)strlen( netNames[n] ) + 1;
+		const char	*name = ShortName( netNames[n], brief, sizeof( brief ) );
+		const int	l = (int)strlen( name ) + 1;
 
 		if ( len + l >= EXPFORCE_NAMES )
 		{
@@ -1889,7 +2115,7 @@ void BG_ExpForce_ListString( int part, char *out, int size )
 			{
 				Q_strcat( out, size, " " );
 			}
-			Q_strcat( out, size, netNames[n] );
+			Q_strcat( out, size, name );
 		}
 	}
 }
@@ -1898,7 +2124,7 @@ int BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part
 {
 	const char	*parts[3];
 	int			i, unknown = 0;
-	char		word[EXPFORCE_ID];
+	char		word[EXPFORCE_ID], brief[EXPFORCE_ID];
 
 	parts[0] = part0;
 	parts[1] = part1;
@@ -1909,6 +2135,14 @@ int BG_ExpForce_ReadList( const char *part0, const char *part1, const char *part
 		while ( numNet < MAX_EXPFORCE && *NextWord( &parts[i], word, sizeof( word ) ) )
 		{
 			numNet++;
+			if ( word[0] == COMMON_SHORT )
+			{
+				Q_strncpyz( brief, word + 1, sizeof( brief ) );
+				if ( strlen( brief ) + COMMON_LENGTH < sizeof( word ) )
+				{
+					Com_sprintf( word, sizeof( word ), COMMON_START "%s", brief );
+				}
+			}
 			if ( !BG_ExpForce_GoodId( word ) )
 			{	// the client's commands are made with these names. Its number stays taken, but nobody can choose it
 				word[0] = 0;
@@ -1957,8 +2191,18 @@ int BG_ExpForce_NetByName( const char *id )
 /*
 	ticks, cooldowns and costs
 */
+qboolean BG_ExpForce_Helps( const expForceDef_t *def )
+{
+	return ( def->target == EFT_SELF || def->target == EFT_ALLY || ( def->target == EFT_GROUND
+		&& ( def->heal || def->healTick || def->healOver || def->shield || def->resist || def->empower ) ) ) ? qtrue : qfalse;
+}
+
 int BG_ExpForce_NumTicks( const expForceDef_t *def )
 {
+	if ( def->areaMs > 0 && def->tickMs > 0 )
+	{	// the first one with its beginning, none with its end
+		return ( def->areaMs + def->tickMs - 1 ) / def->tickMs;
+	}
 	if ( def->kind != EFK_CHANNEL || def->tickMs <= 0 || def->channelMs < def->firstTickMs )
 	{
 		return 0;

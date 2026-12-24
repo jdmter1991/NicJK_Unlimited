@@ -4130,6 +4130,9 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 		return qfalse;
 	}
 
+	if (ExpForce_BladeStops(self, saberStart, saberEnd))
+		return qtrue;	// NicJK: it bounces off the bubble around somebody (g_expforce.c)
+
 	selfSaberLevel = G_SaberAttackPower(self, SaberAttacking(self));
 
 	//Add the standard radius into the box size
@@ -5091,6 +5094,9 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 		{//damage the thing we hit
 			qboolean doDismemberment = qfalse;
 			int	knockbackFlags = 0;
+
+			if ( ExpForce_Repels( &g_entities[tr.entityNum], self ) )
+				return qtrue;	// NicJK: it bounces off his ward (g_expforce.c), without blood and sparks
 
 			if ((SaberSPStyle(self) || japlusDamage) && g_entities[tr.entityNum].client)//Japro - what? so all dmg gets buffed 1.5x in basejka here?
 			{ //not a "jedi", so make them suffer more
@@ -6469,8 +6475,8 @@ static QINLINE qboolean CheckThrownSaberDamaged(gentity_t *saberent, gentity_t *
 		VectorSubtract(saberent->r.currentOrigin, ent->client->ps.origin, vecsub);
 		veclen = VectorLength(vecsub);
 
-		if (veclen < dist)
-		{ //within range
+		if (veclen < Q_max(dist, ExpForce_RepelRadius(ent)))
+		{ //within range (NicJK: or at the bubble around him)
 			trace_t tr;
 
 			JP_Trace(&tr, saberent->r.currentOrigin, NULL, NULL, ent->client->ps.origin, saberent->s.number, MASK_SHOT, qfalse, 0, 0); //ayy, JP_Trace here fucks up saberblocking of saberthrows in force duels.
@@ -6479,7 +6485,14 @@ static QINLINE qboolean CheckThrownSaberDamaged(gentity_t *saberent, gentity_t *
 
 			if (tr.fraction == 1 || tr.entityNum == ent->s.number)
 			{ //Slice them
-				if (!saberOwner->client->ps.isJediMaster && WP_SaberCanBlock(ent, tr.endpos, 0, MOD_SABER, qfalse, 999))
+				if (ExpForce_Repels(ent, saberOwner))
+				{ // NicJK: it bounces off his ward (g_expforce.c)
+					if (!returning)
+						thrownSaberTouch(saberent, saberent, NULL);
+					saberOwner->client->ps.saberAttackWound = level.time + 500;
+					return qfalse;
+				}
+				else if (!saberOwner->client->ps.isJediMaster && WP_SaberCanBlock(ent, tr.endpos, 0, MOD_SABER, qfalse, 999))
 				{ //they blocked it
 					WP_SaberBlockNonRandom(ent, tr.endpos, qfalse);
 

@@ -14,6 +14,7 @@
 #define MAX_EXPFORCE_SETS		512			// values that a mode or a profile changes
 #define MAX_EXPFORCE_PARAMS		256			// values that all visuals together give to their effects
 #define MAX_EXPFORCE_SOUNDS		256			// events that all visuals together play
+#define MAX_EXPFORCE_EXTRAS		192			// further effects that all visuals together start
 #define EXPFORCE_SHAKES			2			// of one visual
 #define EXPFORCE_SOUNDS			8			// of one visual
 #define MAX_EXPFORCE_FILE		(128*1024)
@@ -30,7 +31,8 @@
 #define EXPFORCE_CARRIER		201
 #define EXPFORCE_ECHO			1			// bit 0: shows the same cast on one more victim. Nothing of the caster's own
 #define EXPFORCE_BLOCKED		64			// a saber or Absorb took all of it
-#define EXPFORCE_KIND( status )	( 2 << ( status ) )		// the bits after it: what the target has of it now, EST_...
+#define EXPFORCE_PULSE			128			// with EXPFORCE_ECHO: a ward of his has taken something. clientNum = who has it, otherEntityNum2 = who hit him
+#define EXPFORCE_KIND( status )	( 2 << ( EST_IS_OVER( status ) ? EST_OVER : ( status ) ) )	// the bits after it: what the target has of it now, EST_...
 typedef enum {
 	EFS_NONE,
 	EFS_CAST,			// the wind-up
@@ -42,7 +44,8 @@ typedef enum {
 	EFS_RELEASE			// the wind-up is over and paid for, its animation strikes after trDuration
 } expForceState_t;
 
-typedef enum { EST_STUN, EST_ROOT, EST_SLOW, EST_OVER, EST_SHIELD, EST_NUM } expStatusKind_t;	// what a power leaves on somebody (append only)
+typedef enum { EST_STUN, EST_ROOT, EST_SLOW, EST_OVER, EST_SHIELD, EST_OVER2, EST_OVER3, EST_RESIST, EST_REPEL, EST_EMPOWER, EST_SPEED, EST_CLOAK, EST_MEND, EST_REFLECT, EST_NUM } expStatusKind_t;	// what a power leaves on somebody (append only)
+#define EST_IS_OVER( status )	( ( status ) == EST_OVER || ( status ) == EST_OVER2 || ( status ) == EST_OVER3 )	// three different ones run side by side; the clients see one bit
 
 typedef enum {
 	EFK_INSTANT,		// the effect at once (or after "cast", the moment of the animation where it leaves the hand)
@@ -53,7 +56,8 @@ typedef enum {
 	EFK_NUM
 } expForceKind_t;
 
-typedef enum { EFT_ENEMY, EFT_AIM, EFT_SELF, EFT_ALLY, EFT_NUM } expForceTarget_t;
+typedef enum { EFT_ENEMY, EFT_AIM, EFT_SELF, EFT_ALLY, EFT_GROUND, EFT_NUM } expForceTarget_t;
+typedef enum { ERW_ALL, ERW_FORCE, ERW_WEAPON, ERW_NUM } expForceResist_t;	// what a ward keeps off
 typedef enum { EFM_FREE, EFM_STOP, EFM_NUM } expForceMove_t;	// may the caster walk; EFM_STOP: moving ends it
 typedef enum { EFW_DAMAGE, EFW_CONTROL, EFW_DEFENSE, EFW_MOVEMENT, EFW_SUPPORT, EFW_SPECIAL, EFW_NUM } expForceWheel_t;	// pages of the selector
 
@@ -97,10 +101,33 @@ typedef struct expForceDef_s {
 	int		flightMs;				// so long it flies, however far. In place of speed
 	int		charges;				// so many uses are stored, cooldownMs is the time for each
 	char	group[24], resets[96];	// who shares the cooldown; the ids whose cooldown it ends
+	char	combo[96];				// when one of these of the same caster runs on the victim, comboScale percent of the damage
+	int		comboScale;
 	int		costStart, costTick, damage, damageTick, heal, healTick, gain, interruptMs;
 	int		stunMs, rootMs, slow, slowMs, statusBreakMs;
 	int		overMs, overTickMs, damageOver, healOver;
+	int		leech;					// percent of the health that its hits take, for the caster
 	int		shield, shieldMs, shieldLockMs;
+	int		resist, resistMs, resistWhat, resistHits, thorns;	// percent of the damage that is kept off, ERW_..., over after so many hits; back to who hit him
+	int		renewMs;				// each hit starts resistMs anew, no longer than this in all
+	int		speedScale, speedMs;	// percent of his speed
+	int		cloakMs;				// nobody sees him, until he strikes or is hit by a power
+	int		reflect, reflectMs;		// percent of the damage of these powers that goes back to who casts them
+	int		mend, mendMs, mendWaitMs, mendHits;	// health after a hit, for so long, this far apart, so many times
+	int		cleanse;				// so many kinds of harm are taken away: stun, root, damage over time, slow
+	int		pull;					// an ally flies to the caster with "speed"
+	int		stride;					// he is beside the target at once
+	float	mendJump;				// after each time it goes on to another ally this near
+	int		repelMs;				// so long every lightsaber bounces off him
+	int		repelRadius;			// and already so far around his chest, 0 = where it touches him
+	float	cone;					// degrees: everybody in range that far around where he looks, 360 = around him
+	int		knockback, knockup, knockdown;	// units a second away from the caster and upwards; and he falls
+	int		knockLast;				// a channel does it once, when it ends
+	int		saberOff;				// who is hit has his saber go out
+	int		empower, empowerMs;		// percent more damage from his own powers of this kind, for so long
+	int		areaMs;					// on the ground: it stays there for so long and works every tickMs
+	int		blink;					// units: he is there at once, as far as there is room
+	int		selfBelow;				// only when his own health is at or below so many percent
 	float	range, rangeMin, arc, aim, radius, speed;
 	float	releaseSpeed;			// the strike waits for something unseen as well that goes to the target so fast
 	char	animCast[EXPFORCE_ID], animLoop[EXPFORCE_ID], animRelease[EXPFORCE_ID];
@@ -130,10 +157,11 @@ typedef struct expForceVisual_s {
 	char	fx[EFV_NUM][EXPFORCE_FX], fallback[EFV_NUM][MAX_QPATH];
 	int		delay[EFV_NUM], again[EFV_NUM];	// again: ms after which it starts anew while the state lasts, 0 = never
 	int		stop[EFV_NUM];			// ms after which it is stopped, 0 = by itself or with the state
-	int		swap[EFV_NUM];			// its caster is the target and its target the caster
+	int		swap[EFV_NUM];			// 1: its caster is the target and its target the caster. 2: both are the caster
 	int		once[EFV_NUM];			// not for the further victims
 	int		fromFirst;				// the impact on a further victim comes from the first one
 	char	startBone[32];			// where the projectile leaves the caster, "" = where the server has it
+	int		flight;					// the arc flies from its first side to its second one in so many ms
 	float	flies;					// the projectile of a power that hits at once: only its look flies, so fast, and the impact waits for it
 	expForceShake_t	shake[EXPFORCE_SHAKES];
 	int		needsHit;				// a hit of which nothing got through does not show the impact
@@ -149,10 +177,20 @@ typedef struct expForceParam_s {
 	char	name[32], value[128];
 } expForceParam_t;
 
+// one more effect that begins with that of a slot; it plays to its own end
+typedef struct expForceExtra_s {
+	int		visual, slot;			// visual: its place in bgExpForceVisuals
+	int		delay, stop;			// ms from where the slot begins, without the slot's own delay; stop 0 = by itself
+	int		onTarget;				// both its sides are the target
+	int		onSelf;					// or the caster
+	int		with;					// it ends when that of the slot is ended: for one that never ends by itself
+	char	fx[EXPFORCE_FX];
+} expForceExtra_t;
+
 // a sound event that SWTOR's record of the power names, beside those in its effects
 typedef struct expForceSound_s {
 	int		visual;					// its place in bgExpForceVisuals; those of one visual stand together
-	int		slot;					// counted from: EFV_CASTER the key press, EFV_RELEASE the end of the cast, EFV_IMPACT the hit, EFV_TARGET when it holds him
+	int		slot;					// counted from: EFV_CASTER the key press, EFV_RELEASE the end of the cast, EFV_IMPACT the hit, EFV_TARGET when it holds him, EFV_END when that is over
 	int		delay, onTarget;
 	int		loop;					// it ends with the cast, one of EFV_RELEASE with the hit
 	char	event[80];
@@ -171,6 +209,8 @@ extern expForceVisual_t		bgExpForceVisuals[MAX_EXPFORCE_VISUALS];
 extern int					bgNumExpForceVisuals;
 extern expForceParam_t		bgExpForceParams[MAX_EXPFORCE_PARAMS];
 extern int					bgNumExpForceParams;
+extern expForceExtra_t		bgExpForceExtras[MAX_EXPFORCE_EXTRAS];
+extern int					bgNumExpForceExtras;
 extern expForceSound_t		bgExpForceSounds[MAX_EXPFORCE_SOUNDS];
 extern int					bgNumExpForceSounds;
 extern expForceProfile_t	bgExpForceProfiles[MAX_EXPFORCE_PROFILES];
@@ -217,6 +257,7 @@ typedef struct expForceClock_s {
 	int		now, next, left, tickMs;
 } expForceClock_t;
 
+qboolean	BG_ExpForce_Helps( const expForceDef_t *def );		// it is for friends
 int							BG_ExpForce_NumTicks( const expForceDef_t *def );
 void						BG_ExpForce_StartClock( expForceClock_t *clock, const expForceDef_t *def, int now );
 int							BG_ExpForce_RunClock( expForceClock_t *clock, int now );		// ticks to do now
@@ -278,10 +319,14 @@ qboolean	ExpForce_SaberBlocks( const struct gentity_s *victim );							// a powe
 expForceDef_t *ExpForce_Casting( const struct gentity_s *ent );									// NULL = nothing
 qboolean	ExpForce_Friends( struct gentity_s *a, struct gentity_s *b );
 qboolean	ExpForce_HasStatus( const struct gentity_s *ent, expStatusKind_t kind );
+qboolean	ExpForce_HasOver( const struct gentity_s *ent, const expForceDef_t *def );		// what this power does over time runs on him
 qboolean	ExpForce_ShieldReady( const struct gentity_s *ent );							// he may get one
 qboolean	ExpForce_Held( const struct gentity_s *ent );									// stunned
 void		ExpForce_Speed( struct gentity_s *ent );										// the speed that his state leaves him
-int			ExpForce_Absorb( struct gentity_s *targ, int take, int dflags, int mod );		// what his shield leaves of the damage
+int			ExpForce_Absorb( struct gentity_s *targ, struct gentity_s *attacker, int take, int dflags, int mod );	// what his ward and his shield leave of the damage
+qboolean	ExpForce_Repels( struct gentity_s *targ, struct gentity_s *attacker );			// a blade of the attacker touches him: it bounces off
+qboolean	ExpForce_BladeStops( struct gentity_s *self, const vec3_t start, const vec3_t end );	// his swinging blade has come to somebody's bubble and bounces off
+int			ExpForce_RepelRadius( struct gentity_s *targ );		// the size of that bubble, 0 = none
 #define MAX_EXPFORCE_NPC	4			// powers of one NPC
 void		ExpForce_NPCGive( struct gentity_s *npc, int net, int weight );
 int			ExpForce_NPCPowers( const struct gentity_s *npc, int *nets, int *weights );

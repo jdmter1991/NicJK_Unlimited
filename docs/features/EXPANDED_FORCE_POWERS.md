@@ -15,7 +15,7 @@ or "Powers of Other Games" in the NicJK Expanded Options of the advanced server 
 |---|---|---|
 | `g_expandedforcepowers` | 0 | 1 = on. 0 takes effect at once; 1 with the next map or `expforce reload` |
 | `g_expandedforcepowers_mode` | 0 | 0 = Jedi Academy's balance, 1 = closer to the source, 2 = also the values of the profile. Read as above |
-| `g_expandedforcepowers_profile` | default | which powers there are: `default`, `sorcerer`, `warrior`, `jedi`, `nocontrol`, `npc`, `cinematic`, `sandbox`, or your own. Read as above |
+| `g_expandedforcepowers_profile` | default | which powers there are: `default`, `inquisitor`, `warrior`, `jedi`, `valkorion`, the eight classes (`sorcerer`, `assassin`, `juggernaut`, `marauder`, `sage`, `shadow`, `guardian`, `sentinel`), `nocontrol`, `npc`, `cinematic`, `sandbox`, or your own. Read as above |
 | `g_expandedforcepowers_control` | 1 | 0: no power stuns or roots a player. NPCs still are. Slows stay: the profile `nocontrol` leaves out Force Slow, but the powers that slow beside their damage (Chain Lightning, Telekinetic Throw and Wave) go only with `deny` |
 | `g_expandedforcepowers_bots`, `_npcs` | 1 | bots and NPCs use them too |
 | `g_expandedforcepowers_alignment` | 1 | dark powers for the dark side only, light ones for the light side |
@@ -129,9 +129,38 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 | Dark Heal | `dark_heal` | 1.5 s | 6 s | 45 | heals the friend at the crosshair or oneself by 20. A hit of 15 interrupts it |
 | Volt Rush | `volt_rush` | 0.5 s | 10 s for each use | 20 | 14 damage. Three uses, which come back one after the other. A saber blocks it |
 | Unnatural Preservation | `unnatural_preservation` | 0.3 s | 40 s | 25 | heals oneself by 25 |
+| Discharge | `discharge` | 0.5 s | - | 20 | 4 damage, 6 x 3 damage in 18 s |
+| Discharge (Darkness) | `discharge_dark` | 0.8 s | 10 s | 25 | 14 damage, 248 units round the target |
+| Discharge (Deception) | `discharge_surge` | 0.5 s | 8 s | 20 | 16 damage |
+| Ball Lightning | `ball_lightning` | 0.1 s | 6 s | 30 | 24 damage, a saber blocks it |
+| Lightning Bolt | `lightning_bolt` | 1.5 s | - | 28 | 22 damage, 70 % speed, a saber blocks it |
+| Lightning Flash | `lightning_flash` | 0.4 s | 15 s | 35 | 28 damage, a saber blocks it |
+| Demolish | `demolish` | 2 s | 15 s | 30 | 12 damage, 6 x 3 damage in 6 s |
+| Creeping Terror | `creeping_terror` | 0.2 s | - | 25 | 3 damage, 6 x 3 damage in 18 s, rooted for 1.5 s |
+| Affliction | `affliction` | 0.3 s | - | 20 | 3 damage, 6 x 3 damage in 18 s |
+| Depredating Volts | `depredating_volts` | channel 3 s | 6 s | 4 x 10 | 4 x 10 damage, 50 % speed |
+| Dark Infusion | `dark_infusion` | 2.5 s | 6 s | 45 | heals by 26 |
+| Resurgence | `resurgence` | 0.2 s | 6 s | 30 | heals by 4, heals 3 x 3 in 9 s |
+| Innervate | `innervate` | channel 3 s | 9 s | 4 x 14 | heals 4 x 7 |
+| Force Leech | `force_leech` | 1.5 s | 12 s | 35 | 24 damage, 35 % of the damage heals him |
+| Death Field | `death_field` | 0.3 s | 15 s | 35 | a place on the ground, 155 units round it, 20 damage, 10 % of the damage heals him |
+| Force Storm | `force_storm` | channel 3 s | 8 s | 3 x 14 | a place on the ground, 248 units round it, 11 damage each second |
+| Overload | `overload` | 0.3 s | 15 s | 25 | all in 120 degrees ahead within 468 units, 8 damage, throws them back |
+| Dark Ward | `dark_ward` | 0.5 s | 30 s | 20 | 15 % less damage for 15 s, 10 hits at most |
+| Revivification | `revivification` | 2.0 s | 20 s | 50 | a place on the ground, 248 units round it, heals by 3 each second, stays for 10 s |
+| Roaming Mend | `roaming_mend` | 0.2 s | 15 s | 40 | every hit he takes heals him by 7, 4 times in 30 s, and it goes on to the next friend |
+| Extrication | `extrication` | 0.6 s | 60 s | 30 | pulls the friend to him |
+| Force Shroud | `force_shroud` | 0.3 s | 60 s | 30 | 100 % less damage from the Force for 3 s, takes up to 4 bad effects off |
+| Expunge | `expunge` | 0.5 s | 12 s | 15 | takes up to 2 bad effects off |
 | **Warrior**, dark | | | | | |
 | Force Scream | `force_scream` | 0.3 s | 12 s | 25 | a projectile over 310 units, 28 damage |
 | Disruption | `disruption` | - | 12 s | 5 | within 124 units: ends what he casts, and that power waits at least 4 s; also ends his own Grip, Lightning and Drain. No damage, nothing against bosses |
+| Undying Rage | `undying_rage` | 0.7 s | 90 s | 50 | 99 % less damage for 3 s |
+| Raging Burst | `raging_burst` | 0.8 s | 15 s | 26 | a projectile, 20 damage |
+| Force Rend | `force_rend` | 0.5 s | 15 s | 15 | 6 damage, 3 x 4 damage in 9 s |
+| Cloak of Pain | `cloak_of_pain` | 0.7 s | 60 s | 25 | 20 % less damage for 6 s, a hit renews it, 30 s at most, who hits him takes 3 |
+| Enraged Defense | `enraged_defense` | 0.7 s | 90 s | 35 | every hit he takes heals him by 4, 8 times in 10 s, only at 70 % health or less |
+| Force Camouflage | `force_camouflage` | 0.4 s | 45 s | 40 | 50 % less damage for 4 s, takes up to 4 bad effects off, cloaked for 4 s, 150 % speed for 4 s |
 | **Consular**, light | | | | | |
 | Disturbance | `disturbance` | 1.5 s | - | 25 | a projectile, 22 damage |
 | Telekinetic Throw | `telekinetic_throw` | channel 3 s | 6 s | 4 x 10 | 4 x 12 damage, half speed |
@@ -142,12 +171,91 @@ In mode 0, one use against one enemy. The id begins with `swtor_`, except Dark B
 | Force Armor | `force_armor` | 0.5 s | - | 35 | as Static Barrier |
 | Benevolence | `benevolence` | 1.5 s | 6 s | 45 | as Dark Heal |
 | Force Mend | `force_mend` | 0.3 s | 40 s | 25 | as Unnatural Preservation |
+| Force Breach | `force_breach` | 0.5 s | - | 20 | 4 damage, 6 x 3 damage in 18 s |
+| Force Breach (Combat) | `force_breach_combat` | 0.8 s | 10 s | 25 | 14 damage, 248 units round the target |
+| Force Breach (Infiltration) | `force_breach_shadow` | 0.5 s | 8 s | 20 | 16 damage |
+| Psychokinetic Blast | `psychokinetic_blast` | 0.1 s | 6 s | 30 | 24 damage, a saber blocks it |
+| Telekinetic Burst | `telekinetic_burst` | 1.5 s | - | 28 | 22 damage, 70 % speed, a saber blocks it |
+| Telekinetic Gust | `telekinetic_gust` | 0.4 s | 15 s | 35 | 28 damage, a saber blocks it |
+| Vanquish | `vanquish` | 2 s | 15 s | 30 | 12 damage, 6 x 3 damage in 6 s |
+| Sever Force | `sever_force` | 0.4 s | - | 25 | 3 damage, 6 x 3 damage in 18 s, rooted for 1.5 s |
+| Weaken Mind | `weaken_mind` | 0.4 s | - | 20 | 3 damage, 6 x 3 damage in 18 s |
+| Cascading Debris | `cascading_debris` | channel 3 s | 6 s | 4 x 10 | 4 x 10 damage, 50 % speed |
+| Turbulence | `turbulence` | 1.5 s | 9 s | 35 | 21 damage, a saber blocks it |
+| Deliverance | `deliverance` | 2.5 s | 6 s | 45 | heals by 26 |
+| Rejuvenate | `rejuvenate` | 0.5 s | 6 s | 30 | heals by 4, heals 3 x 3 in 9 s |
+| Healing Trance | `healing_trance` | channel 3 s | 9 s | 4 x 14 | heals 4 x 7 |
+| Force Slow | `force_slow_consular` | 0.7 s | 12 s | 15 | 8 damage, 50 % speed |
+| Telekinetic Blitz | `telekinetic_blitz` | 0.5 s | 10 s | 20 | 14 damage, 3 uses, a saber blocks it |
+| Force Serenity | `force_serenity` | 1.5 s | 12 s | 35 | 24 damage, 35 % of the damage heals him |
+| Force in Balance | `force_in_balance` | 0.3 s | 15 s | 35 | a place on the ground, 155 units round it, 20 damage, 10 % of the damage heals him |
+| Kinetic Ward | `kinetic_ward` | 0.5 s | 30 s | 20 | 15 % less damage for 15 s, 10 hits at most |
+| Force Wave | `force_wave` | 0.3 s | 15 s | 25 | all in 120 degrees ahead within 468 units, 8 damage, throws them back |
+| Forcequake | `forcequake` | channel 3 s | 8 s | 3 x 14 | a place on the ground, 248 units round it, 11 damage each second |
+| Wandering Mend | `wandering_mend` | 0.5 s | 15 s | 40 | every hit he takes heals him by 7, 4 times in 30 s, and it goes on to the next friend |
+| Rescue | `rescue` | 0.6 s | 60 s | 30 | pulls the friend to him |
+| Resilience | `resilience` | 0.5 s | 60 s | 30 | 100 % less damage from the Force for 3 s, takes up to 4 bad effects off |
+| Shadow Stride | `shadow_stride` | 0.1 s | 20 s | 30 | takes him to the target, 175 % speed for 1.5 s |
+| Force Speed (Consular) | `force_speed_consular` | 0.5 s | 20 s | 25 | 200 % speed for 2 s |
+| Force Cloak (Consular) | `force_cloak_consular` | 0.5 s | 60 s | 40 | cloaked for 6 s |
+| **Knight**, light | | | | | |
+| Force Kick | `force_kick` | - | 12 s | 5 | as Disruption |
+| Guarded by the Force | `guarded_by_the_force` | 0.5 s | 90 s | 50 | 99 % less damage for 3 s |
+| Awe | `awe` | 0.3 s | 60 s | 30 | all round him within 251 units, stunned for 2 s, puts the saber out |
+| Focused Burst | `focused_burst` | 0.8 s | 15 s | 26 | a projectile, 20 damage |
+| Rebuke | `rebuke` | 0.7 s | 60 s | 25 | 20 % less damage for 6 s, a hit renews it, 30 s at most, who hits him takes 3 |
+| Focused Defense | `focused_defense` | 0.5 s | 90 s | 35 | every hit he takes heals him by 4, 8 times in 10 s, only at 70 % health or less |
+| Force Camouflage | `force_camouflage_knight` | 0.4 s | 45 s | 40 | 50 % less damage for 4 s, takes up to 4 bad effects off, cloaked for 4 s, 150 % speed for 4 s |
+| Saber Reflect | `saber_reflect_knight` | 0.3 s | 60 s | 25 | for 3 s the damage of powers goes back to who casts them |
 | **Others** | | | | | |
 | Dark Blast | `dark_blast_playable`, `dark_blast_cinematic_playable`, `dark_blast_npc` | 0.5 s | 6 s | | a projectile. Players need a grant, the last one is for NPCs |
 
 Costs, damage and healing of mode 0 are NicJK's own, and so are the cooldowns of the two heals: SWTOR gives them none, and two healers would
-never end a duel. SWTOR's cooldown of the two stuns is 60 s; mode 1 has it. The profile `sorcerer` has the Inquisitor's powers, `warrior` the
-Warrior's, `jedi` the Consular's, `default` all of them, `nocontrol` all but the two stuns and Force Slow.
+never end a duel. SWTOR's cooldown of the two stuns is 60 s; mode 1 has it. The profile `inquisitor` has the Inquisitor's powers, `warrior` the
+Warrior's, `jedi` the Consular's and the Knight's, `valkorion` his, the Emperor's and Tenebrae's, `default` all of them, `nocontrol` all but those
+that are there to hold or to slow somebody. Each of the eight classes has a profile of its own: its discipline powers are source-verified (SWTOR's
+names of the powers say the discipline), which of an archetype's two classes has the shared ones is inferred.
+
+### Valkorion, the Emperor and Tenebrae
+
+What he does in the cinematics, as powers for everybody (`valkorion.ability`). The ids are written out here. A conversation has no rules: effects, sounds, moments and the hand are
+those of the scene that `provenance` names, the animation is a piece of its own; damage, cost, cooldown and what it does to somebody are NicJK's.
+
+| Power | Id | Cast | Cooldown | Cost | |
+|---|---|---|---|---|---|
+| Tutaminis | `valkorion_tutaminis` | 0.5 s + channel 8 s | 4 s | 17 x 3 | takes 100 % off blows and shots, sabers bounce off |
+| Dark Side Barrage | `valkorion_lightning` | 1.3 s + channel 6 s | 15 s | 11 x 5 | 11 x 6 damage, 45 % speed, throws him at the end, a saber blocks it |
+| Power Wave | `valkorion_power_wave` | 1.1 s | 12 s | 35 | 20 damage, all in 90 degrees ahead within 1240 units, throws them back |
+| Implosion | `valkorion_implosion` | 3.7 s | 30 s | 50 | 60 damage, all round him within 1085 units, throws them back |
+| Stasis | `valkorion_stasis` | 0.5 s | 20 s | 35 | held for 2.5 s, puts the saber out |
+| Dark Strike | `valkorion_dark_strike` | 0.8 s | 6 s | 20 | 25 damage, all in 70 degrees ahead within 500 units, throws them back |
+| Power Drain | `valkorion_power_drain` | channel 5 s | 14 s | 9 x 2 | 9 x 5 damage, 50 % of the damage heals him, 30 % speed |
+| Domination | `valkorion_domination` | 0.8 s | 25 s | 40 | held for 4 s |
+| Crushing Grip | `valkorion_crushing_grip` | 0.4 s + channel 3 s | 18 s | 7 x 5 | 7 x 4 damage, held for 3.4 s, throws him at the end |
+| Time Stop | `valkorion_time_stop` | 0.6 s | 45 s | 50 | all round him within 1240 units, held for 2.5 s |
+| Unlimited Power | `valkorion_grant_power` | 0.8 s | 45 s | 20 | 50 % more damage of these powers for 10 s |
+| Phase Step | `valkorion_phase_step` | 0.4 s | 10 s | 25 | 1240 units ahead at once |
+| Raise the Fallen | `valkorion_raise_dead` | 1.1 s + channel 3 s | 25 s | 7 x 5 | heals 7 x 7 |
+| Dark Tendrils | `valkorion_dark_tendrils` | 1.2 s | 12 s | 30 | 10 x 4 damage in 5 s, 60 % speed |
+| Dark Awakening | `valkorion_dark_awakening` | 0.9 s + channel 2 s | 40 s | 5 x 6 | heals 5 x 6, 30 % more damage of these powers for 8 s |
+| Shatter | `valkorion_shatter` | 0.7 s | 12 s | 20 | 10 damage, held for 0.7 s, puts the saber out |
+| Twin Dark Blast | `valkorion_twin_blast` | 0.7 s | 7 s | 18 | 22 damage, 2 uses, a saber blocks it |
+| Force Shield | `valkorion_force_shield` | 0.5 s | 20 s | 25 | takes 100 % off all damage, 3 hits, 4 s |
+| Possession | `valkorion_possession` | 2.5 s | 45 s | 50 | 12 x 5 damage in 6 s, held for 3 s |
+| Force Storm | `valkorion_force_storm` | 3 s | 30 s | 45 | 45 damage, 620 units round the target, a saber blocks it |
+| The Emperor's Lightning | `emperor_lightning` | 0.4 s + channel 3 s | 5 s | 6 x 5 | 6 x 7 damage, a saber blocks it |
+| The Emperor's Blast | `emperor_chain_blast` | 1.5 s | 14 s | 35 | 28 damage, 500 units round the target, a saber blocks it |
+| Lightning Ward | `emperor_electric_ward` | - | 20 s | 30 | takes 50 % off all damage, 8 s, who strikes him takes 6 |
+| Eruption | `tenebrae_eruption` | 3.7 s | 35 s | 55 | 50 damage, all round him within 1550 units, throws them back |
+| Life Harvest | `tenebrae_rooting` | 1.2 s | 25 s | 45 | 10 damage, all round him within 1240 units, 6 x 4 damage in 3 s, 100 % of the damage heals him, rooted for 3 s |
+| Lightning Burst | `tenebrae_lightning_burst` | 2 s | 8 s | 30 | 40 damage, 250 units round the target, a saber blocks it |
+| Immortal Form | `tenebrae_immortality` | 1.5 s | 60 s | 50 | takes 100 % off all damage, 5 s |
+| Devour Force | `vitiate_devour_force` | 1 s + channel 2.1 s | 14 s | 5 x 7 | 5 x 9 damage, 33 % of the damage heals him |
+| Harmful Wave | `valkorion_harmful_wave` | 3 s | 10 s | 35 | 8 damage, all round him within 1240 units, 6 x 4 damage in 6 s |
+
+His dark missile is `dark_blast_cinematic_playable`, above. Where a scene shows something the game cannot do, the power does the nearest thing: Domination and Possession hold the victim, nobody fights
+for him or plays on as another; Raise the Fallen heals, it brings nobody back; Time Stop holds who is near, all clocks go on. Harmful Wave, Devour Force, Lightning Burst and Immortal Form come from his
+fights and not from a scene. Not there yet: Grasping Darkness (a mark on the ground), Soul Trap and the shadows that he leaves behind. The profile `valkorion` has only his powers.
 
 ## Maps, scripts and NPCs
 
@@ -207,7 +315,7 @@ from it) or `nicjk` (ours). One without it is an error.
 |---|---|
 | `name`, `provenance`, `source "<record>" <number>` | for people; `expforce inspect` prints them |
 | `kind` | `instant`, `cast`, `channel`, `projectile`, `cinematic` |
-| `target` | `enemy` (needs one), `aim` (without one, straight on; not for a channel), `self`, `ally` |
+| `target` | `enemy` (needs one), `aim` (without one, straight on; not for a channel), `self`, `ally`, `ground` (a place: at the feet of who is at the crosshair, or where he looks; fixed when the cast begins. Needs `radius`) |
 | `power` | the power of the game whose rules it follows. Needed |
 | `side`, `class`, `users`, `boss`, `needs_grant` | who may use it. `users "player bot npc"` |
 | `cast_ms`, `channel_ms`, `tick_ms`, `first_tick_ms`, `recovery_ms` | times in ms |
@@ -229,6 +337,28 @@ from it) or `nicjk` (ours). One without it is an error.
 | `range_min` | nearer than this it cannot be begun; who comes nearer afterwards is still hit |
 | `aim`, `arc` | how far from the crosshair a target may be when it is chosen, in degrees; the whole angle in which it must stay. Both count to the nearest point between the target's feet and head |
 | `max_targets`, `homing`, `saber_block`, `break_hit` | `max_targets`: with a `radius`, the target and the nearest others round it that it can see. `break_hit`: a hit of at least this much interrupts it, 0 = none does |
+| `cone` | with `target aim`, for `instant` and `cast`, in place of `radius`: all in so many degrees ahead of his eyes, as far as `range`; 360 = all round him |
+| `knockback`, `knockup`, `knockdown` | pushes the victim away and up, units per second; `knockdown 1` also throws him to the ground |
+| `knock_last 1` | of a channel: only at its end or when the key is let go. That also ends the stun and the root. Who is cut off lets the victim go without a throw |
+| `saber_off 1` | puts the victim's saber out |
+| `leech` | so many percent of the damage done heal him |
+| `combo "<ids>"`, `combo_scale` | so many percent of the damage while one of these powers of his own lasts on the victim |
+| `resist`, `resist_ms`, `resist_what`, `resist_hits` | so many percent less damage, for how long, of `all`, `force` or `weapon`, and for how many hits at most (without it: all) |
+| `repel_ms` | for so long every saber bounces off him. For a channel this and `resist_ms` have to be longer than `tick_ms` |
+| `repel_radius` | with it a swung or thrown saber bounces off already this far around his chest (JA units, 200 at most), from every side but not through a wall. Without it: where the blade touches him |
+| `thorns` | who hits him takes so much damage |
+| `renew_ms` | with `resist_ms`: every hit he takes starts it anew, but so long after its beginning it is over |
+| `reflect`, `reflect_ms` | so many percent of the damage of these powers goes back to who casts them, for how long |
+| `mend`, `mend_ms`, `mend_wait_ms`, `mend_hits`, `mend_jump` | health after a hit he takes, for how long, how far apart, how many times. With `mend_jump` it goes on to another friend this near after each time |
+| `speed_scale`, `speed_ms` | percent of his own speed, for how long |
+| `cloak_ms` | nobody sees him for so long, until he strikes or a power hits him |
+| `cleanse` | so many kinds of harm end: stun, root, damage over time, slow, in this order |
+| `pull 1` | with `target ally`: the friend flies to him with `speed`. Bots do not use it |
+| `stride 1` | with `target enemy`: he is beside the target at once |
+| `empower`, `empower_ms` | his powers of this kind do so many percent more damage |
+| `area_ms` | with `target ground`: it stays there for so long and does `damage` or `heal` every `tick_ms`, the first time at once. It goes on when he does something else |
+| `blink` | with `target self`: moves him so far to where he looks, or as far as there is room. Not with a flag, not in a vehicle |
+| `self_below` | can only be used when his own health is at or below so many percent |
 | `move` | `free`, or `stop`: a step interrupts it |
 | `anim_cast`, `anim_loop`, `anim_release` | animations of `animations.cfg`: the wind-up, what follows it, the end. See "Animations" |
 | `anim_cast_ms`, `anim_release_ms`, `anim_hold_ms` | when `anim_loop` begins, how long before the strike `anim_release` does, and how long the loop (without one, the animation of the cast) stays after the release: for effects that stay on the hand, or a power without a wind-up whose hands strike later. All of it lies within `recovery_ms` |
@@ -247,12 +377,14 @@ from it) or `nicjk` (ours). One without it is an error.
 | `again <caster, projectile or target> <ms>` | that effect starts again each time so long after its beginning: for one that ends by itself before the power does. With `over_ms` also at its very end, where the last tick is |
 | `stop <place> <ms>` | that effect ends so long after its beginning |
 | `from <caster or arc> target` | that effect runs from the target to the caster |
+| `from <caster or release> self` | that effect has the caster at both its ends: for one of a scene that names a target and means him |
+| `also <place> "<effect>" [ms] [target or self] [stop <ms> or with]` | a further effect that begins with that of the place, so long after it. `target`, `self`: it lies on him alone. `stop`: it ends so long after its beginning. `with` (`caster`, `release`, `target`): it goes on and ends with that place, a `release` with the power. 6 of these in one visual, 192 lines in all |
 | `from impact first` | on every further victim the impact comes from the first one |
 | `from projectile "<bone>"` | where a carried projectile leaves the caster, a bone name of SWTOR. Without it, or without such a bone: the server's point beside the eye |
 | `flies <speed>` | for a power that hits at once: its `projectile` flies all the same, only to be seen, and the `impact` waits for it |
 | `once <arc or impact>` | not for further victims |
 | `needs_hit impact` | no impact when a saber or Absorb took all of it |
-| `sound <moment> "<event>" [ms] [caster or target] [loop]` | an event of SWTOR that the record of the power names, 8 at most. The moment: `caster` = the key press, `release` = the end of the cast, `impact` = the hit, `target` = when it holds him; the first two are heard at the caster, the others at the target, unless the line says so. Two lines that are alike but for that are one sound when he uses it on himself. `loop`: it ends with the cast, one of `release` with the hit |
+| `sound <moment> "<event>" [ms] [caster or target] [loop]` | an event of SWTOR that the record of the power names, 8 at most. The moment: `caster` = the key press, `release` = the end of the cast, `impact` = the hit, `target` = when it holds him; the first two are heard at the caster, the others at the target, unless the line says so. Two lines that are alike but for that are one sound when he uses it on himself. `loop`: it ends with the cast, one of `release` with the hit, one of `target` when the power no longer holds him |
 | `shake <caster or release> <strength> <ms> [delay]` | the caster's own view, 2 at most. The strength is the record's |
 | `param <place> <name> "<value>"` | a value for that effect, as its file names it. Of several words one is taken, the same on all clients; a name with `@` takes the whole text |
 | `moves` | `self`: the projectile effect flies by itself; `host`: the client carries its beginning along; `both`: its beginning and its end |
@@ -397,9 +529,15 @@ nothing of it: poses, times and hits are the same for everybody, and a model wit
   is the leading hand of the clip, or it has both, for every power but Thundering Blast (effects on both, the left one throws). Measured on the frames of one body:
   that hand is out at the strike; in Telekinetic Throw SWTOR holds it up with a bent elbow. Not seen in the game yet.
 
+- Saber blades on `repel_radius`, in the game (one map, software timing 8 ms a frame, 720p): Tutaminis and Force Shield against an NPC with a saber. Its blade
+  stops at the edge of the bubble and is thrown back. In the same way as above: from every side, through a wall not, team mates and other duels not, thrown sabers, and JK2's
+  damage code. Not seen in the game yet: a thrown saber, and the JK2 saber system.
+- Bots with the sets of the eight classes and of Valkorion, half an hour each: they use every power, but for three that wait for a rare moment (Saber Reflect,
+  Expunge, Soul Trap) and those with `pull`.
+
 ## Not there yet
 
 Clips for the powers that are not shipped, a clip for the victims of Force Stun and Telekinetic Throw, legs that stay in the stance while he stands and casts,
-sets of quick slots for each class, a choice of the class by the
-player, `cg_swtorForceVisuals` for other powers than Lightning and Drain,
+sets of quick slots for each class, a choice of the class by each
+player (the set counts for the whole server), `cg_swtorForceVisuals` for other powers than Lightning and Drain,
 pictures of the powers in the package that `tools/swtorfx` makes.

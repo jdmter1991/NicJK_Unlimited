@@ -103,5 +103,6 @@ visual swtor_disruption
 	flies			930	// 3 units per second. The interrupt does not wait for it, as in its rule; the impact does
 	impact			"abilities/sith_warrior/sw_force_push_cast"
 	sound			caster "Play_ability_sithwarrior_forcepush_mediumgrip"
+	sound			release "Play_ability_sithwarrior_forcepush_swoosh"
 	hand			left
 }

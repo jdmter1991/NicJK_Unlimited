@@ -37,11 +37,47 @@ static float Sense( const gentity_t *self, const gentity_t *enemy, const expForc
 {
 	const int max = Q_max( self->client->ps.stats[STAT_MAX_HEALTH], 1 );
 
-	if ( d->target == EFT_SELF || d->target == EFT_ALLY )
+	if ( BG_ExpForce_Helps( d ) )
 	{
 		if ( d->shield && ExpForce_ShieldReady( self ) && enemy && dist < 1200 )
 		{
 			return 1;
+		}
+		if ( d->repelMs && enemy && enemy->client->ps.weapon == WP_SABER && dist < 180 && !ExpForce_HasStatus( self, EST_REPEL ) )
+		{
+			return BG_SaberInAttack( enemy->client->ps.saberMove ) ? 2.0f : 0.5f;
+		}
+		if ( d->resistMs && enemy && dist < 1200 && !ExpForce_HasStatus( self, EST_RESIST ) )
+		{
+			return 1;
+		}
+		if ( d->empowerMs && enemy && dist < 1500 && !ExpForce_HasStatus( self, EST_EMPOWER ) )
+		{
+			return 1;
+		}
+		if ( d->reflectMs && enemy && ExpForce_Casting( enemy ) && !ExpForce_HasStatus( self, EST_REFLECT ) )
+		{
+			return 3;
+		}
+		if ( d->cleanse && ( ExpForce_HasStatus( self, EST_ROOT ) || ExpForce_HasStatus( self, EST_SLOW ) ) )
+		{
+			return 2.5f;
+		}
+		if ( d->mend && enemy && dist < 1200 && self->health * 100 < max * 80 && !ExpForce_HasStatus( self, EST_MEND ) )
+		{
+			return 1;
+		}
+		if ( d->cloakMs )
+		{	// to get away
+			return enemy && self->health * 100 < max * 40 && !ExpForce_HasStatus( self, EST_CLOAK ) ? 1.0f : 0;
+		}
+		if ( d->speedMs )
+		{
+			return enemy && dist > 500 && dist < 2000 && !ExpForce_HasStatus( self, EST_SPEED ) ? 0.6f : 0;
+		}
+		if ( d->blink )
+		{	// to who is out of reach
+			return enemy && dist > d->blink * 0.8f && dist < d->blink * 3.0f ? 0.7f : 0;
 		}
 		if ( !( d->heal || d->healOver || d->healTick ) || self->health * 100 >= max * 60 || ( d->castMs > 1000 && enemy && dist <= 300 ) )
 		{
@@ -53,16 +89,16 @@ static float Sense( const gentity_t *self, const gentity_t *enemy, const expForc
 	{	// in reach of his saber the hands are needed for something else
 		return 0;
 	}
-	if ( d->interruptMs && !d->damage && !d->damageTick && !ExpForce_Casting( enemy )
-		&& !( enemy->client->ps.fd.forcePowersActive & ( ( 1 << FP_GRIP ) | ( 1 << FP_LIGHTNING ) | ( 1 << FP_DRAIN ) ) ) )
-	{	// it is good for nothing else
-		return 0;
+	if ( d->interruptMs && !d->damage && !d->damageTick )
+	{	// it is good for nothing else, and the moment is short
+		return ExpForce_Casting( enemy )
+			|| ( enemy->client->ps.fd.forcePowersActive & ( ( 1 << FP_GRIP ) | ( 1 << FP_LIGHTNING ) | ( 1 << FP_DRAIN ) ) ) ? 3.0f : 0;
 	}
 	if ( ( d->stunMs || d->rootMs >= 1000 ) && ( ExpForce_HasStatus( enemy, EST_STUN ) || ExpForce_HasStatus( enemy, EST_ROOT ) ) )
 	{
 		return 0;
 	}
-	if ( d->overMs && ExpForce_HasStatus( enemy, EST_OVER ) )
+	if ( d->overMs && ExpForce_HasOver( enemy, d ) )
 	{
 		return 0;
 	}
@@ -92,8 +128,8 @@ qboolean ExpForce_NPCThink( gentity_t *npc, float enemyDist )
 	i = Q_irand( 0, n - 1 );
 	d = BG_ExpForce_Net( nets[i] );
 	if ( !d || Q_irand( 1, 100 ) > weights[i] || Sense( npc, npc->enemy, d, enemyDist ) <= 0 || ExpForce_Refuse( npc, nets[i] )
-		|| ( d->target == EFT_AIM && !ExpForce_Reaches( npc, nets[i], npc->enemy ) )	// (it would go off without a target, at nothing)
-		|| ExpForce_Cast( npc, nets[i], qfalse, d->target == EFT_ENEMY || d->target == EFT_AIM ? npc->enemy : NULL ) )
+		|| ( ( d->target == EFT_AIM || ( d->target == EFT_GROUND && !BG_ExpForce_Helps( d ) ) ) && !ExpForce_Reaches( npc, nets[i], npc->enemy ) )	// (it would go off without a target, at nothing)
+		|| ExpForce_Cast( npc, nets[i], qfalse, !BG_ExpForce_Helps( d ) ? npc->enemy : NULL ) )
 	{
 		return qfalse;
 	}
@@ -116,7 +152,7 @@ static botExpForce_t	plans[MAX_CLIENTS];
 
 static qboolean AtEnemy( const expForceDef_t *d )
 {
-	return ( d->target == EFT_ENEMY || d->target == EFT_AIM ) ? qtrue : qfalse;
+	return BG_ExpForce_Helps( d ) ? qfalse : qtrue;
 }
 
 /* is it worth it now: 0 = no */
@@ -135,7 +171,7 @@ static float Bot_ExpandedForceValue( bot_state_t *bs, gentity_t *self, int net )
 		return 0;
 	}
 	value = d->botWeight * sense;
-	if ( d->target == EFT_SELF || d->target == EFT_ALLY )
+	if ( BG_ExpForce_Helps( d ) )
 	{
 		return value;
 	}
@@ -162,7 +198,7 @@ void Bot_ExpandedForce( bot_state_t *bs )
 	botExpForce_t	*plan = &plans[bs->client];
 	gentity_t		*self = &g_entities[bs->client], *enemy = bs->currentEnemy;
 	int				net, best = 0;
-	float			bestValue = 0;
+	float			bestValue = 0, all = 0;
 	qboolean		away = qfalse;
 	vec3_t			forward, dir;
 
@@ -205,10 +241,15 @@ void Bot_ExpandedForce( bot_state_t *bs )
 		{
 			away = qtrue;
 		}
-		else if ( value > bestValue )
-		{
-			best = net;
-			bestValue = value;
+		else if ( value > 0 )
+		{	// a draw in which the better ones have more lots: of many powers the best few would be all that he ever uses
+			const float lots = value * value;
+			all += lots;
+			if ( !best || flrand( 0.0f, all ) < lots )
+			{
+				best = net;
+			}
+			bestValue = Q_max( bestValue, value );
 		}
 	}
 	if ( !best || Q_irand( 1, 100 ) > bestValue )
@@ -219,10 +260,12 @@ void Bot_ExpandedForce( bot_state_t *bs )
 	}
 	if ( AtEnemy( BG_ExpForce_Net( best ) ) )
 	{	// it goes where he looks, as with a player
+		const expForceDef_t *d = BG_ExpForce_Net( best );
+		const float aim = d->cone > 0 ? d->cone * 0.5f : Q_max( d->aim, 5.0f );
 		VectorSubtract( enemy->client->ps.origin, self->client->ps.origin, dir );
 		VectorNormalize( dir );
 		AngleVectors( self->client->ps.viewangles, forward, NULL, NULL );
-		plan->last = DotProduct( forward, dir ) < cosf( DEG2RAD( BG_ExpForce_Net( best )->aim ) ) ? BEW_AIM
+		plan->last = DotProduct( forward, dir ) < cosf( DEG2RAD( Q_min( aim, 180.0f ) ) ) ? BEW_AIM
 			: !ExpForce_Reaches( self, best, enemy ) ? BEW_RANGE : BEW_BEGINS;		// (something is in between, or a rule of the game's own power)
 		if ( plan->last != BEW_BEGINS )
 		{

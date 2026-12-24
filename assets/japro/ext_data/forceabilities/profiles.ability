@@ -8,27 +8,96 @@ profile default
 	allow	"*"
 }
 
-profile sorcerer
+profile inquisitor
 {
 	allow	"swtor_force_lightning swtor_shock swtor_lightning_strike swtor_chain_lightning swtor_thundering_blast swtor_crushing_darkness swtor_force_slow swtor_electrocute"
 	allow	"swtor_static_barrier swtor_dark_heal swtor_unnatural_preservation swtor_volt_rush"
+	allow	"swtor_discharge* swtor_ball_lightning swtor_lightning_bolt swtor_lightning_flash swtor_demolish swtor_creeping_terror swtor_affliction"
+	allow	"swtor_depredating_volts swtor_dark_infusion swtor_resurgence swtor_innervate swtor_force_leech"
+	allow	"swtor_death_field swtor_force_storm swtor_overload swtor_dark_ward swtor_revivification swtor_roaming_mend swtor_extrication"
+	allow	"swtor_force_shroud swtor_expunge"
+}
+
+// The eight classes. The disciplines are those in SWTOR's own names of the powers; which class of the two has a power that both could have is inferred.
+profile sorcerer		// lightning, corruption and madness
+{
+	allow	"swtor_force_lightning swtor_shock swtor_lightning_strike swtor_chain_lightning swtor_thundering_blast swtor_lightning_bolt"
+	allow	"swtor_lightning_flash swtor_volt_rush swtor_crushing_darkness swtor_affliction swtor_death_field swtor_demolish"
+	allow	"swtor_creeping_terror swtor_force_leech swtor_force_storm swtor_overload swtor_electrocute swtor_force_slow"
+	allow	"swtor_static_barrier swtor_dark_heal swtor_dark_infusion swtor_innervate swtor_resurgence swtor_revivification"
+	allow	"swtor_roaming_mend swtor_extrication swtor_expunge swtor_unnatural_preservation"
+}
+
+profile assassin		// darkness, deception and hatred
+{
+	allow	"swtor_shock swtor_discharge* swtor_ball_lightning swtor_depredating_volts swtor_creeping_terror swtor_death_field"
+	allow	"swtor_dark_ward swtor_force_shroud swtor_overload swtor_electrocute swtor_force_slow"
+}
+
+profile sage		// telekinetics, seer and balance
+{
+	allow	"swtor_project swtor_disturbance swtor_telekinetic_throw swtor_telekinetic_wave swtor_telekinetic_burst swtor_telekinetic_gust"
+	allow	"swtor_turbulence swtor_telekinetic_blitz swtor_mind_crush swtor_weaken_mind swtor_force_in_balance swtor_vanquish"
+	allow	"swtor_sever_force swtor_force_serenity swtor_forcequake swtor_force_wave swtor_force_stun swtor_force_slow_consular"
+	allow	"swtor_force_armor swtor_benevolence swtor_deliverance swtor_healing_trance swtor_rejuvenate swtor_wandering_mend swtor_rescue"
+	allow	"swtor_force_mend swtor_force_speed_consular"
+}
+
+profile shadow		// combat, infiltration and serenity
+{
+	allow	"swtor_project swtor_force_breach* swtor_psychokinetic_blast swtor_cascading_debris swtor_vanquish swtor_sever_force"
+	allow	"swtor_force_in_balance swtor_force_serenity swtor_kinetic_ward swtor_resilience swtor_force_wave swtor_force_stun"
+	allow	"swtor_force_slow_consular swtor_shadow_stride swtor_force_speed_consular swtor_force_cloak_consular"
+}
+
+profile juggernaut		// vengeance, immortal and rage
+{
+	allow	"swtor_force_scream swtor_disruption swtor_raging_burst swtor_enraged_defense"
+}
+
+profile marauder		// annihilation, carnage and fury
+{
+	allow	"swtor_force_scream swtor_disruption swtor_force_rend swtor_raging_burst swtor_cloak_of_pain swtor_undying_rage"
+	allow	"swtor_force_camouflage"
+}
+
+profile guardian		// vigilance, defense and focus
+{
+	allow	"swtor_force_kick swtor_focused_burst swtor_awe swtor_focused_defense swtor_saber_reflect_knight"
+}
+
+profile sentinel		// watchman, combat and concentration
+{
+	allow	"swtor_force_kick swtor_focused_burst swtor_awe swtor_rebuke swtor_guarded_by_the_force swtor_force_camouflage_knight"
 }
 
 profile warrior
 {
-	allow	"swtor_force_scream swtor_disruption"
+	allow	"swtor_force_scream swtor_disruption swtor_undying_rage swtor_raging_burst swtor_force_rend swtor_cloak_of_pain swtor_enraged_defense"
+	allow	"swtor_force_camouflage"
 }
 
 profile jedi			// nothing of the dark side
 {
 	allow	"swtor_disturbance swtor_telekinetic_throw swtor_benevolence swtor_force_mend swtor_telekinetic_wave swtor_mind_crush swtor_force_stun swtor_force_armor"
-	allow	"swtor_project"
+	allow	"swtor_project swtor_force_breach* swtor_psychokinetic_blast swtor_telekinetic_burst swtor_telekinetic_gust swtor_vanquish swtor_sever_force"
+	allow	"swtor_weaken_mind swtor_cascading_debris swtor_turbulence swtor_deliverance swtor_rejuvenate swtor_healing_trance swtor_force_slow_consular"
+	allow	"swtor_telekinetic_blitz swtor_force_serenity swtor_force_kick swtor_force_in_balance swtor_kinetic_ward swtor_force_wave"
+	allow	"swtor_forcequake swtor_wandering_mend swtor_rescue swtor_resilience swtor_shadow_stride swtor_force_speed_consular"
+	allow	"swtor_force_cloak_consular swtor_guarded_by_the_force swtor_awe swtor_focused_burst swtor_rebuke swtor_focused_defense"
+	allow	"swtor_force_camouflage_knight swtor_saber_reflect_knight"
 }
 
-profile nocontrol		// nothing that holds somebody or only slows him
+profile nocontrol		// nothing whose purpose it is to hold or to slow somebody
 {
 	allow	"*"
-	deny	"swtor_electrocute swtor_force_stun swtor_force_slow"
+	deny	"swtor_electrocute swtor_force_stun swtor_force_slow* swtor_awe valkorion_stasis valkorion_domination valkorion_grasping_darkness"
+	deny	"valkorion_crushing_grip valkorion_time_stop valkorion_possession tenebrae_rooting"
+}
+
+profile valkorion		// him, the Emperor and Tenebrae, as in the cinematics
+{
+	allow	"valkorion_* emperor_* tenebrae_* vitiate_* dark_blast_cinematic_playable"
 }
 
 profile npc				// for NPCs and scripts only

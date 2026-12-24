@@ -4830,6 +4830,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 		return;
 	}
 
+	if ( mod == MOD_SABER && targ->client && !( dflags & DAMAGE_NO_PROTECTION ) && ExpForce_Repels( targ, attacker ) )
+		return;	// NicJK: a ward of the expanded Force powers from which blades bounce (g_expforce.c)
+
 	if ( mod == MOD_SABER && targ->client && attacker && attacker->client && attacker != targ && damage > 0 ) {
 		// NicJK: Manual Block Button statistics (bot evaluation): saber hits that landed, overall and while holding the block
 		extern int g_manualBlockStats[8];
@@ -5639,7 +5642,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	else if (damage < 1)
 		damage = 1;
 	take = damage;
-	take = ExpForce_Absorb( targ, take, dflags, mod );	// NicJK: a shield of the expanded Force powers (g_expforce.c)
+	take = ExpForce_Absorb( targ, attacker, take, dflags, mod );	// NicJK: a ward or a shield of the expanded Force powers (g_expforce.c)
 
 	// save some from armor
 	if ( targ->client && targ->client->NPC_class == CLASS_ASSASSIN_DROID )

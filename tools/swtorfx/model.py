@@ -6,6 +6,8 @@ A material becomes a few layers of texture that are drawn over each other. What 
   AnimatedVFX   three layers with a tint, brightness and a movement each; the second, the third and the colour of the edge
                 lerp(hue0, hue1, ((1 - |dot(N, V)| + x) / (z - x))^y) are put on top by one of seven blend modes, colour and alpha apart
                 each uv is moved by noise(uvD).ag * 2 - 1 times the layer's strength, where uvD has a tile and a movement of its own
+AnimatedUV ends with bloomMaterialParams (x, y): x times the colour goes into the picture, y times into what is blurred for the glow. Where
+nearly all is glow (x < 0.25, y >= 1; the shield of Valkorion's deflection has 0 and 10) x + y times the colour is drawn as a glowing stage.
 Layers that do not move are put together here, exactly. JA cannot multiply, mask or subtract one moving texture by another, so there the
 other layer acts at the vertices, from a small picture of it. The noise is a second material, <name>_w, for renderers that know
 q3map_nicWarp. Unusual projections are left out; the remarks say so.
@@ -60,6 +62,7 @@ class Layer(NamedTuple):
     hue: List[float] = FLAT                     # rgba at the one end of the ramp and at the other
     grid: Optional[np.ndarray] = None
     warp: Optional[Tuple[np.ndarray, float, Tuple[float, ...]]] = None      # noise (x, y, 0, 1), strength, movement of the noise
+    glow: bool = False                          # it is there for the renderer's glow
 
 
 class Look(NamedTuple):
@@ -130,16 +133,24 @@ def look_uv(m: Mat, texture, base: np.ndarray, kind: str) -> Optional[Look]:
     layers: List[Layer] = []
     notes = []
     mean = np.zeros(3)
+    plain, bloom = m.floats("bloomMaterialParams", [1.0, 0.0])
+    glow, gain = light and plain < 0.25 and bloom >= 1, 1.0
+    if glow:
+        gain = plain + bloom
+        if two is not None and two[..., :3].max() * max(tint2[:3]) < 0.02 and np.ptp(two[..., 3]) < 0.2:
+            gain *= max(0.0, 1 - float(two[..., 3].mean()) * tint2[3])  # black that covers all of it alike: what is left of it, before the glow makes it bright
+            two = None
+        notes.append(f"it is nearly all glow: {gain:.2f} times its colour")
     if one is not None:
         part = (one[..., :3] - 0.5) * tint1 * 0.5
         mean = part.reshape(-1, 3).mean(0)
-        part = np.clip(part - mean, 0, None) * top
+        part = np.clip(part - mean, 0, None) * top * gain
         if part.max() > 0.02:
-            layers.append(Layer(_with(part, np.ones(part.shape[:2])), LIGHT if light else OVER_LIGHT, 1, () if light else ((0, ALPHA),), move[1], hue))
+            layers.append(Layer(_with(part, np.ones(part.shape[:2])), LIGHT if light else OVER_LIGHT, 1, () if light else ((0, ALPHA),), move[1], hue, glow=glow))
             notes.append("layer 1 can only add")
-    shown = np.clip(rgb * np.array(tint0[:3]) + mean, 0, None) * top
+    shown = np.clip(rgb * np.array(tint0[:3]) + mean, 0, None) * top * gain
     full = _with(np.where(alpha[..., None] > 0, shown, 0) if light else shown, alpha)
-    layers.insert(0, Layer(full, kind, 0, (), move[0], hue, None if light else _grid(full)))
+    layers.insert(0, Layer(full, kind, 0, (), move[0], hue, None if light else _grid(full), glow=glow))
     if two is not None and two[..., 3].max() * tint2[3] > 0.02:
         over = _with(two[..., :3] * np.array(tint2[:3]) * top, two[..., 3] * tint2[3])
         seen = float((over[..., :3].max(-1) * over[..., 3]).max()) > 0.02
@@ -304,9 +315,9 @@ def look(m: Mat, texture: Callable[[str], Optional[np.ndarray]], whole: bool = F
                 "" if m.derived in ("EmissiveOnly", "DiffuseFlat", "Uber") else f"{m.derived}: only its texture")
 
 
-def shader(name: str, image: str, blend: str, word: str = "") -> str:
+def shader(name: str, image: str, blend: str, word: str = "", glow: bool = False) -> str:
     how = {SOLID: f"blendFunc {OVER}\n\t\tdepthWrite", TEST: f"alphaFunc GE128\n\t\tblendFunc {OVER}\n\t\tdepthWrite"}.get(blend, f"blendFunc {blend}")
-    return f"swtorfx/m/{name}\n{{\n\tcull\ttwosided\n{word}\t{{\n\t\tmap swtorfx/t/{image}.png\n\t\t{how}\n\t\trgbGen vertex\n\t\talphaGen vertex\n\t}}\n}}\n"
+    return f"swtorfx/m/{name}\n{{\n\tcull\ttwosided\n{word}\t{{\n\t\tmap swtorfx/t/{image}.png\n\t\t{how}\n\t\trgbGen vertex\n\t\talphaGen vertex\n{chr(9) * 2 + 'glow' + chr(10) if glow else ''}\t}}\n}}\n"
 
 
 def png(im: np.ndarray, solid: bool) -> bytes:
@@ -388,12 +399,12 @@ def convert(path: str, read: Callable[[str], Optional[bytes]], key: Callable[[st
                         noise = key(f"noise|{tor.hashes([pic])[0]}")
                         files[f"swtorfx/t/{noise}.png"] = pic
                         word = f"\tq3map_nicWarp swtorfx/t/{noise}.png " + " ".join(f"{v + 0:g}" for v in (x.warp[1], *x.move, *x.warp[2])) + "\n"
-                    name = key(f"model|{image}|{x.blend}{word}")
-                    shaders[name] = shader(name, image, x.blend)
+                    name = key(f"model|{image}|{x.blend}{word}" + ("|glow" if x.glow else ""))
+                    shaders[name] = shader(name, image, x.blend, "", x.glow)
                     if x.blend == SOLID:                                # for a particle that adds itself
                         shaders[name + "_a"] = shader(name + "_a", image, OVER_LIGHT)
                     if word:
-                        shaders[name + "_w"] = shader(name + "_w", image, x.blend, word)
+                        shaders[name + "_w"] = shader(name + "_w", image, x.blend, word, x.glow)
                 more = (x.grid is not None) | (x.warp is not None) << 1 | (x.blend == SOLID and x.image is not None) << 2
                 second |= more > 1
                 out.append(struct.pack("<16sI18fI", name.encode(), min(x.uv, len(sets) - 1), *x.move, *x.hue, len(x.masks)) + b"".join(struct.pack("<II", *k) for k in x.masks)

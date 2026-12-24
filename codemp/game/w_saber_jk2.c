@@ -752,6 +752,12 @@ static qboolean CheckSaberDamage_JK2( gentity_t *self, vec3_t saberStart, vec3_t
 		return qfalse;
 	}
 
+	if (ExpForce_BladeStops(self, saberStart, saberEnd))
+	{ // NicJK: it bounces off the bubble around somebody (g_expforce.c)
+		self->client->ps.saberAttackWound = level.time + 100;
+		return qtrue;
+	}
+
 	if (doInterpolate)
 	{ //This didn't quite work out like I hoped. But it's better than nothing. Sort of.
 	  //(1.02: the old saber position is computed but never used for the trace, so it is left out here)
@@ -954,6 +960,12 @@ static qboolean CheckSaberDamage_JK2( gentity_t *self, vec3_t saberStart, vec3_t
 		else
 		{
 			//(JK2 cut the damage to an ATST pilot to 0.1; there are no ATST players here)
+
+			if (ExpForce_Repels(&g_entities[tr.entityNum], self))
+			{ // NicJK: it bounces off his ward (g_expforce.c), without blood and sparks
+				self->client->ps.saberAttackWound = level.time + 100;
+				return qtrue;
+			}
 
 			if (g_entities[tr.entityNum].client && !g_entities[tr.entityNum].client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE])
 			{ //not a "jedi", so make them suffer more
