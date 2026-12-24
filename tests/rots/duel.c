@@ -1558,6 +1558,22 @@ static void Check_Contact( void ) {
 			Fail( "two in each other: %f %f after a second", at[0], at[1] );
 		}
 	}
+	for ( k = 1; k < 34; k++ ) {		// a lunge at somebody who already stands in him does not go through
+		vec3_t	at = { 0.0f, 0.0f, 0.0f };
+
+		at[0] = k - space;
+		for ( i = 0; i < ROTS_TICKS / 2; i++ ) {
+			vec3_t		way = { 6.0f, 0.0f, 0.0f };
+			const float	before = at[0];
+
+			BG_RotsKeepApart( way, at, middle, space, tick, qtrue );
+			VectorAdd( at, way, at );
+			if ( at[0] > before + 0.01f && at[0] > -space ) {
+				Fail( "a lunge from %d units inside goes on to %f", k, at[0] );
+				break;
+			}
+		}
+	}
 }
 
 // The word of the second layer keeps what it is given.

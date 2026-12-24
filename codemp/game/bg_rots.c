@@ -1433,10 +1433,11 @@ qboolean BG_RotsKeepApart( vec3_t way, const vec3_t from, const vec3_t other, fl
 		if ( length <= APART_GAP && !otherMoves ) {
 			return qtrue;
 		}
+		if ( ahead > 0.0f ) {		// never deeper: two who move in one frame each see the other where he was, and a lunge is faster than the way back
+			VectorMA( way, ahead, away, way );
+		}
 		if ( space - distance > APART_DEPTH ) {
 			VectorMA( way, APART_SPEED * seconds, away, way );
-		} else if ( ahead > 0.0f ) {
-			VectorMA( way, ahead, away, way );
 		}
 		return qtrue;
 	}

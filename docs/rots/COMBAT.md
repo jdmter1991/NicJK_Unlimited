@@ -51,7 +51,7 @@ wrong one lets him be hit. Tap block with the stick back: **trap shunt**, which 
 
 **Saber lock.** Press strong while a heavy attack of the other one comes. 60 ticks in the lock, then every 20 ticks who pressed fast or strong
 more often pushes the other one; a full way takes 82 ticks, the whole thing 7 seconds at most. The winner has two follow-ups. A separate "clash"
-does not exist in the original: two blows at the same time just both count, and what looks like a clash is a parry or a lock. So NicJK has none either.
+does not exist in the original: two blows at the same time just both count, and what looks like a clash is a parry or a lock. So NicJK has no rule for it either; it shows Jedi Academy's clash (sparks, flare, sound) where a blow meets the blade of somebody who does not block, and again and again where locked sabers do.
 
 **Shots.** Who has his blade in the hand and does not attack turns shots from the front away by himself, somewhere. With block held one of five
 goes back to who fired it. Raise the block at most 10 ticks before the shot arrives and it always goes back: **perfect deflection**.
@@ -142,6 +142,7 @@ theirs from the original. The Knight and the Brute also break out with an attack
 * **Health and Force are 1000**, as those of the other fighters. In the original the Jedi have 65 (Padawan), 100, 120 and 220 (Brute) and fall after a few hits.
 * They were not recorded in the original, so nothing here has been compared with it while it runs.
 * They have fewer moves than the heroes: one or two combinations each and no charged attacks.
+* The Sentinel has no strong attack from the guard: the original has a lunge for him that nothing in its program ever starts.
 * The Brute's two blades count as one long one from tip to tip.
 * The MagnaGuard's staff glows at its ends with two short purple blades of Jedi Academy. He has 1000 health in the original too when a
   player leads him, and no Force powers. Left out: climbing walls and ceilings, and the attacks that two guards do together.

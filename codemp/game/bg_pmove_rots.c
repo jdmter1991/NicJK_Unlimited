@@ -435,7 +435,8 @@ float BG_RotsGround( void *user, const vec3_t origin, float reach )
 	start[2] -= MINS_Z;
 	VectorCopy( start, end );
 	end[2] -= reach + 0.25f;
-	world->trace( &trace, start, mins, maxs, end, world->entity, world->mask );
+	// nobody's head is ground: who leaps over somebody would break off his attack to land there
+	world->trace( &trace, start, mins, maxs, end, world->entity, world->mask & ~CONTENTS_BODY );
 	if ( trace.fraction >= 1.0f && !trace.startsolid )
 	{
 		return -1.0f;

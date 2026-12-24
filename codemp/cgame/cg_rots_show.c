@@ -233,6 +233,9 @@ static const showMade_t showMade[] = {
 };
 
 #define MAX_GHOSTS		40			// fighters in view at once
+extern int cg_saberFlashTime;		// cg_draw.c
+extern vec3_t cg_saberFlashPos;
+
 #define HANDS			4
 #define KEPT_FX			12			// that one fighter has at once: flames burn at ten bones
 #define ONE_SHOT		( KEPT_FX - 1 )
@@ -254,6 +257,12 @@ typedef struct ghostFx_s {
 	qboolean	on;
 	int			next, ends;
 } ghostFx_t;
+
+typedef struct blade_s {
+	int			time;
+	vec3_t		base, dir;
+	float		length;
+} blade_t;
 
 typedef struct ghost_s {
 	int			entity;
@@ -279,6 +288,9 @@ typedef struct ghost_s {
 	int			leaves;				// where the script went at the last frame, -1 = it goes on
 	vec3_t		middle[HANDS];		// of the blades
 	int			middleTime[HANDS];
+	blade_t		drawn[HANDS][2];	// in this picture and in the one before it
+	int			clashNext;			// so long no further clash of his blades
+	qboolean	silent;				// a duel of two others
 	struct {
 		int			time;
 		uint32_t	address;
@@ -853,7 +865,7 @@ static const showFunc_t showFuncs[] = {
 	{ 0x2BC210,	Do_Trail2, 3,			"half as long a sweep of the blade, or the trail of a blow. The half one is there with the NicJK blades only (cg_SFXSabers)" },
 	{ 0x2BC270,	LEFT_OUT "the colour of the blade: every player has chosen one" },
 	{ 0x2BC300,	Do_HandPlain, 4,		"the blade as always, at the end of a charged blow of Grievous; its colour is the one that the player has chosen" },
-	{ 0x2BC3F0,	Do_Flash, 3,			"the blade that blocks lights up; sparks and sound are EV_SABER_BLOCK, from the server. In a saber lock when one of the two gains the upper hand; the small ones between, which chance orders, are left out" },
+	{ 0x2BC3F0,	Do_Flash, 3,			"the blade that blocks lights up; sparks and sound are EV_SABER_BLOCK, from the server. In a saber lock when one of the two gains the upper hand; the small ones between are the clashes of Blade_Clashes" },
 	{ 0x2BC540,	Do_Blade, 2,			"ROTS_SHOW_OUT in the server's word, with the sound of the saber, in Jedi Academy's own time" },
 	{ 0x2BC590,	Do_Blade, 2,			"ROTS_SHOW_OUT in the server's word, with the sound of the saber, in Jedi Academy's own time" },
 	{ 0x2BC5E0,	ELSEWHERE "a weapon that is put away: ROTS_SHOW_AWAY in the server's word. Of the first two sabers only the blade goes" },
@@ -1167,6 +1179,7 @@ static void Lock_Turns( ghost_t *g, const rotsSeen_t *seen )
 		Tell( "blade", "flash in a lock", "a short glow" );
 		g->flash[0] = 3;
 		g->flashEnds[0] = cg.time + 100 + 80 * 3;
+		g->clashNext = 0;
 	}
 }
 
@@ -1242,6 +1255,7 @@ void CG_RotsShowRun( centity_t *cent, const rotsSeen_t *seen )
 	show.ghost = g;
 	show.cent = cent;
 	show.quiet = (qboolean)( fresh || seen->silent );
+	g->silent = seen->silent;
 	show.up = cent->currentState.groundEntityNum == ENTITYNUM_NONE ? -1.0f : 0.0f;
 	memset( &show.env, 0, sizeof( show.env ) );
 	show.env.ground = Show_Ground;
@@ -1443,6 +1457,129 @@ qboolean CG_RotsRushes( const centity_t *cent )
 	return (qboolean)( g && g->rushEnds > cg.time );
 }
 
+#define CLASH_NEAR		5.0f		// units between the middles of two blades that touch
+#define CLASH_NEAR_LOCK	8.0f		// the clips of a lock were made for the original's bodies, a body may be a little larger or smaller
+#define CLASH_ONCE		400			// msec: a blow that meets a blade
+#define CLASH_LOCK		180			// msec: locked blades go on grating, at uneven times
+#define CLASH_LOCK_MORE	170
+#define CLASH_FLARES	3				// one flare for so many of these: it hides both fighters
+
+// Where two blades are nearest to each other. Returns the distance: its sign says on which side the second one is, so it
+// changes when one goes through the other. qfalse in "inside": the nearest point is beyond an end.
+static float Blades_Apart( const blade_t *a, const blade_t *b, vec3_t point, qboolean *inside )
+{
+	vec3_t	between, across, onA, onB;
+	float	along, atA, atB, dA, dB, side, sine;
+
+	VectorSubtract( b->base, a->base, between );
+	along = DotProduct( a->dir, b->dir );
+	sine = 1.0f - along * along;
+	dA = DotProduct( between, a->dir );
+	dB = DotProduct( between, b->dir );
+	atA = sine > 0.001f ? ( dA - along * dB ) / sine : a->length * 0.5f;
+	*inside = (qboolean)( sine > 0.001f && atA >= 0.0f && atA <= a->length );
+	atA = Com_Clamp( 0.0f, a->length, atA );
+	atB = atA * along - dB;
+	*inside = (qboolean)( *inside && atB >= 0.0f && atB <= b->length );
+	atB = Com_Clamp( 0.0f, b->length, atB );
+	atA = Com_Clamp( 0.0f, a->length, atB * along + dA );
+	VectorMA( a->base, atA, a->dir, onA );
+	VectorMA( b->base, atB, b->dir, onB );
+	VectorAdd( onA, onB, point );
+	VectorScale( point, 0.5f, point );
+	CrossProduct( a->dir, b->dir, across );
+	side = DotProduct( between, across );
+	return side < 0.0f ? -Distance( onA, onB ) : Distance( onA, onB );
+}
+
+static qboolean Is_Locked( const ghost_t *g )
+{
+	return (qboolean)( show.data && !Q_stricmpn( BG_RotsSequenceName( show.data, g->sim.cls, g->sim.slot ), "SaberLock", 9 ) );
+}
+
+static qboolean Is_Blocking( const ghost_t *g )
+{
+	const char	*name = show.data ? BG_RotsSequenceName( show.data, g->sim.cls, g->sim.slot ) : "";
+
+	return (qboolean)( !Q_stricmpn( name, "Block", 5 ) || !Q_stricmpn( name, "TrapShunt", 9 ) );
+}
+
+// Jedi Academy's own clash, or that of the hilt: sparks, flare and sound, as EV_SABER_BLOCK shows a blow that is stopped.
+static void Clash_Show( const centity_t *cent, int hand, vec3_t point, qboolean flare )
+{
+	const clientInfo_t	*client = Client_Info( cent );
+	const saberInfo_t	*saber = client && client->infoValid && hand < MAX_SABERS ? &client->saber[hand] : NULL;
+	vec3_t				up = { 0.0f, 0.0f, 1.0f };
+
+	trap->FX_PlayEffectID( saber && saber->blockEffect ? saber->blockEffect : cgs.effects.mSaberBlock, point, up, -1, -1, qfalse );
+	trap->S_StartSound( point, cent->currentState.number, CHAN_AUTO, saber && saber->blockSound[0]
+		? saber->blockSound[Q_irand( 0, 2 )] : trap->S_RegisterSound( va( "sound/weapons/saber/saberblock%d.wav", Q_irand( 1, 9 ) ) ) );
+	if ( flare && ( !saber || !( saber->saberFlags2 & SFL2_NO_CLASH_FLARE ) ) )
+	{
+		cg_saberFlashTime = cg.time - 50;
+		VectorCopy( point, cg_saberFlashPos );
+	}
+}
+
+// Does this blade meet one of somebody else that has been drawn in the same picture? Counted are locked sabers and a
+// blow that meets a blade; a blow against a block is the server's word.
+static void Blade_Clashes( ghost_t *g, const centity_t *cent, int hand )
+{
+	const qboolean	locked = Is_Locked( g );
+	const blade_t	*mine = g->drawn[hand];
+	int				i, k;
+
+	if ( g->silent || g->clashNext > cg.time || ( !locked && Is_Blocking( g ) ) )
+	{
+		return;
+	}
+	for ( i = 0; i < numGhosts; i++ )
+	{
+		ghost_t	*other = &ghosts[i];
+
+		if ( other == g || other->time != cg.time || other->silent || other->clashNext > cg.time || Is_Locked( other ) != locked || ( !locked && Is_Blocking( other ) ) )
+		{
+			continue;
+		}
+		for ( k = 0; k < HANDS; k++ )
+		{
+			const blade_t	*his = other->drawn[k];
+			vec3_t			point, before;
+			float			apart, was;
+			qboolean		inside, wasInside, flare;
+
+			if ( his[0].time != cg.time || ( !locked && g->trail[hand] != 2 && other->trail[k] != 2 ) )
+			{
+				continue;
+			}
+			apart = Blades_Apart( &mine[0], &his[0], point, &inside );
+			if ( fabsf( apart ) > ( locked ? CLASH_NEAR_LOCK : CLASH_NEAR ) )
+			{	// not near now: has one gone through the other since the last picture?
+				if ( !inside || !mine[1].time || cg.time - mine[1].time > 100 || his[1].time != mine[1].time )
+				{
+					continue;
+				}
+				was = Blades_Apart( &mine[1], &his[1], before, &wasInside );
+				if ( !wasInside || was * apart >= 0.0f )
+				{
+					continue;
+				}
+				VectorAdd( point, before, point );
+				VectorScale( point, 0.5f, point );
+			}
+			if ( cg_rotsDebug.integer >= 2 )
+			{
+				trap->Print( "ROTS clash %d: %d and %d, %s, %.1f apart\n", cg.time, g->entity, other->entity, locked ? "locked" : "a blow", apart );
+			}
+			// the first touch, and when one gains the upper hand (Lock_Turns)
+			flare = (qboolean)( !locked || !g->clashNext || !other->clashNext || cg.time - g->clashNext > CLASH_ONCE || !Q_irand( 0, CLASH_FLARES - 1 ) );
+			g->clashNext = other->clashNext = cg.time + ( locked ? CLASH_LOCK + Q_irand( 0, CLASH_LOCK_MORE ) : CLASH_ONCE );
+			Clash_Show( cent, hand, point, flare );
+			return;
+		}
+	}
+}
+
 // The blade has been drawn. rgb: 0 to 255
 void CG_RotsBladeDrawn( const centity_t *cent, int saberNum, const vec3_t base, const vec3_t dir, float length, const vec3_t rgb )
 {
@@ -1456,6 +1593,15 @@ void CG_RotsBladeDrawn( const centity_t *cent, int saberNum, const vec3_t base, 
 	}
 	VectorMA( base, length * 0.5f, dir, g->middle[saberNum] );
 	g->middleTime[saberNum] = cg.time;
+	if ( g->drawn[saberNum][0].time != cg.time )
+	{	// a mirror draws him twice
+		g->drawn[saberNum][1] = g->drawn[saberNum][0];
+		g->drawn[saberNum][0].time = cg.time;
+		VectorCopy( base, g->drawn[saberNum][0].base );
+		VectorCopy( dir, g->drawn[saberNum][0].dir );
+		g->drawn[saberNum][0].length = length;
+		Blade_Clashes( g, cent, saberNum );
+	}
 	if ( !( g->charge >> saberNum & 1 ) )
 	{
 		return;

@@ -1372,7 +1372,9 @@ class RealModels(unittest.TestCase):
             with self.subTest(name):
                 made = port.Port(self.shop, self.files, name, fighter)
                 verdict = made.checks()
-                self.assertEqual(verdict.level, port_check.OK, verdict.lines)
+                # which textures there are is a matter of the installation: a mod may point to one that is not there
+                bad = [line for line in verdict.lines if line['level'] != port_check.OK and line['what'] != 'textures']
+                self.assertEqual(bad, [], verdict.lines)
                 self.assertLess(self._gap(made), 0.05)
 
     def test_kinds_that_a_class_lacks(self):

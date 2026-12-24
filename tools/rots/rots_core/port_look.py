@@ -92,7 +92,7 @@ def skeletons(game, say=lambda text: None):
         out.append(dict(
             rig=rig.name, file=target.path + '.gla', bones=bones(target.names, target.parents), root=target.names[0], own_root=target.names[1],
             characters=[native.BODIES[body].title for body in rig.bodies], height=round(float(target.height), 1),
-            classes=[dict(name=f.name, title=f.title, hilts=[native.hilt_name(h) + '_' + c for h, c in native.BODIES[f.body].hilts],
+            classes=[dict(name=f.name, title=f.title, hilts=[native.hilt_name(h) + '_' + c for h, c in f.hilts],
                           clips=len({native.short(p) for p in native.body_bindings(game, f.body, keys)}), cape=_has(game, f, 'ec_cape'),
                           face=_has(game, f, 'f_')) for f in classes],
             lacks=lacks(target)))
