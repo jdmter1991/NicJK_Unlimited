@@ -52,6 +52,7 @@ visual swtor_force_scream
 	projectile		"abilities/sith_warrior/sw_force_scream_projectile"	// with an impact of its own
 	sound			caster "Play_ability_sithinquisitor_overload_quickcharge"
 	sound			caster "Play_ability_sithwarrior_threateningscream_forcescream"
+	sound			impact "Play_ability_jediknight_bladestorm_impactlayer"
 	shake			release 3 650
 	fallback		impact "concussion/explosion"
 }

@@ -29,6 +29,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "cJSON.h"
 #include "hud_tribes.h"
 #include "cg_expforce.h"
+#include "cg_swtorfx.h"
 
 extern int			cgSiegeTeam1PlShader;
 extern int			cgSiegeTeam2PlShader;
@@ -12002,6 +12003,13 @@ void CG_AddSaberBlade( centity_t *cent, centity_t *scent, refEntity_t *saber, in
 	// work the matrix axis stuff into the original axis and origins used.
 	BG_GiveMeVectorFromMatrix(&boltMatrix, ORIGIN, org_);
 	BG_GiveMeVectorFromMatrix(&boltMatrix, NEGATIVE_Y, axis_[0]);
+
+	if ( saberLen > 0 && !dontDraw )
+	{	// NicJK: SWTOR's effects on a saber follow this blade (cg_swtorfx.c)
+		vec3_t side;
+		BG_GiveMeVectorFromMatrix( &boltMatrix, POSITIVE_X, side );
+		CG_SwtorFx_Blade( cent->currentState.number, saberNum, bladeNum, org_, axis_[0], side );
+	}
 
 	if (!fromSaber && saberEnt && !cent->currentState.saberInFlight)
 	{

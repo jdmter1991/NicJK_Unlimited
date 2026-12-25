@@ -116,7 +116,7 @@ point: `param projectile target_ground "vfx_aim01"` in a power, `<alias> "<path>
 the cinematic Dark Blast ends there is a deliberate difference from its file, and so is the hand: `param projectile caster_hand "left"` takes the
 caster's hand places of an effect from the other hand (hand, wrist and fingers), here because the cast animation stretches out the left one.
 
-A choice of ours, not SWTOR data: a figure has no bones of a weapon, so `fx_saber` is its weapon hand and `fx_clash` its `vfx_aim01`.
+A choice of ours, not SWTOR data: a figure has no bones of a weapon. `fx_saber` (and `_01`) is where the game draws the first blade of its saber in this frame: the emitter, with y along the blade, as on SWTOR's own sabers; `fx_saber_02` is the second blade of a staff, else the saber in the left hand. While no blade is drawn they are a fixed place on the hand. `fx_clash` is its `vfx_aim01`.
 
 ## What is known and what is assumed
 

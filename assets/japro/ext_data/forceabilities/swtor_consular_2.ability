@@ -875,6 +875,7 @@ visual swtor_force_slow_consular
 	caster			"abilities/jedi_consular/jc_force_slow_cast"
 	stop			caster 1267
 	target			"abilities/jedi_consular/jc_force_slow_debuff"
+	sound			caster "Play_ability_general_forcedark_quickcharge"
 	hand			left
 }
 

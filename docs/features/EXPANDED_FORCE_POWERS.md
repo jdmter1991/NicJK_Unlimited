@@ -428,7 +428,7 @@ from it) or `nicjk` (ours). One without it is an error.
 | `after_block_ms` | only so long after he parried or sent off a shot, or after his own blow was parried, and once for each time |
 | `leap 1` | with `target enemy`: at the end of `cast_ms` he jumps to the target in one arc and lands beside him with the blow, `release_ms` later, from near and far alike |
 | `step` | with the saber and `target enemy`: so many units towards the target during `cast_ms`, until he is beside him |
-| `jump_ms`, `air_ms` | for a power with the saber: so long after the key press his feet leave the ground, and so long he is in the air. The game's gravity gives the height: 500 ms are 25 units, 550 are 30 |
+| `jump_ms`, `air_ms` | for a power with the saber: so long after the key press his feet leave the ground, and so long he is in the air. He rises and falls 2.2 times as fast as in a jump (`ps.gravity`, so his client foresees it), as with `leap`: 500 ms are 55 units, 550 are 67 |
 | `slow_end` | the speed in percent at the end of `slow_ms`; from `slow` on it changes evenly |
 | `damage_end` | in place of the last `damage_over` |
 | `anim_cast`, `anim_loop`, `anim_release` | animations of `animations.cfg`: the wind-up, what follows it, the end. See "Animations" |

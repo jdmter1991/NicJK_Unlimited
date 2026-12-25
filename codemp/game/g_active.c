@@ -4469,6 +4469,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 					if (client->ps.stats[STAT_RESTRICTIONS] & JAPRO_RESTRICT_SUPERJUMP) {
 						client->ps.gravity *= 1.75f;
 					}
+					ExpForce_Gravity( ent );	// NicJK: the leaps of the saber powers (g_expforce.c)
 				}
 			}
 		}
