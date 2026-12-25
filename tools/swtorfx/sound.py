@@ -5,8 +5,7 @@ files, so the tree is mixed here: up to four variants of a sound that plays once
 its own sounds after a while, with a fade: that is mixed as well, and such a sound is one that plays once, unless it is very long. A random order
 is therefore the same at every repeat, and distance curves, buses and game parameters are left out.
 
-Banks are read here (version 62). The sounds in them are in Wwise's own Vorbis form, and this package has no decoder for that: it is loaded
-from the user's own Durasteel Studio, whose code is not part of this repository.
+Banks are read here (version 62), the sounds in them, which are in Wwise's own form of Vorbis, by vorbis.py.
 
   .snd, one for each event:   loop 0|1      goes on until it is stopped
                               limit <s>     ends after this time
@@ -24,7 +23,7 @@ from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 import numpy as np
 
-from . import tor
+from . import tor, vorbis
 
 RATE = 22050
 LONGEST, LOOP, WRAP = 12.0, 10.0, 0.25          # seconds: a sound that plays once, a mixed loop, the fade over its seam
@@ -343,14 +342,8 @@ def files(sounds: Sounds, event: str) -> Tuple[Dict[str, bytes], str]:
     return out, note
 
 
-def of_game(arch: tor.Archives, studio: str) -> Sounds:
-    """The banks of an installation, with the decoder of a Durasteel Studio in this folder."""
-    where = next((p for p in (studio, os.path.join(studio, "studio"), os.path.join(studio, "modules", "jka_classic", "studio"))
-                  if os.path.exists(os.path.join(p, "swtor", "wwise.py"))), None)
-    if where is None:
-        raise FileNotFoundError(f"no Durasteel Studio in {studio}")
-    sys.path.append(where)
-    from swtor import wwise                         # noqa: E402  (the user's own copy)
+def of_game(arch: tor.Archives, studio: str = "") -> Sounds:
+    """The banks of an installation. (studio: not needed any more)"""
     take = {i for i, n in enumerate(arch.names) if "_bnk_" in n and "_streamed" not in n}
     rows = [int(r) for r in np.nonzero(np.isin(arch.archive, list(take)))[0]]
     rows.sort(key=lambda r: (int(arch.archive[r]), int(arch.rows[r]["offset"])))
@@ -362,4 +355,4 @@ def of_game(arch: tor.Archives, studio: str) -> Sounds:
             with_head = tor.read_slot(arch.file(s.archive), s, lambda h: h[:4] == b"BKHD")
             if with_head:
                 yield s.key, with_head
-    return Sounds(banks(), lambda k: arch.read_row(by_key[k]), wwise.decode)
+    return Sounds(banks(), lambda k: arch.read_row(by_key[k]), vorbis.decode)

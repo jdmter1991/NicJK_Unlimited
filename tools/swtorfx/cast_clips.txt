@@ -1,0 +1,158 @@
+# SWTOR's clips for the powers, in the order in which they are put behind the frames of a skeleton. # begins a comment.
+# name | loop or once | strikes in ms, - for none | leading hand | parts, when it is not the clip of that name as a whole: clip, or clip:first second:last second
+cb_buff_benevolence_end once 467 left
+cb_buff_benevolence_loop loop - left
+cb_buff_benevolence_start once - left
+cb_buff_consumption_enter once - left
+cb_buff_consumption_exit once 344 left
+cb_buff_consumption_loop loop - left
+cb_buff_dark_infusion_enter_01 once - left
+cb_buff_dark_infusion_exit_02 once 300 both
+cb_buff_dark_infusion_loop_01 loop - both
+cb_buff_feint once 351 right
+cb_buff_force_armor_01 once 467 left
+cb_buff_force_slow_01 once 667 left
+cb_buff_frenzy once 321 both
+cb_buff_gather_strength once 470 both
+cb_buff_kinetic_ward_01 once 533 left
+cb_buff_rejuvenate_end once - left
+cb_buff_rejuvenate_loop loop - left
+cb_buff_rejuvenate_start once 667 left
+cb_buff_saber_reflect_01 once 330 right
+cb_buff_unleash once 726,831 both
+cb_malgus_force_storm once 1367 left
+cb_pole_instant_teleport_01 once 100 left
+cb_pole_sp2_attack_right_9 once 533 both
+cb_saber_360_smash_01 once 633 right
+cb_saber_360_smash_02 once 633 right
+cb_saber_blade_barrage_start_01 once 233,533 right
+cb_saber_blink_teleport_01 once 133 left
+cb_saber_charge_3 once 651 right
+cb_saber_charge_4 once 661 both
+cb_saber_crit_attack_right_1 once 648 both
+cb_saber_force_sweep once 543 both
+cb_saber_kick_attack_right_2 once 248 right
+cb_saber_ravage_start_01 once 233,533 both
+cb_saber_sp1_attack_right_5 once 502 both
+cb_saber_sp1_attack_right_9 once 433 both
+cb_saber_sp2_attack_right_13 once 807 right
+cb_saber_sp2_attack_right_2 once 706 both
+cb_saber_sp2_attack_right_4 once 672 both
+dg_incap_choke_loop loop - none
+dg_incap_lift_loop loop - none
+fp_1h_elect_charge_right_1 loop - both
+fp_1h_elect_charge_right_2 loop - left
+fp_1h_elect_charge_right_3 loop - left
+fp_1h_elect_instant_double_shock once 268 left
+fp_1h_elect_instant_right_1 once 229 left
+fp_1h_elect_instant_right_2 once 465 left
+fp_1h_elect_instant_right_4 once 267 left
+fp_1h_elect_instant_right_5 once 433 left
+fp_1h_tele_cast_right_end_1 once 267 left
+fp_1h_tele_cast_right_end_2 once 427 left
+fp_1h_tele_cast_right_loop_1 loop - left
+fp_1h_tele_cast_right_start_1 once - left
+fp_2h_elect_drain_end once - both
+fp_2h_elect_drain_loop loop - both
+fp_2h_elect_drain_start once 200 both
+fp_2h_elect_instant_right_1 once 200 both
+fp_burst_enter_01 once - left
+fp_burst_enter_02 once - left
+fp_burst_exit_01 once 367 left
+fp_burst_exit_02 once 367 left
+fp_burst_loop_01 loop - both
+fp_burst_loop_02 loop - left
+fp_consular_project_01 once 466 left
+fp_force_gash_01 once 533 left
+fp_force_life_steal_end_01 once 267 left
+fp_force_life_steal_loop_01 loop - left
+fp_force_life_steal_start_01 once - left
+fp_force_lift_end once 276 left
+fp_force_lift_loop loop - left
+fp_force_lift_start once - left
+fp_force_projectile_01 once 800 right
+fp_force_projectile_02 once 800 right
+fp_force_pull_1 once 600 left
+fp_force_push_1 once 267,408 left
+fp_force_slam_1 once 933 left
+fp_force_stun_01 once 400 left
+fp_force_wave once 335 both
+fp_lightning_storm_end once - both
+fp_lightning_storm_loop loop - both
+fp_lightning_storm_start once 867 both
+fp_pole_multicast_end once - left
+fp_pole_multicast_end_02 once - left
+fp_pole_multicast_loop loop 233,1200,2233 left
+fp_pole_multicast_loop_02 loop 667,1667,2667 both
+fp_pole_multicast_start once 233 left
+fp_pole_multicast_start_02 once 233 right
+fp_pole_spin_blast_01 once 133 both
+fp_power_surge_1 once 467 left
+fp_power_surge_2 once 567 left
+fp_power_surge_3 once 500 left
+fp_telekinetic_blast_end once 275 both
+fp_telekinetic_blast_loop loop - both
+fp_telekinetic_blast_start once 271 left
+fp_telekinetic_wave_end once 536 both
+fp_telekinetic_wave_loop loop - both
+fp_volt_rush_1 once 433 left
+fp_volt_rush_2 once 567 left
+fp_volt_rush_3 once 467 left
+dg_incap_choke_start once - none
+dg_incap_choke_exit once - none
+dg_incap_lift_start once - none
+dg_incap_lift_end_1 once - none
+dg_incap_shock_start once - none
+dg_incap_shock_loop loop - none
+dg_incap_shock_end once - none
+dg_incap_stun_start once - none
+dg_incap_stun_loop loop - none
+dg_incap_stun_end once - none
+dg_incap_blind_start once - none
+dg_incap_blind_loop loop - none
+dg_incap_blind_end once - none
+dg_incap_cower_start once - none
+dg_incap_cower_loop loop - none
+dg_incap_cower_end once - none
+dg_incap_burn_start_2 once - none
+dg_incap_burn_loop_2 loop - none
+dg_incap_burn_end_2 once - none
+dg_force_pull_1 once - none
+cb_2saber_throw_start_01 once 389 both
+cb_2saber_throw_loop_01 loop - both
+cb_2saber_throw_end_01 once 100 both
+cb_2saber_throw_start_02 once 427 both
+cb_2saber_throw_loop_02 loop - both
+cb_2saber_throw_end_02 once 200 both
+cb_consular_force_quake_enter_01 once - both
+cb_consular_force_quake_loop_01 loop - both
+cb_consular_force_quake_exit_01 once - both
+fp_overload once 331 right
+fp_consular_project_02 once 265 right
+fp_telekinetic_wave_start once - both
+cb_saber_ravage_whole once 233,533,1200 both cb_saber_ravage_start_01 cb_saber_ravage_mid_01 cb_saber_ravage_end_01
+cb_saber_blade_barrage_whole once 233,533,1200 right cb_saber_blade_barrage_start_01 cb_saber_blade_barrage_mid_01 cb_saber_blade_barrage_end_01
+cine_ward_start once - left cd_arcann_attack_reaction:3.5:4.4
+cine_hand_start once - left dl_force_push_lefthand_2:1.05:1.4
+cine_hand_loop loop - left dl_force_push_lefthand_2:1.4:2.4
+cine_hand_end once - left dl_force_push_lefthand_2:2.65:3.3
+cine_thrust once 1050 both cd_arcann_attack_reaction:7.3:11.6
+cine_lightning_start once - both cd_doomsday_emperor_lightning_01:0.1:1.5
+cine_lightning_loop loop - both cd_doomsday_emperor_lightning_01:1.5:2.9
+cine_lightning_end once - both cd_doomsday_emperor_lightning_01:6.8:8.3
+cine_push_left_2 once 850 left dl_force_push_lefthand_2:0.4:3.45
+cine_push_left_4 once 700 left dl_force_push_lefthand_4:0.4:3.7
+cine_push_right_4 once 950 right dl_force_push_righthand_4:0.2:3.5
+cine_onehand_start once - left dl_force_lightning_1hand_03:0.2:0.9
+cine_onehand_loop loop - left dl_force_lightning_1hand_03:0.9:2.2
+cine_onehand_end once - left dl_force_lightning_1hand_03:2.2:3.1
+cine_brace_start once 1200 both cd_tormen_lightning_enter:1.2:3.25
+cine_brace_loop loop - both cd_tormen_lightning_loop:0:1.8
+cine_raise_start once - both dl_force_push_2hand_up_long_01:0.7:2.5
+cine_raise_loop loop - both dl_force_push_2hand_up_long_01:2.5:4.3
+cine_raise_end once - both dl_force_push_2hand_up_long_01:13.8:15.3
+cine_explosion once 3700 both cd_power_explosion_01:0.4:7.9
+cine_gesture once 1000 right cd_darth_skotia_hand_gesture:0.2:2.45
+cine_lift_start once - left cd_dr_edaine_force_lift_1:5:7.1
+cine_lift_loop loop - left cd_dr_edaine_force_lift_1:7.1:8.6
+cine_lift_end once - left cd_dr_edaine_force_lift_1:11.4:13.2

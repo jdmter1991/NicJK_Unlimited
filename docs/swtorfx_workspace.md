@@ -35,7 +35,7 @@ thing off, and the page's Status says which.
 | `maps` | folders with extracted maps | where an effect is placed |
 | `loose` | folders with `.fxspec` files that are not in the archives | they are found and packed as well |
 | `assets` | the `Assets` folder of the game | packages; whether a file is there |
-| `durasteel` | the folder of Durasteel Studio | sounds in packages |
+| `durasteel` | the folder of Durasteel Studio | not needed any more: the sounds are decoded here |
 | `tool` | `swfx_tool.exe` | the test run of a package, and the view |
 | `ability_tool` | `{"cwd": .., "command": [.., "{id}", ..]}`: a program that prints the record of an ability as JSON | what an ability shows at what time, drafts |
 

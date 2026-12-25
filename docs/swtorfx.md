@@ -28,10 +28,32 @@ everything the effect needs. It lists what is missing or cannot be used; without
 `icon:swtor_force_lightning=sithsorcerer`. The file name is the id of the power, or the last part of its `icon` key.
 `@tools/swtorfx/power_icons.txt` adds the icons of all powers that the game has: the ones that SWTOR's own records name.
 `sound:<event>` adds a sound event that no effect names but the record of a power (the lines `sound` of its visual), with the effect that plays such
-a one, `audio_ability_general_dummy`. `@tools/swtorfx/power_sounds.txt` has those of all powers. Sounds need `--studio`.
+a one, `audio_ability_general_dummy`. `@tools/swtorfx/power_sounds.txt` has those of all powers. Sounds need `--sounds`.
 
-Sounds need `--studio <Durasteel Studio folder>`: they are in Wwise's own Vorbis form, and the decoder is the one in the user's Studio. Its code
-is not part of this repository. Without it the package is silent, and the packer says so.
+With `--sounds` the package has the sounds of its effects. They are in Wwise's own form of Vorbis; `vorbis.py` decodes them. Without it the package
+is silent, and the packer says so.
+
+### The whole package in one step
+
+```
+cd tools
+python -m swtorfx.build "<SWTOR folder>" "<GameData>/nicjk/zz_swtorfx_all.pk3" --ja "<GameData>/base" --nicjk "<GameData>/nicjk/japro-assets.pk3"
+python -m swtorfx.build "<SWTOR folder>" --sets "<package with skeletons>" --out "<new.pk3>"
+```
+
+The first makes every effect, sound and icon of the Force powers and puts SWTOR's cast animations behind the frames of `_humanoid` and
+`_humanoid_nicjk`. The second adds the same animations to the skeletons `_humanoid_*` of another package. Nothing but the installation of SWTOR, Python 3.9
+or later, numpy, Pillow and, before Python 3.14, zstandard is needed. The package has to be loaded after `japro-assets.pk3`, which has these skeletons
+too: in the folder `nicjk` its name takes care of that.
+
+`power_effects.txt`, `power_icons.txt` and `power_sounds.txt` list what the powers use, `cast_clips.txt` the animations. Each bone of the game turns with
+one bone of SWTOR's body `bms` and hangs on its neighbour; `cast_bones.txt` has the numbers, which were measured on finished animations. A cast goes the
+way that it goes in SWTOR, with the feet on the floor. For a saber move, slow ways and part of a leap's height are left out, because the game moves the
+fighter itself. The projectile of the cutscenes (`DarkForceBlastProjectile`) is not in the archives: the tool makes it from
+`si_ball_lightning_projectile_01`, which differs in four values.
+
+Two stances of `_humanoid_nicjk` are SWTOR's as well (frames 22438 - 22463 and 22469 - 22492). They are written into the same frames, so the skeleton in the
+repository does not need to have them.
 
 A package contains:
 
@@ -426,3 +448,19 @@ quick check of an effect's look, not of the engine. It leaves models out.
   but at each point of a `_fxTessellationDist` of 0.001 it shears the picture.
 - The textures of the models move by the effect system's clock. (`refdef.time` is still 0 when the effects are drawn: until 24 December 2026 every moving
   model texture stood still because of that.)
+
+## Sources
+
+Nothing of these is in the repository unless it says so. What a file of the game contains was read from the game's own files.
+
+| Source | Licence | Used for |
+|---|---|---|
+| Star Wars: The Old Republic (BioWare, Broadsword, Electronic Arts, Lucasfilm) | commercial | the user's own installation is read; no file of it is in the repository |
+| [Jedipedia, SWTOR database](https://swtor.jedipedia.net/en) | website | reference for abilities, their records and effects; no data copied |
+| [ww2ogg](https://github.com/hcs64/ww2ogg), Adam Gashlin and Xiph.org | BSD 3-clause | **in the repository**: its library of codebooks, with the licence, in `tools/swtorfx/ww2ogg`; its description of what Wwise leaves out of a stream |
+| [Vorbis I specification](https://xiph.org/vorbis/doc/Vorbis_I_spec.html), Xiph.org | public specification | the decoder `vorbis.py` was written from it |
+| [lookup3](https://burtleburtle.net/bob/c/lookup3.c), Bob Jenkins | public domain | the hash that SWTOR's archives use for paths |
+| [SWTOR Slicers](https://github.com/SWTOR-Slicers) | GPL-3.0 for the Blender add-on | facts about the layout of the older animation files; no code |
+| PugTools / GomLib | none given | facts about records of the game, checked against its files; no code, no lists |
+| Durasteel Studio, Mauii | private, all rights reserved | was run by its user to make the animations that `cast_bones.txt` was measured on, and as a check for sounds; no code, and it is not needed |
+| [Python](https://www.python.org), [NumPy](https://numpy.org), [Pillow](https://python-pillow.org), [zstandard](https://github.com/indygreg/python-zstandard) | PSF, BSD, MIT-CMU, BSD | the tools run on them |

@@ -1,6 +1,6 @@
 """Makes the files that NicJK plays native SWTOR effects from, out of the user's own SWTOR installation.
 
-usage: python -m swtorfx.pack <Assets folder> <output: folder or .pk3> <package name> [--source] [--studio <folder>] effect...
+usage: python -m swtorfx.pack <Assets folder> <output: folder or .pk3> <package name> [--source] [--sounds] effect...
 
 An effect is its path, "alias=path" to give it a short name as well, or "path@file" for an effect that is a loose file on the disk (its
 dependencies still come from the archives). "icon:<file name>=<icon name>" adds the picture of a Force power as gfx/expforce/<file name>.png,
@@ -8,7 +8,7 @@ for example icon:swtor_force_lightning=sithsorcerer; "@<file>" reads such words 
 all powers of the game. "sound:<event>" adds a sound event that the record of a power names itself (the lines "sound" of the .ability files), and
 the effect of the game that plays such a one; @tools/swtorfx/power_sounds.txt has those of all powers. "ground:<alias>=<bone>" lets an effect that ends on the target's ground point end at that bone instead,
 for example ground:dark_blast_marr=vfx_aim01. --source adds the effects as the game has them, for tests of the compiled form.
---studio names the user's Durasteel Studio, whose decoder the sounds need; without it the package is silent.
+--sounds adds the sounds of the effects; without it the package is silent. (--studio <folder>, the older form of it, still does the same.)
 
 The package holds data of the game: it is for the user's own machine and must not be published.
 """
@@ -345,7 +345,7 @@ class Pack:
 
     def event(self, event: str):
         if self.sounds is None:
-            return self.note("the sounds are left out (no --studio)")
+            return self.note("the sounds are left out (no --sounds)")
         if f"swtorfx/{sound.file_key(event)}.snd" not in self.files:
             got, remark = sound.files(self.sounds, event)
             self.files.update(got)
@@ -452,8 +452,8 @@ def words(path: str) -> List[str]:
 
 def main(argv: List[str]) -> int:
     source = "--source" in argv
-    argv = [a for a in argv if a != "--source"]
-    studio = ""
+    studio = "own" if "--sounds" in argv else ""
+    argv = [a for a in argv if a not in ("--source", "--sounds")]
     if "--studio" in argv[:-1]:
         i = argv.index("--studio")
         studio = argv[i + 1]
@@ -471,7 +471,19 @@ def main(argv: List[str]) -> int:
         return known[p]
 
     pack = Pack(read, argv[2], source, sound.of_game(arch, studio) if studio else None)
-    for a in argv[3:]:
+    fill(pack, argv[3:])
+    files = pack.finish(arch.build())
+    write(argv[1], files)
+    print(f"{argv[1]}: {len(pack.effects)} effects, {len(pack.materials)} materials, {sum(pack.models.values())} models, {len(pack.icons)} icons, {len(files)} files, {sum(map(len, files.values())) / 1e6:.1f} MB")
+    for n in pack.notes:
+        print("  " + n)
+    return 0
+
+
+def fill(pack: Pack, asked: List[str], step=lambda i: None):
+    """Everything that a list of words asks for."""
+    for i, a in enumerate(asked):
+        step(i)
         if a.startswith("ground:"):
             alias, _, bone = a[7:].partition("=")
             if not re.fullmatch(r"\w{1,31}", bone, re.ASCII):
@@ -489,17 +501,10 @@ def main(argv: List[str]) -> int:
         try:
             pack.add(path, alias, open(disk, "rb").read() if at else None)
         except (nodexml.FormatError, vpath.PathError, OSError) as e:
-            print(f"{path}: {e}", file=sys.stderr)
-            return 1
+            raise SystemExit(f"{path}: {e}")
     for alias in pack.grounds:
         if alias not in pack.aliases:
             raise SystemExit(f"ground:{alias}: no effect with this name")
-    files = pack.finish(arch.build())
-    write(argv[1], files)
-    print(f"{argv[1]}: {len(pack.effects)} effects, {len(pack.materials)} materials, {sum(pack.models.values())} models, {len(pack.icons)} icons, {len(files)} files, {sum(map(len, files.values())) / 1e6:.1f} MB")
-    for n in pack.notes:
-        print("  " + n)
-    return 0
 
 
 if __name__ == "__main__":
