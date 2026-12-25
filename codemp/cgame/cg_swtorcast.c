@@ -495,6 +495,13 @@ static int Length( const swClip_t *c )
 	return (int)( ( c->frames - 1 ) * 1000.0f / c->fps + 0.5f );
 }
 
+/* ms of an ending that are left out. This one swings the hands up and back to where they cast before it lowers them: with the end of the
+   server's pose at 300 ms it looked as if he began again, and the lowering was never seen */
+static int EndFrom( const swClip_t *c )
+{
+	return !strcmp( c->name, "fp_2h_elect_drain_end" ) ? 270 : 0;
+}
+
 /* the part that he plays at this time, since when and how fast. The strike of its clip falls on the moment when the power leaves the hand */
 static int PartNow( const swCast_t *c, const swClip_t *clip, int time, int *begin, float *rate )
 {
@@ -523,7 +530,7 @@ static int PartNow( const swCast_t *c, const swClip_t *clip, int time, int *begi
 	}
 	if ( c->ended && clip[SC_END].frames && time >= c->ended )
 	{
-		*begin = c->ended;
+		*begin = c->ended - EndFrom( &clip[SC_END] );
 		return SC_END;
 	}
 	if ( clip[SC_START].frames && ( !clip[SC_LOOP].frames || time < c->start + Length( &clip[SC_START] ) ) )
