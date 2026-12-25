@@ -11,7 +11,7 @@ is worked out from the times of the cast's entity (EXPFORCE_CARRIER, bg_expforce
 
 #define MAX_SETS		64
 #define MAX_CLIPS		160			// of one skeleton file
-#define MAX_ALL_CLIPS	2048
+#define MAX_ALL_CLIPS	8192		// about fifty skeletons with SWTOR's clips
 #define MAX_CAST_FILE	32768
 #define CLIP_NAME		48
 #define GLA_HEADER		80			// so much of mdxaHeader_t: ident, version, name[64], fScale, numFrames
