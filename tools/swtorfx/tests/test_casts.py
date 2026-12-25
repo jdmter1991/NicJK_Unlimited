@@ -139,6 +139,10 @@ class Builder(unittest.TestCase):
         with self.assertRaises(ValueError):
             build.projectile("".encode())
 
+    def test_name(self):
+        with self.assertRaises(SystemExit):
+            build.main(["nowhere", "package.part"])
+
     def test_sets(self):
         class Made:
             def __init__(self, *a):
