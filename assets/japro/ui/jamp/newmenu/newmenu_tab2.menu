@@ -8,6 +8,52 @@
 //	(cg_players.c: cg_SFXSabers 0/1/11/2/3/4/44/7 - any other value draws vanilla blades).
 //
 //----------------------------------------------------------------------------------------------
+// The key of the stun. Its name comes from a cvar, as the fighters of the dark side have lightning there.
+#define ROW_FORCEKEY(pageName, rowNumber) \
+    itemDef \
+    { \
+        name                pageName##_forcekey_name \
+        group               pageName \
+        rect                BODY_FULL_X BODY_ROW_##rowNumber##_Y BODY_FULL_W BODY_ROW_H \
+        style               WINDOW_STYLE_EMPTY \
+        cvar                ui_rotsForceKey \
+        textalign           ITEM_ALIGN_RIGHT \
+        textalignx          BODY_NAME_END \
+        textaligny          BODY_OPTION_OFFSET \
+        font                BODY_OPTION_FONT \
+        textscale           BODY_OPTION_SCALE \
+        forecolor           COL_ROW \
+        visible             INVISIBLE \
+        cvarTest            ui_rotsPack \
+        enableCvar          { 1 } \
+        decoration \
+    } \
+    itemDef \
+    { \
+        name                pageName##_forcekey_control \
+        group               pageName \
+        rect                BODY_FULL_X BODY_ROW_##rowNumber##_Y BODY_FULL_W BODY_ROW_H \
+        type                ITEM_TYPE_BIND \
+        style               WINDOW_STYLE_EMPTY \
+        cvar                "+force_lightning" \
+        text                " " \
+        textalign           ITEM_ALIGN_LEFT \
+        textalignx          $evalint( BODY_NAME_END - 2 ) \
+        textaligny          BODY_OPTION_OFFSET \
+        font                BODY_OPTION_FONT \
+        textscale           BODY_OPTION_SCALE \
+        forecolor           COL_ROW \
+        visible             INVISIBLE \
+        cvarTest            ui_rotsPack \
+        enableCvar          { 1 } \
+        descText            "Hold it. Fighters of the dark side throw lightning, all others stun an enemy." \
+        MAKE_INTERACTIVE(BODY_FULL_X BODY_ROW_##rowNumber##_Y BODY_FULL_W BODY_ROW_H) \
+        action \
+        { \
+            play            "sound/interface/button1" ; \
+        } \
+    }
+
 {
     menuDef
     {
@@ -59,28 +105,31 @@
 
         // Page 3 - the fighters of Revenge of the Sith (docs/rots/PLAYING.md). The keys are the ones of Controls; here
         // they stand under the names that the original gives them.
-        ROW_SECTION(TAB2_PAGE3, 1, "Fighters of Revenge of the Sith", "Characters whose model name begins with rots_ and is no _ja model. Everybody else fights as before.")
-        ROW_YESNO(TAB2_PAGE3, 2, "Original Saber Fighting", "For games you host: these characters fight by the rules of the original game. Counts from the next map on.", "g_rotsCombat", ACT_NONE)
-        ROW_YESNO(TAB2_PAGE3, 3, "Show the State of the Fight", "For tests: writes what your fighter and the target are doing on the screen.", "cg_rotsDebug", ACT_NONE)
+        ROW_SECTION_EX(TAB2_PAGE3, 1, "Fighters of Revenge of the Sith", "Characters whose model name begins with rots_ and is no _ja model. Everybody else fights as before.", cvarTest ui_rotsPack showCvar { 1 })
+        ROW_SECTION_EX(TAB2_PAGE3, 1, "Episode III needs your own copy of the game", "Make its packages with NicJK_Pack_Builder.bat in the folder nicjk/tools - from your own copy of Revenge of the Sith for the Xbox.", cvarTest ui_rotsPack hideCvar { 1 })
+        ROW_YESNO_EX(TAB2_PAGE3, 2, "Original Saber Fighting", "For games you host: these characters fight by the rules of the original game. Counts from the next map on.", "g_rotsCombat", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        ROW_YESNO_EX(TAB2_PAGE3, 3, "Show the State of the Fight", "For tests: writes what your fighter and the target are doing on the screen.", "cg_rotsDebug", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
 
+        ROW_TEXT_EX(TAB2_PAGE3, 4, "Make its packs with nicjk/tools/NicJK_Pack_Builder.bat", "It reads your own copy of the game and never changes it.", cvarTest ui_rotsPack hideCvar { 1 })
         ROW_SECTION(TAB2_PAGE3, 5, "Choosing an Enemy", "Your fighter turns to the chosen enemy without your help")
-        ROW_BIND(TAB2_PAGE3, 6, "Choose with the Mouse", "Hold it and move the mouse towards an enemy to choose them.", "+rots_target", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 7, "Next Enemy", "Choose the next enemy to the right.", "rots_target_next", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 8, "Previous Enemy", "Choose the next enemy to the left.", "rots_target_prev", ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 6, "Choose with the Mouse", "Hold it and move the mouse towards an enemy to choose them.", "+rots_target", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 7, "Next Enemy", "Choose the next enemy to the right.", "rots_target_next", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 8, "Previous Enemy", "Choose the next enemy to the left.", "rots_target_prev", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
 
         ROW_SECTION(TAB2_PAGE3, 10, "Fighting", "These keys are the same as in Controls. A change here counts for every character.")
-        ROW_BIND(TAB2_PAGE3, 11, "Fast Attack", "Press it again while the last attack still runs to go on. Together with the strong attack: grab.", "+attack", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 12, "Strong Attack", "Hold it for a charged attack. Answer a strong attack with it in time and the sabers lock.", "+altattack", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 13, "Critical Attack", "Ends a combination, and finishes an enemy who has little health left.", "+use", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 14, "Jump", "With block and a direction: dodge.", "+moveup", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 15, "Block", "Crouch blocks too. Tap it and move towards the enemy, or away, just as they strike: shunt.", "+block", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 16, "Throw the Saber", "The key that changes the saber style of other characters.", "saberAttackCycle", ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 11, "Fast Attack", "Press it again while the last attack still runs to go on. Together with the strong attack: grab.", "+attack", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 12, "Strong Attack", "Hold it for a charged attack. Answer a strong attack with it in time and the sabers lock.", "+altattack", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 13, "Critical Attack", "Ends a combination, and finishes an enemy who has little health left.", "+use", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 14, "Jump", "With block and a direction: dodge.", "+moveup", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 15, "Block", "Crouch blocks too. Tap it and move towards the enemy, or away, just as they strike: shunt.", "+block", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 16, "Throw the Saber", "The key that changes the saber style of other characters.", "saberAttackCycle", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
 
         ROW_SECTION(TAB2_PAGE3, 18, "The Force", "It fills up again by itself")
-        ROW_BIND(TAB2_PAGE3, 19, "Push", "Throws the enemy back.", "force_throw", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 20, "Grip", "Hold it to grip an enemy.", "+force_grip", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 21, "Stun", "Hold it to stun an enemy.", "+force_lightning", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 22, "Heal", "Any other key ends it.", "force_heal", ACT_NONE)
-        ROW_BIND(TAB2_PAGE3, 23, "Dash", "A quick step in the direction you move.", "force_speed", ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 19, "Push", "Throws the enemy back.", "force_throw", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 20, "Grip", "Hold it to grip an enemy.", "+force_grip", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        // Lightning for the fighters of the dark side: ui_packs.c writes the name
+        ROW_FORCEKEY(TAB2_PAGE3, 21)
+        ROW_BIND_EX(TAB2_PAGE3, 22, "Heal", "Any other key ends it.", "force_heal", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
+        ROW_BIND_EX(TAB2_PAGE3, 23, "Dash", "A quick step in the direction you move.", "force_speed", cvarTest ui_rotsPack enableCvar { 1 }, ACT_NONE)
     }
 }

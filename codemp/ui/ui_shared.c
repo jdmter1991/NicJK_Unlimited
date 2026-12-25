@@ -4796,6 +4796,11 @@ void Item_Text_Paint(itemDef_t *item) {
 	}
 }
 
+// An entry that is switched off for now keeps the color of its name in its value too
+static qboolean Item_IsGrey( itemDef_t *item ) {
+	return (qboolean)( item->disabled || ( ( item->cvarFlags & ( CVAR_ENABLE | CVAR_DISABLE ) ) && !Item_EnableShowViaCvar( item, CVAR_ENABLE ) ) );
+}
+
 void Item_TextField_Paint(itemDef_t *item) {
 	char buff[1024];
 	vec4_t newColor, lowLight;
@@ -4825,6 +4830,10 @@ void Item_TextField_Paint(itemDef_t *item) {
 		LerpColor(parent->focusColor,lowLight,newColor,0.5+0.5*sin((float)(DC->realTime / PULSE_DIVISOR)));
 	} else {
 		memcpy(&newColor, &item->window.foreColor, sizeof(vec4_t));
+	}
+
+	if ( Item_IsGrey( item ) ) {
+		memcpy( &newColor, &parent->disableColor, sizeof( vec4_t ) );
 	}
 
 	offset = (item->text && *item->text) ? 8 : 0;
@@ -5208,6 +5217,10 @@ void Item_Slider_Paint(itemDef_t *item) {
 		memcpy(&newColor, &item->window.foreColor, sizeof(vec4_t));
 	}
 
+	if ( Item_IsGrey( item ) ) {
+		memcpy( &newColor, &parent->disableColor, sizeof( vec4_t ) );
+	}
+
 	y = item->window.rect.y;
 	if (item->text) {
 		Item_Text_Paint(item);
@@ -5260,6 +5273,10 @@ void Item_Bind_Paint(itemDef_t *item)
 	else
 	{
 		memcpy(&newColor, &item->window.foreColor, sizeof(vec4_t));
+	}
+
+	if ( Item_IsGrey( item ) ) {
+		memcpy( &newColor, &parent->disableColor, sizeof( vec4_t ) );
 	}
 
 	if (item->text)

@@ -25,3 +25,6 @@ out    "../../assets/japro/models/players/_humanoid_nicjk/_humanoid.gla" "../../
 #   python gla_copy_frames.py _humanoid.gla "<base>/zz_humanoid_swtor_hybrid.pk3::models/players/_humanoid_swtor_hybrid/_humanoid.gla" out.gla 22372:24
 # Since 2026-12-16 animation_nicjk.cfg uses only: FLIP_F 21663 (Palpatine charge), LAND1 21402 (force charge attack),
 # SABERDUAL_STANCE 22438, SABERFAST_STANCE 22467, SABERSLOW_STANCE 12482, STAND2 22469 - every other move is vanilla.
+# 2026-12-25: the frames from The Old Republic (22438 - 22463 and 22469 - 22492) are Jedi Academy's own stances again, because NicJK ships
+# nothing of that game. The numbers stay. Players who own it get SWTOR's stances back in these frames with zz_swtorfx_all.pk3 (tools/packs):
+#   python gla_vanilla_frames.py _humanoid.gla out.gla 22438:26=13050:2 22469:24=15068:2

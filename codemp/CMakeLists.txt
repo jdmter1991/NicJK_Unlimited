@@ -923,6 +923,23 @@ install(FILES
 		DESTINATION "${JKAInstallDir}/nicjk"
 		COMPONENT ${JKAMPCoreComponent})
 
+# the pack builder: players make the packages for Revenge of the Sith and The Old Republic from their own copies of these games
+install(FILES
+		${CMAKE_SOURCE_DIR}/tools/packs/NicJK_Pack_Builder.bat
+		${CMAKE_SOURCE_DIR}/tools/packs/nicjk_packs.py
+		${CMAKE_SOURCE_DIR}/tools/packs/README.txt
+		${CMAKE_SOURCE_DIR}/tools/glm_lod.py
+		DESTINATION "${JKAInstallDir}/nicjk/tools"
+		COMPONENT ${JKAMPCoreComponent})
+install(DIRECTORY
+		${CMAKE_SOURCE_DIR}/tools/rots
+		${CMAKE_SOURCE_DIR}/tools/swtorfx
+		DESTINATION "${JKAInstallDir}/nicjk/tools"
+		COMPONENT ${JKAMPCoreComponent}
+		PATTERN "__pycache__" EXCLUDE
+		PATTERN "tests" EXCLUDE
+		PATTERN ".gitignore" EXCLUDE)
+
 # files meant to be edited by hand sit loose next to the game DLLs (the engine reads them before any pk3 copy)
 install(FILES
 		${CMAKE_SOURCE_DIR}/assets/nicjk/modelscale.cfg

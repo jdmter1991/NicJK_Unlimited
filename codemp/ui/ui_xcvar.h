@@ -198,4 +198,11 @@ XCVAR_DEF( ui_headCount,					"-1",					NULL,				CVAR_ARCHIVE|CVAR_INTERNAL|CVAR_
 XCVAR_DEF( ui_showAllSkins,					"0",				CVU_UpdateModelList,	CVAR_ARCHIVE_ND )
 XCVAR_DEF( ui_sv_pure,						"0",				CVU_UpdateModelList,	CVAR_INTERNAL|CVAR_ROM|CVAR_NORESTART )
 
+// NicJK: ui_packs.c
+XCVAR_DEF( ui_rotsPack,						"0",					NULL,				CVAR_INTERNAL|CVAR_ROM )
+XCVAR_DEF( ui_rotsForceKey,					"",						NULL,				CVAR_INTERNAL|CVAR_ROM )
+XCVAR_DEF( ui_swtorPack,					"0",					NULL,				CVAR_INTERNAL|CVAR_ROM )
+XCVAR_DEF( ui_swtorRows,					"0",					NULL,				CVAR_INTERNAL|CVAR_ROM )
+XCVAR_DEF( ui_swtorReload,				"0",					NULL,				CVAR_INTERNAL|CVAR_ROM )
+
 #undef XCVAR_DEF

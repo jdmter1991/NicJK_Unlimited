@@ -41,6 +41,7 @@ USER INTERFACE MAIN
 #include "qcommon/game_version.h"
 #include "ui_force.h"
 #include "ui_expforce.h"
+#include "ui_packs.h"
 #include "cgame/animtable.h" //we want this to be compiled into the module because we access it in the shared module.
 #include "game/bg_saga.h"
 #include "ui_shared.h"
@@ -11894,6 +11895,7 @@ void UI_Init( qboolean inGameLoad ) {
 	Init_Display(&uiInfo.uiDC);
 
 	UI_RegisterCvars();
+	UI_Packs_Init();
 	UI_Set2DRatio();
 
 	String_Init();
@@ -12009,6 +12011,7 @@ void UI_Refresh( int realtime )
 	}
 
 	UI_UpdateCvars();
+	UI_Packs_Refresh();	// NicJK: what the options need from other games
 
 	if (Menu_Count() > 0) {
 		// paint all the menus

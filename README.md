@@ -12,7 +12,8 @@ What this fork adds on top of TaystJK:
 - **Raised engine limits** for maps far larger than the stock game allows.
 - **Faster collision on huge maps**, with built-in server and bot profiling to find what costs time.
 - **A reworked bot AI** that fights with every saber move, uses the Force by the game's own rules, finds its way on maps without bot routes, and plays objectives.
-- **Expanded Force powers with SWTOR's own effects** (branch `SWTOR`, in work, switched off by default): 25 powers with a wheel, quick slots and keys of their own, for players, bots and NPCs. The effects, sounds and icons are read from your own installation of Star Wars: The Old Republic and are not part of this project; without them the game's own effects are shown.
+- **The fighters of Revenge of the Sith**: 22 characters with the original skeletons, animations and saber combat of the Xbox game, for players, bots and NPCs, beside Jedi Academy's own combat. *Needs your own copy of that game.*
+- **Expanded Force powers with SWTOR's own effects**: powers with a wheel, quick slots and keys of their own, for players, bots and NPCs, off by default. *Needs your own installation of The Old Republic.*
 
 See [docs/NICJK.md](docs/NICJK.md) for the details and measurements, and [docs/NICJK_BOTS.md](docs/NICJK_BOTS.md) for the bot settings.
 
@@ -41,6 +42,29 @@ The programs are `nicjk` (client) and `nicjkded` (dedicated server), settings ar
 
 Large showcase maps are published as separate, optional PK3 downloads next to the builds, not inside them. Put a map's PK3 in your `base` or `nicjk` folder to use it.
 
+## Revenge of the Sith and The Old Republic: you need your own copies
+
+NicJK is complete without these two games. Two groups of options need parts of them, and **NicJK does not contain or offer these parts**: no model, animation, texture, effect, sound or icon of either game is in this repository or in the releases. You make the packages on your own computer, from your own copies.
+
+| You have | The pack builder makes | Which opens |
+| --- | --- | --- |
+| *Star Wars Episode III: Revenge of the Sith* for the **Xbox**, American version: the disc image (`.iso`) or the folder with its files | `zz_rots_anims.pk3`, `zz_rots_models.pk3`, `zz_rots_humanoids.pk3` | Options > Sabers > Episode III, the ROTS characters, and the ROTS moves for Jedi Academy's skeleton |
+| *Star Wars: The Old Republic*, installed (Steam or its own launcher) | `zz_swtorfx_all.pk3` | Options > Force: the expanded powers with their effects, sounds, icons and animations |
+| Both | All four | Everything |
+
+**As long as a package is missing, its options are grey**, in the game and in [JA_ServerForge](https://github.com/jdmter1991/JA_ServerForge), and the page says what to do.
+
+### Making the packages
+
+1. Install [Python](https://www.python.org/downloads/) 3.9 or newer, with "Add python.exe to PATH" ticked.
+2. Open `GameData/nicjk/tools` and double-click `NicJK_Pack_Builder.bat`. It needs numpy and Pillow, two free parts of Python, and asks before it installs them.
+3. It looks for both games. If it does not find one, drag the folder or the `.iso` into its window. Press Enter to go on without it.
+4. Wait until it says "Ready", then start NicJK. The packages are in `GameData/nicjk`.
+
+@@TIME@@ The games are only read, never changed. On Linux and macOS: `python3 nicjk_packs.py --rots PLACE --swtor FOLDER`.
+
+For a server with the Revenge of the Sith fighters, the server and its players need the same packages, and everybody makes them from a copy of their own. **Do not upload the packages or pass them on: they contain parts of the two games.** How NicJK reads the games is described in [docs/rots](docs/rots/README.md) and [docs/swtorfx.md](docs/swtorfx.md).
+
 ## Documentation
 
 Everything TaystJK documents applies here too: installation, server hosting, features and the console reference are on the [TaystJK documentation site](https://taysta.github.io/TaystJK/).
@@ -49,6 +73,7 @@ Everything TaystJK documents applies here too: installation, server hosting, fea
 | --- | --- |
 | [docs/NICJK.md](docs/NICJK.md) | What this fork changes in the engine and the server, and what was measured. |
 | [docs/NICJK_BOTS.md](docs/NICJK_BOTS.md) | The bot AI: what the bots do, the `bot_features` switches, what works and what does not yet. |
+| [docs/rots](docs/rots/README.md) | The fighters of Revenge of the Sith: how to play, how the combat works, your own models on the original skeletons, what was tested. |
 | [docs/features/EXPANDED_FORCE_POWERS.md](docs/features/EXPANDED_FORCE_POWERS.md) | The expanded Force powers: server settings, keys, wheel and slots, how to write a power of your own, what was tested. |
 | [docs/swtorfx.md](docs/swtorfx.md) | How SWTOR's effects are read and drawn, how to make a package from your own installation, what is known and what is assumed. |
 | [docs/swtorfx_workspace.md](docs/swtorfx_workspace.md) | The browser workspace for looking up effects and abilities and for writing powers. |
@@ -71,8 +96,55 @@ cmake --build build --config Release
 
 The TaystJK [compilation guide](https://taysta.github.io/TaystJK/development/compiling/) covers the other platforms and the build options.
 
-## Credits and license
+## Credits and sources
 
-NicJK Unlimited stands on the work of the TaystJK, EternalJK, jaPRO, OpenJK and Raven Software developers. It is licensed under the GNU GPL v2, like the projects it is built on; see [LICENSE.txt](LICENSE.txt).
+NicJK Unlimited stands on the work of many others. Thank you.
 
-Jedi Academy is a trademark of its respective owners. This project is not affiliated with or endorsed by them, and it does not include the game's assets.
+### The engine
+
+| Project | What NicJK has from it | License |
+| --- | --- | --- |
+| [Jedi Academy](https://github.com/grayj/Jedi-Academy) source, Raven Software | The game's code | GPL-2.0 |
+| [OpenJK](https://github.com/JACoders/OpenJK) | The engine that everything below is built on, and its rend2 renderer | GPL-2.0 |
+| [jaPRO](https://github.com/videoP/jaPRO) | Game module features | GPL-2.0 |
+| [EternalJK](https://github.com/eternalcodes/EternalJK) | Client and engine | GPL-2.0 |
+| [EternalJK, JKSunny's fork](https://github.com/JKSunny/EternalJK) and [Quake3e](https://github.com/ec-/Quake3e) | The Vulkan renderer | GPL-2.0 |
+| [TaystJK](https://github.com/taysta/TaystJK) | The project that NicJK is a fork of | GPL-2.0 |
+| [DevoJK](https://github.com/DevoAG/DevoJK) by Devoted | GPU timing, the flare depth fix, and the DevoGI method for baked light | GPL-2.0 |
+| [JK2MV](https://github.com/mvdevs/jk2mv) and its mvsdk | The Jedi Outcast 1.02 saber system | GPL-2.0 |
+| [Open Jedi Project](https://github.com/OpenJediProject/OJP) | Ledge grabbing with its animations, and ideas for the campaign mode | GPL-2.0 |
+| [Movie Battles II's OpenJK](https://github.com/MBII/OpenJK) | A fix in the Vulkan shader code | GPL-2.0 |
+| [MikkTSpace](https://github.com/mmikk/MikkTSpace), [SMAA](https://github.com/iryoku/smaa), [IntegrateDFG](https://github.com/knarkowicz/IntegrateDFG) | Parts of rend2 | their own, in the files |
+| SDL2, zlib, minizip, libpng, libjpeg, cJSON, mongoose, gsl-lite, discord-rpc, OpenAL Soft | Libraries | their own, in `lib` or the library's project |
+| [Movie Duels](https://www.moddb.com/mods/movie-duels) | Saber animations of some characters | its authors' |
+
+### World of Warcraft maps
+
+| Source | Used for | License |
+| --- | --- | --- |
+| [wow.export](https://github.com/Kruithne/wow.export) | Exports the maps and models that NicJK's large-world code draws; NicJK's side of it is in [our fork](https://github.com/jdmter1991/wow.export-particle-efx-support) | MIT |
+| [Open-Meteo](https://open-meteo.com/) | Real weather on these maps, asked over the internet by the host of such a map (`g_wowWeather`) | CC BY 4.0 |
+
+### Revenge of the Sith
+
+All code for it was written for NicJK. The formats and rules were worked out from a copy of the game that the author owns.
+
+| Source | Used for | License |
+| --- | --- | --- |
+| *Star Wars Episode III: Revenge of the Sith* (The Collective, LucasArts, 2005) | Its files and its program | Not here in any part |
+| [SWROTS-PC](https://github.com/jedijosh920/SWROTS-PC) by jedijosh920 | Running the original on a PC to measure it, and its documentation, for facts | GPL-3.0, so none of its code is here |
+| [Slayer Engine Modding Toolkit](https://github.com/KitsuNeshKaa/SW-EPIII-TVG-Slayer-Engine-Modding-Toolkit) by KitsuNeshKaa | Facts about the file formats | None given, so none of its code is here |
+| [Ghidra](https://github.com/NationalSecurityAgency/ghidra) | Reading the original program, as a second opinion beside our own reader | Apache-2.0, a tool only |
+| The game's manual and [Prima's official guide](https://www.ogxbox.co.uk/media/com_eshop/attachments/Star_Wars_Episode_III_Revenge_of_the_Sith_Strategy_Guide_Book.pdf) | Controls and names of moves | Facts only |
+
+More about it: [docs/rots/SOURCES.md](docs/rots/SOURCES.md).
+
+### The Old Republic
+
+@@SWTOR@@
+
+## License
+
+NicJK Unlimited is licensed under the GNU GPL v2, like the projects it is built on; see [LICENSE.txt](LICENSE.txt).
+
+Star Wars, Jedi Academy, Revenge of the Sith and The Old Republic belong to their respective owners. This project is not affiliated with or endorsed by them, and it does not include the assets of these games.
