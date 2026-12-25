@@ -131,6 +131,7 @@ ability swtor_zealous_leap
 	leap			1		src
 	release_ms		551		calc	// in its animation he is off the ground from about 0.1 s until the blow
 	cast_ms			100		calc	// then he takes off; the blow is at 0.651 s
+	air_height		48		calc	// SWTOR's animation rises 65 units, 17 of them are in the clip
 	recovery_ms		600		nicjk	// from the blow on
 	cooldown_ms		15000	src
 	range			310		calc	// 1.0 unit

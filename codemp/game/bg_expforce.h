@@ -138,6 +138,7 @@ typedef struct expForceDef_s {
 	int		afterBlockMs;			// only so long after a parry, his own or one of his blow
 	int		leap;					// at the end of the cast he jumps to the target, and he lands with the blow, releaseMs later
 	int		jumpMs, airMs;			// so long after the key press his feet leave the ground, and so long he is in the air
+	int		airHeight;				// so high, of a leap too. 0: as high as LEAP_PULL makes it
 	int		step;					// units towards the target during the cast, until he is beside him
 	int		slowEnd;				// percent of the speed at the end of slowMs, on the way there it changes evenly
 	int		damageEnd;				// in place of the last damageOver
