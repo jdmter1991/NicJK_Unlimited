@@ -283,17 +283,24 @@ def build_rots(source, base, nicjk, work, options):
     return {name: pack(os.path.join(nicjk, name), files) for name, files in ((ANIMS, anims), (MODELS, models), (HUMANOIDS, humanoids))}
 
 
+def swtor_tool(name, source, base, nicjk, work, log, *arguments):
+    """The tool wants a name that ends with .pk3, and a pk3 that is not finished must not lie in nicjk: so it is made in the work folder"""
+    made, part = os.path.join(work, 'made_' + name), os.path.join(nicjk, name) + '.part'
+    run(['-m', 'swtorfx.build', source, *arguments, '--out', made, '--ja', base, '--nicjk', os.path.join(nicjk, 'japro-assets.pk3')], os.path.join(work, log), TOOLS, show=True)
+    if not os.path.isfile(made):
+        raise Stop('A step did not work: %s was not made' % name)
+    shutil.copyfile(made, part)
+    os.remove(made)
+    return {name: part}
+
+
 def build_swtor(source, base, nicjk, work):
-    path = os.path.join(nicjk, SWTOR) + '.part'
-    run(['-m', 'swtorfx.build', source, path, '--ja', base, '--nicjk', os.path.join(nicjk, 'japro-assets.pk3'), '--work', work], os.path.join(work, 'swtor.log'), TOOLS, show=True)
-    return {SWTOR: path}
+    return swtor_tool(SWTOR, source, base, nicjk, work, 'swtor.log')
 
 
 def add_casts(source, base, nicjk, work):
     """The animations of the Force powers of The Old Republic for the moves of Revenge of the Sith on Jedi Academy's skeleton"""
-    sets, path = os.path.join(nicjk, HUMANOIDS), os.path.join(nicjk, HUMANOIDS) + '.part'
-    run(['-m', 'swtorfx.build', source, '--sets', sets, '--out', path, '--ja', base, '--nicjk', os.path.join(nicjk, 'japro-assets.pk3'), '--work', work], os.path.join(work, 'casts.log'), TOOLS, show=True)
-    return {HUMANOIDS: path}
+    return swtor_tool(HUMANOIDS, source, base, nicjk, work, 'casts.log', '--sets', os.path.join(nicjk, HUMANOIDS))
 
 
 def has_casts(pack):
