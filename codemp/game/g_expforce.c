@@ -62,6 +62,7 @@ typedef struct expCast_s {
 	qboolean		charged;				// the victim has paid for the block of this strike
 	qboolean		back;					// both thrown sabers are on their way home
 	qboolean		gained;
+	qboolean		jumped;					// "jump_ms" is over
 	byte			met[MAX_GENTITIES / 8];	// whom they have come to: nobody is hit twice
 } expCast_t;
 
@@ -107,6 +108,8 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 #define HIT_EVERY			300				// hits of a ward that counts them
 #define GROUND_ECHOES		8				// with each tick of what is on the ground
 #define STRIDE_GAP			64.0f			// from middle to middle, beside somebody
+#define LEAP_MAX			900.0f			// units a second, over the ground and upwards
+#define LEAP_UP				256.0f			// so much higher or lower than he may the other one stand
 #define STRIKE_MORE			32.0f			// a blow of the saber reaches so much farther than the range at which it begins
 #define THORNS_REACH		1240.0f			// SWTOR's 4.0 units
 #define MAX_OWN_SOUNDS		32				// the map needs the game's numbers for sounds and effects too, and when they run out the game
@@ -764,6 +767,7 @@ void ExpForce_Speed( gentity_t *ent )
 	}
 	c = Posed( ent );
 	if ( Has( ent, EST_STUN ) || Has( ent, EST_ROOT )
+		|| ( c && c->state == ECS_RELEASE && BG_ExpForce_Net( c->net )->leap )	// (his keys do not steer the flight)
 		|| ( c && c->state != ECS_ACTIVE && c->state != ECS_DONE && BG_ExpForce_Net( c->net )->move == EFM_STILL ) )
 	{
 		ent->client->ps.speed = 0;
@@ -2449,29 +2453,79 @@ static void StrikeFrame( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 	}
 }
 
-/* on the way to who will be struck: he stops before him */
-static void LeapFrame( const expCast_t *c, gentity_t *self, const gentity_t *target, const expForceDef_t *d )
+static qboolean MayFly( const gentity_t *self )
+{
+	const playerState_t *ps = &self->client->ps;
+
+	return ( self->client->sess.raceMode || ps->m_iVehicleNum || ps->saberLockFrame || Has( self, EST_ROOT ) ) ? qfalse : qtrue;
+}
+
+/* His feet leave the ground, and after "ms" they are "up" higher than now. A throw that the game's own gravity ends, so his client foresees it.
+   qfalse: he stays where he is */
+static qboolean TakeOff( gentity_t *self, int ms, float up )
 {
 	playerState_t	*ps = &self->client->ps;
+	const float		t = ms * 0.001f;
+
+	if ( !MayFly( self ) )
+	{
+		return qfalse;
+	}
+	ps->velocity[2] = Com_Clamp( 0.0f, LEAP_MAX, up / t + 0.5f * ps->gravity * t );
+	ps->fd.forceJumpZStart = ps->origin[2];		// (he may come down lower than he began, and is not hurt)
+	ps->groundEntityNum = ENTITYNUM_NONE;
+	return qtrue;
+}
+
+/* On the way to who will be struck: over the whole flight at one speed, so that he is beside him when the blow falls. It only changes when the other one moves */
+static void LeapFrame( const expCast_t *c, gentity_t *self, const gentity_t *target )
+{
+	playerState_t	*ps = &self->client->ps;
+	const int		left = c->stateEnd - level.time;
 	vec3_t			way;
 	float			dist;
 
-	if ( self->client->sess.raceMode || ps->m_iVehicleNum || ps->saberLockFrame || Has( self, EST_ROOT ) )
+	if ( !MayFly( self ) )
 	{
 		return;
 	}
 	VectorSubtract( target->client->ps.origin, ps->origin, way );
-	dist = VectorNormalize( way );
-	if ( dist <= STRIDE_GAP || level.time >= c->stateEnd )
+	way[2] = 0;
+	dist = VectorNormalize( way ) - STRIDE_GAP;
+	if ( dist <= 0 || left <= 0 )
 	{
 		ps->velocity[0] = ps->velocity[1] = 0;
-		ps->velocity[2] = Q_min( ps->velocity[2], 0 );
 		return;
 	}
-	VectorScale( way, d->releaseSpeed, ps->velocity );
-	if ( ps->groundEntityNum != ENTITYNUM_NONE )
-	{	// (off the ground, else it brakes him)
-		ps->velocity[2] = Q_max( ps->velocity[2], 60.0f );
+	dist = Q_min( dist * 1000.0f / Q_max( left, level.time - level.previousTime ), LEAP_MAX );
+	ps->velocity[0] = way[0] * dist;
+	ps->velocity[1] = way[1] * dist;
+}
+
+/* A step to who will be struck, over the whole cast. Who runs there faster is not held back */
+static void StepFrame( const expCast_t *c, gentity_t *self, const expForceDef_t *d )
+{
+	const gentity_t	*target = Entity( c->target, c->targetGen );
+	const float		speed = d->step * 1000.0f / d->castMs;
+	playerState_t	*ps = &self->client->ps;
+	vec3_t			way;
+	float			now;
+
+	if ( !target || !MayFly( self ) )
+	{
+		return;
+	}
+	VectorSubtract( target->client->ps.origin, ps->origin, way );
+	way[2] = 0;
+	if ( VectorNormalize( way ) <= STRIDE_GAP )
+	{
+		return;
+	}
+	now = DotProduct( ps->velocity, way );
+	if ( now < speed )
+	{
+		ps->velocity[0] += way[0] * ( speed - now );
+		ps->velocity[1] += way[1] * ( speed - now );
 	}
 }
 
@@ -2657,6 +2711,10 @@ static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 		if ( target )
 		{
 			Chest( target, c->end );
+			if ( d->leap && TakeOff( self, wait, Com_Clamp( -LEAP_UP, LEAP_UP, target->client->ps.origin[2] - self->client->ps.origin[2] ) ) )
+			{
+				LeapFrame( c, self, target );
+			}
 		}
 		ShowState( c, EFS_RELEASE, wait );
 		return;
@@ -2697,7 +2755,7 @@ static void ReleaseFrame( expCast_t *c )
 		VectorCopy( at, c->end );
 		if ( d->leap )
 		{
-			LeapFrame( c, self, target, d );
+			LeapFrame( c, self, target );
 		}
 	}
 	if ( d->target != EFT_GROUND )
@@ -3128,6 +3186,18 @@ void ExpForce_Tick( gentity_t *self )
 		}
 	}
 	c->health = self->health;
+	if ( d->step && c->state == ECS_CAST )
+	{
+		StepFrame( c, self, d );
+	}
+	if ( d->jumpMs && !c->jumped && c->state == ECS_CAST && level.time - c->start >= d->jumpMs )
+	{
+		c->jumped = qtrue;
+		if ( self->client->ps.groundEntityNum != ENTITYNUM_NONE )
+		{
+			TakeOff( self, d->airMs, 0 );
+		}
+	}
 	if ( c->state == ECS_CAST && level.time >= c->stateEnd )
 	{
 		Release( c, self, d );

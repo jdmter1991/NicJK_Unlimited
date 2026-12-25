@@ -136,7 +136,9 @@ typedef struct expForceDef_s {
 	char	hits[64];				// of a strike with several blows: "<damage>@<ms from the first one> ...". Then "damage" is their sum
 	int		hitCount, hitAt[MAX_EXPFORCE_HITS], hitDamage[MAX_EXPFORCE_HITS];	// (read from it)
 	int		afterBlockMs;			// only so long after a parry, his own or one of his blow
-	int		leap;					// he flies to the target with releaseSpeed before he strikes
+	int		leap;					// at the end of the cast he jumps to the target, and he lands with the blow, releaseMs later
+	int		jumpMs, airMs;			// so long after the key press his feet leave the ground, and so long he is in the air
+	int		step;					// units towards the target during the cast, until he is beside him
 	int		slowEnd;				// percent of the speed at the end of slowMs, on the way there it changes evenly
 	int		damageEnd;				// in place of the last damageOver
 	float	range, rangeMin, arc, aim, radius, speed;

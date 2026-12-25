@@ -426,7 +426,9 @@ from it) or `nicjk` (ours). One without it is an error.
 | `saber` | `held`: only with his own lit saber in his hand; `strike`: and it is the blade that hits, for `instant` on one enemy; `throw`: both his sabers fly out and back, for `projectile` with `target aim`, `damage`, `radius` (how near to the line), `flight_ms`, `return_ms` and a `recovery_ms` that covers both |
 | `hits "8@0 14@1167"` | of `saber strike`: several blows, damage and ms after the first, 8 at most. `damage` is then their sum |
 | `after_block_ms` | only so long after he parried or sent off a shot, or after his own blow was parried, and once for each time |
-| `leap 1` | with `target enemy`: during the cast he flies to the target with `release_speed` |
+| `leap 1` | with `target enemy`: at the end of `cast_ms` he jumps to the target in one arc and lands beside him with the blow, `release_ms` later, from near and far alike |
+| `step` | with the saber and `target enemy`: so many units towards the target during `cast_ms`, until he is beside him |
+| `jump_ms`, `air_ms` | for a power with the saber: so long after the key press his feet leave the ground, and so long he is in the air. The game's gravity gives the height: 500 ms are 25 units, 550 are 30 |
 | `slow_end` | the speed in percent at the end of `slow_ms`; from `slow` on it changes evenly |
 | `damage_end` | in place of the last `damage_over` |
 | `anim_cast`, `anim_loop`, `anim_release` | animations of `animations.cfg`: the wind-up, what follows it, the end. See "Animations" |
