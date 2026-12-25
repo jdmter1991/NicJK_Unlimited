@@ -214,12 +214,25 @@ def split_native(files):
     return anims, {k: v for k, v in files.items() if k not in anims}
 
 
-def run(arguments, log, cwd, env=None):
+def run(arguments, log, cwd, env=None, show=False):
+    """One tool. What it prints goes into the log; show = also into the window, for the steps that take minutes"""
+    lines = []
     with open(log, 'w', encoding='utf8') as out:
-        code = subprocess.run([sys.executable, *arguments], cwd=cwd, stdout=out, stderr=subprocess.STDOUT, env=dict(os.environ, PYTHONIOENCODING='utf8', **(env or {}))).returncode
-    if code:
-        with open(log, encoding='utf8', errors='replace') as text:
-            raise Stop('A step did not work: %s\n%s' % (' '.join(arguments[:3]), ''.join(text.readlines()[-12:])))
+        tool = subprocess.Popen([sys.executable, '-u', *arguments], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf8', errors='replace',
+                                env=dict(os.environ, PYTHONIOENCODING='utf8', **(env or {})))
+        try:
+            for line in tool.stdout:
+                out.write(line)
+                lines = lines[-11:] + [line]
+                if show:
+                    say('  ' + line.rstrip())
+        except BaseException:
+            tool.kill()
+            raise
+        finally:
+            tool.wait()
+    if tool.returncode:
+        raise Stop('A step did not work: %s\n%s' % (' '.join(arguments[:3]), ''.join(lines)))
 
 
 def build_rots(source, base, nicjk, work, options):
@@ -272,14 +285,14 @@ def build_rots(source, base, nicjk, work, options):
 
 def build_swtor(source, base, nicjk, work):
     path = os.path.join(nicjk, SWTOR) + '.part'
-    run(['-m', 'swtorfx.build', source, path, '--ja', base, '--nicjk', os.path.join(nicjk, 'japro-assets.pk3'), '--work', work], os.path.join(work, 'swtor.log'), TOOLS)
+    run(['-m', 'swtorfx.build', source, path, '--ja', base, '--nicjk', os.path.join(nicjk, 'japro-assets.pk3'), '--work', work], os.path.join(work, 'swtor.log'), TOOLS, show=True)
     return {SWTOR: path}
 
 
 def add_casts(source, base, nicjk, work):
     """The animations of the Force powers of The Old Republic for the moves of Revenge of the Sith on Jedi Academy's skeleton"""
     sets, path = os.path.join(nicjk, HUMANOIDS), os.path.join(nicjk, HUMANOIDS) + '.part'
-    run(['-m', 'swtorfx.build', source, '--sets', sets, '--out', path, '--ja', base, '--nicjk', os.path.join(nicjk, 'japro-assets.pk3'), '--work', work], os.path.join(work, 'casts.log'), TOOLS)
+    run(['-m', 'swtorfx.build', source, '--sets', sets, '--out', path, '--ja', base, '--nicjk', os.path.join(nicjk, 'japro-assets.pk3'), '--work', work], os.path.join(work, 'casts.log'), TOOLS, show=True)
     return {HUMANOIDS: path}
 
 
