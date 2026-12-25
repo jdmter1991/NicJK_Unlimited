@@ -868,8 +868,8 @@ qboolean ExpForce_Repels( gentity_t *targ, gentity_t *attacker )
 		return qfalse;
 	}
 	ps = &attacker->client->ps;
-	if ( ps->saberInFlight || BG_SaberInAttack( ps->saberMove ) || BG_SaberInSpecial( ps->saberMove ) )
-	{	// (a blade that only leans on him is kept off quietly)
+	if ( ps->saberInFlight || BG_SaberInAttack( ps->saberMove ) || BG_SaberInSpecial( ps->saberMove ) || ( ps->eFlags & EF_ROTS_COMBAT ) )
+	{	// (a blade that only leans on him is kept off quietly. A fighter by the ROTS rules has no such moves: he comes here once a blow)
 		expStatus_t *ward = Has( targ, EST_RESIST );
 
 		Pulse( targ, attacker, s->net );
@@ -877,7 +877,7 @@ qboolean ExpForce_Repels( gentity_t *targ, gentity_t *attacker )
 		{	// a blow that bounces is one that the ward has held
 			Struck( targ, ward );
 		}
-		if ( !ps->saberInFlight && !BG_SaberInSpecial( ps->saberMove ) )
+		if ( !ps->saberInFlight && !BG_SaberInSpecial( ps->saberMove ) && !( ps->eFlags & EF_ROTS_COMBAT ) )
 		{
 			ps->saberBlocked = BLOCKED_ATK_BOUNCE;
 		}
