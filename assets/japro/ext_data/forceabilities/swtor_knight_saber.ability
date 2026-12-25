@@ -452,7 +452,6 @@ visual swtor_force_exhaustion
 	end				"abilities/jedi_knight/jk_exhaustion_target_crush_tick"
 	stop			end 2000
 	sound			release "Play_ability_jediknight_forceexhaustion_cast"
-	sound			impact "Play_ability_general_forcedark_subtleslowgripTEMP"
 	hand			left
 }
 
