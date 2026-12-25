@@ -40,93 +40,80 @@
 #define FONT_LARGE 3
 #define FONT_SMALL2 4
 
-#define MENU_WIDTH 240
-#define MENU_WIDTH_HALF_EXPR (MENU_WIDTH / 2)
-#define MENU_WIDTH_HALF $evalint(MENU_WIDTH_HALF_EXPR)
-#define MENU_X_EXPR (SCREEN_WIDTH - MENU_WIDTH)
+#define MENU_WIDTH 600
+#define MENU_X_EXPR (15)
 #define MENU_X $evalint(MENU_X_EXPR)
+#define MENU_Y 20
+#define MENU_HEIGHT 415
+
+// The look is the one of Jedi Academy's own windows in the game (ingame_setup.menu): its frame, the
+// title on a blue bar, golden buttons on the left whose chosen one is white, rows with the value
+// behind the name and a blue bar under the mouse.
+#define WINDOW_SHADER "gfx/menus/menu_box_ingame"
+#define WINDOW_RECT 0 0 615 415
+#define BAR_SHADER "gfx/menus/menu_blendbox"
+#define NAV_SHADER "gfx/menus/menu_blendbox2"
+#define TITLE_RECT 20 4 560 26
+#define TITLE_TEXT_X 280
 
 // Shared item groups.
 #define MENU_CHROME_GROUP menu_chrome
 
-// Header layout.
-#define HEADER_TITLE "OPTIONS"
+// Title.
+#define HEADER_TITLE "NicJK Options"
 
-#define HEADER_HEIGHT 60
-#define HEADER_HEIGHT_HALF_EXPR (HEADER_HEIGHT / 2)
-#define HEADER_HEIGHT_SEVENTH_EXPR (HEADER_HEIGHT / 7)
-#define HEADER_HEIGHT_HALF $evalint(HEADER_HEIGHT_HALF_EXPR)
-#define HEADER_HEIGHT_SEVENTH $evalint(HEADER_HEIGHT_SEVENTH_EXPR)
-
-#define HEADER_TITLE_WIDTH_EXPR (MENU_WIDTH_HALF_EXPR)
-#define HEADER_TITLE_WIDTH $evalint(HEADER_TITLE_WIDTH_EXPR)
-
-#define HEADER_EXIT_ICON_SIZE 10
-#define HEADER_PADDING 5
-#define HEADER_EXIT_ICON_X_EXPR (MENU_WIDTH - HEADER_EXIT_ICON_SIZE - HEADER_PADDING)
-#define HEADER_EXIT_ICON_X $evalint(HEADER_EXIT_ICON_X_EXPR)
-
-#define HEADER_HEIGHT_REMAINING_EXPR (SCREEN_HEIGHT - HEADER_HEIGHT)
-#define HEADER_HEIGHT_REMAINING $evalint(HEADER_HEIGHT_REMAINING_EXPR)
-
-// Shared colors and shaders.
-#define COL_MENU_HEADER_BACK 0.035 0.045 0.055 0.95
-#define COL_MENU_PANEL_BACK 0.015 0.018 0.023 0.88
-#define COL_POPUP_PANEL_BACK 0.035 0.045 0.055 0.98
-#define COL_HOVER 0.16 0.22 0.30 0.38
-#define COL_ROW_CONTROL_BACK 0.08 0.10 0.12 0.55
-#define COL_ROW_CONTROL_BORDER 0.18 0.23 0.29 0.65
-#define COL_TEXT_PRIMARY 0.93 0.96 1 1
-#define COL_TEXT_SECONDARY 0.76 0.82 0.90 1
-#define COL_DESC_TEXT 0.80 0.86 0.92 1
-#define COL_DARKGREY COL_MENU_HEADER_BACK
-#define COL_LIGHTGREY COL_MENU_PANEL_BACK
+// Shared colors: those of Jedi Academy's menus.
+#define COL_TITLE .549 .854 1 1
+#define COL_BUTTON 1 .682 0 1
+#define COL_BUTTON_CHOSEN 1 1 1 1
+#define COL_ROW .615 .615 .956 1
+#define COL_DISABLED .5 .5 .5 1
+#define COL_DESC_TEXT 1 .682 0 .8
+#define COL_APPLY 1 0 0 1
+#define COL_LIST_BACK 0 0 0 .4
+#define COL_LIST_BORDER .265 .435 .612 1
+#define COL_LIST_CHOSEN .25 .464 .578 .5
 #define COL_BLACK 0.01 0.01 0.01 1
 #define COL_NONE 0 0 0 0
 #define COL_WHITE 1 1 1 1
-#define COL_DIM 0.75 0.75 0.75 1
-#define COL_OVERLAY 0 0 0 0.72
-#define COL_PANEL_BORDER 0.28 0.34 0.42 1
-#define COL_APPLY_FORE 1 0.82 0.42 1
-#define COL_APPLY_BACK 0.16 0.10 0.03 0.94
-#define COL_APPLY_BORDER 0.78 0.45 0.12 1
-#define COL_CONFIRM_BACK 0.16 0.30 0.18 0.95
-#define COL_CONFIRM_BORDER 0.40 0.70 0.45 1
-#define COL_DISCARD_BACK 0.32 0.22 0.12 0.95
-#define COL_DISCARD_BORDER 0.74 0.50 0.24 1
-#define COL_CANCEL_BACK 0.16 0.17 0.18 0.95
-#define COL_CANCEL_BORDER COL_PANEL_BORDER
-#define COL_SELECTED_TAB 0.16 0.24 0.34 0.46
-
-#define HEADER_EXIT_ICON_SHADER "gfx/menus/close-cross"
 
 // Header and body text styling.
-#define HEADER_FONT 2
-#define HEADER_FONT_SIZE 0.48
+#define HEADER_FONT 3
+#define HEADER_FONT_SIZE 0.9
 #define HEADER_FONT_STYLE 3
-#define MENU_TAB_FONT_SIZE 0.46
-#define PAGE_BUTTON_FONT_SIZE 0.40
+#define MENU_TAB_FONT_SIZE 0.85
+#define PAGE_BUTTON_FONT_SIZE 0.65
 
-#define BODY_FONT 2
-#define BODY_FONT_SIZE 0.38
+#define BODY_FONT 4
+#define BODY_FONT_SIZE 0.75
 
-#define BODY_ELEMENT_HEIGHT 16
+#define BODY_ELEMENT_HEIGHT 15
 #define BODY_PADDING 5
 
 // Hover description text placement.
-#define DESC_TEXT_X_EXPR (MENU_X_EXPR + BODY_PADDING)
-#define DESC_TEXT_Y_EXPR (SCREEN_HEIGHT - BODY_PADDING * 2)
+#define DESC_TEXT_X_EXPR (MENU_X_EXPR + 300)
+#define DESC_TEXT_Y_EXPR (MENU_Y + MENU_HEIGHT - 28)
 #define DESC_TEXT_X $evalint(DESC_TEXT_X_EXPR)
 #define DESC_TEXT_Y $evalint(DESC_TEXT_Y_EXPR)
-#define DESC_TEXT_SCALE 0.5
+#define DESC_TEXT_SCALE 0.8
 
 #define INVISIBLE 0
 #define VISIBLE 1
 
-#define PAGE_BUTTON_HEIGHT 30
-#define PAGE_BUTTON_TEXT_Y_EXPR (PAGE_BUTTON_HEIGHT / 4)
-#define PAGE_BUTTON_TEXT_Y $evalint(PAGE_BUTTON_TEXT_Y_EXPR)
-#define BODY_TOP_Y_EXPR (HEADER_HEIGHT + PAGE_BUTTON_HEIGHT)
+// The buttons on the left: the tabs, under them the pages of this one.
+#define NAV_X 20
+#define NAV_W 150
+#define NAV_TEXT_X 145
+#define TAB_BUTTON_HEIGHT 28
+#define TAB_BUTTON_TEXT_Y 4
+#define PAGE_BUTTON_HEIGHT 24
+#define PAGE_BUTTON_TEXT_Y 5
+#define TAB_TOP_Y_EXPR (38)
+#define PAGE_TOP_Y_EXPR (166)
+#define APPLY_CHANGES_RECT NAV_X 316 NAV_W TAB_BUTTON_HEIGHT
+#define EXIT_RECT NAV_X 368 NAV_W TAB_BUTTON_HEIGHT
+
+#define BODY_TOP_Y_EXPR (34)
 #define BODY_TOP_Y $evalint(BODY_TOP_Y_EXPR)
 
 // Body row positions.
@@ -181,107 +168,20 @@
 #define BODY_ROW_24_Y $evalint(BODY_ROW_24_Y_EXPR)
 
 // Body option column layout.
-#define BODY_OPTION_PADDING 5
-#define BODY_OPTION_OFFSET 2
+#define BODY_OPTION_OFFSET 0
 #define BODY_OPTION_FONT FONT_SMALL2
-#define BODY_OPTION_SCALE 0.6
-#define BODY_OPTION_TEXT ":"
-#define BODY_LABEL_X 0
-#define BODY_CONTROL_X MENU_WIDTH_HALF
-#define BODY_COLUMN_W MENU_WIDTH_HALF
-#define BODY_FULL_X 0
-#define BODY_FULL_W MENU_WIDTH
+#define BODY_OPTION_SCALE 0.8
+#define BODY_NAME_END 200	// here the name of a row ends, its value stands behind it
+#define BODY_SECTION_TEXT_X 202
+#define BODY_SECTION_SCALE 0.55
+#define BODY_LABEL_X 180
+#define BODY_CONTROL_X 385
+#define BODY_COLUMN_W 200
+#define BODY_FULL_X 180
+#define BODY_FULL_W 405
 #define BODY_ROW_H BODY_ELEMENT_HEIGHT
 #define BODY_ROW_H2_EXPR (BODY_ROW_H * 2)
 #define BODY_ROW_H2 $evalint(BODY_ROW_H2_EXPR)
-
-// Apply-changes button layout.
-#define APPLY_CHANGES_TEXT "APPLY"
-#define APPLY_CHANGES_W_EXPR (MENU_WIDTH / 3)
-#define APPLY_CHANGES_X_EXPR ((MENU_WIDTH - APPLY_CHANGES_W_EXPR) / 2)
-#define APPLY_CHANGES_H_EXPR (HEADER_HEIGHT_HALF_EXPR - HEADER_PADDING * 2)
-#define APPLY_CHANGES_X $evalint(APPLY_CHANGES_X_EXPR)
-#define APPLY_CHANGES_Y HEADER_PADDING
-#define APPLY_CHANGES_W $evalint(APPLY_CHANGES_W_EXPR)
-#define APPLY_CHANGES_H $evalint(APPLY_CHANGES_H_EXPR)
-#define APPLY_CHANGES_TEXT_X $evalint(APPLY_CHANGES_W_EXPR / 2)
-#define APPLY_CHANGES_TEXT_Y BODY_OPTION_OFFSET
-#define APPLY_CHANGES_TEXT_SCALE 0.38
-
-// Shared popup layout.
-#define POPUP_ORIGIN_X 0
-#define POPUP_ORIGIN_Y 0
-#define POPUP_BORDER_WIDTH 1
-#define POPUP_PANEL_MARGIN_EXPR (MENU_WIDTH / 20)
-#define POPUP_PANEL_W_EXPR (MENU_WIDTH - POPUP_PANEL_MARGIN_EXPR * 2)
-#define POPUP_CONTENT_PADDING_EXPR (BODY_PADDING + BODY_OPTION_OFFSET + POPUP_BORDER_WIDTH)
-#define POPUP_CONTENT_X_EXPR (POPUP_PANEL_MARGIN_EXPR + POPUP_CONTENT_PADDING_EXPR)
-#define POPUP_CONTENT_W_EXPR (POPUP_PANEL_W_EXPR - POPUP_CONTENT_PADDING_EXPR * 2)
-#define POPUP_TITLE_TOP_PADDING_EXPR (BODY_PADDING * 3 + BODY_OPTION_OFFSET + POPUP_BORDER_WIDTH)
-#define POPUP_RESTART_TITLE_TOP_PADDING_EXPR (POPUP_TITLE_TOP_PADDING_EXPR + POPUP_BORDER_WIDTH)
-#define POPUP_TITLE_H_EXPR (BODY_ELEMENT_HEIGHT + BODY_PADDING + BODY_OPTION_OFFSET + POPUP_BORDER_WIDTH)
-#define POPUP_TEXT_GAP_EXPR (BODY_PADDING * 2 + BODY_OPTION_OFFSET)
-#define POPUP_TEXT_H_EXPR (BODY_ELEMENT_HEIGHT + BODY_OPTION_OFFSET * 2)
-#define POPUP_BUTTON_SIDE_PADDING_EXPR (BODY_PADDING * 2)
-#define POPUP_BUTTON_TOP_GAP_EXPR (BODY_PADDING * 2 + BODY_OPTION_OFFSET)
-#define POPUP_PANEL_BOTTOM_PADDING_EXPR (BODY_PADDING * 3)
-#define POPUP_BUTTON_H_EXPR (BODY_ELEMENT_HEIGHT + BODY_PADDING * 2)
-#define POPUP_DIM_RECT POPUP_ORIGIN_X POPUP_ORIGIN_Y MENU_WIDTH SCREEN_HEIGHT
-#define POPUP_PANEL_X $evalint(POPUP_PANEL_MARGIN_EXPR)
-#define POPUP_PANEL_W $evalint(POPUP_PANEL_W_EXPR)
-#define POPUP_CONTENT_X $evalint(POPUP_CONTENT_X_EXPR)
-#define POPUP_CONTENT_W $evalint(POPUP_CONTENT_W_EXPR)
-#define POPUP_TITLE_H $evalint(POPUP_TITLE_H_EXPR)
-#define POPUP_TEXT_H $evalint(POPUP_TEXT_H_EXPR)
-#define POPUP_BUTTON_H $evalint(POPUP_BUTTON_H_EXPR)
-#define POPUP_TEXT_ALIGN_X $evalint(POPUP_CONTENT_W_EXPR / 2)
-#define POPUP_TITLE_TEXT_ALIGN_Y 3
-#define POPUP_BODY_TEXT_ALIGN_Y 0
-#define POPUP_BUTTON_TEXT_ALIGN_Y 4
-#define POPUP_TITLE_TEXT_SCALE 0.45
-#define POPUP_BODY_TEXT_SCALE 0.36
-#define POPUP_BODY_SMALL_TEXT_SCALE 0.35
-#define POPUP_BUTTON_TEXT_SCALE 0.38
-#define POPUP_BUTTON_LONG_TEXT_SCALE 0.35
-
-// Unapplied-video warning popup layout.
-#define VIDEO_WARNING_PANEL_H_EXPR (POPUP_TITLE_TOP_PADDING_EXPR + POPUP_TITLE_H_EXPR + POPUP_TEXT_GAP_EXPR + POPUP_TEXT_H_EXPR * 2 + POPUP_BUTTON_TOP_GAP_EXPR + POPUP_BUTTON_H_EXPR + POPUP_PANEL_BOTTOM_PADDING_EXPR)
-#define VIDEO_WARNING_PANEL_Y_EXPR ((SCREEN_HEIGHT - VIDEO_WARNING_PANEL_H_EXPR) / 2 - HEADER_PADDING * 2)
-#define VIDEO_WARNING_TITLE_Y_EXPR (VIDEO_WARNING_PANEL_Y_EXPR + POPUP_TITLE_TOP_PADDING_EXPR)
-#define VIDEO_WARNING_TEXT1_Y_EXPR (VIDEO_WARNING_PANEL_Y_EXPR + POPUP_TITLE_TOP_PADDING_EXPR + POPUP_TITLE_H_EXPR + POPUP_TEXT_GAP_EXPR)
-#define VIDEO_WARNING_TEXT2_Y_EXPR (VIDEO_WARNING_TEXT1_Y_EXPR + POPUP_TEXT_H_EXPR)
-#define VIDEO_WARNING_BUTTON_GAP_EXPR (BODY_PADDING * 2 + POPUP_BORDER_WIDTH)
-#define VIDEO_WARNING_BUTTON_W_EXPR ((POPUP_PANEL_W_EXPR - POPUP_BUTTON_SIDE_PADDING_EXPR * 2 - VIDEO_WARNING_BUTTON_GAP_EXPR * 2) / 3)
-#define VIDEO_WARNING_BUTTON_Y_EXPR (VIDEO_WARNING_TEXT2_Y_EXPR + POPUP_TEXT_H_EXPR + POPUP_BUTTON_TOP_GAP_EXPR)
-#define VIDEO_WARNING_BUTTON_APPLY_X_EXPR (POPUP_PANEL_MARGIN_EXPR + POPUP_BUTTON_SIDE_PADDING_EXPR)
-#define VIDEO_WARNING_BUTTON_DISCARD_X_EXPR (VIDEO_WARNING_BUTTON_APPLY_X_EXPR + VIDEO_WARNING_BUTTON_W_EXPR + VIDEO_WARNING_BUTTON_GAP_EXPR)
-#define VIDEO_WARNING_BUTTON_CANCEL_X_EXPR (VIDEO_WARNING_BUTTON_DISCARD_X_EXPR + VIDEO_WARNING_BUTTON_W_EXPR + VIDEO_WARNING_BUTTON_GAP_EXPR)
-#define VIDEO_WARNING_PANEL_RECT POPUP_PANEL_X $evalint(VIDEO_WARNING_PANEL_Y_EXPR) POPUP_PANEL_W $evalint(VIDEO_WARNING_PANEL_H_EXPR)
-#define VIDEO_WARNING_TITLE_RECT POPUP_CONTENT_X $evalint(VIDEO_WARNING_TITLE_Y_EXPR) POPUP_CONTENT_W POPUP_TITLE_H
-#define VIDEO_WARNING_TEXT1_RECT POPUP_CONTENT_X $evalint(VIDEO_WARNING_TEXT1_Y_EXPR) POPUP_CONTENT_W POPUP_TEXT_H
-#define VIDEO_WARNING_TEXT2_RECT POPUP_CONTENT_X $evalint(VIDEO_WARNING_TEXT2_Y_EXPR) POPUP_CONTENT_W POPUP_TEXT_H
-#define VIDEO_WARNING_BUTTON_APPLY_RECT $evalint(VIDEO_WARNING_BUTTON_APPLY_X_EXPR) $evalint(VIDEO_WARNING_BUTTON_Y_EXPR) $evalint(VIDEO_WARNING_BUTTON_W_EXPR) POPUP_BUTTON_H
-#define VIDEO_WARNING_BUTTON_DISCARD_RECT $evalint(VIDEO_WARNING_BUTTON_DISCARD_X_EXPR) $evalint(VIDEO_WARNING_BUTTON_Y_EXPR) $evalint(VIDEO_WARNING_BUTTON_W_EXPR) POPUP_BUTTON_H
-#define VIDEO_WARNING_BUTTON_CANCEL_RECT $evalint(VIDEO_WARNING_BUTTON_CANCEL_X_EXPR) $evalint(VIDEO_WARNING_BUTTON_Y_EXPR) $evalint(VIDEO_WARNING_BUTTON_W_EXPR) POPUP_BUTTON_H
-#define VIDEO_WARNING_BUTTON_TEXT_X $evalint(VIDEO_WARNING_BUTTON_W_EXPR / 2)
-
-// Video-restart confirmation popup layout.
-#define VIDEO_RESTART_PANEL_H_EXPR (POPUP_RESTART_TITLE_TOP_PADDING_EXPR + POPUP_TITLE_H_EXPR + POPUP_TEXT_GAP_EXPR + POPUP_TEXT_H_EXPR + POPUP_BUTTON_TOP_GAP_EXPR + POPUP_BUTTON_H_EXPR + POPUP_PANEL_BOTTOM_PADDING_EXPR)
-#define VIDEO_RESTART_PANEL_Y_EXPR ((SCREEN_HEIGHT - VIDEO_RESTART_PANEL_H_EXPR) / 2 - HEADER_PADDING * 2 + POPUP_BORDER_WIDTH)
-#define VIDEO_RESTART_TITLE_Y_EXPR (VIDEO_RESTART_PANEL_Y_EXPR + POPUP_RESTART_TITLE_TOP_PADDING_EXPR)
-#define VIDEO_RESTART_TEXT1_Y_EXPR (VIDEO_RESTART_PANEL_Y_EXPR + POPUP_RESTART_TITLE_TOP_PADDING_EXPR + POPUP_TITLE_H_EXPR + POPUP_TEXT_GAP_EXPR)
-#define VIDEO_RESTART_BUTTON_SIDE_PADDING_EXPR (BODY_PADDING * 6)
-#define VIDEO_RESTART_BUTTON_GAP_EXPR (BODY_PADDING * 5 + BODY_OPTION_OFFSET + POPUP_BORDER_WIDTH)
-#define VIDEO_RESTART_BUTTON_W_EXPR ((POPUP_PANEL_W_EXPR - VIDEO_RESTART_BUTTON_SIDE_PADDING_EXPR * 2 - VIDEO_RESTART_BUTTON_GAP_EXPR) / 2)
-#define VIDEO_RESTART_BUTTON_Y_EXPR (VIDEO_RESTART_TEXT1_Y_EXPR + POPUP_TEXT_H_EXPR + POPUP_BUTTON_TOP_GAP_EXPR)
-#define VIDEO_RESTART_BUTTON_NO_X_EXPR (POPUP_PANEL_MARGIN_EXPR + VIDEO_RESTART_BUTTON_SIDE_PADDING_EXPR)
-#define VIDEO_RESTART_BUTTON_YES_X_EXPR (VIDEO_RESTART_BUTTON_NO_X_EXPR + VIDEO_RESTART_BUTTON_W_EXPR + VIDEO_RESTART_BUTTON_GAP_EXPR)
-#define VIDEO_RESTART_PANEL_RECT POPUP_PANEL_X $evalint(VIDEO_RESTART_PANEL_Y_EXPR) POPUP_PANEL_W $evalint(VIDEO_RESTART_PANEL_H_EXPR)
-#define VIDEO_RESTART_TITLE_RECT POPUP_CONTENT_X $evalint(VIDEO_RESTART_TITLE_Y_EXPR) POPUP_CONTENT_W POPUP_TITLE_H
-#define VIDEO_RESTART_TEXT1_RECT POPUP_CONTENT_X $evalint(VIDEO_RESTART_TEXT1_Y_EXPR) POPUP_CONTENT_W POPUP_TEXT_H
-#define VIDEO_RESTART_BUTTON_NO_RECT $evalint(VIDEO_RESTART_BUTTON_NO_X_EXPR) $evalint(VIDEO_RESTART_BUTTON_Y_EXPR) $evalint(VIDEO_RESTART_BUTTON_W_EXPR) POPUP_BUTTON_H
-#define VIDEO_RESTART_BUTTON_YES_RECT $evalint(VIDEO_RESTART_BUTTON_YES_X_EXPR) $evalint(VIDEO_RESTART_BUTTON_Y_EXPR) $evalint(VIDEO_RESTART_BUTTON_W_EXPR) POPUP_BUTTON_H
-#define VIDEO_RESTART_BUTTON_TEXT_X $evalint(VIDEO_RESTART_BUTTON_W_EXPR / 2)
 
 // Shared popup menu names.
 #define NEWMENU_VIDEO_WARNING newmenu_video_warning_menu
@@ -305,16 +205,27 @@
 // between items plays it twice and leaving the panel plays it once. A silent clearfocus script
 // command (Menu_ClearFocus without the sound) in the UI module would fix that.
 #define RESET_HOVER \
-    setitemrect newmenu_hover_highlight 0 0 0 0 ;
+    setitemrect newmenu_hover_highlight 0 0 0 0 ; \
+    setitemrect newmenu_hover_button 0 0 0 0 ;
 
 #define HIGHLIGHT \
 itemDef \
 { \
     name                newmenu_hover_highlight \
     rect                0 0 0 0 \
-    style               WINDOW_STYLE_FILLED \
-    forecolor           COL_HOVER \
-    backcolor           COL_HOVER \
+    style               WINDOW_STYLE_SHADER \
+    background          BAR_SHADER \
+    forecolor           COL_WHITE \
+    visible             1 \
+    decoration \
+} \
+itemDef \
+{ \
+    name                newmenu_hover_button \
+    rect                0 0 0 0 \
+    style               WINDOW_STYLE_SHADER \
+    background          NAV_SHADER \
+    forecolor           COL_WHITE \
     visible             1 \
     decoration \
 }
@@ -332,17 +243,14 @@ itemDef \
     visible             0 \
 }
 
-#define SELECTEDHIGHLIGHT(highlightName) \
-itemDef \
-{ \
-    name        highlightName \
-    rect        0 0 0 0 \
-    style       WINDOW_STYLE_FILLED \
-    forecolor   COL_SELECTED_TAB \
-    backcolor   COL_SELECTED_TAB \
-    visible     1 \
-    decoration \
-}
+#define MAKE_BUTTON(interactiveRect) \
+    mouseEnter { \
+        setitemrect newmenu_hover_button interactiveRect ; \
+    } \
+    mouseExit { \
+        RESET_HOVER \
+        setfocus newmenu_focus_dummy ; \
+    }
 
 #define MAKE_INTERACTIVE(interactiveRect) \
     mouseEnter { \
@@ -394,7 +302,6 @@ itemDef \
         ITEM_COMMON(itemName, itemGroup, itemRect, WINDOW_STYLE_FILLED, itemColor, NOBORDER, INVISIBLE) \
         decoration \
     }
-
 
 // Standalone widget helpers.
 // These are intentionally ITEM_* helpers, not ROW_* helpers: listboxes, ownerdraws,
@@ -453,7 +360,7 @@ itemDef \
         textalign       ITEM_ALIGN_LEFT \
         textalignx      BODY_PADDING \
         textaligny      BODY_OPTION_OFFSET \
-        forecolor       COL_TEXT_PRIMARY \
+        forecolor       COL_ROW \
         visible         itemVisible \
     }
 
@@ -470,7 +377,7 @@ itemDef \
         textalign       ITEM_ALIGN_LEFT \
         textalignx      BODY_PADDING \
         textaligny      BODY_OPTION_OFFSET \
-        forecolor       COL_TEXT_PRIMARY \
+        forecolor       COL_ROW \
         visible         itemVisible \
         itemExtra \
     }
@@ -490,10 +397,10 @@ itemDef \
         font            BODY_FONT \
         textscale       BODY_FONT_SIZE \
         textaligny      BODY_OPTION_OFFSET \
-        forecolor       COL_TEXT_PRIMARY \
-        backcolor       COL_ROW_CONTROL_BACK \
+        forecolor       COL_ROW \
+        backcolor       COL_LIST_BACK \
         border          1 \
-        bordercolor     COL_ROW_CONTROL_BORDER \
+        bordercolor     COL_LIST_BORDER \
         visible         itemVisible \
     }
 
@@ -512,10 +419,10 @@ itemDef \
         font            BODY_FONT \
         textscale       BODY_FONT_SIZE \
         textaligny      BODY_OPTION_OFFSET \
-        forecolor       COL_TEXT_PRIMARY \
-        backcolor       COL_ROW_CONTROL_BACK \
+        forecolor       COL_ROW \
+        backcolor       COL_LIST_BACK \
         border          1 \
-        bordercolor     COL_ROW_CONTROL_BORDER \
+        bordercolor     COL_LIST_BORDER \
         visible         itemVisible \
         itemExtra \
     }
@@ -567,10 +474,10 @@ itemDef \
         ITEM_TEXTSCROLL_COMMON(itemText, itemMaxLineChars, itemLineHeight) \
         font            BODY_FONT \
         textscale       BODY_FONT_SIZE \
-        forecolor       COL_TEXT_PRIMARY \
-        backcolor       COL_ROW_CONTROL_BACK \
+        forecolor       COL_ROW \
+        backcolor       COL_LIST_BACK \
         border          1 \
-        bordercolor     COL_ROW_CONTROL_BORDER \
+        bordercolor     COL_LIST_BORDER \
         visible         itemVisible \
     }
 
@@ -585,10 +492,10 @@ itemDef \
         ITEM_TEXTSCROLL_COMMON(itemText, itemMaxLineChars, itemLineHeight) \
         font            BODY_FONT \
         textscale       BODY_FONT_SIZE \
-        forecolor       COL_TEXT_PRIMARY \
-        backcolor       COL_ROW_CONTROL_BACK \
+        forecolor       COL_ROW \
+        backcolor       COL_LIST_BACK \
         border          1 \
-        bordercolor     COL_ROW_CONTROL_BORDER \
+        bordercolor     COL_LIST_BORDER \
         visible         itemVisible \
         itemExtra \
     }
@@ -604,10 +511,10 @@ itemDef \
         ITEM_TEXTSCROLL_CVAR_COMMON(itemCvar, itemText, itemMaxLineChars, itemLineHeight) \
         font            BODY_FONT \
         textscale       BODY_FONT_SIZE \
-        forecolor       COL_TEXT_PRIMARY \
-        backcolor       COL_ROW_CONTROL_BACK \
+        forecolor       COL_ROW \
+        backcolor       COL_LIST_BACK \
         border          1 \
-        bordercolor     COL_ROW_CONTROL_BORDER \
+        bordercolor     COL_LIST_BORDER \
         visible         itemVisible \
     }
 
@@ -622,21 +529,33 @@ itemDef \
         ITEM_TEXTSCROLL_CVAR_COMMON(itemCvar, itemText, itemMaxLineChars, itemLineHeight) \
         font            BODY_FONT \
         textscale       BODY_FONT_SIZE \
-        forecolor       COL_TEXT_PRIMARY \
-        backcolor       COL_ROW_CONTROL_BACK \
+        forecolor       COL_ROW \
+        backcolor       COL_LIST_BACK \
         border          1 \
-        bordercolor     COL_ROW_CONTROL_BORDER \
+        bordercolor     COL_LIST_BORDER \
         visible         itemVisible \
         itemExtra \
     }
 
 // Header and menu chrome items.
-#define ITEM_EXIT(itemName, itemGroup, itemRect, itemColor, itemShader, currentMenu) \
+#define ITEM_EXIT(itemName, itemGroup, currentMenu) \
     itemDef { \
-        ITEM_COMMON(itemName, itemGroup, itemRect, WINDOW_STYLE_SHADER, itemColor, NOBORDER, INVISIBLE) \
+        name            itemName \
+        group           itemGroup \
+        text            "Close" \
         type            ITEM_TYPE_BUTTON \
-        background      itemShader \
-        MAKE_INTERACTIVE(itemRect) \
+        style           WINDOW_STYLE_EMPTY \
+        rect            EXIT_RECT \
+        font            HEADER_FONT \
+        textscale       MENU_TAB_FONT_SIZE \
+        textalign       ITEM_ALIGN_RIGHT \
+        textalignx      NAV_TEXT_X \
+        textaligny      TAB_BUTTON_TEXT_Y \
+        textstyle       HEADER_FONT_STYLE \
+        forecolor       COL_BUTTON \
+        visible         INVISIBLE \
+        descText        "Back to the game." \
+        MAKE_BUTTON(EXIT_RECT) \
         action \
         { \
             play  "sound/interface/button1" ; \
@@ -650,25 +569,22 @@ itemDef \
     { \
         name            applyChanges \
         group           applyChanges \
-        text            APPLY_CHANGES_TEXT \
+        text            @MENUS_APPLY_CHANGES \
         type            ITEM_TYPE_BUTTON \
-        style           WINDOW_STYLE_FILLED \
-        rect            APPLY_CHANGES_X APPLY_CHANGES_Y APPLY_CHANGES_W APPLY_CHANGES_H \
-        font            HEADER_FONT \
-        textscale       APPLY_CHANGES_TEXT_SCALE \
-        textalign       ITEM_ALIGN_CENTER \
-        textalignx      APPLY_CHANGES_TEXT_X \
-        textaligny      APPLY_CHANGES_TEXT_Y \
+        style           WINDOW_STYLE_EMPTY \
+        rect            APPLY_CHANGES_RECT \
+        font            BODY_FONT \
+        textscale       1 \
+        textalign       ITEM_ALIGN_RIGHT \
+        textalignx      NAV_TEXT_X \
+        textaligny      TAB_BUTTON_TEXT_Y \
         textstyle       HEADER_FONT_STYLE \
-        forecolor       COL_APPLY_FORE \
-        backcolor       COL_APPLY_BACK \
-        border          1 \
-        bordercolor     COL_APPLY_BORDER \
+        forecolor       COL_APPLY \
         cvarTest        ui_r_modified \
         showCvar        { 1 } \
         visible         1 \
         descText        "Apply modified video settings." \
-        MAKE_INTERACTIVE(APPLY_CHANGES_X APPLY_CHANGES_Y APPLY_CHANGES_W APPLY_CHANGES_H) \
+        MAKE_BUTTON(APPLY_CHANGES_RECT) \
         action \
         { \
             play        "sound/interface/button1" ; \
@@ -691,13 +607,42 @@ itemDef \
 #define TEXT_BOX_HEADER(itemName, itemGroup, itemRect, itemVisible, itemText) \
     itemDef \
     { \
-    ITEM_TEXT(itemName, itemGroup, itemRect, WINDOW_STYLE_EMPTY, COL_TEXT_PRIMARY, NOBORDER, itemVisible, itemText, ITEM_ALIGN_LEFT, HEADER_FONT, HEADER_FONT_SIZE, HEADER_PADDING,  0, COL_NONE, ITEM_TEXTSTYLE_NORMAL) \
+        name            itemName \
+        group           itemGroup \
+        rect            itemRect \
+        style           WINDOW_STYLE_SHADER \
+        background      BAR_SHADER \
+        text            itemText \
+        textalign       ITEM_ALIGN_CENTER \
+        textalignx      TITLE_TEXT_X \
+        textaligny      1 \
+        font            HEADER_FONT \
+        textscale       HEADER_FONT_SIZE \
+        forecolor       COL_TITLE \
+        visible         itemVisible \
+        decoration \
+    }
+
+// A heading between the rows.
+#define TEXT_BOX_SECTION(itemName, itemGroup, itemRect, itemVisible, itemText, itemDesc) \
+    itemDef \
+    { \
+    ITEM_TEXT(itemName, itemGroup, itemRect, WINDOW_STYLE_EMPTY, COL_TITLE, NOBORDER, itemVisible, itemText, ITEM_ALIGN_CENTER, HEADER_FONT, BODY_SECTION_SCALE, BODY_SECTION_TEXT_X,  0, COL_NONE, ITEM_TEXTSTYLE_NORMAL) \
+    descText        itemDesc \
+    }
+
+#define TEXT_BOX_SECTION_EX(itemName, itemGroup, itemRect, itemVisible, itemText, itemDesc, itemExtra) \
+    itemDef \
+    { \
+    ITEM_TEXT(itemName, itemGroup, itemRect, WINDOW_STYLE_EMPTY, COL_TITLE, NOBORDER, itemVisible, itemText, ITEM_ALIGN_CENTER, HEADER_FONT, BODY_SECTION_SCALE, BODY_SECTION_TEXT_X,  0, COL_NONE, ITEM_TEXTSTYLE_NORMAL) \
+    descText        itemDesc \
+    itemExtra \
     }
 
 #define TEXT_BOX_BODY(itemName, itemGroup, itemRect, itemVisible, itemText, itemDesc) \
     itemDef \
     { \
-    ITEM_TEXT(itemName, itemGroup, itemRect, WINDOW_STYLE_EMPTY, COL_TEXT_SECONDARY, NOBORDER, itemVisible, itemText, ITEM_ALIGN_LEFT, BODY_FONT, BODY_FONT_SIZE, BODY_PADDING,  0, COL_NONE, ITEM_TEXTSTYLE_NORMAL) \
+    ITEM_TEXT(itemName, itemGroup, itemRect, WINDOW_STYLE_EMPTY, COL_ROW, NOBORDER, itemVisible, itemText, ITEM_ALIGN_CENTER, BODY_FONT, BODY_FONT_SIZE, BODY_SECTION_TEXT_X,  0, COL_NONE, ITEM_TEXTSTYLE_NORMAL) \
     descText        itemDesc \
     MAKE_INTERACTIVE(itemRect) \
     }
@@ -705,7 +650,7 @@ itemDef \
 #define TEXT_BOX_BODY2Y(itemName, itemGroup, itemRect, itemVisible, itemText, itemText2, itemText2AlignY, itemDesc) \
     itemDef \
     { \
-    ITEM_TEXT(itemName, itemGroup, itemRect, WINDOW_STYLE_EMPTY, COL_TEXT_SECONDARY, NOBORDER, itemVisible, itemText, ITEM_ALIGN_LEFT, BODY_FONT, BODY_FONT_SIZE, BODY_PADDING, 0, COL_NONE, ITEM_TEXTSTYLE_NORMAL) \
+    ITEM_TEXT(itemName, itemGroup, itemRect, WINDOW_STYLE_EMPTY, COL_ROW, NOBORDER, itemVisible, itemText, ITEM_ALIGN_CENTER, BODY_FONT, BODY_FONT_SIZE, BODY_SECTION_TEXT_X, 0, COL_NONE, ITEM_TEXTSTYLE_NORMAL) \
     text2           itemText2 \
     text2aligny     itemText2AlignY \
     descText        itemDesc \
@@ -716,10 +661,10 @@ itemDef \
     TEXT_BOX_BODY2Y(itemName, itemGroup, itemRect, itemVisible, itemText, itemText2, BODY_ROW_H, itemDesc)
 
 #define ITEM_BODY_TEXT_BOX(itemName, itemGroup, rowY, itemText, itemDesc) \
-    TEXT_BOX_BODY(itemName, itemGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, itemText, itemDesc)
+    TEXT_BOX_BODY(itemName, itemGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, INVISIBLE, itemText, itemDesc)
 
 // hidePages is the tab's HIDE_OPTIONS_TAB_n_PAGE_BODIES helper.
-#define ITEM_TAB_BUTTON(itemName, itemGroup, itemText, itemRect, itemTextAlignX, itemDesc, hidePages, targetDefaultPage, targetDefaultPageRect, itemVisible) \
+#define ITEM_TAB_BUTTON(itemName, itemGroup, itemText, itemRect, itemDesc, hidePages, targetDefaultPage, targetPageButtons, targetPageButton, itemVisible) \
     itemDef \
     { \
         name            itemName \
@@ -730,25 +675,26 @@ itemDef \
         rect            itemRect \
         font            HEADER_FONT \
         textscale       MENU_TAB_FONT_SIZE \
-        textalignx      itemTextAlignX \
-        textaligny      HEADER_HEIGHT_SEVENTH \
+        textalignx      NAV_TEXT_X \
+        textaligny      TAB_BUTTON_TEXT_Y \
         textstyle       HEADER_FONT_STYLE \
-        textalign       ITEM_ALIGN_CENTER \
-        forecolor       COL_TEXT_PRIMARY \
+        textalign       ITEM_ALIGN_RIGHT \
+        forecolor       COL_BUTTON_CHOSEN \
         visible         itemVisible \
         descText        itemDesc \
-        MAKE_INTERACTIVE(itemRect) \
+        MAKE_BUTTON(itemRect) \
         action \
         { \
             play        "sound/interface/button1.wav" ; \
             defer       VideoSetup NEWMENU_VIDEO_WARNING ; \
             hidePages \
             show        targetDefaultPage ; \
-            setitemrect newmenu_selected_page_highlight targetDefaultPageRect ; \
+            setitemcolor targetPageButtons forecolor COL_BUTTON ; \
+            setitemcolor targetPageButton forecolor COL_BUTTON_CHOSEN ; \
         } \
     }
 
-#define ITEM_TAB_NAV(itemName, itemGroup, itemText, itemRect, itemTextAlignX, itemDesc, currentMenu, targetMenu, itemVisible) \
+#define ITEM_TAB_NAV(itemName, itemGroup, itemText, itemRect, itemDesc, currentMenu, targetMenu, itemVisible) \
     itemDef \
     { \
         name            itemName \
@@ -759,14 +705,14 @@ itemDef \
         rect            itemRect \
         font            HEADER_FONT \
         textscale       MENU_TAB_FONT_SIZE \
-        textalignx      itemTextAlignX \
-        textaligny      HEADER_HEIGHT_SEVENTH \
+        textalignx      NAV_TEXT_X \
+        textaligny      TAB_BUTTON_TEXT_Y \
         textstyle       HEADER_FONT_STYLE \
-        textalign       ITEM_ALIGN_CENTER \
-        forecolor       COL_TEXT_PRIMARY \
+        textalign       ITEM_ALIGN_RIGHT \
+        forecolor       COL_BUTTON \
         visible         itemVisible \
         descText        itemDesc \
-        MAKE_INTERACTIVE(itemRect) \
+        MAKE_BUTTON(itemRect) \
         action \
         { \
             play        "sound/interface/button1.wav" ; \
@@ -777,7 +723,7 @@ itemDef \
     }
 
 // hidePages is the tab's HIDE_OPTIONS_TAB_n_PAGE_BODIES helper.
-#define ITEM_PAGE_BUTTON(itemName, itemGroup, itemText, itemRect, itemTextAlignX, itemDesc, hidePages, targetPage) \
+#define ITEM_PAGE_BUTTON(itemName, itemGroup, itemText, itemRect, itemDesc, hidePages, targetPage) \
     itemDef { \
         name            itemName \
         group           itemGroup \
@@ -787,18 +733,19 @@ itemDef \
         rect            itemRect \
         font            HEADER_FONT \
         textscale       PAGE_BUTTON_FONT_SIZE \
-        textalignx      itemTextAlignX \
+        textalignx      NAV_TEXT_X \
         textaligny      PAGE_BUTTON_TEXT_Y \
         textstyle       HEADER_FONT_STYLE \
-        textalign       ITEM_ALIGN_CENTER \
-        forecolor       COL_TEXT_SECONDARY \
+        textalign       ITEM_ALIGN_RIGHT \
+        forecolor       COL_BUTTON \
         visible         INVISIBLE \
         descText        itemDesc \
-        MAKE_INTERACTIVE(itemRect) \
+        MAKE_BUTTON(itemRect) \
         action { \
             play        "sound/interface/button1.wav" ; \
             hidePages \
-            setitemrect newmenu_selected_page_highlight itemRect ; \
+            setitemcolor itemGroup forecolor COL_BUTTON ; \
+            setitemcolor itemName forecolor COL_BUTTON_CHOSEN ; \
             show        targetPage ; \
         } \
     }
@@ -832,35 +779,49 @@ itemDef \
 // itemDef-level extras such as cvarTest/showCvar/hideCvar/enableCvar/disableCvar.
 // ITEM_BODY_CONTROL_CMD_IMPL execs a command string.
 // controlAction is inserted inside action { ... } after play.
-#define ITEM_BODY_CONTROL_STYLE(controlName, controlGroup, controlRect, controlDesc) \
+#define ITEM_BODY_CONTROL_STYLE(controlName, controlGroup, controlRect, controlText, controlDesc) \
     name                controlName##_control \
     group               controlGroup \
-    text                BODY_OPTION_TEXT \
+    text                controlText ":" \
     rect                controlRect \
     textalign           ITEM_ALIGN_RIGHT \
-    textalignx          BODY_OPTION_PADDING \
+    textalignx          BODY_NAME_END \
     textaligny          BODY_OPTION_OFFSET \
     textscale           BODY_OPTION_SCALE \
     font                BODY_OPTION_FONT \
-    style               WINDOW_STYLE_FILLED \
-    forecolor           COL_TEXT_PRIMARY \
-    backcolor           COL_ROW_CONTROL_BACK \
-    border              1 \
-    bordercolor         COL_ROW_CONTROL_BORDER \
+    style               WINDOW_STYLE_EMPTY \
+    forecolor           COL_ROW \
     descText            controlDesc \
-    visible             VISIBLE \
+    visible             INVISIBLE \
     MAKE_INTERACTIVE(controlRect)
 
-#define ITEM_BODY_CONTROL_IMPL(controlName, controlGroup, controlRect, controlDesc, controlAction) \
-    ITEM_BODY_CONTROL_STYLE(controlName, controlGroup, controlRect, controlDesc) \
+// A row that is only a button: golden and in the middle.
+#define ITEM_BODY_BUTTON_STYLE(controlName, controlGroup, controlRect, controlText, controlDesc) \
+    name                controlName##_control \
+    group               controlGroup \
+    text                controlText \
+    rect                controlRect \
+    textalign           ITEM_ALIGN_CENTER \
+    textalignx          BODY_SECTION_TEXT_X \
+    textaligny          BODY_OPTION_OFFSET \
+    textscale           BODY_OPTION_SCALE \
+    font                BODY_OPTION_FONT \
+    style               WINDOW_STYLE_EMPTY \
+    forecolor           COL_BUTTON \
+    descText            controlDesc \
+    visible             INVISIBLE \
+    MAKE_INTERACTIVE(controlRect)
+
+#define ITEM_BODY_CONTROL_IMPL(controlName, controlGroup, controlRect, controlText, controlDesc, controlAction) \
+    ITEM_BODY_CONTROL_STYLE(controlName, controlGroup, controlRect, controlText, controlDesc) \
     action \
     { \
         play            "sound/interface/button1" ; \
         controlAction \
     }
 
-#define ITEM_BODY_CONTROL_EX_IMPL(controlName, controlGroup, controlRect, controlDesc, controlExtra, controlAction) \
-    ITEM_BODY_CONTROL_STYLE(controlName, controlGroup, controlRect, controlDesc) \
+#define ITEM_BODY_CONTROL_EX_IMPL(controlName, controlGroup, controlRect, controlText, controlDesc, controlExtra, controlAction) \
+    ITEM_BODY_CONTROL_STYLE(controlName, controlGroup, controlRect, controlText, controlDesc) \
     controlExtra \
     action \
     { \
@@ -868,8 +829,33 @@ itemDef \
         controlAction \
     }
 
-#define ITEM_BODY_CONTROL_CMD_IMPL(controlName, controlGroup, controlRect, controlDesc, controlCommand) \
-    ITEM_BODY_CONTROL_STYLE(controlName, controlGroup, controlRect, controlDesc) \
+#define ITEM_BODY_CONTROL_CMD_IMPL(controlName, controlGroup, controlRect, controlText, controlDesc, controlCommand) \
+    ITEM_BODY_CONTROL_STYLE(controlName, controlGroup, controlRect, controlText, controlDesc) \
+    action \
+    { \
+        play            "sound/interface/button1" ; \
+        exec            controlCommand ; \
+    }
+
+#define ITEM_BODY_BUTTON_IMPL(controlName, controlGroup, controlRect, controlText, controlDesc, controlAction) \
+    ITEM_BODY_BUTTON_STYLE(controlName, controlGroup, controlRect, controlText, controlDesc) \
+    action \
+    { \
+        play            "sound/interface/button1" ; \
+        controlAction \
+    }
+
+#define ITEM_BODY_BUTTON_EX_IMPL(controlName, controlGroup, controlRect, controlText, controlDesc, controlExtra, controlAction) \
+    ITEM_BODY_BUTTON_STYLE(controlName, controlGroup, controlRect, controlText, controlDesc) \
+    controlExtra \
+    action \
+    { \
+        play            "sound/interface/button1" ; \
+        controlAction \
+    }
+
+#define ITEM_BODY_BUTTON_CMD_IMPL(controlName, controlGroup, controlRect, controlText, controlDesc, controlCommand) \
+    ITEM_BODY_BUTTON_STYLE(controlName, controlGroup, controlRect, controlText, controlDesc) \
     action \
     { \
         play            "sound/interface/button1" ; \
@@ -877,7 +863,7 @@ itemDef \
     }
 
 // Body control item wrappers.
-// Each wrapper emits a left-side TEXT_BOX_BODY label plus a right-side control in the same row.
+// Each wrapper emits one item over the whole row: its name ends at BODY_NAME_END, the value follows.
 //
 // Row action model:
 // - Pass ACT_NONE for ordinary controls.
@@ -897,229 +883,206 @@ itemDef \
 #define TEXT_BOX_BODY_EX(itemName, itemGroup, itemRect, itemVisible, itemText, itemDesc, itemExtra) \
     itemDef \
     { \
-    ITEM_TEXT(itemName, itemGroup, itemRect, WINDOW_STYLE_EMPTY, COL_TEXT_SECONDARY, NOBORDER, itemVisible, itemText, ITEM_ALIGN_LEFT, BODY_FONT, BODY_FONT_SIZE, BODY_PADDING,  0, COL_NONE, ITEM_TEXTSTYLE_NORMAL) \
+    ITEM_TEXT(itemName, itemGroup, itemRect, WINDOW_STYLE_EMPTY, COL_ROW, NOBORDER, itemVisible, itemText, ITEM_ALIGN_CENTER, BODY_FONT, BODY_FONT_SIZE, BODY_SECTION_TEXT_X,  0, COL_NONE, ITEM_TEXTSTYLE_NORMAL) \
     descText        itemDesc \
     itemExtra \
     MAKE_INTERACTIVE(itemRect) \
     }
 
 #define ITEM_BODY_TEXT_BOX_EX(itemName, itemGroup, rowY, itemText, itemDesc, itemExtra) \
-    TEXT_BOX_BODY_EX(itemName, itemGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, itemText, itemDesc, itemExtra)
+    TEXT_BOX_BODY_EX(itemName, itemGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, INVISIBLE, itemText, itemDesc, itemExtra)
 
 #define ITEM_BODY_MULTI_FEEDER_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowFeeder, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_MULTI \
         cvar                rowCvar \
         feeder              rowFeeder \
         cvarStrList         feeder \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 #define ITEM_BODY_MULTI_FEEDER(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowFeeder, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_MULTI \
         cvar                rowCvar \
         feeder              rowFeeder \
         cvarStrList         feeder \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_NUMERIC_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_NUMERICFIELD \
         cvar                rowCvar \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 #define ITEM_BODY_NUMERIC(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_NUMERICFIELD \
         cvar                rowCvar \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_SLIDERFL_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowDefault, rowMin, rowMax, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_SLIDER \
         cvarFloat           rowCvar rowDefault rowMin rowMax \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 #define ITEM_BODY_SLIDERFL(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowDefault, rowMin, rowMax, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_SLIDER \
         cvarFloat           rowCvar rowDefault rowMin rowMax \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_SLIDERINT_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowDefault, rowMin, rowMax, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_INTSLIDER \
         cvarInt             rowCvar rowDefault rowMin rowMax \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 #define ITEM_BODY_SLIDERINT(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowDefault, rowMin, rowMax, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_INTSLIDER \
         cvarInt             rowCvar rowDefault rowMin rowMax \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_CHECKBOX_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowBitMask, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_CHECKBOX \
         cvar                rowCvar \
         bitMask             rowBitMask \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 #define ITEM_BODY_CHECKBOX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowBitMask, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_CHECKBOX \
         cvar                rowCvar \
         bitMask             rowBitMask \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_YESNO_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_YESNO \
         cvar                rowCvar \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 #define ITEM_BODY_YESNO(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_YESNO \
         cvar                rowCvar \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_EDITFIELD_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowMaxChars, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_EDITFIELD \
         cvar                rowCvar \
         maxChars            rowMaxChars \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 #define ITEM_BODY_EDITFIELD(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowMaxChars, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_EDITFIELD \
         cvar                rowCvar \
         maxChars            rowMaxChars \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_BIND_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_BIND \
         cvar                rowCvar \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 #define ITEM_BODY_BIND(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_BIND \
         cvar                rowCvar \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_ACTION_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_BUTTON \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_BUTTON_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 #define ITEM_BODY_ACTION(rowName, rowGroup, rowY, rowText, rowDesc, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_BUTTON \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_BUTTON_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_CMD(rowName, rowGroup, rowY, rowText, rowDesc, rowCommand) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_BUTTON \
-        ITEM_BODY_CONTROL_CMD_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowCommand) \
+        ITEM_BODY_BUTTON_CMD_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowCommand) \
     }
 
 #define ITEM_BODY_MULTI(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowChoices, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_MULTI \
         cvar                rowCvar \
         cvarStrList         rowChoices \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_MULTI_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowChoices, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_MULTI \
         cvar                rowCvar \
         cvarStrList         rowChoices \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 #define ITEM_BODY_MULTIFL(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowChoices, rowAction) \
-    TEXT_BOX_BODY(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc) \
     itemDef \
     { \
         type                ITEM_TYPE_MULTI \
         cvar                rowCvar \
         cvarFloatList       rowChoices \
-        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowAction) \
+        ITEM_BODY_CONTROL_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowAction) \
     }
 
 #define ITEM_BODY_MULTIFL_EX(rowName, rowGroup, rowY, rowText, rowDesc, rowCvar, rowChoices, rowExtra, rowAction) \
-    TEXT_BOX_BODY_EX(rowName##_label, rowGroup, BODY_LABEL_X rowY BODY_COLUMN_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra) \
     itemDef \
     { \
         type                ITEM_TYPE_MULTI \
         cvar                rowCvar \
         cvarFloatList       rowChoices \
-        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_CONTROL_X rowY BODY_COLUMN_W BODY_ROW_H, rowDesc, rowExtra, rowAction) \
+        ITEM_BODY_CONTROL_EX_IMPL(rowName, rowGroup, BODY_FULL_X rowY BODY_FULL_W BODY_ROW_H, rowText, rowDesc, rowExtra, rowAction) \
     }
 
 // Public row declaration API.
@@ -1179,10 +1142,10 @@ itemDef \
     ITEM_BODY_TEXT_BOX_EX(pageName##_row_##rowNumber, pageName, BODY_ROW_##rowNumber##_Y, rowText, rowDesc, rowExtra)
 
 #define ROW_SECTION(pageName, rowNumber, rowText, rowDesc) \
-    TEXT_BOX_BODY(pageName##_row_##rowNumber, pageName, BODY_FULL_X BODY_ROW_##rowNumber##_Y BODY_FULL_W BODY_ROW_H, INVISIBLE, rowText, rowDesc)
+    TEXT_BOX_SECTION(pageName##_row_##rowNumber, pageName, BODY_FULL_X BODY_ROW_##rowNumber##_Y BODY_FULL_W BODY_ROW_H, INVISIBLE, rowText, rowDesc)
 
 #define ROW_SECTION_EX(pageName, rowNumber, rowText, rowDesc, rowExtra) \
-    TEXT_BOX_BODY_EX(pageName##_row_##rowNumber, pageName, BODY_FULL_X BODY_ROW_##rowNumber##_Y BODY_FULL_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra)
+    TEXT_BOX_SECTION_EX(pageName##_row_##rowNumber, pageName, BODY_FULL_X BODY_ROW_##rowNumber##_Y BODY_FULL_W BODY_ROW_H, INVISIBLE, rowText, rowDesc, rowExtra)
 
 #define ROW_TEXT2(pageName, rowNumber, rowText, rowText2, rowDesc) \
     TEXT_BOX_BODY2(pageName##_row_##rowNumber, pageName, BODY_LABEL_X BODY_ROW_##rowNumber##_Y BODY_COLUMN_W BODY_ROW_H2, INVISIBLE, rowText, rowText2, rowDesc)

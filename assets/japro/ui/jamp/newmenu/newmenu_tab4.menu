@@ -22,19 +22,36 @@
         cvar                ui_expforce_slotname##slotNumber \
         textalign           ITEM_ALIGN_LEFT \
         font                BODY_FONT \
-        textscale           BODY_FONT_SIZE \
-        textalignx          BODY_PADDING \
+        textscale           BODY_OPTION_SCALE \
+        textalignx          60 \
         textaligny          0 \
-        forecolor           COL_TEXT_SECONDARY \
+        forecolor           COL_ROW \
         visible             INVISIBLE \
         descText            "What is in this quick slot. The page Powers fills it." \
-        MAKE_INTERACTIVE(BODY_LABEL_X BODY_ROW_##rowNumber##_Y BODY_COLUMN_W BODY_ROW_H) \
+        MAKE_INTERACTIVE(BODY_FULL_X BODY_ROW_##rowNumber##_Y BODY_FULL_W BODY_ROW_H) \
     } \
     itemDef \
     { \
+        name                tab4_slotkey_##slotNumber##_control \
+        group               TAB4_PAGE4 \
+        rect                BODY_CONTROL_X BODY_ROW_##rowNumber##_Y BODY_COLUMN_W BODY_ROW_H \
         type                ITEM_TYPE_BIND \
+        style               WINDOW_STYLE_EMPTY \
         cvar                slotCommand \
-        ITEM_BODY_CONTROL_IMPL(tab4_slotkey_##slotNumber, TAB4_PAGE4, BODY_CONTROL_X BODY_ROW_##rowNumber##_Y BODY_COLUMN_W BODY_ROW_H, "Its key. A channel lasts for as long as you hold it.", ACT_NONE) \
+        text                ":" \
+        textalign           ITEM_ALIGN_LEFT \
+        textalignx          0 \
+        textaligny          0 \
+        font                BODY_OPTION_FONT \
+        textscale           BODY_OPTION_SCALE \
+        forecolor           COL_ROW \
+        visible             INVISIBLE \
+        descText            "Its key. A channel lasts for as long as you hold it." \
+        MAKE_INTERACTIVE(BODY_FULL_X BODY_ROW_##rowNumber##_Y BODY_FULL_W BODY_ROW_H) \
+        action \
+        { \
+            play            "sound/interface/button1" ; \
+        } \
     }
 
 {
@@ -91,8 +108,8 @@
         ROW_SECTION(TAB4_PAGE3, 1, "Powers of This Server", "The expanded Force powers of the server you play on - how each stands and its key")
         ROW_MULTIFL(TAB4_PAGE3, 2, "Show", "Which kind of power the list shows.", "ui_expforce_page", { "All" 0 "Damage" 1 "Control" 2 "Defense" 3 "Movement" 4 "Support" 5 "Special" 6 "Those You May Use" 7 }, ACT_NONE)
         ROW_EDITFIELD(TAB4_PAGE3, 3, "Search", "A part of the name.", "ui_expforce_find", 24, ACT_NONE)
-        ITEM_LISTBOX_TEXT_EX(tab4_power_list, TAB4_PAGE3, BODY_FULL_X BODY_ROW_4_Y BODY_FULL_W 190, FEEDER_EXPFORCE, BODY_ROW_H, INVISIBLE, columns 3 0 118 114 118 58 56 178 40 38 outlinecolor COL_HOVER)
-        ITEM_OWNERDRAW_EX(tab4_power_detail, TAB4_PAGE3, BODY_FULL_X BODY_ROW_16_Y BODY_FULL_W 80, UI_EXPFORCE_DETAIL, INVISIBLE, decoration)
+        ITEM_LISTBOX_TEXT_EX(tab4_power_list, TAB4_PAGE3, BODY_FULL_X BODY_ROW_4_Y BODY_FULL_W 178, FEEDER_EXPFORCE, BODY_ROW_H, INVISIBLE, columns 3 4 210 206 218 100 96 322 64 62 outlinecolor COL_LIST_CHOSEN)
+        ITEM_OWNERDRAW_EX(tab4_power_detail, TAB4_PAGE3, BODY_FULL_X BODY_ROW_16_Y BODY_FULL_W 75, UI_EXPFORCE_DETAIL, INVISIBLE, decoration)
         ROW_MULTIFL(TAB4_PAGE3, 21, "Quick Slot", "The slot for the power above. The page Keys gives a slot its key.", "ui_expforce_slot", { "1" 1 "2" 2 "3" 3 "4" 4 "5" 5 "6" 6 "7" 7 "8" 8 }, ACT_NONE)
         ROW_ACTION(TAB4_PAGE3, 22, "Put It There", "Put the power above into this quick slot.", uiScript expforce setslot ;)
         ROW_ACTION(TAB4_PAGE3, 23, "Empty the Slot", "Take out what is in this quick slot.", uiScript expforce clearslot ;)

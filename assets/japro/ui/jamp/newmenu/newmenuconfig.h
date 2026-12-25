@@ -13,7 +13,7 @@
 //    its own pages. Page switches hide just that tab's bodies with HIDE_OPTIONS_TAB_n_PAGE_BODIES.
 //  - Use TAB#_PAGE# aliases as the page argument for ROW_* declarations.
 //  - Adding a page to tab n: raise OPTIONS_TAB_n_PAGE_COUNT, then add the page's _TEXT,
-//    _DESC_TEXT, _X and _RECT defines, a TABn_PAGEm alias, a line in
+//    _DESC_TEXT, and _RECT defines, a TABn_PAGEm alias, a line in
 //    HIDE_OPTIONS_TAB_n_PAGE_BODIES and a NEWMENU_PAGE_BUTTON(n, m) in NEWMENU_PAGE_BUTTONS_n.
 //  - Adding tab n: raise HEADER_OPTIONS_TAB_COUNT, add its HEADER_OPTIONS_TAB_n_* defines and the
 //    page set above, and a NEWMENU_TAB_ROW_n. Every tab row lists every tab: NEWMENU_TAB_ACTIVE(n)
@@ -27,26 +27,18 @@
 
 // Top-level option tabs.
 #define HEADER_OPTIONS_TAB_COUNT 4
-#define HEADER_OPTIONS_TAB_1_TEXT "CONTROLS"
+#define HEADER_OPTIONS_TAB_1_TEXT "Controls"
 #define HEADER_OPTIONS_TAB_1_DESC_TEXT "Key bindings"
-#define HEADER_OPTIONS_TAB_2_TEXT "SABERS"
+#define HEADER_OPTIONS_TAB_2_TEXT "Sabers"
 #define HEADER_OPTIONS_TAB_2_DESC_TEXT "SFX Sabers - trails - colors - holsters"
-#define HEADER_OPTIONS_TAB_3_TEXT "GRAPHICS"
+#define HEADER_OPTIONS_TAB_3_TEXT "Graphics"
 #define HEADER_OPTIONS_TAB_3_DESC_TEXT "Vulkan renderer and TWorld options"
-#define HEADER_OPTIONS_TAB_4_TEXT "FORCE"
+#define HEADER_OPTIONS_TAB_4_TEXT "Force"
 #define HEADER_OPTIONS_TAB_4_DESC_TEXT "Your Force options and what the server decides"
-#define HEADER_OPTIONS_TAB_WIDTH_EXPR (MENU_WIDTH / HEADER_OPTIONS_TAB_COUNT)
-#define HEADER_OPTIONS_TAB_HALF_WIDTH_EXPR (HEADER_OPTIONS_TAB_WIDTH_EXPR / 2)
-#define HEADER_OPTIONS_TAB_WIDTH $evalint(HEADER_OPTIONS_TAB_WIDTH_EXPR)
-#define HEADER_OPTIONS_TAB_HALF_WIDTH $evalint(HEADER_OPTIONS_TAB_HALF_WIDTH_EXPR)
-#define HEADER_OPTIONS_TAB_1_X $evalint(HEADER_OPTIONS_TAB_WIDTH_EXPR * 0)
-#define HEADER_OPTIONS_TAB_1_RECT HEADER_OPTIONS_TAB_1_X HEADER_HEIGHT_HALF HEADER_OPTIONS_TAB_WIDTH HEADER_HEIGHT_HALF
-#define HEADER_OPTIONS_TAB_2_X $evalint(HEADER_OPTIONS_TAB_WIDTH_EXPR * 1)
-#define HEADER_OPTIONS_TAB_2_RECT HEADER_OPTIONS_TAB_2_X HEADER_HEIGHT_HALF HEADER_OPTIONS_TAB_WIDTH HEADER_HEIGHT_HALF
-#define HEADER_OPTIONS_TAB_3_X $evalint(HEADER_OPTIONS_TAB_WIDTH_EXPR * 2)
-#define HEADER_OPTIONS_TAB_3_RECT HEADER_OPTIONS_TAB_3_X HEADER_HEIGHT_HALF HEADER_OPTIONS_TAB_WIDTH HEADER_HEIGHT_HALF
-#define HEADER_OPTIONS_TAB_4_X $evalint(HEADER_OPTIONS_TAB_WIDTH_EXPR * 3)
-#define HEADER_OPTIONS_TAB_4_RECT HEADER_OPTIONS_TAB_4_X HEADER_HEIGHT_HALF HEADER_OPTIONS_TAB_WIDTH HEADER_HEIGHT_HALF
+#define HEADER_OPTIONS_TAB_1_RECT NAV_X $evalint(TAB_TOP_Y_EXPR + TAB_BUTTON_HEIGHT * 0) NAV_W TAB_BUTTON_HEIGHT
+#define HEADER_OPTIONS_TAB_2_RECT NAV_X $evalint(TAB_TOP_Y_EXPR + TAB_BUTTON_HEIGHT * 1) NAV_W TAB_BUTTON_HEIGHT
+#define HEADER_OPTIONS_TAB_3_RECT NAV_X $evalint(TAB_TOP_Y_EXPR + TAB_BUTTON_HEIGHT * 2) NAV_W TAB_BUTTON_HEIGHT
+#define HEADER_OPTIONS_TAB_4_RECT NAV_X $evalint(TAB_TOP_Y_EXPR + TAB_BUTTON_HEIGHT * 3) NAV_W TAB_BUTTON_HEIGHT
 
 // Tab 1 pages.
 #define OPTIONS_TAB_1_PAGE_COUNT 3
@@ -56,16 +48,9 @@
 #define OPTIONS_TAB_1_PAGE_1_DESC_TEXT "Weapon and firing keys"
 #define OPTIONS_TAB_1_PAGE_2_DESC_TEXT "Movement keys"
 #define OPTIONS_TAB_1_PAGE_3_DESC_TEXT "Action keys"
-#define OPTIONS_TAB_1_PAGE_WIDTH_EXPR (MENU_WIDTH / OPTIONS_TAB_1_PAGE_COUNT)
-#define OPTIONS_TAB_1_PAGE_HALF_WIDTH_EXPR (OPTIONS_TAB_1_PAGE_WIDTH_EXPR / 2)
-#define OPTIONS_TAB_1_PAGE_WIDTH $evalint(OPTIONS_TAB_1_PAGE_WIDTH_EXPR)
-#define OPTIONS_TAB_1_PAGE_HALF_WIDTH $evalint(OPTIONS_TAB_1_PAGE_HALF_WIDTH_EXPR)
-#define OPTIONS_TAB_1_PAGE_1_X $evalint(OPTIONS_TAB_1_PAGE_WIDTH_EXPR * 0)
-#define OPTIONS_TAB_1_PAGE_2_X $evalint(OPTIONS_TAB_1_PAGE_WIDTH_EXPR * 1)
-#define OPTIONS_TAB_1_PAGE_3_X $evalint(OPTIONS_TAB_1_PAGE_WIDTH_EXPR * 2)
-#define OPTIONS_TAB_1_PAGE_1_RECT OPTIONS_TAB_1_PAGE_1_X HEADER_HEIGHT OPTIONS_TAB_1_PAGE_WIDTH PAGE_BUTTON_HEIGHT
-#define OPTIONS_TAB_1_PAGE_2_RECT OPTIONS_TAB_1_PAGE_2_X HEADER_HEIGHT OPTIONS_TAB_1_PAGE_WIDTH PAGE_BUTTON_HEIGHT
-#define OPTIONS_TAB_1_PAGE_3_RECT OPTIONS_TAB_1_PAGE_3_X HEADER_HEIGHT OPTIONS_TAB_1_PAGE_WIDTH PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_1_PAGE_1_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 0) NAV_W PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_1_PAGE_2_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 1) NAV_W PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_1_PAGE_3_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 2) NAV_W PAGE_BUTTON_HEIGHT
 
 // Page aliases for ROW_* declarations.
 #define TAB1_PAGE1 newmenu_options_tab_1_page_1
@@ -87,16 +72,9 @@
 #define OPTIONS_TAB_2_PAGE_2_DESC_TEXT "Trails - clash - colors - holsters"
 #define OPTIONS_TAB_2_PAGE_3_TEXT "Episode III"
 #define OPTIONS_TAB_2_PAGE_3_DESC_TEXT "The fighters of Revenge of the Sith and their keys"
-#define OPTIONS_TAB_2_PAGE_WIDTH_EXPR (MENU_WIDTH / OPTIONS_TAB_2_PAGE_COUNT)
-#define OPTIONS_TAB_2_PAGE_HALF_WIDTH_EXPR (OPTIONS_TAB_2_PAGE_WIDTH_EXPR / 2)
-#define OPTIONS_TAB_2_PAGE_WIDTH $evalint(OPTIONS_TAB_2_PAGE_WIDTH_EXPR)
-#define OPTIONS_TAB_2_PAGE_HALF_WIDTH $evalint(OPTIONS_TAB_2_PAGE_HALF_WIDTH_EXPR)
-#define OPTIONS_TAB_2_PAGE_1_X $evalint(OPTIONS_TAB_2_PAGE_WIDTH_EXPR * 0)
-#define OPTIONS_TAB_2_PAGE_1_RECT OPTIONS_TAB_2_PAGE_1_X HEADER_HEIGHT OPTIONS_TAB_2_PAGE_WIDTH PAGE_BUTTON_HEIGHT
-#define OPTIONS_TAB_2_PAGE_2_X $evalint(OPTIONS_TAB_2_PAGE_WIDTH_EXPR * 1)
-#define OPTIONS_TAB_2_PAGE_2_RECT OPTIONS_TAB_2_PAGE_2_X HEADER_HEIGHT OPTIONS_TAB_2_PAGE_WIDTH PAGE_BUTTON_HEIGHT
-#define OPTIONS_TAB_2_PAGE_3_X $evalint(OPTIONS_TAB_2_PAGE_WIDTH_EXPR * 2)
-#define OPTIONS_TAB_2_PAGE_3_RECT OPTIONS_TAB_2_PAGE_3_X HEADER_HEIGHT OPTIONS_TAB_2_PAGE_WIDTH PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_2_PAGE_1_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 0) NAV_W PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_2_PAGE_2_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 1) NAV_W PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_2_PAGE_3_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 2) NAV_W PAGE_BUTTON_HEIGHT
 #define TAB2_PAGE1 newmenu_options_tab_2_page_1
 #define TAB2_PAGE2 newmenu_options_tab_2_page_2
 #define TAB2_PAGE3 newmenu_options_tab_2_page_3
@@ -111,14 +89,8 @@
 #define OPTIONS_TAB_3_PAGE_1_DESC_TEXT "Vulkan renderer options"
 #define OPTIONS_TAB_3_PAGE_2_TEXT "TWorld"
 #define OPTIONS_TAB_3_PAGE_2_DESC_TEXT "Cooked world (TWorld) options"
-#define OPTIONS_TAB_3_PAGE_WIDTH_EXPR (MENU_WIDTH / OPTIONS_TAB_3_PAGE_COUNT)
-#define OPTIONS_TAB_3_PAGE_HALF_WIDTH_EXPR (OPTIONS_TAB_3_PAGE_WIDTH_EXPR / 2)
-#define OPTIONS_TAB_3_PAGE_WIDTH $evalint(OPTIONS_TAB_3_PAGE_WIDTH_EXPR)
-#define OPTIONS_TAB_3_PAGE_HALF_WIDTH $evalint(OPTIONS_TAB_3_PAGE_HALF_WIDTH_EXPR)
-#define OPTIONS_TAB_3_PAGE_1_X $evalint(OPTIONS_TAB_3_PAGE_WIDTH_EXPR * 0)
-#define OPTIONS_TAB_3_PAGE_1_RECT OPTIONS_TAB_3_PAGE_1_X HEADER_HEIGHT OPTIONS_TAB_3_PAGE_WIDTH PAGE_BUTTON_HEIGHT
-#define OPTIONS_TAB_3_PAGE_2_X $evalint(OPTIONS_TAB_3_PAGE_WIDTH_EXPR * 1)
-#define OPTIONS_TAB_3_PAGE_2_RECT OPTIONS_TAB_3_PAGE_2_X HEADER_HEIGHT OPTIONS_TAB_3_PAGE_WIDTH PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_3_PAGE_1_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 0) NAV_W PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_3_PAGE_2_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 1) NAV_W PAGE_BUTTON_HEIGHT
 #define TAB3_PAGE1 newmenu_options_tab_3_page_1
 #define TAB3_PAGE2 newmenu_options_tab_3_page_2
 #define HIDE_OPTIONS_TAB_3_PAGE_BODIES \
@@ -135,18 +107,10 @@
 #define OPTIONS_TAB_4_PAGE_3_DESC_TEXT "The expanded Force powers of the server you play on"
 #define OPTIONS_TAB_4_PAGE_4_TEXT "Keys"
 #define OPTIONS_TAB_4_PAGE_4_DESC_TEXT "Keys of the expanded Force powers"
-#define OPTIONS_TAB_4_PAGE_WIDTH_EXPR (MENU_WIDTH / OPTIONS_TAB_4_PAGE_COUNT)
-#define OPTIONS_TAB_4_PAGE_HALF_WIDTH_EXPR (OPTIONS_TAB_4_PAGE_WIDTH_EXPR / 2)
-#define OPTIONS_TAB_4_PAGE_WIDTH $evalint(OPTIONS_TAB_4_PAGE_WIDTH_EXPR)
-#define OPTIONS_TAB_4_PAGE_HALF_WIDTH $evalint(OPTIONS_TAB_4_PAGE_HALF_WIDTH_EXPR)
-#define OPTIONS_TAB_4_PAGE_1_X $evalint(OPTIONS_TAB_4_PAGE_WIDTH_EXPR * 0)
-#define OPTIONS_TAB_4_PAGE_1_RECT OPTIONS_TAB_4_PAGE_1_X HEADER_HEIGHT OPTIONS_TAB_4_PAGE_WIDTH PAGE_BUTTON_HEIGHT
-#define OPTIONS_TAB_4_PAGE_2_X $evalint(OPTIONS_TAB_4_PAGE_WIDTH_EXPR * 1)
-#define OPTIONS_TAB_4_PAGE_2_RECT OPTIONS_TAB_4_PAGE_2_X HEADER_HEIGHT OPTIONS_TAB_4_PAGE_WIDTH PAGE_BUTTON_HEIGHT
-#define OPTIONS_TAB_4_PAGE_3_X $evalint(OPTIONS_TAB_4_PAGE_WIDTH_EXPR * 2)
-#define OPTIONS_TAB_4_PAGE_3_RECT OPTIONS_TAB_4_PAGE_3_X HEADER_HEIGHT OPTIONS_TAB_4_PAGE_WIDTH PAGE_BUTTON_HEIGHT
-#define OPTIONS_TAB_4_PAGE_4_X $evalint(OPTIONS_TAB_4_PAGE_WIDTH_EXPR * 3)
-#define OPTIONS_TAB_4_PAGE_4_RECT OPTIONS_TAB_4_PAGE_4_X HEADER_HEIGHT OPTIONS_TAB_4_PAGE_WIDTH PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_4_PAGE_1_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 0) NAV_W PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_4_PAGE_2_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 1) NAV_W PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_4_PAGE_3_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 2) NAV_W PAGE_BUTTON_HEIGHT
+#define OPTIONS_TAB_4_PAGE_4_RECT NAV_X $evalint(PAGE_TOP_Y_EXPR + PAGE_BUTTON_HEIGHT * 3) NAV_W PAGE_BUTTON_HEIGHT
 #define TAB4_PAGE1 newmenu_options_tab_4_page_1
 #define TAB4_PAGE2 newmenu_options_tab_4_page_2
 #define TAB4_PAGE3 newmenu_options_tab_4_page_3
@@ -187,14 +151,15 @@
 //----------------------------------------------------------------------------------------------
 
 #define NEWMENU_MENU_PROPS \
-    rect                    MENU_X 0 MENU_WIDTH SCREEN_HEIGHT \
+    rect                    MENU_X MENU_Y MENU_WIDTH MENU_HEIGHT \
     outOfBoundsClick \
     focusColor              COL_WHITE \
+    disableColor            COL_DISABLED \
     descX                   DESC_TEXT_X \
     descY                   DESC_TEXT_Y \
     descScale               DESC_TEXT_SCALE \
     descColor               COL_DESC_TEXT \
-    descAlignment           ITEM_ALIGN_LEFT
+    descAlignment           ITEM_ALIGN_CENTER
 
 #define NEWMENU_TAB_LIFECYCLE_EX(n, extraOnOpen) \
     onOpen \
@@ -206,8 +171,8 @@
         show                MENU_CHROME_GROUP ; \
         show                options_tab_##n##_pages ; \
         show                newmenu_options_tab_##n##_page_1 ; \
-        setitemrect         newmenu_selected_tab_highlight HEADER_OPTIONS_TAB_##n##_RECT ; \
-        setitemrect         newmenu_selected_page_highlight OPTIONS_TAB_##n##_PAGE_1_RECT ; \
+        setitemcolor        options_tab_##n##_pages forecolor COL_BUTTON ; \
+        setitemcolor        options_tab_##n##_page_1_button forecolor COL_BUTTON_CHOSEN ; \
     } \
     onESC \
     { \
@@ -221,10 +186,10 @@
 
 // The current tab's cell resets it to page 1; the others switch to their own menu.
 #define NEWMENU_TAB_ACTIVE(i) \
-    ITEM_TAB_BUTTON(options_tab_##i##_button, MENU_CHROME_GROUP, HEADER_OPTIONS_TAB_##i##_TEXT, HEADER_OPTIONS_TAB_##i##_RECT, HEADER_OPTIONS_TAB_HALF_WIDTH, HEADER_OPTIONS_TAB_##i##_DESC_TEXT, HIDE_OPTIONS_TAB_##i##_PAGE_BODIES, newmenu_options_tab_##i##_page_1, OPTIONS_TAB_##i##_PAGE_1_RECT, VISIBLE)
+    ITEM_TAB_BUTTON(options_tab_##i##_button, MENU_CHROME_GROUP, HEADER_OPTIONS_TAB_##i##_TEXT, HEADER_OPTIONS_TAB_##i##_RECT, HEADER_OPTIONS_TAB_##i##_DESC_TEXT, HIDE_OPTIONS_TAB_##i##_PAGE_BODIES, newmenu_options_tab_##i##_page_1, options_tab_##i##_pages, options_tab_##i##_page_1_button, VISIBLE)
 
 #define NEWMENU_TAB_INACTIVE(n, i) \
-    ITEM_TAB_NAV(options_tab_##i##_button, MENU_CHROME_GROUP, HEADER_OPTIONS_TAB_##i##_TEXT, HEADER_OPTIONS_TAB_##i##_RECT, HEADER_OPTIONS_TAB_HALF_WIDTH, HEADER_OPTIONS_TAB_##i##_DESC_TEXT, newmenu_tab##n, newmenu_tab##i, VISIBLE)
+    ITEM_TAB_NAV(options_tab_##i##_button, MENU_CHROME_GROUP, HEADER_OPTIONS_TAB_##i##_TEXT, HEADER_OPTIONS_TAB_##i##_RECT, HEADER_OPTIONS_TAB_##i##_DESC_TEXT, newmenu_tab##n, newmenu_tab##i, VISIBLE)
 
 // Tab row for each tab.
 #define NEWMENU_TAB_ROW_1 \
@@ -249,7 +214,7 @@
     NEWMENU_TAB_ACTIVE(4)
 
 #define NEWMENU_PAGE_BUTTON(n, p) \
-    ITEM_PAGE_BUTTON(options_tab_##n##_page_##p##_button, options_tab_##n##_pages, OPTIONS_TAB_##n##_PAGE_##p##_TEXT, OPTIONS_TAB_##n##_PAGE_##p##_RECT, OPTIONS_TAB_##n##_PAGE_HALF_WIDTH, OPTIONS_TAB_##n##_PAGE_##p##_DESC_TEXT, HIDE_OPTIONS_TAB_##n##_PAGE_BODIES, newmenu_options_tab_##n##_page_##p)
+    ITEM_PAGE_BUTTON(options_tab_##n##_page_##p##_button, options_tab_##n##_pages, OPTIONS_TAB_##n##_PAGE_##p##_TEXT, OPTIONS_TAB_##n##_PAGE_##p##_RECT, OPTIONS_TAB_##n##_PAGE_##p##_DESC_TEXT, HIDE_OPTIONS_TAB_##n##_PAGE_BODIES, newmenu_options_tab_##n##_page_##p)
 
 // Page buttons for each tab.
 #define NEWMENU_PAGE_BUTTONS_1 \
@@ -269,17 +234,14 @@
     NEWMENU_PAGE_BUTTON(4, 3) \
     NEWMENU_PAGE_BUTTON(4, 4)
 
-// Backgrounds, the shared highlight helpers, header title, exit and apply buttons, the tab row
-// and this tab's page buttons. Draw order matters: backgrounds, then highlights, then the rest.
+// The window, the shared highlight helpers, title, exit and apply buttons, the tab row
+// and this tab's page buttons. Draw order matters: window, then highlights, then the rest.
 #define NEWMENU_TAB_CHROME(n) \
-    ITEM_BACKGROUND(background_header,      MENU_CHROME_GROUP, 0 0 MENU_WIDTH HEADER_HEIGHT,                       COL_MENU_HEADER_BACK) \
-    ITEM_BACKGROUND(background_main_panel,  MENU_CHROME_GROUP, 0 HEADER_HEIGHT MENU_WIDTH HEADER_HEIGHT_REMAINING, COL_MENU_PANEL_BACK) \
-    SELECTEDHIGHLIGHT(newmenu_selected_tab_highlight) \
-    SELECTEDHIGHLIGHT(newmenu_selected_page_highlight) \
+    ITEM_SHADER_COLOR(background_pic, MENU_CHROME_GROUP, WINDOW_RECT, WINDOW_SHADER, COL_WHITE, VISIBLE) \
     HIGHLIGHT \
     DUMMYHIGHLIGHT \
-    TEXT_BOX_HEADER(header_title, MENU_CHROME_GROUP, 0 0 HEADER_TITLE_WIDTH HEADER_HEIGHT_HALF, VISIBLE, HEADER_TITLE) \
-    ITEM_EXIT(header_exit_button, MENU_CHROME_GROUP, HEADER_EXIT_ICON_X HEADER_PADDING HEADER_EXIT_ICON_SIZE HEADER_EXIT_ICON_SIZE, COL_WHITE, HEADER_EXIT_ICON_SHADER, newmenu_tab##n) \
+    TEXT_BOX_HEADER(header_title, MENU_CHROME_GROUP, TITLE_RECT, VISIBLE, HEADER_TITLE) \
+    ITEM_EXIT(header_exit_button, MENU_CHROME_GROUP, newmenu_tab##n) \
     ITEM_APPLY_CHANGES \
     NEWMENU_TAB_ROW_##n \
     NEWMENU_PAGE_BUTTONS_##n
