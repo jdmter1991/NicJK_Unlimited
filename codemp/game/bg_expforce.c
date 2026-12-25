@@ -156,6 +156,9 @@ static const field_t fields[] = {
 	{ "hits",				FT_STRING,	OFS( hits ),		STR( hits ),		FF_RULE | FF_COUNTS },
 	{ "after_block_ms",		FT_INT,		OFS( afterBlockMs ),	0, 60000, NULL,	FF_RULE },
 	{ "leap",				FT_INT,		OFS( leap ),		0, 1, NULL,			FF_RULE },
+	{ "jump_ms",			FT_INT,		OFS( jumpMs ),		0, 5000, NULL,		FF_RULE },
+	{ "air_ms",				FT_INT,		OFS( airMs ),		0, 1500, NULL,		FF_RULE },
+	{ "step",				FT_INT,		OFS( step ),		0, 128, NULL,		FF_RULE },
 	{ "slow_end",			FT_INT,		OFS( slowEnd ),		0, 100, NULL,		FF_RULE },
 	{ "damage_end",			FT_INT,		OFS( damageEnd ),	0, 10000, NULL,		FF_RULE },
 	{ "thorns",				FT_INT,		OFS( thorns ),		0, 10000, NULL,		FF_RULE },	// damage for who hits him
@@ -773,9 +776,17 @@ static void CheckAbility( parser_t *ps, const expForceDef_t *d )
 	{
 		ParseMsg( ps, qtrue, "%s: hits needs saber strike, without leap, stride, release_ms, release_speed and over_ms", d->id );
 	}
-	if ( d->leap && ( d->target != EFT_ENEMY || ( d->kind != EFK_INSTANT && d->kind != EFK_CAST ) || d->stride || d->releaseSpeed < 300 ) )
+	if ( d->leap && ( d->target != EFT_ENEMY || ( d->kind != EFK_INSTANT && d->kind != EFK_CAST ) || d->stride || d->releaseMs < 200 || d->jumpMs || d->airMs || d->releaseSpeed > 0 ) )
 	{
-		ParseMsg( ps, qtrue, "%s: leap is for target enemy, kind instant or cast, with release_speed of 300 or more and no stride", d->id );
+		ParseMsg( ps, qtrue, "%s: leap is for target enemy, kind instant or cast, with release_ms of 200 or more, without jump_ms, air_ms, release_speed and stride", d->id );
+	}
+	if ( d->step && ( d->target != EFT_ENEMY || !d->saber || d->castMs < 100 || d->leap || d->stride ) )
+	{
+		ParseMsg( ps, qtrue, "%s: step is for a power with the saber on target enemy, with cast_ms of 100 or more, without leap and stride", d->id );
+	}
+	if ( !d->leap && ( !d->jumpMs != !d->airMs || ( d->jumpMs && ( d->saber == EFR_NONE || d->jumpMs >= d->castMs || d->airMs < 200 ) ) ) )
+	{
+		ParseMsg( ps, qtrue, "%s: jump_ms (less than cast_ms) and air_ms (200 or more) belong together, for a power with the saber", d->id );
 	}
 	if ( d->move == EFM_STILL && d->kind != EFK_CHANNEL && !d->saber )
 	{

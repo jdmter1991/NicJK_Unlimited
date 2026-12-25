@@ -74,7 +74,8 @@ ability swtor_riposte
 	wheel			damage
 	saber			strike
 
-	cast_ms			271		calc	// the blow of BOTH_ROLL_STAB in the SWTOR sets: 0.502 s of the animation, played 1.85 times as fast
+	cast_ms			502		src	// the blow of its animation
+	step			20		calc	// so far its animation carries him forward: 0.065 of a unit
 	recovery_ms		500		nicjk	// from the last blow on
 	cooldown_ms		6000	src
 	range			96		nicjk	// a lit blade reaches about there
@@ -95,6 +96,7 @@ ability swtor_riposte
 	}
 
 	anim_cast		BOTH_ROLL_STAB
+	anim_cast_speed	54
 	anim_hand		right
 	sound_start		"sound/weapons/saber/saberhup5"
 
@@ -114,7 +116,7 @@ ability swtor_zealous_leap
 {
 	name			"Zealous Leap"
 	source			"abl.jedi_knight.skill.focus.zealous_leap" 16140925803124970014
-	provenance		"SWTOR moves him by the server (TeleportToTarget) and not at all from nearer than 0.4; the flight and its speed are ours. It strikes at 0.651 s of its animation"
+	provenance		"SWTOR moves him by the server (TeleportToTarget) and not at all from nearer than 0.4; the flight is ours: he is in the air as long as in its animation. It strikes at 0.651 s of its animation"
 	visual			swtor_zealous_leap
 
 	kind			instant
@@ -127,8 +129,8 @@ ability swtor_zealous_leap
 	saber			strike
 
 	leap			1		src
-	release_speed	1400	nicjk	// along the ground
-	cast_ms			440		calc	// the blow at 0.661 s, less the 0.22 s that the flight takes over the whole range
+	release_ms		551		calc	// in its animation he is off the ground from about 0.1 s until the blow
+	cast_ms			100		calc	// then he takes off; the blow is at 0.651 s
 	recovery_ms		600		nicjk	// from the blow on
 	cooldown_ms		15000	src
 	range			310		calc	// 1.0 unit
@@ -181,6 +183,8 @@ ability swtor_overhead_slash
 	saber			strike
 
 	cast_ms			706		src	// note 12 of its animation
+	jump_ms			240		calc	// its animation rises 60 units (0.19 of a unit) from here on
+	air_ms			540		calc
 	recovery_ms		500		nicjk	// from the last blow on
 	cooldown_ms		15000	src
 	range			96		nicjk	// a lit blade reaches about there
@@ -236,7 +240,10 @@ ability swtor_plasma_brand
 	wheel			damage
 	saber			held
 
-	cast_ms			726		calc	// the blow of BOTH_STABDOWN in the SWTOR sets: 0.672 s of the animation, played 0.925 times as fast
+	cast_ms			672		src	// the blow of its animation
+	jump_ms			140		calc	// its animation rises 63 units (0.20 of a unit) from here on
+	air_ms			540		calc
+	step			26		calc	// so far its animation carries him forward: 0.084 of a unit
 	recovery_ms		600		nicjk	// from the last blow on
 	cooldown_ms		12000	src
 	range			96		nicjk	// a lit blade reaches about there
@@ -259,6 +266,7 @@ ability swtor_plasma_brand
 	}
 
 	anim_cast		BOTH_STABDOWN
+	anim_cast_speed	108
 	anim_hand		right
 	sound_start		"sound/weapons/saber/saberhup7"
 
