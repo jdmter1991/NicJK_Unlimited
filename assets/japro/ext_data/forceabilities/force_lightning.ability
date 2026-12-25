@@ -59,6 +59,7 @@ visual swtor_force_lightning
 	target			"abilities/sith_inquisitor/si_lightningdrain_bodyarcs"
 	param			target "@audio" "Play_ability_sithinquisitor_forcelightning_targetloop,Stop_ability_sithinquisitor_forcelightning_targetloop"
 	end				"abilities/sith_inquisitor/si_force_lightning_caster_end"
+	stop			end 580			// its bolts are drawn back over 0.6 s; it lives longer, and they would flash up again
 	beam			lightning		// without the SWTOR effects: the game's own lightning
 	hand			both
 }

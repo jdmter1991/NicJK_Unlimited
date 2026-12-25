@@ -2050,7 +2050,7 @@ static void EndCosmetic( xfCosmetic_t *c )
 	if ( played && Figure( c->entity ) )
 	{
 		AtEntity( &at, c->entity );
-		LetPlay( CG_SwtorFx_Play( Effect( c->vis, EFV_END ), &at, &c->to, cg.time, c->start ), cg.time + LONGEST );
+		LetPlay( CG_SwtorFx_Play( Effect( c->vis, EFV_END ), &at, &c->to, cg.time, c->start ), cg.time + ( c->vis->stop[EFV_END] ? c->vis->stop[EFV_END] : LONGEST ) );
 	}
 	c->vis = NULL;
 }
