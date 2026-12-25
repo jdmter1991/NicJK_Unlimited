@@ -130,7 +130,7 @@ def put_in_place(done: str, out: str, name: str):
 
 def pack_in(room: str, config, cat: catalog.Catalog, request: dict, job: jobs.Job):
     """Runs the packer; what it makes is in the folder "done" of room."""
-    studio = config.path("durasteel") if request["sounds"] else ""
+    studio = "own" if request["sounds"] else ""
     ask = {**request, "assets": config.need("assets"), "studio": studio, "tool": config.path("tool"), "room": room, "out": os.path.join(room, "done"), "index_build": cat._meta("build") or "",
            "commit": commit()}
     os.mkdir(ask["out"])
@@ -296,7 +296,7 @@ def make(request: dict, read: Callable[[str], Optional[bytes]], build: str, soun
     wrong = check(files, name)
     if wrong:
         raise Refused(f"the package is not whole: {wrong[0]}" + (f", and {len(wrong) - 1} more" if len(wrong) > 1 else ""))
-    notes, ran, unshown = [n for n in p.notes if "(no --studio)" not in n], 0, {}
+    notes, ran, unshown = [n for n in p.notes if "(no --sounds)" not in n], 0, {}
     if sounds is None:
         notes.append("without sounds: " + ("Durasteel Studio, which reads them, is not named in workspace.json or not complete" if request["sounds"] else "they were not asked for"))
     if request["index_build"] and request["index_build"] != build:

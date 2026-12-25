@@ -396,10 +396,10 @@ class Scenes:
 
     def sound(self, event: str) -> Raw:
         def make() -> bytes:
-            arch, studio = self.archives(), self.config.need("durasteel")
+            arch = self.archives()
             if self._sounds is None:
                 try:
-                    self._sounds = sound.of_game(arch, studio)
+                    self._sounds = sound.of_game(arch)
                 except (OSError, ImportError) as e:
                     raise Refused(f"no sounds: {e}", 503, "switched-off") from None
             files, note = sound.files(self._sounds, event)

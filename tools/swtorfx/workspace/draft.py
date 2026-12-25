@@ -337,10 +337,11 @@ def _struct(b: Block, rules: Rules) -> Dict[str, object]:
                 d[name] = 1
         else:
             d[name] = float(given) if f.type == "FLOAT" else int(given)
-    d["hitCount"] = 1
+    d["hitCount"], d["hitAt"] = 1, [0]
     if d.get("hits"):
         d["hitCount"], sum_ = _hits(str(d["hits"]), rules.program.constants.get("MAX_EXPFORCE_HITS", 8) if rules.program else 8)
         d["damage"] = sum_ or d.get("damage", 0)
+        d["hitAt"] = [int(x.partition("@")[2]) for x in str(d["hits"]).split()] if d["hitCount"] else [0]
     return d
 
 
