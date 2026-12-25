@@ -412,6 +412,12 @@ class Profiles(unittest.TestCase):
         self.assertEqual({strokes[move] for move in plan['fixed']}, set(plan['fixed'].values()))
         self.assertEqual(len([move for move in strokes if move.startswith('BOTH_A')]), 35)
 
+    def test_the_jedi_of_the_computer_strike_their_own_way(self):
+        for name, own in (('knight', ('jedik',)), ('sentinel', ('jedis', 'jedik')), ('padawan', ('jedik',)), ('brute', ('jedib',))):
+            strokes = [entry['clip'] for move, entry in ja.MOVES['sets'][name]['moves'].items() if re.match(r'BOTH_A[1-5]_[TBLR_]+$', move)]
+            self.assertEqual(len(strokes), 35, name)
+            self.assertGreaterEqual(sum(clip.split('_')[0] in own for clip in strokes), 20, name)
+
     def test_the_words_of_the_dead(self):
         for name, plan in ja.MOVES['sets'].items():
             for move, entry in plan['moves'].items():
