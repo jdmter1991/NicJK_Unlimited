@@ -14,6 +14,11 @@ def add_options(parser):
     parser.add_argument('--notes', action='store_true', help='print everything that was left out')
 
 
+def unread(problems):
+    """The problems of the reader that matter here: rots.dat has nothing of the handlers in compile.LEFT_OUT."""
+    return [one for one in problems if one[0].rsplit(', ', 1)[-1] not in compile.LEFT_OUT]
+
+
 def _program(game, options, say):
     if options.program:
         with open(options.program, encoding='ascii') as file:
@@ -24,8 +29,9 @@ def _program(game, options, say):
     with open(game.program, 'rb') as file:
         work = reader.Reader(image.Program(file.read(), game.program), False, command.clip_ticks(game), say)
     result = work.read([])
-    if work.problems:
-        raise FormatError('%d parts of default.xbe could not be read, "rots.py moves" lists them' % len(work.problems))
+    count = len(unread(work.problems))
+    if count:
+        raise FormatError('%d parts of default.xbe could not be read, "rots.py moves" lists them' % count)
     return json.loads(reader.text_of(result))
 
 

@@ -404,6 +404,14 @@ class Profiles(unittest.TestCase):
                 self.assertTrue(entry['clip'] and entry['why'], where)
                 self.assertLessEqual(entry.get('from', 0), entry.get('to', 1 << 20), where)
 
+    def test_the_chancellor_has_his_own_strokes_only(self):
+        plan = ja.MOVES['sets']['chancellor']
+        strokes = {move: entry['clip'] for move, entry in plan['moves'].items() if re.match(r'BOTH_([ABDT][1-5]_[TBLR_]+$|S[1-5]_S1_|R[1-5]_.._S1)', move)}
+        self.assertEqual(set(strokes.values()) - set(plan['strokes']), set())
+        self.assertEqual(set(plan['strong']) - {entry['clip'] for entry in plan['moves'].values()}, set())
+        self.assertEqual({strokes[move] for move in plan['fixed']}, set(plan['fixed'].values()))
+        self.assertEqual(len([move for move in strokes if move.startswith('BOTH_A')]), 35)
+
     def test_the_words_of_the_dead(self):
         for name, plan in ja.MOVES['sets'].items():
             for move, entry in plan['moves'].items():

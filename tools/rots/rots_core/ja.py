@@ -33,7 +33,8 @@ MOST_FRAMES = 65535            # frame numbers of an animation.cfg have 16 bits
 MOVES = ja_map.packaged('ja_moves.json')
 for _plan in MOVES['sets'].values():               # a set with a base has all moves of that one except those it names
     if 'base' in _plan:
-        _plan['moves'] = {**MOVES['sets'][_plan['base']]['moves'], **_plan['moves']}
+        _merged = {**MOVES['sets'][_plan['base']]['moves'], **_plan['moves']}
+        _plan['moves'] = {_name: _entry for _name, _entry in _merged.items() if _entry}      # null: Jedi Academy's own frames
 # {first word of a clip's name: the body for whose legs it was made}; all other clips were made for people
 MADE_FOR = {'yoda': 'yoda', 'grievous': 'grievous', 'gbguard': 'grievous'}
 PEOPLE = 'anakin'              # a body of the size of people
@@ -163,7 +164,7 @@ class Fighter:
         self.mover = ja_clips.Mover(self.rest, self.hilts, self._grips())
         self.base_pose = self.humanoid.file.base.copy()
         self.base_pose[:, :, 3] = self.rest.joints
-        self.clips, self._flesh = {}, None
+        self.clips, self.whole, self._flesh = {}, {}, None
         wearer = next((body for body in self.bodies if ja_cape.wears(Skeleton(native.body_mesh(game, body).bones))), None)
         self.cape = ja_cape.Cape(self, wearer) if wearer else None
 
@@ -217,9 +218,19 @@ class Fighter:
 
     def convert(self, clip, low=False):
         """A clip on the humanoid. low: without the height of its flights, for moves that the controller lifts."""
-        if (clip, low) in self.clips:
-            return self.clips[clip, low]
-        pose, out = self.pose(clip), Clip()
+        if (clip, low) not in self.clips:
+            self.clips[clip, low] = self._converted(clip, low)
+        return self.clips[clip, low]
+
+    def fine(self, clip, low, first, end):
+        """[2 * (end - first) + 1, bones, 3, 4]: a piece of a clip with every tick of the original. A quick blade turns by 50 degrees and
+        more from one picture of `convert` to the next, and what it does between the two cannot be guessed."""
+        if (clip, low) not in self.whole:
+            self.whole[clip, low] = self._converted(clip, low, np.arange(0, STEP * len(self.convert(clip, low).frames) - 1)).final
+        return self.whole[clip, low][STEP * first:STEP * end + 1]
+
+    def _converted(self, clip, low, ticks=None):
+        pose, out = self.pose(clip, ticks), Clip()
         moves = self.mover.moves(pose)
         track = ja_root.way(pose)
         height = lambda bone, point: moves[:, bone][:, 2, :3] @ self.rest.bind[point] + moves[:, bone][:, 2, 3]
@@ -244,7 +255,6 @@ class Fighter:
         out.final = self.unpacked(out.frames)
         out.errors = self.mover.compare(moves, weapons, out.final)
         out.hands = ''.join(sorted(weapons))
-        self.clips[clip, low] = out
         return out
 
     def flesh(self):
@@ -372,6 +382,8 @@ def numbers_line(name, first, count, loop, rate):
 FLOW = 60.0                    # pictures a second of the moves with the lightsaber
 SWORDPLAY = re.compile(r'BOTH_[A-Z][1-7]_(?!SPECIAL|STAB|SOUL|KICK|FATAL)[SBTLRF_0-9]')
 
+FINE = re.compile(r'BOTH_A[1-7]_[TBLR_]+$')      # the strokes; what comes before and after them: ja_blend.from_the_stance
+
 
 def pictures(name, line):
     """How many pictures a move with the lightsaber gets. line: its (first, count, loop, rate) in Jedi Academy, whose game goes
@@ -446,9 +458,16 @@ def build_set(fighter, write, progress=print):
             more(name, ghoul2.pack_frames(fighter.humanoid.parents, taken), int(count), int(loop), float(rate))
             ways += root_entry(name, entry, clip, first, end)
             continue
-        frames = smooth(name, fitted.get(name), clip.final[first:end + 1], float(line.split()[4])) if not entry.get('loop') else None
+        rate = float(line.split()[4])
+        final, given = clip.final[first:end + 1], fitted.get(name)
+        if given is not None:
+            rate *= len(given) / (end - first + 1)
+        elif FINE.match(name) and not entry.get('loop') and end > first:
+            final = fighter.fine(entry['clip'], bool(entry.get('lifted')), first, end)
+            rate *= len(final) / (end - first + 1)
+        frames = smooth(name, given, final, rate) if not entry.get('loop') else None
         if frames is None and name in stock and SWORDPLAY.match(name) and end - first > 1 and not entry.get('loop') and not entry.get('free'):
-            frames = clip.frames[first:end + 1]
+            frames = ghoul2.pack_frames(fighter.humanoid.parents, final)
         if frames is not None:
             count, loop, rate = line.split()[2:5]
             count, rate = int(count), float(rate)
