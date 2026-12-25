@@ -14,7 +14,7 @@ from collections import namedtuple
 
 import numpy as np
 
-from . import ja, ja_match, ja_rest, ja_root, native
+from . import ja, ja_map, ja_match, ja_rest, ja_root, native
 
 QUARTERS = ('T__B_', '_L__R', '_R__L', 'TL_BR', 'BR_TL', 'TR_BL', 'BL_TR')      # the seven swings: from where to where
 SLOWEST, QUICKEST = 1.7, 0.5    # a piece may be stretched or pressed so far to the length JA needs
@@ -23,7 +23,10 @@ FAR = 42.0                      # units: a piece whose blade is farther from JA'
 STEP = 20.0                     # units: a longer way during a swing counts against the piece
 GESTURES = re.compile(r'BOTH_(PAIN|DEATH_LYING|MINDTRICK|CHOKE|FORCE_?(PUSH|PULL|GRIP|LIGHTNING|2HANDED|HEAL|RAGE|DRAIN|ABSORB|PROTECT))')       # they must not push the player
 HELD = re.compile(r'BOTH_(FORCE_GETUP|VICTORY|SHOWOFF|\w*TAUNT)')      # the engine holds them without saying how far they are: no way can go with them
+STROKES = re.compile(r'BOTH_([ABDT][1-5]_[TBLR_]+$|S[1-5]_S\d_[TBLR_]+$|R[1-5]_[TBLR_]+_S\d$)')      # one lightsaber: swings, wind-ups, ends, links
 NEAR = 48.0                     # units: so far a body may step out of the player's box and come back
+FAR_STROKES = 56.0              # the same for a fighter who has only the strokes that his set names
+SIGNED = 0.55                   # factor on the distance of his strong strokes in the strong styles
 FAR_UNIQUE = 90.0               # the same for the own strokes of a fighter with a way of his own ("unique" in ja_moves.json)
 VARIED = 8.0                    # units that such a stroke may be farther away for each other one out of the same clip
 NO_SWINGS = re.compile(r'atkdf|grapple|trip|kick|rndhse|valor_superpush|decaplunge|test')      # decaplunge: ends with the blade in somebody on the ground
@@ -154,6 +157,8 @@ OWN = {
     'dooku': [('A2_SPECIAL', 'atk_focus_whirlwind', {}, 'his whirlwind'), ('A3_SPECIAL', 'atk_focus_groundblast', {}, 'his blow into the ground')],
     'mace': [('A3_SPECIAL', 'atk_ssl', {}, 'the longest of his strokes, with a leap'),
              ('FORCELEAP2_T__B_', 'atk_special1', {'lifted': True, 'physics': True}, 'his own leap attack; it hardly leaves the ground, so Jedi Academy makes the leap')],
+    'chancellor': [('A1_SPECIAL', 'anakin:atk_fury_lunge', {}, 'the spinning leap with which he opens the fight in his office'),
+                   ('A3_SPECIAL', 'dooku:atk_sse2', {}, 'the turn with the back to the enemy that ends his combos')],
     'cin': [('A2_SPECIAL', 'atk_valor_speedstrikes', {}, 'his row of quick strokes'), ('A3_SPECIAL', 'mace:atk_ssl', {}, 'the longest of his strokes, with a leap')],
     'vader': [('A2_SPECIAL', 'atk_valor', {}, 'his own great attack')],
     'serra': [('SABERDUAL_STANCE', 'nav_idle', {'loop': True}, GUARD), ('RUN_DUAL', 'nav_run', {'loop': True, 'steps': True, 'physics': True, 'pace': RUN}, 'the run'),
@@ -239,10 +244,14 @@ class Chooser:
         """tracks: {clip: Track}    stock: animation.cfg of Jedi Academy    paths(names): {name: way of the blades there}
         size: of the fighter against a human, for the limit FAR"""
         self.name, self.tracks, self.stock, self.paths = name, tracks, stock, paths
-        self.like = ja.MOVES['sets'].get(name, {}).get('like', name)
+        plan = ja.MOVES['sets'].get(name, {})
+        self.like = plan.get('like', plan.get('base', name))
+        self.strokes = plan.get('strokes')                                      # the clips of all his strokes, if he takes no others
         self.unique = ja.MOVES['sets'].get(name, {}).get('unique', False)      # his own strokes, however far from JA's
+        self.strong = plan.get('strong', ())                                    # those that Jedi Academy's strong styles prefer
+        self.fixed = plan.get('fixed', {})                                      # {swing: the only clip for it}
         self.moves, self.used, self.notes = {}, set(), []
-        self.far = FAR * max(size, 1)
+        self.far = (FAR_STROKES if self.strokes else FAR) * max(size, 1)
         self.plunged = {}                              # {clip: how many pictures up to each one hold a blade in the floor}
 
     def seconds(self, name):
@@ -299,13 +308,17 @@ class Chooser:
 
     def swings(self, style, hands):
         clips = self.grounded(re.compile('_atk_|chopper|dash_attack'), NO_SWINGS, both=len(hands) > 1)
+        if self.strokes:
+            clips = {clip: path for clip, path in clips.items() if clip in self.strokes}
         if self.unique:
             clips = {clip: path for clip, path in clips.items() if clip.split('_')[0] in OWN_CLIPS[self.like]}
         names = ['BOTH_A%d_%s' % (style, quarters) for quarters in QUARTERS]
         ways, lists = self.paths(names), {}
         for name, quarters in zip(names, QUARTERS):
-            lists[quarters] = [found for found in ja_match.search(ways[name], self.seconds(name), clips, hands, prefer=self.leaping(name) if self.unique else self.of_family(style), **LENGTHS)
-                               if found.away <= (FAR_UNIQUE if self.unique else self.far)][:12]
+            only = self.fixed.get(name)
+            among = {only: clips[only]} if only else clips
+            lists[quarters] = [found for found in ja_match.search(ways[name], self.seconds(name), among, hands, prefer=self.leaping(name) if self.unique else self.of_family(style), **LENGTHS)
+                               if only or found.away <= (FAR_UNIQUE if self.unique else self.far)][:12]
             if not lists[quarters]:
                 self.notes.append('%s keeps its frames' % name)
         for quarters, best in self.phrased(lists).items():
@@ -320,6 +333,7 @@ class Chooser:
         def prefer(clip, first, last):
             family = OWN_FAMILY if families[0].search(clip) else NEXT_FAMILY if families[1].search(clip) else 1
             own = 1 if clip.split('_')[0] in OWN_CLIPS[self.like] else STRANGER
+            own *= SIGNED if style in (3, 4) and clip in self.strong else 1
             return self.preferred(clip, first, last) * family * own * np.where(self.plunges(clip, first, last), 1e4, 1)
         return prefer
 
@@ -470,6 +484,13 @@ class Chooser:
         """The rows of the fighter. What only his own body cannot do stays allowed for people."""
         return [row for row in OWN.get(self.like, []) if self.like == self.name or row[2] is not None]
 
+    def strokes_only(self):
+        """For a set with a base: strokes and what belongs to them. A stroke without a match keeps the frames of Jedi Academy."""
+        for style in (1, 2, 3, 4, 5):
+            self.swings(style, (0,))
+        self.table([row for row in OWN.get(self.name, [])])
+        return {name: self.moves.get(name) for name in sorted({*self.moves, *(name for name in self.stock if STROKES.match(name))})}
+
     def choose(self):
         for style in (1, 2, 3, 4, 5):
             self.swings(style, (0,))
@@ -508,6 +529,11 @@ def size(fighter):
     return (fighter.rest.joints[head][2] + 24) / (fighter.humanoid.joint('cranium')[2] + 24)
 
 
+def _raw(name):
+    """A set as it stands in the file, without what its base adds."""
+    return ja_map.packaged('ja_moves.json')['sets'][name]
+
+
 def main(game_folder, base_folder, *names):
     from .game import Game
     with Game(game_folder, os.environ.get('ROTS_CACHE')) as game:
@@ -516,7 +542,16 @@ def main(game_folder, base_folder, *names):
         for name in names or sets:
             plan, fighter = sets[name], ja.Fighter(game, base, name, humanoid)
             chooser = Chooser(name, tracks(fighter), stock, stock_paths(fighter, stock), size(fighter))
-            plan['moves'] = chooser.choose()
+            if 'base' in plan:                          # only what differs from the base goes into the file
+                if not chooser.strokes:
+                    continue
+                kept = {move: entry for move, entry in _raw(name)['moves'].items() if not STROKES.match(move)}
+                plan['moves'] = dict(sorted({**kept, **chooser.strokes_only()}.items()))
+            else:
+                plan['moves'] = chooser.choose()
+            for other, one in sets.items():
+                if 'base' in one and other != name:
+                    one['moves'] = _raw(other)['moves']
             print('\n'.join(['%s: %d moves' % (name, len(plan['moves']))] + ['  ' + note for note in chooser.notes]))
     with open(os.path.join(os.path.dirname(__file__), 'profiles', 'ja_moves.json'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(written(sets))

@@ -243,6 +243,10 @@ class Joiner:
         size = np.linalg.norm(apart, axis=-1, keepdims=True)
         own[..., :3] = turns_of(apart * np.minimum(1, KEPT / np.maximum(size, 1e-9))) @ old[..., :3]
         out = self._together(own)
+        for tag in (self.number['lhang_tag_bone'], self.number['rhang_tag_bone']):      # the small turns of all joints of an arm add up:
+            grip = out[:, tag, :, :3] @ self.base[tag, :, 3] + out[:, tag, :, 3]        # a weapon keeps the direction it had
+            out[:, tag, :, :3] = start[:, tag, :, :3]
+            out[:, tag, :, 3] = grip - out[:, tag, :, :3] @ self.base[tag, :, 3]        # and stays in the hand
         out[0], out[-1] = start[0], start[-1]
         return out
 
@@ -533,12 +537,12 @@ def from_the_stance(beside):
         first, end = beside.piece(entry, clip)
         if not kind or entry.get('back') or end - first < 2:
             continue
-        final = np.asarray(clip.final[first:end + 1], float)
+        final = beside.fighter.fine(entry['clip'], bool(entry.get('lifted')), first, end)      # every tick: two for a picture
         rates = [beside.seconds(name) / beside.seconds(stroke) if stroke in beside.moves and stroke in beside.stock and follows else 1.0
                  for (stroke, _), follows in zip(neighbours(name), (kind.group(1) != 'S', kind.group(1) != 'R'))]
-        times[name] = paced(len(final), *rates)
-        final = beside.joiner.at_times(final, times[name])
-        part = min(EASE / (beside.seconds(name) * (len(final) - 1)), 0.9)
+        times[name] = paced(end - first + 1, *rates)
+        final = beside.joiner.at_times(final, paced(len(final), *rates))
+        part = min(EASE / (beside.seconds(name) * (end - first)), 0.9)
         if kind.group(1) != 'T':
             final = beside.joiner.eased(final, beside.stance(name), part, kind.group(1) == 'S')
         out[name] = beside.finished(name, final)

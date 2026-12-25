@@ -46,6 +46,9 @@ it takes. What was chosen, and why, stands in `profiles/ja_moves.json`; `python 
 * **Strokes, parries and what follows them** are chosen by measuring. The way of the blade in Jedi Academy is compared with every piece of
   every fitting clip. The fighter's own clips come first, then those of related fighters. A piece whose blade is more than 42 units away on
   average is no match.
+* **The Chancellor** has a set that names its strokes (`strokes` in `ja_moves.json`): only those of his moves on the original skeleton count,
+  Jedi Academy's strong styles prefer his strong ones (`strong`), and the overhead blow of these styles is the delayed smash (`fixed`).
+  All other moves are those of Cin Drallig's set.
 * **Everything else** (standing, walking, jumps, Force powers, falls, deaths) is named in a table in `ja_choose.py`.
 * **Length.** Jedi Academy decides how long a move takes, and that stays so. A piece may be slowed down to 1.7 times or pressed to half of
   its length; otherwise the move keeps Jedi Academy's frames.
@@ -122,6 +125,9 @@ degree, the rounding of the file). Only the following is touched. Moves of the l
   little faster or slower towards the stroke, so that the speed is the same at the seam (`ja_blend.paced`); the poses stay.
 * Where Jedi Academy's own wind-ups and transitions stand between strokes of the original, they are bent to them (`Joiner.flowing`).
 * Where a joint changes its speed too suddenly, the pictures there are softened, no joint by more than 6 degrees (`Joiner.soften`).
+  The weapon keeps the direction it has in the original.
+* Strokes, wind-ups and returns are made from all 60 pictures a second of the original (`Fighter.fine`), because a quick blade turns by 50
+  degrees and more in a thirtieth of a second. All other moves use every second picture.
 * Who stands or goes and would drag the point of the blade over the floor holds the weapon up to 8 degrees flatter in the hand
   (`ja_floor.tilt_blades`). Hand, arm and body do not change.
 

@@ -209,6 +209,10 @@ class GettingUp(unittest.TestCase):
         np.testing.assert_array_equal(made[[0, -1]], final[[0, -1]])
         jolt = lambda some: max(np.linalg.norm(np.diff(self.at(some, bone), 2, 0), axis=-1).max() for bone in ('rhand', 'lhand', 'cranium', 'rtalus', 'ltalus'))
         self.assertLess(jolt(made), 0.7 * jolt(final))
+        tag = self.joiner.number['rhang_tag_bone']                                      # the weapon points where it did
+        np.testing.assert_allclose(made[:, tag, :, :3], final[:, tag, :, :3], atol=1e-6)
+        apart = lambda some: np.linalg.norm(self.at(some, 'rhang_tag_bone') - self.at(some, 'rhand'), axis=-1)       # and stays in the hand
+        np.testing.assert_allclose(apart(made), apart(final), atol=1e-3)
 
     def test_an_arm_is_raised_in_its_joints(self):
         final = np.repeat(bent(self.humanoid, 5, 20)[None], 3, 0)
