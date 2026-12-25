@@ -331,6 +331,7 @@ visual swtor_vigilant_thrust
 	sound			caster "Play_ability_jediknight_vigilantslash_build_whoosh"
 	sound			caster "Play_weapon_melee_righthand_swing_normal" 480
 	sound			release "Play_ability_jediknight_vigilantslash_hit"
+	sound			impact "Play_ability_sithwarrior_viciousslash_hit_hard"
 }
 
 ability swtor_blade_storm
@@ -451,6 +452,7 @@ visual swtor_force_exhaustion
 	end				"abilities/jedi_knight/jk_exhaustion_target_crush_tick"
 	stop			end 2000
 	sound			release "Play_ability_jediknight_forceexhaustion_cast"
+	sound			impact "Play_ability_general_forcedark_subtleslowgripTEMP"
 	hand			left
 }
 

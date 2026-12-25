@@ -91,6 +91,7 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 	int					shieldSound, stunAnim;
 	int					parried, lastMove;	// when he last parried or was parried, 0 = never, or used since
 	int					pulse, struck, thorns;	// when his ward last showed, counted a hit, hurt somebody
+	int				flies;					// until when a leap of his lasts: it is pulled down harder than a jump
 } expEnt_t;
 
 #define MAX_CASTS			192
@@ -108,7 +109,9 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 #define HIT_EVERY			300				// hits of a ward that counts them
 #define GROUND_ECHOES		8				// with each tick of what is on the ground
 #define STRIDE_GAP			64.0f			// from middle to middle, beside somebody
-#define LEAP_MAX			900.0f			// units a second, over the ground and upwards
+#define LEAP_MAX			900.0f			// units a second over the ground
+#define LEAP_RISE			1100.0f
+#define LEAP_PULL			2.2f			// a leap rises and falls so much faster than a jump: as much higher in the same time, so the blow still meets its animation
 #define LEAP_UP				256.0f			// so much higher or lower than he may the other one stand
 #define STRIKE_MORE			32.0f			// a blow of the saber reaches so much farther than the range at which it begins
 #define THORNS_REACH		1240.0f			// SWTOR's 4.0 units
@@ -789,6 +792,23 @@ void ExpForce_Speed( gentity_t *ent )
 		}
 		ent->client->ps.speed = ent->client->ps.speed * left / 100;
 	}
+}
+
+/* ps.gravity goes to the client as well, so his own picture of a leap agrees with this one */
+void ExpForce_Gravity( gentity_t *ent )
+{
+	expEnt_t *e = &ents[ent->s.number];
+
+	if ( e->flies <= level.time || !ent->client )
+	{
+		return;
+	}
+	if ( ent->client->ps.groundEntityNum != ENTITYNUM_NONE )
+	{	// down again
+		e->flies = 0;
+		return;
+	}
+	ent->client->ps.gravity *= LEAP_PULL;
 }
 
 /* the cast that left it on him, while it is shown */
@@ -2471,7 +2491,12 @@ static qboolean TakeOff( gentity_t *self, int ms, float up )
 	{
 		return qfalse;
 	}
-	ps->velocity[2] = Com_Clamp( 0.0f, LEAP_MAX, up / t + 0.5f * ps->gravity * t );
+	if ( ents[self->s.number].flies <= level.time )
+	{
+		ps->gravity *= LEAP_PULL;				// (from the next command on ExpForce_Gravity does it)
+	}
+	ents[self->s.number].flies = level.time + ms;
+	ps->velocity[2] = Com_Clamp( 0.0f, LEAP_RISE, up / t + 0.5f * ps->gravity * t );
 	ps->fd.forceJumpZStart = ps->origin[2];		// (he may come down lower than he began, and is not hurt)
 	ps->groundEntityNum = ENTITYNUM_NONE;
 	return qtrue;

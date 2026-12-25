@@ -29,6 +29,7 @@ qboolean	CG_SwtorFx_Alive( int handle );
 void		CG_SwtorFx_Move( int handle, qboolean target, const swfxAnchor_t *to );
 void		CG_SwtorFx_EntityGone( int entity );			// stops what hangs on it
 void		CG_SwtorFx_Frame( void );						// once per frame, after the players have their poses and before the effects are drawn
+void		CG_SwtorFx_Blade( int entity, int saber, int blade, const vec3_t base, const vec3_t dir, const vec3_t side );	// a blade as it is drawn in this frame; side is square to dir
 void		CG_SwtorFx_Reset( void );						// map start, map_restart, shutdown
 void		CG_SwtorFxRunner_f( void );						// the command fx_swtor_runner
 

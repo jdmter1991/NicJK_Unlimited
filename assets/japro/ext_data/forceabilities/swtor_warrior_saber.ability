@@ -52,8 +52,10 @@ visual swtor_ravage
 	sound			caster "Play_ability_sithwarrior_sunderingassault_quickcharge"
 	sound			caster "Play_abl_sw_ravage_swing_light" 100
 	sound			caster "Play_abl_sw_ravage_swing_light" 390
+	sound			caster "Play_ability_sithwarrior_sunderingassault_medium" 533
 	sound			caster "Play_abl_sw_ravage_spin" 800
 	sound			caster "Play_abl_sw_ravage_swing_heavy" 1050
+	sound			caster "Play_ability_sithwarrior_sunderingassault_medium" 1200
 	sound			impact "Play_abl_sw_ravage_impact_heavy"
 }
 
@@ -273,6 +275,7 @@ visual swtor_impale
 	impact			"abilities/sith_warrior/sw_impale_impact_01"
 	also			caster "abilities/all/all_dynamic_saber_hiltflare_01" target
 	sound			caster "Play_ability_sithwarrior_impale_mediumgrip"
+	sound			caster "Play_ability_jediknight_forceleap_leap"
 	sound			caster "Play_abl_sw_ravage_swing_heavy" 290
 	sound			impact "Play_ability_sithwarrior_impale_impact"
 }
@@ -387,6 +390,7 @@ visual swtor_vengeful_slam
 	sound			caster "Play_ability_sithwarrior_smash_lightsaber_trail"
 	sound			caster "Play_weapon_melee_righthand_swing_normal" 480
 	sound			release "Play_ability_sithwarrior_vengefulslash_hit"
+	sound			impact "Play_ability_sithwarrior_viciousslash_hit_hard"
 }
 
 ability swtor_dual_saber_throw

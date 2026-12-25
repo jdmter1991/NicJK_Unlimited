@@ -20,6 +20,9 @@ static const swfxBone_t swfxBones[] = {
 	{ "leftweapon", "lhand", { 2.19f, 1.79f, 0.26f }, { { 0.206f, -0.923f, 0.325f }, { 0.945f, 0.274f, 0.178f }, { -0.254f, 0.270f, 0.929f } } },
 	{ "vfx_hand_right", "rhand", { 1.72f, 0.03f, 0.50f }, { { 0.968f, -0.169f, 0.186f }, { 0.200f, 0.072f, -0.977f }, { 0.152f, 0.983f, 0.103f } } },
 	{ "rightweapon", "rhand", { 2.31f, -1.56f, 0.50f }, { { -0.147f, -0.984f, -0.104f }, { 0.968f, -0.164f, 0.189f }, { -0.203f, -0.073f, 0.976f } } },
+	// a lightsaber's own point, while no blade is drawn: at the emitter, y along the blade (the same on 324 sabers of SWTOR)
+	{ "fx_saber", "rhand", { 3.37f, -1.18f, -4.57f }, { { -0.147f, -0.984f, -0.104f }, { 0.203f, 0.073f, -0.976f }, { 0.968f, -0.164f, 0.189f } } },
+	{ "fx_saber_02", "lhand", { 3.51f, 0.39f, -4.57f }, { { 0.206f, -0.923f, 0.325f }, { 0.254f, -0.270f, -0.929f }, { 0.945f, 0.274f, 0.178f } } },
 	{ "vfx_hand_left", "lhand", { 1.70f, 0.21f, 0.58f }, { { 0.943f, 0.279f, 0.179f }, { -0.256f, 0.268f, 0.929f }, { 0.211f, -0.922f, 0.324f } } },
 	{ "vfx_elbow_left", "lradius", { 0.09f, -0.08f, 0.04f }, { { 1.000f, 0.005f, 0.008f }, { 0.007f, -0.947f, -0.321f }, { 0.005f, 0.321f, -0.947f } } },
 	{ "vfx_head", "cranium", { 1.67f, -0.05f, -0.77f }, { { 0.991f, -0.017f, -0.136f }, { -0.017f, -1.000f, 0.000f }, { -0.136f, 0.002f, -0.991f } } },
@@ -91,7 +94,7 @@ static const char *swfxLike[][2] = {
 	{ "leftankle", "vfx_foot_left" }, { "rightankle", "vfx_foot_right" }, { "neck", "vfx_neck" }, { "neck1", "vfx_neck" },
 	{ "rootspine", "pelvis" }, { "fx_chest", "vfx_chest" },
 	// points of weapons, when a figure is asked for them
-	{ "fx_saber", "rightweapon" }, { "fx_saber_01", "rightweapon" }, { "fx_saber01", "rightweapon" }, { "fx_saber_02", "leftweapon" }, { "fx_saber02", "leftweapon" },
+	{ "fx_saber_01", "fx_saber" }, { "fx_saber01", "fx_saber" }, { "fx_saber02", "fx_saber_02" },
 	{ "fx_clash", "vfx_aim01" },
 };
 
@@ -335,12 +338,47 @@ static qboolean CG_SwtorFx_StandInPlace( centity_t *cent, int row, int bolt, vec
 	return qtrue;
 }
 
+// ---------------------------------------------------------------- the blades
+// What hangs on a lightsaber is where the game draws its blade in this very frame: CG_AddSaberBlade tells it, in the hand and thrown.
+#define SWFX_BLADES	3							// of each hand that are kept
+typedef struct swfxBlade_s {
+	int			time;							// of the frame that drew it
+	vec3_t		base, dir, side;
+} swfxBlade_t;
+static swfxBlade_t	swfxBlades[MAX_GENTITIES][MAX_SABERS][SWFX_BLADES];
+
+void CG_SwtorFx_Blade( int entity, int saber, int blade, const vec3_t base, const vec3_t dir, const vec3_t side ) {
+	swfxBlade_t	*b;
+	if ( entity < 0 || entity >= MAX_GENTITIES || saber < 0 || saber >= MAX_SABERS || blade < 0 || blade >= SWFX_BLADES ) return;
+	b = &swfxBlades[entity][saber][blade];
+	b->time = cg.time;
+	VectorCopy( base, b->base );
+	VectorCopy( dir, b->dir );
+	VectorCopy( side, b->side );
+}
+
+// fx_saber is the first blade; fx_saber_02 the other end of a staff, else the saber in the left hand
+static qboolean CG_SwtorFx_BladePlace( const centity_t *cent, const char *name, vec3_t origin, matrix3_t axis ) {
+	const swfxBlade_t	*mine = swfxBlades[cent->currentState.number][0], *b = &mine[0];
+
+	if ( Q_stricmpn( name, "fx_saber", 8 ) ) return qfalse;
+	if ( name[8] ) b = mine[1].time == cg.time ? &mine[1] : &swfxBlades[cent->currentState.number][1][0];
+	if ( !cg.time || b->time != cg.time ) return qfalse;
+	VectorCopy( b->base, origin );
+	VectorCopy( b->dir, axis[1] );
+	VectorMA( b->side, -DotProduct( b->side, b->dir ), b->dir, axis[0] );
+	if ( VectorNormalize( axis[0] ) < 0.1f ) PerpendicularVector( axis[0], axis[1] );
+	CrossProduct( axis[0], axis[1], axis[2] );
+	return qtrue;
+}
+
 static qboolean CG_SwtorFx_BoltPlace( centity_t *cent, int row, int bolt, vec3_t origin, matrix3_t axis ) {
 	const swfxBone_t	*b = &swfxBones[row];
 	mdxaBone_t			m;
 	vec3_t				c[3];
 	int					i, k;
 
+	if ( CG_SwtorFx_BladePlace( cent, b->name, origin, axis ) ) return qtrue;
 	if ( bolt < 0 || ( bolt & SWFX_STAND_IN ) ) return CG_SwtorFx_StandInPlace( cent, row, bolt, origin, axis );
 	if ( !trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt, &m, cent->turAngles, cent->lerpOrigin, cg.time, cgs.gameModels, cent->modelScale ) ) {
 		return qfalse;
@@ -527,6 +565,7 @@ void CG_SwtorFx_Reset( void ) {
 		if ( swfxSlots[i].inst && CG_SwtorFx_Engine() ) trap->ext.SWTORFX_Stop( swfxSlots[i].inst, qtrue );
 	}
 	memset( swfxSlots, 0, sizeof( swfxSlots ) );
+	memset( swfxBlades, 0, sizeof( swfxBlades ) );
 	swfxAliases = -1;
 }
 

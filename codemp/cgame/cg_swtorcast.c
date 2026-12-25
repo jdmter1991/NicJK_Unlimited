@@ -213,6 +213,7 @@ typedef struct swCast_s {
 	int				frame;			// when its entity was last there
 	int				anims[3];		// the game's animations that stand in for the clips, -1 = none
 	int				hand;			// EFH_..., of the ability
+	qboolean		whole;			// a blow, a leap or a lunge: the clip has his legs too, also in the air
 	qboolean		channel, timed;	// timed: its strike comes at a moment that is known, the clip has to meet it
 	qboolean		started;
 	int				start, strike, ended;	// ended: the channel's end, 0 = not yet
@@ -609,6 +610,9 @@ static qboolean StandsIn( const swCast_t *c, int anim )
 	return ( anim >= 0 && ( anim == c->anims[0] || anim == c->anims[1] || anim == c->anims[2] ) ) ? qtrue : qfalse;
 }
 
+qboolean PM_RunningAnim( int anim );
+qboolean PM_WalkingAnim( int anim );
+
 static qboolean MayDraw( const swCast_t *c, const centity_t *cent, int num )
 {
 	const entityState_t *es = &cent->currentState;
@@ -659,8 +663,9 @@ static qboolean Draw( swCast_t *c, int num, qboolean holds )
 			SetClip( cent, "Motion", &clip[part], at, rate, blend );
 		}
 	}
-	if ( StandsIn( c, cent->currentState.legsAnim ) && cent->pe.legs.animationNumber == cent->currentState.legsAnim )
-	{	// he stands: the server gives it to his legs as well
+	if ( cent->pe.legs.animationNumber == cent->currentState.legsAnim && ( StandsIn( c, cent->currentState.legsAnim )
+		|| ( c->whole && !holds && !PM_RunningAnim( cent->currentState.legsAnim ) && !PM_WalkingAnim( cent->currentState.legsAnim ) ) ) )
+	{	// he stands: the server gives it to his legs as well. In a leap it gives them the game's jump, and that is not SWTOR's move. Who runs by his keys goes on running
 		SetClip( cent, "model_root", &clip[part], at, rate, c->onLegs ? JOIN : TAKE_UP );
 		c->onLegs = qtrue;
 	}
@@ -738,6 +743,7 @@ static void Times( swCast_t *c, const entityState_t *es, const expForceDef_t *d 
 
 	c->channel = d->kind == EFK_CHANNEL ? qtrue : qfalse;
 	c->hand = d->animHand;
+	c->whole = ( d->saber == EFR_STRIKE || d->leap || d->jumpMs || d->step ) ? qtrue : qfalse;
 	memcpy( c->anims, d->anims, sizeof( c->anims ) );
 	switch ( es->eventParm )
 	{

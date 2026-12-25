@@ -339,6 +339,7 @@ qboolean	ExpForce_HasStatus( const struct gentity_s *ent, expStatusKind_t kind )
 qboolean	ExpForce_HasOver( const struct gentity_s *ent, const expForceDef_t *def );		// what this power does over time runs on him
 qboolean	ExpForce_ShieldReady( const struct gentity_s *ent );							// he may get one
 qboolean	ExpForce_Held( const struct gentity_s *ent );									// stunned
+void		ExpForce_Gravity( struct gentity_s *ent );									// a leap is pulled down harder than a jump
 void		ExpForce_Speed( struct gentity_s *ent );										// the speed that his state leaves him
 int			ExpForce_Absorb( struct gentity_s *targ, struct gentity_s *attacker, int take, int dflags, int mod );	// what his ward and his shield leave of the damage
 qboolean	ExpForce_Repels( struct gentity_s *targ, struct gentity_s *attacker );			// a blade of the attacker touches him: it bounces off
