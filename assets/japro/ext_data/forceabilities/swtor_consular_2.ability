@@ -1353,7 +1353,7 @@ ability swtor_resilience
 {
 	name			"Resilience"
 	source			"abl.jedi_consular.resilience" 16141139775475806356
-	provenance		"plus 200 percent chance to resist Force and tech attacks for 3 s: that is all of them"
+	provenance		"the record also adds 200 to the resistance against both non-weapon attack kinds, lasting 3 s: nothing gets through"
 	visual			swtor_resilience
 
 	kind			instant

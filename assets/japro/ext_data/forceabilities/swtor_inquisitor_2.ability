@@ -1233,7 +1233,7 @@ ability swtor_force_shroud
 {
 	name			"Force Shroud"
 	source			"abl.sith_inquisitor.force_shroud" 16141119194759850976
-	provenance		"plus 200 percent chance to resist Force and tech attacks for 3 s: that is all of them"
+	provenance		"the record also adds 200 to the resistance against both non-weapon attack kinds, lasting 3 s: nothing gets through"
 	visual			swtor_force_shroud
 
 	kind			instant
