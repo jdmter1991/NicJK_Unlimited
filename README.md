@@ -148,11 +148,11 @@ All code for it was written for NicJK, except the table named below. Its list of
 | *Star Wars: The Old Republic* (BioWare, Broadsword) | Its files, read from the author's own installation | Not here in any part |
 | [ww2ogg](https://github.com/hcs64/ww2ogg) by hcs64 | The table of codebooks for the game's sounds | BSD-3-Clause, licence beside the file |
 | [Vorbis I specification](https://xiph.org/vorbis/doc/Vorbis_I_spec.html), Xiph.Org | Reading the sounds | Facts only |
-| lookup3 by Bob Jenkins | The hash of the game's file names | Public domain |
+| [lookup3](https://burtleburtle.net/bob/c/lookup3.c) by Bob Jenkins | The hash of the game's file names | Public domain |
 | [Jedipedia](https://swtor.jedipedia.net/) | Looking up powers and file names | Facts only |
-| SWTOR Slicers' add-on for Blender | Facts about the file formats | GPL-3.0, so none of its code is here |
+| [SWTOR Slicers](https://github.com/SWTOR-Slicers)' add-on for Blender | Facts about the file formats | GPL-3.0, so none of its code is here |
 | PugTools and GomLib | Facts about the game's data | None given, so none of their code is here |
-| Durasteel Studio by Mauii | Exports of character models for our own tests | Private; none of its code is here |
+| Durasteel Studio by Mauii | Measuring and checking our own tools | Private; none of its code is here, and it is not needed |
 
 The tools are written in [Python](https://www.python.org/) with [NumPy](https://numpy.org/), [Pillow](https://python-pillow.org/) and [zstandard](https://github.com/indygreg/python-zstandard).
 
