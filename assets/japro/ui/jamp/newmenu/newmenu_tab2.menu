@@ -12,7 +12,7 @@
 #define ROW_FORCEKEY(pageName, rowNumber) \
     itemDef \
     { \
-        name                pageName##_forcekey_name \
+        name                rots_forcekey_name \
         group               pageName \
         rect                BODY_FULL_X BODY_ROW_##rowNumber##_Y BODY_FULL_W BODY_ROW_H \
         style               WINDOW_STYLE_EMPTY \

@@ -61,7 +61,7 @@ NicJK is complete without these two games. Two groups of options need parts of t
 3. It looks for both games. If it does not find one, drag the folder or the `.iso` into its window. Press Enter to go on without it.
 4. Wait until it says "Ready", then start NicJK. The packages are in `GameData/nicjk`.
 
-The Revenge of the Sith half took 17 minutes on a PC with 8 logical processors and 16 GB of memory. It needs about 6 GB of free space while it works and leaves about 340 MB. The games are only read, never changed. On Linux and macOS: `python3 nicjk_packs.py --rots PLACE --swtor FOLDER`.
+On a PC with 8 logical processors and 16 GB of memory it took 17 minutes for Revenge of the Sith and 6 more for The Old Republic. It needs about 6 GB of free space while it works, and the finished packages take about 670 MB. The games are only read, never changed. On Linux and macOS: `python3 nicjk_packs.py --rots PLACE --swtor FOLDER`.
 
 For a server with the Revenge of the Sith fighters, the server and its players need the same packages, and everybody makes them from a copy of their own. **Do not upload the packages or pass them on: they contain parts of the two games.** How NicJK reads the games is described in [docs/rots](docs/rots/README.md) and [docs/swtorfx.md](docs/swtorfx.md).
 

@@ -89,7 +89,7 @@ static void Name_ForceKey( void )
 {
 	char		className[64];
 	menuDef_t	*menu = Menus_FindByName( "newmenu_tab2" );
-	itemDef_t	*item = menu ? Menu_FindItemByName( menu, "newmenu_options_tab_2_page_3_forcekey_name" ) : NULL;
+	itemDef_t	*item = menu ? Menu_FindItemByName( menu, "rots_forcekey_name" ) : NULL;
 
 	if ( item )
 	{
