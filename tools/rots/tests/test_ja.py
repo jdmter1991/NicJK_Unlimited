@@ -418,6 +418,12 @@ class Profiles(unittest.TestCase):
             self.assertEqual(len(strokes), 35, name)
             self.assertGreaterEqual(sum(clip.split('_')[0] in own for clip in strokes), 20, name)
 
+    def test_no_ordinary_stroke_is_a_somersault(self):
+        for name, one in ja.MOVES['sets'].items():
+            for move, entry in one.get('moves', {}).items():
+                if entry and re.match(r'BOTH_[ASRT][1-7]_', move):
+                    self.assertNotIn('jumpslash', entry['clip'], (name, move))
+
     def test_the_words_of_the_dead(self):
         for name, plan in ja.MOVES['sets'].items():
             for move, entry in plan['moves'].items():
