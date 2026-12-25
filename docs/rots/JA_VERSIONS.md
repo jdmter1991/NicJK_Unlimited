@@ -49,6 +49,9 @@ it takes. What was chosen, and why, stands in `profiles/ja_moves.json`; `python 
 * **The Chancellor** has a set that names its strokes (`strokes` in `ja_moves.json`): only those of his moves on the original skeleton count,
   Jedi Academy's strong styles prefer his strong ones (`strong`), and the overhead blow of these styles is the delayed smash (`fixed`).
   All other moves are those of Cin Drallig's set.
+* **The Jedi whom only the computer plays** have a set each: `knight`, `sentinel` (jdsniper), `padawan`, `brute`. They have few strokes of
+  their own, which come first in all styles (`few`); what is missing is Anakin's or Obi-Wan's, as in the original.
+* Which of NicJK's characters uses which set stands in `assets/nicjk/per-model-anims-config.cfg`. The sets themselves are not part of NicJK.
 * **Everything else** (standing, walking, jumps, Force powers, falls, deaths) is named in a table in `ja_choose.py`.
 * **Length.** Jedi Academy decides how long a move takes, and that stays so. A piece may be slowed down to 1.7 times or pressed to half of
   its length; otherwise the move keeps Jedi Academy's frames.

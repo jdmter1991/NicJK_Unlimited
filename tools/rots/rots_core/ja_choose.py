@@ -52,9 +52,12 @@ PREFIXES = {
     'anakin': ['anakin', 'obi'], 'obi': ['obi', 'anakin'], 'obiold': ['oldobi', 'obiold', 'obi', 'anakin'], 'dooku': ['dooku', 'anakin', 'obi'],
     'mace': ['mace', 'anakin', 'dooku', 'obi'], 'cin': ['cin', 'obi', 'dooku', 'mace', 'anakin'], 'vader': ['vader', 'anakin', 'obi'],
     'serra': ['serra', 'obi', 'anakin'], 'yoda': ['yoda', 'anakin', 'obi'], 'grievous': ['grievous', 'gbguard', 'anakin', 'obi'],
+    # the Jedi whom only the computer plays in the original: few clips of their own, all others are Anakin's and Obi-Wan's there too
+    'knight': ['jedik', 'anakin', 'obi'], 'sentinel': ['jedis', 'jedik', 'anakin', 'obi'], 'padawan': ['jedip', 'jedik', 'serra', 'anakin', 'obi'],
+    'brute': ['jedib', 'nbrute', 'anakin', 'obi'],
 }
 # clips that show the fighter himself; the others are borrowed
-OWN_CLIPS = {name: tuple(clips[:2] if name in ('obiold', 'grievous') else clips[:1]) for name, clips in PREFIXES.items()}
+OWN_CLIPS = {name: tuple(clips[:2] if name in ('obiold', 'grievous', 'sentinel', 'padawan', 'brute') else clips[:1]) for name, clips in PREFIXES.items()}
 TWO_BLADES = ('serra', 'grievous')
 RUN, WALK, WALK_BACK, STRAFE = 230, 80, 80, 80   # units a second the feet should make; JA's own feet: 141, 37, 15, 25
 
@@ -248,6 +251,7 @@ class Chooser:
         self.like = plan.get('like', plan.get('base', name))
         self.strokes = plan.get('strokes')                                      # the clips of all his strokes, if he takes no others
         self.unique = ja.MOVES['sets'].get(name, {}).get('unique', False)      # his own strokes, however far from JA's
+        self.few = plan.get('few', False)                                       # few strokes of his own: these come first in all styles
         self.strong = plan.get('strong', ())                                    # those that Jedi Academy's strong styles prefer
         self.fixed = plan.get('fixed', {})                                      # {swing: the only clip for it}
         self.moves, self.used, self.notes = {}, set(), []
@@ -333,7 +337,7 @@ class Chooser:
         def prefer(clip, first, last):
             family = OWN_FAMILY if families[0].search(clip) else NEXT_FAMILY if families[1].search(clip) else 1
             own = 1 if clip.split('_')[0] in OWN_CLIPS[self.like] else STRANGER
-            own *= SIGNED if style in (3, 4) and clip in self.strong else 1
+            own *= SIGNED if style in (3, 4) and clip in self.strong or self.few and own == 1 else 1
             return self.preferred(clip, first, last) * family * own * np.where(self.plunges(clip, first, last), 1e4, 1)
         return prefer
 
