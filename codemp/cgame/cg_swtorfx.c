@@ -259,13 +259,90 @@ static void CG_SwtorFx_Ground( const swfxAnchor_t *a, vec3_t origin, matrix3_t a
 	VectorCopy( look[0], axis[2] );
 }
 
+// Figures with a skeleton of their own (droids, creatures, ROTS fighters) have none of the bones above. Without these an effect would end between
+// their feet. The place is that of the first bone or tag that the model has, else a point on its body: parts of its height above the ground, and to its left.
+#define SWFX_STAND_IN	0x10000
+static const struct { const char *bone, *others[4]; float up, left; } swfxStandIns[] = {
+	{ "thoracic",		{ "spine3_g", "upper_spine", "*chestg", "*torso" },		0.62f, 0 },
+	{ "cranium",		{ "head_g", "head_bone", "*head_eyes", "*head_top" },	0.92f, 0 },
+	{ "cervical",		{ "neck_g", "neck_mid", "*neckg" },						0.82f, 0 },
+	{ "lower_lumbar",	{ "spine1_g", "lower_spine", "*gutg" },					0.52f, 0 },
+	{ "pelvis",			{ "root_pelvis_g", "hip_bone" },						0.48f, 0 },
+	{ "lclavical",		{ "clav_L_g", "shoulder_L_g", "L_shoulder_bone" },		0.75f, 0.08f },
+	{ "rclavical",		{ "clav_R_g", "shoulder_R_g", "R_shoulder_bone" },		0.75f, -0.08f },
+	{ "lhumerus",		{ "shoulder_L_g", "L_upper_arm", "*shldr_l" },			0.74f, 0.12f },
+	{ "rhumerus",		{ "shoulder_R_g", "R_upper_arm", "*shldr_r" },			0.74f, -0.12f },
+	{ "lradius",		{ "elbow_L_g", "L_lower_arm", "*l_arm_elbow" },			0.6f, 0.17f },
+	{ "rradius",		{ "elbow_R_g", "R_lower_arm", "*r_arm_elbow" },			0.6f, -0.17f },
+	{ "lradiusX",		{ "forearmTwist_L_g", "wrist_L_g", "L_lower_arm" },		0.55f, 0.18f },
+	{ "rradiusX",		{ "forearmTwist_R_g", "wrist_R_g", "R_lower_arm" },		0.55f, -0.18f },
+	{ "lhand",			{ "wrist_L_g", "L_hand_bone", "*l_hand" },				0.48f, 0.2f },
+	{ "rhand",			{ "wrist_R_g", "R_hand_bone", "*r_hand" },				0.48f, -0.2f },
+	{ "lfemurYZ",		{ "hip_L_g", "L_thigh", "*hip_l" },						0.48f, 0.08f },
+	{ "rfemurYZ",		{ "hip_R_g", "R_thigh", "*hip_r" },						0.48f, -0.08f },
+	{ "ltibia",			{ "knee_L_g", "L_calve", "*hips_l_knee" },				0.27f, 0.08f },
+	{ "rtibia",			{ "knee_R_g", "R_calve", "*hips_r_knee" },				0.27f, -0.08f },
+	{ "ltalus",			{ "ankle_L_g", "L_foot_bone", "*l_leg_foot" },			0.04f, 0.08f },
+	{ "rtalus",			{ "ankle_R_g", "R_foot_bone", "*r_leg_foot" },			0.04f, -0.08f },
+	{ "l_d1",			{ "thumb1_L_g", "L_thumb_base", "wrist_L_g", "*l_hand" },	0.46f, 0.2f },
+	{ "r_d1",			{ "thumb1_R_g", "R_thumb_base", "wrist_R_g", "*r_hand" },	0.46f, -0.2f },
+	{ "l_d2",			{ "index1_L_g", "L_index_base", "wrist_L_g", "*l_hand" },	0.44f, 0.2f },
+	{ "r_d2",			{ "index1_R_g", "R_index_base", "wrist_R_g", "*r_hand" },	0.44f, -0.2f },
+	{ "l_d4",			{ "middle1_L_g", "L_mid_base", "wrist_L_g", "*l_hand" },	0.44f, 0.2f },
+	{ "r_d4",			{ "middle1_R_g", "R_mid_base", "wrist_R_g", "*r_hand" },	0.44f, -0.2f },
+};
+
+static int CG_SwtorFx_StandIn( int row ) {
+	const char	*bone = swfxBones[row].bone;
+	const int	finger = ( bone[1] == '_' && bone[2] == 'd' ) ? 4 : 0;		// all joints of a finger share a line
+	int			i;
+	for ( i = 0; i < (int)ARRAY_LEN( swfxStandIns ); i++ ) {
+		if ( finger ? !Q_stricmpn( swfxStandIns[i].bone, bone, finger ) : !Q_stricmp( swfxStandIns[i].bone, bone ) ) return i;
+	}
+	return 0;
+}
+
+// The bolt of a place, marked when it is that of another bone, or -1 for a point on the body.
+static int CG_SwtorFx_Bolt( centity_t *cent, int row ) {
+	int i, line, bolt = trap->G2API_AddBolt( cent->ghoul2, 0, swfxBones[row].bone );
+	if ( bolt >= 0 ) return bolt;
+	line = CG_SwtorFx_StandIn( row );
+	for ( i = 0; i < (int)ARRAY_LEN( swfxStandIns[line].others ) && swfxStandIns[line].others[i]; i++ ) {
+		bolt = trap->G2API_AddBolt( cent->ghoul2, 0, swfxStandIns[line].others[i] );
+		if ( bolt >= 0 ) return bolt | SWFX_STAND_IN;
+	}
+	return -1;
+}
+
+// Axes of a stand-in are those of the figure: how the other bone is turned is not known.
+static qboolean CG_SwtorFx_StandInPlace( centity_t *cent, int row, int bolt, vec3_t origin, matrix3_t axis ) {
+	const int		line = CG_SwtorFx_StandIn( row ), solid = cent->currentState.solid;
+	float			height = ( DEFAULT_MAXS_2 - DEFAULT_MINS_2 ) * ( cent->modelScale[2] ? cent->modelScale[2] : 1.0f );
+	swfxAnchor_t	a;
+	mdxaBone_t		m;
+
+	memset( &a, 0, sizeof( a ) );
+	a.entity = cent->currentState.number;
+	CG_SwtorFx_Ground( &a, origin, axis );
+	if ( bolt >= 0 ) {
+		if ( !trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt & ~SWFX_STAND_IN, &m, cent->turAngles, cent->lerpOrigin, cg.time, cgs.gameModels, cent->modelScale ) ) return qfalse;
+		BG_GiveMeVectorFromMatrix( &m, ORIGIN, origin );
+		return qtrue;
+	}
+	if ( solid && solid != SOLID_BMODEL ) height = ( ( solid >> 16 ) & 255 ) - 32 + ( ( solid >> 8 ) & 255 );	// as CG_Trace unpacks it
+	VectorMA( origin, height * swfxStandIns[line].up, axis[1], origin );
+	VectorMA( origin, height * swfxStandIns[line].left, axis[0], origin );
+	return qtrue;
+}
+
 static qboolean CG_SwtorFx_BoltPlace( centity_t *cent, int row, int bolt, vec3_t origin, matrix3_t axis ) {
 	const swfxBone_t	*b = &swfxBones[row];
 	mdxaBone_t			m;
 	vec3_t				c[3];
 	int					i, k;
 
-	if ( bolt < 0 || !trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt, &m, cent->turAngles, cent->lerpOrigin, cg.time, cgs.gameModels, cent->modelScale ) ) {
+	if ( bolt < 0 || ( bolt & SWFX_STAND_IN ) ) return CG_SwtorFx_StandInPlace( cent, row, bolt, origin, axis );
+	if ( !trap->G2API_GetBoltMatrix( cent->ghoul2, 0, bolt, &m, cent->turAngles, cent->lerpOrigin, cg.time, cgs.gameModels, cent->modelScale ) ) {
 		return qfalse;
 	}
 	for ( i = 0; i < 3; i++ ) {					// the function hands out the bone's columns turned
@@ -294,7 +371,7 @@ qboolean CG_SwtorFx_Bone( int entity, const char *bone, vec3_t origin, matrix3_t
 		CG_SwtorFx_Ground( &a, origin, axis );
 		return qtrue;
 	}
-	return CG_SwtorFx_IsFigure( cent ) ? CG_SwtorFx_BoltPlace( cent, row, trap->G2API_AddBolt( cent->ghoul2, 0, swfxBones[row].bone ), origin, axis ) : qfalse;
+	return CG_SwtorFx_IsFigure( cent ) ? CG_SwtorFx_BoltPlace( cent, row, CG_SwtorFx_Bolt( cent, row ), origin, axis ) : qfalse;
 }
 
 static void CG_SwtorFx_PlaceSide( swfxSlot_t *s, qboolean target ) {
@@ -316,7 +393,7 @@ static void CG_SwtorFx_PlaceSide( swfxSlot_t *s, qboolean target ) {
 		if ( i >= side->known ) {
 			side->row[i] = CG_SwtorFx_Row( s->hand && !target ? CG_SwtorFx_Hand( name, s->hand ) : name );
 			if ( side->row[i] == -1 && target ) side->row[i] = s->aim;
-			side->bolt[i] = side->row[i] >= 0 ? trap->G2API_AddBolt( cent->ghoul2, 0, swfxBones[side->row[i]].bone ) : -1;
+			side->bolt[i] = side->row[i] >= 0 ? CG_SwtorFx_Bolt( cent, side->row[i] ) : -1;
 			side->known = i + 1;
 		}
 		if ( side->row[i] >= 0 && CG_SwtorFx_BoltPlace( cent, side->row[i], side->bolt[i], origin, axis ) ) {
@@ -472,8 +549,9 @@ static void CG_SwtorFx_TellBones( const swfxSlot_t *s ) {
 				trap->Print( "%s %s: %s\n", t ? "target" : "caster", name, row == -1 ? "the ground point" : S_COLOR_YELLOW "no such bone, so the ground point" );
 			} else if ( CG_SwtorFx_BoltPlace( cent, row, side->bolt[i], at, turned ) ) {
 				VectorSubtract( at, ground, way );
-				trap->Print( "%s %s: %.1f forwards, %.1f left, %.1f up (%s)\n", t ? "target" : "caster", name,
-					DotProduct( way, axis[2] ), DotProduct( way, axis[0] ), DotProduct( way, axis[1] ), swfxBones[row].bone );
+				trap->Print( "%s %s: %.1f forwards, %.1f left, %.1f up (%s%s)\n", t ? "target" : "caster", name,
+					DotProduct( way, axis[2] ), DotProduct( way, axis[0] ), DotProduct( way, axis[1] ),
+					side->bolt[i] < 0 ? "by height, no " : ( side->bolt[i] & SWFX_STAND_IN ) ? "stands in for " : "", swfxBones[row].bone );
 			} else {
 				trap->Print( S_COLOR_YELLOW "%s %s: this model has no %s\n", t ? "target" : "caster", name, swfxBones[row].bone );
 			}
