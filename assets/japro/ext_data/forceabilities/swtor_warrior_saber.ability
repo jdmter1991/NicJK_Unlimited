@@ -18,6 +18,9 @@ ability swtor_ravage
 	saber			strike
 
 	cast_ms			233		src	// note 12 of its animation
+	jump_ms			800		calc	// the turn between the second and the third blow: he is in the air until about 1.17 s
+	air_ms			370		calc
+	air_height		65		calc	// SWTOR's animation rises 102 units, 38 of them are in the clip
 	recovery_ms		400		nicjk	// from the last blow on
 	cooldown_ms		18000	src
 	range			96		nicjk	// a lit blade reaches about there

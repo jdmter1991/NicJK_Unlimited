@@ -91,7 +91,8 @@ typedef struct expEnt_s {					// by entity number, for as long as that is the sa
 	int					shieldSound, stunAnim;
 	int					parried, lastMove;	// when he last parried or was parried, 0 = never, or used since
 	int					pulse, struck, thorns;	// when his ward last showed, counted a hit, hurt somebody
-	int				flies;					// until when a leap of his lasts: it is pulled down harder than a jump
+	int				flies;					// until when a leap of his lasts: it is pulled down harder than a jump,
+	float			pull;					// so many times as hard
 } expEnt_t;
 
 #define MAX_CASTS			192
@@ -808,7 +809,7 @@ void ExpForce_Gravity( gentity_t *ent )
 		e->flies = 0;
 		return;
 	}
-	ent->client->ps.gravity *= LEAP_PULL;
+	ent->client->ps.gravity *= e->pull;
 }
 
 /* the cast that left it on him, while it is shown */
@@ -2480,10 +2481,11 @@ static qboolean MayFly( const gentity_t *self )
 	return ( self->client->sess.raceMode || ps->m_iVehicleNum || ps->saberLockFrame || Has( self, EST_ROOT ) ) ? qfalse : qtrue;
 }
 
-/* His feet leave the ground, and after "ms" they are "up" higher than now. A throw that the game's own gravity ends, so his client foresees it.
+/* His feet leave the ground, and after "ms" they are "up" higher than now, in between "height" higher (0: as LEAP_PULL has it). A throw that the game's own gravity ends, so his client foresees it.
    qfalse: he stays where he is */
-static qboolean TakeOff( gentity_t *self, int ms, float up )
+static qboolean TakeOff( gentity_t *self, int ms, float up, int height )
 {
+	expEnt_t		*e = &ents[self->s.number];
 	playerState_t	*ps = &self->client->ps;
 	const float		t = ms * 0.001f;
 
@@ -2491,11 +2493,13 @@ static qboolean TakeOff( gentity_t *self, int ms, float up )
 	{
 		return qfalse;
 	}
-	if ( ents[self->s.number].flies <= level.time )
-	{
-		ps->gravity *= LEAP_PULL;				// (from the next command on ExpForce_Gravity does it)
+	if ( e->flies > level.time && e->pull > 0 )
+	{	// (still in the last one)
+		ps->gravity /= e->pull;
 	}
-	ents[self->s.number].flies = level.time + ms;
+	e->pull = height && ps->gravity > 0 ? 8.0f * height / ( t * t * ps->gravity ) : LEAP_PULL;
+	ps->gravity *= e->pull;						// (from the next command on ExpForce_Gravity does it)
+	e->flies = level.time + ms;
 	ps->velocity[2] = Com_Clamp( 0.0f, LEAP_RISE, up / t + 0.5f * ps->gravity * t );
 	ps->fd.forceJumpZStart = ps->origin[2];		// (he may come down lower than he began, and is not hurt)
 	ps->groundEntityNum = ENTITYNUM_NONE;
@@ -2736,7 +2740,7 @@ static void Release( expCast_t *c, gentity_t *self, const expForceDef_t *d )
 		if ( target )
 		{
 			Chest( target, c->end );
-			if ( d->leap && TakeOff( self, wait, Com_Clamp( -LEAP_UP, LEAP_UP, target->client->ps.origin[2] - self->client->ps.origin[2] ) ) )
+			if ( d->leap && TakeOff( self, wait, Com_Clamp( -LEAP_UP, LEAP_UP, target->client->ps.origin[2] - self->client->ps.origin[2] ), d->airHeight ) )
 			{
 				LeapFrame( c, self, target );
 			}
@@ -3215,12 +3219,12 @@ void ExpForce_Tick( gentity_t *self )
 	{
 		StepFrame( c, self, d );
 	}
-	if ( d->jumpMs && !c->jumped && c->state == ECS_CAST && level.time - c->start >= d->jumpMs )
+	if ( d->jumpMs && !c->jumped && ( c->state == ECS_CAST || c->state == ECS_STRIKE ) && level.time - c->start >= d->jumpMs )
 	{
 		c->jumped = qtrue;
 		if ( self->client->ps.groundEntityNum != ENTITYNUM_NONE )
 		{
-			TakeOff( self, d->airMs, 0 );
+			TakeOff( self, d->airMs, 0, d->airHeight );
 		}
 	}
 	if ( c->state == ECS_CAST && level.time >= c->stateEnd )
