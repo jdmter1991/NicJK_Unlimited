@@ -36,6 +36,9 @@ LIKELY = re.compile(r'(?i)sith|revenge|episode|rots|xbox|star ?wars|jedi|iso')
 SKIPPED = {'windows', '$recycle.bin', 'system volume information', 'programdata', 'node_modules', 'appdata', '.git'}
 
 
+NO_SWTOR = 'This version of the builder cannot make the package of The Old Republic yet.'
+
+
 class Stop(Exception):
     """A reason to end that the user can read."""
 
@@ -273,11 +276,34 @@ def build_swtor(source, base, nicjk, work):
     return {SWTOR: path}
 
 
-def add_casts(source, base, nicjk, work, sets):
+def add_casts(source, base, nicjk, work):
     """The animations of the Force powers of The Old Republic for the moves of Revenge of the Sith on Jedi Academy's skeleton"""
-    path = os.path.join(work, 'sets_with_casts.pk3')
+    sets, path = os.path.join(nicjk, HUMANOIDS), os.path.join(nicjk, HUMANOIDS) + '.part'
     run(['-m', 'swtorfx.build', source, '--sets', sets, '--out', path, '--ja', base, '--nicjk', os.path.join(nicjk, 'japro-assets.pk3'), '--work', work], os.path.join(work, 'casts.log'), TOOLS)
-    shutil.copyfile(path, sets)
+    return {HUMANOIDS: path}
+
+
+def has_casts(pack):
+    """Whether the moves of Revenge of the Sith have the animations of the Force powers already"""
+    with zipfile.ZipFile(pack) as there:
+        return any(name.lower().endswith('swtor_casts.cfg') for name in there.namelist())
+
+
+def put(made, nicjk, base):
+    """Tests the finished packages and gives them their names. What is done stays, whatever happens to the rest."""
+    for name, part in list(made.items()):
+        with zipfile.ZipFile(part) as test:
+            if test.testzip():
+                raise Stop('%s is damaged; is the disk all right?' % name)
+        try:
+            os.replace(part, os.path.join(nicjk, name))
+        except OSError:
+            raise Stop('%s cannot be written. Close Jedi Academy and start again.' % name) from None
+        del made[name]
+        say('  %-24s %4d MB' % (name, os.path.getsize(os.path.join(nicjk, name)) >> 20))
+        other = elsewhere(base, name)
+        if other:
+            say('  There is one of this name in base too: %s\n  The one in nicjk counts; you can remove the other.' % other)
 
 
 def elsewhere(base, name):
@@ -321,9 +347,15 @@ def main(arguments=None):
             pass
         there = [name for name in (ANIMS, MODELS, HUMANOIDS, SWTOR) if os.path.isfile(os.path.join(nicjk, name))]
         want_rots = bool(rots) and (options.again or not {ANIMS, MODELS, HUMANOIDS} <= set(there))
-        want_swtor = bool(swtor) and (options.again or SWTOR not in there)
-        if not want_rots and not want_swtor:
-            say('\nAll packages are there already: %s\n--again makes them anew.' % ', '.join(there))
+        can_swtor = os.path.isfile(os.path.join(TOOLS, 'swtorfx', 'build.py'))
+        want_swtor = bool(swtor) and can_swtor and (options.again or SWTOR not in there)
+        casts = bool(swtor) and can_swtor and (want_rots or HUMANOIDS in there and not has_casts(os.path.join(nicjk, HUMANOIDS)))
+        if not want_rots and not want_swtor and not casts:
+            if swtor and not can_swtor:
+                say('\n' + NO_SWTOR)
+            if not there:
+                return 1
+            say('\nThese packages are there already: %s\n--again makes them anew.' % ', '.join(there))
             return 0
         place = os.path.abspath(options.work) if options.work else HERE
         os.makedirs(place, exist_ok=True)
@@ -334,34 +366,24 @@ def main(arguments=None):
         if want_rots:
             say('\nRevenge of the Sith')
             made.update(build_rots(rots, base, nicjk, work, options))
+            put(made, nicjk, base)
         if want_swtor:
             say('\nThe Old Republic')
             made.update(build_swtor(swtor, base, nicjk, work))
-        if want_rots and swtor:
+            put(made, nicjk, base)
+        if casts:
             say('\nThe animations of the Force powers for the moves of Revenge of the Sith')
-            add_casts(swtor, base, nicjk, work, made[HUMANOIDS])
-        say()
-        for name, part in made.items():
-            with zipfile.ZipFile(part) as test:
-                if test.testzip():
-                    raise Stop('%s is damaged; is the disk all right?' % name)
-        for name, part in list(made.items()):
-            try:
-                os.replace(part, os.path.join(nicjk, name))
-            except OSError:
-                raise Stop('%s cannot be written. Close Jedi Academy and start again.' % name) from None
-            del made[name]
-            say('%-24s %4d MB' % (name, os.path.getsize(os.path.join(nicjk, name)) >> 20))
-            other = elsewhere(base, name)
-            if other:
-                say('  There is one of this name in base too: %s\n  The one in nicjk counts; you can remove the other.' % other)
+            made.update(add_casts(swtor, base, nicjk, work))
+            put(made, nicjk, base)
+        if swtor and not can_swtor:
+            say('\n' + NO_SWTOR)
         say('\nReady after %d minutes. The options are open now.\nThese packages contain parts of the two games. They are for you alone: do not pass them on.' % ((time.time() - began + 59) // 60))
         return 0
     except Stop as reason:
         say('\n%s' % reason)
         return 1
     except KeyboardInterrupt:
-        say('\nEnded. Nothing was changed.')
+        say('\nEnded. Packages that were finished stay.')
         return 1
     finally:
         for part in made.values():

@@ -14,12 +14,12 @@ With one of the games you get its options. For everything you need both.
 
 What to do (Windows)
   1. Install Python 3.9 or newer from https://www.python.org/downloads/ and tick "Add python.exe to PATH" in its installer.
-  2. Double-click NicJK_Pack_Builder.bat. If numpy and Pillow (two free parts of Python) are missing, it asks before it installs them.
+  2. Double-click NicJK_Pack_Builder.bat. If numpy, Pillow or zstandard (free parts of Python) are missing, it asks before it installs them.
   3. It looks for both games. If it does not find one, drag its folder or its .iso into the window and press Enter.
   4. Wait. About 6 GB of free space are needed while it works.
   5. Start NicJK. The options are open.
 
-Linux, macOS: python3 nicjk_packs.py --rots PLACE --swtor FOLDER    (numpy and Pillow must be installed)
+Linux, macOS: python3 nicjk_packs.py --rots PLACE --swtor FOLDER    (numpy, Pillow and, before Python 3.14, zstandard must be installed)
 All choices:  python nicjk_packs.py --help
 
 Good to know

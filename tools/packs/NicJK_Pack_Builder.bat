@@ -11,11 +11,13 @@ if not defined PY (
     echo In its installer tick "Add python.exe to PATH", then start this file again.
     goto end
 )
-%PY% -c "import numpy, PIL" >nul 2>nul && goto build
-echo Two free parts of Python are missing: numpy and Pillow.
+set "PARTS=numpy pillow"
+%PY% -c "import sys; sys.exit(sys.version_info >= (3, 14))" >nul 2>nul && set "PARTS=numpy pillow zstandard"
+%PY% -c "import sys, numpy, PIL; sys.version_info >= (3, 14) or __import__('zstandard')" >nul 2>nul && goto build
+echo Free parts of Python are missing. Needed are: %PARTS%
 choice /m "Install them now with pip, for your user account only"
 if errorlevel 2 goto end
-%PY% -m pip install --user numpy pillow
+%PY% -m pip install --user %PARTS%
 if errorlevel 1 goto end
 :build
 %PY% nicjk_packs.py %*

@@ -19,7 +19,7 @@ The game has its own set of buttons. They lie on the keys that you use anyway:
 | Jump (A) | jump | `+moveup` |
 | Block (left trigger) | block or crouch | `+block`, `+movedown` |
 | Force push; held: grip | push or pull; Force grip | `force_throw`, `+force_grip` |
-| Force stun | lightning or drain, held | `+force_lightning` |
+| Force stun; for fighters of the dark side lightning | lightning or drain, held | `+force_lightning` |
 | Throw the saber | change the saber style | `saberAttackCycle` |
 | Heal (both sticks pressed) | Force heal | `force_heal`; ends with any other key |
 | A flick of the stick: dash | Force speed | `force_speed` |

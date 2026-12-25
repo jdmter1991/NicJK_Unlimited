@@ -57,11 +57,11 @@ NicJK is complete without these two games. Two groups of options need parts of t
 ### Making the packages
 
 1. Install [Python](https://www.python.org/downloads/) 3.9 or newer, with "Add python.exe to PATH" ticked.
-2. Open `GameData/nicjk/tools` and double-click `NicJK_Pack_Builder.bat`. It needs numpy and Pillow, two free parts of Python, and asks before it installs them.
+2. Open `GameData/nicjk/tools` and double-click `NicJK_Pack_Builder.bat`. It needs a few free parts of Python (numpy, Pillow and, before Python 3.14, zstandard) and asks before it installs them.
 3. It looks for both games. If it does not find one, drag the folder or the `.iso` into its window. Press Enter to go on without it.
 4. Wait until it says "Ready", then start NicJK. The packages are in `GameData/nicjk`.
 
-@@TIME@@ The games are only read, never changed. On Linux and macOS: `python3 nicjk_packs.py --rots PLACE --swtor FOLDER`.
+The Revenge of the Sith half took 17 minutes on a PC with 8 logical processors and 16 GB of memory. It needs about 6 GB of free space while it works and leaves about 340 MB. The games are only read, never changed. On Linux and macOS: `python3 nicjk_packs.py --rots PLACE --swtor FOLDER`.
 
 For a server with the Revenge of the Sith fighters, the server and its players need the same packages, and everybody makes them from a copy of their own. **Do not upload the packages or pass them on: they contain parts of the two games.** How NicJK reads the games is described in [docs/rots](docs/rots/README.md) and [docs/swtorfx.md](docs/swtorfx.md).
 
@@ -141,7 +141,20 @@ More about it: [docs/rots/SOURCES.md](docs/rots/SOURCES.md).
 
 ### The Old Republic
 
-@@SWTOR@@
+All code for it was written for NicJK, except the table named below. Its list of sources with details is in [docs/swtorfx.md](docs/swtorfx.md).
+
+| Source | Used for | License |
+| --- | --- | --- |
+| *Star Wars: The Old Republic* (BioWare, Broadsword) | Its files, read from the author's own installation | Not here in any part |
+| [ww2ogg](https://github.com/hcs64/ww2ogg) by hcs64 | The table of codebooks for the game's sounds | BSD-3-Clause, licence beside the file |
+| [Vorbis I specification](https://xiph.org/vorbis/doc/Vorbis_I_spec.html), Xiph.Org | Reading the sounds | Facts only |
+| lookup3 by Bob Jenkins | The hash of the game's file names | Public domain |
+| [Jedipedia](https://swtor.jedipedia.net/) | Looking up powers and file names | Facts only |
+| SWTOR Slicers' add-on for Blender | Facts about the file formats | GPL-3.0, so none of its code is here |
+| PugTools and GomLib | Facts about the game's data | None given, so none of their code is here |
+| Durasteel Studio by Mauii | Exports of character models for our own tests | Private; none of its code is here |
+
+The tools are written in [Python](https://www.python.org/) with [NumPy](https://numpy.org/), [Pillow](https://python-pillow.org/) and [zstandard](https://github.com/indygreg/python-zstandard).
 
 ## License
 

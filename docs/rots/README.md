@@ -11,7 +11,7 @@ A separate tool puts Jedi Academy models of your choice on the original skeleton
 **No file of the game is in this repository, and nothing extracted from one.** Everything is made on your own PC from your own
 copy of the game. The tools only read that copy, they never change it.
 
-**Start here: [from your disc to a fight](START.md).** More: [how to play](PLAYING.md), [how the combat works](COMBAT.md), [how to port a model](PORTING.md), [how it is built into the engine](ARCHITECTURE.md), [file formats](FORMATS.md),
+**Start here:** `NicJK_Pack_Builder.bat` in `nicjk/tools` of your game makes all packages; [from your disc to a fight](START.md) shows the single steps. More: [how to play](PLAYING.md), [how the combat works](COMBAT.md), [how to port a model](PORTING.md), [how it is built into the engine](ARCHITECTURE.md), [file formats](FORMATS.md),
 [what was tested](ACCEPTANCE.md), [where the knowledge comes from](SOURCES.md).
 
 ## State (24 December 2026)

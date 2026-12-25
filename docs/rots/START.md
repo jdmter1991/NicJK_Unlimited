@@ -1,5 +1,8 @@
 # From your disc to a fight
 
+**The short way:** `NicJK_Pack_Builder.bat` in the folder `nicjk/tools` of your game does all of this by itself, also from a disc image (`.iso`): see the
+[README](../../README.md#revenge-of-the-sith-and-the-old-republic-you-need-your-own-copies). This page is for those who want to make the parts themselves.
+
 You need your own copy of *Star Wars Episode III: Revenge of the Sith* for the Xbox, unpacked into a folder (`GAME`: the folder with
 `default.xbe` and `pak`), Jedi Academy (`JA`: its folder `base`), NicJK from this branch, and Python 3.9 or newer with numpy and Pillow
 (`pip install numpy pillow`). `GAME` and `JA` are only read. `FOLDER` is a new, empty folder of yours.
