@@ -24,10 +24,23 @@ def extract(source, name):
     return match.group(0)
 
 
-def main():
+def compile_test(contents):
     cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("cl")
     if not cc:
         raise SystemExit("Run in a C compiler environment or set CC to the C compiler path")
+    with tempfile.TemporaryDirectory() as work:
+        source = Path(work) / "check.c"
+        program = Path(work) / ("check.exe" if os.name == "nt" else "check")
+        source.write_text(contents, encoding="utf-8")
+        if Path(cc).stem.lower() in ("cl", "clang-cl"):
+            args = ["/nologo", "/W3", "/O2", "/TC", source, "/Fe:" + str(program)]
+        else:
+            args = ["-std=c99", "-Wall", "-Wextra", "-O2", source, "-o", program]
+        subprocess.run([cc, *args], cwd=work, check=True)
+        subprocess.run([program], cwd=work, check=True)
+
+
+def main():
     template = (HERE / "restore_test.c.in").read_text(encoding="utf-8")
     commands = GAME / "g_cmds.c"
     functions = [
@@ -37,17 +50,7 @@ def main():
         extract(commands, "G_SingleStyleAllowed"),
         extract(commands, "G_RestoreSaberStyle"),
     ]
-    with tempfile.TemporaryDirectory() as work:
-        source = Path(work) / "check.c"
-        program = Path(work) / ("check.exe" if os.name == "nt" else "check")
-        source.write_text(template.replace("/* PRODUCTION */", "\n\n".join(functions)),
-                          encoding="utf-8")
-        if Path(cc).stem.lower() in ("cl", "clang-cl"):
-            args = ["/nologo", "/W3", "/O2", "/TC", source, "/Fe:" + str(program)]
-        else:
-            args = ["-std=c99", "-Wall", "-Wextra", "-O2", source, "-o", program]
-        subprocess.run([cc, *args], cwd=work, check=True)
-        subprocess.run([program], cwd=work, check=True)
+    compile_test(template.replace("/* PRODUCTION */", "\n\n".join(functions)))
 
 
 if __name__ == "__main__":

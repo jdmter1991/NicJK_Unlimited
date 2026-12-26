@@ -6,7 +6,13 @@ The game uses the single-saber preference in `sess.saberLevel`. A valid cycle re
 
 From the repository root, run `python tests/saber_styles/check_restore.py` with a C compiler on the path. On Windows, use a Visual Studio developer shell. Set `CC` to an executable path to choose a compiler.
 
-The test builds the game's clamp, hilt validation, single-saber rules and restore functions in a temporary directory. A separate bitmask calculation checks 2,523,136 combinations of rank, preferred style, hilt bans, server settings, class masks and combat system. The test also checks pending changes, staff and dual configurations and a return to the saved preference. It does not exercise the engine, networking or combat.
+The test builds the game's clamp, hilt validation, single-saber rules and restore functions in a temporary directory. A separate bitmask calculation checks 2,523,136 combinations of rank, preferred style, hilt bans, server settings, class masks and combat system. The test also checks pending changes, staff and dual configurations, forced stances, race exemptions, all three Tribes classes, rank loss and a return to the saved preference. It does not exercise the engine, networking or combat.
+
+## Transition and timing checks
+
+Run `python tests/saber_styles/check_motion.py` from the same directory. It compiles the actual transition and hold functions with the current move data. It checks all seven starts, all 49 ordered cut pairs and all 56 deflection-to-cut pairs. A stub models the open chain and the capped repeat. The timing cases vary frame count, positive and negative frame intervals, playback speed, and the hold-less flag. These tests do not simulate movement, network prediction or the full combat loop.
+
+Pass `--openjk <source-directory>` to also compare the 162 shared JA move definitions and the 8 by 8 transition table against a local OpenJK SP checkout. The comparison allows the two existing tighter vehicle blocks. It skips the extra Yoda move and branch-specific extensions after the JA reflection moves.
 
 ## Build the HUD add-on
 
@@ -28,3 +34,9 @@ The script uses the two stock saber icons, this checkout's NicJK art and its sha
 6. Test a bot configured through the existing bot definition or personality. Use the optional `saberstyle` key in a bot definition for an explicit starting preference. Verify the bot can choose another legal style and retain that decision through death.
 
 The public integration keeps the branch's existing optional general SP attack controls and independent ROTS dispatch. It does not add a preference CVar or change the player-state layout.
+
+## Conditional kicks and model scale
+
+Use a compatible single hilt with `throwable 0` and kicks enabled. With alternate attack available, check forward, backward and both side kicks on the ground and in the air. Release the key between kicks. Holding it from idle should start just one kick. Repeat with `noKicks 1` and with a normal throwable hilt to check that neither enables this route. Keep the active server's manual guard binding.
+
+On a scaled player, compare the attachment at the hand and the end of the held blade with the rendered blade at rest and during a cut. Repeat with a 100% model. Check a normal style and the separately simulated thrown saber as controls.

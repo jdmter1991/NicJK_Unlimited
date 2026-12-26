@@ -792,7 +792,9 @@ static int botEvalNavSteers, botEvalNavJumps, botEvalNavGoals;
 #define BOTSEQ_LONGLEAP		8	// SP attacks: run with Force Speed, then jump + attack into the long leap attack
 #define BOTSEQ_ALTJUMP		9	// acrobatic attacks (g_acrobaticAttacks): forward + jump + alt attack - flip stab, jump spin kick, flip attack
 #define BOTSEQ_BOSSMELEE	10	// Single Player boss melee (g_bossMelee): crouch + alt attack - Tavion's slam; + back with dual sabers Alora's spin throw
-#define BOTSEQ_MAX			11
+#define BOTSEQ_LEFTJUMP		11
+#define BOTSEQ_RIGHTJUMP	12
+#define BOTSEQ_MAX			13
 
 static int botEvalSeqTried[BOTSEQ_MAX], botEvalSeqStarted[BOTSEQ_MAX];	// indexed by BOTSEQ_*
 
@@ -5889,6 +5891,8 @@ static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercm
 		qboolean started;
 
 		switch (bs->seqType) {
+		case BOTSEQ_LEFTJUMP:	started = sps->saberMove == LS_JUMPATTACK_CART_LEFT; break;
+		case BOTSEQ_RIGHTJUMP:	started = sps->saberMove == LS_JUMPATTACK_ARIAL_RIGHT; break;
 		case BOTSEQ_ROLLSTAB:	started = (sps->saberMove == LS_ROLL_STAB) ? qtrue : qfalse; break;
 		case BOTSEQ_SPKICK:		started = (BG_KickMove(sps->saberMove) || sps->saberMove == LS_HILT_BASH) ? qtrue : qfalse; break;
 		case BOTSEQ_PULLATTACK:	started = (sps->saberMove == LS_PULL_ATTACK_STAB || sps->saberMove == LS_PULL_ATTACK_SWING) ? qtrue : qfalse; break;
@@ -5920,6 +5924,13 @@ static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercm
 			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_FORCEPOWER | BUTTON_FORCEGRIP | BUTTON_FORCE_LIGHTNING | BUTTON_FORCE_DRAIN);
 			ucmd->generic_cmd = 0;
 			switch (bs->seqType) {
+			case BOTSEQ_LEFTJUMP:
+			case BOTSEQ_RIGHTJUMP:
+				ucmd->forwardmove = 0;
+				ucmd->rightmove = bs->seqType == BOTSEQ_LEFTJUMP ? -127 : 127;
+				if (bs->seqFrame >= 1) ucmd->upmove = 127;
+				if (bs->seqFrame >= 2) ucmd->buttons |= BUTTON_ATTACK;
+				break;
 			case BOTSEQ_JUMPATTACK:
 				if (swingFirst) {
 					ucmd->buttons |= BUTTON_ATTACK;
@@ -17209,6 +17220,28 @@ void Bot_ExecuteRushAttack(bot_state_t* bs) {
 	trap->EA_Attack(bs->client);
 }
 
+// Only commit to an aerial when the route has headroom and a floor at the landing.
+static qboolean Bot_SingleJumpPath(const bot_state_t *bs, int side)
+{
+	const gentity_t *self = &g_entities[bs->client];
+	vec3_t right, angles, end, down, top;
+	trace_t tr;
+	VectorSet(angles, 0, bs->viewangles[YAW], 0);
+	AngleVectors(angles, NULL, right, NULL);
+	VectorCopy(self->client->ps.origin, top);
+	top[2] += 36.0f;
+	trap->Trace(&tr, self->client->ps.origin, self->r.mins, self->r.maxs, top, bs->client, MASK_SOLID, qfalse, 0, 0);
+	if (tr.startsolid || tr.allsolid || tr.fraction < 1) return qfalse;
+	VectorMA(top, 112.0f * side, right, end);
+	trap->Trace(&tr, top, self->r.mins, self->r.maxs, end, bs->client, MASK_SOLID, qfalse, 0, 0);
+	if (tr.startsolid || tr.allsolid || tr.fraction < 1) return qfalse;
+	VectorCopy(end, down);
+	down[2] = self->client->ps.origin[2] - 48.0f;
+	trap->Trace(&tr, end, self->r.mins, self->r.maxs, down, bs->client, MASK_SOLID | CONTENTS_LAVA | CONTENTS_SLIME, qfalse, 0, 0);
+	return !tr.startsolid && !tr.allsolid && tr.fraction < 1 && tr.plane.normal[2] >= 0.7f &&
+		!(tr.contents & (CONTENTS_LAVA | CONTENTS_SLIME));
+}
+
 static qboolean Bot_SingleStyleJumpAvailable(const bot_state_t *bs)
 {
 	const gclient_t *cl = g_entities[bs->client].client;
@@ -18453,6 +18486,17 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 					}
 				}
 			}
+			if (!want && ready && !secondary && (style == SS_DESANN || style == SS_TAVION) &&
+				!g_jk2_102sabersystem.integer && !sp->stats[STAT_RACEMODE] && !enemySwinging &&
+				!g_manualBlock.integer && bs->frame_Enemy_Vis && dist <= 68 && !(sp->pm_flags & PMF_DUCKED) &&
+				level.time >= bs->seqKickCooldown && level.time >= bs->seqNextSpecialTime) {
+				const int flags = g_entities[bs->client].client->saber[0].saberFlags;
+				if ((flags & SFL_NOT_THROWABLE) && !(flags & SFL_NO_KICKS) &&
+					(enemyRecovering || enemyVulnerable || Q_irand(1, 100) <= 12)) {
+					bs->seqKickFwd = bs->seqKickRight = 0;
+					want = BOTSEQ_SPKICK;
+				}
+			}
 			if (!want && style == SS_STAFF && !secondary && g_spAttacks.integer && !g_jk2_102sabersystem.integer
 				&& level.time >= bs->seqKickCooldown && dist <= 110 && bs->frame_Enemy_Vis
 				&& sp->weaponTime <= 400	// (the kick starts as the saber returns: not in the middle of a long move)
@@ -18558,6 +18602,20 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 					&& roll <= (opening ? 85 : 30)) {
 					want = BOTSEQ_LUNGE;			// quick punish at close range
 				}
+				if (!want && ready && (style == SS_DESANN || style == SS_TAVION) && !g_jk2_102sabersystem.integer &&
+					level.time >= bs->seqJumpCooldown && bs->frame_Enemy_Vis && !sp->stats[STAT_RACEMODE] &&
+					G_UsesSingleSaber(g_entities[bs->client].client)) {
+					const gclient_t *cl = g_entities[bs->client].client;
+					const saberInfo_t *saber = &cl->saber[0];
+					if (dist >= 48 && dist <= 100 && roll <= 24 && enemySwinging && !pro &&
+						sp->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0 && !cl->pers.noCartwheel &&
+						!(saber->saberFlags & SFL_NO_CARTWHEELS)) {
+						const int side = roll & 1 ? 1 : -1;
+						if ((side > 0 ? saber->jumpAtkRightMove : saber->jumpAtkLeftMove) == LS_INVALID &&
+							Bot_SingleJumpPath(bs, side))
+							want = side > 0 ? BOTSEQ_RIGHTJUMP : BOTSEQ_LEFTJUMP;
+					}
+				}
 				if (want) {
 					/* chosen */
 				} else if (jumpStyle && dist >= 100 && dist <= 190 && level.time >= bs->seqJumpCooldown
@@ -18597,13 +18655,16 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 			bs->specialDuration = (want == BOTSEQ_ROLLSTAB) ? 1300 : 1000;
 			bs->lastSpecialTime = level.time;
 			switch (want) {
+			case BOTSEQ_LEFTJUMP:
+			case BOTSEQ_RIGHTJUMP:
 			case BOTSEQ_JUMPATTACK:	bs->seqJumpCooldown = level.time + Q_irand(6000, 10000); break;
 			case BOTSEQ_LUNGE:		bs->seqLungeCooldown = level.time + Q_irand(3000, 5500); break;
 			case BOTSEQ_ROLLSTAB:	bs->seqRollCooldown = level.time + Q_irand(9000, 14000); break;
 			case BOTSEQ_SPKICK:		bs->seqKickCooldown = level.time + Q_irand(2500, 4000); break;
 			default:				bs->seqBackCooldown = level.time + Q_irand(1500, 3000); break;
 			}
-			if (want == BOTSEQ_JUMPATTACK || want == BOTSEQ_LUNGE || want == BOTSEQ_ROLLSTAB) {
+			if (want == BOTSEQ_JUMPATTACK || want == BOTSEQ_LUNGE || want == BOTSEQ_ROLLSTAB ||
+				want == BOTSEQ_LEFTJUMP || want == BOTSEQ_RIGHTJUMP) {
 				bs->seqNextSpecialTime = level.time + Q_irand(2200, 3400);
 			}
 			return;

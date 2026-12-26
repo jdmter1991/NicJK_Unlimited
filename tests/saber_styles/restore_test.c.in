@@ -139,8 +139,67 @@ static void sequences(void) {
     puts("Queued changes and temporary equipment passed");
 }
 
+static void transitions(void) {
+    gclient_t cl = {0};
+    int style, cls;
+    level.gametype = GT_FFA;
+    cl.saber[0].model[0] = 'a';
+    cl.saber[0].numBlades = 1;
+    for (style = SS_DESANN; style <= SS_TAVION; ++style) {
+        const int other = style == SS_DESANN ? SS_TAVION : SS_DESANN;
+        cl.ps.fd.forcePowerLevel[0] = 3;
+        cl.sess.saberLevel = style;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, style, style, style, 0);
+
+        /* The rule can change during an attack. A queued choice survives,
+           but may not activate until both the rule and hilt permit it. */
+        cl.ps.weaponTime = 500;
+        cl.saberCycleQueue = cl.sess.saberLevel = other;
+        g_saberDisable.integer = style == SS_DESANN ? SABERSTYLE_DESANN : SABERSTYLE_TAVION;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, style, style, other, 0);
+        cl.ps.weaponTime = 0;
+        cl.saber[0].stylesForbidden = 1 << style;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, SS_NONE, SS_NONE, other, 0);
+        cl.sess.raceMode = 1;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, other, other, other, 0);
+        cl.sess.raceMode = 0;
+        cl.saber[0].stylesForbidden = 0;
+        g_saberDisable.integer = 0;
+        cl.ps.saberHolstered = 0;
+
+        /* Losing a rank is temporary. Explicit choices survive class rules. */
+        cl.ps.fd.forcePowerLevel[0] = 0;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, SS_FAST, SS_FAST, other, 0);
+        cl.ps.fd.forcePowerLevel[0] = 3;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, other, other, other, 0);
+        weapons = WT_TRIBES;
+        for (cls = 1; cls <= 3; ++cls) {
+            const int forced = cls == 3 ? SS_DESANN : SS_TAVION;
+            cl.pers.tribesClass = cls;
+            G_RestoreSaberStyle(&cl);
+            check(&cl, forced, forced, other, 0);
+            cl.sess.raceMode = 1;
+            G_RestoreSaberStyle(&cl);
+            check(&cl, other, other, other, 0);
+            cl.sess.raceMode = 0;
+        }
+        weapons = 0;
+        cl.pers.tribesClass = 0;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, other, other, other, 0);
+    }
+    puts("Rule changes, class overrides, race exceptions and rank loss passed");
+}
+
 int main(void) {
     matrix();
     sequences();
+    transitions();
     return EXIT_SUCCESS;
 }

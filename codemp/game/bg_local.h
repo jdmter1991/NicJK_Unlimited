@@ -53,6 +53,7 @@ typedef struct
 	int			previous_waterlevel;
 
 	qboolean	clipped;
+	qboolean	altAttackHeld;
 	int			legsTimerBefore;	// legsTimer at the start of this move (PM_RootMotion)
 	qboolean	rootMotionLeaves;	// the way of an animation ends here if there is no ground under him: he flies on
 	vec3_t		rootMotionSpeed;	// with this speed

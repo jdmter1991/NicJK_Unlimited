@@ -9158,7 +9158,7 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
   //Note that this function also does the majority of working in maintaining the server g2 client instance (updating angles/anims/etc)
 	gentity_t *mySaber = NULL;
 	mdxaBone_t	boltMatrix;
-	vec3_t properAngles, properOrigin;
+	vec3_t properAngles, properOrigin, heldScale;
 	vec3_t boltAngles, boltOrigin;
 	vec3_t end;
 	matrix3_t legAxis;
@@ -9652,9 +9652,23 @@ nextStep:
 		goto finalUpdate;
 	}
 
+	// CG_Player scales a player about the feet. Mirror that transform on
+	// held style blades after the MP velocity lead, without moving the body,
+	// changing blade length or scaling a separate thrown-saber entity.
+	VectorCopy(self->modelScale, heldScale);
+	if (self->s.number < MAX_CLIENTS && !g_jk2_102sabersystem.integer &&
+		!self->client->ps.m_iVehicleNum && !self->client->ps.saberInFlight &&
+		self->client->ps.iModelScale > 0 && self->client->ps.iModelScale != 100 &&
+		(self->client->ps.fd.saberAnimLevel == SS_DESANN ||
+		 self->client->ps.fd.saberAnimLevel == SS_TAVION) && G_UsesSingleSaber(self->client)) {
+		const float scale = self->client->ps.iModelScale / 100.0f;
+		VectorSet(heldScale, scale, scale, scale);
+		properOrigin[2] += 24.0f * (scale - 1.0f);
+	}
+
 	//We'll get data for blade 0 first no matter what it is and stick them into
 	//the constant ("_Always") values. Later we will handle going through each blade.
-	trap->G2API_GetBoltMatrix(self->ghoul2, 1, 0, &boltMatrix, properAngles, properOrigin, level.time, NULL, self->modelScale);
+	trap->G2API_GetBoltMatrix(self->ghoul2, 1, 0, &boltMatrix, properAngles, properOrigin, level.time, NULL, heldScale);
 	BG_GiveMeVectorFromMatrix(&boltMatrix, ORIGIN, boltOrigin);
 	BG_GiveMeVectorFromMatrix(&boltMatrix, NEGATIVE_Y, boltAngles);
 
@@ -10002,7 +10016,7 @@ nextStep:
 				}
 				else
 				{
-					trap->G2API_GetBoltMatrix(self->ghoul2, rSaberNum+1, rBladeNum, &boltMatrix, properAngles, properOrigin, level.time, NULL, self->modelScale);
+					trap->G2API_GetBoltMatrix(self->ghoul2, rSaberNum+1, rBladeNum, &boltMatrix, properAngles, properOrigin, level.time, NULL, heldScale);
 					BG_GiveMeVectorFromMatrix(&boltMatrix, ORIGIN, self->client->saber[rSaberNum].blade[rBladeNum].muzzlePoint);
 					BG_GiveMeVectorFromMatrix(&boltMatrix, NEGATIVE_Y, self->client->saber[rSaberNum].blade[rBladeNum].muzzleDir);
 					VectorCopy( self->client->saber[rSaberNum].blade[rBladeNum].muzzlePoint, boltOrigin );

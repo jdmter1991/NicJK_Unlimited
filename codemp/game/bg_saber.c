@@ -2284,7 +2284,7 @@ static qboolean PM_CanDoDualDoubleAttacks(void)
 	return qtrue;
 }
 
-static qboolean PM_CheckEnemyPresence( int dir, float radius )
+static qboolean PM_CheckBladeTarget( int dir, float radius, qboolean hostileOnly )
 { //anyone in this dir?
 	vec3_t angles;
 	vec3_t checkDir = { 0.0f };
@@ -2330,12 +2330,33 @@ static qboolean PM_CheckEnemyPresence( int dir, float radius )
 		if (bgEnt &&
 			(bgEnt->s.eType == ET_PLAYER || bgEnt->s.eType == ET_NPC))
 		{ //this guy can be considered an "enemy"... if he is on the same team, oh well. can't bg-check that (without a whole lot of hassle).
+			if (hostileOnly) {
+				if (bgEnt->s.eFlags & EF_DEAD)
+					return qfalse;
+				if (pm->ps->duelInProgress && tr.entityNum != pm->ps->duelIndex)
+					return qfalse;
+				if (tr.entityNum < MAX_CLIENTS && pm->gametype >= GT_TEAM) {
+#ifdef _GAME
+					if (g_entities[tr.entityNum].client &&
+						g_entities[tr.entityNum].client->sess.sessionTeam == pm->ps->persistant[PERS_TEAM])
+						return qfalse;
+#else
+					if (cgs.clientinfo[tr.entityNum].team == pm->ps->persistant[PERS_TEAM])
+						return qfalse;
+#endif
+				}
+			}
 			return qtrue;
 		}
 	}
 
 	//no one in the trace
 	return qfalse;
+}
+
+static qboolean PM_CheckEnemyPresence( int dir, float radius )
+{
+	return PM_CheckBladeTarget(dir, radius, qfalse);
 }
 
 #define SABER_ALT_ATTACK_POWER		50//75?
@@ -3016,6 +3037,61 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 	return newmove;
 }
 
+// SP uses alt attack to kick with a non-throwable hilt. A temporarily
+// unavailable throw (delay, rank or low Force) does not enable kicks.
+static qboolean PM_SingleStyleKicks(void)
+{
+	const playerState_t *ps = pm->ps;
+	saberInfo_t *saber;
+	if (ps->weapon != WP_SABER || ps->saberInFlight || ps->saberHolstered ||
+		(ps->fd.saberAnimLevel != SS_DESANN && ps->fd.saberAnimLevel != SS_TAVION) ||
+		ps->fd.saberAnimLevelBase != ps->fd.saberAnimLevel || ps->clientNum >= MAX_CLIENTS ||
+		ps->stats[STAT_RACEMODE] || ps->m_iVehicleNum || JK2SABER() || !IsJaPRO())
+		return qfalse;
+	saber = BG_MySaber(ps->clientNum, 0);
+	return saber && (saber->saberFlags & SFL_NOT_THROWABLE) && !(saber->saberFlags & SFL_NO_KICKS);
+}
+
+static int PM_SingleStyleKickMove(void)
+{
+	int kick;
+	if (pm->cmd.rightmove) {
+		kick = pm->cmd.rightmove > 0 ? LS_KICK_R : LS_KICK_L;
+		pm->cmd.rightmove = 0;
+	} else if (pm->cmd.forwardmove) {
+		kick = pm->cmd.forwardmove > 0 ? LS_KICK_F : LS_KICK_B;
+		pm->cmd.forwardmove = 0;
+	} else {
+		// Shared traces replace SP's server-only enemy list during prediction.
+		const qboolean front = PM_CheckBladeTarget(DIR_FRONT, 100.0f, qtrue);
+		const qboolean back = PM_CheckBladeTarget(DIR_BACK, 100.0f, qtrue);
+		const qboolean right = PM_CheckBladeTarget(DIR_RIGHT, 100.0f, qtrue);
+		const qboolean left = PM_CheckBladeTarget(DIR_LEFT, 100.0f, qtrue);
+		if (pm->ps->groundEntityNum != ENTITYNUM_NONE) {
+			if ((front || back) && (left || right)) return LS_KICK_S;
+			if (front && back) return LS_KICK_BF;
+			if (left && right) return LS_KICK_RL;
+		}
+		if (front) kick = LS_KICK_F;
+		else if (back) kick = LS_KICK_B;
+		else if (right) kick = LS_KICK_R;
+		else if (left) kick = LS_KICK_L;
+		else return -1;
+	}
+	// The directional kick can also cancel a saber return, before the
+	// regular ready-state kick handler below.
+	if (pm->ps->groundEntityNum == ENTITYNUM_NONE) {
+		const float height = PM_GroundDistance();
+		if ((!BG_FlippingAnim(pm->ps->legsAnim) || pm->ps->legsTimer <= 0) &&
+			height > 64.0f && height > -pm->ps->velocity[2] - 64.0f)
+			return LS_KICK_F_AIR + (kick - LS_KICK_F);
+		return height > 128.0f || pm->ps->velocity[2] >= 0 ? -1 : kick;
+	}
+	if (pm->cmd.upmove > 0)
+		return LS_KICK_F_AIR + (kick - LS_KICK_F);
+	return kick;
+}
+
 int PM_KickMoveForConditions(void)
 {
 	int kickMove = -1;
@@ -3214,7 +3290,9 @@ qboolean PM_CheckAltKickAttack( void )
 	if ( (pm->cmd.buttons&BUTTON_ALT_ATTACK)
 		//&& (!(pm->ps->pm_flags&PMF_ALT_ATTACK_HELD)||PM_SaberInReturn(pm->ps->saberMove))
 		&& (!BG_FlippingAnim(pm->ps->legsAnim)||pm->ps->legsTimer<=250)
-		&& (pm->ps->fd.saberAnimLevel == SS_STAFF/*||!pm->ps->saber[0].throwable*/) && !pm->ps->saberHolstered )
+		&& (pm->ps->fd.saberAnimLevel == SS_STAFF ||
+			(PM_SingleStyleKicks() && (!pml.altAttackHeld || PM_SaberInReturn(pm->ps->saberMove))))
+		&& !pm->ps->saberHolstered )
 	{
 		return qtrue;
 	}
@@ -3648,7 +3726,7 @@ void PM_WeaponLightsaber(void)
 			{
 				return;
 			}
-			if (pm->ps->fd.saberAnimLevel == SS_STAFF)
+			if (pm->ps->fd.saberAnimLevel == SS_STAFF || PM_SingleStyleKicks())
 			{ //kick instead of doing a throw
 				//if in a saber attack return anim, can interrupt it with a kick
 				if ( pm->ps->weaponTime > 0//can't fire yet
@@ -3661,7 +3739,7 @@ void PM_WeaponLightsaber(void)
 					if ( (pm->cmd.forwardmove||pm->cmd.rightmove)//trying to kick in a specific direction
 						&& PM_CheckAltKickAttack() )//trying to do a kick
 					{//allow them to do the kick now!
-						int kickMove = PM_KickMoveForConditions();
+						int kickMove = pm->ps->fd.saberAnimLevel == SS_STAFF ? PM_KickMoveForConditions() : PM_SingleStyleKickMove();
 						if (kickMove != -1)
 						{
 							pm->ps->weaponTime = 0;
@@ -4116,8 +4194,8 @@ weapChecks:
 	// *********************************************************
 	// Check for WEAPON ATTACK
 	// *********************************************************
-	if (pm->ps->fd.saberAnimLevel == SS_STAFF &&
-		(pm->cmd.buttons & BUTTON_ALT_ATTACK))
+	if ((pm->cmd.buttons & BUTTON_ALT_ATTACK) &&
+		(pm->ps->fd.saberAnimLevel == SS_STAFF || (PM_SingleStyleKicks() && PM_CheckAltKickAttack())))
 	{ //ok, try a kick I guess.
 		int kickMove = -1;
 
@@ -4130,12 +4208,12 @@ weapChecks:
 			&& (pm->cmd.upmove >= 0 ) //not trying to duck
 			)//&& pm->ps->groundEntityNum != ENTITYNUM_NONE)
 		{//player kicks
-			kickMove = PM_KickMoveForConditions();
+			kickMove = pm->ps->fd.saberAnimLevel == SS_STAFF ? PM_KickMoveForConditions() : PM_SingleStyleKickMove();
 		}
 
 		if (kickMove != -1)
 		{
-			if ( pm->ps->groundEntityNum == ENTITYNUM_NONE )
+			if ( pm->ps->fd.saberAnimLevel == SS_STAFF && pm->ps->groundEntityNum == ENTITYNUM_NONE )
 			{//if in air, convert kick to an in-air kick
 				float gDist = PM_GroundDistance();
 				//let's only allow air kicks if a certain distance from the ground

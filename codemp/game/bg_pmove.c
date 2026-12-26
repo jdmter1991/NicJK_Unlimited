@@ -15456,6 +15456,8 @@ void PmoveSingle (pmove_t *pmove) {
 	}
 	// In certain situations, we may want to control which attack buttons are pressed and what kind of functionality
 	//	is attached to them
+	// Preserve the preceding command's alternate fire before updating eFlags.
+	const qboolean altAttackHeld = (pm->ps->eFlags & EF_ALT_FIRING) != 0;
 	PM_AdjustAttackStates( pm );
 
 	// clear the respawned flag if attack and use are cleared
@@ -15478,6 +15480,7 @@ void PmoveSingle (pmove_t *pmove) {
 
 	// clear all pmove local vars
 	memset (&pml, 0, sizeof(pml));
+	pml.altAttackHeld = altAttackHeld;
 
 	// determine the time
 	pml.msec = pmove->cmd.serverTime - pm->ps->commandTime;
