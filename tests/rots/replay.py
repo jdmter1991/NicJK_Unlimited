@@ -1,7 +1,7 @@
 """Lays recordings of the original beside what our rules make of the same input:
 
     python replay.py PROGRAMS rots.dat RECORDING.csv|FOLDER ... [--detail] [--jobs 4] [--one] [--open] [--renew N ... [--back K]]
-                                                                [--rows A B] [--camera A] [--classes A B]
+                                                                [--rows A B] [--camera A] [--classes A B] [--input {auto,raw,csv}]
 
 PROGRAMS is the folder that build.bat has filled. A recording is a table with one row per tick, the state before the tick (columns: see
 COLUMNS); of a folder all are taken. Where only the first fighter does something, rots_replay plays him and the other one stands where
@@ -15,6 +15,12 @@ once per rendered frame. Places are therefore compared at the first tick of a fr
 Recordings without these columns are compared where their place changes, with the part that fits best. Where the original's Versus mode
 keeps the two from getting further apart, places are not compared any more ("leash").
 
+  --input    auto reads exact stick, camera and fighter data where possible and labels fallback ticks.
+           raw requires all of them from the .raw.zst sidecar (Python with compression.zstd).
+           csv intentionally uses the rounded tables. All modes still compare the recorded CSV states.
+  --facing   seed the initial yaw from the unrounded facing vector with --input raw.
+             At a half-turn, preserve its side with the nearest distinct float.
+  --report   write the per-actor differences and input settings to a JSON file.
   --detail   what differs
   --one      only the first fighter plays, the other one goes the way of the recording
   --open     the sequences are those of the recording: ours start when they do and where they do, so that one run shows all
@@ -79,7 +85,17 @@ def pad(text, sticks=None):
     return down, ahead, left
 
 
-def exact(path):
+def facing_angle(x, z):
+    """Keep the original side of a half-turn in the simulator's float yaw."""
+    yaw = math.degrees(math.atan2(-x, z))
+    if x and abs(yaw) > 180.0 - 2**-17:
+        # The next binary32 value toward zero is one ULP below 180.
+        # An exactly axial input has no such side and stays axial.
+        yaw = math.copysign(180.0 - 2**-16, yaw)
+    return yaw
+
+
+def exact(path, initial=None):
     """{tick: (sticks of both fighters, yaw of the camera, JUMP_SPEED and RESISTANCE of both)}, without the rounding of the table, from the raw file
     beside it. ForceRun begins or not by a hundredth of a degree."""
     try:
@@ -93,16 +109,27 @@ def exact(path):
     regions = {(name, fighter): at for name, fighter, at, size, bit in head['regions']}
     parts = (0, 84), (regions['context', 1] + 0x260, 12), (regions['instance', 1] + JUMP_SPEED, 4), (regions['instance', 2] + JUMP_SPEED, 4), \
         (regions['char', 1] + RESISTANCE, 4), (regions['char', 2] + RESISTANCE, 4)
+    if initial is not None:
+        parts += tuple((regions['char', i] + 0x170, 12) for i in (1, 2))
     size, last, ticks = head['record_bytes'], [0] * len(parts), {}
-    for at in range(begin, begin + size * head['records'], size):       # each record is XORed with the one before
+    if size < 84 or head['records'] < 1 or len(data) != begin + size * head['records']:
+        raise ValueError('Incomplete raw controller recording: %s' % path)
+    if any(start < 0 or start + length > size for start, length in parts):
+        raise ValueError('Invalid raw recording offsets: %s' % path)
+    for at in range(begin, len(data), size):       # each record is XORed with the one before
         for i, (start, length) in enumerate(parts):
             last[i] ^= int.from_bytes(data[at + start:at + start + length], 'little')
         record = last[0].to_bytes(84, 'little')
         if struct.unpack_from('<I', record, 4)[0] == 0:                 # the state before a tick
             x, _, z = struct.unpack('<3f', last[1].to_bytes(12, 'little'))
             sticks = [tuple(value / 32767 for value in struct.unpack_from('<2h', record, 58 + 18 * who)) for who in range(2)]
-            ticks[struct.unpack_from('<I', record, 8)[0] - head['start']] = (sticks, math.degrees(math.atan2(x, z)),
-                                                                                    [struct.unpack('<f', value.to_bytes(4, 'little'))[0] for value in last[2:]])
+            tick = struct.unpack_from('<I', record, 8)[0] - head['start']
+            ticks[tick] = (sticks, math.degrees(math.atan2(x, z)),
+                           [struct.unpack('<f', value.to_bytes(4, 'little'))[0] for value in last[2:6]])
+            if initial is not None and tick == 0:
+                for who, value in zip('12', last[6:]):
+                    fx, _, fz = struct.unpack('<3f', value.to_bytes(12, 'little'))
+                    initial[who] = facing_angle(fx, fz)
     return ticks
 
 
@@ -111,7 +138,7 @@ def _turn(a):
 
 
 class Recording:
-    def __init__(self, path, camera=CAMERA):
+    def __init__(self, path, camera=CAMERA, input_mode='auto', facing=False):
         with open(path, newline='') as file:
             rows = list(csv.DictReader(file))
         self.old = 'frame' not in rows[0]
@@ -125,7 +152,21 @@ class Recording:
         if 'yaw' not in first:                  # the first recordings do not hold the camera; it moves a little while somebody runs
             for row in self.rows:
                 row['yaw'] = camera
-        ticks = exact(os.path.splitext(path)[0] + '.raw.zst')
+        if input_mode not in ('auto', 'raw', 'csv'):
+            raise ValueError('Unknown recording input mode: ' + input_mode)
+        sidecar = os.path.splitext(path)[0] + '.raw.zst'
+        if facing and input_mode != 'raw':
+            raise ValueError('Unrounded initial yaw requires --input raw')
+        self.initial_yaw = {}
+        ticks = {} if input_mode == 'csv' else exact(sidecar, self.initial_yaw if facing else None)
+        self.csv_ticks = sum(int(row['tick']) not in ticks for row in self.rows)
+        if self.csv_ticks:
+            if input_mode == 'raw':
+                raise ValueError('%s is missing exact input for %d ticks. Check the sidecar and compression.zstd support.'
+                                 % (sidecar, self.csv_ticks))
+            self.marks.append('CSV input %d/%d' % (self.csv_ticks, len(self.rows)))
+        if facing and set(self.initial_yaw) != {'1', '2'}:
+            raise ValueError('Missing initial facing in %s' % sidecar)
         for row in self.rows:
             row['sticks'], row['yaw'] = ticks.get(int(row['tick']), ((None, None), row['yaw']))[:2]
         self.jump = ticks[0][2][:2] if 0 in ticks else None
@@ -171,6 +212,10 @@ class Recording:
         x, y, z = (float(row[key + who]) - home for key, home in zip('xyz', self.home))
         return z, -x, y, math.degrees(math.atan2(-float(row['fx' + who]), float(row['fz' + who])))
 
+    def spawn(self, who):
+        at = self.place(self.rows[0], who)
+        return at[:3] + (self.initial_yaw.get(who, at[3]),)
+
     def _late(self, number):
         """So many ticks of root motion the original does not show yet."""
         row = self.rows[number]
@@ -214,7 +259,7 @@ class Recording:
         """The input file of duel."""
         first = self.rows[0]
         for name, who in zip(classes, '12'):
-            yield 'fighter %s %s %s %f %f %f %f %s %s' % ((name, first['seq' + who], first['frame' + who]) + self.place(first, who)
+            yield 'fighter %s %s %s %f %f %f %f %s %s' % ((name, first['seq' + who], first['frame' + who]) + self.spawn(who)
                                                           + (first['hp' + who], first['force' + who]))
         for who in '12':
             yield from self._variables(who, 'set %d' % (int(who) - 1))
@@ -232,7 +277,7 @@ class Recording:
         first = self.rows[0]
         yield 'fighter %s' % classes[0]
         yield 'other %s' % classes[1]
-        yield 'at %f %f %f %f' % self.place(first, '1')
+        yield 'at %f %f %f %f' % self.spawn('1')
         yield 'enter %s %d' % (first['seq1'], float(first['frame1']))
         yield 'points %s %s' % (first['hp1'], first['force1'])
         yield from self._variables('1', 'set')
@@ -371,7 +416,7 @@ def rows_beside(recording, mine, who, first, last):
 
 def replay(path, options):
     """-> name, folder, [(fighter, ticks, {kind: (tick, text)})], marks, lines of text"""
-    recording = Recording(path, options.camera)
+    recording = Recording(path, options.camera, getattr(options, 'input_mode', 'auto'), getattr(options, 'facing', False))
     classes, lines, results = classes_of(path, options), [], []
     if not options.one and not options.open and not options.renew:
         rows, _ = _run(options, 'duel', 'replay', recording, recording.both(classes))
@@ -421,6 +466,9 @@ def main():
     parser.add_argument('recordings', nargs='+')
     for name in ('detail', 'one', 'open'):
         parser.add_argument('--' + name, action='store_true')
+    parser.add_argument('--input', dest='input_mode', choices=('auto', 'raw', 'csv'), default='auto')
+    parser.add_argument('--facing', action='store_true')
+    parser.add_argument('--report')
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--renew', type=int, nargs='+', default=[])
     parser.add_argument('--back', type=int, default=0)
@@ -428,10 +476,24 @@ def main():
     parser.add_argument('--classes', nargs=2)
     parser.add_argument('--camera', type=float, default=CAMERA)
     options = parser.parse_args()
-    paths, results = list(files_of(options.recordings)), []
+    if options.facing and options.input_mode != 'raw':
+        parser.error('--facing requires --input raw.')
+    paths, results, report = list(files_of(options.recordings)), [], []
+    if not paths or options.jobs < 1:
+        parser.error('Supply at least one recording and a positive --jobs count.')
+    if options.input_mode == 'raw':
+        try:
+            from compression import zstd
+        except ImportError:
+            parser.error('--input raw requires a Python installation with compression.zstd.')
+        missing = [os.path.splitext(p)[0] + '.raw.zst' for p in paths if not os.path.isfile(os.path.splitext(p)[0] + '.raw.zst')]
+        if missing:
+            parser.error('No raw sidecar for %d recording(s), including %s.' % (len(missing), missing[0]))
     print('%-40s %5s' % ('', 'ticks') + ''.join('%9s' % kind for kind in KINDS))
     with concurrent.futures.ProcessPoolExecutor(min(options.jobs, len(paths))) as pool:
         for name, folder, sides, marks, lines in pool.map(replay, paths, [options] * len(paths), chunksize=4 if len(paths) > 40 else 1):
+            if options.report:
+                report.append(dict(name=name, folder=folder, sides=sides, marks=marks, detail=lines))
             for who, ticks, found in sides:
                 print('%-38s %s %5d' % (name, who, ticks) + ''.join('%9s' % (found[kind][0] if kind in found else '.') for kind in KINDS)
                       + ('   ' + ', '.join(marks) if marks else ''))
@@ -442,6 +504,10 @@ def main():
                 print('    ' + line)
             firsts = [tick for _, _, found in sides for tick, _ in found.values()]
             results.append((folder, [found for _, _, found in sides], min(firsts + [sides[0][1]]), sides[0][1]))
+    if options.report:
+        with open(options.report, 'w', encoding='utf-8') as file:
+            json.dump(dict(input=options.input_mode, facing=options.facing, renew=options.renew,
+                           back=options.back, one=options.one, open=options.open, cases=report), file, indent=2)
     print_totals(results)
     return 0 if not any(any(found) for _, found, _, _ in results) else 1
 
