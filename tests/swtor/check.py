@@ -1,0 +1,56 @@
+"""Compile the game's real pose allocator, status sender and parser with a tiny host."""
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+HERE = Path(__file__).resolve().parent
+CODE = HERE.parents[1] / "codemp"
+
+
+def section(file, start, stop):
+    # Some of the game sources use legacy encodings. Keep source bytes unchanged.
+    source = (CODE / file).read_bytes().replace(b"\r\n", b"\n")
+    first = source.index(start.encode("ascii"))
+    last = source.index(stop.encode("ascii"), first)
+    return source[first:last]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--asan", action="store_true", help="enable AddressSanitizer")
+    args = parser.parse_args()
+    compiler = os.environ.get("CXX") or shutil.which("cl") or shutil.which("c++")
+    if not compiler:
+        parser.error("Choose a C++17 compiler with CXX or use a Visual Studio developer prompt.")
+
+    with tempfile.TemporaryDirectory(prefix="swtor-test-") as work:
+        root = Path(work)
+        snippets = {
+            "pose.inc": section("client/cl_swtorfx.cpp", "class PoseHeap :", "\nstruct Figure {"),
+            "slots.inc": section("game/bg_expforce.h", "typedef enum { EST_STUN", "\ntypedef enum {"),
+            "send.inc": section("game/g_expforce.c", "static expForceHudSlot_t hudSent", "\nvoid ExpForce_ClientBegin("),
+            "parse.inc": section("cgame/cg_expforce.c", "static expForceHudSlot_t selfStatus", "\nstatic void DrawStatusIcon("),
+        }
+        for name, body in snippets.items():
+            (root / name).write_bytes(body)
+
+        exe = root / ("check.exe" if os.name == "nt" else "check")
+        if Path(compiler).stem.lower() in ("cl", "clang-cl"):
+            flags = ["/nologo", "/std:c++17", "/EHsc", "/W4", "/O2", "/I.", "/Fe" + str(exe)]
+            if args.asan:
+                flags += ["/fsanitize=address", "/Zi"]
+        else:
+            flags = ["-std=c++17", "-Wall", "-Wextra", "-O2", "-I.", "-o", str(exe)]
+            if args.asan:
+                flags += ["-fsanitize=address", "-g", "-fno-omit-frame-pointer"]
+        subprocess.run([compiler, *flags, str(HERE / "check.cpp")], check=True, cwd=root)
+        subprocess.run([str(exe)], check=True, cwd=root)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,199 @@
+// Run through check.py. The included sections come straight from the checked-out game.
+#include <algorithm>
+#include <climits>
+#include <cstddef>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#define CHECK(condition) do { if ( !(condition) ) { \
+	std::fprintf( stderr, "%d: %s\n", __LINE__, #condition ); std::exit( 1 ); \
+} } while ( 0 )
+
+class IHeapAllocator {
+public:
+	virtual ~IHeapAllocator() = default;
+	virtual char *MiniHeapAlloc( int ) = 0;
+	virtual void ResetHeap() = 0;
+};
+#include <pose.inc>
+
+static void TestPose() {
+	PoseHeap heap;
+	CHECK( heap.MiniHeapAlloc( 0 ) && heap.pieces.empty() && heap.empty == 1 );
+	for ( int i = 0; i < 10000; ++i ) {
+		heap.ResetHeap();
+		CHECK( heap.pieces.empty() && !heap.bytes && !heap.empty );
+		char *first = heap.MiniHeapAlloc( 320 );
+		CHECK( first );
+		*first = 7;
+		size_t bytes = 320;
+		for ( int j = 0; j < 40; ++j ) {
+			const int size = j == 33 || j % 9 == 0 ? 0 : 20 * ( 1 + ( i + j ) % 101 );
+			char *block = heap.MiniHeapAlloc( size );
+			CHECK( block );
+			if ( size ) {
+				CHECK( heap.pieces.back().size == size );
+				CHECK( heap.pieces.back().data == reinterpret_cast<const float *>( block ) );
+				block[size - 1] = 1;
+				bytes += size;
+			}
+		}
+		CHECK( !heap.MiniHeapAlloc( -1 ) );
+		CHECK( *first == 7 && heap.bytes == bytes && heap.pieces.size() == 35 && heap.empty == 6 );
+	}
+}
+
+#include <slots.inc>
+using qboolean = bool;
+constexpr bool qtrue = true, qfalse = false;
+constexpr int MAX_CLIENTS = 2, MAX_STRING_CHARS = 1024;
+constexpr int SVF_BOT = 1, CON_CONNECTED = 2, TEAM_SPECTATOR = 3, ECS_CHANNEL = 4;
+struct Client {
+	struct { int connected; } pers;
+	struct { int sessionTeam; } sess;
+} client;
+struct gentity_t {
+	Client *client;
+	int health;
+	struct { int svFlags; } r;
+} g_entities[MAX_CLIENTS];
+struct expStatus_t { int net, start, end, left, serial; };
+struct expCast_t { int net, state, stateStart, stateEnd, held; } cast;
+struct expForceDef_t { int hold, damageOver; };
+struct { expStatus_t status[EST_NUM]; } ents[MAX_CLIENTS];
+struct { int time; } level;
+struct { int clientNum; } cg;
+static bool dirty, on, canSee[MAX_CLIENTS];
+static std::string args, cache;
+static int sends;
+static void Load() { CHECK( false ); }
+static const char *ThisMap( unsigned *hash ) { *hash = 17; return "test"; }
+static int BG_ExpForce_Count() { return 154; }
+static const expForceDef_t *BG_ExpForce_Net( int net ) {
+	static const expForceDef_t held = { 1, 0 }, normal = { 0, 0 };
+	return net == 4 ? &held : &normal;
+}
+static const expCast_t *Posed( const gentity_t * ) { return &cast; }
+static const expStatus_t *Has( const gentity_t *ent, expStatusKind_t kind ) {
+	const auto &s = ents[ent - g_entities].status[kind];
+	return s.net && s.end > level.time ? &s : nullptr;
+}
+static const char *va( const char *format, ... ) {
+	static char ring[8][2048];
+	static unsigned next;
+	char *result = ring[next++ % 8];
+	va_list ap;
+	va_start( ap, format );
+	const int length = std::vsnprintf( result, sizeof( ring[0] ), format, ap );
+	va_end( ap );
+	CHECK( length >= 0 && static_cast<size_t>( length ) < sizeof( ring[0] ) );
+	return result;
+}
+static void Q_strcat( char *dest, size_t size, const char *text ) {
+	const size_t pos = std::strlen( dest ), length = std::strlen( text );
+	CHECK( pos + length < size );
+	std::memcpy( dest + pos, text, length + 1 );
+}
+
+struct Host {
+	void SendServerCommand( int owner, const char *command ) {
+		CHECK( owner == cg.clientNum );
+		CHECK( std::strncmp( command, "xfstatus", 8 ) == 0 );
+		CHECK( command[8] == 0 || command[8] == ' ' );
+		args = command + ( command[8] ? 9 : 8 );
+		++sends;
+	}
+	int Cmd_Argc() { return args.empty() ? 1 : 2 + static_cast<int>( std::count( args.begin(), args.end(), ' ' ) ); }
+	void Cmd_Args( char *dest, size_t bytes ) {
+		CHECK( args.size() < bytes );
+		std::memcpy( dest, args.c_str(), args.size() + 1 );
+	}
+	void Cvar_Set( const char *key, const char *value ) {
+		CHECK( !std::strcmp( key, "cg_expforceStatusCache" ) );
+		cache = value;
+	}
+} host, *trap = &host;
+#include <send.inc>
+#include <parse.inc>
+
+static void Receive( int time, int count ) {
+	level.time = time;
+	const int before = sends;
+	SendStatus( cg.clientNum );
+	CHECK( sends == before + 1 );
+	CG_ExpForceStatus_f();
+	CHECK( numStatus == count );
+}
+
+static void TestStatus() {
+	const int n = cg.clientNum = 1;
+	on = true;
+	auto &player = g_entities[n];
+	player.client = &client;
+	player.health = 100;
+	client.pers.connected = CON_CONNECTED;
+	canSee[n] = true;
+	SendStatus( n );                         // legacy client
+	hudCapable[n] = true;
+	player.r.svFlags = SVF_BOT;
+	SendStatus( n );
+	CHECK( !sends );
+	player.r.svFlags = 0;
+	Receive( 100, 0 );                       // initial baseline
+	auto &s = ents[n].status;
+	s[EST_RESIST] = { 1, 150, 5000, 10, 1 };
+	level.time = 199;
+	SendStatus( n );
+	CHECK( sends == 1 );
+	Receive( 200, 1 );
+	CHECK( selfStatus[EST_RESIST].hits == 10 );
+	level.time = 300;
+	SendStatus( n );
+	CHECK( sends == 2 );                     // same state
+	s[EST_RESIST].left = 9;
+	Receive( 301, 1 );
+	CHECK( selfStatus[EST_RESIST].hits == 9 );
+	s[EST_RESIST] = { 1, 400, 9000, 10, 2 };
+	Receive( 401, 1 );
+	CHECK( selfStatus[EST_RESIST].end == 9000 && selfStatus[EST_RESIST].hits == 10 );
+	s[EST_SPEED] = s[EST_CLOAK] = { 2, 500, 3000, 0, 3 };
+	Receive( 501, 2 );                       // one cast with matching benefits
+	s[EST_CLOAK].serial = 4;
+	Receive( 601, 3 );                       // independent casts
+	s[EST_STUN] = { 2, 500, 3000, 0, 3 };
+	Receive( 701, 4 );                       // matching timer but harmful
+	cast = { 4, ECS_CHANNEL, 800, 2800, 1 };
+	Receive( 801, 5 );
+	CHECK( selfStatus[EST_NUM].net == 4 && !selfStatus[EST_NUM].end );
+	const auto valid = cache;
+	for ( const char *bad : { "0 1 4", "0 1 5 5 0", "0 0 1 2 0", "0 1 -1 10 0",
+		"0 1 0 2 0 0 2 0 3 0", "0 1 3 2147483648 0", "1 1 0 4 2x", "15 1 0 4 0" } ) {
+		args = bad;
+		CG_ExpForceStatus_f();
+		CHECK( numStatus == 5 && cache == valid && selfStatus[EST_RESIST].hits == 10 );
+	}
+	cast = {};
+	Receive( 901, 4 );
+	Receive( 3000, 1 );
+	player.health = 0;
+	Receive( 3100, 0 );
+	CHECK( cache.empty() );
+	player.health = 100;
+	Receive( 3200, 1 );
+	client.sess.sessionTeam = TEAM_SPECTATOR;
+	Receive( 3300, 0 );
+	client.sess.sessionTeam = 0;
+	Receive( 3400, 1 );
+	Receive( 9000, 0 );
+	CHECK( cache.empty() );
+}
+
+int main() {
+	TestPose();
+	TestStatus();
+	std::puts( "SWTOR pose and private status checks passed." );
+}

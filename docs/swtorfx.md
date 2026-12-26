@@ -77,6 +77,7 @@ A package contains:
 |---|---|
 | `fx_swtor_runner <effect> [self\|point\|carry] [speed] [name=value ...]` | plays an effect: from yourself to what the player looks at, at that point, or carried there. What has a `=` is a value for it, see below. Needs cheats or a demo |
 | `fx_swtor_runner stop` | ends all that it started, the way the effects themselves end |
+| `fx_swtor_runner anchors` | shows current saber bases, axes and availability of requested blade attachments in a developer map or demo |
 | `fx_swtor_runner bones` | where the bones that they ask for are on the figure: units forwards, left and up from its ground point |
 | `swtorfx_list [text]` | the installed effects |
 | `swtorfx_info [effect]` | what plays now, what the last view cost and what was left out of it, how long the processor took for it on average since the last call, or the parts of one effect |
@@ -91,6 +92,38 @@ A package contains:
 
 `carry` is for effects that have no way of their own, such as a missile that the game's own projectile system carries. The way is then
 supplied by the preview, and the command says so. It is not the movement of the original.
+
+## Player status icons
+
+With expanded Force powers enabled, the server sends your active effects to your client. A successful instant
+attack alone has no timer. A lingering impact or a culled projection cannot change what the HUD shows.
+Use **Status Icons**, **Status Layout** and **Status Icon Size** in the Force settings. To return to the
+horizontal rows on the left after trying another layout, enter `reset cg_swtorStatusLayout`.
+
+| Cvar | Default | Values |
+|---|---:|---|
+| `cg_swtorStatus` | 3 | 0 off, 1 benefits, 2 harmful effects, 3 both |
+| `cg_swtorStatusLayout` | 0 | 0 left rows, 1 left columns, 2 near health |
+| `cg_swtorStatusSize` | 22 | Square side in virtual HUD units, 14 to 42 |
+| `cg_swtorStatusGap` | 4 | Space between icons, 2 to 14 |
+| `cg_swtorStatusWrap` | 6 | Maximum icons in a row or column, subject to screen fit |
+| `cg_swtorStatusX`, `cg_swtorStatusY` | 0 | Offsets in virtual HUD coordinates |
+| `cg_swtorStatusAlpha` | 1 | Opacity from 0 to 1 |
+| `cg_swtorStatusDetail` | 7 | Add 1 for time, 2 for the duration bar, 4 for remaining hits |
+
+A separate group, a warm rim and an exclamation mark identify harmful effects. The normal ability icon cache
+uses the configured icon, the power's network name, then the existing two-letter fallback when the art is absent.
+A charge number counts remaining hits for a ward or mend. A held channel with no fixed end has no countdown.
+Simultaneous uncharged benefits from the same cast with matching timers share one icon. Independent applications
+keep their own slots. The Force selection HUD still handles ability cooldowns.
+
+Clients advertise `TAYSTJK_CGFLAG_XFSTATUS` along with expanded Force support. The reliable `xfstatus`
+command contains zero or more groups of five decimal integers. Each group gives the status slot, power number,
+start time, end time and remaining hits. Times use the server clock in milliseconds. The last slot represents
+a channel and only that slot can have a zero end time. A complete valid command replaces the local list.
+The server sends the initial state and then changed lists at most once per 100 ms. Empty updates clear the list.
+The client derives expiry locally and keeps a map and player specific cache for renderer restarts.
+No target list, spectator information or new snapshot fields are required.
 
 ## Quality and cost
 
@@ -117,6 +150,20 @@ supplied by the preview, and the command says so. It is not the movement of the 
   comes up to its `MaxActiveEmissions`, others may be the ones that are left.
 - A new level counts at once for all that is drawn, and for the number of particles from the next effect on.
 - `CG_SwtorFx_Share` says how much of the room is for the looks of the game's own Force powers, and how far away they are shown.
+
+### Diagnosing projection failures
+
+Body projectors use a private `PoseHeap` for Ghoul2 collision transforms. A visible surface at a coarser LOD
+may have zero vertices. Ghoul2 treats a null allocation as exhaustion even in that case. The allocator now returns
+an aligned sentinel for an empty request and records only nonempty surfaces as geometry. Each ordinary vertex
+uses five floats for position and texture coordinates. Scratch blocks survive a reset for reuse, while the
+recorded pieces and byte count start over. The server and renderer heap sizes are unchanged.
+
+Use `developer 1` and `swtorfx_info` before and after repeated body projections. The first empty-surface note
+identifies the model and effect. Compare the single-pose high water mark with the per-frame totals.
+The creation and retirement counts should balance after stopping effects and allowing their tails to finish.
+A rigid effect mesh uses the sampled transform. It does not instantiate a new skeletal model. Mesh reservations
+now account for visible triangles and layers before projection work. A busy view can still reach the limits above.
 
 ## Units and axes
 
@@ -422,6 +469,20 @@ processor and takes its triangles (the finest level of detail with up to 6,000, 
 - A `UVSPACE` picture follows the coordinates of the JA figure, which are laid out in another way than those of SWTOR's bodies.
 
 All three renderers draw through the polygon interface, so effects are not sorted against glass or water.
+
+## Regression checks for the game integration
+
+Run `python tests/swtor/check.py` from the repository root with a C++17 compiler available. On Windows,
+use a Visual Studio developer prompt. Set `CXX` to a compiler executable to override the default. The optional
+`--asan` flag requires AddressSanitizer. These checks compile the actual allocator, sender and parser with a
+small stand-in for the engine. They need no game data.
+
+For a separate in-game check, install your own effect package and use a developer map with a model that has
+an empty visible surface at the selected LOD. One tested combination uses `nicsithsidious_vanilla/default`,
+`cg_swtorFXQuality 1` and repeated `fx_swtor_runner sorcerer_heal self`. Inspect the counters, stop with
+`fx_swtor_runner stop` and wait for the remaining particles. For HUD checks, use a player with Kinetic Ward,
+compare `expforce states` against the icon, take a hit, refresh the ward, then let it expire. Check a resisted
+attack and confirm the absence of a harmful icon. Test another player with an older client separately.
 
 ## Tests
 
