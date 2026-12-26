@@ -110,11 +110,23 @@ static void Test() {
 }
 } // namespace Loading
 
+#include <cast.inc>
+static void TestCastNames() {
+	CHECK( !std::strcmp( CastStateName( ECS_FREE ), "free" ) );
+	CHECK( !std::strcmp( CastStateName( ECS_CAST ), "cast" ) );
+	CHECK( !std::strcmp( CastStateName( ECS_CHANNEL ), "channel" ) );
+	CHECK( !std::strcmp( CastStateName( ECS_TRAVEL ), "travel" ) );
+	CHECK( !std::strcmp( CastStateName( ECS_ACTIVE ), "active" ) );
+	CHECK( !std::strcmp( CastStateName( ECS_DONE ), "done" ) );
+	CHECK( !std::strcmp( CastStateName( ECS_RELEASE ), "release" ) );
+	CHECK( !std::strcmp( CastStateName( ECS_STRIKE ), "strike" ) );
+}
+
 #include <slots.inc>
 using qboolean = bool;
 constexpr bool qtrue = true, qfalse = false;
 constexpr int MAX_CLIENTS = 2, MAX_STRING_CHARS = 1024;
-constexpr int SVF_BOT = 1, CON_CONNECTED = 2, TEAM_SPECTATOR = 3, ECS_CHANNEL = 4;
+constexpr int SVF_BOT = 1, CON_CONNECTED = 2, TEAM_SPECTATOR = 3;
 struct Client {
 	struct { int connected; } pers;
 	struct { int sessionTeam; } sess;
@@ -324,8 +336,9 @@ static void TestStatus() {
 
 int main() {
 	TestPose();
+	TestCastNames();
 	Loading::Test();
 	TestStatus();
 	TestLayout();
-	std::puts( "SWTOR pose, loading and private status checks passed." );
+	std::puts( "SWTOR pose, loading, cast and private status checks passed." );
 }

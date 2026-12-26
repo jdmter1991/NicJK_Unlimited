@@ -36,6 +36,7 @@ def main():
         snippets = {
             "files.inc": files.replace(b"std::chrono::steady_clock", b"TestClock"),
             "pose.inc": section("client/cl_swtorfx.cpp", "class PoseHeap :", "\nstruct Figure {"),
+            "cast.inc": section("game/g_expforce.c", "typedef enum { ECS_FREE", "\ntypedef struct expCast_s {"),
             "slots.inc": section("game/bg_expforce.h", "typedef enum { EST_STUN", "\ntypedef enum {"),
             "send.inc": section("game/g_expforce.c", "static expForceHudSlot_t hudSent", "\nvoid ExpForce_ClientBegin("),
             "layout.inc": section("cgame/cg_expforce.c", "static void DrawSelfStatus(", "\n/* xfs <classes>"),

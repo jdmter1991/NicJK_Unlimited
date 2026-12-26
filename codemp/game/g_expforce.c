@@ -37,6 +37,22 @@ extern gentity_t	*G_SoundTempEntity( vec3_t origin, int event, int channel );
 
 typedef enum { ECS_FREE, ECS_CAST, ECS_CHANNEL, ECS_TRAVEL, ECS_ACTIVE, ECS_DONE, ECS_RELEASE, ECS_STRIKE } castState_t;	// ECS_STRIKE: between the first and the last blow
 
+static const char *CastStateName( castState_t state )
+{
+	switch ( state )
+	{
+	case ECS_FREE:    return "free";
+	case ECS_CAST:    return "cast";
+	case ECS_CHANNEL: return "channel";
+	case ECS_TRAVEL:  return "travel";
+	case ECS_ACTIVE:  return "active";
+	case ECS_DONE:    return "done";
+	case ECS_RELEASE: return "release";
+	case ECS_STRIKE:  return "strike";
+	}
+	return "unknown";
+}
+
 typedef struct expCast_s {
 	castState_t		state;
 	int				net;
@@ -4190,13 +4206,12 @@ static void Command( void )
 	}
 	else if ( !Q_stricmp( what, "casts" ) )
 	{
-		static const char *const states[] = { "", "cast", "channel", "travel", "active", "done" };
 		for ( i = 0; i < MAX_CASTS; i++ )
 		{
 			if ( casts[i].state != ECS_FREE )
 			{
 				Reply( "%s by %d at %d: %s for %d ms%s, entity %d", BG_ExpForce_NetName( casts[i].net ), casts[i].caster, casts[i].target,
-					states[casts[i].state], level.time - casts[i].stateStart, casts[i].posed ? ", posed" : "", casts[i].carrier );
+					CastStateName( casts[i].state ), level.time - casts[i].stateStart, casts[i].posed ? ", posed" : "", casts[i].carrier );
 			}
 		}
 		Reply( "%d entities", numCarriers );
