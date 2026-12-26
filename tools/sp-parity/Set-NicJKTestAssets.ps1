@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$GameData,
       [Parameter(Mandatory)][string]$Game,
-      [switch]$UseModelConfig,[switch]$Resume)
+      [switch]$UseModelConfig,[switch]$Resume,[hashtable]$Hashes)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $srcDir=[IO.Path]::GetFullPath((Join-Path $GameData 'nicjk'))
@@ -17,11 +17,14 @@ if($UseModelConfig){$files+=$config}
 foreach($file in $files){
  $src=Join-Path $srcDir $file
  $dst=Join-Path $dest $file
+ $expected=(Get-FileHash -Algorithm SHA256 -LiteralPath $src).Hash
  if(!(Test-Path -LiteralPath $dst)){
   if($Resume){throw "Missing $file. Use a fresh tag."}
   [IO.File]::Copy($src,$dst,$false)
  }
- if((Get-FileHash -LiteralPath $src).Hash -ne (Get-FileHash -LiteralPath $dst).Hash){throw "Different $file. Use a fresh tag."}
+ $actual=(Get-FileHash -Algorithm SHA256 -LiteralPath $dst).Hash
+ if($expected -ne $actual){throw "Different $file. Use a fresh tag."}
+ if($null -ne $Hashes){$Hashes[$file]=$actual}
 }
 if($UseModelConfig){return}
 # The shader pack also ships a replacement humanoid. Override just the

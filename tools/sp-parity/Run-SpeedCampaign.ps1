@@ -2,11 +2,11 @@
 param(
  [Parameter(Mandatory)][string]$WorkRoot,
  [string]$GameData=(Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Steam\steamapps\common\Jedi Academy\GameData'),
- [string]$SPSource='E:\jedi academy modding archive\OpenJK-Rend2-tworld-support',
- [string]$OpenJK=(Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Codex\2026-12-21\in\work\review\game'),
- [string]$NicSource='E:\jedi academy modding archive\NicJK_Debug',
- [string]$NicBuild='E:\jedi academy modding archive\NicJK_Debug_build',
- [string]$Bench='E:\jedi academy modding archive\TaystJK_AI_Claude_Code_improvements\bench.lock',
+ [string]$SPSource=(Join-Path $PSScriptRoot '..\..\..\OpenJK-Rend2-tworld-support'),
+ [string]$OpenJK=(Join-Path $SPSource 'build\Release'),
+ [string]$NicSource=(Join-Path $PSScriptRoot '..\..'),
+ [string]$NicBuild=(Join-Path $NicSource 'build'),
+ [string]$Bench=(Join-Path $WorkRoot 'bench.lock'),
  [string]$Tag=('speed-'+(Get-Date -Format 'yyyyMMdd-HHmmss')),
  [ValidateSet('sp','nic','both')][string]$Engine='both',
  [ValidateRange(1,6)][int]$Speed=6,[string]$Maps='all',
@@ -22,12 +22,13 @@ $skipMode=$env:NICJK_QA_INTRO_SKIP
 if(($MissionRoute -or $FollowTransitions) -and (!$TeleportTriggers -or $protectedRun -or $skipMode -or $RaxRoute -or $TriggerIds -or $RetryFrom -or $TraceEscort)){
  throw 'Use MissionRoute and FollowTransitions with ordinary trigger runs without a skip, manual route, retry or protection.'
 }
+$menuRoute=$false
 if($FollowTransitions){
  $pathMaps=$Maps.ToLowerInvariant().Split(',')
  if($Maps -eq 'all' -or $pathMaps.Count -lt 2 -or @($pathMaps|Sort-Object -Unique).Count -ne $pathMaps.Count -or $Resume){
   throw 'FollowTransitions needs an explicit sequence of distinct maps and a fresh tag.'
  }
- if($pathMaps[1..($pathMaps.Count-1)] -contains 'taspir2'){throw 'Start with Taspir II for a choice run.'}
+ $menuRoute=(@('yavin2,t1_sour','academy3,t2_rogue','academy5,t3_bounty','academy6,taspir1') -contains ($pathMaps[0]+','+$pathMaps[1]))
 }
 if($skipMode -eq 'control'){
  if(!$TeleportTriggers -or $protectedRun -or $Maps -ne 'vjun1' -or $TriggerIds -or $RetryFrom){
@@ -72,7 +73,8 @@ if(!$Resume){
  & node "$PSScriptRoot\route-plan.cjs" $dir
  if($LASTEXITCODE){throw 'Map plan failed'}
  if($TeleportTriggers){
-  & node "$PSScriptRoot\trigger-plan.cjs" $dir
+  & "$PSScriptRoot\Check-CameraPaths.ps1" -GameData $GameData -Plan "$dir\route-plan.json" -Output "$dir\path-check.csv" -Index "$dir\path-cuts.json"
+  & node "$PSScriptRoot\trigger-plan.cjs" $dir "$dir\path-cuts.json"
   if($LASTEXITCODE){throw 'Trigger plan failed'}
   if($MissionRoute -or $FollowTransitions){
    & node "$PSScriptRoot\mission-route.cjs" $dir ($Maps.ToLowerInvariant()) ([int]$MissionRoute.IsPresent) ([int]$FollowTransitions.IsPresent)
@@ -119,11 +121,15 @@ if($Engine -ne 'nic'){
  if(!$Resume){
   & "$PSScriptRoot\Build-SpeedProbe.ps1" -Source $SPSource -Build "$dir\sp-probe\build" -Destination $probe -Engine sp -FixSPWarning:$FixSPWarning @options
  }
- if($Speed -gt 1){
+ if($Speed -gt 1 -or $menuRoute){
   if(!(Test-Path "$dir\simulation\Release\openjk_sp.x86_64.exe")){
    & "$PSScriptRoot\Build-SpeedAudio.ps1" -Source $SPSource -Destination "$dir\simulation" -Reference $OpenJK
   }
   $OpenJK="$dir\simulation\Release"
+  if($menuRoute){
+   & "$PSScriptRoot\Build-MenuEngine.ps1" -Source $SPSource -Build "$dir\simulation" -Destination "$dir\menu"
+   $OpenJK="$dir\menu\Release"
+  }
  }
 }
 if($Engine -ne 'sp' -and !$Resume){

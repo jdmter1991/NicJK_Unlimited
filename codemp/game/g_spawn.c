@@ -1023,6 +1023,19 @@ Spawn an entity and fill in all of the level fields from
 level.spawnVars[], then call the class specfic spawn function
 ===================
 */
+extern qboolean NPC_AcademyCastSpawner( const char *classname );
+extern qboolean G_CampaignIsAcademy( void );
+
+// SP holds these aim points in normal slots until ref_link has run.
+// Releasing them then also determines the update order of actors
+// created by later script triggers, including same-frame signals.
+static qboolean G_AcademyMapSlot( const char *classname )
+{
+	if ( !Q_stricmp( classname, "info_null" ) )
+		return G_CampaignIsAcademy();
+	return NPC_AcademyCastSpawner( classname );
+}
+
 void G_SpawnGEntityFromSpawnVars( qboolean inSubBSP ) {
 	int			i;
 	gentity_t	*ent;
@@ -1033,7 +1046,7 @@ void G_SpawnGEntityFromSpawnVars( qboolean inSubBSP ) {
 	if (!value) {
 		return;	// Dont even bother spawning an ent without a classname
 	}
-	if (G_IsLogicalEntity(value)) {
+	if (G_IsLogicalEntity(value) && (inSubBSP || !G_AcademyMapSlot(value))) {
 		// Check if the entity wants to be nonlogical anyway
 		G_SpawnInt("nological", "0", &i);
 		if (i) {				// Despite it being a logical entity, it wants to be nonlogical

@@ -344,9 +344,20 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
    if(!u->targetname||!u->takedamage||u->NPC->behaviorState==BS_CINEMATIC||
       (Q_stricmp(u->targetname,"npc_alorals3")&&Q_stricmp(u->targetname,"npc_alorachoice1")))continue;
   }else if(id==331){
-   if(!u->targetname||!u->takedamage||u->NPC->behaviorState==BS_CINEMATIC)continue;
-   if(Q_stricmp(u->targetname,"npc_tavion_firstboss_ls")&&Q_stricmp(u->targetname,"npc_tavion_firstboss_ds")
-      &&Q_stricmp(u->targetname,"tavion_ragnos")&&Q_stricmp(u->targetname,"boss_kyle"))continue;
+   const char *tag=u->targetname;
+   const char *alias=u->script_targetname;
+   if(elapsed%1000<50&&Distance(ps->origin,pos)<2400)
+    QA_PRINT("SPEED_BOSS %d %d %s %s %s %d %d %d %d %d\n",level.time,i,tag?tag:"-",alias?alias:"-",u->NPC_type?u->NPC_type:"-",(int)u->takedamage,(int)u->NPC->behaviorState,(int)BS_CINEMATIC,u->health,u->enemy?u->enemy->s.number:-1);
+   if(elapsed%1000<50&&Distance(ps->origin,pos)<2400)
+    QA_PRINT("SPEED_TEAMS %d %d %d %d %d %d %d\n",level.time,i,(int)ent->client->playerTeam,(int)ent->client->enemyTeam,(int)u->client->playerTeam,(int)u->client->enemyTeam,(int)u->NPC->defaultBehavior);
+   if(!u->takedamage||u->NPC->behaviorState==BS_CINEMATIC)continue;
+   int found=0;
+   for(int a=0;a<2;a++){
+    const char *check=a?alias:tag;
+    if(check&&(!Q_stricmp(check,"npc_tavion_firstboss_ls")||!Q_stricmp(check,"npc_tavion_firstboss_ds")
+      ||!Q_stricmp(check,"tavion_ragnos")||!Q_stricmp(check,"boss_kyle")))found=1;
+   }
+   if(!found)continue;
   }else if(!guard&&(!u->target||(Q_stricmp(u->target,group)&&(id!=556||Q_stricmp(u->target,"locked")))))continue;
   float d=Distance(ps->origin,u->client->ps.origin);
   count++;
@@ -359,7 +370,9 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
   nextLog=t+1000;prev=target;
  }
  // The counter can start a delayed second wave or an ending script.
- if(elapsed>90000){
+ // Both late-game boss routes need enough time to regenerate Force
+ // between attacks. Keep the same bounded budget on both engines.
+ if(elapsed>((id==331||id==1218)?360000:90000)){
   if(target)QA_PRINT("SPEED_UNFINISHED %d %d %d %d\n",t,id,target,g_entities[target].health);
   return 0;
  }
@@ -386,9 +399,29 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
 #else
  int reserve=ps->fd.forcePower,activePowers=ps->fd.forcePowersActive;
 #endif
- if(duel&&!careStart&&careCount<4&&t>careEnd&&ent->health<73&&reserve>=20){
+ int finalFight=id==1218||id==331;
+ if(duel&&ps->groundEntityNum!=ENTITYNUM_NONE&&fabsf(ps->velocity[2])<5.0f&&
+    !careStart&&careCount<(finalFight?14:4)&&t>careEnd&&
+    ent->health<(id==331?58:73)&&(finalFight||reserve>=20)){
+  // Prefer a ledge across the room from the current opponent on Korriban.
+  // Keep the other routes in authored order. Recheck the floor on arrival
+  // even when we have already collected the item there.
+  int picks[128],count=0;
+  float ranges[128];
   for(int j=0;j<128&&goals[j].id!=id;j++){
    if(goals[j].kind!=14)continue;
+#ifdef SP_GAME
+   if(id==1218&&ps->jumpZStart&&ps->jumpZStart>goals[j].lo[2]+120.0f)continue;
+#endif
+   float range=id==331?DistanceSquared(goals[j].lo,u->client->ps.origin):0.0f;
+   int slot=count++;
+   while(slot>0&&ranges[slot-1]<range){
+    picks[slot]=picks[slot-1];ranges[slot]=ranges[slot-1];slot--;
+   }
+   picks[slot]=j;ranges[slot]=range;
+  }
+  for(int r=0;r<count;r++){
+   int j=picks[r];
    vec3_t back;
    if(Trigger_Land(ent,&goals[j],back)){
     careStart=t;careCount++;nextHop=0;
@@ -404,8 +437,8 @@ static int Trigger_CounterFight(gentity_t *ent,usercmd_t *cmd,int id,int elapsed
   cmd->buttons=0;cmd->forwardmove=cmd->rightmove=cmd->upmove=0;
   if(delta%500<50)QA_PRINT("SPEED_REST %d %d %d %d %d %d %d\n",t,id,ent->health,ps->stats[STAT_ARMOR],reserve,healing,ps->weaponTime);
   if(!healing&&ent->health<99&&delta>=900&&delta%450<50&&reserve>=20)cmd->generic_cmd=GENCMD_FORCE_HEAL;
-  if(delta<2200||(delta<9500&&ent->health<99&&(healing||reserve>=20)))return 1;
-  careStart=0;careEnd=t+4000;
+  if(delta<2200||(finalFight?delta<19500&&(ent->health<94||reserve<(id==331?51:65)||healing):delta<9500&&ent->health<99&&(healing||reserve>=20)))return 1;
+  careStart=0;careEnd=t+(finalFight?1600:4000);
  }
  if(duel&&!(activePowers&(1<<FP_PROTECT))&&elapsed>4000&&elapsed%1200<50&&reserve>=50)
   cmd->generic_cmd=GENCMD_FORCE_PROTECT;
@@ -462,7 +495,7 @@ static int Trigger_Opponent(int howlers){
 
 static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  static int craneReady,skipStart,n,k,last,ready,phase,report,started,wasCamera,inside,seen,button,record;
- static int lastOpponent,sceneCount,skipPressed;
+ static int lastOpponent,sceneCount,skipPressed,nextNav;
 #ifdef SP_GAME
  static int nextPulse,followMaps;
 #endif
@@ -472,6 +505,7 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  if(t<last||!map[0]||Q_stricmp(map,QA_MAP)){
   char name[96];
   Q_strncpyz(map,QA_MAP,sizeof(map));
+  nextNav=0;
   craneReady=skipStart=lastOpponent=sceneCount=skipPressed=n=k=phase=report=started=wasCamera=inside=seen=button=record=0;
   FILE *fp=fopen(QA_FILE,"rt");
   if(fp){
@@ -489,8 +523,12 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
   }
   ready=t+(!Q_stricmp(map,"yavin2")?18000:7000);
   QA_PRINT("SPEED_LOAD %s %d %d\n",map,t,n);
+#ifndef SP_GAME
+  QA_PRINT("SPEED_KIT %s %d %d %d %d %d %d %d %s %s\n",map,t,ps->stats[STAT_WEAPONS],ps->fd.forcePowerLevel[FP_PROTECT],ps->ammo[AMMO_METAL_BOLTS],ps->ammo[AMMO_POWERCELL],ps->ammo[AMMO_THERMAL],ps->fd.saberAnimLevel,ent->client->saber[0].name,ent->client->saber[1].name);
+#endif
 #ifdef SP_GAME
   followMaps=gi.Cvar_VariableIntegerValue("qaFollowMaps");
+  QA_PRINT("SPEED_KIT %s %d %d %d %d %d %d %d %s %s\n",map,t,ps->stats[STAT_WEAPONS],ps->forcePowerLevel[FP_PROTECT],ps->ammo[AMMO_METAL_BOLTS],ps->ammo[AMMO_POWERCELL],ps->ammo[AMMO_THERMAL],ps->saberAnimLevel,ps->saber[0].name?ps->saber[0].name:"none",ps->dualSabers&&ps->saber[1].name?ps->saber[1].name:"none");
   nextPulse=t+1000;
   extern cvar_t *g_spskill;
   QA_PRINT("SPEED_SKILL %d\n",g_spskill->integer);
@@ -507,6 +545,23 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
   nextPulse=t+500;
  }
 #endif
+ // A map transition can leave all 50 ms server ticks on the 25 ms phase.
+ // Use elapsed time so a whole map cannot fall outside a modulo window.
+ if(camera&&t>=nextNav){
+  nextNav=t+50;
+  for(int id=1;id<ENTITYNUM_WORLD;++id){
+   gentity_t *u=&g_entities[id];
+   if(!u->inuse||!u->NPC||!u->client||!u->NPC->goalEntity||!u->targetname)continue;
+   if(Q_stricmpn(QA_MAP,"academy",7)&&Q_stricmp(QA_MAP,"vjun1")&&Q_stricmp(QA_MAP,"vjun2")&&Q_stricmp(QA_MAP,"yavin1"))continue;
+   gentity_t *z=u->NPC->goalEntity; playerState_t *q=&u->client->ps;
+#ifdef SP_GAME
+   const float *p=z->currentOrigin;
+#else
+   const float *p=z->r.currentOrigin;
+#endif
+   QA_PRINT("SPEED_NAV %d %d %s %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %d %d %d %d %d %d\n",t,id,u->targetname,q->origin[0],q->origin[1],q->origin[2],q->velocity[0],q->velocity[1],q->velocity[2],q->viewangles[YAW],p[0],p[1],p[2],u->NPC->goalRadius,(int)q->speed,(int)u->NPC->desiredSpeed,(int)q->legsAnim,(int)q->groundEntityNum,(int)u->NPC->stats.walkSpeed);
+  }
+ }
  if(t>=report||wasCamera!=camera||record!=k){
   if(!Q_stricmp(map,"t2_dpred"))QA_PRINT("QA_SUPPLY %d %d %d %d %d\n",t,k,ps->stats[STAT_ARMOR],ps->weapon,ps->ammo[AMMO_BLASTER]);
 #ifdef SP_GAME
@@ -555,6 +610,18 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
    }
   }
   if(!wasCamera){
+   // A live opponent can draw us into the boss trigger before the
+   // remaining pickups. Resume from that camera, keeping its handoff
+   // position and the actual count of landmarks visited.
+   if(phase&&k<n&&!Q_stricmp(map,"vjun3")&&goals[k].id!=87){
+    for(int boss=k+1;boss<n;boss++){
+     if(goals[boss].id==87&&goals[boss].kind==0){
+      QA_PRINT("SPEED_RESUME %s %d %d %d %d %d\n",map,t,k,goals[k].id,boss,goals[boss].id);
+      k=boss;sceneCount=0;inside=button=lastOpponent=0;
+      break;
+     }
+    }
+   }
    Trigger_Cast("camera",phase?goals[k].id:-1);
    if(phase)sceneCount++;
   }
@@ -673,6 +740,8 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
    if(elapsed%1000<50)QA_PRINT("SPEED_CHASE %d %d %.0f %.0f %.0f %.1f %d %d %d %d %d\n",t,g->id,u->client->ps.origin[0],u->client->ps.origin[1],u->client->ps.origin[2],distance,u->NPC->behaviorState,u->enemy?u->enemy->s.number:-1,u->NPC->last_ucmd.forwardmove,u->NPC->last_ucmd.rightmove,ent->health);
    break;
   }
+  if(elapsed<450&&elapsed>=400)cmd->generic_cmd=GENCMD_FORCE_PROTECT;
+  if((g->id==374||g->id==225||g->id==276)&&elapsed>=450&&elapsed%750<650)cmd->buttons=BUTTON_ATTACK;
   if(elapsed<12000&&distance>(g->id==538?350:840))return;
   QA_PRINT("SPEED_LEAVE %s %d %d %d %d %d %d\n",map,t,k,g->id,inside,button,seen);
   k++;phase=0;ready=t+200;return;
@@ -763,12 +832,29 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
    VectorSubtract(u->client->ps.origin,eye,d);d[2]+=5;
    cmd->angles[YAW]=ANGLE2SHORT(atan2f(d[1],d[0])*57.29578f)-ps->delta_angles[YAW];
    cmd->angles[PITCH]=ANGLE2SHORT(-atan2f(d[2],sqrtf(d[0]*d[0]+d[1]*d[1]))*57.29578f)-ps->delta_angles[PITCH];
-   cmd->forwardmove=best>365?95:best<235?-110:0;
+   cmd->forwardmove=best>440?75:best<290?-115:0;
    cmd->rightmove=(t/850)%2?90:-90;
    if(elapsed<50)cmd->generic_cmd=GENCMD_FORCE_PROTECT;
-   if(elapsed%2800<750)cmd->buttons=BUTTON_FORCE_LIGHTNING;
-   else if(elapsed%2800<1900)cmd->buttons=BUTTON_ALT_ATTACK;
-   else cmd->buttons=0;
+   if((ps->stats[STAT_WEAPONS]&(1<<WP_DEMP2))&&ps->ammo[AMMO_POWERCELL]>=8){
+    cmd->weapon=WP_DEMP2;cmd->buttons=ps->weapon==WP_DEMP2?BUTTON_ATTACK:0;
+   }else if((ps->stats[STAT_WEAPONS]&(1<<WP_CONCUSSION))&&ps->ammo[AMMO_METAL_BOLTS]>=50){
+    cmd->weapon=WP_CONCUSSION;cmd->buttons=ps->weapon==WP_CONCUSSION?BUTTON_ALT_ATTACK:0;
+   }else if((ps->stats[STAT_WEAPONS]&(1<<WP_THERMAL))&&ps->ammo[AMMO_THERMAL]>0){
+    if(best<175&&elapsed>900&&elapsed%1500<50){
+     float cx=(elapsed/1500)%2?2040.0f:1800.0f;
+     TriggerGoal cover={189,13,{cx-45,1850,667},{cx+45,1940,792}};
+     vec3_t back;int landed=Trigger_Land(ent,&cover,back);
+     QA_PRINT("SPEED_COVER %d %d %.0f %.0f\n",t,landed,ps->origin[0],ps->origin[1]);
+    }
+    cmd->weapon=WP_THERMAL;
+    cmd->buttons=(elapsed%1750>=250&&elapsed%1750<1000&&ps->weapon==WP_THERMAL)?BUTTON_ATTACK:0;
+   }else{
+    cmd->weapon=WP_SABER;
+    if(elapsed%5100<2100)cmd->buttons=BUTTON_FORCE_LIGHTNING;
+    else if(elapsed%5100<3350)cmd->buttons=BUTTON_ALT_ATTACK;
+    else cmd->buttons=0;
+   }
+   if(elapsed%1000<50)QA_PRINT("SPEED_GEAR %d %d %d %d %d\n",t,ps->weapon,ps->ammo[AMMO_THERMAL],ps->stats[STAT_ARMOR],ps->weaponTime);
    if(elapsed%500<50){
     QA_PRINT("SPEED_ENGAGE %s %d %d %d\n",map,t,target,u->health);
     QA_PRINT("SPEED_GUARD %d %d %d %d %d %d %.1f %d\n",t,count,target,ent->health,u->health,u->client->ps.stats[STAT_ARMOR],best,cmd->buttons);
@@ -786,9 +872,37 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  if(!seen&&g->kind==6&&((g->id==200&&!Q_stricmp(map,"yavin1b"))||
     (g->id==1134&&!Q_stricmp(map,"t3_bounty")))&&elapsed<90000){
   if(g->id==1134&&(ps->stats[STAT_WEAPONS]&(1<<WP_CONCUSSION))){
+   // Use a previously visited pickup for cover. Leave the boss and the
+   // encounter running while the player uses normal Force Heal inputs.
+   static int shelter,returns,nextRetreat;
+   int returning=0;
+   if(elapsed==0)shelter=returns=nextRetreat=0;
+   if(!shelter&&returns<3&&elapsed>nextRetreat&&ent->health>0&&ent->health<62&&
+      ps->groundEntityNum!=ENTITYNUM_NONE&&fabsf(ps->velocity[2])<5.0f){
+    for(int j=0;j<k;j++){
+     if(goals[j].kind!=14||goals[j].id!=240)continue;
+#ifdef SP_GAME
+     if(ps->jumpZStart&&ps->jumpZStart>goals[j].lo[2]+120.0f)continue;
+#endif
+     vec3_t back;
+     if(Trigger_Land(ent,&goals[j],back)){
+      shelter=t;returns++;
+      QA_PRINT("SPEED_COVER %d %d %d\n",t,returns,ent->health);
+     }
+     break;
+    }
+   }
+   if(shelter){
+    int rest=t-shelter;
+    cmd->buttons=0;cmd->forwardmove=cmd->rightmove=cmd->upmove=0;
+    if(rest>=900&&rest%600<50&&ent->health<95)cmd->generic_cmd=GENCMD_FORCE_HEAL;
+    if(rest<9500&&(rest<2200||ent->health<90))return;
+    shelter=0;nextRetreat=elapsed+3200;returning=1;
+   }
+   if(elapsed>=400&&elapsed<450)cmd->generic_cmd=GENCMD_FORCE_PROTECT;
    // The rooftop fight can move behind the parapet. Move to the next
    // available roof only if our landing hull and floor checks allow it.
-   if(elapsed>=2400&&elapsed%3000<50){
+   if(returning||(elapsed>=2400&&elapsed%3000<50)){
     const int path=(elapsed/3000)%4;
     float x=path<=1?-2644.0f:-3840.0f,y=(path%2)?368.0f:-160.0f;
     TriggerGoal top={1134,13,{x-40,y-42,1096},{x+40,y+42,1270}};
@@ -804,12 +918,54 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
     QA_TRACE(&tr,eye,NULL,NULL,to,MASK_SHOT);
     VectorSubtract(to,eye,d);
     float gap=VectorLength(d);
+    int available=ps->ammo[AMMO_METAL_BOLTS];
+    int demp=available<40&&ps->ammo[AMMO_POWERCELL]>=8&&(ps->stats[STAT_WEAPONS]&(1<<WP_DEMP2));
+    int rocket=available<40&&!demp&&ps->ammo[AMMO_ROCKETS]>0&&(ps->stats[STAT_WEAPONS]&(1<<WP_ROCKET_LAUNCHER));
+    // Estimate flight time separately for projectiles and the instant beam.
+    // Aim at the predicted position only if the sight line remains open.
+    float flight=demp?gap/1800.0f:rocket?gap/900.0f:(available>=40&&(ps->origin[2]>700||available<50))?gap/3000.0f:0;
+    float speed=VectorLength(u->client->ps.velocity);
+    if(flight>0&&tr.entityNum==i){
+     vec3_t aim; trace_t sight;
+     if(flight>.65f)flight=.65f;
+     VectorMA(to,flight,u->client->ps.velocity,aim);
+     QA_TRACE(&sight,eye,NULL,NULL,aim,MASK_SHOT);
+     if(sight.entityNum==i||sight.fraction>=.997f)VectorSubtract(aim,eye,d);
+    }
+    if(elapsed%500<50)QA_PRINT("SPEED_TRACK %d %d %.0f %.0f %.3f %.0f %.0f %.0f\n",t,i,gap,speed,flight,to[0],to[1],to[2]);
     cmd->angles[YAW]=ANGLE2SHORT(atan2f(d[1],d[0])*57.29578f)-ps->delta_angles[YAW];
     cmd->angles[PITCH]=ANGLE2SHORT(-atan2f(d[2],sqrtf(d[0]*d[0]+d[1]*d[1]))*57.29578f)-ps->delta_angles[PITCH];
     cmd->weapon=WP_CONCUSSION;
-    cmd->buttons=(gap>220&&elapsed>=300&&tr.entityNum==i)?BUTTON_ATTACK:0;
-    cmd->forwardmove=(gap<260?-50:0);
-    cmd->rightmove=0;
+    // The alternate bolt is instantaneous. Fire only after settling
+    // the aim, so walking between rooftops does not spend the pickup.
+    vec3_t forward;
+    AngleVectors(ps->viewangles,forward,NULL,NULL);
+    VectorNormalize(d);
+    // Crouch before firing from a roof. Take the primary shot there to
+    // avoid a long backwards impulse off the parapet. The same floor,
+    // line of sight, weapon and ammunition checks apply on both engines.
+    int roof=ps->origin[2]>700;
+    cmd->upmove=roof?-127:0;
+    cmd->buttons=(gap>(roof?225:125)&&elapsed>=300&&tr.entityNum==i&&DotProduct(forward,d)>.998f&&ps->weapon==WP_CONCUSSION&&(!roof||(ps->pm_flags&PMF_DUCKED)))?
+     (!roof&&available>=50?BUTTON_ALT_ATTACK:available>=40?BUTTON_ATTACK:0):0;
+    cmd->forwardmove=(!roof&&gap<260?-65:0);
+    cmd->rightmove=(!roof&&elapsed>700&&gap>330)?((elapsed/550)%2?60:-60):0;
+    if(available<40){
+     int rockets=ps->ammo[AMMO_ROCKETS];
+     if(demp){
+      cmd->weapon=WP_DEMP2;
+      cmd->buttons=(tr.entityNum==i&&DotProduct(forward,d)>.998f&&ps->weapon==WP_DEMP2)?BUTTON_ATTACK:0;
+     }else if(rocket){
+      cmd->weapon=WP_ROCKET_LAUNCHER;
+      cmd->buttons=(gap>230&&(gap<970||speed<105)&&tr.entityNum==i&&DotProduct(forward,d)>.997f&&ps->weapon==WP_ROCKET_LAUNCHER)?BUTTON_ATTACK:0;
+     }else{
+      cmd->weapon=WP_SABER;
+      cmd->buttons=(tr.entityNum==i&&ps->weapon==WP_SABER&&gap<570)?BUTTON_ALT_ATTACK:0;
+     }
+     if(elapsed%1000<50)QA_PRINT("SPEED_BACKUP %d %d %d %d %d\n",t,rockets,cmd->weapon,ps->weapon,cmd->buttons);
+    }
+    if(ent->health<70&&elapsed%3500<50)cmd->generic_cmd=GENCMD_FORCE_HEAL;
+    if(elapsed%500<50)QA_PRINT("SPEED_AMMO %d %d %d %d %.4f\n",t,available,ps->weaponTime,cmd->buttons,DotProduct(forward,d));
     if(elapsed%1000<50)QA_PRINT("SPEED_BOBA %d %d %d %d %d %d %d %.0f %.0f %.0f %.0f\n",t,i,ent->health,u->health,tr.entityNum,ps->weapon,cmd->buttons,gap,eye[0],eye[1],eye[2]);
     return;
    }
@@ -851,6 +1007,10 @@ static void Speed_Input(gentity_t *ent,usercmd_t *cmd,int camera){
  if(!seen&&((!Q_stricmp(map,"t1_sour")&&(g->id==555||g->id==556||g->id==544))||(!Q_stricmp(map,"t1_surprise")&&g->id==730))&&Trigger_CounterFight(ent,cmd,g->id,elapsed))return;
  if(!seen&&g->kind==6&&!Q_stricmp(map,"t2_dpred")&&(g->id==213||g->id==2003)){
   if(elapsed<26000){Trigger_Rax(ent,cmd,g->id);return;}
+ }
+ if(!seen&&g->id==465&&!Q_stricmp(map,"taspir2")&&inside&&elapsed>=650){
+  QA_PRINT("SPEED_LEAVE %s %d %d %d %d %d %d\n",map,t,k,g->id,inside,button,seen);
+  k++;phase=0;ready=t+200;return;
  }
  if(!seen&&elapsed>900&&g->kind==6){
   Trigger_Fight(ent,cmd,0);

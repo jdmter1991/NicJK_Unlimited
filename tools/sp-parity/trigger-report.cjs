@@ -1,23 +1,28 @@
 // Compare authenticated ICARUS ENABLE sites, never the closest trigger or nth shot.
 const fs=require('node:fs'),path=require('node:path');
 const {events,compare,byActor,errors,csv}=require('./speed-report.cjs');
-const {parse,viewAt,wrap}=require('./camera-compare.cjs');
+const {parse,viewAt,wrap,acrossPathCut}=require('./camera-compare.cjs');
 const read=f=>fs.readFileSync(f,'utf8'),json=f=>JSON.parse(read(f)),exists=fs.existsSync;
-const closed=x=>!!x&&/^(?:disable|handoff:\d+|exit:\+?[\w-]+)$/.test(x.end)&&x.end!=='handoff:0';
+const closed=x=>!!x&&/^(?:credits|disable|handoff:\d+|exit:\+?[\w-]+)$/.test(x.end)&&x.end!=='handoff:0';
 const sides=['sp','nic'];
 const basename=x=>x.toLowerCase().replace(/^maps\//,'').replace(/\.bsp$/,'');
 // An interpolated position between two shots does not represent a rendered
 // frame. Keep the actual view samples near cuts in a separate evidence file.
 function viewDifferences(a,b,span){
  const cuts=Array.from(new Set([...a.cuts,...b.cuts]));
- const ticks=[],edge=[],peak=[null,null,null,null,null],round=x=>Number(x.toFixed(3));
+ const ticks=[],edge=[],brackets=[],peak=[null,null,null,null,null],round=x=>Number(x.toFixed(3));
  let eligible=0;
  const near=t=>cuts.some(c=>Math.abs(t-c)<=150);
  for(const [side,v] of [['sp',a],['nic',b]])for(const [t,...values] of v.samples){
-  if(near(t-v.server))edge.push([side,t-v.server,...values]);
+  if(near(t-v.server)||v.pathJumps?.some(c=>Math.abs(t-v.server-c)<=160))edge.push([side,t-v.server,...values]);
  }
  for(let dt=250;dt<span;dt+=50){
   if(near(dt))continue;
+  const left=acrossPathCut(a,dt),right=acrossPathCut(b,dt);
+  if(left||right){
+   brackets.push([dt,...(left||['','','']),...(right||['','',''])]);
+   continue;
+  }
   eligible++;
   const x=viewAt(a,a.server+dt),y=viewAt(b,b.server+dt);
   if(!x||!y)continue;
@@ -27,7 +32,7 @@ function viewDifferences(a,b,span){
   err.forEach((v,k)=>peak[k]=Math.max(peak[k]??0,v));
   ticks.push([dt,...x.map(round),...y.map(round),...err]);
  }
- return {ticks,peak,edge,eligible};
+ return {ticks,peak,edge,eligible,brackets};
 }
 function extract(plan,goals,a,log){
  const found=[],probes=[],invalid=[],loads=[],warnings=new Set(a.issues||[]);
@@ -35,7 +40,7 @@ function extract(plan,goals,a,log){
  const map=a.map;
  function finish(end,t){
   if(!clip)return;
-  const block=clip.lines.join('\n'),view=parse(block);
+  const block=clip.lines.join('\n'),view=parse(block,plan.pathCuts);
   clip.ev=events(block);clip.end=end;clip.view=view;
   clip.ms=Number.isFinite(t)?t-clip.start:null;
   if(end.startsWith('exit:')||!closed(clip))clip.ms=Number.isFinite(view.server)?t-view.server:null;
@@ -58,8 +63,15 @@ function extract(plan,goals,a,log){
     active.snapped=Math.hypot(...xyz.map((v,k)=>v-active.pos[k]))>400&&!active.inside&&!active.seen.length;
    }
   }
+  if(type==='SPEED_CREDITS'&&map==='kor2'&&m==='1'&&clip?.creditsCommand&&
+     a.status==='credits'&&a.creditsCommand===clip.creditsCommand&&a.creditsAt===last&&
+     Number.isFinite(a.last)&&a.last-last>=14000&&!a.death&&!a.failure&&
+     log.includes('SPEED_FRAME kor2 '+a.last+' ')){
+   finish('credits',clip.creditsCommand);break;
+  }
   if(type==='SPEED_EXIT'&&basename(m)===map){
-   const real=a.status==='exit-trigger'&&a.exit===i&&a.exitTime===+t;
+   const real=a.status==='exit-trigger'&&((a.exit===i&&a.exitTime===+t)||
+    (a.menu===i&&a.menuTime===+t&&require('./mission-route.cjs').menuConfirmed(a)));
    finish(real?'exit:'+basename(i):'unconfirmed-exit',+t);break;
   }
   if(/^SPEED_(LAND|INSIDE|USE|LEAVE)$/.test(type)){
@@ -77,6 +89,8 @@ function extract(plan,goals,a,log){
   const b=/^DEBUG: (.*?)\((\d+)\): (.*?); \[(\d+)\]$/.exec(l);
   if(b){
    const [,actor,id,cmd,stamp]=b;
+   if(clip&&/^set\( "SET_CLOSINGCREDITS", "DEFAULT" \)$/i.test(cmd)&&
+      plan.sites.some(x=>x.no===clip.no&&x.map===map&&x.key==='kor2/theclosingcredits#0'))clip.creditsCommand=+stamp;
    if(cmd.startsWith('QA_SITE ')){
     mark={actor,id,stamp,no:Number(cmd.slice(8))};continue;
    }
@@ -179,11 +193,14 @@ function report(out,runs,reference){
  const save=(file,header,data)=>fs.writeFileSync(path.join(out,file+'.csv'),csv([header,...data]));
  const sets=new Map(),reports=[],attempts=[],messages=[],approaches=[],commands=[],frames=[],observations=[],pairs=[],landed={},steps=[],totals={},actors=[],cast=[];
  const keyHeader=['Run','Engine','Map','Step'];
- const tags=new Set();
+ const tags=new Set(),brackets=[];
  for(const dir of runs){
   const run=path.basename(dir);
   if(tags.has(run))throw Error('Use distinct run tags');tags.add(run);
   const inputs=json(path.join(dir,'inputs.json'));
+  // Use only this run's own path metadata. Older runs without an index
+  // retain all their original interpolation results.
+  const localPlan={...plan,pathCuts:json(path.join(dir,'trigger-plan.json')).pathCuts};
   for(const s of sides){
    const base=path.join(dir,s),index=path.join(base,'attempts.jsonl');if(!exists(index))continue;
    const extra=errors(base),pf=path.join(base,'process.log');
@@ -196,7 +213,7 @@ function report(out,runs,reference){
     if(a.skipMode)throw Error('Use compare-skips.cjs for intro skip transitions.');
     const key=[run,s,a.map,a.idx],map=a.map,goals=inputs[map],log=read(path.join(base,'step-'+a.idx+'.log'));
     if(!goals||a.side!==s||goals.some(q=>q.length!==8))throw Error('Inconsistent trigger plan '+key);
-    const r=extract(plan,goals,a,log);
+    const r=extract(localPlan,goals,a,log);
     for(const l of log.split(/\r?\n/)){
      if(l.startsWith('SPEED_CAST '))cast.push([...key,...l.split(' ').slice(2)]);
      if(l.startsWith('SPEED_ACTOR ')){
@@ -255,6 +272,7 @@ function report(out,runs,reference){
     pairs.push([...h,row.sp,row.nic,row.a,row.b,row.ms,row.ms2,p.state,p.match,p.why,p.first,p.drift,p.voice,p.voiceDrift,p.anim,row.samples,...(row.peak||Array(5).fill(null)),row.inRange,row.skill]);
     for(const f of p.lens?.ticks||[])frames.push([...h,...f]);
     for(const f of p.lens?.edge||[])edges.push([...h,...f]);
+    for(const f of p.lens?.brackets||[])brackets.push([...h,...f]);
     tries.push(row);
    }
   }
@@ -310,6 +328,7 @@ function report(out,runs,reference){
  save('pairs',[...pairHead,'SP','NicJK','SP C/V/A','NicJK C/V/A','SP ms','NicJK ms','State','Camera matched','Review','First camera diff','Max camera ms','First voice diff','Max voice ms','Animation differences','View samples',...peaks,'Within view tolerance','Verified difficulty'],pairs);
  save('camera-samples',[...pairHead,'Relative ms',...fields.map(k=>'SP '+k),...fields.map(k=>'NicJK '+k),...peaks],frames);
  save('camera-cuts',[...pairHead,'Client','Relative ms',...fields],edges);
+ save('camera-brackets',[...pairHead,'Relative ms','SP cut','SP before','SP after','NicJK cut','NicJK before','NicJK after'],brackets);
  fs.writeFileSync(path.join(out,'audit.json'),JSON.stringify(data,null,2));
  fs.writeFileSync(path.join(out,'unreached.json'),JSON.stringify(retry,null,2));
  fs.writeFileSync(path.join(out,'index.html'),require('./trigger-page.cjs')(data));

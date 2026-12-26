@@ -470,21 +470,75 @@ void CG_DrawCaptionText( void )
 
 /*
 ===============================================================================
-IN-GAME VIDEO (SP's SET_VIDEO_PLAY / inGameCinematic): a .roq played over the whole screen while the game runs on.
-The server sends "njkvid <name> <fade in> <fade out>"; the video ends at its end, or when the cinematic is skipped.
+IN-GAME VIDEO (SP's SET_VIDEO_PLAY / inGameCinematic)
+The server sends "njkvid <name> <fade in> <fade out>". On a solo listen
+server, hold the game clock for the movie, as OpenJK SP does.
 ===============================================================================
 */
 static struct {
 	int			handle;
 	int			startTime;
 	qboolean	fadeIn, fadeOut;
+	qboolean	paused, captured;
 } cgVideo = { -1 };
+
+static void CG_CampaignVideoRelease( void )
+{
+	if ( cgVideo.captured )
+	{
+		cgVideo.captured = qfalse;
+		trap->Key_SetCatcher( trap->Key_GetCatcher() & ~KEYCATCH_CGAME );
+	}
+	if ( cgVideo.paused )
+	{
+		cgVideo.paused = qfalse;
+		if ( !(trap->Key_GetCatcher() & KEYCATCH_UI) )
+			trap->Cvar_Set( "cl_paused", "0" );
+		if ( cg_debugAnim.integer == -2 )
+			Com_Printf( "CAMPVIDEO resume %d %d\n", cg.time, trap->Milliseconds() );
+	}
+}
+
+static qboolean CG_CampaignVideoSolo( void )
+{
+	int i;
+	if ( cgs.gametype != GT_SINGLE_PLAYER || !cgs.localServer || cg.demoPlayback )
+		return qfalse;
+	for ( i = 0; i < cgs.maxclients; ++i )
+	{
+		const clientInfo_t *ci = &cgs.clientinfo[i];
+		if ( i != cg.clientNum && ci->infoValid && ci->botSkill < 0 )
+			return qfalse;
+	}
+	return qtrue;
+}
+
+static void CG_CampaignVideoHold( void )
+{
+	int keys;
+	char value[16];
+	if ( !CG_CampaignVideoSolo() )
+		return;
+	// The listening client owns this pause. Do not take a menu's pause
+	// or its keys. SV_CheckPaused independently checks for other players.
+	keys = trap->Key_GetCatcher();
+	trap->Cvar_VariableStringBuffer( "cl_paused", value, sizeof( value ) );
+	if ( atoi( value ) || (keys & (KEYCATCH_CGAME | KEYCATCH_UI)) )
+		return;
+	cgVideo.captured = qtrue;
+	trap->Key_SetCatcher( keys | KEYCATCH_CGAME );
+	cgVideo.paused = qtrue;
+	trap->Cvar_Set( "cl_paused", "1" );
+	if ( cg_debugAnim.integer == -2 )
+		Com_Printf( "CAMPVIDEO hold %d %d\n", cg.time, trap->Milliseconds() );
+}
 
 void CG_CampaignVideoStop( void )
 {
 	if ( cgVideo.handle >= 0 )
 		trap->CIN_StopCinematic( cgVideo.handle );
 	cgVideo.handle = -1;
+	CG_CampaignVideoRelease();
 }
 
 void CG_CampaignVideo_f( void )
@@ -499,11 +553,13 @@ void CG_CampaignVideo_f( void )
 		Q_strcat( name, sizeof( name ), ".roq" );
 	cgVideo.fadeIn = atoi( CG_Argv( 2 ) ) ? qtrue : qfalse;
 	cgVideo.fadeOut = atoi( CG_Argv( 3 ) ) ? qtrue : qfalse;
-	cgVideo.startTime = cg.time;
+	cgVideo.startTime = trap->Milliseconds();
 	// This handle is advanced here, not by the standalone cinematic player.
 	// CIN_system would switch cls.state away from the active game and stop
 	// snapshots, including the script camera's skip and end commands.
 	cgVideo.handle = trap->CIN_PlayCinematic( name, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0 );
+	if ( cgVideo.handle >= 0 )
+		CG_CampaignVideoHold();
 }
 
 qboolean CG_CampaignVideoPlaying( void )
@@ -519,6 +575,8 @@ qboolean CG_CampaignVideoDraw( void )
 
 	if ( cgVideo.handle < 0 )
 		return qfalse;
+	if ( cgVideo.paused && !CG_CampaignVideoSolo() )
+		CG_CampaignVideoRelease();
 	cent = CG_CampaignCameraEnt();
 	if ( cent && ( cent->currentState.generic1 & CAMF_SKIPPING ) )
 	{
@@ -531,14 +589,19 @@ qboolean CG_CampaignVideoDraw( void )
 	if ( status == FMV_EOF || status == FMV_IDLE )
 	{
 		cgVideo.handle = -1;
+		CG_CampaignVideoRelease();
 		return qfalse;
 	}
 	trap->CIN_DrawCinematic( cgVideo.handle );
-	if ( cgVideo.fadeIn && cg.time - cgVideo.startTime < 1000 )
-	{	// up from black over the first second (SP's cl_VidFadeUp)
-		vec4_t black = { 0, 0, 0, 0 };
-		black[3] = 1.0f - ( cg.time - cgVideo.startTime ) / 1000.0f;
-		CG_FillRect( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, black );
+	if ( cgVideo.fadeIn )
+	{
+		const unsigned int elapsed = (unsigned int)trap->Milliseconds() - (unsigned int)cgVideo.startTime;
+		if ( elapsed < 1000 )
+		{
+			vec4_t black = { 0, 0, 0, 0 };
+			black[3] = 1.0f - elapsed / 1000.0f;
+			CG_FillRect( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, black );
+		}
 	}
 	return qtrue;
 }

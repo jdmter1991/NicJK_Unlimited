@@ -3654,6 +3654,24 @@ void WP_SaberDamageAdd( int trVictimEntityNum, vec3_t trDmgDir, vec3_t trDmgSpot
 	}
 }
 
+static void SaberDamageTraceEnd( const vec3_t start, const vec3_t end, qboolean extrapolate, qboolean academy, vec3_t out )
+{
+	vec3_t dir;
+	if ( !extrapolate )
+	{
+		VectorCopy( end, out );
+		return;
+	}
+	VectorSubtract( end, start, dir );
+	VectorNormalize( dir );
+	// SP extends the completed sweep. Measuring from the old sample
+	// can cut a fast swing short before it reaches a breakable.
+	if ( academy )
+		VectorMA( end, SABER_EXTRAPOLATE_DIST, dir, out );
+	else
+		VectorMA( start, SABER_EXTRAPOLATE_DIST, dir, out );
+}
+
 static qboolean SaberCampaignBrush( const gentity_t *self, const gentity_t *hit )
 {
 	return level.gametype == GT_SINGLE_PLAYER && self->s.number < MAX_CLIENTS &&
@@ -4358,17 +4376,7 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 		else
 		{
 			vec3_t saberEndExtrapolated;
-			if ( extrapolate )
-			{//extrapolate 16
-				vec3_t diff;
-				VectorSubtract( saberEnd, saberStart, diff );
-				VectorNormalize( diff );
-				VectorMA( saberStart, SABER_EXTRAPOLATE_DIST, diff, saberEndExtrapolated );
-			}
-			else
-			{
-				VectorCopy( saberEnd, saberEndExtrapolated );
-			}
+			SaberDamageTraceEnd( saberStart, saberEnd, extrapolate, G_CampaignIsAcademy(), saberEndExtrapolated );
 			JP_Trace(&tr, saberStart, saberTrMins, saberTrMaxs, saberEndExtrapolated, self->s.number, trMask, qfalse, 0, 0);
 
 			VectorCopy(saberStart, lastValidStart);
@@ -4412,8 +4420,13 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 		const int move = self->client->ps.saberMove;
 		const float rate = (BG_SaberInAttack( move ) || BG_SaberInTransitionAny( move )) ? 1.0f : 0.1f;
 		float length;
-		VectorSubtract( saberEnd, saberStart, dir );
+		// Use the same segment as the hit fraction, including the SP extension.
+		if ( G_CampaignIsAcademy() )
+			VectorSubtract( lastValidEnd, lastValidStart, dir );
+		else
+			VectorSubtract( saberEnd, saberStart, dir );
 		length = VectorNormalize( dir );
+		if ( length < 1.0f && G_CampaignIsAcademy() ) length = 1.0f;
 		WP_SaberDamageAdd( tr.entityNum, dir, tr.startsolid ? saberStart : tr.endpos,
 			(int)(length * inside * rate), qfalse, 0 );
 		return qfalse;
@@ -9112,6 +9125,22 @@ static void G_GrabSomeMofos(gentity_t *self)
 	}
 }
 
+// SP's cinematic player think returns before WP_SaberUpdate. MP keeps
+// updating the server skeleton separately, including during a camera.
+// Discard the previous swing so a cut or teleport cannot sweep it through
+// the scene or bridge the gap when input resumes.
+static qboolean SaberCampaignCameraHold( gentity_t *self, gentity_t *saber ) {
+	if ( self->s.number >= MAX_CLIENTS || self->NPC ||
+		!G_CampaignIsAcademy() || !G_CampaignInCamera() ) return qfalse;
+
+	self->client->hasCurrentPosition = qfalse;
+	self->client->olderIsValid = qfalse;
+	self->client->lastSaberStorageTime = 0;
+	if ( saber && !self->client->ps.saberInFlight && (saber->r.contents & CONTENTS_LIGHTSABER) )
+		saber->r.contents &= ~CONTENTS_LIGHTSABER;
+	return qtrue;
+}
+
 // SP samples damage every half of its 100 ms game frame. Keep the last
 // traced trail for interpolation, while still updating the pose, hit box
 // and missile blocking on every server frame. One decision for all blades.
@@ -9620,6 +9649,9 @@ nextStep:
 	{
 		properAngles[1] = vehEnt->m_pVehicle->m_vOrientation[YAW];
 	}
+
+	if ( SaberCampaignCameraHold( self, mySaber ) )
+		returnAfterUpdate = 1;
 
 	if (returnAfterUpdate && saberNum)
 	{ //We don't even need to do GetBoltMatrix if we're only in here to keep the g2 server instance in sync

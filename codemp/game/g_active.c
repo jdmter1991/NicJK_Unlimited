@@ -6194,6 +6194,8 @@ void G_CheckClientTimeouts ( gentity_t *ent )
 	}
 }
 
+extern void NPC_CampaignMatchWeapon( gentity_t *ent, qboolean spawning );
+
 /*
 ==================
 ClientThink
@@ -6217,6 +6219,9 @@ void ClientThink( int clientNum, usercmd_t *ucmd ) {
 	{
 		ent->client->pers.cmd = *ucmd; //Somehow this crashes the server if you try to board a vehicle without it having spawned yet...? somtimes?
 	}
+
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->s.eType == ET_NPC && !g_inCamera )
+		NPC_CampaignMatchWeapon( ent, qfalse );
 
 /* 	This was moved to clientthink_real, but since its sort of a risky change i left it here for
     now as a more concrete reference - BSD

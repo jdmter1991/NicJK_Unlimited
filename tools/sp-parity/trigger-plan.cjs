@@ -18,7 +18,7 @@ const support={
  vjun3:[[582,'t41','Spawn and engage the Reborn who unlocks the last door','encounter']],
  taspir2:[[1214,'t439','Spawn Alora for the first taunt'],[465,'spawn_talk2_guys','Spawn talk 2 actors'],[365,'t446','Spawn talk 3 actors']]
 };
-function plan(dir){
+function plan(dir,index){
  const read=n=>JSON.parse(fs.readFileSync(p.join(dir,n))),write=(n,v)=>fs.writeFileSync(p.join(dir,n),JSON.stringify(v,null,1));
  const raw=read('route-raw.json'),scripts=read('scene-raw.json'),maps=read('route-plan.json').maps,
  ops={},sites=[],seen=new Set(),offset={},sign=[],goals={},out={};
@@ -120,9 +120,10 @@ function plan(dir){
   console.log(map,scenes.length,sorted.map(e=>e.id+':'+e.kind[0]).join(' '));
  }
  if(seen.size!==Object.keys(offset).length||new Set(sign.map(r=>r.slice(0,3).join('/'))).size!==sign.length)throw Error('Missing or ambiguous camera site');
- write('inputs.json',goals);write('trigger-plan.json',{sites,points:out});
+ const pathCuts=index?JSON.parse(fs.readFileSync(index,'utf8')):undefined;
+ write('inputs.json',goals);write('trigger-plan.json',{sites,points:out,pathCuts});
  fs.writeFileSync(p.join(dir,'site-lookup.h'),'static const unsigned qaSites[][4]={\n'+sign.map(a=>'{'+a.map(v=>v+'u').join(',')+'}').join(',\n')+'\n};\n');
  console.log(maps.length,'maps',sites.length,'camera sites',Object.values(goals).flat().length,'destinations');
 }
 module.exports={plan};
-if(require.main===module)plan(process.argv[2]);
+if(require.main===module)plan(process.argv[2],process.argv[3]);

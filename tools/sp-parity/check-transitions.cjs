@@ -2,6 +2,7 @@
 // A later death is reported separately from a verified arrival.
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {menuLinks,menuConfirmed}=require('./mission-route.cjs');
 function check(attempts,side,maps){
  assert(maps.length>=2&&new Set(maps).size===maps.length);
  const rows=[];
@@ -16,6 +17,7 @@ function check(attempts,side,maps){
    if(!x.profile||!Number.isInteger(x.skill)||x.skill!==x.requestedSkill)issues.push('profile or difficulty unverified '+expected);
   }
   if(a&&(a.status!=='exit-trigger'||a.exit?.toLowerCase()!==to||a.death||a.failure))issues.push('unexpected exit '+(a.exit||a.status));
+  if((a?.menu||Object.hasOwn(menuLinks,from))&&!menuConfirmed(a))issues.push('missing menu confirmation');
   if(b&&(!b.arrived||b.from!==from))issues.push('unconfirmed arrival');
   if(a&&b&&(a.speed!==b.speed||a.skill!==b.skill||a.fixed!==b.fixed||a.scale!==b.scale))issues.push('settings changed');
   if(i===maps.length-1&&attempts.length>maps.length)issues.push('extra attempt');

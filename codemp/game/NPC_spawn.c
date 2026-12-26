@@ -29,6 +29,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_vehicles.h"
 #include "g_nav.h"
 
+extern qboolean G_CampaignIsAcademy( void );
+
 extern void G_DebugPrint( int level, const char *format, ... );
 
 extern qboolean G_CheckInSolid (gentity_t *self, qboolean fix);
@@ -468,7 +470,8 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
 	{
 	case NPCTEAM_PLAYER:
 		//ent->flags |= FL_NO_KNOCKBACK;
-		if ( ent->client->NPC_class == CLASS_JEDI || ent->client->NPC_class == CLASS_LUKE )
+		if ( ent->client->NPC_class == CLASS_JEDI || ent->client->NPC_class == CLASS_LUKE ||
+			(G_CampaignIsAcademy() && ent->client->NPC_class == CLASS_KYLE) )
 		{//good jedi
 			ent->client->enemyTeam = NPCTEAM_ENEMY;
 			if ( ent->spawnflags & JSF_AMBUSH )
@@ -511,16 +514,18 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
 				break;
 			}
 		}
-		if ( ent->client->NPC_class == CLASS_KYLE || ent->client->NPC_class == CLASS_VEHICLE || (ent->spawnflags & SFB_CINEMATIC) )
+		// Academy uses cinematic defaults for the player stand-in, not
+		// for every Kyle. The final hostile Kyle must be free to react.
+		if ( ent->client->NPC_class == (G_CampaignIsAcademy() ? CLASS_PLAYER : CLASS_KYLE) ||
+			ent->client->NPC_class == CLASS_VEHICLE || (ent->spawnflags & SFB_CINEMATIC) )
 		{
 			ent->NPC->defaultBehavior = BS_CINEMATIC;
 		}
-		else
+		else if ( G_CampaignIsAcademy() )
 		{
-			/*
+			int leader = G_CampaignScriptPlayer();
 			ent->NPC->defaultBehavior = BS_FOLLOW_LEADER;
-			ent->client->leader = &g_entities[0];
-			*/
+			ent->client->leader = &g_entities[leader >= 0 && leader < level.maxclients ? leader : 0];
 		}
 		break;
 
@@ -1018,6 +1023,60 @@ qboolean NPC_SpotWouldTelefrag( gentity_t *npc )
 	return qfalse;
 }
 
+// SP equips a new player double after its spawn script. During a shot the
+// script owns the weapon. An explicit SET_WEAPON clears the matching flag.
+void NPC_CampaignMatchWeapon( gentity_t *ent, qboolean spawning )
+{
+	int playerNum, weapon;
+	const gclient_t *source;
+	playerState_t *ps;
+
+	if ( !ent->client || !ent->NPC || !(ent->NPC->aiFlags & NPCAI_MATCHPLAYERWEAPON) ||
+		ent->client->NPC_class != CLASS_PLAYER || !G_CampaignIsAcademy() ||
+		(!spawning && g_inCamera) )
+		return;
+
+	playerNum = G_CampaignScriptPlayer();
+	if ( playerNum < 0 || playerNum >= level.maxclients ||
+		!g_entities[playerNum].inuse || !g_entities[playerNum].client )
+		return;
+
+	source = g_entities[playerNum].client;
+	weapon = source->ps.weapon;
+	// In SP the baton and melee are outside the player firearm range.
+	if ( weapon > WP_CONCUSSION || (weapon > WP_NONE && weapon < WP_SABER) )
+		weapon = WP_BRYAR_PISTOL;
+	ps = &ent->client->ps;
+	if ( weapon <= WP_NONE || weapon == ps->weapon )
+		return;
+
+	ps->stats[STAT_WEAPONS] = 1 << weapon;
+	ps->ammo[weaponData[weapon].ammoIndex] = 999;
+	ChangeWeapon( ent, weapon );
+	ent->s.weapon = weapon;
+	ps->weaponstate = WEAPON_READY;
+
+	if ( weapon == WP_SABER )
+	{
+		const int style = source->ps.fd.saberAnimLevel;
+		if ( !ps->saberEntityNum && !ent->client->saberStoredIndex )
+			WP_SaberInitBladeData( ent );
+		ps->saberHolstered = source->ps.saberHolstered;
+		for ( int i = 0; i < MAX_SABERS; i++ )
+		{
+			saberInfo_t *saber = &ent->client->saber[i];
+			const saberInfo_t *other = &source->saber[i];
+			for ( int j = 0; j < saber->numBlades && j < other->numBlades; j++ )
+			{
+				saber->blade[j].active = other->blade[j].active;
+				saber->blade[j].length = other->blade[j].length;
+			}
+		}
+		if ( style > SS_NONE && style < SS_NUM_SABER_STYLES )
+			ps->fd.saberAnimLevel = ps->fd.saberDrawAnimLevel = ps->fd.saberAnimLevelBase = style;
+	}
+}
+
 //--------------------------------------------------------------
 void NPC_Begin (gentity_t *ent)
 {
@@ -1381,10 +1440,10 @@ void NPC_Begin (gentity_t *ent)
 
 	ent->client->ps.groundEntityNum = ENTITYNUM_NONE;
 
-	if ( ent->NPC->aiFlags & NPCAI_MATCHPLAYERWEAPON )
+	if ( G_CampaignIsAcademy() && (ent->NPC->aiFlags & NPCAI_MATCHPLAYERWEAPON) )
 	{
-		//G_MatchPlayerWeapon( ent );
-		//rwwFIXMEFIXME: Use this? Probably doesn't really matter for MP.
+		NPC_CampaignMatchWeapon( ent, qtrue );
+		ucmd.weapon = ent->client->ps.weapon;
 	}
 
 	ClientThink( ent->s.number, &ucmd );
@@ -1809,8 +1868,8 @@ gentity_t *NPC_Spawn_Do( gentity_t *ent )
 
 	if ( ent->NPC_type )
 	{
-		if ( !Q_stricmp( ent->NPC_type, "kyle" ) )
-		{//FIXME: "player", not Kyle?  Or check NPC_type against player's NPC_type?
+		if ( !Q_stricmp( ent->NPC_type, G_CampaignIsAcademy() ? "player" : "kyle" ) )
+		{
 			newent->NPC->aiFlags |= NPCAI_MATCHPLAYERWEAPON;
 		}
 		else if ( !Q_stricmp( ent->NPC_type, "test" ) )
@@ -2560,6 +2619,25 @@ STARTINSOLID - Don't try to fix if spawn in solid
 SHY - Spawner is shy
 */
 extern qboolean G_CampaignIsOutcast( void );
+// SP creates map spawners in ordinary entity slots. The next actor can
+// reuse the previous spawner's slot, which determines whether its ICARUS
+// waitsignal runs this frame or next. Keep triggered and repeatable
+// spawners in the normal MP logical pool.
+qboolean NPC_AcademyCastSpawner( const char *classname )
+{
+	char *target;
+	int flags, count;
+
+	if ( !G_CampaignIsAcademy() || Q_stricmpn( classname, "NPC_", 4 ) )
+		return qfalse;
+	G_SpawnInt( "spawnflags", "0", &flags );
+	if ( !(flags & SFB_CINEMATIC) )
+		return qfalse;
+	G_SpawnString( "targetname", NULL, &target );
+	G_SpawnInt( "count", "1", &count );
+	return !target && count == 1 ? qtrue : qfalse;
+}
+
 void SP_NPC_Player( gentity_t *self );
 
 void SP_NPC_Kyle( gentity_t *self)
@@ -2572,7 +2650,7 @@ void SP_NPC_Kyle( gentity_t *self)
 		SP_NPC_Player( self );
 		return;
 	}
-	self->NPC_type = "Kyle";
+	self->NPC_type = (G_CampaignIsAcademy() && (self->spawnflags & 1)) ? "Kyle_boss" : "Kyle";
 
 	WP_SetSaberModel( NULL, CLASS_KYLE );
 
@@ -2723,7 +2801,12 @@ void SP_NPC_Reborn_New( gentity_t *self)
 {
 	if ( !self->NPC_type )
 	{
-		if ( (self->spawnflags&4) )
+		if ( G_CampaignIsAcademy() && (self->spawnflags & 8) )
+		{
+			self->NPC_type = (self->spawnflags & 1) ? "RebornMasterDual" :
+				(self->spawnflags & 2) ? "RebornMasterStaff" : "RebornMaster";
+		}
+		else if ( (self->spawnflags&4) )
 		{//weaker guys
 			if ( (self->spawnflags&1) )
 			{
@@ -2800,7 +2883,9 @@ void SP_NPC_Cultist_Saber( gentity_t *self)
 				self->NPC_type = "cultist_saber_strong";
 			}
 		}
-		else if ( (self->spawnflags&4) )
+		// In SP the all-styles branch tests bit 2 again, after strong.
+		// Bit 4 alone therefore falls through to the default style.
+		else if ( !G_CampaignIsAcademy() && (self->spawnflags & 4) )
 		{
 			if ( (self->spawnflags&8) )
 			{
@@ -2869,7 +2954,9 @@ void SP_NPC_Cultist_Saber_Powers( gentity_t *self)
 				self->NPC_type = "cultist_saber_strong2";
 			}
 		}
-		else if ( (self->spawnflags&4) )
+		// In SP the all-styles branch tests bit 2 again, after strong.
+		// Bit 4 alone therefore falls through to the default style.
+		else if ( !G_CampaignIsAcademy() && (self->spawnflags & 4) )
 		{
 			if ( (self->spawnflags&8) )
 			{
@@ -2989,7 +3076,7 @@ SHY - Spawner is shy
 */
 void SP_NPC_Cultist_Destroyer( gentity_t *self)
 {
-	self->NPC_type = "cultist";//"cultist_explode";
+	self->NPC_type = G_CampaignIsAcademy() ? "cultist_destroyer" : "cultist";//"cultist_explode";
 	SP_NPC_spawner( self );
 }
 
@@ -3210,7 +3297,7 @@ void SP_NPC_Rebel( gentity_t *self)
 {
 	if(!self->NPC_type)
 	{
-		if ( Q_irand( 0, 1 ) )
+		if ( G_CampaignIsAcademy() || Q_irand( 0, 1 ) )
 		{
 			self->NPC_type = "Rebel";
 		}
@@ -3248,11 +3335,11 @@ void SP_NPC_Human_Merc( gentity_t *self )
 {
 	if ( !self->NPC_type )
 	{
-		/*if ( self->message )
+		if ( G_CampaignIsAcademy() && self->message )
 		{
 			self->NPC_type = "human_merc_key";
 		}
-		else */if ( (self->spawnflags & 1) )
+		else if ( (self->spawnflags & 1) )
 		{
 			self->NPC_type = "human_merc_bow";
 		}
@@ -3647,7 +3734,11 @@ SHY - Spawner is shy
 */
 void SP_NPC_ImpWorker( gentity_t *self)
 {
-	if ( !self->NPC_type )
+	if ( G_CampaignIsAcademy() )
+	{
+		self->NPC_type = "ImpWorker";
+	}
+	else if ( !self->NPC_type )
 	{
 		if ( !Q_irand( 0, 2 ) )
 		{

@@ -2243,6 +2243,8 @@ void		G_CampaignSetObjective( const char *name, int setObj );
 void		G_CampaignObjectiveUpdated( void );
 void		G_CampaignObjectiveClearAll( void );
 int			G_CampaignLightSideStatus( void );
+qboolean	G_CampaignDarkSide( void );
+void		G_CampaignUpdateAllegiance( gentity_t *ent );
 void		G_CampaignMissionFailed( const char *reason );
 void		G_CampaignSetStatusText( const char *name );
 void		G_CampaignSetStatusTime( int msec );

@@ -41,9 +41,22 @@ for(const side of ['sp','nic']){
   const b=clone(a);Object.assign(b[1],change);assert(!pass(b),JSON.stringify(change));
  }
 }
+
+const menuRoutes=['yavin2,t1_sour','academy3,t2_rogue','academy5,t3_bounty','academy6,taspir1,taspir2,kor1,kor2'];
+for(const side of ['sp','nic']){
+ const m=['academy6','taspir1'],first={side,map:m[0],idx:0,chain:true,status:'exit-trigger',loaded:10,frames:25,
+  profile:true,requestedSkill:0,skill:0,fixed:'50',scale:'1',speed:5,exit:m[1],menu:'+ingameWpnSelect',menuTime:81,
+  ...(side==='nic'?{menuSaved:1}:{chosen:'taspir1'})};
+ const second={...first,idx:1,map:m[1],from:m[0],arrived:true,status:'route-end'};
+ const checkFirst=changes=>check([{...first,...changes},second],side,m)[0].verified;
+ assert(checkFirst({}));
+ for(const change of [{menu:''},{menuTime:null},{menu:'+ingameGotoTier'},{menuSaved:0,chosen:'kor2'}])assert(!checkFirst(change));
+}
 if(process.argv[2]){
  const read=f=>JSON.parse(fs.readFileSync(path.join(process.argv[2],f+'.json'),'utf8'));
  const actual=read('route-raw');
+ for(const route of menuRoutes)validateTransitions(actual,route);
+ for(const wrong of ['academy6,kor1','yavin2,t2_rogue','academy3,t3_bounty','academy5,t1_sour'])assert.throws(()=>validateTransitions(actual,wrong));
  for(const order of ['yavin1b,academy1,yavin2','hoth3,academy3','vjun2,vjun3,academy5','taspir2,kor1,kor2'])validateTransitions(actual,order);
  assert.throws(()=>validateTransitions(actual,'kor1,academy5'));
  const result=prepare(actual,read('trigger-plan'),read('inputs'));

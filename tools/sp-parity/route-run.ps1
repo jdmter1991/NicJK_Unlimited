@@ -23,7 +23,7 @@ if(!(Test-Path -LiteralPath "$Base\base\zz_swtor_nicsithsidious_vanilla.pk3")){t
 $dirs=if($Engine -eq 'both'){@('sp','nic')}else{@($Engine)}
 $mark="nicjk-debug: visible route test $Tag $PID"
 $lock=$Bench
-$deadline=(Get-Date).AddSeconds(600)
+$deadline=(Get-Date).AddSeconds(2400)
 $reserved=$false
 while((Get-Date) -lt $deadline) {
  if(!(Get-Process nicjk*,jamp*,openjk_sp* -ErrorAction SilentlyContinue)){
@@ -37,10 +37,12 @@ while((Get-Date) -lt $deadline) {
   }catch [IO.IOException]{}
  }
  if($reserved){break}
- Start-Sleep -Seconds 2
+ Start-Sleep -Milliseconds 500
 }
 if(!$reserved){throw 'Bench busy'}
 $client=$null
+$failedClients=@()
+$failedEndings=@()
 try{
  if($SteamBin){$env:PATH="$SteamBin;$env:PATH"}
  [void][IO.Directory]::CreateDirectory($run)
@@ -70,6 +72,8 @@ try{
   if((Get-FileHash -LiteralPath $hilt).Hash -ne (Get-FileHash -LiteralPath "$game\$saberFile").Hash){throw 'Hilt archive verification failed.'}
   $launch=@('+set','fs_basepath',('"{0}"' -f $Base),'+set','fs_homepath',('"{0}"' -f $homeDir),'+set','logfile','2','+set','developer','1','+set','con_notifytime','-1','+set','snd_mute_losefocus','0','+set','r_fullscreen','0','+set','r_mode','-1','+set','r_customwidth','1280','+set','r_customheight','720','+set','r_ext_multisample','0','+set','r_fbo','1','+set','com_introPlayed','1','+set','com_maxfps','60','+set','cg_subtitles','1','+set','g_ICARUSDebug','5','+set','model','nicsithsidious_vanilla/default')
   if($sp){
+   # A windowed reference session must leave the desktop gamma ramp alone.
+   $launch+=@('+set','r_ignorehwgamma','1')
    $bin=[IO.Directory]::CreateDirectory("$homeDir\sp-bin").FullName
    foreach($file in 'openjk_sp.x86_64.exe','SDL2.dll','rdsp-vanilla_x86_64.dll'){Copy-RouteModule "$OpenJK\$file" "$bin\$file"}
    if($Mode -eq 'speedrun'){Copy-RouteModule "$Probe\sp\jagamex86_64.dll" "$game\jagamex86_64.dll"}
@@ -80,18 +84,44 @@ try{
    $bin=$Base;$exe="$NicJK\nicjk.x86_64.exe"
    if($TeleportTriggers){
     $exe="$Probe\nic\nicjk.x86_64.exe"
+    # sv_crashStacks opens a relative path. The asset root may be read-only.
+    # Keep any stack in this isolated attempt, alongside the process log.
+    $bin=$homeDir
     foreach($part in 'rd-vulkant_x86_64.dll','OpenALSoft.x86_64.dll'){Copy-RouteModule "$NicJK\$part" "$Probe\nic\$part"}
    }
    if(!$SteamBin){throw 'Set SteamBin to GameData to stage the NicJK shader pack.'}
-   & "$PSScriptRoot\Set-NicJKTestAssets.ps1" -GameData $SteamBin -Game $game -UseModelConfig:$UseModelConfig -Resume:$continuing
+   $assetHashes=@{}
+   & "$PSScriptRoot\Set-NicJKTestAssets.ps1" -GameData $SteamBin -Game $game -UseModelConfig:$UseModelConfig -Resume:$continuing -Hashes $assetHashes
    foreach($file in 'cgamex86_64.dll','jampgamex86_64.dll','uix86_64.dll'){
-    if($Mode -eq 'speedrun' -and $file -eq 'jampgamex86_64.dll'){Copy-RouteModule "$Probe\nic\$file" "$game\$file"}
+    if($Mode -eq 'speedrun' -and ($file -eq 'jampgamex86_64.dll' -or ($TeleportTriggers -and $file -eq 'cgamex86_64.dll'))){Copy-RouteModule "$Probe\nic\$file" "$game\$file"}
     else{Copy-RouteModule "$NicJK\$file" "$game\$file"}
    }
    $launch+=@('+set','fs_game','nicjk','+set','cl_renderer','rd-vulkant','+set','headmodel','nicsithsidious_vanilla/default','+set','sex','male','+set','g_npcspskill',([string]$Skill),'+set','g_gametype','5','+set','sv_pure','0','+set','sv_maxclients','8','+set','cg_debugAnim','-2')
    # Keep below the engine's 32-command startup limit. The local
    # server settings are applied in route.cfg before devmap.
   }
+  # Keep a portable fingerprint of each replay. The reference keeps its
+  # stock animation files even for a configured NicJK comparison.
+  $playerArchive=Join-Path $Base 'base\zz_swtor_nicsithsidious_vanilla.pk3'
+  $playerHash=(Get-FileHash -Algorithm SHA256 -LiteralPath $playerArchive).Hash
+  if($env:NICJK_QA_MODEL_SHA256 -and $env:NICJK_QA_MODEL_SHA256 -ne $playerHash){
+   throw 'The test player archive does not match the requested model build.'
+  }
+  $anim=if(!$sp -and $UseModelConfig){'configured'}else{'stock'}
+  $assets=[ordered]@{
+   model='nicsithsidious_vanilla/default';sex='male';saber='saber_sidious_hd';second='none'
+   playerSha256=$playerHash;hiltSha256=(Get-FileHash -LiteralPath "$game\$saberFile").Hash
+   animations=$anim
+  }
+  if($anim -eq 'configured'){
+   $assets.configSha256=$assetHashes['per-model-anims-config.cfg']
+   $assets.humanoidSha256=$assetHashes['zz_md_humanoids.pk3']
+  }
+  $profilePath=Join-Path $homeDir 'profile.json'
+  $profileText=ConvertTo-Json -InputObject $assets -Compress
+  if(Test-Path -LiteralPath $profilePath){
+   if([IO.File]::ReadAllText($profilePath).Trim() -ne $profileText){throw 'Replay assets changed. Use a fresh tag.'}
+  }elseif(!$continuing){[IO.File]::WriteAllText($profilePath,$profileText)}
   $launch+=@('+exec','route.cfg')
   $driver='route-drive.cjs'
   if($Mode -eq 'speedrun'){
@@ -124,16 +154,33 @@ try{
    "$side client $($client.Id), checkpoint $startIndex"
    & node @opts $client.Id
    $status=$LASTEXITCODE
-   if($Mode -eq 'speedrun' -and $client.HasExited){"$side client exit code $($client.ExitCode)"|Add-Content -LiteralPath "$homeDir\process.log"}
+   $forced=$false
    if(!$client.WaitForExit(30000)){
+    $forced=$true
     try{$client.Kill()}catch [System.InvalidOperationException]{if(!$client.HasExited){throw}}
     if(!$client.WaitForExit(10000)){throw 'The previous test client did not exit.'}
+   }
+   if($Mode -eq 'speedrun'){
+    "$side client exit code $($client.ExitCode)"|Add-Content -LiteralPath "$homeDir\process.log"
+    [ordered]@{side=$side;checkpoint=$startIndex;pid=$client.Id;exitCode=$client.ExitCode;forced=$forced}|
+     ConvertTo-Json -Compress|Add-Content -LiteralPath "$homeDir\clients.jsonl" -Encoding utf8
    }
    $client=$null
    if($status -ne 0 -and $status -ne 2){throw "Controller stopped with status $status"}
   }while($status -eq 2)
+  if($Mode -eq 'speedrun'){
+   & node "$PSScriptRoot\check-client-exits.cjs" $homeDir
+   if($LASTEXITCODE){$failedClients+=$side}
+   # A clean exit can still hide a skipped duel or a missing credit roll.
+   if($FollowTransitions -and $Maps -eq 'academy6,taspir1,taspir2,kor1,kor2'){
+    & node "$PSScriptRoot\check-endings.cjs" "$homeDir\ending.csv" $run $side
+    if($LASTEXITCODE){$failedEndings+=$side}
+   }
+  }
   if(Test-Path -LiteralPath "$run\STOP"){break}
  }
+ if($failedClients.Count){throw "Unexpected client termination. See process and attempt logs for $($failedClients -join ', ')"}
+ if($failedEndings.Count){throw "Campaign ending incomplete for $($failedEndings -join ', '). Check the last duel, final camera sequence and credits."}
 }finally{
  try{
   $env:NICJK_QA_CHAIN=$originalChain

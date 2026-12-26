@@ -23,7 +23,7 @@ if(skipMode==='control'){
 }else if(skipMode&&(!teleport||protectedRun||!['early','late'].includes(skipMode)||maps.some(m=>!skipSites[m]||(skipMode==='late'&&m!=='taspir2'))))throw Error('Use early on an intro skip map, or late on taspir2 only');
 const darkChoice=teleport&&process.env.NICJK_QA_ROSH_CHOICE==='dark';
 const chain=process.env.NICJK_QA_CHAIN==='1';
-if(chain&&(!teleport||protectedRun||skipMode||escort||only==='all'||maps.length<2||new Set(maps).size!==maps.length||maps.slice(1).includes('taspir2')))throw Error('Use an explicit chain of different trigger maps. Start with Taspir II for a choice run.');
+if(chain&&(!teleport||protectedRun||skipMode||escort||only==='all'||maps.length<2||new Set(maps).size!==maps.length))throw Error('Use an explicit chain of different trigger maps.');
 const saved=fs.existsSync(results)?fs.readFileSync(results,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];
 let i=saved.length;
 if(saved.some((r,j)=>r.map!==maps[j]||r.side!==side||r.speed!==speed||r.requestedSkill!==skill||r.escort!==escort||!!r.protectedRun!==protectedRun||!!r.chain!==chain||(r.skipMode||"")!==skipMode))throw Error('Resume original plan only');
@@ -71,7 +71,7 @@ function pulse(){
  return 'set qaPulse "'+(chain&&sp?next:'wait 10;'+next+';vstr qaPulse')+'"';
 }
 function observeArrival(){
- write(file(slot(i+1)),'// running');
+ write(file(slot(i+1)),sp&&teleport&&!darkChoice&&maps[i]==='taspir2'?'vstr qaMercy\nset qaMercy ""':'// running');
  const checks=['developer 1','g_ICARUSDebug 5','com_maxfps '+(speed===1?60:speed*20),'fixedtime '+(speed===1?0:50),'wait 12','mapname',skillName,'fixedtime','timescale',sp?'model':'headmodel','sex',sp?'g_saber\ng_saber2\ng_char_model':'saber1\nsaber2','which models/weapons2/saber_sidious_hd/saber_w.glm','echo SPEED_READY_'+i,pulse()];
  write(file(slot(i)),checks.join('\n'));
 }
@@ -83,7 +83,7 @@ function setup(){
  const h=sp?'set g_saber saber_sidious_hd\nset g_saber2 ""\nset g_saber_type single\nset g_saber_color red\nsex m\ng_char_model nicsithsidious_vanilla':'set saber1 saber_sidious_hd\nset saber2 none\nset color1 0\nsex male\nheadmodel nicsithsidious_vanilla/default\ncg_debugAnim 0';
  const late=sp&&m==='t2_rancor';
  const trace=teleport||process.env.NICJK_SPEED_POSES==='1';
- return ['echo SPEED_BEGIN_'+i,'fixedtime 0','timescale 1','g_ICARUSDebug 5','set '+skillName+' '+skill,late?'developer 0':'developer 1','model nicsithsidious_vanilla/default',h,!sp&&trace?'cg_debugAnim -2':'','set sv_crashStacks 1',sp&&teleport?'set qaFollowMaps '+Number(chain):'','devmap '+m,'wait '+(late?20:6),'developer 1','g_ICARUSDebug 5','com_maxfps '+(speed===1?60:speed*20),'fixedtime '+(speed===1?0:50),'wait 12',protectedRun?'wait 90\ngod':'',mercy?'set qaMercy ""':'','mapname',skillName,'fixedtime','timescale',sp?'model':'headmodel','sex',sp?'g_saber\ng_saber2\ng_char_model':'saber1\nsaber2\nwhich models/players/_humanoid/_humanoid.gla','which models/weapons2/saber_sidious_hd/saber_w.glm','echo SPEED_READY_'+i,pulse()].join('\n');
+ return ['echo SPEED_BEGIN_'+i,'fixedtime 0','timescale 1','g_ICARUSDebug 5','set '+skillName+' '+skill,late?'developer 0':'developer 1','model nicsithsidious_vanilla/default',h,!sp&&trace?'cg_debugAnim -2':'','set sv_crashStacks 1',sp&&teleport?'set qaFollowMaps '+Number(chain):'',chain&&['yavin2,t1_sour','academy3,t2_rogue','academy5,t3_bounty','academy6,taspir1'].includes(maps.slice(0,2).join(','))?'set qaSpPick '+maps[1]:'set qaSpPick ""','devmap '+m,'wait '+(late?20:6),'developer 1','g_ICARUSDebug 5','com_maxfps '+(speed===1?60:speed*20),'fixedtime '+(speed===1?0:50),'wait 12',protectedRun?'wait 90\ngod':'',mercy?'set qaMercy ""':'','mapname',skillName,'fixedtime','timescale',sp?'model':'headmodel','sex',sp?'g_saber\ng_saber2\ng_char_model':'saber1\nsaber2\nwhich models/players/_humanoid/_humanoid.gla','which models/weapons2/saber_sidious_hd/saber_w.glm','echo SPEED_READY_'+i,pulse()].join('\n');
 }
 if(pid==='prepare'){
  // QA_FILE is compiled into each game DLL. A relocated probe otherwise
@@ -97,6 +97,7 @@ if(pid==='prepare'){
  const local=sp?'':[1,2,3,4,5].map(k=>'set sv_master'+k+' ""\n').join('');
  write(file('route.cfg'),local+setup()+'\nvstr qaPulse');console.log(i);process.exit(0);
 }
+const {nativeMovie,inputTimeout}=require('./speed-movies.cjs');
 const now=Date.now,pause=ms=>new Promise(r=>setTimeout(r,ms));
 let cursor=0,pending='',r;
 function reset(){r={side,speed,chain,requestedSkill:skill,escort,map:maps[i],idx:i,start:now(),ready:0,loaded:0,first:0,last:0,cam:false,frames:0,goals:0,total:0,starts:0,stops:0,voices:0,progress:0,lastEvent:0,events:[],exit:'',issues:[],profile:false};}
@@ -111,6 +112,9 @@ function consume(){
   let s=line.replace(/\^[0-9]/g,'').replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /,'').trim();
   if(s==='SPEED_BEGIN_'+i)r.begun=true;
   if(!r.begun)continue;
+  if(s.startsWith('trFMV::play')||s.startsWith('CAMPVIDEO ')||s.includes('SET_VIDEO_PLAY')||s==='finished cinematic'||s==='In-game Cinematic Stopped')
+   nativeMovie(r,s,now());
+  if(chain&&r.from&&!r.arrived&&/^SPEED_(?:FRAME|INSIDE|LAND|USE|LEAVE) /.test(s)&&s.split(' ')[1]===r.from)continue;
   if(chain&&r.from&&!r.arrived&&s.startsWith('SPEED_LOAD ')){
    const [,map,,count]=s.split(' ');
    if(map!==r.map||+count!==routes[r.map].length){r.failure='unexpected arrival '+map+' ('+count+' goals)';r.issues.push(r.failure);continue}
@@ -135,6 +139,31 @@ function consume(){
   }
   if(skipMode&&s.startsWith('SPEED_SKIP '+r.map+' '))r.skipAt=Number(s.split(' ')[2]);
   if(s==='SPEED_READY_'+i)r.ready=now();
+  if(chain&&i+1<maps.length&&/^SPEED_EXIT /.test(s)&&s.split(' ')[3]?.startsWith('+')){
+   r.menu=s.split(' ')[3];r.menuTime=+s.split(' ')[2];r.events.push(s);continue;
+  }
+  if(chain&&sp&&r.menu&&s.startsWith('SPEED_MENU_GO ')){
+   r.events.push(s);r.lastFrame=now();
+   const [,asked,op,name]=s.toLowerCase().split(' ');
+   if(asked!==maps[i+1]||op!=='maptransition'||name!==asked){r.failure='unexpected menu destination '+s;r.issues.push(r.failure);continue}
+   r.chosen=asked;continue;
+  }
+  if(chain&&sp&&r.menu&&s.startsWith('SPEED_LOAD ')){
+   const [,arrive]=s.split(' ');
+   if(!r.chosen||arrive!==r.chosen||!r.loaded||r.death){r.failure='unexpected menu arrival '+s;r.issues.push(r.failure);continue}
+   const from=r.map;r.exit=arrive;r.exitTime=r.last;save('exit-trigger');i++;reset();r.from=from;r.begun=true;
+   if(+s.split(' ')[3]!==routes[r.map].length){r.failure='wrong route after menu';r.issues.push(r.failure);continue}
+   r.arrived=true;observeArrival();
+  }
+  if(chain&&r.menu){
+   if(/^SPEED_MENU |^CAMPMENU |^CAMPSABER /.test(s)){r.events.push(s);r.lastFrame=now();continue}
+   const chosen=s.match(/^Campaign: to ([a-z0-9_]+) \((\d+) player state\(s\) saved\)/i);
+   if(chosen){
+    r.events.push(s);r.exit=chosen[1];r.menuSaved=+chosen[2];r.exitTime=r.last;
+    if(r.exit!==maps[i+1]||!r.loaded||r.death||!r.menuSaved){r.failure='unexpected menu decision '+s;r.issues.push(r.failure);continue}
+    const from=r.map;save('exit-trigger');i++;reset();r.from=from;r.begun=true;continue;
+   }
+  }
   if(/^SPEED_EXIT /.test(s)&&s.split(' ')[1].toLowerCase().replace(/^maps\//,'').replace(/\.bsp$/,'')===r.map){r.exit=s.split(' ')[3];r.exitTime=+s.split(' ')[2];r.events.push(s);
    if(chain&&r.loaded&&!r.death&&i+1<maps.length&&r.exit.toLowerCase()===maps[i+1]){
     const from=r.map;save('exit-trigger');i++;reset();r.from=from;r.begun=true;
@@ -144,6 +173,14 @@ function consume(){
    continue;
   }
   if(r.exit)continue;
+  if(teleport&&r.map==='kor2'&&r.loaded){
+   const credit=/^DEBUG: .*?: set\( "SET_CLOSINGCREDITS", "DEFAULT" \); \[(\d+)\]$/i.exec(s);
+   if(credit)r.creditsCommand=+credit[1];
+   if(/^SPEED_CREDITS [01]$/.test(s)){
+    if(r.creditsCommand&&s.endsWith(' 1')&&!r.death)r.creditsAt=r.last;
+    else r.issues.push('Credits failed to initialize after scripted ending');
+   }
+  }
   if(/^SPEED_SKILL -?\d+$/.test(s))r.skill=Number(s.split(' ')[1]);
   // The saber droid unlocks 121 only after combat. Keep a live duel
   // distinct from a stalled movement command or a new camera.
@@ -202,11 +239,12 @@ async function runClient(){
   let status='';
   if(r.failure)status='mission-failed';
   else if(r.exit)status='exit-trigger';
+  else if(r.creditsAt&&!r.death&&r.last-r.creditsAt>=14000)status='credits';
   else if(!alive)status='client-exit';
   // Cold asset loads may still be writing to the console at 65 seconds.
   // Keep the original quiet timeout and cap even a chatty load at 3 minutes.
   else if(!r.loaded&&(now()-r.start>180000||now()-(r.lastLoadOutput||r.start)>65000))status='load-timeout';
-  else if(r.loaded&&now()-r.lastFrame>25000)status='input-timeout';
+  else if(inputTimeout(r,now()))status='input-timeout';
   // Keep the post-death grace period for mission scripts. A route timeout
   // during that period must never classify a dead player as a clean finish.
   else if(r.death){
@@ -219,7 +257,7 @@ async function runClient(){
   else if(teleport&&!r.cam&&r.loaded&&r.goals>=r.total&&r.last-r.progress>13000&&r.last-(r.lastCue||0)>10000)status='route-end';
   else if(!r.cam&&r.loaded&&!(r.lastDuel&&r.last-r.lastDuel<4500)&&r.last-r.progress>(r.goals<r.total?24000:15000)&&
     (r.last-r.progress>180000||r.last-(r.lastCue||0)>33000))status=r.goals<r.total?'blocked':'route-end';
-  else if(now()-r.start>(speed===1?540000:360000)||r.last-r.first>1100000)status='budget';
+  else if(now()-r.start-Math.min(300000,(r.movieMs||0)+(r.movie?now()-r.movie.start:0))>(speed===1?540000:360000)||r.last-r.first>1100000)status='budget';
   if(!status)continue;
   save(status);i++;
   const dest=file(slot(chain&&r.from&&!r.arrived?i-1:i));

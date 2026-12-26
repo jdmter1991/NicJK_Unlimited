@@ -33,6 +33,7 @@ we need it...
 #include "icarus/Q3_Interface.h"
 
 extern	qboolean	showBBoxes;
+extern qboolean G_CampaignIsAcademy( void );
 extern vec3_t NPCDEBUG_BLUE;
 extern void G_Cube( vec3_t mins, vec3_t maxs, vec3_t color, float alpha );
 extern void NPC_CheckGetNewWeapon( void );
@@ -904,32 +905,18 @@ void NPC_BSJump (void)
 		{//Still playing landing anim
 			return;
 		}
-		else
+		NPCS.NPCInfo->jumpState = JS_WAITING;
+		// In Academy a landing can be an intermediate ledge. Keep the
+		// scripted navigation task alive so JS_FACING can start another
+		// jump. ReachedGoal uses the same bounds test as UpdateGoal.
+		if ( G_CampaignIsAcademy() && NPCS.NPCInfo->goalEntity->inuse &&
+			trap->ICARUS_TaskIDPending( (sharedEntity_t *)NPCS.NPC, TID_MOVE_NAV ) &&
+			!ReachedGoal( NPCS.NPCInfo->goalEntity ) )
 		{
-			NPCS.NPCInfo->jumpState = JS_WAITING;
-
-
-			//task complete no matter what...
-			NPC_ClearGoal();
-			NPCS.NPCInfo->goalTime = level.time;
-			NPCS.NPCInfo->aiFlags &= ~NPCAI_MOVING;
-			NPCS.ucmd.forwardmove = 0;
-			NPCS.NPC->flags &= ~FL_NO_KNOCKBACK;
-			//Return that the goal was reached
-			trap->ICARUS_TaskIDComplete( (sharedEntity_t *)NPCS.NPC, TID_MOVE_NAV );
-
-			//Or should we keep jumping until reached goal?
-
-			/*
-			NPCInfo->goalEntity = UpdateGoal();
-			if ( !NPCInfo->goalEntity )
-			{
-				NPC->flags &= ~FL_NO_KNOCKBACK;
-				Q3_TaskIDComplete( NPC, TID_MOVE_NAV );
-			}
-			*/
-
+			break;
 		}
+		NPCS.NPC->flags &= ~FL_NO_KNOCKBACK;
+		NPC_ReachedGoal();
 		break;
 	case JS_WAITING:
 	default:

@@ -4,6 +4,9 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 const [file,out]=process.argv.slice(2),src=fs.readFileSync(file,'latin1').replaceAll('\r','');
 const start=src.lastIndexOf('typedef struct {',src.indexOf('} campaignHealPulse_t;'));
 const end=src.indexOf('\n}',src.indexOf('static void CG_CampaignHeal('));
+const map=src.indexOf('static qboolean CG_CampaignAcademyMap( void )');
+const mapEnd=src.indexOf('\n}',map);
+if(map!==-1)assert(mapEnd>map&&mapEnd<start);
 assert(start>=0&&end>start);
 assert.match(src,/if \( cgs.gametype == GT_SINGLE_PLAYER \)\s+CG_CampaignHeal\( cent \);/);
 assert.match(src,/void CG_ResetPlayerEntity[^}]+campaignHealPulse\[cent->currentState.number\].end = 0;/);
@@ -22,7 +25,8 @@ const code=`
 #define Q_stricmp strcasecmp
 #endif
 #define ARRAY_LEN(x) int(sizeof(x)/sizeof(x[0]))
-enum { FP_HEAL=3,MAX_GENTITIES=32,EF_DEAD=2,qtrue=1 };
+using qboolean=int;
+enum { FP_HEAL=3,MAX_GENTITIES=32,EF_DEAD=2,qtrue=1,qfalse=0 };
 struct entityState_t {int number,forcePowersActive,eFlags;};
 struct centity_t {entityState_t currentState;void *ghoul2;float lerpOrigin[3];};
 struct {int time;} cg;
@@ -36,6 +40,7 @@ struct Calls {
   assert(id==32&&org&&g&&b==boltNum&&b>=0&&!model&&!loop&&rel);count[num]++;
  }
 } api,*trap=&api;
+${map===-1?'':src.slice(map,mapEnd+2)}
 ${src.slice(start,end+2)}
 int main(){
  centity_t p={{1,8,0},&api,{}},r={{3,8,0},&api,{}};

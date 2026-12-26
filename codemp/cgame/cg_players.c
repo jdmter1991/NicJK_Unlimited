@@ -16076,6 +16076,46 @@ static void CG_CampaignHandModel( centity_t *cent )
 		trap->G2API_CleanGhoul2Models( &prop );
 }
 
+static qboolean CG_CampaignAcademyMap( void )
+{
+	const char *map = cgs.rawmapname;
+	if ( !Q_stricmpn( map, "maps/", 5 ) )
+		map += 5;
+	for ( int i = 0; i < ARRAY_LEN( academyMaps ); i++ )
+		if ( !Q_stricmp( map, academyMaps[i].map ) )
+			return qtrue;
+	return qfalse;
+}
+
+// SP advances an active blade by its full length per second. A second
+// draw of this actor in the same frame must not advance the blade twice.
+static void CG_CampaignBladeFrame( saberInfo_t *saber, int now, int elapsed, qboolean superBreak )
+{
+	if ( elapsed <= 0 )
+		return;
+	for ( int b = 0; b < saber->numBlades; b++ )
+	{
+		bladeInfo_t *blade = &saber->blade[b];
+		const float target = blade->desiredLength < 0 ? blade->lengthMax : blade->desiredLength;
+		const float step = blade->lengthMax / 10.0f * elapsed / 100.0f;
+		if ( blade->extendDebounce == now )
+			continue;
+		blade->extendDebounce = now;
+		if ( blade->length < target )
+		{
+			blade->length += step;
+			if ( superBreak || blade->length > target )
+				blade->length = target;
+		}
+		else if ( blade->length > target )
+		{
+			blade->length -= step;
+			if ( blade->length < target )
+				blade->length = target;
+		}
+	}
+}
+
 // SP loops force/heal2 on the chest for up to three seconds. The MP
 // effect API has no matching stop call, so issue one burst per repeat
 // while the power is active. This also handles a remote player cancelling.
@@ -16097,16 +16137,7 @@ static void CG_CampaignHeal( centity_t *cent )
 	}
 	if ( !pulse->end || cg.time < pulse->end - 3000 )
 	{
-		const char *map = cgs.rawmapname;
-		int i;
-		if ( !Q_stricmpn( map, "maps/", 5 ) )
-			map += 5;
-		for ( i = 0; i < ARRAY_LEN( academyMaps ); i++ )
-		{
-			if ( !Q_stricmp( map, academyMaps[i].map ) )
-				break;
-		}
-		if ( i == ARRAY_LEN( academyMaps ) )
+		if ( !CG_CampaignAcademyMap() )
 			return;
 		pulse->next = cg.time;
 		pulse->end = cg.time + 3000;
@@ -18783,8 +18814,17 @@ stillDoSaber:
 				for ( int b = 0; b < ci->saber[s].numBlades; b++ )
 					BG_SI_SetDesiredLength( &ci->saber[s], (cent->currentState.time2 & CAMPAIGN_BLADE_BIT(s,b)) ? -1 : 0, b );
 		}
-		BG_SI_SetLengthGradual(&ci->saber[0], cg.time);
-		BG_SI_SetLengthGradual(&ci->saber[1], cg.time);
+		if ( cgs.gametype == GT_SINGLE_PLAYER && CG_CampaignCameraOn() && CG_CampaignAcademyMap() )
+		{
+			const qboolean win = BG_SuperBreakWinAnim( cent->currentState.torsoAnim );
+			for ( int s = 0; s < MAX_SABERS; s++ )
+				CG_CampaignBladeFrame( &ci->saber[s], cg.time, cg.frametime, win );
+		}
+		else
+		{
+			BG_SI_SetLengthGradual(&ci->saber[0], cg.time);
+			BG_SI_SetLengthGradual(&ci->saber[1], cg.time);
+		}
 		if ( cg_debugAnim.integer == -2 && CG_CampaignCameraOn() && cent->currentState.eType == ET_NPC )
 		{
 			static int next[MAX_GENTITIES];

@@ -734,6 +734,20 @@ void G_CampaignObjectiveUpdated( void ) {
 	Campaign_UISync();
 }
 
+// SP's G_CheckPlayerDarkSide applies at the moment of the choice and
+// again when a client spawns. The campaign shares one objective across
+// the party. Only NPC allegiance changes. Human session teams stay intact.
+qboolean G_CampaignDarkSide( void ) {
+	return campaignAcademy && campaignUI.status[CAMPAIGN_LIGHTSIDE_OBJ] == CAMPAIGN_OBJ_STAT_FAILED;
+}
+
+void G_CampaignUpdateAllegiance( gentity_t *ent ) {
+	if ( !G_CampaignDarkSide() || !ent->client || ent->NPC || ent->s.number >= level.maxclients ||
+		ent->client->sess.sessionTeam == TEAM_SPECTATOR ) return;
+	ent->client->playerTeam = ent->client->enemyTeam = NPCTEAM_FREE;
+	ent->s.teamowner = NPCTEAM_FREE;
+}
+
 /*
 ==================
 G_CampaignSetObjective
@@ -776,8 +790,15 @@ void G_CampaignSetObjective( const char *name, int setObj ) {
 	if ( flash ) {
 		campaignUI.updates++;
 	}
-	// (SP's G_CheckPlayerDarkSide when LIGHTSIDE_OBJ fails - its player team and red saber - is not part of co-op;
-	// the state itself crosses the levels and scripts read it with SET_OBJECTIVE_LIGHTSIDE)
+	if ( id == CAMPAIGN_LIGHTSIDE_OBJ && setObj == CAMPAIGN_SET_OBJ_FAILED && campaignAcademy ) {
+		for ( int i = 0; i < level.maxclients; ++i ) {
+			gentity_t *player = &g_entities[i];
+			if ( !player->inuse || !player->client || player->client->pers.connected != CON_CONNECTED ||
+				player->client->sess.sessionTeam == TEAM_SPECTATOR ) continue;
+			G_CampaignUpdateAllegiance( player );
+			if ( g_saberDarkSideSaberColor.integer ) ClientUserinfoChanged( i );
+		}
+	}
 	Campaign_UISync();
 }
 
@@ -1161,6 +1182,25 @@ static void Campaign_SnapshotAll( void ) {
 	}
 }
 
+// SP's ClientSpawn and WP_SaberInitBladeData give a new single-saber
+// character medium until training. Preserve any extra style taught by
+// the hilt. A zero hilt index keeps the player's model, colors and sounds.
+static void Campaign_InitialStyle( gclient_t *cl, campaignLoadout_t *loadout ) {
+	const saberInfo_t *hilt = &cl->saber[0];
+	campaignSaber_t *s = &loadout->saber;
+	if ( !campaignAcademy || s->known || !(loadout->weapons & (1 << WP_SABER)) ||
+		cl->saber[1].model[0] || !hilt->model[0] || hilt->type != SABER_SINGLE || hilt->numBlades != 1 ||
+		(hilt->stylesForbidden & (1 << SS_MEDIUM)) ) return;
+
+	const int learned = hilt->stylesLearned & ~hilt->stylesForbidden & CAMPAIGN_SINGLE_STYLES;
+	const int style = (learned & (1 << SS_FAST)) ? SS_FAST :
+		(learned & (1 << SS_STRONG)) ? SS_STRONG : SS_MEDIUM;
+	s->known = learned | (1 << SS_MEDIUM);
+	s->style = style;
+	cl->ps.fd.saberAnimLevelBase = cl->ps.fd.saberAnimLevel = cl->ps.fd.saberDrawAnimLevel = style;
+	cl->saberCycleQueue = 0;
+}
+
 /*
 ==================
 G_CampaignClientSpawn
@@ -1214,6 +1254,7 @@ void G_CampaignClientSpawn( gentity_t *ent, gentity_t *spawnPoint ) {
 		client->ps.weaponstate = WEAPON_READY;
 	}
 	Campaign_Capture( ent, &campaignSnap[n] );
+	Campaign_InitialStyle( client, &campaignSnap[n] );
 	Campaign_LogLoadout( "start", n, &campaignSnap[n], flags );
 	if ( client->pers.localClient && !( ent->r.svFlags & SVF_BOT ) ) {
 		Campaign_PublishEntry( &campaignSnap[n] );

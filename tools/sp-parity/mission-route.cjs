@@ -35,6 +35,8 @@ const routes={
   [1268,6,"npc_alora",[8918,-2067,-164],"",[8760,-2070,-188,8880,-1960,-64]]
  ],
  t2_rogue:[
+  [129,14,"ammo_thermal",[-1608,-1936,-64],""],
+  [139,14,"item_shield_lrg_instant",[-3000,544,-508],""],
   [109,7,"trigger_multiple",[2844,2140,736],"ractoroomdoor"],
   [189,6,"npc_droid_assassin",[1976,2752,728],"",[1816,2440,668,2016,2560,782]]
  ],
@@ -62,6 +64,14 @@ const routes={
   [1159,2,"trigger_once",[-7872,-468,-263],"bomb6"],
   [1155,2,"trigger_once",[-7764,1576,25],"bomb7"],
   [239,14,"item_shield_lrg_instant",[-9448,-1760,96],""],
+  [251,14,"weapon_rocket_launcher",[1788,792,84],""],
+  [257,14,"ammo_rockets",[644,1380,356],""],
+  [27,14,"ammo_rockets",[-260,-3816,140],""],
+  [14,14,"weapon_flechette",[-328,-3616,120],""],
+  [20,14,"ammo_rockets",[-8596,-844,-240],""],
+  [232,14,"ammo_rockets",[-8456,-940,-248],""],
+  [237,14,"ammo_rockets",[-9918,-1908,56],""],
+  [231,14,"ammo_rockets",[-8512,-308,-400],""],
   [17,14,"weapon_concussion_rifle",[-9424,-1840,96],""],
   [12,14,"ammo_metallic_bolts",[-720,-1904,16],""],
   [13,14,"ammo_metallic_bolts",[-744,-1904,16],""],
@@ -78,14 +88,19 @@ const routes={
   [207,7,"trigger_once",[1892,-2098,-2876],"endscript"]
  ],
  t3_stamp:[
+  [277,14,"item_shield_lrg_instant",[1384,128,452],""],
   [237,13,"trigger_multiple",[1380,608,128],"locked",[866,-532,48,930,-468,160]],
+  [158,14,"item_medpak_instant",[1712,-3296,96],""],
   [374,13,"target_scriptrunner",[1152,-3456,148],"",[872,-2928,48,936,-2864,160]],
   [225,13,"trigger_once",[-192,-2848,448],"bd1_cultists",[-382,-3132,48,-318,-3068,160]],
+  [278,14,"item_shield_sm_instant",[-1440,-1948,164],""],
   [276,13,"trigger_once",[-1264,-3104,128],"t972",[-1332,-3136,48,-1268,-3072,160]],
   [368,13,"target_scriptrunner",[-2112,-3328,660],"",[-2464,-3360,48,-2400,-3296,160]],
   [227,13,"trigger_once",[-3704,-1380,448],"bd2_reborn",[-3742,-2442,48,-3678,-2378,160]],
   [377,13,"trigger_once",[-3800,-1188,448],"beast_door_2",[-3752,-1208,48,-3688,-1144,160]],
   [473,13,"trigger_once",[-3456,112,720],"wu2",[-3552,132,48,-3488,196,160]],
+  [215,14,"item_shield_lrg_instant",[-4860,1360,548],""],
+  [216,14,"item_medpak_instant",[-4892,1364,548],""],
   [356,13,"trigger_once",[-3824,1080,352],"cultists",[-3682,1008,48,-3618,1072,160]],
   [469,13,"trigger_once",[-4096,1096,352],"ambush_d",[-4272,1064,48,-4208,1128,160]],
   [217,13,"trigger_once",[-4880,1348,576],"sec",[-4762,412,48,-4698,476,160]],
@@ -99,8 +114,11 @@ const routes={
   [240,1,"misc_model_breakable",[-8042,-3152,460],""]
  ],
  taspir2:[
+  [811,14,"item_shield_lrg_instant",[992,388,220],""],
+  [513,14,"item_shield_sm_instant",[76,1052,928],""],
   [1214,0,"trigger_once",[868,0,704],"t439"],
   [1215,0,"trigger_once",[44,0,944],"t440"],
+  [512,14,"item_medpak_instant",[56,1072,928],""],
   [465,0,"trigger_once",[-6448,1788,1776],"spawn_talk2_guys"],
   [621,0,"trigger_once",[-6772,1936,1760],"t920"],
   [365,0,"trigger_once",[1488,0,-32],"t446"],
@@ -120,10 +138,42 @@ const routes={
   [232,14,"item_shield_lrg_instant",[14852,-504,-2972],""],
   [231,14,"item_medpak_instant",[14852,-284,-2972],""],
   [234,14,"item_shield_lrg_instant",[14852,-1632,-2908],""],
+  [236,14,"item_shield_lrg_instant",[13380,-1640,-2972],""],
+  [238,14,"item_shield_lrg_instant",[13380,-496,-2908],""],
   [331,0,"trigger_once",[14112,576,-2912],"t863"]
+ ],
+ t1_sour:[
+  [1075,5,"trigger_once",[5119,-1748,132],"lose_chewie_script"],
+  [555,0,"trigger_once",[9240,-1712,144],"t386"],
+  [556,0,"trigger_once",[9605,-1756,88],"t384"],
+  [544,0,"trigger_once",[7168,-4644,116],"t396"]
+ ],
+ taspir1:[
+  [86,1,"misc_model_breakable",[-1752,2456,200],""],
+  [85,1,"misc_model_breakable",[-1832,2456,200],""],
+  [78,1,"misc_model_breakable",[-2670,3584,204],""],
+  [101,14,"item_shield_lrg_instant",[2608,-2784,676],""],
+  [100,14,"item_medpak_instant",[2608,-2752,676],""],
+  [365,0,"trigger_once",[-1792,3984,2752],"end_level"]
+ ],
+ kor1:[
+  [1104,14,"item_shield_lrg_instant",[-4432,2320,-2044],""],
+  [1107,14,"item_medpak_instant",[-416,728,-1276],""],
+  [519,4,"func_breakable",[1456,0,-3640],"exitdoor_counter"],
+  [520,4,"func_breakable",[1456,-64,-3640],"exitdoor_counter"],
+  [174,14,"item_shield_lrg_instant",[-1112,96,-2772],""],
+  [172,14,"item_medpak_instant",[-2448,496,-3916],""],
+  [1052,0,"trigger_once",[1936,-32,-3104],"end_level"]
  ]
 };
-const version=1;
+const version=2;
+// One explicit menu handoff may precede a chain of ordinary level exits.
+const menuLinks={
+ yavin2:['+ingamegototier','t1_sour'],
+ academy3:['+saberstylemenu','t2_rogue'],
+ academy5:['+sabermenu','t3_bounty'],
+ academy6:['+ingamewpnselect','taspir1']
+};
 function prepare(raw,inventory,inputs,which='all'){
  const maps=which==='all'?Object.keys(routes):which.split(',');
  assert.equal(new Set(maps).size,maps.length,'Duplicate map');
@@ -167,12 +217,19 @@ function validateTransitions(raw,which){
   assert(Object.hasOwn(raw,map),'Unknown level '+map);
   if(!i)continue;
   const before=maps[i-1];
-  assert(entities(raw,before).some(e=>e.classname==='target_level_change'&&e.mapname===map),
-   before+' has no direct exit to '+map);
+  const menu=i===1&&Object.hasOwn(menuLinks,before)&&menuLinks[before][1]===map?menuLinks[before][0]:null;
+  assert(entities(raw,before).some(e=>e.classname==='target_level_change'&&
+   (e.mapname===map||!!menu&&e.mapname===menu)),before+' has no direct exit or supported menu to '+map);
  }
  return maps;
 }
-module.exports={prepare,routes,version,validateTransitions};
+function menuConfirmed(a){
+ if(!a||!Object.hasOwn(menuLinks,a.map)||!a.chain||a.status!=='exit-trigger'||a.death||a.failure)return false;
+ const [name,target]=menuLinks[a.map];
+ return typeof a.menu==='string'&&a.menu.toLowerCase()===name&&Number.isFinite(a.menuTime)&&a.exit===target&&
+  (a.side==='sp'?a.chosen===target:a.side==='nic'&&Number.isSafeInteger(a.menuSaved)&&a.menuSaved>0);
+}
+module.exports={prepare,routes,version,validateTransitions,menuLinks,menuConfirmed};
 if(require.main===module){
  const [dir,which,extra='1',follow='0']=process.argv.slice(2);
  const file=n=>path.join(dir,n+'.json'),read=n=>JSON.parse(fs.readFileSync(file(n),'utf8'));

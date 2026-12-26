@@ -16,7 +16,9 @@ function equipment(r,log){
    const set=/^set\( "(SET_WEAPON|SET_SABERACTIVE)", "([^"]+)" \)/i.exec(cmd);
    if(!set)continue;
    const kind=set[1].toUpperCase(),v=set[2].toLowerCase();
-   if(kind==='SET_WEAPON'||window.pending.get(id)?.type==='blade'){
+   if(kind==='SET_SABERACTIVE'&&!/^(true|false|1|0)$/.test(v))continue;
+   const on=v==='true'||v==='1';
+   if(kind==='SET_WEAPON'||on||window.pending.get(id)?.type==='blade'){
     const last=window.pending.get(id);
     if(last)last.end=+ms;
     window.pending.delete(id);
@@ -24,9 +26,8 @@ function equipment(r,log){
    // Ignore redundant saber-off requests following a switch to WP_NONE.
    if(kind==='SET_SABERACTIVE'&&window.pending.get(id)?.type==='empty')continue;
    if(kind==='SET_WEAPON'&&v!=='wp_none')continue;
-   if(kind==='SET_SABERACTIVE'&&!/^(true|false|1|0)$/.test(v))continue;
    const type=kind==='SET_WEAPON'?'empty':'blade';
-   const c={actor,id,start:+ms,type,on:v==='true'||v==='1',window};
+   const c={actor,id,start:+ms,type,on,window};
    commands.push(c);window.pending.set(id,c);
    continue;
   }

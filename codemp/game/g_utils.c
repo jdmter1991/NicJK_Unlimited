@@ -1128,29 +1128,19 @@ void G_FreeEntity( gentity_t *ed ) {
 
 	if (ed->s.eFlags & EF_SOUNDTRACKER)
 	{
-		int i = 0;
-		gentity_t *ent;
-
-		while (i < MAX_CLIENTS)
+		// Trackers can belong to scripted NPCs as well as players.
+		const int owner = ed->s.trickedentindex;
+		if ( owner >= 0 && owner < ENTITYNUM_WORLD )
 		{
-			ent = &g_entities[i];
-
-			if (ent && ent->inuse && ent->client)
+			gentity_t *ent = &g_entities[owner];
+			if ( ent->inuse && ent->client )
 			{
-				int ch = TRACK_CHANNEL_NONE-50;
-
-				while (ch < NUM_TRACK_CHANNELS-50)
+				for ( int i = 1; i < TRACK_CHANNEL_MAX; ++i )
 				{
-					if (ent->client->ps.fd.killSoundEntIndex[ch] == ed->s.number)
-					{
-						ent->client->ps.fd.killSoundEntIndex[ch] = 0;
-					}
-
-					ch++;
+					if ( ent->client->ps.fd.killSoundEntIndex[i] == ed->s.number )
+						ent->client->ps.fd.killSoundEntIndex[i] = 0;
 				}
 			}
-
-			i++;
 		}
 
 		//make sure clientside loop sounds are killed on the tracker and client
@@ -1540,6 +1530,9 @@ void G_MuteSound( int entnum, int channel )
 {
 	gentity_t	*te, *e;
 
+	if ( entnum < 0 || entnum >= MAX_GENTITIES )
+		return;
+
 	te = G_TempEntity( vec3_origin, EV_MUTE_SOUND );
 	te->r.svFlags = SVF_BROADCAST;
 	te->s.trickedentindex2 = entnum;
@@ -1547,12 +1540,40 @@ void G_MuteSound( int entnum, int channel )
 
 	e = &g_entities[entnum];
 
-	if (e && (e->s.eFlags & EF_SOUNDTRACKER))
+	if ( e->inuse && !e->client && (e->s.eFlags & EF_SOUNDTRACKER) )
 	{
 		G_FreeEntity(e);
-		e->s.eFlags = 0;
 	}
 }
+
+// A tracked sound lives in a temporary entity. An index saved by an NPC
+// or a client can survive that entity, including across a map transition.
+// A replacement may stop only the sound owned by this actor and channel.
+static qboolean G_TrackSound( gentity_t *owner, gentity_t *sound, int channel )
+{
+	if ( !owner || !owner->client || channel <= TRACK_CHANNEL_NONE || channel >= NUM_TRACK_CHANNELS )
+		return qfalse;
+
+	int *slot = &owner->client->ps.fd.killSoundEntIndex[channel - TRACK_CHANNEL_NONE];
+	const int previous = *slot;
+	*slot = 0;
+	if ( previous >= MAX_CLIENTS && previous < ENTITYNUM_WORLD )
+	{
+		const gentity_t *old = &g_entities[previous];
+		if ( old != sound && old->inuse && !old->client && (old->s.eFlags & EF_SOUNDTRACKER) &&
+			old->s.trickedentindex == owner->s.number && old->s.saberEntityNum == channel )
+		{
+			// G_MuteSound already releases the tracker. Never free by index again.
+			G_MuteSound( previous, CHAN_VOICE );
+		}
+	}
+
+	*slot = sound->s.number;
+	sound->s.trickedentindex = owner->s.number;
+	sound->s.eFlags |= EF_SOUNDTRACKER;
+	return qtrue;
+}
+
 
 /*
 =============
@@ -1568,27 +1589,8 @@ void G_Sound( gentity_t *ent, int channel, int soundIndex ) {
 	te->s.eventParm = soundIndex;
 	te->s.saberEntityNum = channel;
 
-	if (ent && ent->client && channel > TRACK_CHANNEL_NONE)
-	{ //let the client remember the index of the player entity so he can kill the most recent sound on request
-		if (g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse &&
-			ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS)
-		{
-			G_MuteSound(ent->client->ps.fd.killSoundEntIndex[channel-50], CHAN_VOICE);
-			if (ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS && g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse)
-			{
-				G_FreeEntity(&g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]]);
-			}
-			ent->client->ps.fd.killSoundEntIndex[channel-50] = 0;
-		}
-
-		ent->client->ps.fd.killSoundEntIndex[channel-50] = te->s.number;
-		te->s.trickedentindex = ent->s.number;
-		te->s.eFlags = EF_SOUNDTRACKER;
-		// fix: let other players know about this
-		// for case that they will meet this one
+	if ( G_TrackSound( ent, te, channel ) )
 		te->r.svFlags |= SVF_BROADCAST;
-		//te->freeAfterEvent = qfalse;
-	}
 }
 
 void G_RaceSound( gentity_t *ent, int channel, int soundIndex, int racesound ) {
@@ -1601,27 +1603,8 @@ void G_RaceSound( gentity_t *ent, int channel, int soundIndex, int racesound ) {
 	te->s.saberEntityNum = channel;
 	te->s.eFlags2 = racesound;
 
-	if (ent && ent->client && channel > TRACK_CHANNEL_NONE)
-	{ //let the client remember the index of the player entity so he can kill the most recent sound on request
-		if (g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse &&
-			ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS)
-		{
-			G_MuteSound(ent->client->ps.fd.killSoundEntIndex[channel-50], CHAN_VOICE);
-			if (ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS && g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse)
-			{
-				G_FreeEntity(&g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]]);
-			}
-			ent->client->ps.fd.killSoundEntIndex[channel-50] = 0;
-		}
-
-		ent->client->ps.fd.killSoundEntIndex[channel-50] = te->s.number;
-		te->s.trickedentindex = ent->s.number;
-		te->s.eFlags = EF_SOUNDTRACKER;
-		// fix: let other players know about this
-		// for case that they will meet this one
+	if ( G_TrackSound( ent, te, channel ) )
 		te->r.svFlags |= SVF_BROADCAST;
-		//te->freeAfterEvent = qfalse;
-	}
 }
 
 #if 0
@@ -1634,28 +1617,7 @@ void G_SoundPrivate( gentity_t *ent, int channel, int soundIndex ) {
 	te->s.eventParm = soundIndex;
 	te->s.saberEntityNum = channel;
 
-	if (ent && ent->client && channel > TRACK_CHANNEL_NONE)
-	{ //let the client remember the index of the player entity so he can kill the most recent sound on request
-		if (g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse &&
-			ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS)
-		{
-			G_MuteSound(ent->client->ps.fd.killSoundEntIndex[channel-50], CHAN_VOICE);
-			if (ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS && g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse)
-			{
-				G_FreeEntity(&g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]]);
-			}
-			ent->client->ps.fd.killSoundEntIndex[channel-50] = 0;
-		}
-
-		ent->client->ps.fd.killSoundEntIndex[channel-50] = te->s.number;
-		te->s.trickedentindex = ent->s.number;
-		te->s.eFlags = EF_SOUNDTRACKER;
-		// fix: let other players know about this
-		// for case that they will meet this one
-		//te->r.svFlags |= SVF_SINGLECLIENT;
-		//te->r.singleClient = ent->s.number;
-		//te->freeAfterEvent = qfalse;
-	}
+	G_TrackSound( ent, te, channel );
 }
 #endif
 

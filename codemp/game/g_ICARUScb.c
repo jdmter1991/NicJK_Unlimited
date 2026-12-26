@@ -3132,6 +3132,24 @@ static void Q3_SetHealth( int entID, int data )
 
 	ent->client->ps.stats[STAT_HEALTH] = data;
 
+	// SP sets an NPC's health directly. Calling player_die here replaces
+	// the next scripted pose and schedules the actor for corpse removal.
+	if ( ent->NPC && ent->s.eType == ET_NPC && G_CampaignIsAcademy() )
+	{
+		if ( data > ent->client->ps.stats[STAT_MAX_HEALTH] )
+		{
+			ent->client->ps.stats[STAT_MAX_HEALTH] = data;
+			ent->client->pers.maxHealth = data;
+		}
+		if ( ent->s.shouldtarget )
+		{
+			if ( data > ent->maxHealth )
+				ent->maxHealth = data;
+			G_ScaleNetHealth( ent );
+		}
+		return;
+	}
+
 	if ( ent->client->ps.stats[STAT_HEALTH] > ent->client->ps.stats[STAT_MAX_HEALTH] )
 	{
 		ent->health = ent->client->ps.stats[STAT_HEALTH] = ent->client->ps.stats[STAT_MAX_HEALTH];

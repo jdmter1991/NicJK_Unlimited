@@ -17,7 +17,7 @@ function group(log,id){
  return log.slice(start,end);
 }
 const wrap=a=>((a+180)%360+360)%360-180;
-function parse(log){
+function parse(log,pathCuts){
  const clock=log.match(/^(?:CAMPCLOCK|SPCLOCK) map=(-?\d+)(?: server=(\d+))?/m);
  const server=Number(clock?.[2]??clock?.[1]),epoch=Number(clock?.[1]);
  const samples=[...log.matchAll(/^CAMPLENS (\d+) fov=([-\d.]+) origin=([-\d.]+),([-\d.]+),([-\d.]+) pitch=([-\d.]+) yaw=([-\d.]+)(?: roll=([-\d.]+))?/gm)].map(x=>[+x[1],...x.slice(2,8).map(Number),Number(x[8]||0)]);
@@ -27,7 +27,28 @@ function parse(log){
  for(const m of log.matchAll(/camera\( (MOVE|PAN|ZOOM), [^;\n]*?, ([-.\d]+)\); \[(\d+)\]/g)){
   if(Number(m[2])===0&&Number(m[3])>enable)cuts.add(Number(m[3])-enable);
  }
- return {epoch,server,cmd,samples,cuts:[...cuts],zoomStops:zoomStops(log)};
+ const pathJumps=[];
+ if(pathCuts&&Number.isFinite(enable)){
+  for(const [,file,stamp] of log.matchAll(/camera\( PATH,\s*"([^"]+)"\s*\); \[(\d+)\]/g)){
+   const key='scripts/'+file.toLowerCase().replaceAll('\\','/').replace(/\.rof$/,'')+'.rof';
+   if(!Object.hasOwn(pathCuts,key))continue;
+   const offset=Number(stamp)-enable;
+   if(!Array.isArray(pathCuts[key])||!pathCuts[key].every(x=>Number.isSafeInteger(x)&&x>=0))
+    throw Error('Invalid camera cut index for '+key);
+   for(const time of pathCuts[key])if(offset>=0)pathJumps.push(offset+time);
+  }
+ }
+ return {epoch,server,cmd,samples,cuts:[...cuts],pathJumps,zoomStops:zoomStops(log)};
+}
+// A sample exactly on a cut is still a real measurement. Only interpolated
+// samples with a bracket spanning a documented cut are undefined.
+function acrossPathCut(v,dt){
+ if(!v.pathJumps?.length)return;
+ const t=v.server+dt,i=v.samples.findIndex(q=>q[0]>=t);
+ if(i<1||v.samples[i][0]===t)return;
+ const lo=v.samples[i-1][0]-v.server,hi=v.samples[i][0]-v.server;
+ const cut=v.pathJumps.find(c=>lo<c&&hi>=c);
+ if(cut!==undefined)return [cut,lo,hi];
 }
 function at(samples,t){
  const i=samples.findIndex(q=>q[0]>=t);if(i<0)return;
@@ -134,4 +155,4 @@ function viewAt(view,t){
  if(stop)values[0]=stop.from+(stop.to-stop.from)*Math.min(1,(t-stop.lo)/(stop.end-stop.lo));
  return values;
 }
-module.exports={lines,group,parse,metrics,test,summary,commands,csv,at,wrap,viewAt,zoomStops};
+module.exports={lines,group,parse,metrics,test,summary,commands,csv,at,wrap,viewAt,zoomStops,acrossPathCut};

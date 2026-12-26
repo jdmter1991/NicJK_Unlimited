@@ -1035,6 +1035,25 @@ void NPC_BuildRandom( gentity_t *NPC )
 #endif
 
 extern void SetupGameGhoul2Model(gentity_t *ent, char *modelname, char *skinName);
+extern qboolean G_CampaignIsAcademy( void );
+
+// SP's WP_SaberInitBladeData copies the player's active style into a
+// CLASS_PLAYER double unless its NPC definition already selected one.
+// Do this before the first Force update fills an unset style with fast.
+static void NPC_CampaignDoubleStyle( gclient_t *actor, const gclient_t *player )
+{
+	int style;
+	if ( !player || actor->NPC_class != CLASS_PLAYER || actor->ps.fd.saberAnimLevel ||
+		!G_CampaignIsAcademy() )
+		return;
+
+	style = player->ps.fd.saberAnimLevel;
+	if ( style <= SS_NONE || style >= SS_NUM_SABER_STYLES )
+		return;
+	actor->ps.fd.saberAnimLevelBase = actor->ps.fd.saberAnimLevel =
+		actor->ps.fd.saberDrawAnimLevel = style;
+}
+
 // SP initializes the cinematic player from the player's saber choices.
 // Resolve before SetupGameGhoul2Model. Weapon and blade state remain
 // under script control, including scenes where the actor is unarmed.
@@ -1073,6 +1092,7 @@ static void NPC_CampaignPlayerSabers( gentity_t *npc, int playerNum )
 	if ( npc->client->saber[0].model[0] )
 		npc->s.npcSaber1 = G_ModelIndex( va( "@%s", npc->client->saber[0].name ) );
 	npc->s.npcSaber2 = npc->client->saber[1].model[0] ? G_ModelIndex( va( "@%s", npc->client->saber[1].name ) ) : 0;
+	NPC_CampaignDoubleStyle( npc->client, player );
 }
 
 qboolean NPC_ParseParms( const char *NPCName, gentity_t *NPC )

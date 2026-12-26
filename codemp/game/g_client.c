@@ -2939,6 +2939,10 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 		const int primary = G_CampaignBladeColor( clientNum, 0 ), secondary = G_CampaignBladeColor( clientNum, 1 );
 		if ( primary ) Com_sprintf( color1, sizeof( color1 ), "%d", primary );
 		if ( secondary ) Com_sprintf( color2, sizeof( color2 ), "%d", secondary );
+		if ( g_saberDarkSideSaberColor.integer && G_CampaignDarkSide() ) {
+			Com_sprintf( color1, sizeof( color1 ), "%d", SABER_RED );
+			Com_sprintf( color2, sizeof( color2 ), "%d", SABER_RED );
+		}
 	}
 	Q_strncpyz(cp_sbRGB1, Info_ValueForKey(userinfo, "cp_sbRGB1"), sizeof(cp_sbRGB1));//rgbsabers
 	Q_strncpyz(cp_sbRGB2, Info_ValueForKey(userinfo, "cp_sbRGB2"), sizeof(cp_sbRGB2));//rgbsabers
@@ -5210,6 +5214,7 @@ void ClientSpawn(gentity_t *ent) {
 		client->playerTeam = ent->s.teamowner = NPCTEAM_PLAYER;
 		client->enemyTeam = NPCTEAM_ENEMY;
 	}
+	if ( level.gametype == GT_SINGLE_PLAYER ) G_CampaignUpdateAllegiance( ent );
 
 	/*
 	//scaling for the power duel opponent

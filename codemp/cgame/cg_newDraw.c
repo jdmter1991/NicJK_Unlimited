@@ -747,6 +747,7 @@ void CG_OwnerDraw(float x, float y, float w, float h, float text_x, float text_y
 }
 
 void CG_MouseEvent(int x, int y) {
+	if ( CG_CampaignVideoPlaying() ) return;
 	if ( CG_MissionMouse( x, y ) ) return;
 	int n;
 
@@ -819,6 +820,10 @@ type 0 - no event handling
 
 */
 void CG_EventHandling(int type) {
+	if ( type == CGAME_EVENT_NONE && CG_CampaignVideoPlaying() ) {
+		CG_CampaignVideoStop();
+		return;
+	}
 	if ( type == CGAME_EVENT_NONE && CG_MissionKey( A_ESCAPE, qtrue ) ) return;
 	cgs.eventHandling = type;
 	if (type == CGAME_EVENT_NONE) {
@@ -833,6 +838,12 @@ void CG_EventHandling(int type) {
 
 
 void CG_KeyEvent(int key, qboolean down) {
+	if ( CG_CampaignVideoPlaying() ) {
+		// Dismiss only the current movie. Passing Use through would also
+		// dispatch the following camera's skip script.
+		if ( down ) CG_CampaignVideoStop();
+		return;
+	}
 	if ( CG_MissionKey( key, down ) ) return;
 
 	if (!down) {

@@ -1628,6 +1628,8 @@ SV_ClientThink
 Also called by bot code
 ==================
 */
+extern qboolean SV_CheckPaused( void );
+
 void SV_ClientThink (client_t *cl, usercmd_t *cmd) {
 #ifdef DEDICATED
 	playerState_t *ps = NULL;
@@ -1674,6 +1676,15 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd) {
 		cl->lastUserInfoChange = svs.time + INFO_CHANGE_MIN_INTERVAL;
 	}
 
+#ifndef DEDICATED
+	// A loopback move can already be in the queue when the campaign
+	// movie takes the pause. Acknowledge it above, but don't simulate
+	// this input while the local server has stopped its clock.
+	if ( cl_paused->integer && sv_gametype->integer == GT_SINGLE_PLAYER &&
+		cl->netchan.remoteAddress.type == NA_LOOPBACK && SV_CheckPaused() ) {
+		return;
+	}
+#endif
 	GVM_ClientThink( cl - svs.clients, NULL );
 }
 
