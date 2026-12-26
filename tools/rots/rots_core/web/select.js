@@ -561,6 +561,40 @@ function controls(){
     }catch(error){fail(error);}finally{e.target.value="";}
   };
 }
+function modelPicker(){
+  const names=Object.keys(db.bodies||{});
+  if(!names.length)return;
+  const picker=ui("body"), cache=new Map([["kyle",Promise.resolve(model)]]);
+  const bones=JSON.stringify(model.header.bones), parents=JSON.stringify(model.header.parents);
+  let request=0, shown="kyle";
+  for(const name of ["kyle",...names]){
+    const option=one("option",name[0].toUpperCase()+name.slice(1));
+    option.value=name;picker.append(option);
+  }
+  picker.value=shown;
+  ui("bodyNote").hidden=ui("bodyLabel").hidden=false;
+  picker.onchange=async()=>{
+    const name=picker.value, ticket=++request;
+    if(name===shown)return;
+    try{
+      if(!cache.has(name))cache.set(name,unpack(db.bodies[name]));
+      const next=await cache.get(name);
+      if(ticket!==request)return;
+      if(JSON.stringify(next.header.bones)!==bones||JSON.stringify(next.header.parents)!==parents||
+        next.header.parts.some(p=>p.texture&&!db.pictures[p.texture]))
+        throw Error("The selected model does not match the review rig or textures.");
+      for(const v of views){
+        const clip=v.figures[0].clip;
+        v.setModel(0,next,path=>db.pictures[path]);
+        if(clip)v.setClip(0,clip);
+      }
+      model=next;shown=name;textures=-1;render();
+    }catch(error){
+      if(ticket!==request)return;
+      picker.value=shown;cache.delete(name);fail(error);
+    }
+  };
+}
 async function initialize(){
   set("stamp",book.version+"   /   "+book.catalogId.slice(0,12));
   if(!window.DecompressionStream)throw Error("Open this local file in a browser with DecompressionStream and WebGL 2.");
@@ -569,7 +603,7 @@ async function initialize(){
     const canvas=one("canvas");canvas.setAttribute("aria-label","Synchronized motion pane "+(i+1));
     const view=new SaberView(canvas);view.setModel(0,model,path=>db.pictures[path]);views.push(view);
   }
-  controls();
+  controls();modelPicker();
   await show(Math.max(0,slots.findIndex(s=>"#"+s.id===location.hash)));
   requestAnimationFrame(tick);
 }

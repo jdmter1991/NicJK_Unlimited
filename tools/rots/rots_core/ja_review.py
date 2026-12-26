@@ -201,15 +201,36 @@ def encode(data):
     return base64.b64encode(zlib.compress(data, 6)).decode()
 
 
-def stock_model(base, humanoid, saber=None):
-    folder = "models/players/kyle/"
+def verify_attachment(glm, saber):
+    """Only reuse the emitter if skinning the actual grip gives the same pose."""
+    if glm.skeleton != "models/players/_humanoid/_humanoid" or glm.bone_count != 53:
+        raise ValueError("The comparison requires the JA humanoid")
+    tag = ja_emitter.tag(glm, "*r_hand")
+    if (np.any(tag.bones[:, 0] != saber.bone) or not np.all(tag.weights[:, 0] == 1)
+            or not np.array_equal(tag.places, saber.points)):
+        raise ValueError("A different hand attachment needs its own emitter samples")
+
+
+def stock_model(base, humanoid, saber=None, *, character="kyle"):
+    if character not in ja_mesh.MODELS:
+        raise ValueError("Use a model included in the JA body checks")
+    folder = f"models/players/{character}/"
     glm = ghoul2.ModelFile(base.read(folder + "model.glm"))
-    parts = scene.skin_of(glm, base.text(folder + "model_default.skin"), {})
+    parts = []
+    for name, texture, mask, mesh in scene.skin_of(glm, base.text(folder + "model_default.skin"), {}):
+        if texture.strip().lower() in ("*off", "*off*"):
+            continue
+        # The Jedi torso has a one-triangle cap with no diffuse picture.
+        # Keep the same triangles that participate in the geometric checks.
+        if len(mesh.triangles) == 1 and texture == "models/players/stormtrooper/caps.tga":
+            texture = None
+        parts.append((name, texture, mask, mesh))
     if saber is not None:
-        parts = [*parts, *saber.parts]
+        verify_attachment(glm, saber)
+        parts.extend(saber.parts)
     textures = {}
     for _, name, _, _ in parts:
-        if name in textures:
+        if not name or name in textures:
             continue
         path = name.rsplit(".", 1)[0] + ".jpg"
         textures[name] = "data:image/jpeg;base64," + base64.b64encode(base.read(path)).decode()
@@ -219,8 +240,24 @@ def stock_model(base, humanoid, saber=None):
         names.append("display_single_1")
         parents.append(saber.bone)
         joints = np.vstack((joints, np.zeros(3)))
-    data = scene._model("Kyle • JA", parts, names, parents, joints)
+    data = scene._model(character.title() + " • JA", parts, names, parents, joints)
     return encode(data), textures
+
+
+def review_models(base, humanoid, saber):
+    """The choice of preview skin never changes the motion or its identifier."""
+    body, pictures = stock_model(base, humanoid, saber)
+    bodies = {}
+    for name in ja_mesh.MODELS:
+        if name == "kyle":
+            continue
+        encoded, extra = stock_model(base, humanoid, saber, character=name)
+        for key, value in extra.items():
+            if key in pictures and pictures[key] != value:
+                raise ValueError(f"Different previews requested the same texture name {key}")
+        pictures.update(extra)
+        bodies[name] = encoded
+    return body, pictures, bodies
 
 
 def motion(key, humanoid, hilts, matrix, duration, left=False, *, saber=None):
@@ -514,7 +551,7 @@ def export_catalog(source, inputs, folder, output, *, alternatives=False):
     assembler = Assembler(source, inputs)
     model = ja.Fighter(source, inputs.base, "anakin", fit_arms=True)
     saber = ja_emitter.Single(inputs.base, model.humanoid)
-    body, pictures = stock_model(inputs.base, model.humanoid, saber)
+    body, pictures, bodies = review_models(inputs.base, model.humanoid, saber)
     data, cache = {}, {}
     catalog = dict(schema=FORMAT, version=ja_select.VERSION, subdivisions=SUBDIVISIONS, inputs=inputs.sources,
                    path=LIBRARY, saber=saber.info, slots=[])
@@ -545,7 +582,7 @@ def export_catalog(source, inputs, folder, output, *, alternatives=False):
                  decisions={slot["id"]: dict(action="pending", selection=None, rejected=[], note="")
                             for slot in catalog["slots"]})
     (output / "undecided.json").write_text(as_json(blank), encoding="utf-8")
-    material = dict(clips=data, body=body, pictures=pictures)
+    material = dict(clips=data, body=body, pictures=pictures, bodies=bodies)
     (output / "material.json").write_text(json.dumps(material, separators=(",", ":")), encoding="utf-8")
     print("isolated development pack", len(dev), "trials", flush=True)
     bundle(inputs, dev, output / "zzz_ja_select_v1_development.pk3", development=True)

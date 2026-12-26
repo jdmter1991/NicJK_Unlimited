@@ -458,3 +458,18 @@ This branch does not allocate player EF2_NOT_USED_1 or any new wire
 fields. Check the per-frame JA style restrictions when combining it
 with the separate Desann/Tavion branch. Native fighter style is a
 placeholder and its saber state must remain under native control.
+
+
+## Focused review of Yellow and Tavion
+
+The development viewer can switch between six JA bodies with identical right-hand attachment geometry. Switching preserves the camera, selected take, animation phase and decisions. The preview stores no modified game assets in the checkout.
+
+After generating the main review and its server traces, run this from tools/rots. Use the same primary and alternate captures as ja_contacts, and use the styles.csv produced by style_probe with --targets.
+
+```
+python -m rots_core.ja_focus REVIEW REPORT/styles.csv FOCUS CONTROL PRIMARY ALTERNATIVE
+```
+
+Open the focused HTML locally. Retain its own catalog and exported choices together. The catalog hash is deliberately different from the five-style review. Rejected and pending takes cannot be imported as approvals. The guard here is a review filter. It never changes combat rules. Each selectable take must preserve hit or miss in all ten measured layouts. Damage and timing are separate checks. Trial rows include interrupted attacks even when fewer than two complete samples prevent drawing a blade trace.
+
+In the first pass, 170 target layouts ran on each of three builds. Of 510 trials, 431 followed the expected route and timing. For Yellow and Tavion the focused report compares 16 takes across 160 encounters. Seven takes in four slots preserved the ten binary outcomes. Nine need work, including two unguarded misses on Tavion left to right. These observations apply to the measured layouts. They are not a claim of identical collision on every model.
