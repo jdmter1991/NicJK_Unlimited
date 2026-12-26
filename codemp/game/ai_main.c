@@ -5928,8 +5928,12 @@ static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercm
 			case BOTSEQ_RIGHTJUMP:
 				ucmd->forwardmove = 0;
 				ucmd->rightmove = bs->seqType == BOTSEQ_LEFTJUMP ? -127 : 127;
-				if (bs->seqFrame >= 1) ucmd->upmove = 127;
-				if (bs->seqFrame >= 2) ucmd->buttons |= BUTTON_ATTACK;
+				// A blocked jump can leave us grounded. Release a held jump and
+				// wait for real upward movement before committing the side cut.
+				if (bs->seqFrame >= 1 && (sps->groundEntityNum == ENTITYNUM_NONE || !(sps->pm_flags & PMF_JUMP_HELD)))
+					ucmd->upmove = 127;
+				if (bs->seqFrame >= 2 && sps->groundEntityNum == ENTITYNUM_NONE && sps->velocity[2] > 20.0f)
+					ucmd->buttons |= BUTTON_ATTACK;
 				break;
 			case BOTSEQ_JUMPATTACK:
 				if (swingFirst) {
