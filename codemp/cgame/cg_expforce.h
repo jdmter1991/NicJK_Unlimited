@@ -17,6 +17,7 @@ float		CG_ExpForce_CooldownPart( int net );
 int			CG_ExpForce_Uses( int net );
 float		CG_ExpForce_CostScale( void );
 void		CG_ExpForce_Icon( int net, float x, float y, float size, float alpha );	// size is its height, x and y its top left corner
+void		CG_ExpForceStatus_f( void );
 void		CG_ExpForceState_f( void );
 void		CG_ExpForce_ShareState( void );
 qboolean	CG_ExpForce_ShowsHit( int entity );		// a hit just now that is SWTOR's to show

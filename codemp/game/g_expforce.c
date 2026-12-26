@@ -3510,6 +3510,71 @@ void ExpForce_EntityFreed( gentity_t *ent )
 	}
 }
 
+// Private self state only. The reliable command replaces all slots atomically.
+// Never send per-tick damage, remaining milliseconds or moving hold deadlines.
+static expForceHudSlot_t hudSent[MAX_CLIENTS][EST_NUM + 1];
+static int hudNext[MAX_CLIENTS];
+static qboolean hudCapable[MAX_CLIENTS], hudKnown[MAX_CLIENTS];
+
+static void SendStatus( int num )
+{
+	const gentity_t *ent = &g_entities[num];
+	expForceHudSlot_t slots[EST_NUM + 1];
+	char payload[768]; // 15 slots, at most 2+3+10+10+10 digits and 5 spaces each
+	int k;
+	if ( !hudCapable[num] || !canSee[num] || !ent->client ||
+		ent->client->pers.connected != CON_CONNECTED || ( ent->r.svFlags & SVF_BOT ) ||
+		level.time < hudNext[num] ) return;
+
+	memset( slots, 0, sizeof( slots ) );
+	if ( ent->health > 0 && ent->client->sess.sessionTeam != TEAM_SPECTATOR )
+	{
+		const expCast_t *c = Posed( ent );
+		for ( k = 0; k < EST_NUM; ++k )
+		{
+			const expStatus_t *s = Has( ent, (expStatusKind_t)k );
+			int j;
+			if ( !s ) continue;
+			// A single cast can give several simultaneous benefits (e.g. Camouflage).
+			// Only combine identical timers from that cast. Charges, other casters
+			// and independently expiring effects still have their own icons.
+			for ( j = 0; j < k; ++j )
+			{
+				const expForceDef_t *d;
+				if ( slots[j].net != s->net || slots[j].start != s->start || slots[j].end != s->end ||
+					s->left || slots[j].hits || ents[num].status[j].serial != s->serial ) continue;
+				d = BG_ExpForce_Net( s->net );
+				if ( d && EST_HARMFUL( j, d ) == EST_HARMFUL( k, d ) ) break;
+			}
+			if ( j < k ) continue;
+			slots[k].net = s->net;
+			slots[k].start = s->start;
+			slots[k].end = s->end;
+			slots[k].hits = s->left;
+		}
+		if ( c && c->state == ECS_CHANNEL )
+		{
+			const expForceDef_t *d = BG_ExpForce_Net( c->net );
+			slots[EST_NUM].net = c->net;
+			slots[EST_NUM].start = c->stateStart;
+			slots[EST_NUM].end = d && d->hold && c->held ? 0 : c->stateEnd;
+		}
+	}
+	// The initial empty list also clears any previous state after a reload of the same rules.
+	if ( hudKnown[num] && !memcmp( hudSent[num], slots, sizeof( slots ) ) ) return;
+	memcpy( hudSent[num], slots, sizeof( slots ) );
+	hudKnown[num] = qtrue;
+	hudNext[num] = level.time + 100;
+	payload[0] = 0;
+	for ( k = 0; k <= EST_NUM; ++k )
+	{
+		const expForceHudSlot_t *s = &slots[k];
+		if ( s->net )
+			Q_strcat( payload, sizeof( payload ), va( " %d %d %d %d %d", k, s->net, s->start, s->end, s->hits ) );
+	}
+	trap->SendServerCommand( num, va( "xfstatus%s", payload ) );
+}
+
 void ExpForce_ClientBegin( gentity_t *ent )
 {
 	if ( on )
@@ -3523,6 +3588,9 @@ void ExpForce_ClientGone( gentity_t *ent )
 	if ( on )
 	{
 		Forget( (int)( ent - g_entities ), qtrue );
+		hudCapable[ent - g_entities] = qfalse;
+		hudKnown[ent - g_entities] = qfalse;
+		hudNext[ent - g_entities] = 0;
 		canSee[ent - g_entities] = qfalse;
 		stateSent[ent - g_entities][0] = 0;
 	}
@@ -3532,8 +3600,16 @@ void ExpForce_Userinfo( int clientNum, const char *userinfo )
 {
 	if ( on )
 	{
-		const qboolean can = ( atoi( Info_ValueForKey( userinfo, "taystJKcgflags" ) ) & TAYSTJK_CGFLAG_EXPFORCE ) ? qtrue : qfalse;
+		const int flags = atoi( Info_ValueForKey( userinfo, "taystJKcgflags" ) );
+		const qboolean can = ( flags & TAYSTJK_CGFLAG_EXPFORCE ) ? qtrue : qfalse;
+		const qboolean hud = ( flags & TAYSTJK_CGFLAG_XFSTATUS ) ? qtrue : qfalse;
 
+		if ( hudCapable[clientNum] != hud || canSee[clientNum] != can )
+		{
+			hudCapable[clientNum] = hud;
+			hudKnown[clientNum] = qfalse;
+			hudNext[clientNum] = 0;
+		}
 		if ( canSee[clientNum] != can )
 		{
 			canSee[clientNum] = can;
@@ -3667,6 +3743,7 @@ void ExpForce_RunFrame( void )
 		if ( g_entities[i].inuse && g_entities[i].client )
 		{
 			StatusFrame( &g_entities[i] );
+			if ( i < level.maxclients ) SendStatus( i );
 		}
 	}
 	SendState( level.framenum % level.maxclients );
@@ -3764,6 +3841,9 @@ void ExpForce_Init( void )
 	}
 	memset( casts, 0, sizeof( casts ) );
 	memset( ents, 0, sizeof( ents ) );
+	memset( hudKnown, 0, sizeof( hudKnown ) );
+	memset( hudNext, 0, sizeof( hudNext ) );
+	memset( hudCapable, 0, sizeof( hudCapable ) );
 	memset( canSee, 0, sizeof( canSee ) );
 	memset( stateSent, 0, sizeof( stateSent ) );
 	memset( startSound, 0, sizeof( startSound ) );

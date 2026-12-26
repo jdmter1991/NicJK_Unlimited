@@ -234,6 +234,16 @@ XCVAR_DEF( cg_drainFX,							"1",	NULL,					CVAR_NONE ) // Niksata Edit
 // 0 = as always, 1 = the set "default", 2 = the set "custom". Only the look
 XCVAR_DEF( cg_swtorForceVisuals,				"0",	NULL,					CVAR_ARCHIVE )
 XCVAR_DEF( cg_expandedForceAnims,				"1",	NULL,					CVAR_ARCHIVE )	// the casts of the expanded Force powers: 1 = SWTOR's own clips on models whose skeleton file has them, 0 = always the game's animations
+// Self HUD: horizontal left by default, 1 vertical, 2 near health. Status bits: buffs, debuffs. Detail bits: time, bar, charges.
+XCVAR_DEF( cg_swtorStatus, "3", NULL, CVAR_ARCHIVE )
+XCVAR_DEF( cg_swtorStatusLayout, "0", NULL, CVAR_ARCHIVE )
+XCVAR_DEF( cg_swtorStatusSize, "22", NULL, CVAR_ARCHIVE )
+XCVAR_DEF( cg_swtorStatusGap, "4", NULL, CVAR_ARCHIVE )
+XCVAR_DEF( cg_swtorStatusWrap, "6", NULL, CVAR_ARCHIVE )
+XCVAR_DEF( cg_swtorStatusX, "0", NULL, CVAR_ARCHIVE )
+XCVAR_DEF( cg_swtorStatusY, "0", NULL, CVAR_ARCHIVE )
+XCVAR_DEF( cg_swtorStatusAlpha, "1", NULL, CVAR_ARCHIVE )
+XCVAR_DEF( cg_swtorStatusDetail, "7", NULL, CVAR_ARCHIVE )
 XCVAR_DEF( cg_expandedForceHud,					"1",	NULL,					CVAR_ARCHIVE )	// on servers with expanded Force powers. 1 = the line of the one chosen or in use, 2 = also the quick slots
 XCVAR_DEF( cg_expandedForceSelected,			"",		NULL,					CVAR_ARCHIVE )	// the one chosen last
 XCVAR_DEF( cg_expandedForceWheelUse,			"0",	NULL,					CVAR_ARCHIVE )	// letting go of +expandedforcewheel also uses it

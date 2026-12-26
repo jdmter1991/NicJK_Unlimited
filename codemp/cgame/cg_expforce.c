@@ -6,6 +6,7 @@ when and how far it is; the pictures are worked out from that here, so who joins
 is by then. The pictures are the native SWTOR effects (cg_swtorfx.h), or where one is not installed an effect of the game.
 */
 #include "cg_local.h"
+#include <limits.h>
 #include "cg_expforce.h"
 #include "cg_swtorcast.h"
 #include "cg_swtorfx.h"
@@ -311,12 +312,18 @@ static void Load( void )
 	classes = 0;
 	memset( icons, -1, sizeof( icons ) );
 	CG_ExpForce_CloseWheel();
+	if ( !on && !cg_swtorForceVisuals.integer && !was )
+	{
+		return;
+	}
+	// Give the torso and legs back before reset discards the cast records.
+	if ( was ) CG_SwtorCast_Frame( NULL, NULL );
+	StopAll();
+	CG_ExpForceReset();
 	if ( !on && !cg_swtorForceVisuals.integer )
 	{
 		return;
 	}
-	StopAll();
-	CG_ExpForceReset();
 	BG_ExpForce_LoadFiles();
 	BG_ExpForce_Activate( mode, profile );
 	memset( effects, -1, sizeof( effects ) );
@@ -385,6 +392,164 @@ void CG_ExpForce_ShareState( void )
 	trap->Cvar_Set( "cg_expforceState", letters[0] ? va( "%08x %d %s %s", hash, classes, letters, map[0] ? map : "0" ) : "" );
 }
 
+// A reliable command replaces all slots together. Treat an invalid list as a
+// single bad update. The previous good list continues to expire in game time.
+static expForceHudSlot_t selfStatus[EST_NUM + 1];
+static int numStatus;
+
+static int StatusNumber( const char **cursor )
+{
+	const char *p = *cursor;
+	int n = 0;
+	if ( *p < '0' || *p > '9' ) return -1;
+	do
+	{
+		int digit = *p++ - '0';
+		if ( n > ( INT_MAX - digit ) / 10 ) return -1;
+		n = n * 10 + digit;
+	}
+	while ( *p >= '0' && *p <= '9' );
+	if ( *p && *p != ' ' ) return -1;
+	*cursor = *p ? p + 1 : p;
+	return n;
+}
+
+// Keep the last complete list across a renderer restart, like the permission
+// letters. This private, non-archived cache is valid for one map and player.
+static const char *StatusKey( void )
+{
+	unsigned hash;
+	const char *map = ThisMap( &hash );
+	return va( "%08x %d %s ", hash, cg.clientNum, map );
+}
+
+static void ReadStatus( const char *text, int expected )
+{
+	const char *p = text;
+	expForceHudSlot_t next[EST_NUM + 1] = { {0} };
+	int count = 0;
+	while ( *p )
+	{
+		const int k = StatusNumber( &p );
+		expForceHudSlot_t *s;
+		if ( k < 0 || k > EST_NUM || next[k].net ) return;
+		s = &next[k];
+		s->net = StatusNumber( &p );
+		s->start = StatusNumber( &p );
+		s->end = StatusNumber( &p );
+		s->hits = StatusNumber( &p );
+		if ( s->net < 1 || s->net > BG_ExpForce_Count() || s->start < 0 || s->hits < 0 ||
+			( s->end <= s->start && !( k == EST_NUM && !s->end ) ) ) return;
+		++count;
+	}
+	if ( expected >= 0 && count != expected ) return;
+	memcpy( selfStatus, next, sizeof( next ) );
+	numStatus = count;
+	trap->Cvar_Set( "cg_expforceStatusCache", count ? va( "%s%s", StatusKey(), text ) : "" );
+}
+
+void CG_ExpForceStatus_f( void )
+{
+	char text[MAX_STRING_CHARS];
+	int fields = trap->Cmd_Argc() - 1;
+	if ( dirty ) Load();
+	if ( !on || fields < 0 || fields % 5 || fields > 5 * ( EST_NUM + 1 ) ) return;
+	trap->Cmd_Args( text, sizeof( text ) );
+	if ( strlen( text ) < 768 ) ReadStatus( text, fields / 5 );
+}
+
+static void DrawStatusIcon( int k, float x, float y, float size, float alpha, qboolean harmful )
+{
+	const expForceHudSlot_t *s = &selfStatus[k];
+	const int left = s->end - cg.time;
+	const float ratio = cgs.widthRatioCoef, w = size * ratio;
+	const float scale = size * .016f;
+	vec4_t good = { .35f, .92f, 1, alpha }, bad = { 1, .42f, .27f, alpha };
+	vec4_t ink = { 0, 0, 0, .76f * alpha }, white = { 1, 1, 1, alpha };
+	float *rim = harmful ? bad : good;
+
+	CG_FillRect( x - ratio, y - 1, w + 2 * ratio, size + 2, rim );
+	CG_ExpForce_Icon( s->net, x, y, size, alpha );
+	if ( s->end && ( cg_swtorStatusDetail.integer & 1 ) )
+	{
+		const int seconds = ( left - 1 ) / 1000 + 1;
+		const char *t = seconds >= 60 ? va( "%d:%02d", seconds / 60, seconds % 60 ) : va( "%d", seconds );
+		const float width = CG_Text_Width( t, scale, FONT_SMALL );
+		const float fit = width > w ? scale * w / width : scale;
+		const float h = CG_Text_Height( t, fit, FONT_SMALL );
+		CG_FillRect( x, y + size - h - 3, w, h + 3, ink );
+		CG_Text_Paint( x + ( w - CG_Text_Width( t, fit, FONT_SMALL ) ) * .5f, y + size - h - 3, fit, white, t, 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_SMALL );
+	}
+	if ( s->end && ( cg_swtorStatusDetail.integer & 2 ) )
+	{
+		CG_FillRect( x, y + size - 1, w, 2, ink );
+		CG_FillRect( x, y + size - 1, w * ( (float)left / ( s->end - s->start ) ), 2, rim );
+	}
+	if ( harmful || ( s->hits && ( cg_swtorStatusDetail.integer & 4 ) ) )
+	{
+		const char *t = harmful ? "!" : va( "%d", s->hits );
+		const float label = CG_Text_Width( t, scale, FONT_SMALL ) + 3 * ratio;
+		const float at = harmful ? x + w - label : x;
+		CG_FillRect( at, y, label, CG_Text_Height( t, scale, FONT_SMALL ) + 1, ink );
+		CG_Text_Paint( at + ratio, y, scale, white, t, 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_SMALL );
+	}
+}
+
+static void DrawSelfStatus( void )
+{
+	int list[2][EST_NUM + 1], count[2] = { 0, 0 };
+	int group, k, wrap, lanes, width, height, lane = 0;
+	float x, y, size, step, ratio, alpha;
+	const int layout = Com_Clampi( 0, 2, cg_swtorStatusLayout.integer );
+	if ( !numStatus || !cg_swtorStatus.integer || cg.snap->ps.clientNum != cg.clientNum ||
+		cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR ) return;
+	alpha = Com_Clamp( 0, 1, cg_swtorStatusAlpha.value );
+	if ( !( alpha > 0 ) ) return;
+	for ( k = 0; k <= EST_NUM; ++k )
+	{
+		const expForceHudSlot_t *s = &selfStatus[k];
+		const expForceDef_t *d;
+		if ( !s->net || cg.time < s->start || ( s->end && cg.time >= s->end ) ) continue;
+		d = BG_ExpForce_Net( s->net );
+		if ( !d ) continue;
+		group = EST_HARMFUL( k, d );
+		if ( cg_swtorStatus.integer & ( 1 << group ) ) list[group][count[group]++] = k;
+	}
+	if ( !count[0] && !count[1] ) return;
+
+	// Work in the game's virtual coordinates. Keep the two groups together
+	// when wrapping a large font or moving the block against a screen edge.
+	ratio = cgs.widthRatioCoef;
+	size = Com_Clampi( 14, 42, cg_swtorStatusSize.integer );
+	step = size + Com_Clampi( 2, 14, cg_swtorStatusGap.integer );
+	width = 1 + (int)( ( SCREEN_WIDTH - ( size + 2 ) * ratio ) / ( step * ratio ) );
+	height = 1 + (int)( ( SCREEN_HEIGHT - ( size + 2 ) ) / step );
+	wrap = Com_Clampi( 1, layout == 1 ? height : width, cg_swtorStatusWrap.integer );
+	for ( ;; ++wrap )
+	{
+		lanes = ( count[0] + wrap - 1 ) / wrap + ( count[1] + wrap - 1 ) / wrap;
+		if ( lanes <= ( layout == 1 ? width : height ) || wrap >= ( layout == 1 ? height : width ) ) break;
+	}
+	width = Q_min( wrap, Q_max( count[0], count[1] ) );
+	height = layout == 1 ? width : lanes;
+	if ( layout == 1 ) width = lanes;
+	x = cg_swtorStatusX.integer + ( layout == 2 ? 80.0f : 12.0f );
+	y = cg_swtorStatusY.integer + ( layout == 2 ? 398.0f - ( lanes - 1 ) * step : 202.0f );
+	x = Com_Clamp( ratio, SCREEN_WIDTH - ( size + 1 + ( width - 1 ) * step ) * ratio, x );
+	y = Com_Clamp( 1, SCREEN_HEIGHT - size - 1 - ( height - 1 ) * step, y );
+	for ( group = 0; group < 2; ++group )
+	{
+		for ( k = 0; k < count[group]; ++k )
+		{
+			const int row = lane + k / wrap, slot = k % wrap;
+			const float dx = ( layout == 1 ? row : slot ) * step * ratio;
+			const float dy = ( layout == 1 ? slot : layout == 2 ? lanes - 1 - row : row ) * step;
+			DrawStatusIcon( list[group][k], x + dx, y + dy, size, alpha, group ? qtrue : qfalse );
+		}
+		lane += ( count[group] + wrap - 1 ) / wrap;
+	}
+}
+
 /* xfs <classes> <letters> */
 void CG_ExpForceState_f( void )
 {
@@ -446,6 +611,9 @@ float CG_ExpForce_CostScale( void )
 
 void CG_ExpForceInit( void )
 {
+	char saved[MAX_STRING_CHARS];
+	trap->Cvar_Register( NULL, "cg_expforceStatusCache", "", CVAR_ROM|CVAR_INTERNAL );
+	trap->Cvar_VariableStringBuffer( "cg_expforceStatusCache", saved, sizeof( saved ) );
 	memset( shown, 0, sizeof( shown ) );
 	memset( poses, 0, sizeof( poses ) );
 	memset( hands, 0, sizeof( hands ) );
@@ -465,6 +633,11 @@ void CG_ExpForceInit( void )
 	ForgetCooldowns();
 	Load();
 	TakeState();
+	if ( on && saved[0] )
+	{
+		const char *key = StatusKey();
+		if ( !strncmp( saved, key, strlen( key ) ) ) ReadStatus( saved + strlen( key ), -1 );
+	}
 }
 
 void CG_ExpForceChanged( void )
@@ -2332,6 +2505,9 @@ void CG_ExpForceFrame( void )
 /* map_restart: the effects are gone already (CG_SwtorFx_Reset) */
 void CG_ExpForceReset( void )
 {
+	if ( numStatus ) trap->Cvar_Set( "cg_expforceStatusCache", "" );
+	numStatus = 0;
+	memset( selfStatus, 0, sizeof( selfStatus ) );
 	CG_SwtorCast_Reset();
 	memset( away, 0, sizeof( away ) );
 	numThrows = 0;
@@ -2509,4 +2685,5 @@ void CG_DrawExpandedForce( void )
 		DrawLine();
 	}
 	CG_ExpForce_DrawExtras();
+	DrawSelfStatus();
 }

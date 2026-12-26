@@ -119,6 +119,8 @@ struct Playing : public swfx::Host {
 	uint32_t			seed;
 	bool				begun, stopped, stopSent, quiet;
 	Anchor				anchor[2];
+	size_t				meshBegin = 0, meshEnd = 0;		// this effect appends one contiguous range per view
+	int					figureTime[2] = { -1, -1 };	// last placement of this anchor, independent of other effects
 	Figure				*figure[2];							// valid when its time is that of the frame
 	bool				bodies[2];							// in the last frame it shone on the caster's or the target's body
 	Playing() : fx( 0 ), serial( 0 ), time( 0 ), seed( 0 ), begun( false ), stopped( false ), stopSent( false ), quiet( false ) { figure[0] = figure[1] = NULL; bodies[0] = bodies[1] = false; }
@@ -201,9 +203,15 @@ class PoseHeap : public IHeapAllocator {					// its blocks stay where they are: 
 public:
 	struct Piece { const float *data; int size; };
 	std::vector<Piece>	pieces;
+	size_t bytes = 0, empty = 0;
 	PoseHeap() : next( 0 ) {}
-	void ResetHeap() { pieces.clear(); next = 0; }
+	void ResetHeap() { pieces.clear(); next = bytes = empty = 0; }
 	char *MiniHeapAlloc( int size ) {
+		// A valid GLM may have an empty surface at a coarser LOD.
+		// G2 treats NULL as exhaustion even with no vertices to write.
+		if ( size < 0 ) return NULL;
+		if ( !size ) { ++empty; return (char *)&sentinel; }
+		bytes += size;
 		if ( next == blocks.size() ) blocks.push_back( std::vector<size_t>() );
 		std::vector<size_t> &b = blocks[next++];
 		if ( b.size() * sizeof( size_t ) < (size_t)size ) std::vector<size_t>( size / sizeof( size_t ) + 1 ).swap( b );
@@ -213,6 +221,7 @@ public:
 	}
 private:
 	std::vector< std::vector<size_t> > blocks;
+	size_t sentinel = 0;
 	size_t				next;
 };
 
@@ -222,6 +231,14 @@ struct Figure {
 	std::vector<swfx::Spot> spots;
 	std::vector<int>	tris;
 	Figure() : time( -1 ), lod( 0 ) {}
+};
+
+// Keep the original submission order: body and ground projections, then
+// rigid meshes, then their own projections. Only visible mesh faces with
+// a valid shader need a reservation. Scratch never exceeds the view budget.
+struct MeshBatch {
+	qhandle_t shader;
+	int first, count;
 };
 
 struct World {
@@ -244,13 +261,25 @@ struct World {
 	size_t				problems;							// of the library, already told
 	int					serial;
 	swfx::DrawList		list;
-	std::vector<Playing *> owners, meshOwners;				// of its shines and meshes
+	std::vector<Playing *> owners;						// of its shines
+	std::vector<polyVert_t> meshTriangles;
+	std::vector<MeshBatch> meshBatches;
+	size_t meshEstimate = 0;
+	uint64_t releasedSlots = 0, usedSlots = 0;
+	unsigned views = 0, limitedViews = 0, recoveredViews = 0;
 	int					quads, triangles, lamps, particles;		// of the last view
 	int					ground;									// pieces of the map under its projections
 	int					full, away;								// left out of it: no room for them, too far away
 	int					most;									// quads and triangles in any view
 	int					room, frame, spent;						// what this view may still have; the frame, and what its views have had
 	const Quality		*level;									// for which the materials were chosen
+	size_t poses = 0, emptySurfaces = 0, peakBytes = 0, peakBlocks = 0;
+	std::string peakModel, peakEffect;
+	unsigned created = 0, retired = 0, skippedLayers = 0;
+	unsigned peakActive = 0;
+	int peakParticles = 0, poseFrame = -1;
+	size_t peakMeshes = 0, peakFigures = 0, frameBytes = 0, frameBlocks = 0, framePoses = 0;
+	size_t maxFrameBytes = 0, maxFrameBlocks = 0, maxFramePoses = 0;
 	World() : lib( files ), heard( -1 ), problems( 0 ), serial( 0 ), quads( 0 ), triangles( 0 ), lamps( 0 ), particles( 0 ), ground( 0 ), full( 0 ), away( 0 ), most( 0 ), room( MAX_POLYS ),
 		frame( -1 ), spent( 0 ), level( NULL ) {}
 };
@@ -479,6 +508,8 @@ int CL_SwtorFx_Play( int fx, int startTime, int seed ) {
 		world->playing[i].reset( p );
 		world->serial = ( world->serial + 1 ) & 0xFFFFF;
 		p->serial = world->serial * MAX_INSTANCES + i + 1;
+		++world->created;
+		world->peakActive = Q_max( world->peakActive, world->created - world->retired );
 		p->fx = fx;
 		p->time = startTime;
 		p->seed = (uint32_t)seed;
@@ -499,7 +530,10 @@ int CL_SwtorFx_Play( int fx, int startTime, int seed ) {
 void CL_SwtorFx_Stop( int inst, qboolean now ) {
 	Playing *p = Get( inst );
 	if ( !p ) return;
-	if ( now ) world->playing[( inst - 1 ) % MAX_INSTANCES].reset();
+	if ( now || !p->anchor[0].known ) { // an unplaced effect cannot advance to process a soft stop
+		world->playing[( inst - 1 ) % MAX_INSTANCES].reset();
+		++world->retired;
+	}
 	else p->stopped = true;
 }
 
@@ -655,6 +689,7 @@ void CL_SwtorFx_Figure( int inst, qboolean target, void *ghoul2, const vec3_t an
 	if ( !slot ) slot.reset( new Figure );
 	Figure &f = *slot;
 	p->figure[target != qfalse] = &f;
+	p->figureTime[target != qfalse] = time;
 	if ( f.time == time ) return;								// another effect has it posed already
 	const Clock clock( costPose );
 	f.time = time;
@@ -665,6 +700,7 @@ void CL_SwtorFx_Figure( int inst, qboolean target, void *ghoul2, const vec3_t an
 	const Body &b = BodyOf( name );
 	if ( b.surfaces.empty() ) return;
 	f.lod = b.lod;
+	f.heap.ResetHeap(); // setup failure can return before the renderer resets it
 
 	static G2Trace_t	hits;
 	vec3_t				from, to, size, axis[3];
@@ -676,6 +712,30 @@ void CL_SwtorFx_Figure( int inst, qboolean target, void *ghoul2, const vec3_t an
 	VectorCopy( scale, size );
 	re->G2API_CollisionDetect( hits, g2, angles, origin, time, ENTITYNUM_NONE, from, to, size, &f.heap, 0, b.lod, 0 );
 
+	++world->poses;
+	// These are requested bytes, not a second copy of the scratch allocations.
+	if ( world->poseFrame != cls.framecount ) {
+		world->poseFrame = cls.framecount;
+		world->frameBytes = world->frameBlocks = world->framePoses = 0;
+	}
+	++world->framePoses;
+	world->frameBytes += f.heap.bytes;
+	world->frameBlocks += f.heap.pieces.size();
+	world->maxFrameBytes = Q_max( world->maxFrameBytes, world->frameBytes );
+	world->maxFrameBlocks = Q_max( world->maxFrameBlocks, world->frameBlocks );
+	world->maxFramePoses = Q_max( world->maxFramePoses, world->framePoses );
+	world->peakFigures = Q_max( world->peakFigures, world->figures.size() );
+	// Print only the first empty surface encounter per map, on request.
+	if ( f.heap.empty && !world->emptySurfaces && com_developer->integer )
+		Com_Printf( "SWTORFX empty surface: %s lod %d, %s, %d bytes in %d blocks\n", name, b.lod,
+			world->fx[p->fx-1].path.c_str(), (int)f.heap.bytes, (int)f.heap.pieces.size() );
+	world->emptySurfaces += f.heap.empty;
+	if ( f.heap.bytes > world->peakBytes ) {
+		world->peakBytes = f.heap.bytes;
+		world->peakBlocks = f.heap.pieces.size();
+		world->peakModel = name;
+		world->peakEffect = world->fx[p->fx-1].path;
+	}
 	std::vector<bool> shown( b.surfaces.size(), false );
 	AnglesToAxis( angles, axis );
 	f.spots = b.rest;
@@ -912,11 +972,15 @@ static void DrawRibbon( const swfx::Ribbon &r, const refdef_t *rd, float seen ) 
 
 static std::vector<swfx::Vec3>	points;
 static std::vector<float>		slopes, facing, shades;		// for each vertex of a surface; shades: the map's light, three each
-static std::vector<polyVert_t>	triangles;
 
 // The game's shader does this for each pixel; here it is done at the vertices, so that every renderer can show it.
-static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
+static void PrepareMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 	const Shape &shape = ShapeOf( m.model, m.adds );
+	std::vector<polyVert_t> &triangles = world->meshTriangles;
+	const size_t limit = (size_t)world->room * 3;
+	// Record the former worst-case reservation for swtorfx_info.
+	if ( !world->list.shines.empty() ) for ( const auto &s : shape.model.surfaces )
+		world->meshEstimate += s.tris.size() / 3 * s.layers.size();
 	if ( shape.model.surfaces.empty() || m.color[3] <= 0 ) return;
 	const swfx::Vec3 eye = In( rd->vieworg, 1 / UNITS );
 	const double seconds = theFxHelper.GetTime() * 0.001;				// not rd->time: the game fills that in after its effects have been drawn
@@ -925,6 +989,8 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 
 	for ( size_t i = 0; i < shape.model.surfaces.size(); i++ ) {
 		const swfx::Model::Surface &s = shape.model.surfaces[i];
+		if ( triangles.size() >= limit ) { ++world->full; return; }
+		if ( s.layers.empty() || s.tris.empty() ) continue;
 		const size_t n = s.pos.size() / 3;
 		const bool shaded = s.lit && !m.adds;
 		if ( shaded && !lit ) {
@@ -952,6 +1018,7 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 		for ( size_t k = 0; k < s.layers.size(); k++ ) {
 			const swfx::Model::Layer &l = s.layers[k];
 			if ( !shape.shaders[i][k] ) continue;
+			if ( triangles.size() >= limit ) { ++world->full; return; }
 			const swfx::Model::Motion move( l, seconds );
 			std::vector<swfx::Model::Motion> others;
 			for ( size_t q = 0; q < l.masks.size(); q++ ) others.push_back( swfx::Model::Motion( s.layers[l.masks[q].layer], seconds ) );
@@ -978,19 +1045,31 @@ static void DrawMesh( const swfx::Mesh &m, const refdef_t *rd ) {
 				for ( int a = 0; a < 3; a++ ) o.modulate[a] = Byte( s.light ? c[a] * c[3] : c[a] );
 				o.modulate[3] = Byte( c[3] );
 			}
-			triangles.clear();
+			const size_t first = triangles.size();
 			for ( size_t t = 0; t + 2 < s.tris.size(); t += 3 ) {
 				const unsigned short *a = &s.tris[t];
 				if ( !s.two && facing[a[0]] < 0 && facing[a[1]] < 0 && facing[a[2]] < 0 ) continue;		// seen from behind
-				if ( Left() <= 0 ) {
+				if ( triangles.size() >= limit ) {
 					world->full++;
 					break;
 				}
-				world->triangles++;
 				for ( int c = 0; c < 3; c++ ) triangles.push_back( verts[a[c]] );
 			}
-			if ( !triangles.empty() ) re->AddPolyToScene( m.adds && shape.light[i][k] ? shape.light[i][k] : shape.shaders[i][k], 3, &triangles[0], (int)( triangles.size() / 3 ) );
+			if ( triangles.size() > first ) {
+				const qhandle_t shader = m.adds && shape.light[i][k] ? shape.light[i][k] : shape.shaders[i][k];
+				world->meshBatches.push_back( { shader, (int)first, (int)( ( triangles.size() - first ) / 3 ) } );
+			}
 		}
+	}
+}
+
+static void SubmitMeshes( void ) {
+	for ( const MeshBatch &b : world->meshBatches ) {
+		const int count = Q_min( Left(), b.count );
+		if ( count < b.count ) ++world->full;
+		if ( count <= 0 ) break;
+		re->AddPolyToScene( b.shader, 3, &world->meshTriangles[b.first], count );
+		world->triangles += count;
 	}
 }
 
@@ -1098,6 +1177,10 @@ static bool Same( const swfx::Vec3 &a, const swfx::Vec3 &b, float most ) { retur
 
 // Lays the pictures over pieces of a surface. corners: which points a piece has, or NULL when they follow each other. lift: in JA units.
 static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spot> &spots, const int *counts, const int *corners, size_t pieces, float lift, bool bothSides ) {
+	// Earlier projections may have consumed the entire unreserved budget.
+	// Keep simulation, attachment requests and reserved mesh/particle draws intact.
+	// Do not shade geometry that cannot be submitted in this view.
+	if ( Left() <= 0 ) { ++world->skippedLayers; return; }
 	enum { MOST = 12 };
 	static std::vector<polyVert_t> lit, piles[MOST + 1];
 	static std::vector<float>	colors;								// may be brighter than a vertex can be
@@ -1132,6 +1215,7 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 	others.assign( spots.size() * 4, -1 );
 	const int passes = s.Passes( small );
 	for ( int pass = 0; pass < passes; pass++ ) {
+		if ( Left() <= 0 ) { world->skippedLayers += passes - pass; break; }
 		const qhandle_t	shader = Material( s.layer[s.Drawn( pass, small )].material, 'd' );
 		float			bright = 0;
 		if ( !shader ) continue;
@@ -1173,8 +1257,8 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 			const size_t	at = shown[i].first;
 			const int		n = shown[i].second;
 			if ( Left() < times ) {
-				world->full++;
-				continue;
+				world->full += (int)(shown.size() - i);
+				break;
 			}
 			world->triangles += times;
 			for ( int q = 0; q < n; q++ ) piles[n].push_back( lit[corners ? corners[at + q] : at + q] );
@@ -1190,11 +1274,11 @@ static void DrawShineOnModels( const swfx::Shine &s, const Playing &p, const ref
 	static std::vector<swfx::Spot>	spots;
 	static std::vector<int>			corners;
 
-	for ( size_t i = 0; i < world->list.meshes.size(); i++ ) {
+	for ( size_t i = p.meshBegin; i < p.meshEnd; i++ ) {
 		const swfx::Mesh &m = world->list.meshes[i];
-		if ( world->meshOwners[i] != &p ) continue;
 		const Shape &shape = ShapeOf( m.model );
 		for ( size_t k = 0; k < shape.model.surfaces.size(); k++ ) {
+			if ( Left() <= 0 ) { ++world->skippedLayers; return; }
 			const swfx::Model::Surface &f = shape.model.surfaces[k];
 			spots.resize( f.pos.size() / 3 );
 			for ( size_t v = 0; v < spots.size(); v++ ) {
@@ -1221,10 +1305,18 @@ static void DrawShine( const swfx::Shine &s, Playing &p, const refdef_t *rd ) {
 		if ( !( s.onto & ( k ? swfx::Shine::TARGET | swfx::Shine::OTHERS : swfx::Shine::CASTER | swfx::Shine::OTHERS ) ) ) continue;
 		p.bodies[k] = true;
 		Figure *f = p.figure[k];
-		if ( !f || f->time != now || f->tris.empty() || ( k && f == p.figure[0] && ( s.onto & ( swfx::Shine::CASTER | swfx::Shine::OTHERS ) ) ) ) continue;
+		if ( !f || p.figureTime[k] != now || f->time != now || f->tris.empty() ) continue;
+		if ( k && f == p.figure[0] && p.figureTime[0] == now && ( s.onto & ( swfx::Shine::CASTER | swfx::Shine::OTHERS ) ) ) continue;
 		Lay( s, rd, f->spots, NULL, &f->tris[0], f->tris.size() / 3, f->lod ? 1.0f : 0.4f, false );	// a coarser body than the one that is seen dips into it
 	}
 	if ( !( s.onto & swfx::Shine::WORLD ) ) return;
+	if ( Left() <= 0 ) {
+		// A stationary projector can reuse its previous cut when there is room again.
+		auto it = world->cuts.find( s.id );
+		if ( it != world->cuts.end() ) it->second.used = cls.framecount;
+		++world->skippedLayers;
+		return;
+	}
 
 	Cutting &c = world->cuts[s.id];
 	if ( !c.used || c.two != s.two || !Same( c.at.pos, s.at.pos, 0.0005f ) || !Same( c.at.ax, s.at.ax, 0.002f ) || !Same( c.at.az, s.at.az, 0.002f ) || !Same( c.reach, s.reach, 0.0005f ) ) {
@@ -1341,16 +1433,15 @@ static void DrawLamps( const swfx::DrawList &d, const refdef_t *rd ) {
 }
 
 // Room for all that is drawn after the pictures laid on figures: these are the largest and would leave none.
-static int Kept( const swfx::DrawList &d ) {
+static int Kept( const swfx::DrawList &d, int &previous ) {
 	size_t rest = 0, cues = 0;
 	for ( size_t i = 0; i < d.sprites.size(); i++ ) rest += d.sprites[i].blend > 0 ? 2 : 1;
 	if ( Level().ribbons ) for ( size_t i = 0; i < d.ribbons.size(); i++ ) rest += d.ribbons[i].points.size();
 	for ( size_t i = 0; i < d.strips.size(); i++ ) cues += d.strips[i].points.size();
-	for ( size_t i = 0; i < d.meshes.size(); i++ ) {
-		const swfx::Model &m = ShapeOf( d.meshes[i].model ).model;
-		for ( size_t k = 0; k < m.surfaces.size(); k++ ) cues += m.surfaces[k].tris.size() / 3 * m.surfaces[k].layers.size();
-	}
-	return (int)Q_min( Q_min( rest, (size_t)Level().quads ) + cues, (size_t)( world->room / 2 ) );
+	const size_t other = Q_min( rest, (size_t)Level().quads ) + cues;
+	const size_t half = (size_t)( world->room / 2 );
+	previous = (int)Q_min( other + world->meshEstimate, half );
+	return (int)Q_min( other + world->meshTriangles.size() / 3, half );
 }
 
 // Called for every view that shows effects. The time only moves on for the first of a frame. The view of a sky portal shows none: it comes before
@@ -1363,13 +1454,16 @@ void CL_SwtorFx_Render( void ) {
 	Adapt();
 	world->list.Clear();
 	world->owners.clear();
-	world->meshOwners.clear();
+	world->meshBatches.clear();
+	world->meshTriangles.clear();
+	world->meshEstimate = 0;
 	world->particles = 0;
 
 	for ( int i = 0; i < MAX_INSTANCES; i++ ) {
 		Playing *p = world->playing[i].get();
 		if ( !p ) continue;
 		if ( !cg_swtorFX->integer || now < p->time - 1000 ) {	// switched off, or the clock went back: a restart
+			++world->retired;
 			world->playing[i].reset();
 			continue;
 		}
@@ -1386,20 +1480,24 @@ void CL_SwtorFx_Render( void ) {
 			p->stopSent = true;
 		}
 		if ( p->run->Done() ) {
+			++world->retired;
 			world->playing[i].reset();
 			continue;
 		}
 		world->particles += p->run->Particles();
 		if ( world->heard != cls.framecount ) Hear( *p );
+		p->meshBegin = world->list.meshes.size();
 		p->run->Draw( world->list );
+		p->meshEnd = world->list.meshes.size();
 		world->owners.resize( world->list.shines.size(), p );
-		world->meshOwners.resize( world->list.meshes.size(), p );
 		p->bodies[0] = p->bodies[1] = false;
 	}
 	world->heard = cls.framecount;
 	TellProblems();
 
 	const swfx::DrawList &d = world->list;
+	world->peakParticles = Q_max( world->peakParticles, world->particles );
+	world->peakMeshes = Q_max( world->peakMeshes, d.meshes.size() );
 	quads.clear();
 	if ( world->frame != cls.framecount ) {
 		world->frame = cls.framecount;
@@ -1407,10 +1505,18 @@ void CL_SwtorFx_Render( void ) {
 	}
 	world->room = Q_min( MAX_POLYS, MAX_FRAME - world->spent );
 	world->triangles = world->ground = world->full = world->away = 0;
-	const int kept = d.shines.empty() ? 0 : Kept( d );
+	const unsigned skipped = world->skippedLayers;
+	for ( const swfx::Mesh &m : d.meshes ) PrepareMesh( m, rd );
+	int previous = 0;
+	const int kept = d.shines.empty() ? 0 : Kept( d, previous );
 	world->room -= kept;
 	for ( size_t i = 0; i < d.shines.size(); i++ ) DrawShine( d.shines[i], *world->owners[i], rd );
 	world->room += kept;
+	world->releasedSlots += previous - kept;
+	if ( world->triangles > world->room - previous ) {
+		++world->recoveredViews;
+		world->usedSlots += world->triangles - ( world->room - previous );
+	}
 	for ( std::map<const void *, std::unique_ptr<Figure> >::iterator it = world->figures.begin(); it != world->figures.end(); ) {
 		if ( abs( now - it->second->time ) < 2000 ) {
 			++it;
@@ -1425,7 +1531,7 @@ void CL_SwtorFx_Render( void ) {
 		if ( cls.framecount - it->second.used > 2 ) world->cuts.erase( it++ );
 		else ++it;
 	}
-	for ( size_t i = 0; i < d.meshes.size(); i++ ) DrawMesh( d.meshes[i], rd );
+	SubmitMeshes();
 	for ( size_t i = 0; i < d.shines.size(); i++ ) if ( d.shines[i].onto & swfx::Shine::MODELS ) DrawShineOnModels( d.shines[i], *world->owners[i], rd );
 	for ( size_t i = 0; i < d.strips.size(); i++ ) DrawStrip( d.strips[i], rd );
 	DrawParticles( d, rd );
@@ -1442,6 +1548,8 @@ void CL_SwtorFx_Render( void ) {
 	}
 	DrawLamps( d, rd );
 	world->quads = (int)quads.size();
+	++world->views;
+	if ( world->full || world->skippedLayers != skipped ) ++world->limitedViews;
 	world->spent += world->quads + world->triangles;
 	world->most = Q_max( world->most, world->quads + world->triangles );
 }
@@ -1473,6 +1581,15 @@ static void List_f( void ) {
 static void Info_f( void ) {
 	if ( Cmd_Argc() < 2 ) {
 		if ( !world ) { Com_Printf( "No SWTOR effect has been used on this map.\n" ); return; }
+		Com_Printf( "SWTORFX created %u retired %u meshes %d figures %d poses %d empty %d peak pose %d bytes/%d blocks %s %s\n",
+			world->created, world->retired, (int)world->list.meshes.size(), (int)world->figures.size(), (int)world->poses,
+			(int)world->emptySurfaces, (int)world->peakBytes, (int)world->peakBlocks, world->peakModel.c_str(), world->peakEffect.c_str() );
+		Com_Printf( "SWTORFX peaks: %u active, %d particles, %d meshes, %d cached figures, per frame %d poses, %d bytes, %d blocks\n",
+			world->peakActive, world->peakParticles, (int)world->peakMeshes, (int)world->peakFigures,
+			(int)world->maxFramePoses, (int)world->maxFrameBytes, (int)world->maxFrameBlocks );
+		Com_Printf( "SWTORFX skipped projection batches or passes at zero room since map start: %u\n", world->skippedLayers );
+		Com_Printf( "SWTORFX mesh reservation since map start: %llu slots released, %llu used for projections in %u of %u views, %u hitting a draw limit\n",
+			(unsigned long long)world->releasedSlots, (unsigned long long)world->usedSlots, world->recoveredViews, world->views, world->limitedViews );
 		int active = 0;
 		for ( int i = 0; i < MAX_INSTANCES; i++ ) {
 			const Playing *p = world->playing[i].get();

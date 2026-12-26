@@ -1080,6 +1080,7 @@ static void CG_ConfigStringModified( void ) {
 	}
 	else if ( num >= CS_PLAYERS && num < CS_PLAYERS+MAX_CLIENTS )
 	{
+		if ( !str[0] ) CG_SwtorFx_EntityGone( num - CS_PLAYERS );
 		CG_NewClientInfo( num - CS_PLAYERS, qtrue);
 		CG_BuildSpectatorString();
 	} else if ( num == CS_FLAGSTATUS ) {
@@ -1589,6 +1590,8 @@ static void CG_KillGhoul2_f( void ) {
 
 	for ( i=1; i<argNum; i++ ) {
 		indexNum = atoi( CG_Argv( i ) );
+		if ( indexNum < 0 || indexNum >= MAX_GENTITIES ) continue;
+		if ( indexNum >= MAX_CLIENTS ) CG_SwtorFx_EntityGone( indexNum );
 
 		if ( cg_entities[indexNum].ghoul2 && trap->G2_HaveWeGhoul2Models( cg_entities[indexNum].ghoul2 ) ) {
 			if ( indexNum < MAX_CLIENTS ) { //You try to do very bad thing!
@@ -1654,6 +1657,7 @@ static void CG_RestoreClientGhoul_f( void ) {
 		return;
 	}
 
+	CG_SwtorFx_EntityGone( indexNum ); // old life, before the next snapshot can reuse its anchors
 	clent = &cg_entities[indexNum];
 
 	//assert( clent->ghoul2 );
@@ -1907,6 +1911,7 @@ static serverCommand_t	commands[] = {
 	{ "tchat",				CG_Chat_f },
 	{ "tinfo",				CG_ParseTeamInfo },
 	{ "xfs",				CG_ExpForceState_f },	// NicJK: which expanded Force powers this player may use
+	{ "xfstatus", CG_ExpForceStatus_f },
 };
 
 static const size_t numCommands = ARRAY_LEN( commands );
