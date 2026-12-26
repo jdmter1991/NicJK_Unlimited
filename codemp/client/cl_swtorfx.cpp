@@ -32,7 +32,7 @@ static const int	CATCH_UP = 10000;				// ms: an effect that began longer ago tha
 static const int	STEP = 100;						// ms at most in one step
 static const size_t	MAX_FILE = 1 << 20, MAX_MODEL = 8 << 20;
 
-static cvar_t	*cg_swtorFX, *cg_swtorFXQuality, *cl_swtorfxStrict, *cl_swtorfxSource;
+static cvar_t	*cg_swtorFX, *cg_swtorFXQuality, *cl_swtorfxStrict, *cl_swtorfxSource, *cl_swtorfxReadAhead;
 
 // What each step of cg_swtorFXQuality gives. Projectors, arcs, models, sounds and emitters with few particles are the cues that an attack is read by:
 // they only end with the room for polygons.
@@ -62,14 +62,34 @@ static void Out( const swfx::Vec3 &v, float k, vec3_t o ) { VectorSet( o, v.x * 
 
 // ---------------------------------------------------------------- files
 class GameFiles : public swfx::Files {
+	typedef std::chrono::steady_clock Timer;
+	static constexpr int sampleCount = 64;
+	int samples = 0;
+	Timer::duration elapsed = Timer::duration::zero();
 public:
 	bool Load( const std::string &name, std::string &out, size_t most = MAX_FILE ) {
+		const bool sample = samples < sampleCount && cls.state == CA_LOADING &&
+			cl_swtorfxReadAhead->integer && !name.compare( 0, 8, "swtorfx/" );
+		const auto start = sample ? Timer::now() : Timer::time_point();
 		void *buf = NULL;
 		const long len = FS_ReadFile( name.c_str(), &buf );
 		if ( !buf ) return false;
 		const bool ok = len > 0 && (size_t)len <= most;
 		if ( ok ) out.assign( (const char *)buf, len );
 		FS_FreeFile( buf );
+		// Avoid scanning a warm archive or a small effect set. Try at most
+		// once per world, never during a cast or a live rules change.
+		if ( sample && ok ) {
+			elapsed += Timer::now() - start;
+			if ( ++samples == sampleCount && elapsed >= std::chrono::milliseconds( 8 ) ) {
+				const auto before = Timer::now();
+				const int bytes = FS_ReadAheadPak( name.c_str(), "swtorfx/" );
+				if ( bytes ) {
+					const double ms = std::chrono::duration<double, std::milli>( Timer::now() - before ).count();
+					Com_DPrintf( "SWTORFX: read ahead %d KiB in %.1f ms\n", bytes / 1024, ms );
+				}
+			}
+		}
 		return ok;
 	}
 	bool Read( const std::string &path, std::string &out ) {
@@ -1636,6 +1656,7 @@ void CL_SwtorFx_Init( void ) {
 	cg_swtorFXQuality = Cvar_Get( "cg_swtorFXQuality", "3", CVAR_ARCHIVE, "0 = only what is needed to read an attack, 1 = low, 2 = normal, 3 = high: soft particles and warped textures, 4 = highest" );
 	cl_swtorfxStrict = Cvar_Get( "cl_swtorfxStrict", "0", CVAR_TEMP, "Refuse SWTOR effects with missing or unsupported parts" );
 	cl_swtorfxSource = Cvar_Get( "cl_swtorfxSource", "0", CVAR_TEMP, "Use .fxspec files where there is a compiled one too" );
+	cl_swtorfxReadAhead = Cvar_Get( "cl_swtorfxReadAhead", "1", CVAR_ARCHIVE, "Read packed SWTOR effects sequentially on slow map loads" );
 	Cmd_AddCommand( "swtorfx_list", List_f, "Lists the installed SWTOR effects: swtorfx_list [part of the name]" );
 	Cmd_AddCommand( "swtorfx_info", Info_f, "Shows what plays, or the parts of one effect: swtorfx_info [effect]" );
 	Cmd_AddCommand( "swtorfx_reload", Reload_f, "Forgets all loaded SWTOR effects" );

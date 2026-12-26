@@ -709,6 +709,9 @@ int		FS_FileIsInPAK(const char *filename, int *pChecksum );
 // returns 1 if a file is in the PAK file, otherwise -1
 long	FS_ReadDLLInPAK(const char *filename, void **buffer);
 
+// Best-effort sequential pass over a packed folder after loading a member. Returns bytes read.
+int		FS_ReadAheadPak( const char *member, const char *folder );
+
 qboolean FS_FindPureDLL(const char *name);
 
 int		FS_Write( const void *buffer, int len, fileHandle_t f );

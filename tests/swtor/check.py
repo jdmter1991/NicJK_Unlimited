@@ -1,4 +1,4 @@
-"""Compile the game's real pose allocator, status sender and parser with a tiny host."""
+"""Test the game's pose allocator, loading policy and private HUD in a small host."""
 
 import argparse
 import os
@@ -30,7 +30,11 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="swtor-test-") as work:
         root = Path(work)
+        files = section("client/cl_swtorfx.cpp", "class GameFiles :", "\nstruct Fx {")
+        if files.count(b"std::chrono::steady_clock") != 1:
+            raise ValueError("Check the clock used by GameFiles before running the timing cases.")
         snippets = {
+            "files.inc": files.replace(b"std::chrono::steady_clock", b"TestClock"),
             "pose.inc": section("client/cl_swtorfx.cpp", "class PoseHeap :", "\nstruct Figure {"),
             "slots.inc": section("game/bg_expforce.h", "typedef enum { EST_STUN", "\ntypedef enum {"),
             "send.inc": section("game/g_expforce.c", "static expForceHudSlot_t hudSent", "\nvoid ExpForce_ClientBegin("),

@@ -1,5 +1,6 @@
 // Run through check.py. The included sections come straight from the checked-out game.
 #include <algorithm>
+#include <chrono>
 #include <climits>
 #include <cstddef>
 #include <cstdarg>
@@ -46,6 +47,68 @@ static void TestPose() {
 		CHECK( *first == 7 && heap.bytes == bytes && heap.pieces.size() == 35 && heap.empty == 6 );
 	}
 }
+
+// Exercise the real load path with a deterministic file clock. The filesystem
+// below reports each request. No game pack or physical disk timing is needed.
+namespace Loading {
+constexpr size_t MAX_FILE = 1 << 20;
+enum { CA_LOADING, CA_ACTIVE };
+struct { int state; } cls;
+struct Setting { int integer; } enabled, sourceSetting, *cl_swtorfxReadAhead = &enabled, *cl_swtorfxSource = &sourceSetting;
+namespace swfx {
+	struct Files {};
+	static const std::string &PathKey( const std::string &path ) { return path; }
+	static const std::string &KeyText( const std::string &key ) { return key; }
+}
+
+int delay, requests, releases, attempts;
+struct TestClock {
+	using duration = std::chrono::microseconds;
+	using time_point = std::chrono::time_point<TestClock>;
+	static time_point now() { return time_point( duration( requests * delay ) ); }
+};
+static long FS_ReadFile( const char *path, void **out ) {
+	static char data[] = "abc";
+	++requests;
+	*out = std::strstr( path, "missing" ) ? nullptr : data;
+	return *out ? 3 : -1;
+}
+static void FS_FreeFile( void *p ) { CHECK( p ); ++releases; }
+static int FS_ReadAheadPak( const char *member, const char *folder ) {
+	CHECK( enabled.integer && cls.state == CA_LOADING );
+	CHECK( !std::strcmp( folder, "swtorfx/" ) && !std::strncmp( member, folder, 8 ) );
+	++attempts;
+	return 0; // A loose file or small pack. There must be no second attempt.
+}
+static void Com_DPrintf( const char *, ... ) {}
+
+#include <files.inc>
+
+static void Test() {
+	for ( int elapsed : { 124, 125, 5000 } ) {
+		GameFiles files;
+		std::string text;
+		requests = releases = attempts = 0;
+		delay = elapsed;
+		for ( int i = 0; i < 80; ++i ) {
+			cls.state = CA_ACTIVE;
+			enabled.integer = 1;
+			CHECK( files.Read( "live", text ) );
+			cls.state = CA_LOADING;
+			enabled.integer = 0;
+			CHECK( files.Read( "disabled", text ) );
+			enabled.integer = 1;
+			CHECK( !files.Read( "missing", text ) && !files.Load( "swtorfx/too-large", text, 2 ) );
+			CHECK( files.Load( "unrelated/file", text ) && !attempts );
+		}
+		for ( int i = 1; i <= 192; ++i ) {
+			CHECK( files.Read( "effect", text ) && text == "abc" );
+			CHECK( attempts == ( elapsed >= 125 && i >= 64 ? 1 : 0 ) );
+		}
+		CHECK( requests == 592 && releases == 512 );
+	}
+}
+} // namespace Loading
 
 #include <slots.inc>
 using qboolean = bool;
@@ -261,7 +324,8 @@ static void TestStatus() {
 
 int main() {
 	TestPose();
+	Loading::Test();
 	TestStatus();
 	TestLayout();
-	std::puts( "SWTOR pose and private status checks passed." );
+	std::puts( "SWTOR pose, loading and private status checks passed." );
 }

@@ -125,6 +125,27 @@ The server sends the initial state and then changed lists at most once per 100 m
 The client derives expiry locally and keeps a map and player specific cache for renderer restarts.
 No target list, spectator information or new snapshot fields are required.
 
+## Loading effects
+
+During map loading the last weapon name gives way to a count such as `SWTOR  26 / 154`.
+This identifies the power being registered in the server list. Powers share effects and
+vary in size, so the count cannot predict the time left. The client refreshes this text
+between entries, at most once every 400 ms. It keeps the loading screen closed when a
+server changes its list during play.
+
+With `cl_swtorfxReadAhead 1` (default), a client that spends at least 8 ms on the
+first 64 successful effect file loads may read the packed effect directory sequentially
+once, during map loading. This helps when thousands of small, scattered reads are slow.
+The operating system can cache the data. The game uses a temporary 2 MiB buffer, discards
+each block and still registers all assets through its regular filesystem. This adds I/O
+and can pause the counter during the pass. It can cost more on some systems, especially
+when only a subset of the pack is needed.
+
+Loose overrides of the sampled member, small packs, interleaved folders and ranges above
+384 MiB skip the pass. Set `cl_swtorfxReadAhead 0` before loading a map to disable it.
+With `developer 1`, the console prints the number of KiB read ahead and elapsed milliseconds
+when the pass reads data. Effect quality, ability availability and network formats are unchanged.
+
 ## Quality and cost
 
 | `cg_swtorFXQuality` | 0 | 1 | 2 | 3 | 4 |
@@ -474,8 +495,10 @@ All three renderers draw through the polygon interface, so effects are not sorte
 
 Run `python tests/swtor/check.py` from the repository root with a C++17 compiler available. On Windows,
 use a Visual Studio developer prompt. Set `CXX` to a compiler executable to override the default. The optional
-`--asan` flag requires AddressSanitizer. These checks compile the actual allocator, sender and parser with a
-small stand-in for the engine. They need no game data.
+`--asan` flag requires AddressSanitizer. The tests compile the actual allocator, status sender, parser, layout and
+effect file loader with a small stand-in for the engine. The file loader uses a test clock to check
+the automatic threshold, disabled and in-game cases, missing files and the one-attempt limit.
+The tests need no game data. They do not measure disk or graphics performance.
 
 For a separate in-game check, install your own effect package and use a developer map with a model that has
 an empty visible surface at the selected LOD. One tested combination uses `nicsithsidious_vanilla/default`,
