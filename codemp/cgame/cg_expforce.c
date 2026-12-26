@@ -520,10 +520,16 @@ static void DrawSelfStatus( void )
 	// Work in the game's virtual coordinates. Keep the two groups together
 	// when wrapping a large font or moving the block against a screen edge.
 	ratio = cgs.widthRatioCoef;
-	size = Com_Clampi( 14, 42, cg_swtorStatusSize.integer );
+	size = (float)Com_Clampi( 14, 42, cg_swtorStatusSize.integer );
 	step = size + Com_Clampi( 2, 14, cg_swtorStatusGap.integer );
-	width = 1 + (int)( ( SCREEN_WIDTH - ( size + 2 ) * ratio ) / ( step * ratio ) );
-	height = 1 + (int)( ( SCREEN_HEIGHT - ( size + 2 ) ) / step );
+	// The stock gauges scale with height. On narrower screens keep at least
+	// the clearance of the 16:9 layout (ratio .75), also when icons grow.
+	// Wrap before the opposite gauge and grow rows up from the same baseline.
+	x = layout == 2 ? 80.0f * Q_max( 1.0f, ratio / .75f ) : 12.0f;
+	y = layout == 2 ? 420.0f : SCREEN_HEIGHT;
+	width = 1 + (int)( ( SCREEN_WIDTH - ( layout == 2 ? 2 * x : 0 ) - ( size + 2 ) * ratio ) / ( step * ratio ) );
+	width = Q_max( 1, width );
+	height = 1 + (int)( ( y - size - 2 ) / step );
 	wrap = Com_Clampi( 1, layout == 1 ? height : width, cg_swtorStatusWrap.integer );
 	for ( ;; ++wrap )
 	{
@@ -533,8 +539,8 @@ static void DrawSelfStatus( void )
 	width = Q_min( wrap, Q_max( count[0], count[1] ) );
 	height = layout == 1 ? width : lanes;
 	if ( layout == 1 ) width = lanes;
-	x = cg_swtorStatusX.integer + ( layout == 2 ? 80.0f : 12.0f );
-	y = cg_swtorStatusY.integer + ( layout == 2 ? 398.0f - ( lanes - 1 ) * step : 202.0f );
+	x += cg_swtorStatusX.integer;
+	y = cg_swtorStatusY.integer + ( layout == 2 ? y - size - ( lanes - 1 ) * step : 202.0f );
 	x = Com_Clamp( ratio, SCREEN_WIDTH - ( size + 1 + ( width - 1 ) * step ) * ratio, x );
 	y = Com_Clamp( 1, SCREEN_HEIGHT - size - 1 - ( height - 1 ) * step, y );
 	for ( group = 0; group < 2; ++group )

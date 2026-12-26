@@ -66,7 +66,8 @@ struct expCast_t { int net, state, stateStart, stateEnd, held; } cast;
 struct expForceDef_t { int hold, damageOver; };
 struct { expStatus_t status[EST_NUM]; } ents[MAX_CLIENTS];
 struct { int time; } level;
-struct { int clientNum; } cg;
+struct Snapshot { struct { int clientNum, persistant[1]; } ps; } snapshot;
+struct { int clientNum, time; Snapshot *snap; } cg;
 static bool dirty, on, canSee[MAX_CLIENTS];
 static std::string args, cache;
 static int sends;
@@ -119,6 +120,72 @@ struct Host {
 } host, *trap = &host;
 #include <send.inc>
 #include <parse.inc>
+
+// Measure the actual layout before the icon artwork is submitted.
+constexpr int SCREEN_WIDTH = 640, SCREEN_HEIGHT = 480, PERS_TEAM = 0;
+struct { float widthRatioCoef; } cgs;
+struct Cvar { int integer; float value; };
+static Cvar cg_swtorStatus, cg_swtorStatusLayout, cg_swtorStatusWrap, cg_swtorStatusGap,
+	cg_swtorStatusSize, cg_swtorStatusX, cg_swtorStatusY, cg_swtorStatusAlpha;
+static int Com_Clampi( int lo, int hi, int x ) { return std::clamp( x, lo, hi ); }
+static float Com_Clamp( float lo, float hi, float x ) { return std::clamp( x, lo, hi ); }
+#define Q_max std::max
+#define Q_min std::min
+static int drawn;
+static void DrawStatusIcon( int, float x, float y, float side, float, qboolean ) {
+	const float ratio = cgs.widthRatioCoef;
+	CHECK( x >= ratio - .001f && x + ( side + 1 ) * ratio <= 640.001f );
+	CHECK( y >= .999f && y + side + 1 <= 480.001f );
+	if ( cg_swtorStatusLayout.integer == 2 && !cg_swtorStatusX.integer && !cg_swtorStatusY.integer ) {
+		CHECK( x / ratio >= 106.66f && ( SCREEN_WIDTH - x ) / ratio - side >= 106.66f );
+		CHECK( y + side <= 420.001f );
+	}
+	if ( !drawn && cg_swtorStatusLayout.integer == 0 && !cg_swtorStatusX.integer
+		&& !cg_swtorStatusY.integer && side == 22 && cg_swtorStatusWrap.integer == 6 ) {
+		CHECK( x == 12 && y == 202 );
+	}
+	++drawn;
+}
+#include <layout.inc>
+
+static void TestLayout() {
+	cg.snap = &snapshot;
+	snapshot.ps.clientNum = cg.clientNum;
+	cg.time = 100;
+	cg_swtorStatus.integer = 3;
+	cg_swtorStatusAlpha.value = 1;
+	args.clear();
+	for ( int i = 0; i <= EST_NUM; ++i ) {
+		if ( i ) args += ' ';
+		args += va( "%d 1 50 200 0", i );
+	}
+	CG_ExpForceStatus_f();
+	CHECK( numStatus == EST_NUM + 1 );
+	for ( float ratio : { 1.f, .75f, 4.f / 7, 16.f / 15 } ) {
+		cgs.widthRatioCoef = ratio;
+		for ( int layout = 0; layout <= 2; ++layout ) {
+			cg_swtorStatusLayout.integer = layout;
+			for ( int wrap = 1; wrap <= EST_NUM + 1; ++wrap ) {
+				cg_swtorStatusWrap.integer = wrap;
+				for ( int size : { 14, 22, 42 } ) {
+					cg_swtorStatusSize.integer = size;
+					cg_swtorStatusGap.integer = size == 14 ? 2 : size == 22 ? 4 : 14;
+					for ( int offset : { 0, -1500, 1500 } ) {
+						cg_swtorStatusX.integer = offset;
+						cg_swtorStatusY.integer = -offset;
+						drawn = 0;
+						DrawSelfStatus();
+						CHECK( drawn == EST_NUM + 1 );
+					}
+				}
+			}
+		}
+	}
+	cg.time = 200;
+	drawn = 0;
+	DrawSelfStatus();
+	CHECK( !drawn );
+}
 
 static void Receive( int time, int count ) {
 	level.time = time;
@@ -195,5 +262,6 @@ static void TestStatus() {
 int main() {
 	TestPose();
 	TestStatus();
+	TestLayout();
 	std::puts( "SWTOR pose and private status checks passed." );
 }
