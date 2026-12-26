@@ -88,6 +88,29 @@ def case_key(row):
     return int(row["trial"]), row["slot"], int(row["dx"]), int(row["dy"]), int(row["target_weapon"])
 
 
+def outcomes(times, route, hits, ready):
+    """Use the next real command boundary, including the first ready tick.
+
+    The published full receipt still includes late idle touches. The table
+    separates these so a point of idle damage cannot turn a missed cut into a hit.
+    """
+    if (len(times) != len(route) or not times or times[0] != 0
+            or any(t >= u for t, u in zip(times, times[1:]))
+            or (ready is not None and ready <= times[-1])):
+        raise ValueError("Invalid move clock")
+    if (any(len(hit) != 3 or hit[0] < 0 or hit[1] <= 0 for hit in hits)
+            or any(a[0] > b[0] for a, b in zip(hits, hits[1:]))):
+        raise ValueError("Invalid damage order or value")
+    if ready is None:
+        return dict(beforeReady=None, afterReady=None, firstMove=None)
+    during = [hit for hit in hits if hit[0] < ready]
+    first = None
+    if during:
+        first = route[sum(t <= during[0][0] for t in times) - 1]
+    return dict(beforeReady=sum(hit[1] for hit in during),
+                afterReady=sum(hit[1] for hit in hits if hit[0] >= ready), firstMove=first)
+
+
 def capture(row, poses, limit):
     if (row["native"] != "False" or row["has_jump"] != "False" or row["received_second"] != "False"
             or row["kind"] == "follow" or row["follow"]):
@@ -109,10 +132,11 @@ def capture(row, poses, limit):
     if ((int(first) if first else None) != (hits[0][0] if hits else None)
             or sum(h[1] for h in hits) != int(row["damage"])):
         raise ValueError("Damage receipt does not match the report")
+    ready = int(row["ready_ms"]) if row["ready_ms"] else None
+    route = json.loads(row["route"])
     return dict(points=points, damage=int(row["damage"]),
                 first=int(first) if first else None, fired=int(times[1]),
-                route=json.loads(row["route"]), hits=hits,
-                recovery=int(row["ready_ms"]) if row["ready_ms"] else None)
+                route=route, hits=hits, recovery=ready, **outcomes(times, route, hits, ready))
 
 
 def group_capture(encounters, case):
@@ -203,11 +227,31 @@ def compare(catalog, base, runs, comparisons):
     # Prefer the same distances across panes. Show differences before matches.
     def score(encounter):
         paths = encounter["paths"]
-        results = {r["first"] is not None for r in paths.values()}
-        return len(results), len(paths), paths["ja"]["first"] is not None, -encounter["trial"]
+        results = {bool(r["beforeReady"]) for r in paths.values() if r["beforeReady"] is not None}
+        return len(results), len(paths), bool(paths["ja"]["beforeReady"]), -encounter["trial"]
     for items in traces.values():
         items.sort(key=score, reverse=True)
     return dict(catalogId=catalog["catalogId"], traces=traces, captures=audit)
+
+
+def receipt_rows(book, traces):
+    """One row per evidenced JA or proposed take, never zero-fill missing paths."""
+    for slot in book["slots"]:
+        labels = {"ja": slot["id"]}
+        labels.update({take["packedSha256"]: take["source"] for take in slot["candidates"]})
+        for case in traces.get(slot["id"], ()):
+            control = case["paths"]["ja"]["beforeReady"]
+            for key, path in case["paths"].items():
+                before = path["beforeReady"]
+                change = ""
+                if key != "ja" and control is not None and before is not None:
+                    change = "unchanged" if bool(before) == bool(control) else "added" if before else "lost"
+                yield dict(slot=slot["id"], trial=case["trial"], control=case["control"], source=labels[key],
+                           take=key, forward=case["forward"], left=case["left"], guard=case["guard"],
+                           weapon=case["target"], blade_samples=len(path["points"]), ready_ms=path["recovery"],
+                           first_before_ready_ms=path["first"] if before else None, first_move=path["firstMove"],
+                           before_ready=before, after_ready=path["afterReady"], damage_observed=path["damage"],
+                           hit_or_miss_change=change)
 
 
 def main():
@@ -230,6 +274,11 @@ def main():
             raise ValueError("No matching control samples")
         target = args.review / "contacts.json"
         target.write_text(json.dumps(result, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+        rows = list(receipt_rows(book, result["traces"]))
+        with (args.review / "damage-by-take.csv").open("w", encoding="utf-8-sig", newline="") as out:
+            writer = csv.DictWriter(out, fieldnames=rows[0])
+            writer.writeheader()
+            writer.writerows(rows)
         print(len(result["traces"]), "slots with server measurements")
     finally:
         base.close()

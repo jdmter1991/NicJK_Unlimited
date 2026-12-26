@@ -110,6 +110,78 @@ function pane(slot, i, candidate){
   ui("cards").append(card);
   return {candidate,kind,card,buttons,phase,readout,sample};
 }
+function encounterTable(p,tests){
+  const section=ui("receipts");
+  const fresh=tests.some(test=>"beforeReady" in test.paths.ja);
+  section.hidden=!fresh;
+  section.replaceChildren();
+  if(!fresh)return;
+  const columns=[{key:"ja",label:"Vanilla JA"}];
+  p.candidates.forEach((take,i)=>{
+    if(tests.some(t=>t.paths[take.packedSha256])){
+      columns.push({key:take.packedSha256,label:(i===0?"03":"04")+" · "+take.character,source:take.source});
+    }
+  });
+  const title=one("summary","");
+  const viewport=one("div","","scroller"), table=one("table",""),head=table.createTHead().insertRow();
+  table.setAttribute("aria-label","Health damage and timing by server setup");
+  head.append(one("th","Target setup"));
+  for(const item of columns){
+    const cell=one("th",item.label);
+    if(item.source)cell.append(one("code",item.source));
+    head.append(cell);
+  }
+  let changed=0,comparable=0;
+  const body=table.createTBody();
+  for(const [j,test] of tests.entries()){
+    const row=body.insertRow(),control=test.paths.ja;
+    const label=ui("encounter").options[j].textContent;
+    const button=action(label,()=>{
+      if(!prepared)return;
+      ui("encounter").value=String(j);
+      ui("recording").checked=true;
+      serverPaths(p);
+      const active=schedule.find(x=>x.key===p.id);
+      if(active){
+        const at=control.beforeReady?control.first-control.fired:null;
+        const ms=at??Math.round(p.times[p.id]*.5);
+        const point=control.points.reduce((best,r)=>Math.abs(r[0]-ms)<Math.abs(best[0]-ms)?r:best);
+        pause(true);time=active.start+point[0]/1000;
+      }
+      fitCamera();render();
+      ui("measured").scrollIntoView({block:"start"});
+    });
+    row.insertCell().append(button);
+    let flag=false,matched=false;
+    for(const {key} of columns){
+      const cell=row.insertCell(), path=test.paths[key];
+      if(!path){
+        cell.append(one("span","Unavailable","muted"));
+        continue;
+      }
+      if(key!=="ja"){
+        matched ||= path.beforeReady!=null&&control.beforeReady!=null;
+        if((path.beforeReady>0)!==(control.beforeReady>0)&&path.beforeReady!=null&&control.beforeReady!=null){
+          flag=true;
+          cell.className="changed";
+          cell.append(one("b",path.beforeReady?"Added damage":"Lost damage"));
+        }
+      }
+      if(path.beforeReady==null){
+        cell.append(one("span","Recovery unverified","muted"));
+      }else{
+        cell.append(one("span",path.beforeReady?path.beforeReady+" damage · "+path.first+" ms":"No damage"));
+        if(path.afterReady)cell.append(one("span","+"+path.afterReady+" after ready","muted"));
+        if(path.beforeReady&&path.firstMove)cell.append(one("code",path.firstMove));
+      }
+    }
+    comparable+=Number(matched);
+    changed+=Number(flag);
+  }
+  title.textContent="Server damage by target · "+comparable+(comparable===1?" matched setup":" matched setups")+" · "+changed+" with a different outcome";
+  viewport.append(table);
+  section.append(title,one("p","Choose a target to pause on the closest complete JA blade sample to first damage, or at mid-cut for a miss. Times start at attack input. Each cell covers one test up to the first ready command. A changed outcome means damage in one version and none in the other. The move is the server state when damage was recorded. Late damage appears separately."),viewport);
+}
 function serverPaths(p,initial=false){
   const cases=db.serverTraces?.[p.id]||[], select=ui("encounter");
   if(initial){
@@ -121,10 +193,13 @@ function serverPaths(p,initial=false){
       option.value=String(j);select.append(option);
     }
     select.disabled=cases.length<2;
+    encounterTable(p,cases);
   }
   const test=cases[Number(select.value)||0];
   ui("measured").hidden=!test;
   const enabled=!!test&&ui("recording").checked;
+  [...ui("receipts").querySelectorAll("button")].forEach((el,i)=>
+    el.setAttribute("aria-pressed",String(enabled&&i===select.selectedIndex)));
   select.hidden=!enabled;
   ui("traceInfo").hidden=!enabled;
   for(const s of subjects){
@@ -135,8 +210,10 @@ function serverPaths(p,initial=false){
     s.readout.className="measured"+(s.recorded?"":" absent");
     if(s.recorded){
       const r=s.recorded;
-      const label=r.first==null?"No damage":r.damage+" damage · first at "+r.first+" ms";
-      s.readout.textContent=label+" · "+r.points.length+" blade samples";
+      const damage=r.beforeReady??r.damage;
+      const label=!damage?"No damage":damage+" damage · first at "+r.first+" ms";
+      const late=r.afterReady?" · +"+r.afterReady+" after ready":"";
+      s.readout.textContent=label+late+" · "+r.points.length+" blade samples";
     }else s.readout.textContent="No matching server capture";
     if(s.bounds){
       s.bounds=s.clipBounds.slice();

@@ -3,6 +3,14 @@
 <title>NicJK · Saber review</title>
 <style>
 [hidden]{display:none!important}
+#receipts th code,#receipts td b,#receipts td span,#receipts td code{display:block}
+#receipts code{color:var(--muted);font-size:12px}
+#receipts td.changed{background:#332c1d}
+#receipts td.changed b{color:var(--accent);font-weight:550}
+#receipts td:first-child{width:30%}
+#receipts td button{font-size:12px;text-align:left;width:100%;padding:5px 8px;white-space:normal}
+#receipts td button[aria-pressed=true]{border-color:var(--teal);color:var(--teal)}
+#measured{scroll-margin:20px}
 #measured{margin:0 0 12px;gap:12px}
 .measured,#measured label{color:#f4c864;font-size:13px;font-weight:550}
 .measured.absent{color:var(--muted);font-weight:400}
@@ -90,6 +98,7 @@ footer{justify-content:space-between;margin-top:12px;font-size:12px;color:#97a9b
 <input type="range" id="progress" min="0" max="1" value=".45" step=".0001" aria-label="Seek through animation"><span class="mono" id="time"></span><select id="speed" aria-label="Playback speed"><option value=".125">0.125×</option><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1× real time</option><option value="1.5">1.5×</option></select></div>
 <section id="annotations"><div class="stack"><div id="decision"></div><div class="row"><button id="revise">Request correction</button><button id="clear">Clear choice</button><button id="keepstyle">Keep JA for rest of style</button></div></div>
 <label><textarea id="note" aria-label="Slot notes" placeholder="Optional notes about this stroke, its grip or the transition"></textarea></label></section>
+<details id="receipts" hidden></details>
 <details id="numbers" open><summary>Motion and timing</summary><div id="facts"></div></details>
 <details><summary>How to compare and save</summary>
 <p>Keep JA for rest of style marks only undecided slots. You can also apply that choice to every remaining style.</p>

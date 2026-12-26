@@ -344,3 +344,117 @@ timing columns to the CSV, including negative renderer contributions.
 An SVPROF line with the words “per frame” is a summary. Rechecking the
 earlier 16 matches gave 19,920 identical frames. The first detailed 24-bot
 run also has 1,040 matched frames and six distinct profile windows.
+
+## Timing, close contact and player prediction
+
+An instrumented 40 Hz two-client match used a JA player and a native
+fighter. The Strong DFA followed the 300 forward / 280 up launch with
+300 / 274. First and final client passes matched all 292 server commands
+through recovery for position, velocity, ground entity, saber move, style,
+weapon time and torso animation. The player landed **on the other fighter**
+at 385 ms. The attack returned to ready at 2337 ms. Use the clear-floor
+run for the unobstructed 760 ms flight.
+
+The legs disagreed on six commands on first prediction and four after
+replay, all during the return, from +1510 through +1576 ms. These are
+left/right foot-height poses while supported on player 1. The existing
+PM_FootSlopeTrace implementation has identical tokens in the pre-integration,
+current and OpenJK comparisons. This observation alone does not establish
+the cause. Preserve the stance-on-slopes feature pending a controlled
+comparison. The native player agreed on 910 of 913 acknowledgements
+during play. Six of 1,600 displayed samples used another clip and the
+largest position error was 2.888 units.
+
+Run `tests/rots/duel_flight.py SERVER CLIENT OUTPUT --actor 0` on these
+Pmove traces. Actor 1 can also be inspected. The CSV includes all first
+and last fields, including leg IDs. Adding `--exact` makes any missing
+or different command fail. The mixed sample deliberately fails this
+strict check. The normal report does not count missing samples as matches.
+
+The adjacent single-saber control set covered 16 keyboard cases. Late
+Medium and crouched Strong each had one 8 ms difference in the wait
+before attack input. Both match from the actual attack command to ready
+at 1248 and 2248 ms. With saber throw trained, both attack keys invoke
+the pull/throw path. Under a separate loadout with throw untrained,
+the three actual katas on the restored Obi binding matched the MP
+reference. Travel, in game units, and time to ready follow.
+
+| Kata | Old conversion | Restored | MP reference | Timer in all three |
+| --- | ---: | ---: | ---: | ---: |
+| Fast | 5.017 | 0 | 0 | 2800 ms |
+| Medium | 74.912 | 192.417 | 192.417 | 2752 ms |
+| Strong | 202.063 | 98.197 | 98.197 | 2400 ms |
+
+The 70-trial five-style baseline and the independent reference now match
+on every observed move path, clock and damage record. Of the 35 follow-up
+inputs, 29 entered another cut. Six Strong requests returned to ready as
+required. Do not count the incomplete first 245-pair attempt. Its offline
+bot timeout was shorter than the simulated schedule.
+
+In the 52-case 25 ms contact series, the older development pack with
+digest prefix `b7aa2629d5` lost three damaging contacts against stock
+(trials 23, 25 and 36). Pack `1eca931d3d` recovered 23 and 25. Trial 36
+is still the required live check on the later lower-left rising cuts.
+The independent timing control for the 18-case rising-cut test matched
+all 18 between the wall-clock and accelerated runs at the same simulated
+step. The original source tables and user decisions have not changed.
+
+## Paired motion audit
+
+The supplied conversion test for the simple `*_gb.bnm` naming convention
+accepts a match rate over 90%. The measured result is 36 of 39. For
+each fourth tick it compares the leading partner marker to the reacting
+body's first bone, using the Anakin rig on both sides. The medians above
+one source unit are Grievous saber-lock break (15.856), Dooku knockdown
+(3.759) and Dooku launch (2.886). These are source-pose diagnostics.
+
+* With the original bindings at every tick, the Grievous lead marker
+  matches the standard human reaction to a median 0.391 units. The marker
+  from the Grievous reaction matches the human lead to 0.048. Comparing
+  two Grievous roles is a different check. No Grievous-specific break
+  appeared among the indexed original lock-break recordings.
+* Offsetting Dooku's two reacting poses by two ticks reduces the full-rate
+  median to 0.316 and 0.203. All six original Dooku captures instead show
+  both slots at equal frame numbers throughout 758 overlapping ticks.
+  Read the pair_Dooku X, XX, Y, YY, behind and blocked grab trials.
+  Do not change the animation clock on this evidence.
+* Keep these findings separate from the live scene failures. The 36
+  two-actor A2 and C scenarios do not play either Dooku throw or a
+  Grievous-specific break. Do not equate a threshold test with exact
+  paired placement. When reproducing the Dooku knockdown check the grab
+  handoff first. At tick 61 the recorded victim is still in Grab_GR,
+  while the replay has already entered the next sequence. At tick 92
+  the victim's heading differs by about 30 degrees. This remains open.
+
+## Directional input checks and damage receipts
+
+The 70-trial checks now require every exposed cut and follow-up exactly
+once, the opening direction, defender commands and both actual paths and
+clocks. The 245-pair grid uses the same checks. Every follow-up needs a
+real second input, even when Strong must return to ready. The 70 cases
+passed on both the independent MP reference and the current JA baseline.
+The optional `style_probe.py --targets` check expects each eligible slot
+at seven exposed locations, followed by auto defense, block and an attack.
+It verifies the defender's recorded commands against the expected inputs. Interrupted attacks are possible in those last three tests.
+
+The single-stroke review includes a per-target comparison. It joins
+only captured motions with matching frame bytes, blade, test location,
+equipment and guard setup. The first ready command starts a separate
+interval for incidental damage. A late point cannot turn a missed attack
+into a success. Missing recovery stays unknown. The CSV output from
+`rots_core.ja_contacts` is `damage-by-take.csv`. The table and chart are
+evidence beside the decision manifest. They never select a replacement.
+
+The earlier 14-slot comparison has 21 eligible control cases and 16
+matching development takes. Fifteen preserve the hit-or-miss outcome and
+one loses damage. This is coverage of the available samples, not equal
+damage. In two exposed rising-cut tests the old candidate dealt 10 versus
+35 at 448 ms and zero versus 24 at 440 ms. The latter is trial 36.
+The revised table opened and selected both layouts in the offline
+viewer. All 14 slot views fit a 390-pixel viewport. All 81 probe tests
+and the eight contact-overlay unit tests passed.
+
+This branch does not allocate player EF2_NOT_USED_1 or any new wire
+fields. Check the per-frame JA style restrictions when combining it
+with the separate Desann/Tavion branch. Native fighter style is a
+placeholder and its saber state must remain under native control.

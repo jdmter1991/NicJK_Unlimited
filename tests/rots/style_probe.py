@@ -5,6 +5,7 @@ from which its enumerations came. The catalog is only used to check the path
 expected by the review. Gameplay results come exclusively from the capture.
 """
 import argparse
+from bisect import bisect_left
 import collections
 import csv
 import itertools
@@ -17,6 +18,44 @@ import re
 DIRECTIONS = ('T__B_', 'TR_BL', '_R__L', 'BR_TL', 'BL_TR', '_L__R', 'TL_BR')
 FOLLOW = (4, 2, 5, 0, 6, 1, 3)
 KEYS = dict(zip(DIRECTIONS, ((1, 0), (1, -1), (0, -1), (-1, -1), (-1, 1), (0, 1), (1, 1))))
+
+
+TARGETS = ((40, 5, 0), (54, 0, 0), (56, -11, 0), (56, 11, 0), (64, 0, 0), (72, 0, 0),
+           (85, 0, 0), (55, 0, 1), (55, 0, 2), (55, 0, 3))
+
+
+def target_input(guard, nearby):
+    """Check the target around the same command time as the opening attack."""
+    if not nearby or guard not in range(4):
+        return False
+    if any(native for _, native in nearby):
+        return False
+    attack = any(buttons & 1 for buttons, _ in nearby)
+    block = any(buttons & 65536 for buttons, _ in nearby)
+    return attack == (guard == 3) and block == (guard == 2)
+
+
+def complete_trial(r):
+    """An uninterrupted, grounded JA cut or one of its legal follow-ups."""
+    return (r['emitted'] and r['complete_blades'] and r['ready_ms']
+            and not r['native'] and not r['has_jump'] and 0 <= r['setup_error'] <= .5
+            and r['start_input'] and r['target_input'] and r['motions_match'] and r['timings_match']
+            and r['received_second'] == r['expected_second']
+            and (r['kind'] != 'follow' or (r['follow_commands'] and not r['damage'])))
+
+
+def target_errors(catalog, trials):
+    """The seven exposed layouts must complete. Guarded attacks may be interrupted."""
+    want = {(s['id'], *layout) for s in catalog['slots'] if any(c['eligible'] for c in s['candidates'])
+            for layout in TARGETS}
+    actual = {(r['slot'], r['dx'], r['dy'], r['guard']) for r in trials}
+    if not want or len(trials) != len(want) or actual != want:
+        yield 'incomplete or duplicate target layouts'
+    for r in trials:
+        if (r['kind'] != 'contact' or not r['target_input'] or not r['start_input']
+                or not 0 <= r['setup_error'] <= .5 or r['native'] or r['has_jump']
+                or not r['guard'] and not complete_trial(r)):
+            yield f"trial {r['trial']} check commands, setup and unguarded path"
 
 
 def rows(path):
@@ -83,7 +122,13 @@ def follow_input(attack, follow):
 
 def observed(path, root, catalog, samples, trials=None):
     anims, moves = vocabulary(root)
-    commands = {int(r['t']): r for r in rows(path / 'flight-server.csv') if r['id'] == '0'}
+    commands, defenders = {}, {}
+    for r in rows(path / 'flight-server.csv'):
+        if r['id'] == '0':
+            commands[int(r['t'])] = r
+        elif r['id'] == '1':
+            defenders[int(r['t'])] = int(r['buttons']), int(r['native'])
+    times, others = sorted(commands), sorted(defenders)
     blades = collections.defaultdict(list)
     for r in rows(path / 'blade.csv'):
         if all(r.get(key) == '0' for key in ('id', 'saber', 'blade', 'interp')):
@@ -116,7 +161,13 @@ def observed(path, root, catalog, samples, trials=None):
         first = int(case['t'])
         ready = int(case['ready_ms']) if case['ready_ms'] else None
         until = first + (ready or 3120)
-        observed = [r for t, r in commands.items() if first <= t < until]
+        observed = [commands[t] for t in times[bisect_left(times, first):bisect_left(times, until)]]
+        nearby = [defenders[t] for t in others[bisect_left(others, first - 90):bisect_left(others, first + 90)]]
+        opened = commands.get(first)
+        guard = int(case.get('guard', -1))
+        f, r = KEYS[suffix]
+        initial = bool(opened and int(opened['buttons']) & 1 and int(opened['f']) == 127 * f
+                       and int(opened['r']) == 127 * r and int(opened['style']) == int(slot[6]))
         if not observed:
             raise ValueError(f'No samples for {n} in {path.name}')
         runs = [list(g) for k, g in itertools.groupby(observed, key=lambda x: x['mv'])]
@@ -150,7 +201,8 @@ def observed(path, root, catalog, samples, trials=None):
                    command_count=len(observed), start_ms=first, ready_ms=ready,
                    emitted=len(attack), complete_blades=valid, other_blades=skipped,
                    dx=int(case['dx']), dy=int(case['dy']), setup_error=float(case['setup_distance_error']),
-                   target_weapon=int(case['target_weapon']), guard=int(case.get('guard', -1)),
+                   target_weapon=int(case['target_weapon']), guard=guard,
+                   start_input=initial, target_input=target_input(guard, nearby),
                    first_hit_ms=case['first_hit_ms'],
                    last_hit_ms=damage[-1][0] if damage else '', damage=int(case['total']),
                    hits=damage, received_second=second_cut(route, suffix, follow),
@@ -176,12 +228,13 @@ def main():
     parser.add_argument('catalog', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('captures', nargs='+', type=Path)
-    parser.add_argument('--require', action='store_true', help='require all 70 trials and initial attacks')
-    parser.add_argument('--grid', action='store_true',
-                        help='require all ordered pairs for five styles, exact timers and transitions')
+    required = parser.add_mutually_exclusive_group()
+    required.add_argument('--require', action='store_true', help='require all 70 trials, commands, paths and timers')
+    required.add_argument('--grid', action='store_true',
+                          help='require all ordered pairs for five styles, exact timers and transitions')
+    required.add_argument('--targets', action='store_true',
+                          help='require all ten target layouts for every slot with an eligible take')
     args = parser.parse_args()
-    if args.grid and args.require:
-        parser.error('Choose the 70-trial schedule or the full grid')
     args.output.mkdir(parents=True, exist_ok=True)
     catalog = json.loads(args.catalog.read_text(encoding='utf-8-sig'))
     cases, samples, errors = [], [], []
@@ -192,21 +245,21 @@ def main():
               sum(r['timings_match'] for r in captured), 'clocks,',
               sum(r['received_second'] for r in captured), 'follow-up cuts')
         if args.require:
-            if len(captured) != 70 or len({(r['slot'], r['kind']) for r in captured}) != 70:
+            want = {(f"BOTH_A{s}_{d}", k) for s in range(1, 6) for d in DIRECTIONS for k in ('contact', 'follow')}
+            if len(captured) != len(want) or {(r["slot"], r["kind"]) for r in captured} != want:
                 errors.append(f'{path.name} incomplete coverage')
             for r in captured:
-                if not r['emitted'] or not r['complete_blades'] or not r['ready_ms'] or r['native'] or r['has_jump']:
+                if not complete_trial(r):
                     errors.append(f"{path.name} trial {r['trial']} incomplete or unexpected action")
         if args.grid:
             want = {(f"BOTH_A{s}_{d}", f) for s in range(1, 6) for d in DIRECTIONS for f in DIRECTIONS}
             if len(captured) != len(want) or {(r["slot"], r["follow"]) for r in captured} != want:
                 errors.append(f"{path.name} incomplete pair grid")
             for r in captured:
-                if (r['kind'] != 'follow' or not r['follow_commands'] or not r['ready_ms']
-                        or r['native'] or r['has_jump'] or r['damage'] or r['setup_error'] > .5
-                        or r['received_second'] != r['expected_second']
-                        or not r['motions_match'] or not r['timings_match']):
+                if r['kind'] != 'follow' or not complete_trial(r):
                     errors.append(f"{path.name} trial {r['trial']} check input, route and timers")
+        if args.targets:
+            errors.extend(f'{path.name} {error}' for error in target_errors(catalog, captured))
         cases.extend(captured)
     write(args.output / 'styles.csv', cases)
     write(args.output / 'blade-poses.csv', samples)

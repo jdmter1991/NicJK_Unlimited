@@ -59,6 +59,34 @@ class Trace(unittest.TestCase):
         no_hit = contacts.capture(stroke(damage="0", hits="[]", first_hit_ms=""), [sample(), sample(24)], 299)
         self.assertIsNone(no_hit["first"])
 
+    def test_idle_contacts_do_not_count_as_attacks(self):
+        times = [0, 256, 560]
+        route = ["start", "stroke", "return"]
+        self.assertEqual(contacts.outcomes(times, route, [[1136, 1, 3]], 1136),
+                         dict(beforeReady=0, afterReady=1, firstMove=None))
+        self.assertEqual(contacts.outcomes(times, route, [[560, 4, 3], [560, 2, 3], [1400, 1, 3]], 1136),
+                         dict(beforeReady=6, afterReady=1, firstMove="return"))
+        self.assertEqual(contacts.outcomes(times, route, [[256, 24, 3]], 1136)["firstMove"], "stroke")
+        self.assertIsNone(contacts.outcomes(times, route, [], None)["beforeReady"])
+        for t, hits in (([0, 256, 200], []), (times, [[200, 3, 3], [120, 1, 3]]),
+                        (times, [[-2, 1, 3]]), (times, [[400, 0, 3]]), ([0, 256], [])):
+            with self.assertRaises(ValueError):
+                contacts.outcomes(t, route, hits, 1136)
+
+    def test_receipt_comparisons_have_equal_coverage(self):
+        def hit(ms, amount):
+            return contacts.capture(stroke(damage=str(amount), first_hit_ms=str(ms),
+                                           hits=f"[[{ms},{amount},3]]"), [sample(), sample(24)], 299)
+        item = dict(id="cut", candidates=[dict(source=name, packedSha256=name) for name in ("a", "b", "c")])
+        case = dict(trial=36, control="JA", forward=56, left=-11, guard=0, target=3,
+                    paths={"ja": hit(440, 24), "a": hit(1150, 1), "b": hit(464, 6)})
+        rows = list(contacts.receipt_rows(dict(slots=[item]), {"cut": [case]}))
+        self.assertEqual([r["source"] for r in rows], ["cut", "a", "b"])
+        self.assertEqual([r["hit_or_miss_change"] for r in rows], ["", "lost", "unchanged"])
+        self.assertIsNone(rows[1]["first_before_ready_ms"])
+        self.assertEqual(rows[1]["after_ready"], 1)
+        self.assertEqual(rows[2]["first_move"], "LS_A_BL2TR")
+
     def test_only_exact_candidate_pose_and_clock(self):
         model = SimpleNamespace(packed=np.arange(63, dtype=np.uint16).reshape(3, 3, 7))
         digest = ja_library.sha(model.packed[1:].astype("<u2").tobytes())
