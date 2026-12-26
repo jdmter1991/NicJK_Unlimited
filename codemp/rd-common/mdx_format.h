@@ -57,6 +57,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 //
 #define G2BONEFLAG_ALWAYSXFORM	0x00000001
 #define G2BONEFLAG_TURNATJOINT	0x00000100	// NicJK: between two frames the bone turns about its joint (g2_bonemix.h)
+#define G2BONEFLAG_TURNFROM		0x00000200	// NicJK: upper 16 bits give first frame using joint interpolation
 
 // same thing but for surfaces...  (Carcass will only generate 1st 2 flags, others are ingame
 //

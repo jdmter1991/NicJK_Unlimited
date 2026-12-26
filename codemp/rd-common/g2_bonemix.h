@@ -13,7 +13,10 @@ terms of the GNU General Public License version 2.
 // so between two frames of a fast move the bones shrink and leave their joints: a saber blade of "Revenge of the Sith" at 30
 // frames a second is 7 units off as a rule and 44 at worst. A skeleton whose bones carry G2BONEFLAG_TURNATJOINT is mixed as it
 // moved: the joint goes straight from place to place and the bone turns about it (0.01 units off, 0.11 at worst).
-// All other skeletons are mixed as they always were.
+// G2BONEFLAG_TURNFROM opts a bone into the same interpolation only for an
+// appended set of frames. The destination animation decides how to enter it.
+// Stock frames retain their original saber sweeps, including during blends.
+// Unmarked bones and native TURNATJOINT rigs retain their previous behavior.
 
 #pragma once
 
@@ -21,12 +24,20 @@ terms of the GNU General Public License version 2.
 #include "rd-common/mdx_format.h"
 
 // the skeleton entry of a bone that is mixed about its joint, else NULL
-static inline const mdxaSkel_t *G2_TurnsAtJoint( const mdxaHeader_t *header, int bone )
+static inline const mdxaSkel_t *G2_TurnsAtJoint( const mdxaHeader_t *header, int bone, int frame )
 {
 	const mdxaSkelOffsets_t	*offsets = (const mdxaSkelOffsets_t *)( (const byte *)header + sizeof( mdxaHeader_t ) );
 	const mdxaSkel_t		*skel = (const mdxaSkel_t *)( (const byte *)offsets + offsets->offsets[bone] );
 
-	return ( skel->flags & G2BONEFLAG_TURNATJOINT ) ? skel : NULL;
+	if ( skel->flags & G2BONEFLAG_TURNATJOINT )
+		return skel;
+	if ( skel->flags & G2BONEFLAG_TURNFROM )
+	{
+		const int first = (int)( skel->flags >> 16 );
+		if ( first > 0 && frame >= first )
+			return skel;
+	}
+	return NULL;
 }
 
 static inline void G2_BoneTurn( const mdxaBone_t *bone, float q[4] )

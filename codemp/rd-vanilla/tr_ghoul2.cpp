@@ -1619,7 +1619,7 @@ void G2_TransformBone (int child,CBoneCache &BC)
 
 	// decide where the transformed bone is going
 
-	const mdxaSkel_t *atJoint = G2_TurnsAtJoint(BC.header, child);	// NicJK: mixed about its joint
+	const mdxaSkel_t *atJoint = G2_TurnsAtJoint(BC.header, child, TB.currentFrame);	// NicJK: mixed about its joint
 
 	// are we blending with another frame of anim?
 	if (TB.blendMode)

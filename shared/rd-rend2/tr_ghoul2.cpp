@@ -1730,7 +1730,7 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 	// lerp this bone - use the temp space on the ref entity to put the bone
 	// transforms into
 #ifndef REND2_SP
-	const mdxaSkel_t *atJoint = G2_TurnsAtJoint(BC.header, child);	// NicJK: mixed about its joint
+	const mdxaSkel_t *atJoint = G2_TurnsAtJoint(BC.header, child, TB.currentFrame);	// NicJK: mixed about its joint
 #endif
   	if ( !TB.backlerp )
   	{

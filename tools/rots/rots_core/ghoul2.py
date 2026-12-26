@@ -134,6 +134,76 @@ def _pool(rows):
 
 
 # ------------------------------------------------------------------------------------------------------------ skeletons
+# G2BONEFLAG_TURNFROM. Older clients ignore this new bit and keep JA's
+# matrix interpolation. The upper 16 bits are the first frame in the new set.
+TURN_FROM = 0x200
+
+
+def joint_suffix(flags, first):
+    """Preserve stock flags and restrict joint interpolation to the appended range."""
+    if not 0 < first < 65536 or flags & ~(TURN_AT_JOINT | 1):
+        raise ValueError("Invalid joint interpolation range or existing flag")
+    return (flags & ~TURN_AT_JOINT) | TURN_FROM | (first << 16)
+
+
+def _joint_mix(a, b, weight, base):
+    """Turn about each bone's bind joint, following G2_MixAtJoint."""
+    w = weight[:, None, None]
+    qa, qb = (quaternions(v[..., :3]) for v in (a, b))
+    dot = np.sum(qa * qb, axis=-1, keepdims=True)
+    qb = np.where(dot < 0, -qb, qb)
+    ang = np.arccos(np.minimum(1, abs(dot)))
+    den = np.maximum(1e-12, np.sin(ang))
+    wa = np.where(abs(dot) < .999, np.sin((1 - w) * ang) / den, 1 - w)
+    wb = np.where(abs(dot) < .999, np.sin(w * ang) / den, w)
+    q = qa * wa + qb * wb
+    turn = _rotations(q / np.linalg.norm(q, axis=-1, keepdims=True))
+    place = (1 - w) * multiply(a, base)[..., 3] + w * multiply(b, base)[..., 3]
+    return np.concatenate([turn, place[..., None] - turn @ base[..., 3:]], axis=-1)
+
+
+def sampled_pose(model, frames, tracked=None):
+    """Ghoul2 pose between consecutive keys in one clip, before cross-fading.
+
+    Return the skin transforms of the requested bones in the requested order.
+    Use the original local-matrix mix on JA spans. The full parent chain
+    matters even when only a hand and a foot are requested.
+    """
+    if tracked is None:
+        tracked = range(len(model.names))
+    use = set(tracked)
+    for i in tracked:
+        while model.parents[i] != -1:
+            i = model.parents[i]
+            use.add(i)
+    order = sorted(use)
+    index = {n: i for i, n in enumerate(order)}
+    parents = np.array([index.get(model.parents[i], -1) for i in order])
+    rows = np.asarray(frames, dtype=float)
+    if (rows.ndim != 1 or not np.isfinite(rows).all() or
+            np.any(rows < 0) or np.any(rows > len(model.packed) - 1)):
+        raise ValueError("Invalid fractional GLA frame")
+    first = np.floor(rows).astype(int)
+    a = unpack(model.packed[first[:, None], order])
+    between = np.flatnonzero(rows != first)
+    if len(between):
+        key = first[between]
+        part = rows[between] - key
+        w = part[:, None, None, None]
+        start, end = a[between], unpack(model.packed[key[:, None] + 1, order])
+        flags = np.asarray(model.flags, dtype=np.uint32)[order]
+        minimum = flags >> 16
+        joint = ((flags & TURN_AT_JOINT) != 0) | (((flags & TURN_FROM) != 0) &
+                 (minimum > 0) & (key[:, None] >= minimum))
+        a[between] = (1 - w) * start + w * end
+        if joint.any():
+            rotated = _joint_mix(start, end, part, model.base[order])
+            a[between] = np.where(joint[..., None, None], rotated, a[between])
+    for bones in steps(parents)[1:]:
+        a[:, bones] = multiply(a[:, parents[bones]], a[:, bones])
+    return a[:, [index[i] for i in tracked]]
+
+
 class SkeletonFile:
     """names, parents, flags, base [bones, 3, 4], packed [frames, bones, 7] u16, scale, name (path without .gla)"""
 
