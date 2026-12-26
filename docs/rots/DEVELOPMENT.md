@@ -473,3 +473,10 @@ python -m rots_core.ja_focus REVIEW REPORT/styles.csv FOCUS CONTROL PRIMARY ALTE
 Open the focused HTML locally. Retain its own catalog and exported choices together. The catalog hash is deliberately different from the five-style review. Rejected and pending takes cannot be imported as approvals. The guard here is a review filter. It never changes combat rules. Each selectable take must preserve hit or miss in all ten measured layouts. Damage and timing are separate checks. Trial rows include interrupted attacks even when fewer than two complete samples prevent drawing a blade trace.
 
 In the first pass, 170 target layouts ran on each of three builds. Of 510 trials, 431 followed the expected route and timing. For Yellow and Tavion the focused report compares 16 takes across 160 encounters. Seven takes in four slots preserved the ten binary outcomes. Nine need work, including two unguarded misses on Tavion left to right. These observations apply to the measured layouts. They are not a claim of identical collision on every model.
+
+
+## JA_AnimForge and independent playback
+
+The latest direction supersedes the earlier requirement to fit every candidate into a JA cut timer. Preserve an uncut source and its original speed by default. JA timing is an optional comparison. Longer proposals may remain longer. Keep decisions per destination moveset, independent of style and donor. Use [JA_AnimForge](JA_AnimForge.md) for the picker, conversion and decision workflow. Earlier constrained studies are available as explicit excerpts. Their hit comparisons are not evidence of full donor gameplay.
+
+In the first portable shortlist 31 fitted takes refer to 26 full sources. Across those 2,139 ticks both full-motion panes reached the final source frame. The JA start, cut and recovery timers matched each of 431 uninterrupted trial records. A live playback check verified separate loops and pausing only one pane. Export and import preserved the same slot on two separate destinations with different decisions. The new duration belongs to the proposal. Movement, blade activation, recovery and hit windows need a fresh in-game test for each accepted full move.
