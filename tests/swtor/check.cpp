@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -337,6 +338,50 @@ static void TestStatus() {
 	CHECK( cache.empty() );
 }
 
+namespace Notices {
+struct Map { std::set<std::string> told; unsigned missingSpecs = 0; } map, *world = nullptr;
+struct Setting { int integer; } strict, developer, *cl_swtorfxStrict = &strict, *com_developer = &developer;
+static std::vector<std::string> output;
+static void Com_Printf( const char *format, ... ) {
+	char buffer[256];
+	va_list ap;
+	va_start( ap, format );
+	std::vsnprintf( buffer, sizeof( buffer ), format, ap );
+	va_end( ap );
+	output.emplace_back( buffer );
+}
+#define S_COLOR_RED "^1"
+#define S_COLOR_YELLOW "^3"
+#include <notices.inc>
+#undef S_COLOR_RED
+#undef S_COLOR_YELLOW
+
+static void Test() {
+	ListMissingSpecs();
+	CHECK( output.size() == 1 && output[0].find( " 0 missing" ) != std::string::npos );
+	world = &map;
+	for ( int i = 0; i < 4; ++i ) {
+		map = {};
+		output.clear();
+		strict.integer = i & 1;
+		developer.integer = i & 2;
+		for ( int j = 0; j < 20; ++j ) {
+			const auto path = "missing " + std::to_string( j ) + ".fxspec";
+			Tell( path );
+			Tell( path );
+		}
+		CHECK( map.missingSpecs == 20 && output.size() == ( i ? 20u : 4u ) );
+		CHECK( i || output.back().find( "swtorfx_info --missing" ) != std::string::npos );
+		Tell( "missing sound.wav" );
+		CHECK( map.missingSpecs == 20 && output.back().find( "sound.wav" ) != std::string::npos );
+		output.clear();
+		ListMissingSpecs();
+		CHECK( output.size() == 21 && output.back().find( " 20 missing" ) != std::string::npos );
+		CHECK( std::set<std::string>( output.begin(), output.end() ).size() == 21 );
+	}
+}
+} // namespace Notices
+
 namespace Projection {
 using byte = unsigned char;
 using vec3_t = float[3];
@@ -415,6 +460,7 @@ static void Test() {
 int main() {
 	TestPose();
 	Projection::Test();
+	Notices::Test();
 	TestCastNames();
 	Loading::Test();
 	TestStatus();

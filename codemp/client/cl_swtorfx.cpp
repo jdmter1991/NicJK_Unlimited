@@ -278,6 +278,7 @@ struct World {
 	std::vector<swfx::Noise> noises;
 	int					heard;								// the client frame in which the sounds were last looked after
 	std::set<std::string> told;
+	unsigned missingSpecs = 0;
 	size_t				problems;							// of the library, already told
 	int					serial;
 	swfx::DrawList		list;
@@ -316,10 +317,29 @@ static double	costDraw, costPose;
 static int		costFrame;
 static bool S_Started( void ) { return Cvar_VariableIntegerValue( "s_initsound" ) != 0; }
 
+static bool MissingSpec( const std::string &what ) {
+	return what.size() >= 15 && !what.compare( 0, 8, "missing " ) && !what.compare( what.size() - 7, 7, ".fxspec" );
+}
+
 static void Tell( const std::string &what ) {
 	if ( world->told.insert( what ).second ) {
+		// An optional pack may be absent. Keep the complete list for diagnosis and strict mode.
+		if ( MissingSpec( what ) && ++world->missingSpecs > 3 && !cl_swtorfxStrict->integer && !com_developer->integer ) {
+			if ( world->missingSpecs == 4 )
+				Com_Printf( S_COLOR_YELLOW "SWTORFX: More effect files are missing. Check the effect pack or run swtorfx_info --missing for the list.\n" );
+			return;
+		}
 		Com_Printf( cl_swtorfxStrict->integer ? S_COLOR_RED "SWTORFX: %s\n" : S_COLOR_YELLOW "SWTORFX: %s\n", what.c_str() );
 	}
+}
+
+static void ListMissingSpecs( void ) {
+	if ( world ) {
+		for ( const std::string &problem : world->told ) {
+			if ( MissingSpec( problem ) ) Com_Printf( "SWTORFX: %s\n", problem.c_str() );
+		}
+	}
+	Com_Printf( "SWTORFX: %u missing FXSpec files on this map.\n", world ? world->missingSpecs : 0u );
 }
 
 static void TellProblems( void ) {
@@ -1600,8 +1620,13 @@ static void List_f( void ) {
 }
 
 static void Info_f( void ) {
+	if ( Cmd_Argc() == 2 && !Q_stricmp( Cmd_Argv( 1 ), "--missing" ) ) {
+		ListMissingSpecs();
+		return;
+	}
 	if ( Cmd_Argc() < 2 ) {
 		if ( !world ) { Com_Printf( "No SWTOR effect has been used on this map.\n" ); return; }
+		if ( world->missingSpecs ) Com_Printf( "SWTORFX: %u missing FXSpec files. Use swtorfx_info --missing for details.\n", world->missingSpecs );
 		Com_Printf( "SWTORFX created %u retired %u meshes %d figures %d poses %d empty %d peak pose %d bytes/%d blocks %s %s\n",
 			world->created, world->retired, (int)world->list.meshes.size(), (int)world->figures.size(), (int)world->poses,
 			(int)world->emptySurfaces, (int)world->peakBytes, (int)world->peakBlocks, world->peakModel.c_str(), world->peakEffect.c_str() );
@@ -1659,7 +1684,7 @@ void CL_SwtorFx_Init( void ) {
 	cl_swtorfxSource = Cvar_Get( "cl_swtorfxSource", "0", CVAR_TEMP, "Use .fxspec files where there is a compiled one too" );
 	cl_swtorfxReadAhead = Cvar_Get( "cl_swtorfxReadAhead", "1", CVAR_ARCHIVE, "Read packed SWTOR effects sequentially on slow map loads" );
 	Cmd_AddCommand( "swtorfx_list", List_f, "Lists the installed SWTOR effects: swtorfx_list [part of the name]" );
-	Cmd_AddCommand( "swtorfx_info", Info_f, "Shows what plays, or the parts of one effect: swtorfx_info [effect]" );
+	Cmd_AddCommand( "swtorfx_info", Info_f, "Shows what plays, or the parts of one effect: swtorfx_info [effect | --missing]" );
 	Cmd_AddCommand( "swtorfx_reload", Reload_f, "Forgets all loaded SWTOR effects" );
 }
 

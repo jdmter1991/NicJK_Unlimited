@@ -41,6 +41,7 @@ def main():
             "static inline swfx::Vec3 operator*(", "static inline float Dot(", "static byte Byte(",
         )
         snippets = {
+            "notices.inc": section(client, "static bool MissingSpec(", "static void TellProblems("),
             "project.inc": b"".join(section(client, key, "\n") + b"\n" for key in helpers)
             + section(client, "static void Lay(", "// On the models of its own effect:"),
             "files.inc": files.replace(b"std::chrono::steady_clock", b"TestClock"),
