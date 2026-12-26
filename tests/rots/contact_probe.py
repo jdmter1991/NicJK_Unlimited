@@ -51,24 +51,33 @@ def turn(point, yaw):
     return x * c - y * s, x * s + y * c, z
 
 
-def segment_distance(a, b, point):
-    v = sub(b, a)
-    t = dot(sub(point, a), v) / max(dot(v, v), 1e-12)
-    return math.dist(add(a, v, min(1.0, max(0.0, t))), point)
-
-
 def segment_stats(a, b, base, tip, radius):
     segment = sub(b, a)
     visible = sub(tip, base)
     alignment = dot(axis(segment), axis(visible))
-    error = max(segment_distance(a, b, base), segment_distance(a, b, tip))
+    direction = axis(segment)
+    length = math.hypot(*segment)
+    # Axial distance beyond the ends, perpendicular distance to the
+    # infinite line, and the part outside the rounded capsule differ.
+    def measure(point):
+        delta = sub(point, a)
+        u = dot(delta, direction)
+        axial = max(-u, u - length, 0.0)
+        lateral = math.hypot(*add(delta, direction, -u))
+        distance = math.hypot(axial, lateral)
+        return axial, lateral, distance
+
+    ba, bl, bd = measure(base)
+    ta, tl, td = measure(tip)
+    error = max(bd, td)
     return dict(angle=math.degrees(math.acos(min(1.0, max(-1.0, alignment)))),
                 base=math.dist(base, a), tip=math.dist(tip, b),
                 drawn_length=math.dist(base, tip), track_length=math.dist(a, b),
                 length_gap=math.dist(a, b) - math.dist(base, tip),
                 offset=error, radius=radius, outside=max(error - radius, 0.0),
-                lateral=max(math.hypot(*sub(d, tuple(dot(d, v) * k for k in v)))
-                            for v in (axis(segment),) for d in (sub(base, a), sub(tip, b))))
+                lateral=max(bl, tl), base_axial=ba, base_lateral=bl,
+                base_outside=max(bd - radius, 0.0), tip_axial=ta, tip_lateral=tl,
+                tip_outside=max(td - radius, 0.0))
 
 
 def percentiles(values):
@@ -193,7 +202,7 @@ def index(folder):
                     centered_tip=centered["tip"], centered_lateral=centered["lateral"])
         data["collision"] = ""
         data["row_id"] = int(c["id"])
-        for key in ("angle", "base", "tip", "lateral", "offset", "outside", "radius", "track_length"):
+        for key in values:
             data["actual_" + key] = None
         match = matching(contacts, (c["id"], c["hand"], c["slot"]), int(c["t"]))
         if match:
@@ -219,6 +228,8 @@ def analyze(folder):
                 "origin_yaw dir_norm shift centered_base centered_tip centered_lateral actual_angle "
                 "actual_base actual_tip actual_lateral actual_offset actual_outside actual_radius "
                 "actual_track_length").split()
+    measures += [prefix + end + "_" + metric for prefix in ("", "actual_")
+                 for end in ("base", "tip") for metric in ("axial", "lateral", "outside")]
     def grouped(by):
         groups = defaultdict(list)
         for row in records:

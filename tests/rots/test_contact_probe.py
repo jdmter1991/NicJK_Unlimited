@@ -16,6 +16,18 @@ def bracket(x, y, end=117):
 
 
 class Geometry(unittest.TestCase):
+    def test_capsule_geometry_separates_axial_and_lateral_error(self):
+        d = segment_stats((0, 0, 0), (0, 10, 0), (0, -2, 0), (3, 14, 0), 4.5)
+        self.assertEqual((d["tip_axial"], d["tip_lateral"], d["tip_outside"]), (4, 3, .5))
+        self.assertEqual((d["base_axial"], d["base_lateral"], d["base_outside"]), (2, 0, 0))
+        self.assertEqual(d["outside"], .5)
+
+    def test_reversed_endpoints_have_the_same_capsule(self):
+        d = segment_stats((2, 0, 0), (2, 10, 0), (2, 11, 0), (2, -2, 0), 1)
+        self.assertEqual(d["angle"], 180)
+        self.assertEqual((d["tip_axial"], d["base_axial"]), (2, 1))
+        self.assertEqual(d["outside"], 1)
+
     def test_intermediate_chord_uses_next_radius(self):
         data = bracket(blade(0, fresh="1"), blade(17, radius="10"))
         self.assertEqual(matching(data, "a", 100), ((0, 0, 7), (0, 15, 7), 7, "exact"))
