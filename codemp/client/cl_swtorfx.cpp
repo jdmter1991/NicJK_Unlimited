@@ -1201,11 +1201,11 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 	// Keep simulation, attachment requests and reserved mesh/particle draws intact.
 	// Do not shade geometry that cannot be submitted in this view.
 	if ( Left() <= 0 ) { ++world->skippedLayers; return; }
-	enum { MOST = 12 };
+	enum { MOST = 12, INSIDE = 1, FRONT = 2, PLACED = 4 };
 	static std::vector<polyVert_t> lit, piles[MOST + 1];
 	static std::vector<float>	colors;								// may be brighter than a vertex can be
-	static std::vector<char>	seen;								// -1: not worked out yet in this pass
-	static std::vector<char>	near;								// 1: it lies in one of the boxes; 2: its toEye is worked out
+	static std::vector<signed char> seen;								// -1: not worked out yet in this pass
+	static std::vector<byte>	flags;
 	static std::vector<float>	others;								// the layer that is not drawn itself, for all passes
 	static std::vector<size_t>	facing;								// the first corner of each piece that can be seen, with its number
 	static std::vector<std::pair<size_t, int> > shown;				// the first point and the points of the pieces that are drawn
@@ -1213,33 +1213,34 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 	const swfx::Small			*small[2] = { NULL, NULL };
 
 	if ( s.layers == 2 && s.join != 'a' ) for ( int k = 0; k < 2; k++ ) small[k] = SmallOf( s.layer[k].image );
-	// most of a body looks away or lies outside: only the corners of pieces that may be seen are worked out
-	near.resize( spots.size() );
-	for ( size_t i = 0; i < spots.size(); i++ ) near[i] = s.Holds( spots[i].p );
+	// Adjacent triangles share corners. Test each vertex once and reuse its lifted position across passes.
+	flags.resize( spots.size() );
+	for ( size_t i = 0; i < spots.size(); i++ ) {
+		const swfx::Spot &x = spots[i];
+		flags[i] = s.Holds( x.p ) ? INSIDE : 0;
+		if ( !bothSides && Dot( x.normal, eye - x.p ) > 0 ) flags[i] |= FRONT;
+	}
 	facing.clear();
 	for ( size_t i = 0, first = 0; i < pieces; i++ ) {
 		const int		n = counts ? counts[i] : 3;
 		const size_t	at = first;
-		bool			any = false, front = bothSides;
+		int				mask = bothSides ? FRONT : 0;
 		first += n;
 		if ( n > MOST ) continue;
-		for ( int q = 0; q < n; q++ ) any |= near[corners ? corners[at + q] : at + q] != 0;
-		if ( !any ) continue;
-		for ( int q = 0; q < n && !front; q++ ) {
-			const swfx::Spot &x = spots[corners ? corners[at + q] : at + q];
-			front = Dot( x.normal, eye - x.p ) > 0;
-		}
-		if ( front ) facing.push_back( at * ( MOST + 1 ) + n );
+		// Different vertices can establish the two conditions.
+		for ( int q = 0; q < n; q++ ) mask |= flags[corners ? corners[at + q] : at + q];
+		if ( mask == ( INSIDE | FRONT ) ) facing.push_back( at * ( MOST + 1 ) + n );
 	}
 	if ( facing.empty() ) return;
-	others.assign( spots.size() * 4, -1 );
+	lit.resize( spots.size() );
+	const bool blend = small[0] || small[1];
+	if ( blend ) others.assign( spots.size() * 4, -1 );
 	const int passes = s.Passes( small );
 	for ( int pass = 0; pass < passes; pass++ ) {
 		if ( Left() <= 0 ) { world->skippedLayers += passes - pass; break; }
 		const qhandle_t	shader = Material( s.layer[s.Drawn( pass, small )].material, 'd' );
 		float			bright = 0;
 		if ( !shader ) continue;
-		lit.resize( spots.size() );
 		seen.assign( spots.size(), -1 );
 		colors.resize( spots.size() * 3 );
 		shown.clear();
@@ -1251,14 +1252,14 @@ static void Lay( const swfx::Shine &s, const refdef_t *rd, std::vector<swfx::Spo
 				const size_t i = corners ? corners[at + q] : at + q;
 				if ( seen[i] < 0 ) {
 					float rgba[4];
-					if ( near[i] != 2 ) {
+					if ( !( flags[i] & PLACED ) ) {
 						const swfx::Vec3	view = eye - spots[i].p;
 						const float			size = sqrtf( Dot( view, view ) );
 						spots[i].toEye = size > 0 ? view * ( 1 / size ) : swfx::Vec3( 0, 1, 0 );
-						near[i] = 2;
+						Out( spots[i].p + spots[i].normal * ( lift / UNITS ), UNITS, lit[i].xyz );
+						flags[i] |= PLACED;
 					}
-					seen[i] = s.At( pass, small, spots[i], lit[i].st, rgba, &others[i * 4] );
-					Out( spots[i].p + spots[i].normal * ( lift / UNITS ), UNITS, lit[i].xyz );
+					seen[i] = s.At( pass, small, spots[i], lit[i].st, rgba, blend ? &others[i * 4] : NULL );
 					lit[i].modulate[3] = Byte( rgba[3] );
 					for ( int k = 0; k < 3; k++ ) colors[i * 3 + k] = rgba[k];
 					if ( seen[i] ) bright = Q_max( bright, Q_max( rgba[0], Q_max( rgba[1], rgba[2] ) ) );

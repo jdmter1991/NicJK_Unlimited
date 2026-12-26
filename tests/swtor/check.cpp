@@ -1,6 +1,9 @@
 // Run through check.py. The included sections come straight from the checked-out game.
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <utility>
+#include "swfx.h"
 #include <climits>
 #include <cstddef>
 #include <cstdarg>
@@ -334,11 +337,87 @@ static void TestStatus() {
 	CHECK( cache.empty() );
 }
 
+namespace Projection {
+using byte = unsigned char;
+using vec3_t = float[3];
+using qhandle_t = int;
+struct refdef_t { vec3_t vieworg; };
+struct polyVert_t { vec3_t xyz; float st[2]; byte modulate[4]; };
+struct { int room, triangles, full, skippedLayers; } stats, *world = &stats;
+struct Quality { int layers; };
+static Quality Level() { return { 2 }; }
+static int Left() { return stats.room - stats.triangles; }
+static int Material( const std::string &name, char mode ) {
+	CHECK( mode == 'd' );
+	return name == "base" ? 1 : 2;
+}
+static const swfx::Small *SmallOf( const std::string & ) { return nullptr; }
+struct Renderer {
+	std::vector<int> shaders;
+	std::vector<polyVert_t> vertices;
+	void AddPolyToScene( int shader, int n, const polyVert_t *p, int count ) {
+		CHECK( n == 3 && count == 1 );
+		shaders.push_back( shader );
+		vertices.insert( vertices.end(), p, p + n );
+	}
+} renderer, *re = &renderer;
+
+#define VectorSet(v,x,y,z) do { (v)[0] = (x); (v)[1] = (y); (v)[2] = (z); } while ( 0 )
+#include <project.inc>
+#undef VectorSet
+
+static void Test() {
+	using swfx::Vec3;
+	swfx::Shine s{};
+	s.layers = 2;
+	s.join = 'a';
+	s.additive = true;
+	for ( int i = 0; i < 2; ++i ) {
+		auto &layer = s.layer[i];
+		layer.material = i ? "detail" : "base";
+		layer.shape = 'u';
+		layer.half = Vec3( 1, 1, 1 );
+		layer.tile[0] = layer.tile[1] = 1;
+		layer.scroll[0] = i ? 0.25f : 0;
+		layer.color[0] = i ? 0.5f : 1.5f;
+		layer.color[3] = 1;
+	}
+	// The first two corners are inside. Only the third faces the viewer.
+	const Vec3 back( 0, 0, -1 );
+	std::vector<swfx::Spot> spots = {
+		{ Vec3(), back, Vec3() }, { Vec3( 0.5f, 0, 0 ), back, Vec3() },
+		{ Vec3( 0, 2, 0 ), Vec3( 0, 0, 1 ), Vec3() }
+	};
+	spots[0].st[0] = 0.125f;
+	const int corners[] = { 0, 1, 2 };
+	refdef_t rd = { { 0, -620, 0 } };
+	stats = { 3, 0, 0, 0 };
+	Lay( s, &rd, spots, nullptr, corners, 1, 1, false );
+	CHECK( renderer.shaders == std::vector<int>( { 1, 1, 2 } ) && stats.triangles == 3 );
+	const auto &v = renderer.vertices;
+	CHECK( v[0].st[0] == 0.125f && v[6].st[0] == 0.375f );
+	CHECK( v[0].modulate[0] == 191 && v[6].modulate[0] == 128 );
+	CHECK( v[0].modulate[3] == 255 && !v[2].modulate[3] );
+	CHECK( v[1].xyz[0] == 155 && v[7].xyz[0] == 155 && std::abs( v[7].xyz[1] - 1 ) < 0.0001f );
+	// A new projection must re-evaluate both facing and the lifted positions.
+	renderer = {};
+	stats = { 1, 0, 0, 0 };
+	spots[2].normal = back;
+	Lay( s, &rd, spots, nullptr, corners, 1, 0, false );
+	CHECK( renderer.shaders.empty() );
+	const int count = 3;
+	Lay( s, &rd, spots, &count, nullptr, 1, 0, true );
+	CHECK( stats.triangles == 1 && stats.skippedLayers == 1 && v[1].xyz[1] == 0 );
+	CHECK( v[0].modulate[0] == 255 );
+}
+} // namespace Projection
+
 int main() {
 	TestPose();
+	Projection::Test();
 	TestCastNames();
 	Loading::Test();
 	TestStatus();
 	TestLayout();
-	std::puts( "SWTOR pose, loading, cast and private status checks passed." );
+	std::puts( "SWTOR pose, projection, loading, cast and private status checks passed." );
 }

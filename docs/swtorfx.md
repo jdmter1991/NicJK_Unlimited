@@ -498,7 +498,10 @@ use a Visual Studio developer prompt. Set `CXX` to a compiler executable to over
 `--asan` flag requires AddressSanitizer. The tests compile the actual allocator, status sender, parser, layout and
 effect file loader with a small stand-in for the engine. The file loader uses a test clock to check
 the automatic threshold, disabled and in-game cases, missing files and the one-attempt limit.
-The tests need no game data. They do not measure disk or graphics performance.
+Use `--unsigned-char` to check platforms where plain `char` cannot hold the -1 marker for an
+unshaded vertex. The projection test checks the submitted triangle, texture coordinates, colour,
+layer budget and change of facing between draws. The tests need no game data and do not measure
+disk or graphics performance.
 
 For a separate in-game check, install your own effect package and use a developer map with a model that has
 an empty visible surface at the selected LOD. One tested combination uses `nicsithsidious_vanilla/default`,
