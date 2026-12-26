@@ -3428,7 +3428,10 @@ int BG_SaberMoveTime( const animation_t *a, int anim, float speed ) {
 // Jedi Academy's, by whose length the game goes; shown at their own rate the last one stood still in the middle of a swing, or the
 // next move began before it was reached.
 qboolean BG_SaberMovePaced( const bgRootSet_t *set, int anim ) {
-	return ( anim >= BOTH_A1_T__B_ && anim <= BOTH_ROLL_STAB && !JK2SABER() && BG_RootMotion_Joined( set ) ) ? qtrue : qfalse;
+	// Same scope as CG_StrokeAnim. A joined swing library does not make
+	// the independent JA flip, lunge, kick and DFA clips joined strokes.
+	return ( anim >= BOTH_A1_T__B_ && anim < BOTH_A1_T__B_ + 7 * SABER_ANIM_GROUP_SIZE
+		&& !JK2SABER() && BG_RootMotion_Joined( set ) ) ? qtrue : qfalse;
 }
 
 // The speed for G2API_SetBoneAnim that does it, 0 for all animations that keep theirs. shown: the frames that are drawn

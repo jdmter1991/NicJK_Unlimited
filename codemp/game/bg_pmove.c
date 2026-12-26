@@ -11961,13 +11961,20 @@ a leap lands where its feet do. The way is a step beside his own speed and never
 animation, and what a blow, a jump pad or a fall gives him carries him on. Returns qfalse when the usual movement is to go on.
 ===================
 */
-// moves in which the game itself writes the movement keys; in all others keys that are left are the player's
-static qboolean PM_KeysAreTheGames( void ) {
+// PmoveSingle dispatches native ROTS and JK2 before this point. In JA, PM_Weapon
+// may have launched the player at the END of the previous command. Even the
+// first tick of a visual track must leave that velocity and the next timed
+// impulses to PM_WalkMove / PM_AirMove and PM_CmdForSaberMoves. The move
+// covers split-body attacks, the animation covers rolls and recovery after
+// saberMove has already changed. This is shared by prediction and the server.
+static qboolean PM_JAOwnsMovement( void ) {
 	const int anim = pm->ps->legsAnim;
 
-	if ( anim == BOTH_ROLL_F && pm->cmd.forwardmove < 0 )
-		return qfalse;	// jaPRO's roll that is taken back
-	return ( BG_InRoll( pm->ps, anim ) || BG_InKataAnim( anim ) || anim == BOTH_LUNGE2_B__T_ ) ? qtrue : qfalse;
+	if ( pm->ps->weapon == WP_SABER && pm->ps->saberMove > LS_PUTAWAY && pm->ps->saberMove < LS_MOVE_MAX )
+		return qtrue;
+	return ( ( anim >= BOTH_A1_T__B_ && anim <= BOTH_CCWCIRCLELOCK )
+		|| BG_SaberInSpecialAttack( anim ) || BG_InSpecialJump( anim )
+		|| BG_InKataAnim( anim ) || BG_InRoll( pm->ps, anim ) ) ? qtrue : qfalse;
 }
 
 static const bgRootMove_t *PM_RootMotionNow( void ) {
@@ -11983,12 +11990,14 @@ static const bgRootMove_t *PM_RootMotionNow( void ) {
 		return NULL;	// the game holds him where he is (the pause before a duel, rooted or stunned by a power)
 	if ( ( pm->ps->pm_flags & PMF_TIME_KNOCKBACK ) && !dies )
 		return NULL;	// struck: the blow carries him. The blow that kills begins the fall
+	if ( !dies && PM_JAOwnsMovement() )
+		return NULL;
 	move = BG_RootMotion_Find( pm->rootMotion, pm->ps->legsAnim );
 	if ( !move || ( move->flags & ROOTMOTION_PHYSICS ) )
 		return NULL;
 	if ( NJK_ROOTMOTION() == 2 && !( move->flags & ROOTMOTION_REACH ) && !dies )
 		return NULL;	// Jedi Academy leaves him where he stands
-	if ( ( pm->cmd.forwardmove || pm->cmd.rightmove || pm->cmd.upmove ) && !PM_KeysAreTheGames() && !BG_RootMotion_Leaps( pm->rootMotion, pm->ps->legsAnim ) )
+	if ( pm->cmd.forwardmove || pm->cmd.rightmove || pm->cmd.upmove )
 		return NULL;
 	return move;
 }
@@ -12061,8 +12070,8 @@ static qboolean PM_RootMotion( void ) {
 		return qfalse;
 	from = PM_RootMotionPart( move, pml.legsTimerBefore );
 	to = PM_RootMotionPart( move, pm->ps->legsTimer );
-	if ( from <= 0.0f && ( ( move->flags & ROOTMOTION_UP ) || pm->ps->legsAnim == BOTH_LUNGE2_B__T_ || pm->ps->legsAnim == BOTH_FORCELEAP2_T__B_ ) )
-		VectorClear( pm->ps->velocity );	// the push that Jedi Academy gives for this move: its own way instead
+	// Never consume an impulse on entry, including when falling back to
+	// normal physics. PM_RootMotionRise already accounts for upward speed.
 	leaps = ( ( move->flags & ROOTMOTION_UP ) && from < move->flightEnd ) ? qtrue : qfalse;
 	if ( !pml.walking && !leaps )
 		return qfalse;	// he falls, from a ledge for example
@@ -13712,7 +13721,11 @@ static float BG_G2LegsTurn( void *ghoul2, const entityState_t *cent, int time, f
 	int					start, end, flags;
 
 	hipsSet = NULL;
+	// The legs can finish a JA cartwheel after touchdown while the torso
+	// has already returned to guard. A locomotion turn here swings the
+	// saber again during recovery, outside the intended attack path.
 	if ( !set || cent->legsAnim == cent->torsoAnim || ( cent->eFlags & EF_DEAD ) || cent->groundEntityNum == ENTITYNUM_NONE
+		|| BG_InSpecialJump( cent->legsAnim ) || BG_InSpecialJump( cent->torsoAnim )
 		|| !trap->G2API_GetBoneAnim( ghoul2, "model_root", time, &legs, &start, &end, &flags, &speed, NULL, 0 )
 		|| !trap->G2API_GetBoneAnim( ghoul2, "lower_lumbar", time, &torso, &start, &end, &flags, &speed, NULL, 0 ) )
 		return 0.0f;
