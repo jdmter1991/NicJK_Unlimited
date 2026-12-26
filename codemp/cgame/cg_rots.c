@@ -33,10 +33,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define PAST_BODIES			64
 #define PAST_STEP			8		// ms between two of them
 #define SHOWN_SIMS			16
-#define STANDS_STILL		0.0001f	// as a speed: 0 would divide by zero, and every frame is set by hand
+#define STANDS_STILL		ROTS_POSE_SPEED
 #define TWIN_STAYS			2000	// msec
 #define TWIN_MODELS			8		// so many parts a body has at most, with hilts and jetpack
-#define RIG_SPEED( rig, speed )	( 3.0f * ( speed ) / ( rig )->step )	// from ticks in a tick to Ghoul2's frames in 50 ms
 #define GLIDE_MSEC			100		// a corrected direction fades in over so long
 
 typedef struct keptState_s {
@@ -190,17 +189,27 @@ int CG_RotsDataSum( void )
 	return data ? (int)data->crc : 0;
 }
 
-void CG_RotsRestart( void )
+// A snapshot can acknowledge a command already predicted in the old
+// life. Check a new spawn once, then discard *all* old command times so
+// that processing that snapshot twice cannot restore the old input history.
+static void Own_ForgetCommands( void )
 {
 	int	i;
 
-	own.on = qfalse;
 	own.drawnTime = 0;
 	own.yawError = 0.0f;
 	for ( i = 0; files.kept && i < KEPT; i++ )
 	{
 		files.kept[i].time = 0;
 	}
+}
+
+void CG_RotsRestart( void )
+{
+	int	i;
+
+	own.on = qfalse;
+	Own_ForgetCommands();
 	memset( past, 0, sizeof( past ) );
 	CG_RotsForgetCapes();
 	CG_RotsShowRestart();
@@ -715,6 +724,10 @@ void CG_RotsSetPrediction( pmove_t *move )
 	}
 	Own_Prepare( data, move->tracemask );
 	own.on = qtrue;
+	if ( own.spawn != ps->persistant[PERS_SPAWN_COUNT] )
+	{
+		Own_ForgetCommands();
+	}
 	kept = &files.kept[ps->commandTime % KEPT];
 	if ( kept->time == ps->commandTime && kept->sim.cls == cls && own.spawn == ps->persistant[PERS_SPAWN_COUNT] )
 	{
@@ -733,6 +746,14 @@ void CG_RotsSetPrediction( pmove_t *move )
 			BG_RotsCorrect( data, &own.sim, &ps->ammo[ROTS_WIRE_FIRST] );
 		}
 		Own_Velocity( ps, result == ROTSCMP_CORRECT ? NULL : kept );
+	}
+	if ( cg.thisFrameTeleport )
+	{	// G_RotsTeleported aligns these on the server. An old wanted
+		// direction would turn the prediction back on every following
+		// tick, including after a correction of the packed yaw.
+		own.sim.yawBefore = own.sim.stickYaw = own.sim.wantYaw = own.sim.yaw;
+		own.drawnTime = 0;
+		own.yawError = 0.0f;
 	}
 	if ( result != ROTSCMP_SAME && cg_showMiss.integer )
 	{
@@ -1165,7 +1186,7 @@ static void Layer_Set( const centity_t *cent, const rotsRig_t *rig, const rotsDa
 	const rotsRigClip_t	*clip = layer->clip >= 0 && layer->clip < data->num[ROTSL_CLIPS]
 							? BG_RotsRigClip( rig, ROTS_STRING( data, data->clips[layer->clip].name ) ) : NULL;
 	const int			show = clip ? layer->starts : -1;
-	const float			frame = clip ? clip->first + Com_Clamp( 0.0f, clip->count - 1.0f, layer->frame / rig->step ) : baseFrame;
+	const float			frame = clip ? BG_RotsRigFrame( rig, clip, layer->frame ) : baseFrame;
 	int					i;
 
 	if ( drawn[number].ghoul2 != cent->ghoul2 )
@@ -1199,7 +1220,7 @@ static void Layer_Set( const centity_t *cent, const rotsRig_t *rig, const rotsDa
 				}
 				continue;
 			}
-			Bone_Play( cent, bones[i], clip ? clip : base, frame, msec, clip ? RIG_SPEED( rig, layer->speed ) : baseSpeed );
+			Bone_Play( cent, bones[i], clip ? clip : base, frame, msec, clip ? BG_RotsRigSpeed( rig, clip, layer->speed ) : baseSpeed );
 		}
 		drawn[number].layer = show;
 		drawn[number].layerEnds = cg.time + msec;
@@ -1245,7 +1266,7 @@ static void Cape_Set( centity_t *cent, const char *bone, const rotsRig_t *rig, c
 	{
 		tick = clip->ticks - 1 - tick;
 	}
-	frame = clip->first + Com_Clamp( 0.0f, clip->count - 1.0f, tick / rig->step );
+	frame = BG_RotsRigFrame( rig, clip, tick );
 	if ( plays )
 	{
 		Bone_Play( cent, bone, clip, frame, msec, STANDS_STILL );
@@ -1268,7 +1289,7 @@ static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t 
 {
 	const int		number = cent->currentState.number;
 	const rotsBody_t	*body = Body_Of( cent, qtrue );
-	const float		frame = clip->first + Com_Clamp( 0.0f, clip->count - 1.0f, shown->frame / rig->step );
+	const float		frame = BG_RotsRigFrame( rig, clip, shown->frame );
 	const qboolean	known = (qboolean)( drawn[number].ghoul2 == cent->ghoul2 && cg.time - drawn[number].time < 500
 						&& drawn[number].time <= cg.time );
 	const qboolean	begins = (qboolean)( shown->blendLeft > 0.0f && ( !drawn[number].blending || drawn[number].slot != shown->slot ) );
@@ -1288,7 +1309,7 @@ static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t 
 			drawn[number].blendEnds = cg.time + msec;
 		}
 	}
-	Layer_Set( cent, rig, data, layer, clip, frame, msec, plays, shown->blendLeft > 0.0f ? STANDS_STILL : RIG_SPEED( rig, speed ) );
+	Layer_Set( cent, rig, data, layer, clip, frame, msec, plays, shown->blendLeft > 0.0f ? STANDS_STILL : BG_RotsRigSpeed( rig, clip, speed ) );
 	drawn[number].cape = NULL;
 	if ( body && body->cape[0] )
 	{
@@ -1543,7 +1564,8 @@ qboolean CG_RotsAnimate( centity_t *cent )
 	Shown_Find( data, cls, cent, &shown );
 	Layer_Find( data, cent, &layer );
 	slot = BG_RotsSlot( data, cls, shown.slot );
-	clip = slot ? BG_RotsRigClip( rig, ROTS_STRING( data, data->clips[slot->clip].name ) ) : NULL;
+	clip = slot && slot->clip < data->num[ROTSL_CLIPS]
+		? BG_RotsRigClip( rig, ROTS_STRING( data, data->clips[slot->clip].name ) ) : NULL;
 	if ( clip )
 	{
 		const float	speed = Shown_Speed( data, cls, shown.slot, shown.frame, NULL );

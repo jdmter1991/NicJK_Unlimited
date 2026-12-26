@@ -219,6 +219,9 @@ qboolean WP_SabersCheckLock_JK2( gentity_t *ent1, gentity_t *ent2 )
 	{
 		return qfalse;
 	}
+	// Direct JK2 callers also bypass the shared lock entry point.
+	if ( BG_IsRots( &ent1->client->ps ) || BG_IsRots( &ent2->client->ps ) )
+		return qfalse;
 
 	if (!ent1->client->ps.duelInProgress ||
 		!ent2->client->ps.duelInProgress ||
@@ -896,11 +899,22 @@ static qboolean CheckSaberDamage_JK2( gentity_t *self, vec3_t saberStart, vec3_t
 		}
 
 		jk2BlockFail = 0;
-		if (g_entities[tr.entityNum].client && (!unblockable || g_entities[tr.entityNum].client->ps.userInt3)	// NicJK: a held Manual Block may meet a special
+		if ( g_entities[tr.entityNum].client && BG_IsRots( &g_entities[tr.entityNum].client->ps ) )
+		{
+			if ( G_RotsSaberBlock( &g_entities[tr.entityNum], self, tr.endpos, attackStr, dmg ) )
+			{
+				if ( tr.entityNum < MAX_CLIENTS )
+					jk2StatBlockTime[tr.entityNum] = level.time;
+				return didHit;
+			}
+		}
+		// A failed native guard must reach this system's normal damage branch.
+		if ( g_entities[tr.entityNum].client && !BG_IsRots( &g_entities[tr.entityNum].client->ps )
+			&& (!unblockable || g_entities[tr.entityNum].client->ps.userInt3)	// NicJK: a held Manual Block may meet a special
 			&& WP_SaberCanBlock_JK2(&g_entities[tr.entityNum], tr.endpos, 0, MOD_SABER, qfalse, attackStr))
 		{
 			if ( g_entities[tr.entityNum].client->ps.userInt3 )
-			{	// NicJK: a held Manual Block - the synced block (G_ManualBlockReact, w_saber.c)
+			{	// Held JA guard.
 				extern void G_ManualBlockReact( gentity_t *attacker, gentity_t *defender, vec3_t hitloc, int dmg );
 				G_ManualBlockReact( self, &g_entities[tr.entityNum], tr.endpos, dmg );
 				if ( tr.entityNum < MAX_CLIENTS )

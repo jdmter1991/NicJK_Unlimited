@@ -52,6 +52,8 @@ typedef struct rotsMover_s {
 	uint16_t	tap;
 	uint8_t		healing;		// both sticks stay pressed until something else is done
 	uint8_t		dashTicks;		// a flick of the stick that a command plays
+	uint8_t		dashFlick;		// the active RunF reads the full ForceRun gesture
+	int8_t		dashForward, dashRight;	// last direction for a tapped dash, server and prediction
 	uint8_t		seen[4];		// ticks since the mouse went right, left, up, down; 255 = long
 	int8_t		choose;			// next (1) or previous (-1) target asked for
 	uint8_t		circled;

@@ -1959,6 +1959,7 @@ void G_ShowcaseFrame( void );
 qboolean G_RotsSaberUpdate( gentity_t *self );
 qboolean G_RotsPose( gentity_t *self );
 float G_RotsYaw( const gentity_t *ent );
+int G_RotsSwingNumber( const gentity_t *ent );
 void G_RotsTeleported( gentity_t *ent );
 qboolean G_RotsMayHurt( const gentity_t *attacker, const gentity_t *target );
 qboolean G_RotsBotCommand( int clientNum, float skill, usercmd_t *cmd, vec3_t viewangles );	// ai_rots.c
@@ -1972,6 +1973,7 @@ const char *G_RotsNpcModel( gentity_t *ent, const char *model );
 float G_RotsModelSize( const char *model );
 float GetModelScale( const char *modelName );
 int G_RotsBlocks( gentity_t *self, const vec3_t point, qboolean projectile, int means, int attackStrength );
+qboolean G_RotsSaberBlock( gentity_t *self, gentity_t *attacker, vec3_t point, int strength, int damage );
 void G_RotsShotFlies( gentity_t *shot );
 qboolean G_RotsShotTouches( gentity_t *target, gentity_t *shot, const vec3_t normal );
 int G_RotsTakes( gentity_t *target, const gentity_t *attacker, int take, int means );

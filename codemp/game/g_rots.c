@@ -49,6 +49,12 @@ void G_RotsLogShot( const char *answer, int shooter, int target, int64_t tick, c
 void G_RotsLogEnd( void );
 void G_RotsWatchFrame( const rotsData_t *data );
 
+typedef struct rotsParry_s {
+	int			by, time;
+	int			move, anim, timer;
+	qboolean	flip;
+} rotsParry_t;
+
 typedef struct rotsFighter_s {
 	rotsFight_t			fight;		// with the state of the interpreter
 	rotsMover_t			mover;
@@ -64,6 +70,7 @@ typedef struct rotsFighter_s {
 		qboolean		blockable;
 		qboolean		blocked;
 	}					struck[STRUCK_KEPT];
+	rotsParry_t			parries[STRUCK_KEPT];	// positive decisions for incoming JA / JK2 swings
 	qboolean			saberShown;		// the clients see the saber in the air
 	int					balls[ROTS_MAX_SPAWNED];	// entities that show a blast on its way, 0 = none
 } rotsFighter_t;
@@ -776,6 +783,7 @@ void G_RotsSpawn( gentity_t *ent )
 		fighter->fight.sim.ai = ( ent->s.eType == ET_NPC || ( ent->r.svFlags & SVF_BOT ) ) ? 1 : 0;
 		fighter->fight.done = fighter->fight.sim.tick;
 		BG_RotsFightInit( &fighter->fight );
+		memset( fighter->parries, 0, sizeof( fighter->parries ) );
 		fighter->on = qtrue;
 		if ( !numOn++ )
 		{	// what is written there is from the last time somebody fought
@@ -1482,6 +1490,64 @@ static qboolean Struck( gentity_t *target, int attacker, const vec3_t from, int 
 	return fighter->struck[oldest].blocked;
 }
 
+// A held saber can cross the same defender many times in one server frame.
+// A successful guard can also lower the block flag while its reaction plays.
+// Remember that decision only for the blade and animation that earned it.
+qboolean G_RotsSaberBlock( gentity_t *self, gentity_t *attacker, vec3_t point, int strength, int damage )
+{
+	rotsFighter_t		*fighter = Fighter( self );
+	const playerState_t	*ps = &attacker->client->ps;
+	int					oldest = 0, i;
+
+	if ( !fighter || !BG_IsRots( &self->client->ps ) )
+	{
+		return qfalse;
+	}
+	for ( i = 0; i < STRUCK_KEPT; i++ )
+	{
+		const rotsParry_t	*p = &fighter->parries[i];
+
+		if ( p->time && p->by == attacker->s.number && level.time >= p->time && level.time - p->time <= ONE_SWING
+			&& p->move == ps->saberMove && p->anim == ps->torsoAnim && p->flip == ps->torsoFlip && ps->torsoTimer <= p->timer )
+		{
+			return qtrue;
+		}
+		if ( p->time < fighter->parries[oldest].time )
+		{
+			oldest = i;
+		}
+	}
+	// As for a native primary swing, use the attacker's position to decide
+	// the side. The trace end can already be in front of a victim hit in
+	// the back. Keep the actual contact point for effects.
+	if ( !BG_RotsCanParry( &fighter->fight, ps->origin ) )
+	{
+		return qfalse;
+	}
+	if ( strength <= 0 )
+	{	// No reaction to a resting blade.
+		return qtrue;
+	}
+	{
+		const rotsRulesEnv_t	rules = Rules_Env();
+		rotsParry_t				*p = &fighter->parries[oldest];
+
+		if ( !BG_RotsStruck( rotsData, &rules, &fighter->fight, attacker->s.number, ps->origin,
+			Com_Clampi( 1, 3, strength ), 0.0f, qtrue ) )
+		{
+			return qfalse;
+		}
+		p->time = level.time;
+		p->by = attacker->s.number;
+		p->move = ps->saberMove;
+		p->anim = ps->torsoAnim;
+		p->timer = ps->torsoTimer;
+		p->flip = ps->torsoFlip;
+	}
+	G_ManualBlockReact( attacker, self, point, damage );
+	return qtrue;
+}
+
 /*
 ==================
 G_RotsBlocks
@@ -1493,15 +1559,11 @@ guard of the original stops the blow: held block, blows from the front, left and
 int G_RotsBlocks( gentity_t *self, const vec3_t point, qboolean projectile, int means, int attackStrength )
 {
 	rotsFighter_t		*fighter = self && self->client ? Fighter( self ) : NULL;
-	const rotsSim_t		*sim;
-	float				angle;
 
 	if ( !fighter || !( self->client->ps.eFlags & EF_ROTS_COMBAT ) )
 	{
 		return -1;
 	}
-	sim = &fighter->fight.sim;
-	angle = fabsf( AngleNormalize180( RAD2DEG( atan2f( point[1] - self->client->ps.origin[1], point[0] - self->client->ps.origin[0] ) ) - sim->yaw ) );
 	if ( projectile )
 	{	// a flying shot has asked already (G_RotsShotTouches); one that needs no time to fly asks both questions now
 		const rotsRulesEnv_t	rules = Rules_Env();
@@ -1516,7 +1578,7 @@ int G_RotsBlocks( gentity_t *self, const vec3_t point, qboolean projectile, int 
 		mode = BG_RotsShot( rotsData, &rules, &fighter->fight, qfalse, ROTSSHOT_HITS, direction );
 		return BG_RotsShot( rotsData, &rules, &fighter->fight, qtrue, mode, direction ) != ROTSSHOT_HITS;
 	}
-	if ( !BG_RotsHasFlag( sim, ROTSQ_BLOCK ) || angle > 135.0f )
+	if ( !BG_RotsCanParry( &fighter->fight, point ) )
 	{
 		return 0;
 	}
@@ -1989,21 +2051,34 @@ qboolean G_RotsPose( gentity_t *self )
 	char				gla[MAX_QPATH] = { 0 };
 	float				frame;
 
-	if ( !fighter || !self->ghoul2 )
+	if ( !fighter || !BG_IsRots( &self->client->ps ) || !self->ghoul2 )
 	{
 		return qfalse;
 	}
 	sim = &fighter->fight.sim;
 	trap->G2API_GetGLAName( self->ghoul2, 0, gla );
 	rig = BG_RotsRig( gla );
-	clip = rig ? BG_RotsRigClip( rig, ROTS_STRING( rotsData, rotsData->clips[sim->clip].name ) ) : NULL;
+	clip = rig && sim->clip < rotsData->num[ROTSL_CLIPS]
+		? BG_RotsRigClip( rig, ROTS_STRING( rotsData, rotsData->clips[sim->clip].name ) ) : NULL;
 	if ( clip )
 	{
-		frame = clip->first + Com_Clamp( 0.0f, clip->count - 1.0f, sim->frame / rig->step );
-		trap->G2API_SetBoneAnim( self->ghoul2, 0, "model_root", (int)frame, (int)frame + 1, BONE_ANIM_OVERRIDE_FREEZE, 1.0f,
-			level.time, frame, 0 );
+		// Match BG_RotsSendState. Freezing a one-frame range discards the
+		// fractional pose and stepping to sim->frame leads the moving body.
+		const float part = BG_RotsTickPart( sim, self->client->ps.commandTime );
+
+		frame = BG_RotsRigFrame( rig, clip, BG_RotsShownFrame( rotsData, sim, part ) );
+		trap->G2API_SetBoneAnim( self->ghoul2, 0, "model_root", clip->first, clip->first + clip->count,
+			BONE_ANIM_OVERRIDE_FREEZE, ROTS_POSE_SPEED, level.time, frame, 0 );
 	}
 	return qtrue;
+}
+
+// The contact resolver keeps this sequence number stable while resolving
+// a swing, even if an impact already changed the attacker's visible pose.
+int G_RotsSwingNumber( const gentity_t *ent )
+{
+	const rotsFighter_t *fighter = Fighter( ent );
+	return fighter ? fighter->fight.swing : 0;
 }
 
 // The way the body faces; the view of these fighters is only their camera.
@@ -2011,7 +2086,12 @@ float G_RotsYaw( const gentity_t *ent )
 {
 	const rotsFighter_t	*fighter = ent->client ? Fighter( ent ) : NULL;
 
-	return fighter ? fighter->fight.sim.yaw : ent->client->ps.viewangles[YAW];
+	if ( fighter && BG_IsRots( &ent->client->ps ) )
+	{
+		const rotsSim_t *sim = &fighter->fight.sim;
+		return BG_RotsShownYaw( sim, BG_RotsTickPart( sim, ent->client->ps.commandTime ) );
+	}
+	return ent->client ? ent->client->ps.viewangles[YAW] : ent->r.currentAngles[YAW];
 }
 
 // Somebody has been put elsewhere: he looks where the new place turns him, lets go of everybody, and his blades cut nothing
@@ -2026,6 +2106,7 @@ void G_RotsTeleported( gentity_t *ent )
 		rotsSim_t				*sim = &fighter->fight.sim;
 
 		BG_RotsFightLeave( rotsData, &rules, &fighter->fight );
+		memset( fighter->parries, 0, sizeof( fighter->parries ) );
 		sim->yaw = sim->yawBefore = sim->stickYaw = sim->wantYaw = ent->client->ps.viewangles[YAW];
 		sim->bladesFresh |= sim->bladesOn;
 		sim->limbsFresh |= sim->limbsOn;
@@ -2218,6 +2299,9 @@ static void Place_Fighter( int entity, float x, float y, float yaw )
 	VectorCopy( trace.endpos, ent->client->ps.origin );
 	ent->client->ps.eFlags ^= EF_TELEPORT_BIT;
 	SetClientViewAngle( ent, angles );
+	// "rots place" creates a fresh fighter, including new script variables,
+	// unlike a normal teleport. Tell prediction this is a new life too.
+	ent->client->ps.persistant[PERS_SPAWN_COUNT]++;
 	G_RotsSpawn( ent );
 	BG_PlayerStateToEntityState( &ent->client->ps, &ent->s, qtrue );
 	ent->s.eType = entity < MAX_CLIENTS ? ET_PLAYER : ET_NPC;

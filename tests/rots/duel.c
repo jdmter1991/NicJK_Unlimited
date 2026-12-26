@@ -48,6 +48,7 @@ that do not belong together, a difference between two equal runs.
 #include <stdarg.h>
 #include "qcommon/q_shared.h"
 #include "game/bg_rots.h"
+#include "game/bg_rots_body.h"
 
 #define MAX_BODIES		8
 #define MAX_LOG			512
@@ -1522,6 +1523,98 @@ static void Check_Meets( rotsData_t *data, int cls ) {
 	}
 }
 
+// Guard against speed jumps at a sparse/dense clip boundary and against
+// crossing into another clip on the last short interval of a 30 Hz export.
+static void Check_RigClock( void ) {
+	rotsRig_t rig;
+	rotsRigClip_t clip;
+	int ticks, step, mode, part;
+
+	memset( &rig, 0, sizeof( rig ) );
+	memset( &clip, 0, sizeof( clip ) );
+	clip.first = 32769;
+	for ( step = 1; step <= 4; ++step ) {
+		rig.step = step;
+		for ( ticks = 1; ticks <= 66; ++ticks ) {
+			const int last = ticks - 1;
+			clip.ticks = ticks;
+			for ( mode = 0; mode < 3; ++mode ) {
+				const int tail = mode == 1 && last % step != 0;
+				clip.count = mode == 2 ? ticks : 1 + last / step + tail;
+				for ( part = -4; part <= 4 * ticks; ++part ) {
+					const float tick = 0.25f * part;
+					float expected = mode == 2 ? tick : tick / step;
+					if ( tail && tick > last - last % step ) {
+						expected = (float)( last / step ) + ( tick - ( last - last % step ) ) / ( last % step );
+					}
+					if ( expected < 0.0f ) {
+						expected = 0.0f;
+					} else if ( expected > clip.count - 1 ) {
+						expected = (float)clip.count - 1.0f;
+					}
+					if ( BG_RotsRigFrame( &rig, &clip, tick ) != clip.first + expected ) {
+						Fail( "rig clock %d/%d mode %d at %g", ticks, step, mode, tick );
+					}
+				}
+				if ( clip.count > 1 ) {
+					const float slope = BG_RotsRigFrame( &rig, &clip, 1.0f ) - clip.first;
+					if ( fabsf( BG_RotsRigSpeed( &rig, &clip, -1.0f ) + 3.0f * slope ) > 0.006f ) {
+						Fail( "rig blend speed %d/%d mode %d", ticks, step, mode );
+					}
+				}
+			}
+		}
+	}
+}
+
+// An external melee guard must agree with the live ROTS reaction, including
+// a turn or a release since the last completed body sample.
+static void Check_Parry( void ) {
+	static rotsFight_t	actor;
+	const vec3_t		from = { 144.0f, 20.0f, 6.0f };
+	const int			flags[] = { -1, ROTSQ_IN_AIR, ROTSQ_SUSPENDED, ROTSQ_LOCKED };
+	rotsTick_t			*last;
+	int					k, i;
+
+	memset( &actor, 0, sizeof( actor ) );
+	actor.sim.tick = ROTS_KEPT_TICKS + 7;
+	actor.sim.flags[ROTSQ_BLOCK >> 5] |= 1u << ( ROTSQ_BLOCK & 31 );
+	if ( BG_RotsCanParry( &actor, from ) ) {
+		Fail( "a guard without a body stopped a swing" );
+	}
+	last = &actor.ticks[( actor.sim.tick - 1 ) % ROTS_KEPT_TICKS];
+	last->tick = actor.sim.tick - 1;
+	VectorSet( last->origin, 100.0f, 20.0f, 6.0f );
+	last->yaw = 180.0f;
+	for ( k = 0; k < (int)ARRAY_LEN( flags ); k++ ) {
+		if ( flags[k] >= 0 ) {
+			actor.sim.flags[flags[k] >> 5] |= 1u << ( flags[k] & 31 );
+		}
+		for ( i = -180; i <= 180; i++ ) {
+			const qboolean expected = (qboolean)( k == 0 ? abs( i ) <= 135 : k != 3 && abs( i ) < 90 );
+
+			actor.sim.yaw = (float)i;
+			if ( BG_RotsCanParry( &actor, from ) != expected ) {
+				Fail( "external parry with flag %d at yaw %d", flags[k], i );
+			}
+		}
+		if ( flags[k] >= 0 ) {
+			actor.sim.flags[flags[k] >> 5] &= ~( 1u << ( flags[k] & 31 ) );
+		}
+	}
+	actor.sim.yaw = 0.0f;
+	actor.sim.dead = 1;
+	if ( BG_RotsCanParry( &actor, from ) ) {
+		Fail( "dead guard" );
+	}
+	actor.sim.dead = 0;
+	last->flags[ROTSQ_BLOCK >> 5] |= 1u << ( ROTSQ_BLOCK & 31 );
+	actor.sim.flags[ROTSQ_BLOCK >> 5] &= ~( 1u << ( ROTSQ_BLOCK & 31 ) );
+	if ( BG_RotsCanParry( &actor, from ) ) {
+		Fail( "released guard" );
+	}
+}
+
 // Who runs into another one stops at him and slides along him; two who stand in each other come apart slowly, once one moves.
 static void Check_Contact( void ) {
 	static const vec3_t	middle = { 0.0f, 0.0f, 0.0f };
@@ -2041,6 +2134,8 @@ int main( int argc, char **argv ) {
 		const int		ticks = Com_Clampi( 1, 1000000, atoi( argv[4] ) ), count = argc > 5 ? Com_Clampi( 2, MAX_BODIES, atoi( argv[5] ) ) : 2;
 
 		Check_Contact();
+		Check_RigClock();
+		Check_Parry();
 		if ( Run_Wild( data, seed, ticks, count ) != Run_Wild( data, seed, ticks, count ) ) {
 			Fail( "two equal runs end differently" );
 		}

@@ -1540,6 +1540,11 @@ qboolean WP_SabersCheckLock( gentity_t *ent1, gentity_t *ent2 )
 	qboolean	ent1BlockingPlayer = qfalse;
 	qboolean	ent2BlockingPlayer = qfalse;
 
+	// Native locks are paired by their own rule table. A JA/JK2 lock
+	// cannot drive the partner's native animation or release it.
+	if ( ( ent1->client && BG_IsRots( &ent1->client->ps ) ) || ( ent2->client && BG_IsRots( &ent2->client->ps ) ) )
+		return qfalse;
+
 	if (g_jk2_102sabersystem.integer)
 	{ // JK2 1.02 saber system: JK2 lock rules and anims
 		return WP_SabersCheckLock_JK2(ent1, ent2);
@@ -2453,7 +2458,7 @@ static QINLINE qboolean G_G2TraceCollide(trace_t *tr, vec3_t lastValidStart, vec
 		if (g2Hit->client)
 		{
 			VectorCopy(g2Hit->client->ps.origin, g2HitOrigin);
-			angles[YAW] = g2Hit->client->ps.viewangles[YAW];
+			angles[YAW] = G_RotsYaw( g2Hit ); // Native fighters can turn independently of their view.
 		}
 		else
 		{
@@ -5037,7 +5042,19 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 
 		didHit = qtrue;
 
-		if (g_entities[tr.entityNum].client
+		if ( g_entities[tr.entityNum].client && BG_IsRots( &g_entities[tr.entityNum].client->ps ) )
+		{
+			// A thrown primary blade also passes through the return/deflection
+			// test. Keep it on that guard path. A second blade stays in hand.
+			const qboolean thrown = (qboolean)( !rSaberNum && self->client->ps.saberInFlight );
+			if ( thrown ? WP_SaberCanBlock( &g_entities[tr.entityNum], tr.endpos, 0, MOD_SABER, qfalse, attackStr )
+				: G_RotsSaberBlock( &g_entities[tr.entityNum], self, tr.endpos, attackStr, dmg ) )
+			{
+				return didHit;
+			}
+		}
+		// A failed native guard must reach this system's normal damage branch.
+		if ( g_entities[tr.entityNum].client && !BG_IsRots( &g_entities[tr.entityNum].client->ps )
 			// SP style damage: only a blade that strikes the defender's blade is blocked - except a held Manual Block
 			// (NicJK), a deliberate block that the system's block rules decide in either damage style
 			&& (!SaberSPStyle(self) || g_entities[tr.entityNum].client->ps.userInt3)//let's trying making blocks have to be blocked by a saber
@@ -5045,7 +5062,7 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 			&& WP_SaberCanBlock(&g_entities[tr.entityNum], tr.endpos, 0, MOD_SABER, qfalse, attackStr))
 		{//hit a client who blocked the attack (fake: didn't actually hit their saber)
 			if ( g_entities[tr.entityNum].client->ps.userInt3 )
-			{	// NicJK: a held Manual Block - the synced block (G_ManualBlockReact), no saber lock, no damage
+			{	// Held JA guard. No paired JA saber lock.
 				G_ManualBlockReact( self, &g_entities[tr.entityNum], tr.endpos, dmg );
 				return didHit;
 			}
@@ -5364,7 +5381,12 @@ blockStuff:
 			return qfalse;
 		}
 
-		if ( otherOwner && otherOwner->client && otherOwner->client->ps.userInt3
+		if ( otherOwner && otherOwner->client && BG_IsRots( &otherOwner->client->ps ) )
+		{
+			if ( G_RotsSaberBlock( otherOwner, self, tr.endpos, attackStr, dmg ) )
+				return didHit;
+		}
+		else if ( otherOwner && otherOwner->client && otherOwner->client->ps.userInt3
 			&& WP_SaberCanBlock( otherOwner, tr.endpos, 0, MOD_SABER, qfalse, 0 ) )
 		{	// NicJK: the blade met a held Manual Block: the synced block (G_ManualBlockReact)
 			G_ManualBlockReact( self, otherOwner, tr.endpos, dmg );
@@ -6509,7 +6531,10 @@ static QINLINE qboolean CheckThrownSaberDamaged(gentity_t *saberent, gentity_t *
 			{ //Slice them
 				if (!saberOwner->client->ps.isJediMaster && WP_SaberCanBlock(ent, tr.endpos, 0, MOD_SABER, qfalse, 999))
 				{ //they blocked it
-					WP_SaberBlockNonRandom(ent, tr.endpos, qfalse);
+					if ( !BG_IsRots( &ent->client->ps ) )
+					{
+						WP_SaberBlockNonRandom(ent, tr.endpos, qfalse);
+					}
 
 					te = G_TempEntity( tr.endpos, EV_SABER_BLOCK );
 					VectorCopy(tr.endpos, te->s.origin);
@@ -10163,7 +10188,7 @@ int WP_MissileBlockForBlock( int saberBlock )
 #define MB_REGEN_DELAY		2000	// ms after holding or blocking before the points come back
 
 qboolean G_ManualBlockOwnsFuel( gentity_t *ent ) {
-	return ( g_manualBlock.integer && ent && ent->client && ent->s.number < MAX_CLIENTS
+	return ( g_manualBlock.integer && ent && ent->client && !BG_IsRots( &ent->client->ps ) && ent->s.number < MAX_CLIENTS
 		&& !( ent->client->ps.stats[STAT_HOLDABLE_ITEMS] & ( 1 << HI_CLOAK ) )
 		&& !ent->client->ps.powerups[PW_CLOAKED] ) ? qtrue : qfalse;
 }
@@ -10173,7 +10198,7 @@ void G_ManualBlockThink( gentity_t *ent ) {
 	gclient_t *cl = ent->client;
 	float dt;
 
-	if ( !cl || ent->s.number >= MAX_CLIENTS || !g_manualBlock.integer )
+	if ( !cl || ent->s.number >= MAX_CLIENTS || !g_manualBlock.integer || BG_IsRots( &cl->ps ) )
 		return;
 	dt = ( level.time - level.previousTime ) * 0.001f;
 	if ( dt <= 0.0f || dt > 0.5f )
@@ -10213,8 +10238,10 @@ static int G_ManualBlockCost( gentity_t *attacker ) {
 
 // the defender's parry for the attacker's swing: where it comes from, mirrored (his left is our right)
 static int G_ManualBlockSideForAttack( gentity_t *attacker, gentity_t *defender, vec3_t hitloc ) {
+	// The native stand-in move is always overhead. For those swings
+	// use the measured blade contact, as for an unknown JA quadrant.
 	const int move = attacker->client->ps.saberMove;
-	if ( move > LS_NONE && move < LS_MOVE_MAX ) {
+	if ( !BG_IsRots( &attacker->client->ps ) && move > LS_NONE && move < LS_MOVE_MAX ) {
 		switch ( saberMoveData[move].startQuad ) {
 		case Q_T:	return BLOCKED_TOP;
 		case Q_TL:
@@ -10238,30 +10265,43 @@ extern int g_manualBlockStats[8];
 void G_ManualBlockReact( gentity_t *attacker, gentity_t *defender, vec3_t hitloc, int dmg ) {
 	gclient_t *dc = defender->client;
 	gentity_t *te;
-	int side, cost, heldSide;
-	qboolean special;
+	int side, cost, heldSide, swing;
+	qboolean special, nativeAttack;
 
 	if ( !dc || !attacker || !attacker->client )
 		return;
 	if ( dmg <= SABER_NONATTACK_DAMAGE )
 		return;	// an idle touch: nothing
-	if ( dc->mbDrainBy == attacker->s.number && dc->mbDrainMove == attacker->client->ps.saberMove
-		&& level.time - dc->mbDrainTime < 1200 )
-		return;	// this swing is already blocked
-	dc->mbDrainBy = attacker->s.number;
-	dc->mbDrainMove = attacker->client->ps.saberMove;
-	dc->mbDrainTime = level.time;
-	dc->mbRegenTime = level.time + MB_REGEN_DELAY;
-
+	nativeAttack = (qboolean)BG_IsRots( &attacker->client->ps );
+	swing = nativeAttack ? -1 - G_RotsSwingNumber( attacker ) : attacker->client->ps.saberMove;
+	if ( !BG_IsRots( &dc->ps ) ) {
+		if ( dc->mbDrainBy == attacker->s.number && dc->mbDrainMove == swing
+			&& level.time - dc->mbDrainTime < 1200 )
+			return;	// this swing is already blocked
+		dc->mbDrainBy = attacker->s.number;
+		dc->mbDrainMove = swing;
+		dc->mbDrainTime = level.time;
+	}
 	special = BG_SaberInSpecial( attacker->client->ps.saberMove );
-	cost = G_ManualBlockCost( attacker );
-	heldSide = WP_ManualBlockPoseSide( dc->ps.torsoAnim );
-	side = G_ManualBlockSideForAttack( attacker, defender, hitloc );
 
 	te = G_TempEntity( hitloc, EV_SABER_BLOCK );
 	VectorCopy( hitloc, te->s.origin );
 	te->s.eventParm = 1;
 
+	// G_RotsSaberBlock already resolved a native defender's guard. Keep
+	// the flash and the incoming blade's response, but never charge
+	// JA points or write a JA knockaway/broken parry onto that fighter.
+	if ( BG_IsRots( &dc->ps ) ) {
+		if ( !nativeAttack && !special && !PM_SaberInBounce( swing ) && !PM_SaberInBrokenParry( swing ) ) {
+			attacker->client->ps.saberBlocked = BLOCKED_ATK_BOUNCE;
+			attacker->client->ps.saberEventFlags |= SEF_BLOCKED;
+		}
+		return;
+	}
+	dc->mbRegenTime = level.time + MB_REGEN_DELAY;
+	cost = G_ManualBlockCost( attacker );
+	heldSide = WP_ManualBlockPoseSide( dc->ps.torsoAnim );
+	side = G_ManualBlockSideForAttack( attacker, defender, hitloc );
 	g_manualBlockStats[2]++;
 	g_manualBlockStats[3]++;
 	if ( heldSide != BLOCKED_NONE ) {
@@ -10279,7 +10319,7 @@ void G_ManualBlockReact( gentity_t *attacker, gentity_t *defender, vec3_t hitloc
 		dc->ps.saberMove = BG_KnockawayForParry( side );
 		dc->ps.saberBlocked = BLOCKED_BOUNCE_MOVE;
 		dc->ps.saberEventFlags |= SEF_PARRIED;
-		if ( !special && !PM_SaberInBounce( attacker->client->ps.saberMove )
+		if ( !nativeAttack && !special && !PM_SaberInBounce( attacker->client->ps.saberMove )
 			&& !PM_SaberInBrokenParry( attacker->client->ps.saberMove ) ) {
 			attacker->client->ps.saberBlocked = BLOCKED_ATK_BOUNCE;	// his blade bounces off ours
 			attacker->client->ps.saberEventFlags |= SEF_BLOCKED;

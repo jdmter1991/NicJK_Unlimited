@@ -65,4 +65,44 @@ typedef struct rotsRig_s {
 // glaName: as Ghoul2 gives it. NULL: not a skeleton of these fighters. The answer stays valid until BG_RotsFreeRigs.
 const rotsRig_t *BG_RotsRig( const char *glaName );
 const rotsRigClip_t *BG_RotsRigClip( const rotsRig_t *rig, const char *name );
+
+// Some clips carry additional joint and attachment keys between the usual samples.
+// Use the same time scale for manual poses and Ghoul2's timed layer blends.
+static inline int BG_RotsRigStep( const rotsRig_t *rig, const rotsRigClip_t *clip )
+{
+	if ( clip->ticks == clip->count )
+	{
+		return 1;
+	}
+	// A retained endpoint can be the second and only other key.
+	return clip->count == 2 && clip->ticks > 1 && clip->ticks <= rig->step ? clip->ticks - 1 : rig->step;
+}
+
+// For example 0, 2, ..., 40, 41. Only the last interval is short. Old rigs
+// without the endpoint still clamp at 40. Never interpolate into the next clip.
+static inline float BG_RotsRigFrame( const rotsRig_t *rig, const rotsRigClip_t *clip, float tick )
+{
+	const int step = BG_RotsRigStep( rig, clip );
+	float frame = tick / step;
+	if ( step > 1 && clip->ticks > 1 )
+	{
+		const int last = clip->ticks - 1;
+		const int full = last / step;
+		const int tail = last % step;
+
+		if ( tail && clip->count - 2 == full && tick > last - tail )
+		{
+			frame = full + ( tick - ( last - tail ) ) / tail;
+		}
+	}
+	return clip->first + Com_Clamp( 0.0f, clip->count - 1.0f, frame );
+}
+
+// Three 60 Hz ticks in one Ghoul2 interval of 50 ms.
+static inline float BG_RotsRigSpeed( const rotsRig_t *rig, const rotsRigClip_t *clip, float speed )
+{
+	return 3.0f * speed / BG_RotsRigStep( rig, clip );
+}
+
+#define ROTS_POSE_SPEED 0.0001f // held by hand, zero is invalid for Ghoul2
 void BG_RotsFreeRigs( void );

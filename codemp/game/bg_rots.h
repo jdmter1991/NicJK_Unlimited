@@ -1782,6 +1782,7 @@ void		BG_RotsPairOrders( const rotsData_t *data, const rotsRulesEnv_t *env, rots
 // Do two capsules meet on their way from the tick before to this one.
 qboolean	BG_RotsSweep( const rotsVolume_t *before, const rotsVolume_t *now, const rotsTick_t *victimBefore, const rotsTick_t *victimNow, vec3_t point );
 uint32_t	BG_RotsLocation( const rotsTick_t *victim, const vec3_t attackerOrigin, qboolean blocking );
+qboolean	BG_RotsCanParry( rotsFight_t *fight, const vec3_t from );
 const rotsReact_t	*BG_RotsFindReaction( const rotsData_t *data, const rotsSim_t *attacker, const rotsSim_t *victim, const rotsHit_t *hit );
 qboolean	BG_RotsWindowOpen( const rotsSim_t *attacker, int window );
 float		BG_RotsDamage( const rotsData_t *data, const rotsSim_t *attacker, const rotsSim_t *victim, const rotsHit_t *hit );

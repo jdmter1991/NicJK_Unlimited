@@ -356,11 +356,11 @@ qboolean BG_RotsSweep( const rotsVolume_t *before, const rotsVolume_t *now, cons
 }
 
 // 0x1562E0: quarters of 90 degrees around the victim; in the air only front and back.
-uint32_t BG_RotsLocation( const rotsTick_t *victim, const vec3_t attackerOrigin, qboolean blocking ) {
-	const float	angle = AngleNormalize180( YawTo( victim->origin, attackerOrigin ) - victim->yaw );
+static uint32_t Location( const vec3_t origin, float yaw, const uint32_t flags[2], const vec3_t attackerOrigin, qboolean blocking ) {
+	const float	angle = AngleNormalize180( YawTo( origin, attackerOrigin ) - yaw );
 	uint32_t	location = ROTSLOC_MID;
 
-	if ( Flag( victim->flags, ROTSQ_IN_AIR ) || Flag( victim->flags, ROTSQ_SUSPENDED ) ) {
+	if ( Flag( flags, ROTSQ_IN_AIR ) || Flag( flags, ROTSQ_SUSPENDED ) ) {
 		location |= ROTSLOC_AIR | ( fabsf( angle ) < 90.0f ? ROTSLOC_FRONT : ROTSLOC_BACK );
 	} else if ( fabsf( angle ) <= 45.0f ) {
 		location |= ROTSLOC_FRONT;
@@ -370,6 +370,23 @@ uint32_t BG_RotsLocation( const rotsTick_t *victim, const vec3_t attackerOrigin,
 		location |= angle > 0.0f ? ROTSLOC_LEFT : ROTSLOC_RIGHT;
 	}
 	return blocking ? location | ROTSLOC_BLOCK : location;
+}
+
+uint32_t BG_RotsLocation( const rotsTick_t *victim, const vec3_t attackerOrigin, qboolean blocking ) {
+	return Location( victim->origin, victim->yaw, victim->flags, attackerOrigin, blocking );
+}
+
+// Test an external melee guard without starting a reaction. Struck uses the
+// last recorded position with the current yaw and flags, including air rules.
+qboolean BG_RotsCanParry( rotsFight_t *fight, const vec3_t from ) {
+	const rotsSim_t		*sim = &fight->sim;
+	const rotsTick_t	*body;
+
+	if ( sim->dead || !Flag( sim->flags, ROTSQ_BLOCK ) || Flag( sim->flags, ROTSQ_LOCKED ) ) {
+		return qfalse;
+	}
+	body = Newest( fight );
+	return (qboolean)( body && !( Location( body->origin, sim->yaw, sim->flags, from, qtrue ) & ROTSLOC_BACK ) );
 }
 
 /*

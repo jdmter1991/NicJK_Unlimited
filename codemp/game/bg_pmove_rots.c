@@ -135,6 +135,41 @@ static uint16_t Rots_HeldButtons( const usercmd_t *cmd )
 	return down;
 }
 
+// A full-strength flick needs a preceding neutral sample (Stick_Flicks).
+// The original input history, body turn and start sequence can take up to
+// 15 ticks to see both pushes, including a standing turn with no held key.
+// This affects only the Force Speed shortcut. No change to a manual double
+// tap, a script's eligibility check, its travel or its Force cost.
+#define ROTS_DASH_TICKS 16
+
+// The two unconditional RunF substitutes (GBG_RunF and Grievous_RunF)
+// do not check for the ForceRun flick. Having an inherited ForceRun slot
+// does not imply the running script actually offers it. Check once per tap.
+static qboolean Rots_UsesRunF( const rotsPm_t *rots )
+{
+	const rotsData_t	*data = rots->data;
+	const int			index = rots->sim->cls;
+	const int			slot = BG_RotsSlotByName( data, index, BG_RotsNameByText( data, "RunF" ) );
+	const rotsClass_t	*cls;
+	int					i;
+
+	if ( slot < 0 )
+	{
+		return qfalse;
+	}
+	cls = &data->classes[index];
+	for ( i = cls->numSubs - 1; i >= 0; i-- )
+	{
+		const rotsSub_t	*sub = &data->subs[cls->firstSub + i];
+
+		if ( sub->from == slot && sub->condition == ROTS_NONE )
+		{
+			return (qboolean)( sub->to == slot );
+		}
+	}
+	return qtrue;
+}
+
 // A command that is given once. The client puts it into every usercmd until a packet leaves, so only a change counts.
 static void Rots_ReadTap( rotsMover_t *mover, const usercmd_t *cmd )
 {
@@ -159,7 +194,10 @@ static void Rots_ReadTap( rotsMover_t *mover, const usercmd_t *cmd )
 		mover->healing = 1;
 		return;
 	case GENCMD_FORCE_SPEED:
-		mover->dashTicks = 7;
+		mover->dashFlick = (uint8_t)Rots_UsesRunF( pm->rots );
+		mover->dashTicks = mover->dashFlick ? ROTS_DASH_TICKS : 7;
+		mover->dashForward = cmd->forwardmove;
+		mover->dashRight = cmd->rightmove;
 		return;
 	case GENCMD_FORCE_PROTECT:
 	case GENCMD_FORCE_ABSORB:
@@ -206,28 +244,50 @@ static qboolean Rots_InputIsDead( const playerState_t *ps, const usercmd_t *cmd 
 
 static void Rots_ReadStick( rotsMover_t *mover, const usercmd_t *cmd, rotsPad_t *pad )
 {
-	float	length;
+	const qboolean	flick = (qboolean)( mover->dashTicks && mover->dashFlick );
+	float			length;
 
-	pad->stick[0] = cmd->forwardmove / 127.0f;
-	pad->stick[1] = -cmd->rightmove / 127.0f;
+	if ( flick )
+	{
+		const int step = ROTS_DASH_TICKS - mover->dashTicks;
+
+		mover->dashTicks--;
+		if ( cmd->forwardmove || cmd->rightmove )
+		{
+			mover->dashForward = cmd->forwardmove;
+			mover->dashRight = cmd->rightmove;
+		}
+		if ( step == 0 || step == 2 )
+		{
+			pad->stick[0] = pad->stick[1] = 0.0f;
+			return;
+		}
+		pad->stick[0] = (float)mover->dashForward;
+		pad->stick[1] = -(float)mover->dashRight;
+	}
+	else
+	{
+		pad->stick[0] = cmd->forwardmove / 127.0f;
+		pad->stick[1] = -cmd->rightmove / 127.0f;
+	}
 	length = sqrtf( pad->stick[0] * pad->stick[0] + pad->stick[1] * pad->stick[1] );
 	if ( length > 0.0f )
 	{
-		const float	wanted = ( cmd->buttons & BUTTON_WALKING ) ? 0.5f : ( length < 1.0f ? length : 1.0f );
+		const float wanted = flick ? 1.0f : ( cmd->buttons & BUTTON_WALKING ) ? 0.5f : Q_min( length, 1.0f );
 
 		pad->stick[0] *= wanted / length;
 		pad->stick[1] *= wanted / length;
 	}
-	if ( mover->dashTicks )
-	{	// down, up, down again in the direction that is held, or ahead
+	else if ( flick || mover->dashTicks )
+	{
+		pad->stick[0] = 1.0f;
+	}
+	if ( !flick && mover->dashTicks )
+	{	// Keep the original short gesture on alternate running scripts.
 		mover->dashTicks--;
 		if ( mover->dashTicks >= 2 && mover->dashTicks < 4 )
 		{
 			pad->stick[0] = pad->stick[1] = 0.0f;
-		}
-		else if ( length <= 0.0f )
-		{
-			pad->stick[0] = 1.0f;
 		}
 	}
 }

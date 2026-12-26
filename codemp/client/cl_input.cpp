@@ -891,6 +891,15 @@ Sets the usercmd_t based on key states
 ================
 */
 void CL_KeyMove( usercmd_t *cmd ) {
+	const bool native = cl.snap.valid && ( cl.snap.ps.eFlags & EF_ROTS_COMBAT ) && !( cl.snap.ps.pm_flags & PMF_FOLLOW );
+	// Two commands may be built in the same wall-clock millisecond. A zero fraction
+	// on a held key would feed the native stick a release, even triggering a dash.
+	// Always consume the key's accumulated time as usual, including on release.
+	const bool repeated = native && com_frameTime == old_com_frameTime;
+	const auto moveKey = [repeated]( kbutton_t *key ) {
+		const float part = CL_KeyState( key );
+		return repeated && key->active ? 1.0f : part;
+	};
 	int		movespeed;
 	int		forward, side, up;
 	float	s1, s2;
@@ -913,8 +922,8 @@ void CL_KeyMove( usercmd_t *cmd ) {
 	up = 0;
 
 	if (in_strafe.active) {
-		s1 = CL_KeyState(&in_right);
-		s2 = CL_KeyState(&in_left);
+		s1 = moveKey( &in_right );
+		s2 = moveKey( &in_left );
 		if (cl_idrive->integer && cl_idrive->integer != 2) {
 			if (s1 && s2) {
 				if (in_right.downtime > in_left.downtime)
@@ -927,8 +936,8 @@ void CL_KeyMove( usercmd_t *cmd ) {
 		side -= movespeed * s2;
 	}
 
-	s1 = CL_KeyState(&in_moveright);
-	s2 = CL_KeyState(&in_moveleft);
+	s1 = moveKey( &in_moveright );
+	s2 = moveKey( &in_moveleft );
 	if (cl_idrive->integer && cl_idrive->integer != 2) {
 		if (s1 && s2) {
 			if (in_moveright.downtime > in_moveleft.downtime)
@@ -940,8 +949,14 @@ void CL_KeyMove( usercmd_t *cmd ) {
 	side += movespeed * s1;
 	side -= movespeed * s2;
 
-	s1 = CL_KeyState (&in_up);
-	s2 = CL_KeyState (&in_down);
+	s1 = moveKey( &in_up );
+	s2 = moveKey( &in_down );
+	// Crouch is the other native block binding. Preserve both inputs for a
+	// dodge, using the negotiated block bit while upmove carries the jump.
+	if ( native && s1 > 0.0f && in_down.active && clc.serverUcmd32 && clc.userinfoUcmd32 && !Key_GetCatcher() ) {
+		cmd->buttons |= BUTTON_BLOCK;
+		s2 = 0.0f;
+	}
 	if (cl_idrive->integer || cl_idrive->integer == 2) {
 		if (s1 && s2) {
 			if (in_up.downtime > in_down.downtime)
@@ -953,8 +968,8 @@ void CL_KeyMove( usercmd_t *cmd ) {
 	up += movespeed * s1;
 	up -= movespeed * s2;
 
-	s1 = CL_KeyState (&in_forward);
-	s2 = CL_KeyState (&in_back);
+	s1 = moveKey( &in_forward );
+	s2 = moveKey( &in_back );
 	if (cl_idrive->integer && cl_idrive->integer != 2) {
 		if (s1 && s2) {
 			if (in_forward.downtime > in_back.downtime)
@@ -1517,12 +1532,11 @@ void CL_CreateNewCommands( void ) {
 	if ( frame_msec > 200 )
 		frame_msec = 200;
 
-	old_com_frameTime = com_frameTime;
-
 	// generate a command for this frame
 	cl.cmdNumber++;
 	cmdNum = cl.cmdNumber & REAL_CMD_MASK;//Loda - FPS UNLOCK ENGINE
 	cl.cmds[cmdNum] = CL_CreateCmd ();
+	old_com_frameTime = com_frameTime;
 }
 
 /*

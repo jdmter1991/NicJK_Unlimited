@@ -10381,7 +10381,8 @@ void CG_DrawEWebHealth(void)
 // item): a bar on the right side of the screen, shown only while the Manual Block Button is on - the server allows it
 // (g_manualBlock) and the player has turned it on (cg_manualBlock 1) - gold when full, turning red as the points run out
 static qboolean CG_ManualBlockBarShown( void ) {
-	return ( cgs.manualBlock && cg_manualBlock.integer && cg.snap && cg.snap->ps.persistant[PERS_TEAM] != TEAM_SPECTATOR
+	return ( cgs.manualBlock && cg_manualBlock.integer && cg.snap && !BG_IsRots( &cg.snap->ps )
+		&& cg.snap->ps.persistant[PERS_TEAM] != TEAM_SPECTATOR
 		&& cg.snap->ps.stats[STAT_HEALTH] > 0 && !( cg.snap->ps.stats[STAT_HOLDABLE_ITEMS] & ( 1 << HI_CLOAK ) )
 		&& !cg.snap->ps.powerups[PW_CLOAKED] ) ? qtrue : qfalse;
 }
