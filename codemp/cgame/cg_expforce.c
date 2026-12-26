@@ -392,6 +392,8 @@ void CG_ExpForce_ShareState( void )
 	trap->Cvar_Set( "cg_expforceState", letters[0] ? va( "%08x %d %s %s", hash, classes, letters, map[0] ? map : "0" ) : "" );
 }
 
+static void DrawPowerIcon( int net, float x, float y, float size, float alpha, float left, float right, qboolean timer );
+
 // A reliable command replaces all slots together. Treat an invalid list as a
 // single bad update. The previous good list continues to expire in game time.
 static expForceHudSlot_t selfStatus[EST_NUM + 1];
@@ -467,10 +469,16 @@ static void DrawStatusIcon( int k, float x, float y, float size, float alpha, qb
 	vec4_t good = { .35f, .92f, 1, alpha }, bad = { 1, .42f, .27f, alpha };
 	vec4_t ink = { 0, 0, 0, .76f * alpha }, white = { 1, 1, 1, alpha };
 	float *rim = harmful ? bad : good;
+	const qboolean timer = s->end && ( cg_swtorStatusDetail.integer & 1 ) ? qtrue : qfalse;
+	char badge[16] = "";
+	float label = 0;
+	if ( harmful ) badge[0] = '!';
+	else if ( s->hits && ( cg_swtorStatusDetail.integer & 4 ) ) Com_sprintf( badge, sizeof( badge ), "%d", s->hits );
+	if ( badge[0] ) label = CG_Text_Width( badge, scale, FONT_SMALL ) + 3 * ratio;
 
 	CG_FillRect( x - ratio, y - 1, w + 2 * ratio, size + 2, rim );
-	CG_ExpForce_Icon( s->net, x, y, size, alpha );
-	if ( s->end && ( cg_swtorStatusDetail.integer & 1 ) )
+	DrawPowerIcon( s->net, x, y, size, alpha, harmful ? 0 : label, harmful ? label : 0, timer );
+	if ( timer )
 	{
 		const int seconds = ( left - 1 ) / 1000 + 1;
 		const char *t = seconds >= 60 ? va( "%d:%02d", seconds / 60, seconds % 60 ) : va( "%d", seconds );
@@ -485,13 +493,11 @@ static void DrawStatusIcon( int k, float x, float y, float size, float alpha, qb
 		CG_FillRect( x, y + size - 1, w, 2, ink );
 		CG_FillRect( x, y + size - 1, w * ( (float)left / ( s->end - s->start ) ), 2, rim );
 	}
-	if ( harmful || ( s->hits && ( cg_swtorStatusDetail.integer & 4 ) ) )
+	if ( label > 0 )
 	{
-		const char *t = harmful ? "!" : va( "%d", s->hits );
-		const float label = CG_Text_Width( t, scale, FONT_SMALL ) + 3 * ratio;
 		const float at = harmful ? x + w - label : x;
-		CG_FillRect( at, y, label, CG_Text_Height( t, scale, FONT_SMALL ) + 1, ink );
-		CG_Text_Paint( at + ratio, y, scale, white, t, 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_SMALL );
+		CG_FillRect( at, y, label, CG_Text_Height( badge, scale, FONT_SMALL ) + 1, ink );
+		CG_Text_Paint( at + ratio, y, scale, white, badge, 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_SMALL );
 	}
 }
 
@@ -2613,10 +2619,11 @@ void CG_ExpandedForceUp_f( void )
 
 /* One picture for a power: its "icon", or gfx/expforce/<its name>, or a square in the colour of its category with two letters. The menus
    have the same (ui_expforce.c) */
-void CG_ExpForce_Icon( int net, float x, float y, float size, float alpha )
+static void DrawPowerIcon( int net, float x, float y, float size, float alpha, float left, float right, qboolean timer )
 {
 	const expForceDef_t	*d = BG_ExpForce_Net( net );
-	const float			w = size * cgs.widthRatioCoef, edge = cgs.widthRatioCoef, scale = size * 0.028f;
+	const float			w = size * cgs.widthRatioCoef, edge = cgs.widthRatioCoef;
+	float				scale = size * 0.028f, width = w, height = size;
 	vec4_t				back = { 0, 0, 0, 0 }, rim = { 1, 1, 1, 0 }, white = { 1, 1, 1, 0 };
 	char				two[3];
 
@@ -2647,8 +2654,25 @@ void CG_ExpForce_Icon( int net, float x, float y, float size, float alpha )
 	CG_FillRect( x, y + size - 1, w, 1, rim );
 	CG_FillRect( x, y, edge, size, rim );
 	CG_FillRect( x + w - edge, y, edge, size, rim );
-	CG_Text_Paint( x + ( w - CG_Text_Width( two, scale, FONT_SMALL ) ) * 0.5f, y + ( size - CG_Text_Height( two, scale, FONT_SMALL ) ) * 0.5f, scale, white,
+	// With no icon pack, keep the initials out of the status badge and timer.
+	if ( timer || left || right )
+	{
+		const float textWidth = CG_Text_Width( two, scale, FONT_SMALL );
+		const float textHeight = CG_Text_Height( two, scale, FONT_SMALL );
+		width -= left + right + 2 * edge;
+		if ( timer ) height -= CG_Text_Height( "0", size * 0.016f, FONT_SMALL ) + 3;
+		if ( width <= 0 || height <= 0 ) return;
+		x += left + edge;
+		if ( textWidth > width ) scale *= width / textWidth;
+		if ( textHeight > height ) scale = Q_min( scale, size * 0.028f * height / textHeight );
+	}
+	CG_Text_Paint( x + ( width - CG_Text_Width( two, scale, FONT_SMALL ) ) * 0.5f, y + ( height - CG_Text_Height( two, scale, FONT_SMALL ) ) * 0.5f, scale, white,
 		two, 0, 0, 0, FONT_SMALL );
+}
+
+void CG_ExpForce_Icon( int net, float x, float y, float size, float alpha )
+{
+	DrawPowerIcon( net, x, y, size, alpha, 0, 0, qfalse );
 }
 
 static void DrawLine( void )
