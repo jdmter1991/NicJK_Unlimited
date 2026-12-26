@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mixed saber defense · NicJK</title>
+<style>
+:root{color-scheme:dark;font:16px/1.48 "Segoe UI",sans-serif;background:#0d141b;color:#eff4f9;--muted:#b7c8d7;--line:#35475a;--good:#81e7c2;--old:#ffbc83}
+*{box-sizing:border-box}body{max-width:1380px;margin:auto;padding:28px 4vw}main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,3vw,34px);line-height:1.2;margin:5px 0 11px}h2{font-size:18px}p,small,footer,summary{color:var(--muted)}
+nav,.bar,.stat,.steps,.cap,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav,.bar{justify-content:space-between}nav{border-bottom:1px solid var(--line);padding-bottom:17px}
+.bar{margin:19px 0 6px}.label{letter-spacing:.12em;text-transform:uppercase;font-size:12px;font-weight:650}nav strong{color:var(--good)}
+button,select{background:#1e3040;color:#e3edf5;border:1px solid #485d70;font:inherit;padding:7px 12px;border-radius:5px;max-width:100%;cursor:pointer}
+button[aria-pressed=true]{background:#dcf2ff;color:#15232f;border-color:#dcf2ff}button:hover,select:hover{border-color:white}button:focus-visible,select:focus-visible{outline:2px solid #ffd490;outline-offset:3px}
+#caption{margin-bottom:18px}article{--ink:var(--old);background:#14212d;border:1px solid var(--line);border-radius:8px;overflow:hidden;padding-bottom:14px}article[data-run=fixed]{--ink:var(--good)}
+.cap{justify-content:space-between;padding:11px 16px}.cap span{font-size:13px;font-weight:600;color:var(--ink)}img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#111b23}
+.stat{display:grid;grid-template-columns:1fr 1fr 1fr;padding:12px 16px 3px;gap:6px;color:var(--muted);font-size:13px}.stat b{display:block;color:white;font-size:23px;font-variant-numeric:tabular-nums}
+.chart{margin:13px 16px 5px}.chart p{font-size:13px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}.chart svg{margin:6px 0 2px;width:100%;height:102px;display:block}
+article .note{border-top:1px solid var(--line);padding:11px 16px 0;margin-top:12px;font-size:14px;color:var(--muted)}
+article .note.bad{color:var(--old)}details{margin:9px 16px 0}summary{cursor:pointer;font-size:14px}details p{font-size:13px;overflow-wrap:anywhere;margin-top:8px}
+footer{margin-top:22px;border-top:1px solid var(--line);padding-top:12px;font-size:14px;max-width:115ch}footer p{margin:6px 0}.steps{gap:7px}.tools label{color:var(--muted);font-size:14px}.steps small{margin-right:5px}
+@media(max-width:820px){body{padding:18px 14px}main{grid-template-columns:1fr}.cap{padding:10px 12px}.tools{gap:7px}.stat b{font-size:20px}.stat{font-size:12px}.chart p{font-size:12px}}
+</style></head>
+<body>
+<nav><strong class="label">NicJK · mixed defense</strong><small>JA Kyle on the left · native Anakin on the right</small></nav>
+<div class="bar"><div class="tools"><label for="scene">Drill</label><select id="scene"></select><button id="next">Next →</button></div>
+<div class="steps"><small>Capture</small><span id="buttons" class="steps"></span></div></div>
+<h1 id="title"></h1><p id="caption"></p>
+<main id="cards"></main>
+<footer><p>These are unaltered in-game captures from separate runs on <b>mp/duel1</b>. Each session used the same command sequence. The pictures show checkpoints 2, 4 and 6 of 9. They are illustrative and can fall between server contacts.</p>
+<p>The graph spans the entire drill. Shading indicates a held guard. Anakin’s health is recorded on the native 60 Hz simulation. Guard points come from the JA server samples. A charged strike requires a recorded debit from that opponent. Native deflections can occur during passive JA defense without a manual charge.</p></footer>
+<script id="data" type="application/json">/*EVIDENCE*/</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const {runs,cases,shots}=JSON.parse($("data").textContent);
+$("data").remove();
+const scene=$("scene"), names={before:"Original",middle:"Rejected intermediate",fixed:"Corrected"};
+for(const [id,pair] of Object.entries(cases))scene.add(new Option(pair[0],id));
+let photo=0;
+function element(parent,tag,text="",style=""){
+  const cell=document.createElement(tag);cell.textContent=text;cell.className=style;parent.append(cell);return cell;
+}
+function chart(parent,values,manual){
+  const cell=element(parent,"div","","chart");
+  const caption=element(cell,"p");
+  const title=manual?"JA guard points · 0 to 100":"Native health · 0 to 1,000";
+  element(caption,"span",title);
+  const last=values[values.length-1][0], first=values[0][0];
+  element(caption,"span",first+"–"+last+(manual?" ms":" ticks"));
+  const ns="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("viewBox","0 0 510 102");svg.setAttribute("preserveAspectRatio","none");
+  svg.setAttribute("role","img");svg.setAttribute("aria-label",title+" from "+values[0][1]+" to "+values[values.length-1][1]);cell.append(svg);
+  function shape(tag,attributes){
+    const node=document.createElementNS(ns,tag);
+    for(const key of Object.keys(attributes))node.setAttribute(key,attributes[key]);
+    svg.append(node);
+  }
+  shape("rect",{width:510,height:102,fill:"#0f1a24"});
+  const x=at=>(at-first)*510/Math.max(1,last-first);
+  let d="";
+  values.forEach(([at,val,held],i)=>{
+    const u=x(at),v=6+90*(1-val/(manual?100:1000));
+    if(held&&i+1<values.length)shape("rect",{x:u,y:0,width:Math.max(0,x(values[i+1][0])-u)+.25,height:102,fill:"#203e51"});
+    d+=i?"H"+u+"V"+v:"M"+u+","+v;
+  });
+  for (const y of [6,51,96])shape("path",{d:"M0 "+y+"H510",stroke:"#40505c",fill:"none"});
+  shape("path",{d,stroke:"var(--ink)","stroke-width":2.3,fill:"none"});
+}
+function render(){
+  const id=scene.value,manual=["holdJA","driveJA","openJA"].includes(id);
+  $("title").textContent=cases[id][0];$("caption").textContent=cases[id][1];
+  $("cards").replaceChildren();
+  const order=id==="openNPC"?["middle","fixed"]:runs.before[id]?["before","fixed"]:["fixed"];
+  for(const period of order){
+    const data=runs[period][id],s=data.statistics,card=element($("cards"),"article");
+    card.dataset.run=period;
+    const top=element(card,"div","","cap");
+    element(top,"h2",names[period]);element(top,"span",s.run);
+    const img=element(card,"img");img.alt=names[period]+" · "+cases[id][0];
+    const numbers=element(card,"div","","stat");
+    const stats=manual?[["Strikes charged",s.costs+" / "+s.incoming],["Distinct swing IDs",s.charged_swings],["JA health lost",s.ja_loss]]:
+      [["Health left",data.hp[data.hp.length-1][1]],["Parries",s.parries],["First damage",s.loss_tick==null?"—":"Tick "+s.loss_tick]];
+    for (const [label,value] of stats){
+      const metric=element(numbers,"div");element(metric,"b",value);element(metric,"span",label);
+    }
+    chart(card,manual?data.points:data.hp,manual);
+    let note="The active defense held for the entire drill.";
+    if(period==="before"&&data.notes.length)note=manual?"The next blow reused the same JA move ID and escaped the guard cost.":"The guard animation played, then the same attack caused damage.";
+    else if(period==="middle")note="This unguarded target took no damage. This build was discarded.";
+    else if(id==="released")note="Guard ended at tick "+s.release_tick+". Health first fell at tick "+s.loss_tick+".";
+    else if(id==="guardSide")note="The attack and guard inputs arrived. No parry was required for this movement check.";
+    else if(id==="openJA")note="No manual block was requested. Ordinary saber defense can still stop a strike.";
+    else if(id==="facingAway")note="Holding guard left the rear exposed. The back hit produced the recorded reaction.";
+    else if(manual)note="Each incoming strike has its own guard debit and swing identity.";
+    else if(s.saved)note=s.saved+" repeated blade samples reused an existing parry.";
+    else if(s.native_max_loss)note="The native fighter lost "+s.native_max_loss+" health during this drill.";
+    element(card,"p",note,data.notes.length?"note bad":"note");
+    const more=element(card,"details");element(more,"summary","Sequence and contact log");
+    element(more,"p","Distinct native states in order of first appearance · "+s.native_states);
+    element(more,"p","Server time relative to the first camera sample in ms. Samples on one frame share a timestamp.");
+    element(more,"p",data.events.map(([at,group])=>at+" "+Object.entries(group).map(([k,n])=>k+(n>1?" ×"+n:"")).join(", ")).join(" · ")||"No guard contact recorded.");
+  }
+  selectShot(photo);
+}
+function selectShot(i){
+  photo=i;
+  [...$("buttons").children].forEach((el,j)=>el.setAttribute("aria-pressed",j===i));
+  for (const article of document.querySelectorAll("article")){
+    const img=article.querySelector("img");
+    img.src="data:image/jpeg;base64,"+runs[article.dataset.run][scene.value].photos[i];
+  }
+}
+shots.forEach((v,i)=>{const b=element($("buttons"),"button",v);b.setAttribute("aria-label","Capture "+v);b.onclick=()=>selectShot(i)});
+scene.onchange=render;
+$("next").onclick=()=>{scene.selectedIndex=(scene.selectedIndex+1)%scene.options.length;render()};
+render();
+</script></body></html>
