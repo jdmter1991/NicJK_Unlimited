@@ -116,7 +116,66 @@ class Arms(unittest.TestCase):
         self.assertEqual(q['front_rms'], 5.)
         self.assertEqual(q['reach_new'] - q['reach_ja'], 5.)
 
+    def test_second_key_can_hide_a_late_turn(self):
+        track = np.zeros((33, 6))
+        track[:, 3] = 1.
+        track[:, 1] = np.arange(33) / 4.
+        other = track.copy()
+        other[-9, 1] += .75
+        # Both endpoints and the adjoining key are identical.
+        m = ja_paths.phase_motion(track, other, 4)
+        self.assertEqual(m["first_three_step_error"], 0.)
+        self.assertEqual(m["last_three_step_error"], .75)
+        self.assertEqual(m["key_change_frame"], 6)
+        self.assertEqual(m["key_change_error"], 1.5)
+        self.assertEqual(m["key_speed_ratio"], 1.75)
+
+    def test_key_grid_requires_valid_moving_reference(self):
+        track = np.zeros((9, 6))
+        track[:, 3] = 1.
+        with self.assertRaises(ValueError):
+            ja_paths.phase_motion(track, track, 4)
+        track[:, 0] = np.arange(9)
+        for stride in (0, 3, 5, 1.5):
+            with self.assertRaises(ValueError):
+                ja_paths.phase_motion(track, track, stride)
+        self.assertEqual(ja_paths.phase_motion(track, track, 4)["key_step_error"], 0.)
+
 class UpperBody(unittest.TestCase):
+    def test_palm_angle_ignores_rigid_world_turn(self):
+        from rots_core import ja_joints
+        rz = np.array([[0., -1, 0], [1., 0, 0], [0., 0, 1.]])
+        hands = np.stack([np.eye(3), rz, rz])
+        axes = np.array([[0., 1., 0.], [-1., 0., 0.], [1., 0., 0.]])
+        local = ja_joints.palm_direction(hands, axes)
+        np.testing.assert_allclose(local[0], local[1])
+        np.testing.assert_allclose(local[0], -local[2])
+        with self.assertRaises(ValueError):
+            ja_joints.palm_direction(hands, np.zeros_like(axes))
+
+    def test_palm_fix_follows_weapon_without_reorienting_it(self):
+        from types import SimpleNamespace
+        parts = ["rhang_tag_bone", "lradius", "rhand", "lhand"]
+        parts += [s + "_d" + d + "_j" + j for s in "rl" for d in "124" for j in "12"]
+        n = {name: i for i, name in enumerate(parts)}
+        f = SimpleNamespace(humanoid=SimpleNamespace(number=n), hilts={"r": np.eye(3)})
+        standard = np.tile(np.eye(3, 4), (5, len(n), 1, 1))
+        turns = standard[..., :3].copy()
+        turns[:, 0] = np.array([[0., 0., 1.], [0., 1., 0.], [-1., 0., 0.]])
+        old = turns.copy()
+        ja_select.grasp(f, turns, standard, np.array([0., .5, 1., .5, 0.]), np.zeros(5), True)
+        np.testing.assert_array_equal(turns[:, 0], old[:, 0])
+        np.testing.assert_allclose(turns[2, n["rhand"], :, 2], turns[2, 0, :, 2], atol=1e-6)
+        np.testing.assert_allclose(turns[:, n["lhand"]], old[:, n["lhand"]])
+        np.testing.assert_allclose(turns[:, n["r_d1_j1"]], turns[:, n["rhand"]])
+        np.testing.assert_allclose(turns[[0, -1]], old[[0, -1]])
+
+    def test_palm_fit_is_bound_to_the_review(self):
+        record = dict(guide=(.5, .25), source="fixture", first=0, last=8, sha256="a"*64, spine="stance")
+        a = ja_library.identity("BOTH_A3__R__L", record, True)
+        b = ja_library.identity("BOTH_A3__R__L", dict(record, stock_grip=True), True)
+        self.assertNotEqual(a, b)
+
     def test_blade_steering_leaves_a_free_hand_free(self):
         from types import SimpleNamespace
         n = {"rhang_tag_bone": 0, "rhand": 1, "lhand": 2}

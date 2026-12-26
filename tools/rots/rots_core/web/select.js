@@ -236,12 +236,21 @@ function explain(p){
     row("Blade axis RMS",["0°",...paths.map(q=>decimal(q.orientation_deg)+"°")]);
     row("Forward reach",[decimal(ref.blade.reach_ja)+" u",...paths.map(q=>decimal(q.reach_new)+" u")]);
     row("Forward difference, min / max",["0 / 0 u",...paths.map(q=>decimal(q.front_min_lead)+" / "+decimal(q.front_max_lead)+" u")]);
+    if(paths.every(q=>Number.isFinite(q.first_three_step_error))){
+      const percent=x=>Math.round(x*100)+"%";
+      row("First / last 3 steps · largest tip difference vs JA peak speed",["0% / 0%",...paths.map(q=>percent(q.first_three_step_error)+" / "+percent(q.last_three_step_error))]);
+      row("Largest change in step vs JA peak speed",["0%",...paths.map(q=>percent(q.key_change_error)+" at key "+(q.key_change_frame+1))]);
+    }
     row("Peak reach in stroke",[Math.round(ref.blade.peak_phase_ja*100)+"%",...paths.map(q=>Math.round(q.peak_phase_new*100)+"%")]);
   }else{
     row("Tip path RMS",["0 u","Comparison only",...measurements.map(q=>decimal(q.tip_rms)+" u")]);
     row("Direction error",["0°","Comparison only",...measurements.map(q=>decimal(q.direction_error)+"°")]);
   }
-  row("Largest tip step",[measurements.length?decimal(measurements[0].stock_largest_step)+" u":"JA","Comparison only",...measurements.map(q=>decimal(q.largest_step)+" u")]);
+  if(ref.blade?.key_peak_ja && p.candidates.every(c=>c.blade?.key_peak_tip)){
+    row("Largest tip step on JA key grid",[decimal(ref.blade.key_peak_ja)+" u",...[ref,...p.candidates].map(c=>decimal(c.blade.key_peak_tip)+" u")]);
+  }else{
+    row("Largest hand-tag step at 40 u",[measurements.length?decimal(measurements[0].stock_largest_step)+" u":"JA","Comparison only",...measurements.map(q=>decimal(q.largest_step)+" u")]);
+  }
   row("Palm offset, max",["JA grip","Existing grip",...measurements.map(q=>q.hand_error.toFixed(2)+" u")]);
   if(p.candidates.every(c=>c.sampling)){
     row("Arm length drift between keys",["JA mix","Joint mix",...p.candidates.map(c=>c.sampling.matrix_arm.toFixed(2)+" → "+c.sampling.joint_arm.toFixed(2)+" u")]);
@@ -254,6 +263,10 @@ function explain(p){
     row("Torso outside JA poses",degrees("spine_off_deg"));
     row("Right wrist outside JA poses",degrees("right_wrist_off_deg"));
     row("Left wrist outside JA poses",degrees("left_wrist_off_deg"));
+    if(comparisons.every(q=>Number.isFinite(q.palm_axis_off_deg))){
+      row("Hilt angle in palm · outside JA poses",degrees("palm_axis_off_deg"));
+      row("Grip on primary hand",["Reference","Original export",...p.candidates.map(c=>c.stock_grip?"Follow JA grip":"Blend with source")]);
+    }
     row("Entry / exit step difference",comparisons.map(j=>decimal(j.entry_step_delta)+" / "+decimal(j.exit_step_delta)+" u"));
     row("Entry / exit tip direction change",comparisons.map(j=>decimal(j.entry_step_turn_deg)+"° / "+decimal(j.exit_step_turn_deg)+"°"));
     row("JA line / wrist guidance",["Reference","Original export",...p.candidates.map(c=>(c.guide||[0,0]).map(v=>Math.round(100*v)+"%").join(" / "))]);

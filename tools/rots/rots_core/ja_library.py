@@ -168,9 +168,10 @@ def identity(key, r, align):
     a, b = r.get("guide", (0., 0.))
     edge = "anchor" if r.get("anchor") else "blend"
     reach = "paired" if r.get("limit_bend") else "free"
-    return "%s/%s/%s-%s/%s/%s/%s/%g-%g-%g/%s/%s/%s" % (
+    palm = "guided-palm" if r.get("stock_grip") else "source-palm"
+    return "%s/%s/%s-%s/%s/%s/%s/%g-%g-%g/%s/%s/%s/%s" % (
         key, r["source"], r["first"], r["last"], r["sha256"][:16], ja_select.VERSION, r["spine"],
-        a, b, r.get("forward", 0.), edge, reach, "arc" if align else "direct")
+        a, b, r.get("forward", 0.), edge, reach, palm, "arc" if align else "direct")
 
 
 class Assembler:
@@ -206,6 +207,7 @@ class Assembler:
                     first=int(reference["first"]), last=int(reference["last"]), align=bool(align), spine=reference["spine"],
                     guide=reference.get("guide", (0., 0.)), forward=reference.get("forward", 0.),
                     anchor=reference.get("anchor", False), limit_bend=reference.get("limit_bend", False),
+                    stock_grip=reference.get("stock_grip", False),
                     ticks=[round(float(t), 5) for t in at], sourceMs=round(float(reference["source_ms"]), 2),
                     fullMs=round(float(reference["source_length_ms"]), 2), rate=round(float(reference["rate"]), 3),
                     targetMs=ja_rank.duration(spec), air=float(reference["air"]), measurements=q,

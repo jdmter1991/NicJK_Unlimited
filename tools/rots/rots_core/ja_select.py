@@ -7,7 +7,7 @@ from .audit_md import frames
 from .inventory import digest
 from .ja_rest import moved, shortest_turn
 
-VERSION="ja-select-1.5"
+VERSION="ja-select-1.6"
 point=ja_arms.point
 norm=ja_rank.norm
 
@@ -68,7 +68,7 @@ def supported_spine(rotations, source, base, n, share, support):
         rotations[:, bone] = rotations[:, ribs] @ base[:, ribs].swapaxes(-1, -2) @ base[:, bone]
 
 
-def grasp(fighter, rotations, standard, share, support):
+def grasp(fighter, rotations, standard, share, support, stock_grip=False):
     """Use the blade direction, never the prop's axial roll, to guide the palm."""
     n = fighter.humanoid.number
     tag = n["rhang_tag_bone"]
@@ -82,9 +82,11 @@ def grasp(fighter, rotations, standard, share, support):
             target = n["lradius"]
             free = rotations[:, target] @ standard[:, target, :, :3].swapaxes(-1, -2) @ standard[:, w, :, :3]
             adj = moving_turns(free, adj, support)
-        # Equal weight for the calibrated JA grip and the source hand at
-        # peak influence. Keep the exact stock finger curl within the grip.
-        rotations[:, w] = moving_turns(rotations[:, w], adj, .5 * share)
+        # A released or rolled source hilt can point through the side of
+        # the JA hand. At those measured cuts, recover the stock grip on
+        # the new axis, keeping the stock finger curl. No turn of the prop.
+        weight = 1. - (1. - share) ** 2 if stock_grip and side == "r" else .5 * share
+        rotations[:, w] = moving_turns(rotations[:, w], adj, weight)
         for finger in ("_d1", "_d2", "_d4"):
             for k in ("_j1", "_j2"):
                 j = n[side + finger + k]
@@ -180,7 +182,7 @@ def edge_influence(count, anchored):
 
 
 def constrain(fighter, standard, clip, share, support, spine, head=0.0, depth=0.0, *,
-              forward=0., local_tip=None, limit_bend=False):
+              forward=0., local_tip=None, limit_bend=False, stock_grip=False):
     """Preserve stock footwork and engine movement. Only the upper body changes.
 
     Orientations come from the fitted motion in character space. Attach each
@@ -195,7 +197,7 @@ def constrain(fighter, standard, clip, share, support, spine, head=0.0, depth=0.
     if not 0 <= head <= .5 or not 0 <= depth <= .5:
         raise ValueError("Invalid JA orientation or wrist contribution")
     guide_weapon(fighter, rotations, standard, support, head)
-    grasp(fighter, rotations, standard, share, support)
+    grasp(fighter, rotations, standard, share, support, stock_grip)
     arms={}
     offsets={}
     def follow(child,parent):
@@ -265,7 +267,10 @@ def constrain(fighter, standard, clip, share, support, spine, head=0.0, depth=0.
         w, rad = n[side+"hand"], n[side+"radius"]
         ideal = rotations[:, w] @ standard[:, w, :, :3].swapaxes(-1, -2) @ standard[:, rad, :, :3]
         preferred = target - ideal @ (joint(side + "hand") - joint(side + "radius"))
-        pole = hint + (preferred - hint) * (.5 * share[:, None])
+        # A stronger palm correction also needs its forearm plane. Solve
+        # the elbow on the same pair of segment lengths in both cases.
+        follow_grip = 1. if stock_grip and side == "r" else .5
+        pole = hint + (preferred - hint) * (follow_grip * share[:, None])
         elbow=ja_arms.elbow_at(shoulder,target,pole,a,b)
         for part,old,new,start in (("humerus",hint-shoulder,elbow-shoulder,shoulder),("radius",wrist-hint,target-elbow,elbow)):
             lean=shortest_turn(old,new)
@@ -362,12 +367,13 @@ def compose(fighter,record,spec,*,align=False,local_tip=None):
     support=ja_rank.lerp(fighter.mover.support[first:last+1],at)
     anchor = record.get("anchor", False)
     limit = record.get("limit_bend", False)
-    if not isinstance(anchor, bool) or not isinstance(limit, bool):
+    grip = record.get("stock_grip", False)
+    if not all(isinstance(s, bool) for s in (anchor, limit, grip)):
         raise ValueError("Invalid grip or edge setting")
     share = edge_influence(len(standard), anchor)
     aligned, contact = constrain(fighter, standard, aligned, share, support, record["spine"],
                                  *record.get("guide", (0., 0.)), forward=record.get("forward", 0.),
-                                 local_tip=local_tip, limit_bend=limit)
+                                 local_tip=local_tip, limit_bend=limit, stock_grip=grip)
     if align:
         aligned,_ = centre_arc(fighter,standard,aligned,share)
     if anchor:

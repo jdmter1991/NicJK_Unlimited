@@ -42,6 +42,13 @@ def separation(a, b):
     return degrees((dots.max(axis=-1) - 1) * .5)
 
 
+def palm_direction(palm, blade):
+    """Hilt direction in palm space. Ignore the prop's free axial roll."""
+    if np.any(norm(blade) < 1.e-6):
+        raise ValueError("Degenerate saber axis")
+    return np.einsum("fji,fj->fi", rotation(palm), ja_arms.safe_unit(blade))
+
+
 def describe(skeleton, palms, sample):
     n = skeleton.number
     joints = skeleton.joints + scene.FLOOR
@@ -64,6 +71,7 @@ def describe(skeleton, palms, sample):
                                (side + "humerus", "radius"), (side + "radius", "hand")):
             child = side + suffix
             offsets.append(norm(xyz(child) - ja_arms.point(pose[:, n[parent]], joints[n[child]])))
+    axes["grip"] = palm_direction(rot("rhand"), bolt[:, :, 2])
     direction = ja_arms.safe_unit(bolt[:, :, 2])
     delta = locations["r"] - bolt[:, :, 3]
     grip = norm(delta - (direction * delta).sum(1, keepdims=True) * direction)
@@ -81,6 +89,10 @@ def inspect(body, reference, typical, stride):
         metrics[name + "_turn_deg"] = np.max(angle(r))
         metrics[name + "_step_deg"] = np.max(step)
         metrics[name + "_worst_phase"] = np.argmax(diff) / (len(r) - 1)
+    if "grip" in typical:
+        grip = degrees((body["axes"]["grip"] @ typical["grip"].T).max(axis=1))
+        metrics["palm_axis_off_deg"] = np.max(grip)
+        metrics["palm_axis_worst_phase"] = np.argmax(grip) / (len(grip) - 1)
     for side, name in (("r", "right"), ("l", "left")):
         bend = body["elbows"][side]
         metrics[name + "_elbow_min_deg"] = np.min(bend)
@@ -105,7 +117,7 @@ def report(base, catalog, clips):
     originals = {p["id"]: describe(skeleton, palms, ja_mesh.decode(clips["ja/" + p["id"]]))
                  for p in catalog["slots"]}
     typical = {key: np.concatenate([original["axes"][key] for original in originals.values()])
-               for key in ("r", "l", "chest")}
+               for key in ("r", "l", "chest", "grip")}
     for p in catalog["slots"]:
         key = p["id"]
         stock = originals[key]

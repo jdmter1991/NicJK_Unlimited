@@ -49,11 +49,11 @@ CHOICES = {
     2: {
         "T__B_": (PROPOSE, "Anakin follows the overhead line with both hands on the hilt for most of the cut. The Knight has a shorter, tighter finish.",
                   "anakin_atkdf_so", "jedik_atk_fe_v2"),
-        "TR_BL": (OPTION, "The Knight stays on the descending line and carries both hands through the cut. Watch the depth of the arc as it passes the lead shoulder.",
-                  "jedik_atk_so", "mace_atk_so"),
+        "TR_BL": (OPTION, "Mace stays closer to the descending line through the lead shoulder. The Knight offers a deeper cut with both hands. Check the transition into the horizontal sweep.",
+                  "mace_atk_so", "jedik_atk_so"),
         "_R__L": (PROPOSE, "Obi-Wan's two-handed sweep fits the original beat with little retiming. The alternative isolates one pass from a longer clearing move.",
                   "obi_atk_sl2", "obi_atk_focus_clear_hit2"),
-        "BR_TL": (OPTION, "Anakin and Mace both lift the saber with two hands. The final change of direction is sharper than JA. Check the return and the next overhead before deciding.",
+        "BR_TL": (OPTION, "Anakin lifts with both hands and stays close to the JA grip. Mace reaches farther forward. Both keep two JA keys at each end. Compare the next overhead before deciding.",
                   "anakin_atk_sse2", "mace_atk_sfo"),
         "BL_TR": (OPTION, "Mace's rising cut keeps the grip farther forward. Obi-Wan brings it closer to the face. Both studies retain the first and last two JA keys. Check the measured contact before selecting either.",
                   "mace_atk_sfe", "obi_atk_fl"),
@@ -77,8 +77,8 @@ CHOICES = {
         "TL_BR": (PROPOSE, "One quick Dooku cut with a close blade path and little change of direction. It does not import the surrounding combo.", "dooku_atk_sse", "dooku_atk_fe"),
     },
     3: {
-        "T__B_": (OPTION, "Vader's committed overhead has weight, but its peak step is faster. Judge it with the long red wind-up.", "vader_atk_se"),
-        "_R__L": (OPTION, "Mace's cross-body swing tracks the blade closely. Check that the gesture still feels heavy at the red cadence.", "mace_atk_fl"),
+        "T__B_": (OPTION, "Vader carries the saber through the long red wind-up. Its line is close, but part of the overhead arc still falls short of JA reach.", "vader_atk_se"),
+        "_R__L": (OPTION, "Mace swings one-handed. The grip follows the JA palm through the center. Check the hilt by the forearm and the weight of the swing at the red cadence.", "mace_atk_fl"),
         "BL_TR": (OPTION, "The Knight's rising cut stays close to the intended line. Compare the weight of the last wrist turn with the original red attack.", "jedik_atk_fo"),
     },
     4: {
@@ -88,36 +88,42 @@ CHOICES = {
 }
 
 
-# Different JA footwork can require a smaller shoulder and back excursion.
-# These profiles are part of the immutable reviewed source record.
-SPINE = {
-    ("BOTH_A2__R__L", "obi_atk_sl2"): "stance",
-    ("BOTH_A1_TR_BL", "dooku_atk_se2"): "stance",
-    ("BOTH_A2_TR_BL", "jedik_atk_so"): "stance",
-}
+# These are per-passage development settings, never approvals. Fractions
+# describe how much the JA blade line, hand position and forward contact
+# guide the fit. Use the paired arm limit on new corrections. Preserve the
+# already-tested left descent and short Tavion pass for comparison.
+def fit(spine, head, depth, forward, *, anchor=False, stock_grip=False, limit_bend=True):
+    return dict(spine=spine, guide=(head, depth), forward=forward,
+                anchor=anchor, stock_grip=stock_grip, limit_bend=limit_bend)
 
 
-# Corrections to the blade line and wrist target (fractions toward the
-# corresponding JA pose). Other takes keep the calibrated source pose.
-GUIDE = {
-    ("BOTH_A2_BR_TL", "anakin_atk_sse2"): (.50, .50),
-    ("BOTH_A2_BR_TL", "mace_atk_sfo"): (.50, .25),
-    ("BOTH_A2_TL_BR", "mace_atk_fo"): (.50, .50),
-    ("BOTH_A2_TR_BL", "jedik_atk_so"): (.25, .25),
-    ("BOTH_A2__R__L", "obi_atk_sl2"): (.25, .25),
-    ("BOTH_A2_BL_TR", "obi_atk_fl"): (.50, .25),
-    ("BOTH_A2_BL_TR", "mace_atk_sfe"): (.50, .25),
-    ("BOTH_A2_TL_BR", "dooku_atk_fe"): (.50, .50),
-    ("BOTH_A5__L__R", "yoda_atk_fo"): (.50, .25),
-    ("BOTH_A5__R__L", "yoda_atk_so3"): (.50, .50),
-}
-
-
-# Change only the experimental poses reviewed at the specified phase.
-# This fit never affects weapon length, hit timing, speed or player movement.
 FIT = {
-    ("BOTH_A2_BL_TR", "mace_atk_sfe"): dict(forward=.5, anchor=True, limit_bend=True),
-    ("BOTH_A2_BL_TR", "obi_atk_fl"): dict(forward=.75, anchor=True, limit_bend=True),
+    ("BOTH_A2_T__B_", "anakin_atkdf_so"): fit("pelvis", .50, .25, .50, anchor=True, stock_grip=True),
+    ("BOTH_A2_T__B_", "jedik_atk_fe_v2"): fit("stance", .50, .25, .50, anchor=True),
+    ("BOTH_A2_TR_BL", "mace_atk_so"): fit("stance", .50, .25, .50, anchor=True),
+    ("BOTH_A2_TR_BL", "jedik_atk_so"): fit("stance", .50, .25, .50, anchor=True),
+    ("BOTH_A2__R__L", "obi_atk_sl2"): fit("stance", .50, .25, .50, anchor=True, stock_grip=True),
+    ("BOTH_A2__R__L", "obi_atk_focus_clear_hit2"): fit("stance", .50, .25, .50, anchor=True),
+    ("BOTH_A2_BR_TL", "mace_atk_sfo"): fit("stance", .50, .50, 0., anchor=True),
+    ("BOTH_A2_BR_TL", "anakin_atk_sse2"): fit("stance", .50, .50, .50, anchor=True, stock_grip=True),
+    ("BOTH_A2_BL_TR", "mace_atk_sfe"): fit("pelvis", .50, .25, .50, anchor=True),
+    ("BOTH_A2_BL_TR", "obi_atk_fl"): fit("pelvis", .50, .25, .75, anchor=True),
+    ("BOTH_A2__L__R", "dooku_atk_so"): fit("stance", .50, .25, .50, anchor=True),
+    ("BOTH_A2__L__R", "obi_atk_se3"): fit("stance", .50, .25, .50, anchor=True, stock_grip=True),
+    ("BOTH_A2_TL_BR", "mace_atk_fo"): fit("pelvis", .50, .50, 0., limit_bend=False),
+    ("BOTH_A2_TL_BR", "dooku_atk_fe"): fit("pelvis", .50, .50, .50, anchor=True),
+    ("BOTH_A5__R__L", "yoda_atk_so3"): fit("pelvis", .50, .50, .50),
+    ("BOTH_A5__L__R", "yoda_atk_fo"): fit("pelvis", .50, .25, 0., limit_bend=False),
+    ("BOTH_A3__R__L", "mace_atk_fl"): fit("stance", .50, .25, .50, stock_grip=True),
+    ("BOTH_A3_T__B_", "vader_atk_se"): fit("stance", .50, .25, .50, anchor=True, stock_grip=True),
+    ("BOTH_A3_BL_TR", "jedik_atk_fo"): fit("pelvis", .50, .25, .50, anchor=True, stock_grip=True),
+    ("BOTH_A1_TR_BL", "dooku_atk_se2"): fit("stance", .50, .25, .50),
+    ("BOTH_A1__L__R", "dooku_atk_focus_whirlwind"): fit("stance", .50, .25, .50),
+    ("BOTH_A1_TL_BR", "dooku_atk_sse"): fit("pelvis", .50, .25, .50),
+    ("BOTH_A1_TL_BR", "dooku_atk_fe"): fit("stance", .50, .25, .50),
+    ("BOTH_A4_T__B_", "mace_atk_sso"): fit("stance", .50, .25, .50),
+    ("BOTH_A4_T__B_", "vader_atk_se"): fit("stance", .50, .25, .50),
+    ("BOTH_A4__L__R", "mace_atk_sfl"): fit("pelvis", .50, .25, .50),
 }
 
 
@@ -308,8 +314,8 @@ def make_panel(inputs, assembler, fighter, ranked, data, ref, style, suffix, cac
                  current=existing(style, key, sk, cfg, checksum), candidates=[])
     for i, source in enumerate(sources):
         refrow = next(r for r in ranked if r["slot"] == key and r["source"] == source and r["recheck"] == "False")
-        refrow = dict(refrow, spine=SPINE.get((key, source), "pelvis"), guide=GUIDE.get((key, source), (0., 0.)))
-        refrow.update(FIT.get((key, source), {}))
+        fit_fields = FIT.get((key, source), {"spine": "pelvis", "guide": (0., 0.)})
+        refrow = dict(refrow, **fit_fields)
         align = True
         packed, candidate = assembler.prepare(key, refrow, align)
         candidate["record"] = refrow
@@ -329,9 +335,9 @@ def make_panel(inputs, assembler, fighter, ranked, data, ref, style, suffix, cac
         return ja_paths.path(ja_mesh.decode(data[asset])["emitter"])
 
     baseline = path_of("ja/" + key)
-    panel["current"]["blade"] = ja_paths.metrics(baseline, path_of(folder + "/" + key))
+    panel["current"]["blade"] = ja_paths.metrics(baseline, path_of(folder + "/" + key), SUBDIVISIONS)
     for candidate in panel["candidates"]:
-        candidate["blade"] = ja_paths.metrics(baseline, path_of(candidate["id"]))
+        candidate["blade"] = ja_paths.metrics(baseline, path_of(candidate["id"]), SUBDIVISIONS)
     return panel
 
 
