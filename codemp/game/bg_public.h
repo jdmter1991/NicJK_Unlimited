@@ -607,6 +607,9 @@ extern int bgForcePowerCost[NUM_FORCE_POWERS][NUM_FORCE_POWER_LEVELS];
 #define JAPRO_CINFO2_SABERSWITCH			(1<<2) //UI
 #define	JAPRO_CINFO2_FIXPLAYERCOLLISION		(1<<3)
 #define	JAPRO_CINFO2_WTTRIBES				(1<<4)
+#define JAPRO_CINFO2_REDDFANOFORCE			(1<<5) // Predict the server's jump attack cost.
+#define JAPRO_CINFO2_CROUCHNOFORCE			(1<<6)
+#define JAPRO_CINFO2_EASIERBACKSLASH		(1<<7)
 
 //JAPRO - Serverside + clientside restrictions
 #define JAPRO_RESTRICT_BHOP					(1<<0)
@@ -2050,6 +2053,7 @@ void BG_FixSaberMoveData( void );
 void BG_FixWeaponAttackAnim( void );
 
 void BG_SaberStartTransAnim( int clientNum, int saberAnimLevel, int weapon, int anim, float *animSpeed, int broken );
+int BG_SingleStyleHoldTime(const animation_t *a, int flags, float speed);
 int BG_SaberMoveTime( const animation_t *a, int anim, float speed );
 qboolean BG_SaberMovePaced( const struct bgRootSet_s *set, int anim );
 float BG_SaberMovePace( const struct bgRootSet_s *set, const animation_t *timed, const animation_t *shown, int anim, float speed );

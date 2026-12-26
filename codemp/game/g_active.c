@@ -3547,142 +3547,37 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 
 	if (!isFollowing)
 	{
-		qboolean forceSingle = qfalse;
-		qboolean changeStyle = qfalse;
-
 		if (g_jk2_102sabersystem.integer && ent->s.weapon == WP_SABER)
-		{ // JK2 1.02 saber system: one single-bladed saber, blue/yellow/red only
 			G_JK2SaberCheckSingle(ent);
-		}
-		if ((g_saberDisable.integer || (!client->sess.raceMode && JK2O_TWEAKWEAPONS & WT_TRIBES) || (client->sess.raceMode && client->sess.movementStyle == MV_COOP_JKA))
-			&& ent->s.weapon == WP_SABER && ent->s.eType == ET_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR) {
-			//trap->Print("AnimLevel: %i, DrawLevel: %i, Baselevel: %i\n", ent->client->ps.fd.saberAnimLevel, ent->client->ps.fd.saberDrawAnimLevel, ent->client->ps.fd.saberAnimLevelBase);
-			if (!client->sess.raceMode && (JK2O_TWEAKWEAPONS & WT_TRIBES)) {
-				if (client->pers.tribesClass == 3) {
-					if (client->ps.fd.saberAnimLevel == SS_DUAL || client->ps.fd.saberAnimLevel == SS_STAFF) {
-						forceSingle = qtrue;
-					}
-					else if (client->ps.fd.saberAnimLevel != SS_DESANN) {
-						changeStyle = qtrue;
-						client->ps.fd.saberAnimLevel = client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevelBase = SS_DESANN;
-					}
+
+		if (ent->s.weapon == WP_SABER && ent->s.eType == ET_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR) {
+			const int rules = client->sess.raceMode ? 0 : g_saberDisable.integer;
+			const qboolean tribes = !client->sess.raceMode && (JK2O_TWEAKWEAPONS & WT_TRIBES);
+			const qboolean single = G_UsesSingleSaber(client);
+			const qboolean forceKyle = ((rules & SABERSTYLE_STAFF) && (rules & SABERSTYLE_DUAL)) ||
+				(client->sess.raceMode && client->sess.movementStyle == MV_COOP_JKA);
+			const qboolean forceSingle = !single && (tribes ||
+				(rules & (client->saber[1].model[0] ? SABERSTYLE_DUAL : SABERSTYLE_STAFF)));
+
+			// Check the equipped hilts, including when a second blade is switched off.
+			if (forceSingle || (forceKyle && (Q_stricmp(client->pers.saber1, "kyle") ||
+				Q_stricmp(client->pers.saber2, "none")))) {
+				// Siege classes with fixed equipment reject player saber changes.
+				if (G_SetSaber(ent, 0, "kyle", qfalse)) {
+					G_SetSaber(ent, 1, "none", qfalse);
+					ClientUserinfoChanged(ent-g_entities);
+					G_SaberModelSetup(ent);
+					G_RestoreSaberStyle(client);
 				}
-				else {
-					if (client->ps.fd.saberAnimLevel == SS_DUAL || client->ps.fd.saberAnimLevel == SS_STAFF) {
-						forceSingle = qtrue;
-					}
-					else if (client->ps.fd.saberAnimLevel != SS_TAVION) {
-						changeStyle = qtrue;
-						client->ps.fd.saberAnimLevel = client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevelBase = SS_TAVION;
-					}
-				}
-			}
-			else if (!client->sess.raceMode && g_saberDisable.integer & SABERSTYLE_DESANN) { //Force Desann
-				client->ps.fd.saberAnimLevel = client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevelBase = SS_DESANN;
-			}
-			else if (!client->sess.raceMode && g_saberDisable.integer & SABERSTYLE_TAVION) { //Force Tavion
-				client->ps.fd.saberAnimLevel = client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevelBase = SS_TAVION;
-			}
-			else if (!client->sess.raceMode && client->ps.fd.saberAnimLevel == SS_FAST) {
-				if (g_saberDisable.integer & SABERSTYLE_BLUE) //No blue
-					changeStyle = qtrue;
-			}
-			else if (!client->sess.raceMode && client->ps.fd.saberAnimLevel == SS_MEDIUM) {
-				if (g_saberDisable.integer & SABERSTYLE_YELLOW) //No yellow
-					changeStyle = qtrue;
-			}
-			else if (!client->sess.raceMode && client->ps.fd.saberAnimLevel == SS_STRONG) {
-				if (g_saberDisable.integer & SABERSTYLE_RED) //No red
-					changeStyle = qtrue;
-			}
-			else if (!client->sess.raceMode && client->ps.fd.saberAnimLevel == SS_DUAL) {
-				if (g_saberDisable.integer & SABERSTYLE_DUAL) //No duals
-					forceSingle = qtrue;
-			}
-			else if (!client->sess.raceMode && client->ps.fd.saberAnimLevel == SS_STAFF) {
-				if (g_saberDisable.integer & SABERSTYLE_STAFF) //No staff
-					forceSingle = qtrue;
-			}
-
-			if ((((g_saberDisable.integer & SABERSTYLE_STAFF) && (g_saberDisable.integer & SABERSTYLE_DUAL)) || (client->sess.raceMode && client->sess.movementStyle == MV_COOP_JKA))
-				&& (Q_stricmp(client->pers.saber1, "kyle") || Q_stricmp(client->pers.saber2, "none")))
-			{//No staff or dual.. force single kyle saber if not already.
-				client->ps.fd.saberAnimLevel = client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevelBase = SS_STRONG;
-				forceSingle = qtrue;
-			}
-
-			if (forceSingle) {
-				char userinfo[MAX_INFO_STRING] = {0};
-
-				trap->GetUserinfo(ent-g_entities, userinfo, sizeof(userinfo));
-				G_SetSaber(ent, 0, "kyle", qfalse);
-				G_SetSaber(ent, 1, "none", qfalse);
-				trap->SetUserinfo(ent-g_entities, userinfo);
-				ClientUserinfoChanged(ent-g_entities);
-				G_SaberModelSetup(ent);
-
-				if (g_saberDisable.integer & SABERSTYLE_DESANN)
-					client->ps.fd.saberAnimLevel = client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevelBase = SS_DESANN;
-				else if (g_saberDisable.integer & SABERSTYLE_TAVION)
-					client->ps.fd.saberAnimLevel = client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevelBase = SS_TAVION;
-				else if (client->ps.fd.saberAnimLevel == SS_DUAL)
-					client->ps.fd.saberAnimLevel = client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevelBase = SS_FAST;
-				else if (client->ps.fd.saberAnimLevel == SS_STAFF)
-					client->ps.fd.saberAnimLevel = client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevelBase = SS_MEDIUM;
-
-				if ((g_saberDisable.integer & SABERSTYLE_RED) && (client->ps.fd.saberAnimLevel == SS_STRONG))
-					Cmd_SaberAttackCycle_f(ent);
-				else if ((g_saberDisable.integer & SABERSTYLE_YELLOW) && (client->ps.fd.saberAnimLevel == SS_MEDIUM))
-					Cmd_SaberAttackCycle_f(ent);
-				else if ((g_saberDisable.integer & SABERSTYLE_BLUE) && (client->ps.fd.saberAnimLevel == SS_FAST))
-					Cmd_SaberAttackCycle_f(ent);
-			}
-			else if (changeStyle) {
-				Cmd_SaberAttackCycle_f(ent); //meh, could still be cleaned up but w/e .. only buggs out a lil bit at spawn when changing from duals/staff -> single and a single style is disabled?
-			}	
-		}
-		
-		if (!forceSingle && !changeStyle &&
-			level.gametype == GT_SIEGE &&
-			client->siegeClass != -1 &&
-			bgSiegeClasses[client->siegeClass].saberStance)
-		{ //the class says we have to use this stance set.
-			if (!(bgSiegeClasses[client->siegeClass].saberStance & (1 << client->ps.fd.saberAnimLevel)))
-			{ //the current stance is not in the bitmask, so find the first one that is.
-				int i = SS_FAST;
-
-				while (i < SS_NUM_SABER_STYLES)
-				{
-					if (bgSiegeClasses[client->siegeClass].saberStance & (1 << i))
-					{
-						if (i == SS_DUAL
-							&& client->ps.saberHolstered == 1 )
-						{//one saber should be off, adjust saberAnimLevel accordinly
-							client->ps.fd.saberAnimLevelBase = i;
-							client->ps.fd.saberAnimLevel = SS_FAST;
-							client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevel;
-						}
-						else if ( i == SS_STAFF
-							&& client->ps.saberHolstered == 1
-							&& client->saber[0].singleBladeStyle != SS_NONE)
-						{//one saber or blade should be off, adjust saberAnimLevel accordinly
-							client->ps.fd.saberAnimLevelBase = i;
-							client->ps.fd.saberAnimLevel = client->saber[0].singleBladeStyle;
-							client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevel;
-						}
-						else
-						{
-							client->ps.fd.saberAnimLevelBase = client->ps.fd.saberAnimLevel = i;
-							client->ps.fd.saberDrawAnimLevel = i;
-						}
-						break;
-					}
-
-					i++;
-				}
+			} else if (single && (rules || tribes || level.gametype == GT_SIEGE) &&
+				client->ps.fd.saberAnimLevel != SS_NONE &&
+				!G_SingleStyleAllowed(client, client->ps.fd.saberAnimLevel)) {
+				// A class change can invalidate the stance without a cvar change.
+				G_RestoreSaberStyle(client);
 			}
 		}
-		else if (client->saber[0].model[0] && client->saber[1].model[0])
+
+		if (client->saber[0].model[0] && client->saber[1].model[0])
 		{ //with two sabs always use akimbo style
 			if ( client->ps.saberHolstered == 1 )
 			{//one saber should be off, adjust saberAnimLevel accordinly
@@ -3893,8 +3788,10 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 	else if (client->savedJumpLevel) {
 		client->ps.fd.forcePowerLevel[FP_LEVITATION] = client->savedJumpLevel;
 	}
-	if (client->ps.stats[STAT_RACEMODE]) {
-			client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] = 3; //make sure its allowed on server? or?
+	if (client->ps.stats[STAT_RACEMODE] && client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] != FORCE_LEVEL_3) {
+		client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] = FORCE_LEVEL_3;
+		if (G_UsesSingleSaber(client) && !ent->NPC)
+			G_RestoreSaberStyle(client);
 	}
 
 	//

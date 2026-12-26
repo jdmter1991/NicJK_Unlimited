@@ -1213,7 +1213,7 @@ qboolean G_SetSaber( gentity_t *ent, int saberNum, char *saberName, qboolean sie
 // The style is kept to blue/yellow/red within the player's saber offence level (JK2: styles cycle up to FP_SABERATTACK).
 static qboolean G_JK2SingleSaberOK( const saberInfo_t *saber )
 {
-	return ( saber->model[0] && saber->numBlades == 1 && !( saber->saberFlags & SFL_TWO_HANDED ) ) ? qtrue : qfalse;
+	return ( saber->model[0] && saber->numBlades == 1 && saber->stylesLearned != (1 << SS_STAFF) && !( saber->saberFlags & SFL_TWO_HANDED ) ) ? qtrue : qfalse;
 }
 
 void G_JK2SaberCheckSingle( gentity_t *ent )
@@ -1282,11 +1282,14 @@ void G_JK2SaberCheckSingle( gentity_t *ent )
 		}
 		client->ps.fd.saberAnimLevel = client->ps.fd.saberDrawAnimLevel = client->ps.fd.saberAnimLevelBase = lvl;
 	}
+	// The native three-rank clamp must not re-enable a forbidden stance.
+	if ( !G_SingleStyleAllowed( client, client->ps.fd.saberAnimLevel ) )
+		G_RestoreSaberStyle( client );
 	if ( client->ps.fd.saberAnimLevelBase != client->ps.fd.saberAnimLevel && client->ps.weaponTime <= 0 )
 	{
 		client->ps.fd.saberAnimLevelBase = client->ps.fd.saberAnimLevel;
 	}
-	if ( client->saberCycleQueue && (client->saberCycleQueue < FORCE_LEVEL_1 || client->saberCycleQueue > maxLevel) )
+	if ( client->saberCycleQueue && !G_SingleStyleAllowed( client, client->saberCycleQueue ) )
 	{
 		client->saberCycleQueue = 0;
 	}
@@ -1296,7 +1299,7 @@ void G_JK2SaberCheckSingle( gentity_t *ent )
 // queued while the saber is busy.
 void Cmd_SaberAttackCycle_JK2( gentity_t *ent )
 {
-	int selectLevel = 0;
+	int selectLevel, current, step;
 
 	if ( !ent || !ent->client )
 	{
@@ -1312,15 +1315,22 @@ void Cmd_SaberAttackCycle_JK2( gentity_t *ent )
 		selectLevel = ent->client->ps.fd.saberAnimLevel;
 	}
 
-	selectLevel++;
-	if ( selectLevel > ent->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] )
+	current = selectLevel;
+	for ( step = 0; step < FORCE_LEVEL_3; ++step )
 	{
-		selectLevel = FORCE_LEVEL_1;
+		if ( ++selectLevel > FORCE_LEVEL_3 )
+			selectLevel = FORCE_LEVEL_1;
+		if ( G_SingleStyleAllowed( ent->client, selectLevel ) )
+			break;
 	}
+	if ( step == FORCE_LEVEL_3 || selectLevel == current )
+		return;
 
 	if (ent->client->ps.weaponTime <= 0)
 	{ //not busy, set it now
 		ent->client->ps.fd.saberAnimLevelBase = ent->client->ps.fd.saberAnimLevel = selectLevel;
+		ent->client->ps.fd.saberDrawAnimLevel = selectLevel;
+		ent->client->saberCycleQueue = 0;
 	}
 	else
 	{ //can't set it now or we might cause unexpected chaining, so queue it

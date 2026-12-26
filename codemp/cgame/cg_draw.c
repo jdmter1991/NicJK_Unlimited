@@ -947,7 +947,19 @@ static void CG_DrawSaberStyle( centity_t *cent, menuDef_t *menuHUD)
 
     trap->R_SetColor( colorTable[CT_WHITE] );
     // draw the current saber style in this window
-    switch (cg.predictedPlayerState.fd.saberDrawAnimLevel) {
+    switch (cg.predictedPlayerState.fd.saberAnimLevel) {
+        case SS_DESANN:
+        case SS_TAVION: {
+            const int tavion = cg.predictedPlayerState.fd.saberAnimLevel == SS_TAVION;
+            const int hud = !cgs.newHud ? 0 : cg_hudFiles.integer == 3 ? 1 : cg_hudFiles.integer == 4 ? 2 : 0;
+            focusItem = Menu_FindItemByName(menuHUD, tavion ? "saberstyle_fast" : "saberstyle_medium");
+            if (focusItem) {
+                CG_DrawPic(SCREEN_WIDTH - (SCREEN_WIDTH - focusItem->window.rect.x) * cgs.widthRatioCoef,
+                    focusItem->window.rect.y, focusItem->window.rect.w * cgs.widthRatioCoef,
+                    focusItem->window.rect.h, cgs.media.singleStyleIcons[hud][tavion]);
+            }
+            break;
+        }
         case SS_FAST:
             focusItem = Menu_FindItemByName(menuHUD, "saberstyle_fast");
 
@@ -1482,8 +1494,13 @@ static void CG_DrawAmmoJK2(centity_t *cent, float x, float y)
 	{
 		trap->R_SetColor( colorTable[CT_WHITE] );
 		// don't need to draw ammo, but we will draw the current saber style in this window
-		switch ( cg.predictedPlayerState.fd.saberDrawAnimLevel )
+		switch ( cg.predictedPlayerState.fd.saberAnimLevel )
 		{
+		case SS_DESANN:
+		case SS_TAVION:
+			CG_DrawPic(SCREEN_WIDTH - (SCREEN_WIDTH - x)*cgs.widthRatioCoef, y, 80*cgs.widthRatioCoef, 40,
+				cgs.media.singleStyleIcons[3][cg.predictedPlayerState.fd.saberAnimLevel == SS_TAVION]);
+			break;
 		case SS_FAST:
 			CG_DrawPic(SCREEN_WIDTH - (SCREEN_WIDTH - x)*cgs.widthRatioCoef, y, 80*cgs.widthRatioCoef, 40, cgs.media.JK2HUDSaberStyle1);
 			break;
@@ -1789,9 +1806,10 @@ static void CG_DrawSimpleSaberStyle(const centity_t *cent)
 		return;
 	}
 
-	switch ( cg.predictedPlayerState.fd.saberDrawAnimLevel )
+	switch ( cg.predictedPlayerState.fd.saberAnimLevel )
 	{
 	default:
+		return; // No legal active stance.
 	case SS_FAST:
 		Com_sprintf( num, sizeof( num ), "FAST" );
 		calcColor = CT_ICON_BLUE;
@@ -1822,8 +1840,13 @@ static void CG_DrawSimpleSaberStyle(const centity_t *cent)
 		calcColor = CT_HUD_ORANGE;
 		break;
 	}
-
-	if (cg_hudColors.integer) //JAPRO - Clientside - Gradient simple hud coloring
+	if (cg.predictedPlayerState.fd.saberAnimLevel == SS_DESANN || cg.predictedPlayerState.fd.saberAnimLevel == SS_TAVION) {
+		static vec4_t purple = {180/255.f, 64/255.f, 1, 1};
+		static vec4_t cyan = {0, 220/255.f, 1, 1};
+		CG_DrawProportionalString(SCREEN_WIDTH - (weapX + 16 + 32)*cgs.widthRatioCoef, SCREEN_HEIGHT - 40,
+			num, UI_SMALLFONT | UI_DROPSHADOW, cg.predictedPlayerState.fd.saberAnimLevel == SS_DESANN ? purple : cyan);
+	}
+	else if (cg_hudColors.integer) //JAPRO - Clientside - Gradient simple hud coloring
 		CG_DrawProportionalString(SCREEN_WIDTH - (weapX + 16 + 32)*cgs.widthRatioCoef, (SCREEN_HEIGHT - 80) + 40, num, UI_SMALLFONT | UI_DROPSHADOW, colorTable[calcColor]);
 	else
 		CG_DrawProportionalString(SCREEN_WIDTH - (weapX + 16 + 32)*cgs.widthRatioCoef, (SCREEN_HEIGHT - 80) + 40, num, UI_SMALLFONT | UI_DROPSHADOW, colorTable[CT_HUD_ORANGE]);
@@ -7943,10 +7966,15 @@ static void CG_DrawCrosshair( vec3_t worldPoint, int chEntValid ) {
 		trap->R_SetColor( hcolor );
 	}
 	else if (cg_crosshairSaberStyleColor.integer && cg.predictedPlayerState.weapon == WP_SABER) {
-		switch (cg.predictedPlayerState.fd.saberDrawAnimLevel)
+		switch (cg.predictedPlayerState.fd.saberAnimLevel)
 		{
-			case 1://blue
-			case 5://Tavion
+			case SS_TAVION:
+				VectorSet(hcolor, 0, 220/255.f, 1);
+				break;
+			case SS_DESANN:
+				VectorSet(hcolor, 180/255.f, 64/255.f, 1);
+				break;
+			case SS_FAST:
 				hcolor[0] = 0.0f;
 				hcolor[1] = 0.0f;
 				hcolor[2] = 1.0f;
@@ -7959,7 +7987,6 @@ static void CG_DrawCrosshair( vec3_t worldPoint, int chEntValid ) {
 				hcolor[2] = 0.0f;
 				break;
 			case 3://red
-			case 4://Desann
 				hcolor[0] = 1.0f;
 				hcolor[1] = 0.0f;
 				hcolor[2] = 0.0f;

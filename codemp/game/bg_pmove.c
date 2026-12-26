@@ -4814,7 +4814,8 @@ static qboolean PM_CheckJump( void )
 				if ( animLength - pm->ps->torsoTimer < 500 )
 				{//just started the saberMove
 					//check for special-case jump attacks
-					if ( pm->ps->fd.saberAnimLevel == FORCE_LEVEL_3 )
+					if (pm->ps->fd.saberAnimLevel == FORCE_LEVEL_3 ||
+						(pm->ps->fd.saberAnimLevel == SS_DESANN && PM_CanDesannJumpAttack()))
 					{//using strong attacks
 						if ( pm->cmd.forwardmove > 0 && //going forward
 							(pm->cmd.buttons & BUTTON_ATTACK) && //must be holding attack still
@@ -4822,6 +4823,8 @@ static qboolean PM_CheckJump( void )
 							!BG_InSpecialJump(pm->ps->legsAnim))
 						{//strong attack: jump-hack
 							PM_SetSaberMove( PM_SaberJumpAttackMove() );
+							if (pm->ps->fd.saberAnimLevel == SS_DESANN)
+								PM_DesannJumpAttackCost();
 							pml.groundPlane = qfalse;
 							pml.walking = qfalse;
 							pm->ps->pm_flags |= PMF_JUMP_HELD;

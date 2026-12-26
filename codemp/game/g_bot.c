@@ -1092,6 +1092,24 @@ static void G_AddBot( const char *name, float skill, const char *team, int delay
 			return;
 	}
 
+	// Seed a new bot once. Later tactical switches have the same lifetime as a player's.
+	// Use the configured personality, never the displayed name or an altname.
+	{
+		extern saber_styles_t TranslateSaberStyle(const char *name);
+		extern void G_WriteClientSessionData(gclient_t *client);
+		const char *choice = Info_ValueForKey(botinfo, "saberstyle");
+		int style = TranslateSaberStyle(choice);
+		if (!*choice) {
+			const char *profile = COM_SkipPath(Info_ValueForKey(botinfo, "personality"));
+			if (!Q_stricmp(profile, "Desann.jkb")) style = SS_DESANN;
+			else if (!Q_stricmp(profile, "Tavion.jkb")) style = SS_TAVION;
+		}
+		if (style >= SS_FAST && style <= SS_TAVION) {
+			bot->client->sess.saberLevel = style;
+			G_WriteClientSessionData(bot->client);
+		}
+	}
+
 	if (level.gametype == GT_DUEL ||
 		level.gametype == GT_POWERDUEL)
 	{

@@ -92,6 +92,8 @@ float PM_GroundDistance(void);
 qboolean PM_SomeoneInFront(trace_t *tr);
 saberMoveName_t PM_SaberFlipOverAttackMove(void);
 saberMoveName_t PM_SaberJumpAttackMove( void );
+qboolean PM_CanDesannJumpAttack(void);
+void PM_DesannJumpAttackCost(void);
 
 void PM_ClipVelocity( vec3_t in, vec3_t normal, vec3_t out, float overbounce );
 void PM_AddTouchEnt( int entityNum );

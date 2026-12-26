@@ -3368,6 +3368,11 @@ void BG_SaberStartTransAnim( int clientNum, int saberAnimLevel, int weapon, int 
 		}
 	}
 
+	// Entity fireflag carries only two bits. T5 itself identifies this
+	// transition on remote clients, even when the style number is truncated.
+	if (weapon == WP_SABER && anim >= BOTH_T5_BR__R && anim <= BOTH_T5_BL_TL)
+		*animSpeed *= 1.5f;
+
 	if ( ( (anim) >= BOTH_T1_BR__R &&
 		(anim) <= BOTH_T1_BL_TL ) ||
 		( (anim) >= BOTH_T2_BR__R &&
@@ -3551,10 +3556,22 @@ setAnimDone:
 	return;
 }
 
+// SP holds the interval between the first and last frame, divided by
+// playback speed. Only unscaled HOLDLESS moves drop the final millisecond.
+int BG_SingleStyleHoldTime(const animation_t *a, int flags, float speed)
+{
+	const int frame = abs(a->frameLerp);
+	const int duration = (int)((a->numFrames - 1) * frame / speed);
+	if ((flags & SETANIM_FLAG_HOLDLESS) && speed == 1.0f)
+		return duration > 1 ? duration - 1 : frame;
+	return duration > 0 ? duration : frame;
+}
+
 void BG_SetAnimFinal(playerState_t *ps, animation_t *animations,
 					 int setAnimParts,int anim,int setAnimFlags)
 {
 	float editAnimSpeed = 1;
+	int styleHold = -1;
 
 	if ( BG_IsRots( ps ) )
 	{ // NicJK: a Revenge of the Sith fighter plays the animations of its own game (bg_pmove_rots.c)
@@ -3576,6 +3593,11 @@ void BG_SetAnimFinal(playerState_t *ps, animation_t *animations,
 	assert(animations[anim].firstFrame > 0 || animations[anim].numFrames > 0);
 
 	BG_SaberStartTransAnim(ps->clientNum, ps->fd.saberAnimLevel, ps->weapon, anim, &editAnimSpeed, ps->brokenLimbs);
+	if ((setAnimFlags & SETANIM_FLAG_HOLD) && ps->weapon == WP_SABER &&
+		(ps->fd.saberAnimLevel == SS_DESANN || ps->fd.saberAnimLevel == SS_TAVION) &&
+		(PM_InSaberAnim(anim) || BG_SaberInSpecialAttack(anim)) && editAnimSpeed > 0.0f)
+		styleHold = BG_SingleStyleHoldTime(&animations[anim], setAnimFlags, editAnimSpeed);
+
 
 	// Set torso anim
 	if (setAnimParts & SETANIM_TORSO)
@@ -3595,7 +3617,9 @@ void BG_SetAnimFinal(playerState_t *ps, animation_t *animations,
 
 		if (setAnimFlags & SETANIM_FLAG_HOLD)
 		{
-			if (setAnimFlags & SETANIM_FLAG_HOLDLESS)
+			if (styleHold >= 0)
+				ps->torsoTimer = styleHold;
+			else if (setAnimFlags & SETANIM_FLAG_HOLDLESS)
 			{	// Make sure to only wait in full 1/20 sec server frame intervals.
 				int dur;
 				int speedDif;
@@ -3622,7 +3646,7 @@ void BG_SetAnimFinal(playerState_t *ps, animation_t *animations,
 				ps->torsoTimer /= 1.7;
 			}
 
-			if (JK2SWINGS(ps) && editAnimSpeed)
+			if (styleHold < 0 && JK2SWINGS(ps) && editAnimSpeed)
 			{
 				ps->torsoTimer /= editAnimSpeed;
 			}
@@ -3648,7 +3672,9 @@ setAnimLegs:
 
 		if (setAnimFlags & SETANIM_FLAG_HOLD)
 		{
-			if (setAnimFlags & SETANIM_FLAG_HOLDLESS)
+			if (styleHold >= 0)
+				ps->legsTimer = styleHold;
+			else if (setAnimFlags & SETANIM_FLAG_HOLDLESS)
 			{	// Make sure to only wait in full 1/20 sec server frame intervals.
 				int dur;
 				int speedDif;

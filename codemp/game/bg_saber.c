@@ -801,8 +801,17 @@ qboolean PM_SaberKataDone(int curmove, int newmove)
 	}
 
 	if ( pm->ps->fd.saberAnimLevel == SS_DESANN || pm->ps->fd.saberAnimLevel == SS_TAVION )
-	{//desann and tavion can link up as many attacks as they want
-		return qfalse;
+	{
+		// Rage bypasses a hilt's chain limit in SP. The vehicle rule above still wins.
+		saberInfo_t *saber;
+		if (pm->ps->fd.forceRageRecoveryTime > pm->cmd.serverTime)
+			return pm->ps->saberAttackChainCount > 0;
+		if (pm->ps->fd.forcePowersActive & (1 << FP_RAGE))
+			return qfalse;
+		// The existing networked attack counter has four bits.
+		saber = BG_MySaber(pm->ps->clientNum, 0);
+		return saber && saber->maxChain > 0 &&
+			pm->ps->saberAttackChainCount >= Com_Clampi(1, 15, saber->maxChain);
 	}
 
 	if ( pm->ps->fd.saberAnimLevel == SS_STAFF )
@@ -1658,6 +1667,9 @@ qboolean PM_CanBackstab(void)
 		}
 	}
 #else
+	const qboolean extra = pm->ps->fd.saberAnimLevel == SS_DESANN || pm->ps->fd.saberAnimLevel == SS_TAVION;
+	if (extra && (cgs.jcinfo2 & JAPRO_CINFO2_EASIERBACKSLASH))
+		return qtrue;
 	if (cgs.serverMod == SVMOD_JAPRO && (cgs.jcinfo & JAPRO_CINFO_EASYBACKSLASH))
 	{
 		int i;
@@ -1678,7 +1690,17 @@ qboolean PM_CanBackstab(void)
 			if (cent->currentState.eType != ET_PLAYER)
 				continue;
 
-			VectorSubtract(cent->currentState.origin, pm->ps->origin, diff);
+			if (extra) {
+				// Only current player snapshots have usable positions. Match the
+				// server's vertical gate, including the asymmetric step down.
+				if (!cent->currentValid)
+					continue;
+				VectorSubtract(cent->currentState.pos.trBase, pm->ps->origin, diff);
+				if (diff[2] > 32 || diff[2] < -48)
+					continue;
+			} else {
+				VectorSubtract(cent->currentState.origin, pm->ps->origin, diff);
+			}
 
 			if (VectorLengthSquared(diff) < BACK_STAB_DISTANCE*BACK_STAB_DISTANCE)
 				return qtrue;
@@ -1712,12 +1734,17 @@ qboolean PM_CanBackstab(void)
 	return qfalse;
 }
 
+// PM_irand_timesync(0, 1) truncates to zero and advances cmd.serverTime.
+// The special choice needs both outcomes without changing the predicted command.
+static qboolean PM_SaberStyleChance(float chance)
+{
+	int seed = pm->cmd.serverTime;
+	return Q_random(&seed) < chance;
+}
+
 saberMoveName_t PM_SaberFlipOverAttackMove(void)
 {
 	vec3_t fwdAngles, jumpFwd;
-//	float zDiff = 0;
-//	playerState_t *psData;
-//	bgEntity_t *bgEnt;
 
 	saberInfo_t *saber1 = BG_MySaber( pm->ps->clientNum, 0 );
 	saberInfo_t *saber2 = BG_MySaber( pm->ps->clientNum, 1 );
@@ -1761,44 +1788,23 @@ saberMoveName_t PM_SaberFlipOverAttackMove(void)
 		VectorScale( jumpFwd, 50, pm->ps->velocity );
 	else
 		VectorScale( jumpFwd, 150, pm->ps->velocity );
-	pm->ps->velocity[2] = 400;
-
-	/*
-	bgEnt = PM_BGEntForNum(tr->entityNum);
-
-	if (!bgEnt)
-	{
-		return LS_A_FLIP_STAB;
-	}
-
-    psData = bgEnt->playerState;
-
-	//go higher for enemies higher than you, lower for those lower than you
-	if (psData)
-	{
-		zDiff = psData->origin[2] - pm->ps->origin[2];
-
-	}
-	else
-	{
-		zDiff = 0;
-	}
-	pm->ps->velocity[2] += (zDiff)*1.5f;
-
-	//clamp to decent-looking values
-	if ( zDiff <= 0 && pm->ps->velocity[2] < 200 )
-	{//if we're on same level, don't let me jump so low, I clip into the ground
-		pm->ps->velocity[2] = 200;
-	}
-	else if ( pm->ps->velocity[2] < 100 )
-	{
-		pm->ps->velocity[2] = 100;
-	}
-	else if ( pm->ps->velocity[2] > 400 )
-	{
+	if (pm->ps->fd.saberAnimLevel == SS_TAVION && !pm->ps->stats[STAT_RACEMODE]) {
+		trace_t tr;
+		// SP scales the flip by target height and elevation. Use the same packed
+		// hull and position on both sides of prediction, not a server-only enemy.
+		VectorScale(jumpFwd, 150, pm->ps->velocity);
+		pm->ps->velocity[2] = 250;
+		if (PM_SomeoneInFront(&tr)) {
+			const entityState_t *target = &PM_BGEntForNum(tr.entityNum)->s;
+			const int height = ((target->solid >> 8) & 255) + ((target->solid >> 16) & 255) - 32;
+			if (target->solid != SOLID_BMODEL && height > 0) {
+				const float dz = target->pos.trBase[2] - pm->ps->origin[2];
+				pm->ps->velocity[2] = Com_Clamp(dz <= 0 ? 200 : 50, 400, 250 * height / 64.0f + 1.5f * dz);
+			}
+		}
+	} else {
 		pm->ps->velocity[2] = 400;
 	}
-	*/
 
 	PM_SetForceJumpZStart(pm->ps->origin[2]);//so we don't take damage if we land at same height
 
@@ -1815,7 +1821,8 @@ saberMoveName_t PM_SaberFlipOverAttackMove(void)
 	*/
 	{
 
-		if (JK2SWINGS(pm->ps) && PM_irand_timesync( 0, 1 ))
+		if (pm->ps->fd.saberAnimLevel == SS_TAVION ? PM_SaberStyleChance(0.5f) :
+			(JK2SWINGS(pm->ps) && PM_irand_timesync(0, 1)))
 			return LS_A_FLIP_STAB;
 
 		return LS_A_FLIP_SLASH;
@@ -2030,13 +2037,15 @@ saberMoveName_t PM_SaberLungeAttackMove( qboolean noSpecials )
 		return LS_A_T2B;//LS_NONE;
 	}
 	//just do it
-	if (pm->ps->fd.saberAnimLevel == SS_FAST)
+	if (pm->ps->fd.saberAnimLevel == SS_FAST || pm->ps->fd.saberAnimLevel == SS_DESANN)
 	{
 		VectorCopy( pm->ps->viewangles, fwdAngles );
 		fwdAngles[PITCH] = fwdAngles[ROLL] = 0;
 		//do the lunge
 		AngleVectors( fwdAngles, jumpFwd, NULL, NULL );
 		VectorScale( jumpFwd, 150, pm->ps->velocity );
+		if (pm->ps->fd.saberAnimLevel == SS_DESANN)
+			pm->ps->velocity[2] = 50;
 		PM_AddEvent( EV_JUMP );
 
 		return LS_A_LUNGE;
@@ -2196,8 +2205,13 @@ saberMoveName_t PM_SaberJumpAttackMove( void )
 	}
 #endif
 
-	VectorScale( jumpFwd, speed, pm->ps->velocity ); //In racemode (non siege, non slope, non slick), make this 250?
-	pm->ps->velocity[2] = 280;
+	if (pm->ps->fd.saberAnimLevel == SS_DESANN && !pm->ps->stats[STAT_RACEMODE]) {
+		VectorScale(jumpFwd, 200, pm->ps->velocity);
+		pm->ps->velocity[2] = 180;
+	} else {
+		VectorScale( jumpFwd, speed, pm->ps->velocity );
+		pm->ps->velocity[2] = 280;
+	}
 	PM_SetForceJumpZStart(pm->ps->origin[2]);//so we don't take damage if we land at same height
 
 	PM_AddEvent( EV_JUMP );
@@ -2484,6 +2498,51 @@ qboolean PM_InSecondaryStyle( void )
 	return qfalse;
 }
 
+qboolean PM_CanDesannJumpAttack(void)
+{
+	saberInfo_t *saber = BG_MySaber(pm->ps->clientNum, 0);
+	return !PM_InSecondaryStyle() && (!saber || saber->jumpAtkFwdMove != LS_NONE) &&
+		pm->ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1 &&
+		pm->ps->fd.forceRageRecoveryTime < pm->cmd.serverTime &&
+		pm->ps->fd.forcePower >= SABER_ALT_ATTACK_POWER_FB;
+}
+
+void PM_DesannJumpAttackCost(void)
+{
+#ifdef _GAME
+	if (JK2O_TWEAKSABER & ST_REDDFANOFORCE) return;
+#else
+	if (cgs.jcinfo2 & JAPRO_CINFO2_REDDFANOFORCE) return;
+#endif
+	PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
+}
+
+static qboolean PM_SingleStyleAerial(void)
+{
+	return !pm->ps->stats[STAT_RACEMODE] && !PM_InSecondaryStyle() &&
+		(pm->ps->fd.saberAnimLevel == SS_DESANN || pm->ps->fd.saberAnimLevel == SS_TAVION);
+}
+
+static saberMoveName_t PM_SaberSideLaunch(qboolean right)
+{
+	PM_AddEvent(EV_JUMP);
+	if (!PM_SingleStyleAerial()) {
+		pm->ps->velocity[2] = right ? 300.0f : 350.0f;
+		return right ? LS_JUMPATTACK_ARIAL_RIGHT : LS_JUMPATTACK_ARIAL_LEFT;
+	}
+
+	// The SP single-saber defaults are asymmetric. Keep MP's jump eligibility,
+	// hilt overrides and movement restrictions, but commit the whole attack.
+	pm->ps->velocity[2] = JUMP_VELOCITY;
+	pml.groundPlane = pml.walking = qfalse;
+	pm->ps->groundEntityNum = ENTITYNUM_NONE;
+	pm->ps->pm_flags |= PMF_JUMP_HELD;
+	pm->cmd.upmove = 0;
+	PM_SetForceJumpZStart(pm->ps->origin[2]);
+	pm->ps->fd.forceJumpSound = 1;
+	return right ? LS_JUMPATTACK_ARIAL_RIGHT : LS_JUMPATTACK_CART_LEFT;
+}
+
 saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 {
 	saberMoveName_t newmove = LS_NONE;
@@ -2585,6 +2644,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 	{//moving right
 		if ( !noSpecials
 			&& overrideJumpRightAttackMove != LS_NONE
+			&& (!PM_SingleStyleAerial() || pm->ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0)
 			&& pm->ps->velocity[2] > 20.0f //pm->ps->groundEntityNum != ENTITYNUM_NONE//on ground
 			&& (pm->cmd.buttons&BUTTON_ATTACK)//hitting attack
 			&& PM_GroundDistance() < 70.0f //not too high above ground
@@ -2614,20 +2674,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 				}
 				else if ( allowCartwheels )
 				{
-					//PM_SetJumped( JUMP_VELOCITY, qtrue );
-					PM_AddEvent( EV_JUMP );
-					pm->ps->velocity[2] = 300.0f;
-
-					//if ( !Q_irand( 0, 1 ) )
-					//if (PM_GroundDistance() >= 25.0f)
-					if (1)
-					{
-						newmove = LS_JUMPATTACK_ARIAL_RIGHT;
-					}
-					else
-					{
-						newmove = LS_JUMPATTACK_CART_RIGHT;
-					}
+					newmove = PM_SaberSideLaunch(qtrue);
 				}
 			}
 		}
@@ -2648,6 +2695,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 	{//moving left
 		if ( !noSpecials
 			&& overrideJumpLeftAttackMove != LS_NONE
+			&& (!PM_SingleStyleAerial() || pm->ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0)
 			&& pm->ps->velocity[2] > 20.0f //pm->ps->groundEntityNum != ENTITYNUM_NONE//on ground
 			&& (pm->cmd.buttons&BUTTON_ATTACK)//hitting attack
 			&& PM_GroundDistance() < 70.0f //not too high above ground
@@ -2677,20 +2725,7 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 				}
 				else if ( allowCartwheels )
 				{
-					//PM_SetJumped( JUMP_VELOCITY, qtrue );
-					PM_AddEvent( EV_JUMP );
-					pm->ps->velocity[2] = 350.0f;
-
-					//if ( !Q_irand( 0, 1 ) )
-					//if (PM_GroundDistance() >= 25.0f)
-					if (1)
-					{
-						newmove = LS_JUMPATTACK_ARIAL_LEFT;
-					}
-					else
-					{
-						newmove = LS_JUMPATTACK_CART_LEFT;
-					}
+					newmove = PM_SaberSideLaunch(qfalse);
 				}
 			}
 		}
@@ -2734,7 +2769,9 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 				}
 			}
 			else if (!noSpecials &&
-				pm->ps->fd.saberAnimLevel == SS_MEDIUM &&
+				(pm->ps->fd.saberAnimLevel == SS_MEDIUM || (pm->ps->fd.saberAnimLevel == SS_TAVION &&
+					pm->ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1 &&
+					pm->ps->fd.forceRageRecoveryTime < pm->cmd.serverTime)) &&
 				pm->ps->velocity[2] > 100 &&
 				PM_GroundDistance() < 32 &&
 				!BG_InSpecialJump(pm->ps->legsAnim) &&
@@ -2759,7 +2796,8 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 				((cgs.serverMod == SVMOD_JAPRO && (!(cgs.jcinfo & JAPRO_CINFO_JK2DFA) || pm->ps->stats[STAT_RACEMODE])) || (cgs.serverMod == SVMOD_JAPLUS && PM_JAPlusRedDFAAllowed()) || cgs.serverMod < SVMOD_JAPLUS)
 #endif
 				&& !noSpecials&&
-				pm->ps->fd.saberAnimLevel == SS_STRONG &&
+				(pm->ps->fd.saberAnimLevel == SS_STRONG || (pm->ps->fd.saberAnimLevel == SS_DESANN &&
+					PM_CanDesannJumpAttack())) &&
 				pm->ps->velocity[2] > 100 &&
 				PM_GroundDistance() < 32 &&
 				!BG_InSpecialJump(pm->ps->legsAnim) &&
@@ -2773,10 +2811,14 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 					if ( newmove != LS_A_T2B
 						&& newmove != LS_NONE )
 					{
+						if (pm->ps->fd.saberAnimLevel == SS_DESANN)
+							PM_DesannJumpAttackCost();
+						else {
 #ifdef _GAME
-						if (!(JK2O_TWEAKSABER & ST_REDDFANOFORCE))
+							if (!(JK2O_TWEAKSABER & ST_REDDFANOFORCE))
 #endif
-							PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
+								PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
+						}
 					}
 				}
 			}
@@ -2788,7 +2830,8 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 				((cgs.serverMod == SVMOD_JAPRO && !pm->ps->stats[STAT_RACEMODE] && (cgs.jcinfo & JAPRO_CINFO_JK2DFA)) || (cgs.serverMod == SVMOD_JAPLUS && (cgs.cinfo & JAPLUS_CINFO_JK2DFA)))
 #endif
 				&& !noSpecials && //JAPRO, JK2 RED DFA
-				pm->ps->fd.saberAnimLevel == SS_STRONG &&
+				(pm->ps->fd.saberAnimLevel == SS_STRONG || (pm->ps->fd.saberAnimLevel == SS_DESANN &&
+					PM_CanDesannJumpAttack())) &&
 				(PM_GroundDistance() < 32) &&
 				(PM_GroundDistance() > 0) && //This should be (pm->cmd.upmove > 0), but it does not seem to work right??? idk
 				!BG_InSpecialJump(pm->ps->legsAnim) &&
@@ -2803,12 +2846,16 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 					newmove = PM_SaberJumpAttackMove();
 					if ( newmove != LS_A_T2B && newmove != LS_NONE )
 					{
-						PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
+						if (pm->ps->fd.saberAnimLevel == SS_DESANN)
+							PM_DesannJumpAttackCost();
+						else
+							PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 					}
 				}
 			}
 
-			else if ((pm->ps->fd.saberAnimLevel == SS_FAST || pm->ps->fd.saberAnimLevel == SS_DUAL || pm->ps->fd.saberAnimLevel == SS_STAFF) &&
+			else if ((pm->ps->fd.saberAnimLevel == SS_FAST || (pm->ps->fd.saberAnimLevel == SS_DESANN && !noSpecials) ||
+				pm->ps->fd.saberAnimLevel == SS_DUAL || pm->ps->fd.saberAnimLevel == SS_STAFF) &&
 				pm->ps->groundEntityNum != ENTITYNUM_NONE &&
 				(pm->ps->pm_flags & PMF_DUCKED) &&
 				pm->ps->weaponTime <= 0 &&
@@ -2821,6 +2868,8 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 				{
 #ifdef _GAME
 					if (!(JK2O_TWEAKFORCE & FT_NO_CROUCHATTACK_FP))
+#else
+					if (pm->ps->fd.saberAnimLevel != SS_DESANN || !(cgs.jcinfo2 & JAPRO_CINFO2_CROUCHNOFORCE))
 #endif
 						PM_SaberSpecialDrain( SABER_ALT_ATTACK_POWER_FB, qfalse );
 				}
@@ -2880,6 +2929,11 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 			}
 			else if (PM_CanBackstab() && !BG_SaberInSpecialAttack(pm->ps->torsoAnim))
 			{ //BACKSTAB (attack varies by level)
+				if (pm->ps->fd.saberAnimLevel == SS_TAVION ||
+					(pm->ps->fd.saberAnimLevel == SS_DESANN &&
+					 (curmove == LS_READY || PM_SaberStyleChance(0.25f))))
+					newmove = LS_A_BACKSTAB;
+				else
 #if _GAME
 				if ((pm->ps->fd.saberAnimLevel >= FORCE_LEVEL_2 && pm->ps->fd.saberAnimLevel != SS_STAFF) || (JK2O_TWEAKWEAPONS & WT_TRIBES))
 #else
@@ -3381,6 +3435,13 @@ void PM_WeaponLightsaber(void)
 	int			anim=-1, curmove, newmove=LS_NONE;
 
 	qboolean checkOnlyWeap = qfalse;
+
+	// An incompatible hilt/class and server rule can leave no legal stance.
+	// Keep normal weapon switching available through the holstered path.
+	if (pm->ps->clientNum < MAX_CLIENTS && pm->ps->fd.saberAnimLevel == SS_NONE) {
+		pm->ps->saberHolstered = 2;
+		pm->cmd.buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK);
+	}
 
 	if (IsRacemode(pm->ps) && pm->ps->stats[STAT_MOVEMENTSTYLE] == MV_JETPACK && pm->ps->pm_type == PM_JETPACK ) {
 		pm->cmd.buttons &= ~BUTTON_ALT_ATTACK;
@@ -3943,12 +4004,10 @@ weapChecks:
 			//FIXME: make sure to turn on saber(s)!
 			switch ( pm->ps->fd.saberAnimLevel )
 			{
-			case SS_FAST: // Niksata Edit
+			case SS_FAST:
+			case SS_TAVION:
 				PM_SetSaberMove(LS_A1_SPECIAL);
 				break;
-			case SS_TAVION:
-				PM_SetSaberMove(LS_A1_SPECIAL_YODA);
-				break; // Niksata Edit
 			case SS_MEDIUM:
 				PM_SetSaberMove( LS_A2_SPECIAL );
 				break;
@@ -4209,7 +4268,10 @@ weapChecks:
 				}
 				return;
 			}
-			if ( curmove >= LS_PARRY_UP && curmove <= LS_REFLECT_LL )
+			if (pm->ps->fd.saberAnimLevel == SS_TAVION && PM_SaberInKnockaway(curmove)
+				&& !pm->cmd.forwardmove && !pm->cmd.rightmove)
+				newmove = PM_AttackMoveForQuad(saberMoveData[curmove].endQuad);
+			else if ( curmove >= LS_PARRY_UP && curmove <= LS_REFLECT_LL )
 			{//from a parry or reflection, can go directly into an attack
 				switch ( saberMoveData[curmove].endQuad )
 				{
@@ -4384,7 +4446,10 @@ void PM_SetSaberMove(short newMove)
 		pm->ps->saberAttackChainCount++;
 	}
 
-	if (pm->ps->saberAttackChainCount > 16)
+	if ((pm->ps->fd.saberAnimLevel == SS_DESANN || pm->ps->fd.saberAnimLevel == SS_TAVION) &&
+		pm->ps->saberAttackChainCount > 15)
+		pm->ps->saberAttackChainCount = 15;
+	else if (pm->ps->saberAttackChainCount > 16)
 	{ //for the sake of being able to send the value over the net within a reasonable bit count
 		pm->ps->saberAttackChainCount = 16;
 	}
@@ -4468,6 +4533,13 @@ void PM_SetSaberMove(short newMove)
 		anim = BOTH_SABERSTAFF_STANCE;
 	}
 	*/
+	else if (pm->ps->fd.saberAnimLevel == SS_DESANN || pm->ps->fd.saberAnimLevel == SS_TAVION)
+	{
+		// Only the contiguous single-saber group has A4/A5 counterparts.
+		// Optional JK2 swing rules change broken-parry predicates, not the table.
+		if (anim >= BOTH_A1_T__B_ && anim <= BOTH_D1_B____)
+			anim += (pm->ps->fd.saberAnimLevel - SS_FAST) * SABER_ANIM_GROUP_SIZE;
+	}
 	else if (!JK2SWINGS(pm->ps) &&
 		pm->ps->fd.saberAnimLevel > FORCE_LEVEL_1 && !BG_SaberInIdle( newMove ) && !PM_SaberInParry( newMove ) && !PM_SaberInKnockaway( newMove ) && !PM_SaberInBrokenParry( newMove ) && !PM_SaberInReflect( newMove ) && !BG_SaberInSpecial(newMove))
  	{//readies, parries and reflections have only 1 level
@@ -4488,7 +4560,9 @@ void PM_SetSaberMove(short newMove)
 */
 
 	// If the move does the same animation as the last one, we need to force a restart...
-	if ( saberMoveData[pm->ps->saberMove].animToUse == anim && newMove > LS_PUTAWAY)
+	if (newMove > LS_PUTAWAY && (saberMoveData[pm->ps->saberMove].animToUse == anim ||
+		((pm->ps->fd.saberAnimLevel == SS_DESANN || pm->ps->fd.saberAnimLevel == SS_TAVION) &&
+			pm->ps->torsoAnim == anim)))
 	{
 		setflags |= SETANIM_FLAG_RESTART;
 	}
@@ -4545,13 +4619,14 @@ void PM_SetSaberMove(short newMove)
 
 	if (!pm->ps->m_iVehicleNum)
 	{ //if not riding a vehicle
-		if (newMove == LS_JUMPATTACK_ARIAL_RIGHT ||
-				newMove == LS_JUMPATTACK_ARIAL_LEFT)
+		if ((newMove == LS_JUMPATTACK_ARIAL_RIGHT ||
+				newMove == LS_JUMPATTACK_ARIAL_LEFT) && !PM_SingleStyleAerial())
 		{ //force only on legs
 			parts = SETANIM_LEGS;
 		}
 		else if ( newMove == LS_A_LUNGE
 				|| newMove == LS_A_JUMP_T__B_
+				|| (newMove == LS_LEAP_ATTACK && (pm->ps->fd.saberAnimLevel == SS_DESANN || pm->ps->fd.saberAnimLevel == SS_TAVION))
 				|| newMove == LS_A_BACKSTAB
 				|| newMove == LS_A_BACK
 				|| newMove == LS_A_BACK_CR
@@ -4648,7 +4723,14 @@ void PM_SetSaberMove(short newMove)
 					&& newMove != LS_KICK_R_AIR
 					&& newMove != LS_KICK_L_AIR )
 				{
-                    PM_AddEvent(EV_SABER_ATTACK);
+					if (pm->ps->fd.saberAnimLevel == SS_DESANN || pm->ps->fd.saberAnimLevel == SS_TAVION) {
+						// SP uses the fast sound bank for specials and Tavion, heavy for Desann cuts.
+						int swing = pm->ps->fd.saberAnimLevel == SS_DESANN && !BG_SaberInSpecialAttack(anim)
+							? SS_STRONG : SS_FAST;
+						BG_AddPredictableEventToPlayerstate(EV_SABER_ATTACK, swing, pm->ps);
+					} else {
+						PM_AddEvent(EV_SABER_ATTACK);
+					}
 				}
 
 				if (pm->ps->brokenLimbs)

@@ -486,6 +486,9 @@ void JMSaberTouch(gentity_t *self, gentity_t *other, trace_t *trace)
 		i++;
 	}
 
+	// This pickup grants all ranks before JediMasterUpdate can observe their change.
+	G_RestoreSaberStyle(other->client);
+
 	self->pos2[0] = 1;
 	self->pos2[1] = level.time + JMSABER_RESPAWN_TIME;
 
@@ -2909,6 +2912,7 @@ qboolean ClientUserinfoChanged(int clientNum) { //I think anything treated as an
 
 			G_SetSaber(ent, 0, scl->saber1[0] ? scl->saber1 : DEFAULT_SABER, qtrue);
 			G_SetSaber(ent, 1, scl->saber2[0] ? scl->saber2 : "none", qtrue);
+			G_RestoreSaberStyle(client);
 
 			//make sure the saber models are updated
 			G_SaberModelSetup(ent);
@@ -3782,6 +3786,11 @@ void G_UpdateClientAnims(gentity_t *self, float animSpeedScale)
 	if (self->client->legsAnimExecute != legsAnim || self->client->legsLastFlip != self->client->ps.legsFlip)
 	{
 		animSpeed = G_AnimPace( self, remapAnims, legsAnim );
+		// Match the torso and client on full-body A4/A5 moves, including T5.
+		if (legsAnim >= BOTH_A4_T__B_ && legsAnim <= BOTH_D5_B____ &&
+			(self->client->ps.fd.saberAnimLevel == SS_DESANN || self->client->ps.fd.saberAnimLevel == SS_TAVION))
+			BG_SaberStartTransAnim(self->s.number, self->client->ps.fd.saberAnimLevel,
+				self->client->ps.weapon, legsAnim, &animSpeed, self->client->ps.brokenLimbs);
 		lAnimSpeedScale = (animSpeed *= animSpeedScale);
 
 		if (remapAnims[legsAnim].loopFrames != -1)
@@ -4405,31 +4414,6 @@ void ClientSpawn(gentity_t *ent) {
 			}
 		}
 
-		if ( ent->client->saber[0].model[0] && ent->client->saber[1].model[0] )
-		{ //dual
-			ent->client->ps.fd.saberAnimLevelBase = ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = SS_DUAL;
-		}
-		else if ( (ent->client->saber[0].saberFlags&SFL_TWO_HANDED) )
-		{ //staff
-			ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = SS_STAFF;
-		}
-		else
-		{
-			ent->client->sess.saberLevel = Com_Clampi( SS_FAST, SS_STRONG, ent->client->sess.saberLevel );
-			ent->client->ps.fd.saberAnimLevelBase = ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = ent->client->sess.saberLevel;
-
-			// limit our saber style to our force points allocated to saber offense
-			if ( level.gametype != GT_SIEGE && ent->client->ps.fd.saberAnimLevel > ent->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] )
-				ent->client->ps.fd.saberAnimLevelBase = ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = ent->client->sess.saberLevel = ent->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE];
-		}
-		if ( level.gametype != GT_SIEGE )
-		{// let's just make sure the styles we chose are cool
-			if ( !WP_SaberStyleValidForSaber( &ent->client->saber[0], &ent->client->saber[1], ent->client->ps.saberHolstered, ent->client->ps.fd.saberAnimLevel ) )
-			{
-				WP_UseFirstValidSaberStyle( &ent->client->saber[0], &ent->client->saber[1], ent->client->ps.saberHolstered, &ent->client->ps.fd.saberAnimLevel );
-				ent->client->ps.fd.saberAnimLevelBase = ent->client->saberCycleQueue = ent->client->ps.fd.saberAnimLevel;
-			}
-		}
 	}
 
 	if (client->ps.fd.forceDoInit)
@@ -4438,17 +4422,6 @@ void ClientSpawn(gentity_t *ent) {
 		client->ps.fd.forceDoInit = 0;
 	}
 
-	if (ent->client->ps.fd.saberAnimLevel != SS_STAFF && ent->client->ps.fd.saberAnimLevel != SS_DUAL &&
-		ent->client->ps.fd.saberAnimLevel == ent->client->ps.fd.saberDrawAnimLevel &&
-		ent->client->ps.fd.saberAnimLevel == ent->client->sess.saberLevel)
-	{
-		ent->client->sess.saberLevel = Com_Clampi( SS_FAST, SS_STRONG, ent->client->sess.saberLevel );
-		ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = ent->client->sess.saberLevel;
-
-		// limit our saber style to our force points allocated to saber offense
-		if ( level.gametype != GT_SIEGE && ent->client->ps.fd.saberAnimLevel > ent->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] )
-			ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = ent->client->sess.saberLevel = ent->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE];
-	}
 
 	// find a spawn point
 	// do it before setting health back up, so farthest
@@ -5073,6 +5046,8 @@ void ClientSpawn(gentity_t *ent) {
 
 	//Do per-spawn force power initialization
 	WP_SpawnInitForcePowers( ent );
+	// The old player state is gone and the new loadout and Force ranks are final.
+	G_RestoreSaberStyle(client);
 
 
 	if (client->sess.raceMode) {

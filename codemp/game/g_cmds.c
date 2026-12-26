@@ -3914,6 +3914,8 @@ void Cmd_ToggleSaber_f(gentity_t *ent)
 	{
 		if (ent->client->ps.saberHolstered == 2)
 		{
+			if (ent->client->ps.fd.saberAnimLevel == SS_NONE)
+				return;
 			ent->client->ps.saberHolstered = 0;
 
 			if (ent->client->saber[0].soundOn)
@@ -3946,10 +3948,93 @@ void Cmd_ToggleSaber_f(gentity_t *ent)
 extern vmCvar_t		d_saberStanceDebug;
 
 extern qboolean WP_SaberCanTurnOffSomeBlades( saberInfo_t *saber );
-void Cmd_SaberAttackCycle_f(gentity_t* ent) // Niksata Edit
+qboolean G_UsesSingleSaber(const gclient_t *cl)
+{
+	return !cl->saber[1].model[0] && !(cl->saber[0].saberFlags & SFL_TWO_HANDED) &&
+		cl->saber[0].stylesLearned != (1 << SS_STAFF);
+}
+
+// Validate the blade as equipped, even when it is currently switched off.
+qboolean G_SingleStyleAllowed(gclient_t *cl, int style)
+{
+	const int rules = cl->sess.raceMode ? 0 : g_saberDisable.integer;
+	const int offense = cl->ps.fd.forcePowerLevel[FP_SABER_OFFENSE];
+	if (style < SS_FAST || style > SS_TAVION || !G_UsesSingleSaber(cl))
+		return qfalse;
+	if (g_jk2_102sabersystem.integer && style > Com_Clampi(SS_FAST, SS_STRONG, offense))
+		return qfalse;
+	if (!WP_SaberStyleValidForSaber(&cl->saber[0], &cl->saber[1], 0, style))
+		return qfalse;
+	if (level.gametype == GT_SIEGE && cl->siegeClass >= 0) {
+		int mask = bgSiegeClasses[cl->siegeClass].saberStance;
+		if (mask && !(mask & (1 << style)))
+			return qfalse;
+	}
+	if (!g_jk2_102sabersystem.integer && !cl->sess.raceMode) {
+		if (JK2O_TWEAKWEAPONS & WT_TRIBES)
+			return style == (cl->pers.tribesClass == 3 ? SS_DESANN : SS_TAVION);
+		if (rules & SABERSTYLE_DESANN) return style == SS_DESANN;
+		if (rules & SABERSTYLE_TAVION) return style == SS_TAVION;
+	}
+	if ((style == SS_FAST && (rules & SABERSTYLE_BLUE)) ||
+		(style == SS_MEDIUM && (rules & SABERSTYLE_YELLOW)) ||
+		(style == SS_STRONG && (rules & SABERSTYLE_RED)))
+		return qfalse;
+	// NicJK offers the two extra styles to saber users. Only 1..3 are skill ranks.
+	if (level.gametype != GT_SIEGE && style != SS_FAST &&
+		(style <= SS_STRONG ? style > offense : offense < FORCE_LEVEL_1))
+		return qfalse;
+	return qtrue;
+}
+
+void G_RestoreSaberStyle(gclient_t *cl)
+{
+	int style = cl->sess.saberLevel;
+	int active;
+
+	if (!G_UsesSingleSaber(cl)) {
+		style = cl->saber[1].model[0] ? SS_DUAL : SS_STAFF;
+		active = style;
+		if (cl->ps.saberHolstered == 1) {
+			if (style == SS_DUAL)
+				active = SS_FAST;
+			else if (cl->saber[0].singleBladeStyle != SS_NONE)
+				active = cl->saber[0].singleBladeStyle;
+		}
+	} else {
+		// A rules or rank update must not finish a legal, pending switch mid-swing.
+		if (cl->saberCycleQueue && cl->saberCycleQueue == style && cl->ps.weaponTime > 0 &&
+			G_SingleStyleAllowed(cl, style) && G_SingleStyleAllowed(cl, cl->ps.fd.saberAnimLevel))
+			return;
+
+		// Use the same temporary mapping as G_JK2SaberCheckSingle.
+		if (g_jk2_102sabersystem.integer && style > SS_STRONG)
+			style = style == SS_DESANN ? SS_STRONG : SS_FAST;
+		if (style >= SS_FAST && style <= SS_STRONG && (level.gametype != GT_SIEGE || g_jk2_102sabersystem.integer))
+			style = Com_Clampi(SS_FAST, style, cl->ps.fd.forcePowerLevel[FP_SABER_OFFENSE]);
+		if (!G_SingleStyleAllowed(cl, style)) {
+			for (style = SS_FAST; style <= SS_TAVION; ++style)
+				if (G_SingleStyleAllowed(cl, style)) break;
+			// A forced style and a hilt/class mask can have an empty intersection.
+			// Keep the blade off until a legal choice exists, never keep a stale attack.
+			if (style > SS_TAVION) {
+				style = SS_NONE;
+				cl->ps.saberHolstered = 2;
+				cl->ps.saberMove = LS_READY;
+				cl->ps.saberBlocked = BLOCKED_NONE;
+			}
+		}
+		active = style;
+	}
+	cl->saberCycleQueue = 0;
+	cl->ps.fd.saberAnimLevelBase = style;
+	cl->ps.fd.saberDrawAnimLevel = cl->ps.fd.saberAnimLevel = active;
+}
+
+void Cmd_SaberAttackCycle_f(gentity_t* ent)
 {
 	int selectLevel = 0;
-	qboolean usingSiegeStyle = qfalse;
+	int step;
 
 	if (!ent || !ent->client)
 	{
@@ -4100,94 +4185,20 @@ void Cmd_SaberAttackCycle_f(gentity_t* ent) // Niksata Edit
 		selectLevel = ent->client->ps.fd.saberAnimLevel;
 	}
 
-	if (level.gametype == GT_SIEGE &&
-		ent->client->siegeClass != -1 &&
-		bgSiegeClasses[ent->client->siegeClass].saberStance)
-	{ //we have a flag of useable stances so cycle through it instead
-		int i = selectLevel + 1;
-
-		usingSiegeStyle = qtrue;
-
-		while (i != selectLevel)
-		{ //cycle around upward til we hit the next style or end up back on this one
-			if (i >= SS_NUM_SABER_STYLES)
-			{ //loop back around to the first valid
-				i = SS_FAST;
-			}
-
-			if (bgSiegeClasses[ent->client->siegeClass].saberStance & (1 << i))
-			{ //we can use this one, select it and break out.
-				selectLevel = i;
-				break;
-			}
-			i++;
-		}
-
-		if (d_saberStanceDebug.integer)
-		{
-			trap->SendServerCommand(ent - g_entities, va("print \"SABERSTANCEDEBUG: Attempted to cycle given class stance.\n\""));
-		}
+	// One bounded pass in NicJK order. A restricted hilt can have no alternative.
+	for (step = 0; step < SS_TAVION; ++step) {
+		if (++selectLevel > SS_TAVION) selectLevel = SS_FAST;
+		if (G_SingleStyleAllowed(ent->client, selectLevel)) break;
 	}
-	else
-	{
-		/*selectLevel++; // Niksata Edit all saber styles cycle
-		if (selectLevel >= SS_NUM_SABER_STYLES) {
-			selectLevel = SS_FAST;
-		} // Niksata Edit all saber styles cycle
+	if (step == SS_TAVION || selectLevel == (ent->client->saberCycleQueue ?
+		ent->client->saberCycleQueue : ent->client->ps.fd.saberAnimLevel))
+		return;
 
-		if (d_saberStanceDebug.integer)
-		{
-			trap->SendServerCommand(ent - g_entities, va("print \"SABERSTANCEDEBUG: Attempted to cycle stance normally.\n\""));
-		} */
-
-		selectLevel++; // Increment saber style
-
-		if (selectLevel >= SS_NUM_SABER_STYLES) {
-			selectLevel = SS_FAST;
-		}
-
-		// If only one saber is equipped (not dual sabers)
-		if (!(ent->client->saber[0].model[0] && ent->client->saber[1].model[0])) {
-			// Skip dual and staff styles
-			while (selectLevel == SS_DUAL || selectLevel == SS_STAFF) {
-				selectLevel++;
-				if (selectLevel >= SS_NUM_SABER_STYLES) {
-					selectLevel = SS_FAST;
-				}
-			}
-		}
-
-	}
-	/*
-	#ifndef FINAL_BUILD
-		switch ( selectLevel )
-		{
-		case FORCE_LEVEL_1:
-			trap->SendServerCommand( ent-g_entities, va("print \"Lightsaber Combat Style: %sfast\n\"", S_COLOR_BLUE) );
-			break;
-		case FORCE_LEVEL_2:
-			trap->SendServerCommand( ent-g_entities, va("print \"Lightsaber Combat Style: %smedium\n\"", S_COLOR_YELLOW) );
-			break;
-		case FORCE_LEVEL_3:
-			trap->SendServerCommand( ent-g_entities, va("print \"Lightsaber Combat Style: %sstrong\n\"", S_COLOR_RED) );
-			break;
-		}
-	#endif
-	*/
-	if (!usingSiegeStyle)
-	{
-		//make sure it's valid, change it if not
-		WP_UseFirstValidSaberStyle(&ent->client->saber[0], &ent->client->saber[1], ent->client->ps.saberHolstered, &selectLevel);
-	}
-
+	ent->client->sess.saberLevel = selectLevel;
 	if (ent->client->ps.weaponTime <= 0)
-	{ //not busy, set it now
-		ent->client->ps.fd.saberAnimLevelBase = ent->client->ps.fd.saberAnimLevel = selectLevel;
-	}
+		G_RestoreSaberStyle(ent->client);
 	else
-	{ //can't set it now or we might cause unexpected chaining, so queue it
-		ent->client->ps.fd.saberAnimLevelBase = ent->client->saberCycleQueue = selectLevel;
-	}
+		ent->client->saberCycleQueue = selectLevel;
 } // Niksata Edit
 
 // used by the JK2 1.02 mode (one private duel at a time on the server)
@@ -5073,27 +5084,7 @@ void Cmd_Saber_f(gentity_t *ent)
 	G_SaberModelSetup(ent);
 
 	// update saber
-	if (ent->client->saber[0].model[0] && ent->client->saber[1].model[0]) {// dual
-		ent->client->ps.fd.saberAnimLevelBase = ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = SS_DUAL;
-	} else if (ent->client->saber[0].saberFlags & SFL_TWO_HANDED) {// staff
-		ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = SS_STAFF;
-	} else {// single
-		if (ent->client->sess.saberLevel < SS_FAST) {
-			ent->client->sess.saberLevel = SS_FAST;
-		} else if (ent->client->sess.saberLevel > SS_STRONG) {
-			ent->client->sess.saberLevel = SS_STRONG;
-		}
-		ent->client->ps.fd.saberAnimLevelBase = ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = ent->client->sess.saberLevel;
-		if (ent->client->ps.fd.saberAnimLevel > ent->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE]) {
-			ent->client->ps.fd.saberAnimLevelBase = ent->client->ps.fd.saberAnimLevel = ent->client->ps.fd.saberDrawAnimLevel = ent->client->sess.saberLevel = ent->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE];
-		}
-	}
-
-	// let's just make sure the styles we chose are cool
-	if (!WP_SaberStyleValidForSaber(&ent->client->saber[0], &ent->client->saber[1], ent->client->ps.saberHolstered, ent->client->ps.fd.saberAnimLevel)) {
-		WP_UseFirstValidSaberStyle( &ent->client->saber[0], &ent->client->saber[1], ent->client->ps.saberHolstered, &ent->client->ps.fd.saberAnimLevel );
-		ent->client->ps.fd.saberAnimLevelBase = ent->client->saberCycleQueue = ent->client->ps.fd.saberAnimLevel;
-	}
+	G_RestoreSaberStyle(ent->client);
 }
 //[JAPRO - Serverside - All - Saber change Function - End]
 

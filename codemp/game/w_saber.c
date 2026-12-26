@@ -22,6 +22,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "g_local.h"
 #include "bg_local.h"
+#include "bg_animremap.h"
 #include "w_saber.h"
 #include "bg_animremap.h"
 #include "bg_rootmotion.h"
@@ -149,6 +150,22 @@ qboolean G_CanBeEnemy( gentity_t *self, gentity_t *enemy )
 	return qtrue;
 }
 
+static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qboolean mySaberHit );
+static int G_SaberLevelForStance(int stance);
+
+// A style number is not an impact rating. Use the SP attack or parry power
+// before applying the normal MP motion, limb and gametype modifiers.
+static int G_SaberContactLevel(gentity_t *ent)
+{
+	const playerState_t *ps = &ent->client->ps;
+	const int style = ps->fd.saberAnimLevel;
+	if (style != SS_DESANN && style != SS_TAVION)
+		return style;
+	if (ps->saberMove == LS_READY || ps->saberMove == LS_NONE)
+		return G_SaberLevelForStance(style);
+	return G_PowerLevelForSaberAnim(ent, 0, qtrue);
+}
+
 //This function gets the attack power which is used to decide broken parries,
 //knockaways, and numerous other things. It is not directly related to the
 //actual amount of damage done, however. -rww
@@ -157,7 +174,7 @@ static QINLINE int G_SaberAttackPower(gentity_t *ent, qboolean attacking)
 	int baseLevel;
 	assert(ent && ent->client);
 
-	baseLevel = ent->client->ps.fd.saberAnimLevel;
+	baseLevel = G_SaberContactLevel(ent);
 
 	//Give "medium" strength for the two special stances.
 	if (baseLevel == SS_DUAL)
@@ -2321,20 +2338,47 @@ int G_KnockawayForParry( int move )
 #define SABER_NONATTACK_DAMAGE 1
 
 //For strong attacks, we ramp damage based on the point in the attack animation
+// A timing override changes the animation used by pmove. Visual-only overrides do not.
+static int G_SaberAttackLength(gentity_t *ent)
+{
+	const int anim = ent->client->ps.torsoAnim;
+	const int style = ent->client->ps.fd.saberAnimLevel;
+	if ((style == SS_DESANN || style == SS_TAVION) && anim >= 0 && anim < MAX_ANIMATIONS) {
+		const animation_t *a = &G_AnimRemap_Pmove(ent)[anim];
+		return a->numFrames * abs(a->frameLerp);
+	}
+	return BG_AnimLength(ent->localAnimIndex, (animNumber_t)anim);
+}
+
+// Power windows are indexed by raw frame time, as in SP. MP damage
+// curves instead use the fraction of the held attack that is left.
+static float G_SaberDamageDuration(gentity_t *self)
+{
+	const playerState_t *ps = &self->client->ps;
+	const int style = ps->fd.saberAnimLevel;
+	float speed = 1.0f;
+	float length;
+	BG_SaberStartTransAnim(self->s.number, style, ps->weapon, ps->torsoAnim, &speed, ps->brokenLimbs);
+	if ((style == SS_DESANN || style == SS_TAVION) && ps->torsoAnim >= 0 &&
+		ps->torsoAnim < MAX_ANIMATIONS && ps->saberMove > LS_NONE && ps->saberMove < LS_MOVE_MAX) {
+		const animation_t *a = &G_AnimRemap_Pmove(self)[ps->torsoAnim];
+		const int held = BG_SingleStyleHoldTime(a, saberMoveData[ps->saberMove].animSetFlags,
+			speed > 0.0f ? speed : 1.0f);
+		return held > 0 ? (float)held : 1.0f;
+	}
+	// Preserve the original MP calculation for the other styles.
+	length = G_SaberAttackLength(self);
+	return length + (int)(length - length * speed);
+}
+
 static QINLINE int G_GetAttackDamage(gentity_t *self, int minDmg, int maxDmg, float multPoint)
 {
-	int speedDif = 0;
 	int totalDamage = maxDmg;
 	float peakPoint = 0;
-	float attackAnimLength = bgAllAnims[self->localAnimIndex].anims[self->client->ps.torsoAnim].numFrames * fabs((float)(bgAllAnims[self->localAnimIndex].anims[self->client->ps.torsoAnim].frameLerp));
+	float attackAnimLength = G_SaberDamageDuration(self);
 	float currentPoint = 0;
 	float damageFactor = 0;
-	float animSpeedFactor = 1.0f;
 
-	//Be sure to scale by the proper anim speed just as if we were going to play the animation
-	BG_SaberStartTransAnim(self->s.number, self->client->ps.fd.saberAnimLevel, self->client->ps.weapon, self->client->ps.torsoAnim, &animSpeedFactor, self->client->ps.brokenLimbs);
-	speedDif = attackAnimLength - (attackAnimLength * animSpeedFactor);
-	attackAnimLength += speedDif;
 	peakPoint = attackAnimLength;
 	peakPoint -= attackAnimLength*multPoint;
 
@@ -2366,16 +2410,10 @@ static QINLINE int G_GetAttackDamage(gentity_t *self, int minDmg, int maxDmg, fl
 float G_GetAnimPoint(gentity_t *self);
 QINLINE float G_GetAnimPoint(gentity_t *self)
 {
-	int speedDif = 0;
-	float attackAnimLength = bgAllAnims[self->localAnimIndex].anims[self->client->ps.torsoAnim].numFrames * fabs((float)(bgAllAnims[self->localAnimIndex].anims[self->client->ps.torsoAnim].frameLerp));
+	float attackAnimLength = G_SaberDamageDuration(self);
 	float currentPoint = 0;
-	float animSpeedFactor = 1.0f;
 	float animPercentage = 0;
 
-	//Be sure to scale by the proper anim speed just as if we were going to play the animation
-	BG_SaberStartTransAnim(self->s.number, self->client->ps.fd.saberAnimLevel, self->client->ps.weapon, self->client->ps.torsoAnim, &animSpeedFactor, self->client->ps.brokenLimbs);
-	speedDif = attackAnimLength - (attackAnimLength * animSpeedFactor);
-	attackAnimLength += speedDif;
 
 	currentPoint = self->client->ps.torsoTimer;
 
@@ -3067,7 +3105,9 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 	{
 		int anim = ent->client->ps.torsoAnim;
 		int	animTimer = ent->client->ps.torsoTimer;
-		int	animTimeElapsed = BG_AnimLength( ent->localAnimIndex, (animNumber_t)anim ) - animTimer;
+		int	animTimeElapsed = G_SaberAttackLength(ent) - animTimer;
+		const int style = ent->client->ps.fd.saberAnimLevel;
+		const qboolean extraStyle = style == SS_DESANN || style == SS_TAVION;
 		saberInfo_t *saber = &ent->client->saber[saberNum];
 		if ( anim >= BOTH_A1_T__B_ && anim <= BOTH_D1_B____ )
 		{
@@ -3108,12 +3148,17 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 		}
 		if ( anim >= BOTH_P1_S1_T_ && anim <= BOTH_H1_S1_BR )
 		{//parries, knockaways and broken parries
-			return FORCE_LEVEL_1;//FIXME: saberAnimLevel?
+			if (extraStyle) {
+				if (anim <= BOTH_P1_S1_BR) return style == SS_DESANN ? FORCE_LEVEL_3 : FORCE_LEVEL_2;
+				if (anim <= BOTH_K1_S1_BR) return FORCE_LEVEL_3;
+				if (anim >= BOTH_H1_S1_T_) return FORCE_LEVEL_0;
+			}
+			return FORCE_LEVEL_1;
 		}
 		switch ( anim )
 		{
 		case BOTH_A2_STABBACK1:
-			if ( mySaberHit )
+			if ( mySaberHit && !extraStyle )
 			{//someone else hit my saber, not asking for damage level, but defense strength
 				return FORCE_LEVEL_1;
 			}
@@ -3163,7 +3208,7 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			return FORCE_LEVEL_3;
 			break;
 		case BOTH_LUNGE2_B__T_:
-			if ( mySaberHit )
+			if ( mySaberHit && !extraStyle )
 			{//someone else hit my saber, not asking for damage level, but defense strength
 				return FORCE_LEVEL_1;
 			}
@@ -3195,22 +3240,22 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			return FORCE_LEVEL_3;//???
 			break;
 		case BOTH_JUMPFLIPSLASHDOWN1:
-			if ( animTimer <= 1000 )
+			if ( animTimer <= (style == SS_TAVION ? 900 : 1000) )
 			{//end of anim
 				return FORCE_LEVEL_0;
 			}
-			else if ( animTimeElapsed < 600 )
+			else if ( animTimeElapsed < (style == SS_TAVION ? 550 : 600) )
 			{//beginning of anim
 				return FORCE_LEVEL_0;
 			}
 			return FORCE_LEVEL_3;
 			break;
 		case BOTH_JUMPFLIPSTABDOWN:
-			if ( animTimer <= 1300 )
+			if ( animTimer <= (style == SS_TAVION ? 1200 : 1300) )
 			{//end of anim
 				return FORCE_LEVEL_0;
 			}
-			else if ( animTimeElapsed <= 300 )
+			else if ( animTimeElapsed <= (style == SS_TAVION ? 250 : 300) )
 			{//beginning of anim
 				return FORCE_LEVEL_0;
 			}
@@ -3370,7 +3415,7 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			return FORCE_LEVEL_3;
 			break;
 		case BOTH_PULL_IMPALE_STAB:
-			if ( mySaberHit )
+			if ( mySaberHit && !extraStyle )
 			{//someone else hit my saber, not asking for damage level, but defense strength
 				return FORCE_LEVEL_1;
 			}
@@ -3403,7 +3448,7 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			return FORCE_LEVEL_3;
 			break;
 		case BOTH_A6_FB:
-			if ( mySaberHit )
+			if ( mySaberHit && !extraStyle )
 			{//someone else hit my saber, not asking for damage level, but defense strength
 				return FORCE_LEVEL_1;
 			}
@@ -3418,7 +3463,7 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			return FORCE_LEVEL_3;
 			break;
 		case BOTH_A6_LR:
-			if ( mySaberHit )
+			if ( mySaberHit && !extraStyle )
 			{//someone else hit my saber, not asking for damage level, but defense strength
 				return FORCE_LEVEL_1;
 			}
@@ -3566,7 +3611,7 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			}
 			break;
 		case BOTH_ROLL_STAB:
-			if ( mySaberHit )
+			if ( mySaberHit && !extraStyle )
 			{//someone else hit my saber, not asking for damage level, but defense strength
 				return FORCE_LEVEL_1;
 			}
@@ -3581,6 +3626,29 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			break;
 		}
 		return FORCE_LEVEL_0;
+	}
+}
+
+// These SP moves have an explicit zero-power windup or recovery. A miss there
+// must stay a miss even when the MP special-damage curve adds a minimum hit.
+static qboolean G_SaberTimedSpecial(int anim)
+{
+	switch (anim) {
+	case BOTH_A2_STABBACK1:
+	case BOTH_ATTACK_BACK:
+	case BOTH_CROUCHATTACKBACK1:
+	case BOTH_LUNGE2_B__T_:
+	case BOTH_FORCELEAP2_T__B_:
+	case BOTH_FORCELONGLEAP_ATTACK:
+	case BOTH_JUMPFLIPSLASHDOWN1:
+	case BOTH_JUMPFLIPSTABDOWN:
+	case BOTH_ROLL_STAB:
+	case BOTH_STABDOWN:
+	case BOTH_A1_SPECIAL:
+	case BOTH_A3_SPECIAL:
+		return qtrue;
+	default:
+		return qfalse;
 	}
 }
 
@@ -4093,6 +4161,33 @@ static QINLINE int SaberKickTweak(gentity_t *self)
 	return d_saberKickTweak.integer;
 }
 
+// SP allows Desann to topple a high guard after winning the clash.
+// MP determines the winner, disarm and eligibility before this reaction.
+static void G_BreakSaberParry(gentity_t *attacker, gentity_t *victim, int parry, qboolean disarmed)
+{
+	playerState_t *ps = &victim->client->ps;
+	if (attacker->client->ps.fd.saberAnimLevel == SS_DESANN &&
+		!g_jk2_102sabersystem.integer && !g_manualBlock.integer && !BG_IsRots( &attacker->client->ps ) && !BG_IsRots( ps ) &&
+		(parry == LS_PARRY_UP || parry == LS_PARRY_UR || parry == LS_PARRY_UL) &&
+		victim->health > 0 && G_CanBeEnemy(attacker, victim) &&
+		ps->forceHandExtend == HANDEXTEND_NONE && BG_KnockDownable(ps) &&
+		!BG_SuperBreakWinAnim(ps->torsoAnim) && !BG_SuperBreakLoseAnim(ps->torsoAnim) &&
+		!Q_irand(0, disarmed ? 1 : 3)) {
+		const int anim = (ps->pm_flags & PMF_DUCKED) ? BOTH_KNOCKDOWN4 : BOTH_KNOCKDOWN1;
+		G_SetAnim(victim, NULL, SETANIM_BOTH, anim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD, 0);
+		if (ps->torsoAnim == anim && ps->torsoTimer > 0) {
+			ps->weaponTime = ps->torsoTimer;
+			ps->weaponstate = WEAPON_READY;
+			ps->saberMove = LS_READY;
+			ps->saberBlocked = BLOCKED_NONE;
+			G_AddEvent(victim, EV_PAIN, victim->health);
+			return;
+		}
+	}
+	ps->saberMove = BG_BrokenParryForParry(parry);
+	ps->saberBlocked = BLOCKED_PARRY_BROKEN;
+}
+
 static QINLINE qboolean WP_SaberCanBlockSwing(int ourStr, int attackStr);
 static qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNum, int rBladeNum, vec3_t saberStart, vec3_t saberEnd, qboolean doInterpolate, int trMask, qboolean extrapolate);
 static qboolean CheckSaberDamage(gentity_t *self, int rSaberNum, int rBladeNum, vec3_t saberStart, vec3_t saberEnd, qboolean doInterpolate, int trMask, qboolean extrapolate) {
@@ -4582,7 +4677,15 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 			else if (self->client->ps.saberMove == LS_STABDOWN)//Single groundstab (all styles)
 				dmg = G_GetAttackDamage(self, 2, 30, 0.5f);
 
-			else if (self->client->ps.fd.saberAnimLevel == SS_STRONG)//Red Style 
+			else if ((self->client->ps.fd.saberAnimLevel == SS_DESANN ||
+				self->client->ps.fd.saberAnimLevel == SS_TAVION) &&
+				self->client->ps.saberMove == LS_A_BACKSTAB)
+				dmg = jk2Damage ? 25*g_blueDamageScale.value : G_GetAttackDamage(self, 2, 25*g_blueDamageScale.value, 0.5f);
+			else if (self->client->ps.fd.saberAnimLevel == SS_DESANN && self->client->ps.saberMove == LS_A_LUNGE)
+				dmg = jk2Damage ? 40*g_blueDamageScale.value : G_GetAttackDamage(self, 20*g_blueDamageScale.value, 40*g_blueDamageScale.value, 0.3f);
+			else if (self->client->ps.fd.saberAnimLevel == SS_TAVION && self->client->ps.saberMove == LS_A1_SPECIAL)
+				dmg = 20*g_blueDamageScale.value;
+			else if (self->client->ps.fd.saberAnimLevel == SS_STRONG || self->client->ps.fd.saberAnimLevel == SS_DESANN)
 			{
 				if (self->client->ps.saberMove == LS_A_T2B) { //Red Vert
 					if (jk2Damage)
@@ -4617,7 +4720,7 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 						dmg = G_GetAttackDamage(self, 30*g_redDamageScale.value, 85*g_redDamageScale.value, 0.65f);
 				}
 			}
-			else if (self->client->ps.fd.saberAnimLevel == SS_MEDIUM)//Yellow Style
+			else if (self->client->ps.fd.saberAnimLevel == SS_MEDIUM || self->client->ps.fd.saberAnimLevel == SS_TAVION)//Yellow Style
 			{
 				if (self->client->ps.saberMove == LS_A_FLIP_STAB || self->client->ps.saberMove == LS_A_FLIP_SLASH) { //Yellow DFA and something else?
 					if (jk2Damage)
@@ -4709,6 +4812,12 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 			}
 
 			attackStr = self->client->ps.fd.saberAnimLevel;
+			if (attackStr == SS_DESANN || attackStr == SS_TAVION) {
+				attackStr = G_PowerLevelForSaberAnim(self, rSaberNum, qfalse);
+				if (!attackStr && !self->client->ps.saberInFlight && G_SaberTimedSpecial(self->client->ps.torsoAnim))
+					return tr.entityNum < MAX_CLIENTS ||
+						(g_entities[tr.entityNum].inuse && (g_entities[tr.entityNum].r.contents & CONTENTS_LIGHTSABER));
+			}
 		}
 	}
 //JAPRO - Serverside - Cleanup MP saber damages - End
@@ -5501,9 +5610,10 @@ blockStuff:
 				 // NicJK: a held Manual Block's parry breaks only to a stronger stance than the blocker's own
 				 ( !otherOwner->client->ps.userInt3 || selfSaberLevel > otherSaberLevel ) )
 		{ //they are in a parry, and we are slamming down on them with a move of equal or greater force than their defense, so send them into a broken parry.. unless they are already in one.
+			qboolean disarmed = qfalse;
 			if (otherOwner->client->ps.saberEntityNum) //make sure he has his saber still
 			{
-				saberCheckKnockdown_BrokenParry(&g_entities[otherOwner->client->ps.saberEntityNum], otherOwner, self);
+				disarmed = saberCheckKnockdown_BrokenParry(&g_entities[otherOwner->client->ps.saberEntityNum], otherOwner, self);
 			}
 
 #ifndef FINAL_BUILD
@@ -5513,8 +5623,7 @@ blockStuff:
 			}
 #endif
 
-			otherOwner->client->ps.saberMove = BG_BrokenParryForParry( otherOwner->client->ps.saberMove );
-			otherOwner->client->ps.saberBlocked = BLOCKED_PARRY_BROKEN;
+			G_BreakSaberParry(self, otherOwner, otherOwner->client->ps.saberMove, disarmed);
 
 			didDefense = qtrue;
 		}
@@ -5643,6 +5752,7 @@ blockStuff:
 				!PM_SaberInReflect(otherOwner->client->ps.saberMove))
 			{
 				qboolean crushTheParry = qfalse;
+				qboolean disarmed = qfalse;
 
 				if (unblockable && !(JK2O_TWEAKSABER & ST_NO_REDCHAIN))
 				{ //It's unblockable. So send us into a broken parry immediately.
@@ -5651,7 +5761,7 @@ blockStuff:
 
 				if (!SaberAttacking(otherOwner))
 				{
-					int otherIdleStr = otherOwner->client->ps.fd.saberAnimLevel;
+					int otherIdleStr = G_SaberContactLevel(otherOwner);
 					if ( otherIdleStr == SS_DUAL
 						|| otherIdleStr == SS_STAFF )
 					{
@@ -5685,7 +5795,7 @@ blockStuff:
 
 					if (otherOwner->client->ps.saberEntityNum) //make sure he has his saber still
 					{
-						saberCheckKnockdown_BrokenParry(&g_entities[otherOwner->client->ps.saberEntityNum], otherOwner, self);
+						disarmed = saberCheckKnockdown_BrokenParry(&g_entities[otherOwner->client->ps.saberEntityNum], otherOwner, self);
 					}
 
 #ifndef FINAL_BUILD
@@ -5762,8 +5872,7 @@ blockStuff:
 				if (crushTheParry && PM_SaberInParry(G_GetParryForBlock(otherOwner->client->ps.saberBlocked)))
 				{ //This means that the attack actually hit our saber, and we went to block it.
 				  //But, one of the above cases says we actually can't. So we will be smashed into a broken parry instead.
-					otherOwner->client->ps.saberMove = BG_BrokenParryForParry( G_GetParryForBlock(otherOwner->client->ps.saberBlocked) );
-					otherOwner->client->ps.saberBlocked = BLOCKED_PARRY_BROKEN;
+					G_BreakSaberParry(self, otherOwner, G_GetParryForBlock(otherOwner->client->ps.saberBlocked), disarmed);
 
 					otherOwner->client->ps.saberEventFlags &= ~SEF_PARRIED;
 					self->client->ps.saberEventFlags &= ~SEF_BLOCKED;
@@ -9076,26 +9185,17 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 		return;
 	}
 
-	if (self && self->inuse && self->client)
-	{
-		if (self->client->saberCycleQueue)
-		{
-			self->client->ps.fd.saberDrawAnimLevel = self->client->saberCycleQueue;
+	if (self && self->inuse && self->client) {
+		gclient_t *cl = self->client;
+		if (cl->saberCycleQueue && (cl->ps.weaponTime <= 0 || self->health < 1)) {
+			if (!g_jk2_102sabersystem.integer && G_UsesSingleSaber(cl))
+				G_RestoreSaberStyle(cl);
+			else {
+				cl->ps.fd.saberAnimLevel = cl->saberCycleQueue;
+				cl->saberCycleQueue = 0;
+			}
 		}
-		else
-		{
-			self->client->ps.fd.saberDrawAnimLevel = self->client->ps.fd.saberAnimLevel;
-		}
-	}
-
-	if (self &&
-		self->inuse &&
-		self->client &&
-		self->client->saberCycleQueue &&
-		(self->client->ps.weaponTime <= 0 || self->health < 1))
-	{ //we cycled attack levels while we were busy, so update now that we aren't (even if that means we're dead)
-		self->client->ps.fd.saberAnimLevel = self->client->saberCycleQueue;
-		self->client->saberCycleQueue = 0;
+		cl->ps.fd.saberDrawAnimLevel = cl->ps.fd.saberAnimLevel;
 	}
 
 	if (self && self->inuse && self->client && ((self->client->sess.raceMode && !self->client->ps.duelInProgress) || self->client->pers.amfreeze)) {

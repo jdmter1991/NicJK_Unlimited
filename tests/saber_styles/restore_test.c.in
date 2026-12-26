@@ -1,0 +1,146 @@
+/* Compile through check_restore.py. This test has no server command or game hook. */
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef int qboolean;
+enum { qfalse, qtrue };
+enum { SS_NONE, SS_FAST, SS_MEDIUM, SS_STRONG, SS_DESANN, SS_TAVION, SS_DUAL, SS_STAFF };
+enum { FP_SABER_OFFENSE = 0, FORCE_LEVEL_1 = 1, GT_FFA = 0, GT_SIEGE = 7 };
+enum { SFL_TWO_HANDED = 1, LS_READY = 1, BLOCKED_NONE = 0, WT_TRIBES = 1 };
+enum { SABERSTYLE_BLUE = 1, SABERSTYLE_YELLOW = 2, SABERSTYLE_RED = 4,
+       SABERSTYLE_DESANN = 32, SABERSTYLE_TAVION = 64 };
+
+typedef struct {
+    char model[2];
+    int numBlades, stylesForbidden, stylesLearned, saberFlags, singleBladeStyle;
+} saberInfo_t;
+
+typedef struct {
+    struct { int saberLevel, raceMode; } sess;
+    struct { int tribesClass; } pers;
+    struct {
+        struct { int saberAnimLevel, saberAnimLevelBase, saberDrawAnimLevel, forcePowerLevel[1]; } fd;
+        int weaponTime, saberHolstered, saberMove, saberBlocked;
+    } ps;
+    saberInfo_t saber[2];
+    int saberCycleQueue, siegeClass;
+} gclient_t;
+
+static struct { int gametype; } level;
+static struct { int integer; } g_saberDisable, g_jk2_102sabersystem;
+static struct { int saberStance; } bgSiegeClasses[1];
+static int weapons;
+#define JK2O_TWEAKWEAPONS weapons
+
+/* PRODUCTION */
+
+static void check(const gclient_t *cl, int active, int base, int saved, int queued) {
+    if (cl->ps.fd.saberAnimLevel != active || cl->ps.fd.saberDrawAnimLevel != active ||
+        cl->ps.fd.saberAnimLevelBase != base || cl->sess.saberLevel != saved ||
+        cl->saberCycleQueue != queued || (!active && (cl->ps.saberHolstered != 2 ||
+        cl->ps.saberMove != LS_READY || cl->ps.saberBlocked != BLOCKED_NONE))) {
+        fprintf(stderr, "rank %d, native %d, class %d, rules %d, hilt %d, saved %d, "
+                "expected %d, got %d (base %d, draw %d, queue %d)\n",
+                cl->ps.fd.forcePowerLevel[0], g_jk2_102sabersystem.integer,
+                bgSiegeClasses[0].saberStance, g_saberDisable.integer, cl->saber[0].stylesForbidden,
+                saved, active, cl->ps.fd.saberAnimLevel, cl->ps.fd.saberAnimLevelBase,
+                cl->ps.fd.saberDrawAnimLevel, cl->saberCycleQueue);
+        exit(EXIT_FAILURE);
+    }
+}
+
+static void matrix(void) {
+    const int classes[] = { -1, 0, 2, 4, 8, 16, 32, 42, 20, 64, 128 };
+    int native, rank, rules, ban, pref, checks = 0, empty = 0;
+    size_t i;
+    gclient_t cl = {0};
+    cl.saber[0].model[0] = 'a';
+    cl.saber[0].numBlades = 1;
+    for (native = 0; native <= 1; ++native)
+    for (i = 0; i < sizeof(classes)/sizeof(classes[0]); ++i)
+    for (rank = 0; rank <= 3; ++rank)
+    for (rules = 0; rules < 128; ++rules)
+    for (ban = 0; ban < 64; ban += 2) {
+        /* Independent oracle using a set of allowed styles. */
+        const int standard = (2 << (rank ? rank : 1)) - 2;
+        int allowed = 62 & ~ban;
+        level.gametype = classes[i] < 0 ? GT_FFA : GT_SIEGE;
+        bgSiegeClasses[0].saberStance = classes[i] > 0 ? classes[i] : 0;
+        g_saberDisable.integer = rules;
+        g_jk2_102sabersystem.integer = native;
+        cl.ps.fd.forcePowerLevel[0] = rank;
+        cl.saber[0].stylesForbidden = ban;
+        if (classes[i] > 0) allowed &= classes[i];
+        if (native) allowed &= standard;
+        if (!native && (rules & 96)) allowed &= (rules & 32) ? 16 : 32;
+        else {
+            allowed &= ~((rules & 7) << 1);
+            if (classes[i] < 0) allowed &= standard | (rank ? 48 : 0);
+        }
+        for (pref = 0; pref <= 6; ++pref) {
+            int want = pref;
+            if (native && want > 3) want = want == 4 ? 3 : 1;
+            if (want >= 1 && want <= 3 && (native || classes[i] < 0) && want > rank)
+                want = rank ? rank : 1;
+            if (!(allowed & (1 << want))) {
+                for (want = 1; want <= 5 && !(allowed & (1 << want)); ++want) {}
+                if (want > 5) { want = 0; ++empty; }
+            }
+            cl.sess.saberLevel = pref;
+            cl.ps.saberHolstered = (pref & 1) ? 2 : 0;
+            cl.ps.saberMove = 10;
+            cl.ps.saberBlocked = 1;
+            G_RestoreSaberStyle(&cl);
+            check(&cl, want, want, pref, 0);
+            ++checks;
+        }
+    }
+    printf("%d restore combinations passed, including %d with no legal style\n", checks, empty);
+}
+
+static void sequences(void) {
+    int style;
+    gclient_t cl = {0};
+    cl.ps.fd.forcePowerLevel[0] = 3;
+    cl.saber[0].model[0] = 'a';
+    cl.saber[0].numBlades = 1;
+    g_saberDisable.integer = g_jk2_102sabersystem.integer = 0;
+    level.gametype = GT_FFA;
+    for (style = SS_DESANN; style <= SS_TAVION; ++style) {
+        int other = style == SS_DESANN ? SS_TAVION : SS_DESANN;
+        cl.sess.saberLevel = style;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, style, style, style, 0);
+        cl.saberCycleQueue = cl.sess.saberLevel = other;
+        cl.ps.weaponTime = 500;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, style, style, other, other);
+        cl.ps.weaponTime = 0;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, other, other, other, 0);
+        cl.saber[1].model[0] = 'b';
+        G_RestoreSaberStyle(&cl);
+        check(&cl, SS_DUAL, SS_DUAL, other, 0);
+        cl.ps.saberHolstered = 1;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, SS_FAST, SS_DUAL, other, 0);
+        cl.saber[1].model[0] = 0;
+        cl.saber[0].saberFlags = SFL_TWO_HANDED;
+        cl.saber[0].singleBladeStyle = SS_MEDIUM;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, SS_MEDIUM, SS_STAFF, other, 0);
+        cl.ps.saberHolstered = 0;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, SS_STAFF, SS_STAFF, other, 0);
+        cl.saber[0].saberFlags = 0;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, other, other, other, 0);
+    }
+    puts("Queued changes and temporary equipment passed");
+}
+
+int main(void) {
+    matrix();
+    sequences();
+    return EXIT_SUCCESS;
+}
