@@ -3421,7 +3421,10 @@ static void Travel( expCast_t *c )
 	if ( c->caster == ENTITYNUM_NONE )
 	{	// a picture: nothing stops it and it hurts nobody
 		VectorCopy( next, c->pos );
-		if ( frac >= 1.0f )
+		// A short cinematic shot can finish before its first snapshot. Leave its travel
+		// state visible through 100 ms. The client clamps the original trajectory at the
+		// destination, so the flight speed and the timing of playable attacks stay intact.
+		if ( frac >= 1.0f && ( d->kind != EFK_CINEMATIC || !c->carrier || level.time - c->stateStart > 100 ) )
 		{
 			Finish( c, EFS_HIT );
 		}
