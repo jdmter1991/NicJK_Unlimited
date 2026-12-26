@@ -3959,6 +3959,8 @@ qboolean G_SingleStyleAllowed(gclient_t *cl, int style)
 {
 	const int rules = cl->sess.raceMode ? 0 : g_saberDisable.integer;
 	const int offense = cl->ps.fd.forcePowerLevel[FP_SABER_OFFENSE];
+	if (cl->ps.eFlags & EF_ROTS_COMBAT)
+		return qfalse;
 	if (style < SS_FAST || style > SS_TAVION || !G_UsesSingleSaber(cl))
 		return qfalse;
 	if (g_jk2_102sabersystem.integer && style > Com_Clampi(SS_FAST, SS_STRONG, offense))
@@ -3991,6 +3993,10 @@ void G_RestoreSaberStyle(gclient_t *cl)
 {
 	int style = cl->sess.saberLevel;
 	int active;
+
+	// ROTS owns the current stance. Keep the JA preference for the next JA spawn.
+	if (cl->ps.eFlags & EF_ROTS_COMBAT)
+		return;
 
 	if (!G_UsesSingleSaber(cl)) {
 		style = cl->saber[1].model[0] ? SS_DUAL : SS_STAFF;
@@ -4036,7 +4042,7 @@ void Cmd_SaberAttackCycle_f(gentity_t* ent)
 	int selectLevel = 0;
 	int step;
 
-	if (!ent || !ent->client)
+	if (!ent || !ent->client || (ent->client->ps.eFlags & EF_ROTS_COMBAT))
 	{
 		return;
 	}

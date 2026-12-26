@@ -2665,7 +2665,8 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 	{//moving right
 		if ( !noSpecials
 			&& overrideJumpRightAttackMove != LS_NONE
-			&& (!PM_SingleStyleAerial() || pm->ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0)
+			&& (!PM_SingleStyleAerial() || (pm->ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0 &&
+				(allowCartwheels || overrideJumpRightAttackMove != LS_INVALID)))
 			&& pm->ps->velocity[2] > 20.0f //pm->ps->groundEntityNum != ENTITYNUM_NONE//on ground
 			&& (pm->cmd.buttons&BUTTON_ATTACK)//hitting attack
 			&& PM_GroundDistance() < 70.0f //not too high above ground
@@ -2716,7 +2717,8 @@ saberMoveName_t PM_SaberAttackForMovement(saberMoveName_t curmove)
 	{//moving left
 		if ( !noSpecials
 			&& overrideJumpLeftAttackMove != LS_NONE
-			&& (!PM_SingleStyleAerial() || pm->ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0)
+			&& (!PM_SingleStyleAerial() || (pm->ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0 &&
+				(allowCartwheels || overrideJumpLeftAttackMove != LS_INVALID)))
 			&& pm->ps->velocity[2] > 20.0f //pm->ps->groundEntityNum != ENTITYNUM_NONE//on ground
 			&& (pm->cmd.buttons&BUTTON_ATTACK)//hitting attack
 			&& PM_GroundDistance() < 70.0f //not too high above ground
@@ -4786,6 +4788,22 @@ void PM_SetSaberMove(short newMove)
 
 	if ( (pm->ps->torsoAnim) == anim )
 	{//successfully changed anims
+		// An air kick chosen while grounded starts its own jump in SP.
+		// Preserve the original trajectory when kicking during an existing jump.
+		if (newMove >= LS_KICK_F_AIR && newMove <= LS_KICK_L_AIR &&
+			pm->ps->groundEntityNum != ENTITYNUM_NONE && pm->cmd.upmove > 0 &&
+			pm->ps->pm_type == PM_NORMAL && !(pm->ps->pm_flags & (PMF_DUCKED | PMF_RESPAWNED)) &&
+			pm->ps->legsAnim == anim && PM_SingleStyleKicks()) {
+			pm->ps->velocity[2] = 200.0f;
+			pml.groundPlane = pml.walking = qfalse;
+			pm->ps->groundEntityNum = ENTITYNUM_NONE;
+			pm->ps->pm_flags |= PMF_JUMP_HELD;
+			pm->ps->eFlags2 |= EF2_SABER_SLOW_FALL;
+			pm->cmd.upmove = 0;
+			PM_SetForceJumpZStart(pm->ps->origin[2]);
+			pm->ps->fd.forceJumpSound = 1;
+		}
+
 	//special check for *starting* a saber swing
 		//playing at attack
 		if ( BG_SaberInAttack( newMove ) || BG_SaberInSpecialAttack( anim ) )

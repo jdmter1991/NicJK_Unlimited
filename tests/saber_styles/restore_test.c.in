@@ -20,7 +20,7 @@ typedef struct {
     struct { int tribesClass; } pers;
     struct {
         struct { int saberAnimLevel, saberAnimLevelBase, saberDrawAnimLevel, forcePowerLevel[1]; } fd;
-        int weaponTime, saberHolstered, saberMove, saberBlocked;
+        int eFlags, weaponTime, saberHolstered, saberMove, saberBlocked;
     } ps;
     saberInfo_t saber[2];
     int saberCycleQueue, siegeClass;
@@ -197,9 +197,42 @@ static void transitions(void) {
     puts("Rule changes, class overrides, race exceptions and rank loss passed");
 }
 
+#ifdef EF_ROTS_COMBAT
+static void independent_combat(void) {
+    int style;
+    gclient_t cl = {0};
+    level.gametype = GT_FFA;
+    cl.saber[0].model[0] = 'a';
+    cl.saber[0].numBlades = 1;
+    cl.ps.fd.forcePowerLevel[0] = 3;
+    for (style = SS_DESANN; style <= SS_TAVION; ++style) {
+        cl.sess.saberLevel = style;
+        cl.ps.eFlags = EF_ROTS_COMBAT;
+        cl.ps.fd.saberAnimLevel = cl.ps.fd.saberAnimLevelBase = cl.ps.fd.saberDrawAnimLevel = SS_MEDIUM;
+        g_saberDisable.integer = style == SS_DESANN ? SABERSTYLE_TAVION : SABERSTYLE_DESANN;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, SS_MEDIUM, SS_MEDIUM, style, 0);
+        g_saberDisable.integer = 0;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, SS_MEDIUM, SS_MEDIUM, style, 0);
+        if (G_SingleStyleAllowed(&cl, style)) {
+            fputs("JA style cycling enabled during ROTS combat\n", stderr);
+            exit(EXIT_FAILURE);
+        }
+        cl.ps.eFlags = 0;
+        G_RestoreSaberStyle(&cl);
+        check(&cl, style, style, style, 0);
+    }
+    puts("ROTS stance isolation and return to JA passed");
+}
+#endif
+
 int main(void) {
     matrix();
     sequences();
     transitions();
+#ifdef EF_ROTS_COMBAT
+    independent_combat();
+#endif
     return EXIT_SUCCESS;
 }

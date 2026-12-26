@@ -3240,22 +3240,22 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			return FORCE_LEVEL_3;//???
 			break;
 		case BOTH_JUMPFLIPSLASHDOWN1:
-			if ( animTimer <= (style == SS_TAVION ? 900 : 1000) )
+			if ( animTimer <= (extraStyle ? 900 : 1000) )
 			{//end of anim
 				return FORCE_LEVEL_0;
 			}
-			else if ( animTimeElapsed < (style == SS_TAVION ? 550 : 600) )
+			else if ( animTimeElapsed < (extraStyle ? 550 : 600) )
 			{//beginning of anim
 				return FORCE_LEVEL_0;
 			}
 			return FORCE_LEVEL_3;
 			break;
 		case BOTH_JUMPFLIPSTABDOWN:
-			if ( animTimer <= (style == SS_TAVION ? 1200 : 1300) )
+			if ( animTimer <= (extraStyle ? 1200 : 1300) )
 			{//end of anim
 				return FORCE_LEVEL_0;
 			}
-			else if ( animTimeElapsed <= (style == SS_TAVION ? 250 : 300) )
+			else if ( animTimeElapsed <= (extraStyle ? 250 : 300) )
 			{//beginning of anim
 				return FORCE_LEVEL_0;
 			}
@@ -3299,7 +3299,7 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			{//beginning of anim
 				return FORCE_LEVEL_0;
 			}
-			return FORCE_LEVEL_2;//FORCE_LEVEL_3;
+			return extraStyle ? FORCE_LEVEL_3 : FORCE_LEVEL_2;//FORCE_LEVEL_3;
 			break;
 		case BOTH_SPINATTACK7:
 			if ( animTimer <= 500 )
@@ -3310,7 +3310,7 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			{//beginning of anim
 				return FORCE_LEVEL_0;
 			}
-			return FORCE_LEVEL_2;//FORCE_LEVEL_3;
+			return extraStyle ? FORCE_LEVEL_3 : FORCE_LEVEL_2;//FORCE_LEVEL_3;
 			break;
 		case BOTH_FORCELONGLEAP_ATTACK:
 			if ( animTimeElapsed <= 200 )
@@ -3350,7 +3350,7 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 			{//end of anim
 				return FORCE_LEVEL_0;
 			}
-			else if ( animTimeElapsed < 250 )
+			else if ( !extraStyle && animTimeElapsed < 250 )
 			{//start of anim
 				return FORCE_LEVEL_0;
 			}
@@ -3646,6 +3646,22 @@ static qboolean G_SaberTimedSpecial(int anim)
 	case BOTH_STABDOWN:
 	case BOTH_A1_SPECIAL:
 	case BOTH_A3_SPECIAL:
+	// A custom hilt can override the standard jump, lunge or kata.
+	case BOTH_A2_SPECIAL:
+	case BOTH_JUMPATTACK6:
+	case BOTH_JUMPATTACK7:
+	case BOTH_SPINATTACK6:
+	case BOTH_SPINATTACK7:
+	case BOTH_STABDOWN_STAFF:
+	case BOTH_STABDOWN_DUAL:
+	case BOTH_A6_SABERPROTECT:
+	case BOTH_A7_SOULCAL:
+	case BOTH_A6_FB:
+	case BOTH_A6_LR:
+	case BOTH_A7_HILT:
+	case BOTH_PULL_IMPALE_STAB:
+	case BOTH_PULL_IMPALE_SWING:
+	case BOTH_ALORA_SPIN_SLASH:
 		return qtrue;
 	default:
 		return qfalse;

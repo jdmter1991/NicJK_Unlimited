@@ -43,6 +43,8 @@ def compile_test(contents):
 def main():
     template = (HERE / "restore_test.c.in").read_text(encoding="utf-8")
     commands = GAME / "g_cmds.c"
+    if "EF_ROTS_COMBAT" in (GAME / "bg_public.h").read_text(encoding="latin-1"):
+        template = "#define EF_ROTS_COMBAT (1 << 12)\n" + template
     functions = [
         extract(ROOT / "shared" / "qcommon" / "q_math.c", "Com_Clampi"),
         extract(GAME / "bg_saberLoad.c", "WP_SaberStyleValidForSaber"),

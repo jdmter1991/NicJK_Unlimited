@@ -3545,7 +3545,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 
 	isFollowing = (client->ps.pm_flags & PMF_FOLLOW) ? qtrue : qfalse;
 
-	if (!isFollowing)
+	if (!isFollowing && !(client->ps.eFlags & EF_ROTS_COMBAT))
 	{
 		if (g_jk2_102sabersystem.integer && ent->s.weapon == WP_SABER)
 			G_JK2SaberCheckSingle(ent);

@@ -1,4 +1,4 @@
-"""Check the real transition and hold functions without launching the game."""
+"""Check the real transition, hold and slow-fall functions without launching the game."""
 import argparse
 from pathlib import Path
 import re
@@ -113,6 +113,94 @@ int main(void) {
 """
 
 
+FALL_TYPES = r"""
+#include <assert.h>
+#include <stdio.h>
+typedef int qboolean;
+enum { qfalse, qtrue };
+enum { SS_FAST = 1, SS_MEDIUM, SS_STRONG, SS_DESANN, SS_TAVION, SS_DUAL, SS_STAFF };
+enum { PM_NORMAL, PM_DEAD, WP_SABER, WP_BLASTER, MAX_CLIENTS = 32, ENTITYNUM_NONE = 2047 };
+enum { BOTH_JUMP1, BOTH_FORCELEAP2_T__B_, BOTH_JUMPFLIPSTABDOWN, BOTH_JUMPFLIPSLASHDOWN1,
+       BOTH_ARIAL_RIGHT, BOTH_CARTWHEEL_LEFT, BOTH_FORCELONGLEAP_START, BOTH_FORCELONGLEAP_ATTACK,
+       BOTH_ARIAL_LEFT, BOTH_A7_KICK_F_AIR, BOTH_WALL_RUN_LEFT, BOTH_WALL_RUN_RIGHT };
+#define STAT_RACEMODE 0
+#define EF2_SABER_SLOW_FALL (1 << 8)
+#define EF2_HELD_BY_MONSTER 1
+#define IsJaPRO() compatible
+#define JK2SABER() native
+static int compatible, native;
+typedef struct {
+    struct { int saberAnimLevel, saberAnimLevelBase; } fd;
+    int legsAnim, legsTimer, groundEntityNum, clientNum, pm_type, weapon;
+    int saberHolstered, saberInFlight, m_iVehicleNum, eFlags2, stats[1];
+} playerState_t;
+static playerState_t state;
+static struct movement { playerState_t *ps; } movement = {&state};
+static struct movement *pm = &movement;
+"""
+
+FALL_TEST = r"""
+int main(void) {
+    int style, anim, mode, count = 0;
+    for (style = SS_FAST; style <= SS_STAFF; ++style) {
+        for (anim = BOTH_JUMP1; anim <= BOTH_WALL_RUN_RIGHT; ++anim) {
+            for (mode = 0; mode < 13; ++mode) {
+                int wall = anim == BOTH_WALL_RUN_LEFT || anim == BOTH_WALL_RUN_RIGHT;
+                int shared = anim == BOTH_ARIAL_RIGHT || anim == BOTH_CARTWHEEL_LEFT ||
+                    anim == BOTH_FORCELONGLEAP_START || anim == BOTH_FORCELONGLEAP_ATTACK;
+                int desann = style == SS_DESANN && (shared || anim == BOTH_FORCELEAP2_T__B_);
+                int tavion = style == SS_TAVION && (shared || anim == BOTH_JUMPFLIPSTABDOWN ||
+                                                    anim == BOTH_JUMPFLIPSLASHDOWN1);
+                int expect = wall ? mode != 12 : (mode == 0 || mode == 12) && (desann || tavion);
+                state.eFlags2 = 0;
+                state.fd.saberAnimLevel = style;
+                state.fd.saberAnimLevelBase = mode == 1 ? SS_STAFF : style;
+                state.legsAnim = anim;
+                state.groundEntityNum = mode == 2 ? 0 : ENTITYNUM_NONE;
+                state.clientNum = mode == 3 ? MAX_CLIENTS : 0;
+                state.pm_type = mode == 4 ? PM_DEAD : PM_NORMAL;
+                state.weapon = mode == 5 ? WP_BLASTER : WP_SABER;
+                state.saberHolstered = mode == 6;
+                state.saberInFlight = mode == 7;
+                state.m_iVehicleNum = mode == 8;
+                state.stats[STAT_RACEMODE] = mode == 9;
+                compatible = mode != 10;
+                native = mode == 11;
+                state.legsTimer = mode == 12 ? 500 : 501;
+                assert(PM_DoSlowFall() == expect);
+                ++count;
+                if (!wall && expect) {
+                    state.legsAnim = BOTH_JUMP1;
+                    assert(PM_DoSlowFall());
+                    state.groundEntityNum = 0;
+                    assert(!PM_DoSlowFall());
+                    state.groundEntityNum = ENTITYNUM_NONE;
+                    assert(!PM_DoSlowFall());
+                    count += 3;
+                }
+                /* A kick can start its own jump, or be played during an ordinary jump. */
+                state.eFlags2 = EF2_SABER_SLOW_FALL;
+                state.legsAnim = BOTH_A7_KICK_F_AIR;
+                assert(PM_DoSlowFall() == ((mode == 0 || mode == 12) &&
+                                          (style == SS_DESANN || style == SS_TAVION)));
+                if (mode == 3 || mode == 10) {
+                    /* NPC props and unrelated server implementations own their own flags. */
+                    assert(state.eFlags2 == EF2_SABER_SLOW_FALL);
+                }
+                ++count;
+                state.eFlags2 = EF2_SABER_SLOW_FALL | EF2_HELD_BY_MONSTER;
+                assert(!PM_DoSlowFall());
+                assert(state.eFlags2 & EF2_HELD_BY_MONSTER);
+                ++count;
+            }
+        }
+    }
+    printf("%d slow-fall checks passed\n", count);
+    return 0;
+}
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--openjk", type=Path, help="Optional path to a local OpenJK source tree")
@@ -147,6 +235,11 @@ def main():
         extract(saber, "PM_SaberAnimTransitionAnim"),
         extract(GAME / "bg_panimate.c", "BG_SingleStyleHoldTime"),
         DRIVER,
+    ]))
+    compile_test("\n".join([
+        FALL_TYPES,
+        extract(GAME / "bg_pmove.c", "PM_DoSlowFall"),
+        FALL_TEST,
     ]))
 
 

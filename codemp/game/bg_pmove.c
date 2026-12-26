@@ -556,6 +556,30 @@ int PM_GetSaberStance(void)
 
 qboolean PM_DoSlowFall(void)
 {
+	playerState_t *ps = pm->ps;
+	const int style = ps->fd.saberAnimLevel;
+
+	// SP's slow fall lasts to touchdown, even if a cartwheel or leap ends
+	// earlier. Keep that distinction across prediction and animation changes.
+	if (ps->clientNum < MAX_CLIENTS && IsJaPRO()) {
+		if ((style == SS_DESANN || style == SS_TAVION) && style == ps->fd.saberAnimLevelBase &&
+			ps->groundEntityNum == ENTITYNUM_NONE && ps->pm_type == PM_NORMAL &&
+			ps->weapon == WP_SABER && !ps->saberHolstered && !ps->saberInFlight &&
+			!ps->m_iVehicleNum && !ps->stats[STAT_RACEMODE] && !JK2SABER() &&
+			!(ps->eFlags2 & EF2_HELD_BY_MONSTER)) {
+			const int anim = ps->legsAnim;
+			if ((ps->eFlags2 & EF2_SABER_SLOW_FALL) ||
+				(anim == BOTH_FORCELEAP2_T__B_ && style == SS_DESANN) ||
+				((anim == BOTH_JUMPFLIPSTABDOWN || anim == BOTH_JUMPFLIPSLASHDOWN1) && style == SS_TAVION) ||
+				anim == BOTH_ARIAL_RIGHT || anim == BOTH_CARTWHEEL_LEFT ||
+				anim == BOTH_FORCELONGLEAP_START || anim == BOTH_FORCELONGLEAP_ATTACK) {
+				ps->eFlags2 |= EF2_SABER_SLOW_FALL;
+				return qtrue;
+			}
+		}
+		ps->eFlags2 &= ~EF2_SABER_SLOW_FALL;
+	}
+
 	if ( ( (pm->ps->legsAnim) == BOTH_WALL_RUN_RIGHT || (pm->ps->legsAnim) == BOTH_WALL_RUN_LEFT ) && pm->ps->legsTimer > 500 )
 	{
 		return qtrue;
@@ -16528,6 +16552,8 @@ void PmoveSingle (pmove_t *pmove) {
 	// set groundentity, watertype, and waterlevel
 	PM_GroundTrace();
 	PM_RootMotionLeaves();
+	if (pm->ps->groundEntityNum != ENTITYNUM_NONE && pm->ps->clientNum < MAX_CLIENTS && IsJaPRO())
+		pm->ps->eFlags2 &= ~EF2_SABER_SLOW_FALL;
 	if ( pm_flying == FLY_HOVER )
 	{//never stick to the ground
 		PM_HoverTrace();

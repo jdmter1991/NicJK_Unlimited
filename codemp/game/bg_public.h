@@ -965,7 +965,8 @@ typedef enum {
 #define	EF2_HYPERSPACE			(1<<5)		// Used to both start the hyperspace effect on the predicted client and to let the vehicle know it can now jump into hyperspace (after turning to face the proper angle)
 #define	EF2_BRACKET_ENTITY		(1<<6)		// Draw as bracketed
 #define	EF2_SHIP_DEATH			(1<<7)		// "died in ship" mode
-#define	EF2_NOT_USED_1			(1<<8)		// not used
+#define	EF2_NOT_USED_1			(1<<8)		// Tribes props in NPC slots only
+#define EF2_SABER_SLOW_FALL		EF2_NOT_USED_1	// Player slots only, until landing
 
 
 typedef enum {
