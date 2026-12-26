@@ -733,12 +733,21 @@ static int Fallback( const expForceVisual_t *v, int slot )
 static void Preload( void )
 {
 	int net, i, k;
+	const int count = BG_ExpForce_Count();
+	int lastUpdate = 0;
 
-	for ( net = 1; net <= BG_ExpForce_Count(); net++ )
+	for ( net = 1; net <= count; net++ )
 	{
 		const expForceDef_t		*d = BG_ExpForce_Net( net );
 		const expForceVisual_t	*v = d ? BG_ExpForce_Visual( d->visual ) : NULL;
 
+		// During map loading the last weapon name would otherwise remain on
+		// screen for the entire precache. Keep live rules changes off this path.
+		if ( cg.loading && ( net == 1 || trap->Milliseconds() - lastUpdate >= 400 ) )
+		{
+			CG_LoadingString( va( "SWTOR  %d / %d", net, count ) );
+			lastUpdate = trap->Milliseconds();
+		}
 		if ( !v )
 		{
 			continue;
