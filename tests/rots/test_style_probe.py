@@ -1,6 +1,6 @@
 from unittest import TestCase
 
-from style_probe import DIRECTIONS, FOLLOW, current, move_name
+from style_probe import DIRECTIONS, FOLLOW, current, follow_input, move_name, second_cut
 
 
 def sweep(x, step):
@@ -24,6 +24,19 @@ class BladeProbe(TestCase):
         self.assertFalse(current(rows[:-1])[-1])
         rows[-1]['tipY'] = 35
         self.assertFalse(current(rows)[-1])
+
+    def test_second_input_is_on_the_first_cut(self):
+        rows = [dict(buttons=flag, wt=t, f=f, r=-127)
+                for flag, t, f in ((1, 65, 127), (1, 333, 127), (0, 12, 127), (1, 45, 0))]
+        self.assertEqual(follow_input(rows, 'TR_BL'), 1)
+        self.assertEqual(follow_input(rows, '_R__L'), 1)
+        self.assertEqual(follow_input(rows, 'TL_BR'), 0)
+
+    def test_repeat_requires_two_attacks(self):
+        first = ["LS_S_TL2BR", "LS_A_TL2BR"]
+        self.assertFalse(second_cut(first + ["LS_R_TL2BR"], "TL_BR", "TL_BR"))
+        self.assertTrue(second_cut(first + ["LS_T_BR_TL", "LS_A_TL2BR"], "TL_BR", "TL_BR"))
+        self.assertFalse(second_cut(first, "TL_BR", None))
 
     def test_quadrants(self):
         self.assertEqual(sorted(FOLLOW), list(range(7)))

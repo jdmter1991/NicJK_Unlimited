@@ -164,7 +164,8 @@ function followOptions(p){
   list.replaceChildren(new Option("Suggested pair",""));
   for(const s of slots.filter(x=>x.style===p.style)){
     const suffix=s.id.slice(-5);
-    list.append(new Option(suffix+" · "+s.direction,suffix));
+    const gated=p.plan.choices[suffix].length===p.plan.flow.length;
+    list.append(new Option(suffix+" · "+s.direction+(gated?" · returns to ready":""),suffix));
   }
   if(p.plan.choices[previous])list.value=previous;
 }
@@ -203,7 +204,12 @@ function scriptTiming(p){
 function explain(p){
   const facts=ui("facts");facts.replaceChildren();
   const path=one("p");path.append(one("code",route(p).join("  →  ")));facts.append(path);
-  if(mode==="combo"&&ui("partner").checked&&p.candidates.length){
+  const stop=mode==="combo"&&ui("follow").value&&route(p).length===p.plan.flow.length;
+  if(stop){
+    const degrees=p.plan.angles[ui("follow").value];
+    facts.append(one("p","Strong returns to ready for this "+degrees+"° request. JA allows a second cut at 135° to 215° on an uninterrupted first swing."));
+  }
+  if(mode==="combo"&&!stop&&ui("partner").checked&&p.candidates.length){
     const paired=route(p).find(key=>key!==p.id&&answers.decisions[key]?.action==="select");
     const chosen=paired&&slots.find(s=>s.id===paired).candidates.find(c=>c.id===answers.decisions[paired].selection);
     facts.append(one("p",chosen?"Candidate panes also use your selection for "+paired+" ("+chosen.source+").":"Other strokes in this chain use vanilla JA."));

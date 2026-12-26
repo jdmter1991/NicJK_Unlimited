@@ -149,17 +149,35 @@ def chain(style, direction, follow):
     return path
 
 
+def chain_angle(direction, follow):
+    """JA saberMoveTransitionAngle, including the authored 215 and Q_B row."""
+    if direction not in DIRECTIONS or follow not in DIRECTIONS:
+        raise ValueError("Invalid JA quadrant")
+    quads = ("BR", "_R", "TR", "T_", "TL", "_L", "BL", "B_")
+    end = quads.index(direction[3:])
+    steps = abs(end - quads.index(follow[:2]))
+    if end == 7:
+        steps = min(steps, 8 - steps)
+    return 215 if steps == 5 else 45 * steps
+
+
 def paths(style, direction):
-    """Preview structure. Include the actual bridges for every second cut."""
+    """Fresh, uninterrupted JA two-cut input on foot. Excludes JK2 swings."""
     ready = ja_blend.STANCES[style]
     begin, end = direction[:2], direction[3:]
     swing = "BOTH_A%d_%s" % (style, direction)
     stance = style if style in (6, 7) else 1
     start = f"BOTH_S{style}_S{stance}_{begin}"
     finish = f"BOTH_R{style}_{end}_S{stance}"
-    choices = {suffix: chain(style, direction, suffix) for suffix in DIRECTIONS}
+    flow = [ready, start, swing, finish, ready]
+    angles = {suffix: chain_angle(direction, suffix) for suffix in DIRECTIONS}
+    # PM_SaberKataDone at attack count 1. Strong must preserve momentum.
+    choices = {suffix: flow if style == 3 and not 135 <= angle <= 215 else chain(style, direction, suffix)
+               for suffix, angle in angles.items()}
     combo = chain(style, "TL_BR", "T__B_") if direction == "T__B_" else choices["T__B_"]
-    return dict(cut=[swing], flow=[ready, start, swing, finish, ready], combo=combo, choices=choices)
+    if combo == flow:
+        combo = next(route for route in choices.values() if route != flow)
+    return dict(cut=[swing], flow=flow, combo=combo, choices=choices, angles=angles)
 
 
 def timing(spec, name, style):

@@ -61,11 +61,15 @@ def describe(s):
 def routes(slot):
     for suffix, route in slot["plan"]["choices"].items():
         cuts = [k for k in route if ja_library.SWING.fullmatch(k)]
-        if len(cuts) != 2 or cuts[0] != slot["id"] or not cuts[1].endswith(suffix):
+        angle = slot["plan"].get("angles", {}).get(suffix)
+        stop = slot["style"] == 3 and angle is not None and not 135 <= angle <= 215
+        if not cuts or cuts[0] != slot["id"] or (route != slot["plan"]["flow"] if stop else
+                                                len(cuts) != 2 or not cuts[1].endswith(suffix)):
             raise ValueError(f"Bad route for {slot['id']}")
         segment = route[1:-1]
-        yield dict(style=slot["code"], first=cuts[0], next=cuts[1],
-                   bridge=next((k for k in route if k.startswith("BOTH_T")), "Direct"),
+        yield dict(style=slot["code"], first=cuts[0], requested=f"BOTH_A{slot['style']}_{suffix}",
+                   angle=angle, next="" if stop else cuts[1],
+                   bridge="Return to ready" if stop else next((k for k in route if k.startswith("BOTH_T")), "Direct"),
                    start=segment[0], finish=segment[-1], sequence=" → ".join(route),
                    timer_ms=" + ".join(str(slot["times"][k]) for k in segment),
                    total_ms=sum(slot["times"][k] for k in segment))
@@ -132,7 +136,8 @@ def notes(catalog):
                           "The upper-left descent is a useful check on the change from one hand to two.",
                           "",
                           "The 49 ordered yellow follow-ups use six direct links and 43 bridge routes. "
-                          "The bottom endpoint uses JA’s alternate link rules. The review shows possible routes. "
+                          "The bottom endpoint uses JA’s alternate link rules. For a fresh Strong cut the preview returns to stance "
+                          "when the requested angle is outside the JA range of 135 to 215 degrees. "
                           "The game still decides which chains can start from the current input and combat state. "
                           "See `chains.csv` for every bridge and timer.", ""])
         if style == 5:

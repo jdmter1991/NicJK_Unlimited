@@ -16,6 +16,7 @@ import re
 
 DIRECTIONS = ('T__B_', 'TR_BL', '_R__L', 'BR_TL', 'BL_TR', '_L__R', 'TL_BR')
 FOLLOW = (4, 2, 5, 0, 6, 1, 3)
+KEYS = dict(zip(DIRECTIONS, ((1, 0), (1, -1), (0, -1), (-1, -1), (-1, 1), (0, 1), (1, 1))))
 
 
 def rows(path):
@@ -66,6 +67,20 @@ def move_name(direction):
     return 'LS_A_' + direction[:2].strip('_') + '2' + direction[-2:].strip('_')
 
 
+def second_cut(route, direction, follow):
+    """For a repeat, the first attack alone cannot establish that the second ran."""
+    first = move_name(direction)
+    return bool(follow and first in route and move_name(follow) in route[route.index(first) + 1:])
+
+
+def follow_input(attack, follow):
+    if not follow:
+        return 0
+    f, r = KEYS[follow]
+    return sum(bool(int(c["buttons"]) & 1) and int(c["f"]) == 127 * f and int(c["r"]) == 127 * r
+               and int(c["wt"]) <= 66 for c in attack)
+
+
 def observed(path, root, catalog, samples, trials=None):
     anims, moves = vocabulary(root)
     commands = {int(r['t']): r for r in rows(path / 'flight-server.csv') if r['id'] == '0'}
@@ -92,6 +107,10 @@ def observed(path, root, catalog, samples, trials=None):
         record = slots[slot]
         suffix = slot[8:]
         follow = DIRECTIONS[FOLLOW[DIRECTIONS.index(suffix)]] if kind == 'follow' else None
+        if case.get('requested'):
+            if kind != 'follow' or case['requested'] not in DIRECTIONS:
+                raise ValueError(f"{path.name} trial {n} invalid second cut")
+            follow = case['requested']
         plan = record['plan']
         expected = (plan['choices'][follow] if follow else plan['flow'])[1:-1]
         first = int(case['t'])
@@ -133,7 +152,9 @@ def observed(path, root, catalog, samples, trials=None):
                    dx=int(case['dx']), dy=int(case['dy']), setup_error=float(case['setup_distance_error']),
                    target_weapon=int(case['target_weapon']), first_hit_ms=case['first_hit_ms'],
                    last_hit_ms=damage[-1][0] if damage else '', damage=int(case['total']),
-                   hits=damage, received_second=bool(follow and move_name(follow) in route),
+                   hits=damage, received_second=second_cut(route, suffix, follow),
+                   follow_commands=follow_input(attack, follow),
+                   expected_second=bool(follow and expected != plan['flow'][1:-1]),
                    command_pairs=sum(bool(int(r['buttons']) & 1) for r in observed),
                    has_jump=any(int(r['u']) > 0 for r in observed),
                    native=any(int(r['native']) for r in observed))
@@ -155,7 +176,11 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('captures', nargs='+', type=Path)
     parser.add_argument('--require', action='store_true', help='require all 70 trials and initial attacks')
+    parser.add_argument('--grid', action='store_true',
+                        help='require all ordered pairs for five styles, exact timers and transitions')
     args = parser.parse_args()
+    if args.grid and args.require:
+        parser.error('Choose the 70-trial schedule or the full grid')
     args.output.mkdir(parents=True, exist_ok=True)
     catalog = json.loads(args.catalog.read_text(encoding='utf-8-sig'))
     cases, samples, errors = [], [], []
@@ -171,6 +196,16 @@ def main():
             for r in captured:
                 if not r['emitted'] or not r['complete_blades'] or not r['ready_ms'] or r['native'] or r['has_jump']:
                     errors.append(f"{path.name} trial {r['trial']} incomplete or unexpected action")
+        if args.grid:
+            want = {(f"BOTH_A{s}_{d}", f) for s in range(1, 6) for d in DIRECTIONS for f in DIRECTIONS}
+            if len(captured) != len(want) or {(r["slot"], r["follow"]) for r in captured} != want:
+                errors.append(f"{path.name} incomplete pair grid")
+            for r in captured:
+                if (r['kind'] != 'follow' or not r['follow_commands'] or not r['ready_ms']
+                        or r['native'] or r['has_jump'] or r['damage'] or r['setup_error'] > .5
+                        or r['received_second'] != r['expected_second']
+                        or not r['motions_match'] or not r['timings_match']):
+                    errors.append(f"{path.name} trial {r['trial']} check input, route and timers")
         cases.extend(captured)
     write(args.output / 'styles.csv', cases)
     write(args.output / 'blade-poses.csv', samples)

@@ -346,6 +346,23 @@ class SaberTimers(unittest.TestCase):
         self.assertEqual(ja_review.timing(spec, "BOTH_R2__L_S1", 2), 325)
         self.assertEqual(ja_review.timing((0, 11, -1, -30), "BOTH_R5__L_S1", 5), 374)
 
+    def test_strong_can_require_a_return_instead_of_a_second_attack(self):
+        requests = []
+        for direction in ja_review.DIRECTIONS:
+            plan = ja_review.paths(3, direction)
+            self.assertNotEqual(plan["combo"], plan["flow"])
+            for follow, route in plan["choices"].items():
+                requests.append(route != plan["flow"])
+                self.assertEqual(route != plan["flow"], 135 <= plan["angles"][follow] <= 215)
+        self.assertEqual(sum(requests), 19)
+        self.assertEqual(ja_review.chain_angle("TR_BL", "_R__L"), 215)
+        self.assertEqual(ja_review.chain_angle("TR_BL", "BR_TL"), 270)
+        self.assertEqual(ja_review.chain_angle("T__B_", "BL_TR"), 45)
+        for style in (1, 2, 4, 5):
+            for direction in ja_review.DIRECTIONS:
+                plan = ja_review.paths(style, direction)
+                self.assertNotIn(plan["flow"], plan["choices"].values())
+
     def test_transition_speed_is_per_style(self):
         spec = (0, 11, -1, 40)
         for style, duration in [(1, 124), (2, 249), (3, 311), (4, 249), (5, 249)]:
