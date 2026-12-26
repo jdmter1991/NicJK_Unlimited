@@ -328,7 +328,17 @@ class Clip:
         self.name, self.first, self.count, self.ticks = name, first, count, ticks
 
 
-def build_rig(game, rig, step=2, only=None, progress=lambda text: None):
+def sample_ticks(length, step, keep_end=False):
+    """The loop period is length - 1. Include the last, shorter interval on upgraded readers."""
+    if length <= 0 or step <= 0:
+        raise ValueError("A clip and its sampling interval must be positive")
+    ticks = np.arange(0, length, step)
+    if keep_end and ticks[-1] != length - 1:
+        ticks = np.append(ticks, length - 1)
+    return ticks
+
+
+def build_rig(game, rig, step=2, only=None, progress=lambda text: None, *, keep_end=False):
     """step: ticks from frame to frame (60 ticks are a second). only: a test on short names. -> SkeletonFile, clips, RigSkeleton"""
     names, keys = bnm.BoneNames(game.text(bnm.BoneNames.PATH)), ban.animation_keys(game)
     skeletons = {body: Skeleton(body_mesh(game, body).bones) for body in rig.bodies}
@@ -354,7 +364,7 @@ def build_rig(game, rig, step=2, only=None, progress=lambda text: None):
         if number % 200 == 0:
             progress('%s: clip %d of %d' % (rig.name, number, len(chosen)))
         animation = bnm.Animation(game.read(clip), clip)
-        ticks = np.arange(0, animation.ticks, step)
+        ticks = sample_ticks(animation.ticks, step, keep_end)
         pose = Pose(made.bones, animation, names, ticks, records[clip])
         face = None
         if any(names[track.bone].lower().startswith('f_') for track in animation.tracks):
@@ -376,7 +386,9 @@ def animation_cfg(rig, clips, step):
     lines = ['// written by tools/rots of NicJK: stand-ins; the moves of the game are in clips.txt', '']
     for names, kind, way in _STAND_INS:
         clip = known[rig.stand_ins[kind]]
-        first, count, loop, rate = clip.first, clip.count, -1 if way in (0, None) else 0, bnm.TICKS_PER_SECOND // step
+        dense = clip.count == clip.ticks and clip.ticks > 2
+        first, count, loop = clip.first, clip.count, -1 if way in (0, None) else 0
+        rate = bnm.TICKS_PER_SECOND // (1 if dense else step)
         if way is None:
             first, count, rate = first + count - 1, 1, 20
         elif way < 0:

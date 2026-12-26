@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>NicJK · Animation index</title>
+<style>
+:root{color-scheme:light;--bg:#f4f3ee;--fg:#1a2a35;--soft:#596870;--edge:#d7ddd9;--teal:#086956}
+*{box-sizing:border-box}body{max-width:1800px;margin:0 auto;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+header{background:#152b34;color:#fcfdfc;padding:22px 3.2vw 0}main{padding:20px 3.2vw}h1,h2,p{margin:0}h1{font-size:clamp(23px,3vw,34px);line-height:1.2;letter-spacing:-.04em;margin-bottom:16px}h2{font-size:17px}
+#badge{font:bold 12px/1.5 ui-monospace,monospace;color:#85e7c6;letter-spacing:.115em}
+.line,nav,#filters,#buttons{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.line{justify-content:space-between}
+input,select,button{color:inherit;font:inherit;background:white;border-radius:6px;border:1px solid #c1ccc8;padding:8px 11px;cursor:pointer;min-height:37px}
+input{cursor:text;flex:2;min-width:190px}select{max-width:270px;min-width:120px}button:hover{background:#ddf0e7}
+button:disabled{opacity:.5;pointer-events:none}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid #1d9e7a;outline-offset:2px}
+nav button{background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0;color:#d9ebe7;padding:9px 14px}
+nav button[aria-pressed=true],nav button:hover{background:#25444d;color:white;border-color:#76edc4}
+nav button span{font-size:12px;padding-left:9px;color:#90d9c6}
+#filters{margin:14px 0 10px}#guide{max-width:1080px;color:var(--soft)}#buttons{margin:0 0 14px}
+#buttons button{background:transparent;font-size:12px;min-height:30px;border-radius:18px;padding:4px 10px}
+#buttons button:hover{background:#e0ede5}.plain{border:0;background:transparent}
+#count{font-weight:600}#page{color:var(--soft);font-size:13px;font-variant-numeric:tabular-nums}
+.table{max-width:100%;margin-top:11px;overflow:auto;background:white;border:1px solid var(--edge);border-radius:8px;max-height:68vh}
+table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:13px}th,td{border-bottom:1px solid var(--edge);padding:10px 12px}
+th{position:sticky;top:0;background:#e6eeea;z-index:1;font-weight:650}th button{border:0;background:transparent;padding:0;min-height:20px;font-size:13px}
+td{font-variant-numeric:tabular-nums;max-width:315px;overflow:hidden;text-overflow:ellipsis}td button{font:600 12px/1.4 ui-monospace,monospace;min-height:auto;background:none;border:0;color:var(--teal);padding:1px}
+tr:hover td{background:#edf6f1}td:first-child{max-width:400px}small{color:var(--soft)}.warning{color:#953d1b}.pass{color:var(--teal)}
+dialog{max-width:min(720px,94vw);max-height:90vh;border:none;border-radius:12px;padding:20px 22px;background:#fff;color:var(--fg);width:100%;box-shadow:0 22px 100px #102e3566}
+dialog::backdrop{background:#102e35a6}#topic{font:600 16px/1.3 ui-monospace,monospace;overflow-wrap:anywhere;flex:1}
+dl{margin:14px 0;display:grid;grid-template-columns: minmax(100px,30%) 1fr;border-top:1px solid var(--edge)}
+dt,dd{margin:0;border-bottom:1px solid var(--edge);padding:7px;overflow-wrap:anywhere;white-space:pre-wrap}dt{font-weight:600;color:var(--soft);font-size:12px}dd{font:13px/1.4 ui-monospace,monospace}
+#links{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}details{max-width:1020px;margin:14px 0;color:var(--soft);font-size:13px}
+summary{cursor:pointer;color:var(--teal);font-weight:600}details p{margin:7px 0}
+#save{background:var(--teal);color:white;border-color:transparent}.note{font-size:12px;color:var(--soft);margin-top:10px}
+#empty{text-align:center;padding:35px;color:var(--soft)}#empty[hidden]{display:none}
+@media(max-width:700px){nav{gap:0}nav button{padding:8px;font-size:13px}nav button span{display:none}header{padding-top:15px}main{padding:13px}#filters>*{max-width:100%;min-width:0}#filters input{flex-basis:100%}select{flex:1}td,th{padding:8px}td{max-width:200px}td:first-child{max-width:280px}.table{max-height:58vh}}
+</style></head>
+<body><header><p id="badge">NICJK &nbsp; / &nbsp; OFFLINE REFERENCE</p><h1>Animation index</h1><nav id="tabs" aria-label="Tables"></nav></header>
+<main><p id="guide"></p>
+<div id="filters"><input type="search" autocomplete="off" id="search" placeholder="Search any field · e.g. Yoda upper left" aria-label="Search any field">
+<select id="first" aria-label="Primary filter"></select><select id="last" aria-label="Secondary filter"></select><button id="reset">Clear</button></div>
+<div id="buttons"></div>
+<div class="line"><div id="count" aria-live="polite"></div><div class="line"><button id="back">Previous</button><span id="page"></span><button id="next">Next</button><button id="save">Export CSV</button></div></div>
+<div class="table"><table><thead id="heading"></thead><tbody id="list"></tbody></table><div id="empty" hidden>No matches. Clear filters or use a shorter query.</div></div>
+<p class="note">Select the first column for all fields and related records. Click a heading to sort. A dash means no value was recorded.</p>
+<details><summary>What the measurements mean</summary>
+<p>Each source motion has a full file path, animation binding, body used for measurement and SHA-256 digest. Source samples are 60 Hz. The class list comes from the extracted gameplay program. A file can be bound to many bodies. A missing file stays unresolved. Duplicate short names use the actual actor bindings.</p>
+<p>The cue column uses the names of the files and sequences plus selected script events. State flags, recorded roles and the full motion measurements are separate. The direction is the fastest local passage of a 40-unit blade probe with the source root removed. Forward, left and up are positive. That passage can be a wind-up or a return. It is not a recommendation or a damage window.</p>
+<p>Recorded roles use the adjacent sequences in the original capture indexes, for both players, when placement succeeded and the capture lost no steps. An opening follows a non-attack. A follow-up follows an attack. Last in chain means another action follows two or more consecutive attacks. It does not imply a lethal move. Only sequences with contact events count as attacks for this test. Script offers list literal targets and conditional alternatives. Some targets are chosen at runtime.</p>
+<p>MD rows compare poses by vanilla animation identifier and resolved MD slot, including aliases. The detailed fields give inclusive frames, loop settings, signed rates, timing, endpoint and right-saber deviations. The nominal duration uses frame count and rate. The integer frame span uses the engine's frame interval. Saber speed, timers and blends can change visible duration. The movement report covers these separately. Different skeleton layouts cannot be compared directly.</p>
+<p>This local page reads embedded measurements only. No installation, network access or changes to the game are required.</p>
+</details></main>
+<dialog id="detail"><div class="line"><h2 id="topic"></h2><button id="close" aria-label="Close record">Close</button></div>
+<div id="links"></div><dl id="fields"></dl></dialog>
+<script>
+const db=/*DATA*/null, ui=s=>document.getElementById(s);
+const element=(tag,txt)=>{const a=document.createElement(tag);if(txt!=null)a.textContent=txt;return a};
+const button=(txt,fn)=>{const a=element('button',txt);a.onclick=fn;return a};
+const def={
+clips:{title:'Motion files',guide:'Decoded source motions, actual body bindings, scripted classes and a measured weapon sweep. Search by character, attack, direction, path or sequence.',
+filters:[['gameplay_classes','All classes',' '],['roles','All recorded roles',' | ']],
+cols:'clip|Motion;folder|Source;peak_direction|Peak sweep;ms|Duration (ms);weapon_tracks|Weapon;ground_path|Root path;gameplay_references|Slots;states|Script flags;roles|Roles;tags|Cues',
+picks:[['Yoda attacks','yoda_atk'],['Counters','counter'],['Force','force'],['Dodge','dodge'],['Paired','paired'],['Anakin run','anakin_nav_run'],['Forward thrust','forward']]},
+uses:{title:'Gameplay slots',guide:'Class-specific animation references, contact events, script branches and recorded usage. Open a row to inspect the calls and their timing.',
+filters:[['actor','All classes'],['resolution','All resolutions']],
+cols:'sequence|Sequence;actor|Class;slot|Slot;clip|Motion;resolution|File match;speed|Speed;observations|Seen;roles|Recorded roles;state|Flags',
+picks:[['Missing files','','','missing'],['Duplicate names','','','body binding'],['Weapon attacks','WeaponAttack'],['Hand windows','AttackWindowHand'],['Paired moves','PartnerPlay'],['Yoda dodges','dodge','Yoda']]},
+chains:{title:'Recorded chains',guide:'Observed transitions in the original game. “Contact pair” requires attack events in both sequences. Open a row to find the original recording and player.',
+filters:[['actor','All classes'],['chained_contacts','All transitions']],
+cols:'sequence|From;follows|To;actor|Class;observations|Occurrences;chained_contacts|Contact pair;example|Example recording;player|Player',
+picks:[['Attack links','','','True'],['From idle','idle'],['Yoda links','','Yoda','True'],['Parries','parry'],['Landing','land']]},
+md:{title:'MD vs JA',guide:'Installed MD variants against the clean multiplayer animation set. Search for model names, a humanoid, style, family or exact animation identifier.',
+filters:[['set','All MD sets'],['status','All statuses']],
+cols:'set_id|MD slot;set|Humanoid;status|Status;vanilla_id|JA slot;style|Style;family|Family;ja_duration_ms|JA ms;set_duration_ms|MD ms;motion_mean_units|Mean Δ;tip_mean_units|Tip Δ;observations|Observations',
+picks:[['Changed cuts','directional attack','','Different poses'],['Specials','special','','Different poses'],['Transitions','transition','','Different poses'],['Locomotion','locomotion','','Different poses'],['Timing changes','','','Near stock, timing change'],['Strong DFA','BOTH_FORCELEAP2_T__B_']]}
+};
+let table,active,columns,data,indices,at=0,sortKey='',ascending=true,per=45,timer;
+const cache={},fmt=n=>n.toLocaleString('en-US'),opt=(text,val)=>{const o=element('option',text);o.value=val;return o};
+const sets=new Map(db.sets.map(row=>[row.set,row]));
+function get(row,key){return row[indices[key]]||''}
+function values(s){try{let v=JSON.parse(s);return Array.isArray(v)?v.map(i=>typeof i==='string'?i:JSON.stringify(i)).join('\n'):s}catch(_){return s}}
+function detail(row){
+const g=k=>get(row,k);
+ui('topic').textContent=g(columns[0][0])||g('vanilla_id')||g('clip');
+let fields=ui('fields'),links=ui('links');
+fields.replaceChildren();links.replaceChildren();
+const add=(k,v)=>{if(v!==''&&v!=null)fields.append(element('dt',k.replaceAll('_',' ')),element('dd',v))};
+const link=(text,name,q,a='',b='')=>links.append(button(text,()=>{ui('detail').close();choose(name,q,a,b)}));
+if(active==='md'){
+const item=sets.get(g('set'));if(item){add('Configured models',item.models.join(', ')||'No model assigned in the installed configuration');add('GLA',item.file);add('Skeleton',item.frames+' frames · '+item.bones+' bones');add('GLA SHA-256',item.sha256)}
+link('Same slot in all sets','md',g('vanilla_id')||g('set_id'));link('All changes in this set','md','',g('set'),'Different poses')
+}else if(active==='clips'){
+link('Find gameplay slots','uses',g('path'));link('Same source folder','clips','animation\\'+g('folder')+'\\')
+}else if(active==='uses'){
+if(g('path'))link('Open source motion','clips',g('path'));
+link('This class in recordings','chains',g('sequence'),g('actor'));link('Other classes','uses',g('sequence'))
+}else{
+link('From slot','uses',g('sequence'),g('actor'));link('To slot','uses',g('follows'),g('actor'))
+}
+table.fields.forEach((field,i)=>{if(field!=='configured_models')add(field,values(row[i]))});
+ui('detail').showModal();ui('detail').scrollTop=0
+}
+function draw(){
+const total=data.length,len=Math.ceil(total/per);
+at=Math.max(0,Math.min(at,len-1));
+ui('count').textContent=fmt(total)+' '+(total===1?'match':'matches')+' of '+fmt(table.rows.length);
+ui('page').textContent=len?fmt(at+1)+' / '+fmt(len):'0 / 0';
+ui('back').disabled=at===0;ui('next').disabled=at+1>=len;ui('save').disabled=!total;
+let header=element('tr');for(const [name,label]of columns){
+let th=element('th'),b=button(label+(sortKey===name?(ascending?' ↑':' ↓'):''),()=>{
+ascending=sortKey===name?!ascending:true;sortKey=name;at=0;sort();draw()
+});th.appendChild(b);header.appendChild(th)}
+ui('heading').replaceChildren(header);
+let batch=document.createDocumentFragment();
+for(const row of data.slice(at*per,(at+1)*per)){
+const tr=element('tr');
+columns.forEach(([key],n)=>{
+let v=get(row,key);if(!v&&!n&&active==='md')v='↳ '+get(row,'vanilla_id');
+if(['roles','state'].includes(key))v=values(v).replaceAll('\n',', ');
+let cell=element('td');cell.title=v;
+if(n===0)cell.appendChild(button(v,()=>detail(row)));else cell.textContent=v||'—';
+if(['missing','Absent','Different poses','ambiguous'].includes(v))cell.classList.add('warning');
+if(['Near stock','unique','body binding'].includes(v))cell.classList.add('pass');
+tr.appendChild(cell)
+});batch.appendChild(tr)}
+ui('list').replaceChildren(batch);
+ui('empty').hidden=total>0;
+ui('list').closest('.table').scrollTop=0
+}
+function sort(){if(!sortKey)return;
+const index=indices[sortKey],direction=ascending?1:-1;
+data.sort((a,b)=>{let x=a[index],y=b[index];return direction*(x&&y&&Number.isFinite(+x)&&Number.isFinite(+y)?+x-+y:(x<y?-1:x>y?1:0))})}
+function filter(){
+clearTimeout(timer);
+const words=ui('search').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+const f=def[active].filters.map(([k,label,sep],i)=>{let v=ui(i?'last':'first').value;return row=>!v||(sep?get(row,k).split(sep).includes(v):get(row,k)===v)});
+let cached=cache[active];if(!cached&&words.length)cached=cache[active]=table.rows.map(row=>row.join(' ').toLowerCase());
+data=table.rows.filter((row,i)=>f[0](row)&&f[1](row)&&words.every(w=>cached[i].includes(w)));
+at=0;sort();draw()
+}
+function choose(name,q='',a='',b=''){
+active=name;sortKey='';ascending=true;table=db.data[name];
+indices=Object.fromEntries(table.fields.map((k,i)=>[k,i]));
+const conf=def[active];
+columns=conf.cols.split(';').map(c=>c.split('|'));ui('search').value=q;
+ui('guide').textContent=conf.guide;
+document.querySelectorAll('nav button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.name===name)));
+conf.filters.forEach(([key,label,sep],i)=>{
+const vals=new Set();for(const r of table.rows){let value=get(r,key);for(const v of (sep?value.split(sep):[value]))if(v)vals.add(v)}
+const control=ui(i?'last':'first');control.replaceChildren(opt(label,''),...[...vals].sort().map(v=>opt(v,v)));control.value=i?b:a;
+control.setAttribute('aria-label',label)
+});
+ui('buttons').replaceChildren(...conf.picks.map(([label,word,primary='',secondary=''])=>button(label,()=>choose(active,word,primary,secondary))));
+filter()
+}
+function download(){
+const escape=x=>'"'+x.replaceAll('"','""')+'"';
+const csv=[table.fields,...data].map(row=>row.map(escape).join(',')).join('\r\n');
+const link=element('a');link.download=active+'-selection.csv';
+link.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000)
+}
+for(const [name,conf] of Object.entries(def)){
+const tab=button(conf.title,()=>choose(name));tab.appendChild(element('span',fmt(db.data[name].rows.length)));tab.dataset.name=name;ui('tabs').appendChild(tab)}
+ui('save').onclick=download;ui('close').onclick=()=>ui('detail').close();
+ui('search').oninput=()=>{clearTimeout(timer);timer=setTimeout(filter,100)};ui('first').onchange=ui('last').onchange=filter;
+ui('reset').onclick=()=>choose(active);ui('back').onclick=()=>{at--;draw()};ui('next').onclick=()=>{at++;draw()};
+choose(location.hash==='#md'?'md':'clips')
+</script></body></html>

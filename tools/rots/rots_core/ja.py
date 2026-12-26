@@ -22,7 +22,7 @@ import zipfile
 
 import numpy as np
 
-from . import ban, bnm, coords, ghoul2, ja_blend, ja_body, ja_cape, ja_clips, ja_files, ja_floor, ja_map, ja_nicjk, ja_rest, ja_root, native, provenance, stx
+from . import ban, bnm, coords, ghoul2, ja_blend, ja_body, ja_cape, ja_clips, ja_files, ja_floor, ja_gait, ja_map, ja_nicjk, ja_rest, ja_root, native, provenance, stx
 from .common import FormatError
 from .skeleton import LOCK_TO_GROUND, REMOVE_TRANSLATION, Pose, Skeleton
 
@@ -36,7 +36,9 @@ for _plan in MOVES['sets'].values():               # a set with a base has all m
         _merged = {**MOVES['sets'][_plan['base']]['moves'], **_plan['moves']}
         _plan['moves'] = {_name: _entry for _name, _entry in _merged.items() if _entry}      # null: Jedi Academy's own frames
 # {first word of a clip's name: the body for whose legs it was made}; all other clips were made for people
-MADE_FOR = {'yoda': 'yoda', 'grievous': 'grievous', 'gbguard': 'grievous'}
+# Jedi Brute has its own rig. Its bind hip is 1.2 times the height of
+# Anakin's. The Knight and Sentinel have the ordinary human leg length.
+MADE_FOR = {'yoda': 'yoda', 'grievous': 'grievous', 'gbguard': 'grievous', 'jedib': 'jdbrute_b'}
 PEOPLE = 'anakin'              # a body of the size of people
 FARTHEST = 130.0               # units that a clip of a dwarf may take people
 
@@ -138,7 +140,7 @@ def enlarge(pose, size, legs):
 class Fighter:
     """A skeleton set and what is needed to fill it."""
 
-    def __init__(self, game, base, name, humanoid=None, bones=None):
+    def __init__(self, game, base, name, humanoid=None, bones=None, fit_arms=False):
         """bones: ja_map.Bones instead of those that the user's folders give"""
         self.game, self.base, self.name, self.plan = game, base, name, MOVES['sets'][name]
         self.humanoid = humanoid or base.humanoid()
@@ -161,7 +163,13 @@ class Fighter:
         still = np.repeat(np.eye(3, 4)[None], len(self.humanoid.names), 0)
         points = dict(ja_body.tags(self.kyle, self.rest))
         self.hilts = {side: ghoul2.bolt_matrix(points['*%s_hand' % side], still) for side in 'rl'}
-        self.mover = ja_clips.Mover(self.rest, self.hilts, self._grips())
+        grip_fit = None
+        if fit_arms:
+            if self.own_joints:
+                raise ValueError("JA grip calibration requires the stock human joints")
+            from . import ja_arms
+            grip_fit = ja_arms.calibrate(self.humanoid.file, read_animations(base.text(HUMANOID + 'animation.cfg')), self.hilts)
+        self.mover = ja_clips.Mover(self.rest, self.hilts, self._grips(), grip_fit)
         self.base_pose = self.humanoid.file.base.copy()
         self.base_pose[:, :, 3] = self.rest.joints
         self.clips, self.whole, self._flesh = {}, {}, None
@@ -341,17 +349,27 @@ def animation_events(text, fighter, pieces, stock, counts={}):
     The feet of a landing or a get-up are heard where they come down in the clip; if they stand all the time, where Jedi
     Academy has the sound. counts: {name: pictures} of the moves that have not as many as their piece"""
     out, depth, steps_done, own = [], 0, set(), {}
+
+    def steps(entry, clip, first, end):
+        if entry.get('steps') and entry.get('loop') and not fighter.own_joints:
+            return ja_gait.contacts(ja_gait.feet(fighter.humanoid.file, clip.final[first:end + 1]))
+        # Shared walk cycles above key both directions to one physical frame.
+        # Other mappings, including reversed landings, retain playback order.
+        found = footsteps(fighter, clip, first, end, entry.get('loop'))
+        if entry.get('back'):
+            return [(end - first - frame, side) for frame, side in found]
+        return found
+
     at = lambda name, frame, last: int(round(frame / max(last, 1) * (counts[name] - 1))) if name in counts else frame
     for line in text.splitlines():
         words = line.split('//')[0].split()
         name = words[0] if words else ''
         if len(words) > 2 and words[1].startswith('AEV_') and name in pieces and name in stock:
             entry, clip, first, end = pieces[name]
-            if words[1] == 'AEV_FOOTSTEP' and entry.get('steps'):
-                continue                               # measured again below
             if words[1] == 'AEV_FOOTSTEP' and end > first:
                 if (depth, name) not in own:
-                    own[depth, name] = [(end - first - frame if entry.get('back') else frame, side) for frame, side in footsteps(fighter, clip, first, end, entry.get('loop'))]
+                    steps_done.add(name)
+                    own[depth, name] = steps(entry, clip, first, end)
                     out += ['\t%s AEV_FOOTSTEP %d footstep_%s 0' % (name, at(name, frame, end - first), side) for frame, side in sorted(own[depth, name])]
                 if own[depth, name]:
                     continue
@@ -366,8 +384,7 @@ def animation_events(text, fighter, pieces, stock, counts={}):
             for name, (entry, clip, first, end) in pieces.items():
                 if entry.get('steps') and name not in steps_done:
                     steps_done.add(name)
-                    for frame, side in footsteps(fighter, clip, first, end, entry.get('loop')):
-                        frame = end - first - frame if entry.get('back') else frame
+                    for frame, side in steps(entry, clip, first, end):
                         out.append('\t%s AEV_FOOTSTEP %d footstep_%s 0' % (name, at(name, frame, end - first), side))
         if line.strip() == '{':
             depth = len(out)
@@ -413,6 +430,9 @@ def build_set(fighter, write, progress=print):
     for lying in sorted({clip_key(entry) for name, entry in moves.items() if ja_floor.LYING.match(name)}):
         ja_floor.lift_lying(fighter, fighter.clips[lying])
     if not fighter.plan.get('own_joints'):
+        for goes in sorted({clip_key(entry) for entry in moves.values()
+                            if entry.get('loop') and entry.get('steps') and entry['clip'].startswith('jedib_')}):
+            ja_gait.center_walk(fighter, fighter.clips[goes])
         for goes in sorted({clip_key(entry) for entry in moves.values() if entry.get('loop')}):
             ja_floor.tilt_blades(fighter, fighter.clips[goes])
     packed += [fighter.clips[key].frames for key in chosen]

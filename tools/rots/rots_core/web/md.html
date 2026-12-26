@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MD humanoids • Pose comparisons</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0e151d;--panel:#17222e;--edge:#314253;--white:#f3f5f8;--pale:#adc0d2;--focus:#75ddcd;--gold:#ffce85}
+body{margin:0;background:var(--bg);color:var(--white);font:15px/1.5 "Segoe UI",sans-serif}main{max-width:1310px;margin:auto;padding:20px 34px 46px}
+header,.row,.pane,.strip,.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row,.pane{justify-content:space-between}header{border-bottom:1px solid var(--edge);padding-bottom:14px}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,2.4vw,32px);font-weight:620;letter-spacing:-.03em}h2{font-size:19px;line-height:1.55;word-break:break-word}
+code,.read{font:13px/1.5 "Cascadia Mono",monospace;font-variant-numeric:tabular-nums}h2 code{font-size:1em}
+b{font-weight:620}.sub,p{color:var(--pale)}.intro{max-width:630px}.badge{color:var(--focus);letter-spacing:.18em;font:600 11px/1.6 "Segoe UI",sans-serif;text-transform:uppercase}
+label{color:var(--pale);font-size:14px}input,button,select{color:var(--white);font:inherit;background:#182531;border:1px solid var(--edge);padding:7px 10px;border-radius:6px;max-width:100%;min-width:0}
+input{accent-color:var(--focus)}input[type=range]{margin:0;cursor:ew-resize;padding:0}button,select{cursor:pointer}button:disabled,select:disabled{opacity:.52;cursor:default}
+button:hover,select:hover,input:hover{border-color:#8ba5b6}button[data-on=true],#play{background:var(--focus);color:#082024;border-color:transparent;font-weight:650}#play{min-width:80px}
+.filters{display:grid;grid-template-columns:1.15fr 1.15fr 1fr 2fr;gap:12px;align-items:end;margin:15px 0 11px}.filters select,.filters input{width:100%;display:block;margin-top:3px}
+#pick{flex:1;min-width:210px}.toolbar{margin-bottom:15px}#count{min-width:93px;text-align:right}.strip{gap:9px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:9px 0 12px}.card{background:var(--panel);border:1px solid var(--edge);border-radius:11px;min-width:0;overflow:hidden}
+.pane{padding:9px 14px;min-height:42px;gap:4px}.pane code{color:var(--pale);font-size:12px}.card:last-child b{color:var(--gold)}
+canvas{display:block;width:100%;height:clamp(280px,43vh,512px);touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#slider{flex:1;min-width:110px}#time{width:123px;text-align:right}#settings{border-top:1px solid var(--edge);padding:12px 0}
+#metrics{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:12px}
+#metrics div{background:var(--panel);padding:10px 12px;border-radius:7px;font-size:13px;color:var(--pale);font-variant-numeric:tabular-nums}
+#findGrip{margin-top:5px}
+#findGrip + #metrics b{font-size:clamp(12px,1.3vw,16px)}
+#metrics b{font-size:18px;display:block;color:var(--white)}.note{font-size:14px;max-width:105ch;margin-top:6px}
+#problem{color:#ffad98;font-weight:bold}#models{overflow-wrap:anywhere}#loading{color:var(--focus)}
+@media(max-width:850px){main{padding:16px}.filters{grid-template-columns:1fr 1fr}#metrics{grid-template-columns:repeat(3,1fr)}.grid{gap:6px}canvas{height:clamp(220px,41vw,370px)}.pane{padding:6px 9px}.pane code{font-size:11px}}
+@media(max-width:550px){main{padding:10px}.filters{display:flex;flex-wrap:wrap;gap:8px}.filters label{width:calc(50% - 5px)}.pane{align-content:flex-start;font-size:13px;min-height:62px;overflow-wrap:anywhere}.pane code{font-size:10px}.toolbar{gap:7px}#metrics{grid-template-columns:repeat(2,1fr)}#pick{min-width:100%;order:-1}#time{width:100%;text-align:left}#count{margin-left:auto}}
+</style></head>
+<body><main>
+<header><div><div class="badge">NicJK &nbsp; / &nbsp; Motion reference</div><h1>MD humanoids in motion</h1></div>
+<p class="intro" id="intro"></p></header>
+<div class="filters">
+<label>MD skeleton<select id="rig"></select></label><label>Movement<select id="family"></select></label>
+<label>Style<select id="style"></select></label>
+<label>Animation or model<input id="search" type="search" placeholder="Search IDs and model bindings"></label>
+</div>
+<div class="toolbar"><button id="prev" aria-label="Previous pair">←</button><button id="next" aria-label="Next pair">→</button>
+<select aria-label="Comparison" id="pick"></select><span class="read" id="count"></span></div>
+<div id="problem" role="alert"></div><div id="loading">Opening local poses…</div>
+<div id="study"><div class="row"><h2><code id="slot"></code></h2><p id="type"></p></div>
+<div class="grid" id="cards">
+<section class="card"><div class="pane"><b>Vanilla JA</b><code id="p0"></code></div><canvas aria-label="Original"></canvas><div class="pane"><code id="k0"></code><code id="t0"></code></div></section>
+<section class="card"><div class="pane"><b id="name"></b><code id="p1"></code></div><canvas aria-label="MD version"></canvas><div class="pane"><code id="k1"></code><code id="t1"></code></div></section>
+</div>
+<div class="toolbar"><button id="play">Pause</button><button id="stepBack" aria-label="Previous JA frame">−1</button><button id="step" aria-label="Next JA frame">+1</button>
+<input id="slider" aria-label="Timeline" type="range" min="0" max="1000" value="0">
+<code id="time"></code><select aria-label="Playback speed" id="rate"><option>1</option><option>0.5</option><option>0.25</option><option>0.1</option></select>
+<select aria-label="Timing" id="sync"><option value="phase">Match phase</option><option value="real">Use file timing</option></select></div>
+<div class="row" id="settings"><div class="strip" id="angles"><button data-angle="0">Front</button><button data-angle=".78" data-on="true">Three-quarter</button><button data-angle="1.5708">Side</button><button data-angle="3.1416">Back</button><button data-angle="top">Above</button></div>
+<div class="strip"><select id="weapon" aria-label="Saber illustration"><option value="auto">Auto saber</option><option value="single">Single</option><option value="dual">Dual</option><option value="staff">Staff</option><option value="none">No blade</option></select>
+<label><input type="checkbox" id="trail" checked> Tip path</label>
+<label><input type="checkbox" id="bones"> Bones</label><label><input id="loop" type="checkbox" checked> Loop</label></div></div>
+<div id="metrics"></div>
+<p id="models" class="note"></p>
+<p id="explain" class="note"></p>
+<p class="note">Drag to orbit both views. The wheel zooms. Arrow keys step through JA frames. Space pauses playback. The file timing option holds the shorter clip at its final pose. Matching phase gives both clips the original JA duration.</p>
+<p class="note">Both panes use the stock Kyle mesh. Blades illustrate the hand bolts with 40-unit rays. Staff mode adds a reversed ray. These examples show the stored motion in place. Engine translation, split torso playback, collisions, weapon-specific offsets, attack speed modifiers and effects are outside this view. The combat evidence page shows actual movement.</p>
+</div></main>
+<script type="application/json" id="data">/*PAYLOAD*/</script>
+<script>
+/*VIEW*/
+/*APP*/
+</script>
+</body></html>

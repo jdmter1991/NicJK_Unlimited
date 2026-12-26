@@ -50,7 +50,8 @@ class Mover:
     """Brings poses of one body to the humanoid. hilts: {'r': [3, 4], 'l': ...} the points *r_hand and *l_hand of the
     model in the rest pose. grips: {'r': the weapon in the space of the resting hand}; the other hand mirrors it."""
 
-    def __init__(self, rest, hilts, grips):
+    def __init__(self, rest, hilts, grips, grip_fit=None):
+        self.grip_fit = grip_fit
         self.rest, self.humanoid, self.hilts, self.grips = rest, rest.humanoid, hilts, dict(grips)
         for side, other in ('lr', 'rl'):
             if side not in self.grips:
@@ -112,9 +113,15 @@ class Mover:
         self.given = {}
         # from the game's body to ours, as the chest sees it
         chest = multiply(multiply(out[:, number['thoracic']], rest.carry['thoracic'].rigid()), invert(moves[:, rest.source['thoracic']]))
+        seen = multiply(chest[:, None], moves)
+        blades = {side: multiply(chest, weapon) for side, weapon in weapons.items()}
+        anchors = {}
+        if self.grip_fit is not None:
+            from . import ja_arms
+            anchors, blades = ja_arms.fit(self, seen, blades, out, joint)
         for side, _ in SIDES:
-            self._arm(side, moves, multiply(chest[:, None], moves), out, put, joint)
-            self._hand(side, moves, multiply(chest, weapons[side]) if side in weapons else None, out, put, joint)
+            self._arm(side, moves, seen, out, put, joint, anchors.get(side))
+            self._hand(side, moves, blades.get(side), out, put, joint)
             self._leg(side, moves, out, put, joint)
         out[:, :, 2, 3] -= FLOOR
         return out
@@ -128,23 +135,25 @@ class Mover:
         """A limb whose far end had to move: the same turn, leaned over to the new line."""
         return shortest_turn(old, new) @ turns
 
-    def _arm(self, side, moves, seen, out, put, joint):
+    def _arm(self, side, moves, seen, out, put, joint, anchors=None):
         """seen: the moves as the chest of our body sees them (a little lower or higher than in the game)"""
         rest, number = self.rest, self.humanoid.number
-        clavicle = rest.carry[side + 'clavical']
-        out[:, number[side + 'clavical']] = multiply(seen[:, rest.source[side + 'clavical']], self.back[side + 'clavical'])
-        upper, lower = rest.source[side + 'humerus'], rest.source[side + 'radius']
-        shoulder = _apply(seen[:, upper], rest.bind[upper])
-        elbow = _apply(seen[:, lower], rest.bind[lower])
-        wrist = _apply(seen[:, rest.source[side + 'hand']], rest.carry[side + 'hand'].point)
-        first = np.linalg.norm(joint(side + 'radius') - joint(side + 'humerus'))
-        second = np.linalg.norm(joint(side + 'hand') - joint(side + 'radius'))
-        line = wrist - shoulder
-        far = np.linalg.norm(line, axis=1, keepdims=True)
-        missing = np.maximum(far - REACH * (first + second), 0)
-        self.given[side] = float(missing.max())
-        shoulder = shoulder + missing * line / far
-        ours = bend(shoulder, wrist, first, second, elbow + (shoulder - _apply(seen[:, upper], rest.bind[upper])))
+        if anchors is not None:
+            shoulder, ours, wrist = anchors
+        else:
+            out[:, number[side + 'clavical']] = multiply(seen[:, rest.source[side + 'clavical']], self.back[side + 'clavical'])
+            upper, lower = rest.source[side + 'humerus'], rest.source[side + 'radius']
+            shoulder = _apply(seen[:, upper], rest.bind[upper])
+            elbow = _apply(seen[:, lower], rest.bind[lower])
+            wrist = _apply(seen[:, rest.source[side + 'hand']], rest.carry[side + 'hand'].point)
+            first = np.linalg.norm(joint(side + 'radius') - joint(side + 'humerus'))
+            second = np.linalg.norm(joint(side + 'hand') - joint(side + 'radius'))
+            line = wrist - shoulder
+            far = np.linalg.norm(line, axis=1, keepdims=True)
+            missing = np.maximum(far - REACH * (first + second), 0)
+            self.given[side] = float(missing.max())
+            shoulder = shoulder + missing * line / far
+            ours = bend(shoulder, wrist, first, second, elbow + (shoulder - _apply(seen[:, upper], rest.bind[upper])))
         for bone in ('humerus', 'humerusX'):
             old = self._turn(seen, side + bone)
             along = joint(side + 'radius') - joint(side + 'humerus')
