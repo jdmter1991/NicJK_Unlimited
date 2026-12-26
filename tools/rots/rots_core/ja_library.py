@@ -245,6 +245,10 @@ def validate_decisions(catalog, decisions):
 def import_review(source, inputs, catalog, decisions, output):
     if catalog["inputs"] != inputs.sources or catalog["version"] != ja_select.VERSION:
         raise ValueError("Inputs or conversion version differ from the review")
+    if catalog.get("saber"):
+        from .ja_emitter import Single
+        if catalog["saber"] != Single(inputs.base, inputs.base.humanoid()).info:
+            raise ValueError("The reviewed player model or emitter changed")
     selected = validate_decisions(catalog, decisions)
     assembler = Assembler(source, inputs)
     built = {}

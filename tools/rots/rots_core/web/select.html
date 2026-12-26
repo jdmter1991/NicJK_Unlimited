@@ -3,6 +3,11 @@
 <title>NicJK · Saber review</title>
 <style>
 [hidden]{display:none!important}
+#measured{margin:0 0 12px;gap:12px}
+.measured,#measured label{color:#f4c864;font-size:13px;font-weight:550}
+.measured.absent{color:var(--muted);font-weight:400}
+.measured.sample{min-height:1.55em;font-variant-numeric:tabular-nums}
+#traceInfo{font-size:13px;color:var(--muted);margin:0;max-width:980px}
 *{box-sizing:border-box} :root{color-scheme:dark;--bg:#101317;--panel:#1a2027;--line:#343f49;--muted:#a9b5c3;--accent:#f4c864;--ink:#eef3fb;--teal:#70ddc9}
 body{margin:0 auto;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif;max-width:1980px;padding:0 clamp(16px,3vw,56px) 40px}
 h1,h2,h3,p{margin:0}h1{font-size:clamp(20px,2.25vw,32px);line-height:1.15;letter-spacing:-.04em;font-weight:600}h2{font-size:19px;font-weight:600;letter-spacing:-.025em}h3{font-size:15px;line-height:1.35;font-weight:600}
@@ -76,6 +81,10 @@ footer{justify-content:space-between;margin-top:12px;font-size:12px;color:#97a9b
 <div class="group" id="angles"><button data-turn="0">Front</button><button data-turn="0.76" data-on="true">¾ view</button><button data-turn="1.5708">Side</button><button data-turn="3.14159">Rear</button></div>
 <div class="row"><label><input id="trail" type="checkbox" checked> Tip path</label><label><input id="bones" type="checkbox"> Joints</label><label id="followLabel" hidden>Next cut <select id="follow" aria-label="Next cut in combo"></select></label><label id="partnerLabel" hidden><input id="partner" type="checkbox" checked> Use my other stroke</label><label><input id="loop" type="checkbox" checked> Loop</label></div></div>
 <div id="problem" role="alert"></div><div id="loading">Loading local motion data…</div>
+<div id="measured" class="row" hidden><label><input id="recording" type="checkbox"> Show server traces</label>
+<select id="encounter" aria-label="Target position at setup" hidden></select>
+<button id="seekHit" hidden>JA first hit</button>
+<p id="traceInfo" hidden>Amber shows the server’s blade and tip relative to the player. The blue preview follows the clip without the game’s opening blend. The nearest full sample appears within 16 ms. Times start at the initial input. Each test is one strike, even in combo view. Distances are in game units.</p></div>
 <main id="cards"></main>
 <div id="player" class="row"><div class="group"><button id="play" class="primary">Pause</button><button id="back" title="Previous JA frame" aria-label="Previous frame">−1</button><button id="forward" title="Next JA frame" aria-label="Next frame">+1</button></div>
 <input type="range" id="progress" min="0" max="1" value=".45" step=".0001" aria-label="Seek through animation"><span class="mono" id="time"></span><select id="speed" aria-label="Playback speed"><option value=".125">0.125×</option><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1× real time</option><option value="1.5">1.5×</option></select></div>

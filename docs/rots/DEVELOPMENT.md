@@ -192,3 +192,22 @@ The first set of follow-up commits descends from `47c018ec2` on `ROTS`. Keep the
 * Native guard, directional input and fractional posing are under continued verification. Mixed guard tests must exercise exposed and rear targets too. The full-rate sample generator is opt-in. No rule change from the experimental air-control replay is included. Body scale alignment and short-range contact checks remain open.
 * Run `python -m unittest discover -s tests` from `tools/rots` with NumPy available and a short writable temporary path. A long temp path interfered with path-dependent pack and local preview tests. This run found 347 tests, 318 passed and 29 require local inputs set through `ROTS_GAME` and `ROTS_JA_BASE`. A separate fixture run is queued. One test caught reversed non-loop landing cues. Their playback order is restored, independently of shared gait cycles. From the repository root, `python -m unittest discover -s tests/rots` passed 48 tests with Python 3.15 including raw replay checks.
 * The `tests/rots` probes read locally captured data. Keep the source branch free of console hooks, per-tick logging and test-only input overrides. Development overlays and candidate builders remain separate from normal launch and packaging. Use the existing manual review gate before creating any approved library.
+
+## Recorded JA blade positions, 26 December
+
+The first five styles use the same local Kyle model and the stock single_1 saber in the motion viewer. The emitter calculation in `tools/rots/rots_core/ja_emitter.py` follows the posed right-hand triangle, grip mesh, *blade1 and the MP axis exchange. A 54th transform draws the hilt only in the browser. The exported GLA still has 53 bones. Initial direction searches use the hand proxy. The reviewed distances and triangle checks now use the full 40-unit blade measured from the emitter. Older viewer bundles keep the original measurement convention.
+
+To overlay a physical test, generate the normal review and a matched pair of isolated server runs. Keep the two Kyle remap files, the active development PK3 and the output of `tests/rots/style_probe.py`. From `tools/rots`, use the following commands with the corresponding local folders. Rebuild the style report with the current catalog whenever the animation or the target setup changes.
+
+```text
+python -m rots_core.ja_contacts BASE REVIEW RUNS --compare STYLE_REPORT STOCK_RUN STUDY_RUN
+python -m rots_core.ja_review_notes REVIEW --timing TIMING
+```
+
+The optional contact layer checks the source, binding, packed stroke hash, duration, sample shape and damage receipts. Only identical setups share a row. A missing measurement has its own label. A first hit jumps to the damage time minus the opening move. An amber line indicates a measured sample within 16 ms. It may differ from the blue preview, which has no live torso aiming, attack blend or server pose history. Damage remains the result of the original engine traces.
+
+In the 1.4 study there were 21 examples across 14 measured slots, 16 with a matching study and five with only the stock control. The lower-left to upper-right yellow cut (`BOTH_A2_BL_TR`) is on hold. At 56 forward and 11 right the stock tip reached 64.9 forward at 440 ms and the trial reached 57.9. JA did 24 total damage, the experiment did zero. The test scripts use the original attack window. All choices remain pending.
+
+The two matched captures yielded 452 complete pose samples. At least 150 ms after the first observed server sample of each cut, the previous 25 ms server frame gave a closer fit than the current one. At that common phase, changing from the hand proxy to the emitter reduced median tip error from 7.94 to 5.39 units in stock and from 7.13 to 5.54 in the trial. The first 150 ms differ considerably. Do not shift damage timing to make the curves line up.
+
+Local verification covered six contact tests, five emitter tests with the JA base path set and 24 selective tests. The two-style read-only preview loads and seeks the two 12-sample paths, switches test setups, enters a combination, and fits a 430-pixel viewport. Regenerate the full five-style motion and mesh results before inviting selections.

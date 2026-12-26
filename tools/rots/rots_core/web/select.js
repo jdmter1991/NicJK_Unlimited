@@ -104,10 +104,54 @@ function pane(slot, i, candidate){
     i===0?slot.stock[1]+" frames   ·   "+baseMs+" ms":slot.current.frameCount+" frames   ·   JA clock"));
   caption.append(one("div",candidate?decimal(candidate.blade?.degrees_off??candidate.measurements.direction_error)+"° from JA  ·  "+decimal(candidate.blade?.tip_rms??candidate.measurements.tip_rms)+" u tip RMS":
     i===0?"Reference path and timing":slot.current.directory,"small"));
-  caption.append(buttons);card.append(title,box,caption);
+  const readout=one("div","","measured");readout.hidden=true;
+  const sample=one("div","","measured sample");sample.hidden=true;
+  caption.append(readout,sample,buttons);card.append(title,box,caption);
   ui("cards").append(card);
-  return {candidate,kind,card,buttons,phase};
+  return {candidate,kind,card,buttons,phase,readout,sample};
 }
+function serverPaths(p,initial=false){
+  const cases=db.serverTraces?.[p.id]||[], select=ui("encounter");
+  if(initial){
+    select.replaceChildren();
+    for(const [j,test] of cases.entries()){
+      const side=test.left===0?"center":Math.abs(test.left)+" "+(test.left>0?"left":"right");
+      const option=one("option","Test "+test.trial+" · "+test.forward+" forward · "+side);
+      option.value=String(j);select.append(option);
+    }
+    select.disabled=cases.length<2;
+  }
+  const test=cases[Number(select.value)||0];
+  ui("measured").hidden=!test;
+  const enabled=!!test&&ui("recording").checked;
+  select.hidden=!enabled;
+  ui("traceInfo").hidden=!enabled;
+  for(const s of subjects){
+    const target=s.kind==="stock"?"ja":s.candidate?.packedSha256;
+    s.recorded=enabled&&target?test.paths[target]:null;
+    s.readout.hidden=!enabled;
+    s.sample.hidden=!s.recorded;
+    s.readout.className="measured"+(s.recorded?"":" absent");
+    if(s.recorded){
+      const r=s.recorded;
+      const label=r.first==null?"No damage":"First damage "+r.first+" ms";
+      s.readout.textContent=label+" · "+r.points.length+" blade samples";
+    }else s.readout.textContent="No matching server capture";
+    if(s.bounds){
+      s.bounds=s.clipBounds.slice();
+      for(const row of s.recorded?.points||[])s.bounds.push(row[1],row[2]);
+    }
+  }
+  const control=test?.paths.ja;
+  const contact=control?.first==null?null:control.first-control.fired;
+  ui("seekHit").hidden=!enabled||contact==null||contact<0||contact>p.times[p.id];
+  ui("seekHit").onclick=()=>{
+    if(!prepared||contact==null)return;
+    const active=schedule.find(x=>x.key===p.id);
+    pause(true);time=active.start+contact/1000;render();
+  };
+}
+
 function route(p){
   if(mode==="combo" && ui("follow").value && p.plan.choices)return p.plan.choices[ui("follow").value];
   return p.plan[mode];
@@ -232,7 +276,8 @@ function explain(p){
     const note=one("details");
     note.append(one("summary","How to read the reach and skin tests"));
     note.append(one("p","The forward difference compares tips at the same instant, when JA reaches over 35% of its maximum projection. A negative value means less reach. The sweep and blade tilt can still change who gets hit."));
-    note.append(one("p","We tested each quarter-frame from 4 to 40 units along the saber against the posed triangles of "+m.models.join(", ")+". The grip is excluded. A study crossing a tested body cannot be selected. This test omits steering, aim and the blend between attacks."));
+    const measured=book.saber?"the 40-unit blade from the single_1 emitter":"the span from 4 to 40 units from the hand";
+    note.append(one("p","At each quarter-frame we tested "+measured+" against the posed triangles of "+m.models.join(", ")+". The grip is excluded. A study crossing a tested body cannot be selected. This test omits steering, aim and the blend between attacks."));
     for(const [i,pane] of [p,ref,...p.candidates].entries()){
       const hits=Object.entries(pane.mesh.hits);
       if(hits.length)note.append(one("p",(i===0?p.id:pane.source)+"  ·  "+hits.map(([name,x])=>name+" ("+x.surfaces+")").join(", ")));
@@ -269,13 +314,29 @@ async function sequence(p, subject){
   const bones=model.header.bones.length;
   const matrices=new Float32Array(offset*bones*12), weapon=new Float32Array(offset*12);
   for(const s of segments){
-    matrices.set(s.move.matrices,s.offset*bones*12);weapon.set(s.move.weapon,s.offset*12);
+    if(book.saber){
+      const body=(bones-1)*12;
+      if(!s.move.emitter || s.move.matrices.length!==s.count*body ||
+        s.move.weapon.length!==12*s.count || s.move.emitter.length!==12*s.count)
+        throw Error("Mismatched hilt or blade in "+s.key);
+      for(let i=0;i<s.count;i++){
+        const at=(s.offset+i)*bones*12;
+        matrices.set(s.move.matrices.subarray(i*body,(i+1)*body),at);
+        matrices.set(s.move.weapon.subarray(i*12,(i+1)*12),at+body);
+      }
+      weapon.set(s.move.emitter,s.offset*12);
+    }else{
+      matrices.set(s.move.matrices,s.offset*bones*12);
+      weapon.set(s.move.weapon,s.offset*12);
+    }
   }
   const focus=segments.find(x=>x.key===p.id);
+  subject.hiltMesh=!!book.saber;
   subject.path=Array.from({length:focus.count},(_,i)=>centre(weapon,focus.offset+i,40));
-  subject.segments=segments;
+  subject.segments=segments;subject.focus=focus;
   subject.bounds=[];
-  for(let j=0;j<offset;j++)subject.bounds.push(centre(weapon,j,-5),centre(weapon,j,40));
+  for(let j=0;j<offset;j++)subject.bounds.push(centre(weapon,j,book.saber?-11:-5),centre(weapon,j,40));
+  subject.clipBounds=subject.bounds.slice();
   return {header:{frames:offset,seconds:end,arrays:{matrices:{shape:[offset,bones,3,4]}}},matrices,weapon};
 }
 async function show(next){
@@ -294,6 +355,7 @@ async function show(next){
   schedule=subjects[0].segments;seconds=schedule[schedule.length-1].end;
   const focus=schedule.find(x=>x.key===p.id);
   time=focus.start+(focus.end-focus.start)*.45;
+  serverPaths(p,true);
   prepared=true;fitCamera();set("loading","");
   if(location.hash!=="#"+p.id){
     try{history.replaceState(null,"","#"+p.id);}catch(e){ /* local file without navigation permission */ }
@@ -337,6 +399,9 @@ function advance(amount){
 }
 function controls(){
   for(const key of ["trail","bones"])ui(key).onchange=render;
+  ui("recording").onchange=ui("encounter").onchange=()=>{
+    if(prepared){serverPaths(panel());fitCamera();render();}
+  };
   new ResizeObserver(()=>{fitCamera();render();}).observe(ui("cards"));
   ui("slot").onchange=e=>show(Number(e.target.value));
   ui("previous").onclick=()=>show(index-1);ui("next").onclick=()=>show(index+1);

@@ -10,7 +10,7 @@ import zipfile
 
 import numpy as np
 
-from . import ghoul2, ja, ja_blend, ja_joints, ja_mesh, ja_paths, ja_rank, ja_select, scene
+from . import ghoul2, ja, ja_blend, ja_emitter, ja_joints, ja_mesh, ja_paths, ja_rank, ja_select, scene
 from .audit_md import frames, valid
 from .game import Game
 from .ja_library import Assembler, FORMAT, Inputs, LIBRARY, SWING, arm_flags, as_json, bundle, sha
@@ -168,26 +168,36 @@ def encode(data):
     return base64.b64encode(zlib.compress(data, 6)).decode()
 
 
-def stock_model(base, humanoid):
+def stock_model(base, humanoid, saber=None):
     folder = "models/players/kyle/"
     glm = ghoul2.ModelFile(base.read(folder + "model.glm"))
     parts = scene.skin_of(glm, base.text(folder + "model_default.skin"), {})
+    if saber is not None:
+        parts = [*parts, *saber.parts]
     textures = {}
     for _, name, _, _ in parts:
         if name in textures:
             continue
         path = name.rsplit(".", 1)[0] + ".jpg"
         textures[name] = "data:image/jpeg;base64," + base64.b64encode(base.read(path)).decode()
-    data = scene._model("Kyle • JA", parts, humanoid.names, humanoid.parents,
-                        humanoid.joints + scene.FLOOR)
+    names, parents = list(humanoid.names), list(humanoid.parents)
+    joints = humanoid.joints + scene.FLOOR
+    if saber is not None:
+        names.append("display_single_1")
+        parents.append(saber.bone)
+        joints = np.vstack((joints, np.zeros(3)))
+    data = scene._model("Kyle • JA", parts, names, parents, joints)
     return encode(data), textures
 
 
-def motion(key, humanoid, hilts, matrix, duration, left=False):
+def motion(key, humanoid, hilts, matrix, duration, left=False, *, saber=None):
     f = matrix.copy()
     bolts = {}
     for hand, name in (("r", "weapon"), ("l", "offhand")):
         if hand == "l" and not left:
+            continue
+        if hand == "r" and saber is not None:
+            bolts["weapon"], bolts["emitter"] = saber.pose(f)
             continue
         tag = humanoid.number[hand + "hang_tag_bone"]
         bolts[name] = scene._lift(ghoul2.multiply(f[:, tag], hilts[hand][None]))
@@ -254,7 +264,7 @@ def candidate_pose(original, fighter, packed):
     return fixed, measures
 
 
-def make_panel(inputs, assembler, fighter, ranked, data, ref, style, suffix, cache):
+def make_panel(inputs, assembler, fighter, ranked, data, ref, style, suffix, cache, saber):
     name, code, _, folder = STYLES[style]
     key = f"BOTH_A{style}_{suffix}"
     how, reason, *sources = CHOICES[style].get(suffix, (KEEP, "No clear improvement for this style. Keep the JA path and recovery."))
@@ -283,7 +293,7 @@ def make_panel(inputs, assembler, fighter, ranked, data, ref, style, suffix, cac
                 pose = pose[:max(2, 1 + round(ms * abs(entry[3]) / 1000))]
             if len(pose) == 1:
                 pose = np.repeat(pose, 2, 0)
-            data[asset] = motion(value, fighter.humanoid, fighter.hilts, pose, ms)
+            data[asset] = motion(value, fighter.humanoid, fighter.hilts, pose, ms, saber=saber)
     panel = dict(id=key, style=style, name=name, code=code, direction=DIRECTIONS[suffix], plan=chains, times=times,
                  stock=list(inputs.cfg[key]), slots=spans, status=PENDING, recommendation=how, reason=reason,
                  current=existing(style, key, sk, cfg, checksum), candidates=[])
@@ -303,10 +313,10 @@ def make_panel(inputs, assembler, fighter, ranked, data, ref, style, suffix, cac
         panel["candidates"].append(candidate)
         decoded, sampling = candidate_pose(inputs.original, fighter, packed)
         candidate["sampling"] = sampling
-        data[candidate["id"]] = motion(key, fighter.humanoid, fighter.hilts, decoded, times[key])
+        data[candidate["id"]] = motion(key, fighter.humanoid, fighter.hilts, decoded, times[key], saber=saber)
         cache[candidate["id"]] = packed
     def path_of(asset):
-        return ja_paths.path(ja_mesh.decode(data[asset])["weapon"])
+        return ja_paths.path(ja_mesh.decode(data[asset])["emitter"])
 
     baseline = path_of("ja/" + key)
     panel["current"]["blade"] = ja_paths.metrics(baseline, path_of(folder + "/" + key))
@@ -320,6 +330,12 @@ def save_page(output, catalog, material, *, tool="select", name="Saber review.ht
     template = (source / (tool + ".html")).read_text(encoding="utf-8")
     view = (source / "view.js").read_text(encoding="utf-8").replace("export ", "")
     logic = "\n".join((source / file).read_text(encoding="utf-8") for file in ("saber.js", tool + ".js"))
+    contacts = output / "contacts.json"
+    if tool == "select" and contacts.exists():
+        records = json.loads(contacts.read_text(encoding="utf-8-sig"))
+        if records["catalogId"] != catalog["catalogId"]:
+            raise ValueError("Regenerate the contact comparison for this review")
+        material = dict(material, serverTraces=records["traces"])
     payload = json.dumps(dict(catalog=catalog, **material), ensure_ascii=False,
                          separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
     html = template.replace("/*VIEW*/", view).replace("/*APP*/", logic).replace("/*PAYLOAD*/", payload)
@@ -377,9 +393,11 @@ def export_catalog(source, inputs, folder, output):
     output.mkdir(exist_ok=True, parents=True)
     assembler = Assembler(source, inputs)
     model = ja.Fighter(source, inputs.base, "anakin", fit_arms=True)
-    body, pictures = stock_model(inputs.base, model.humanoid)
+    saber = ja_emitter.Single(inputs.base, model.humanoid)
+    body, pictures = stock_model(inputs.base, model.humanoid, saber)
     data, cache = {}, {}
-    catalog = dict(schema=FORMAT, version=ja_select.VERSION, subdivisions=SUBDIVISIONS, inputs=inputs.sources, path=LIBRARY, slots=[])
+    catalog = dict(schema=FORMAT, version=ja_select.VERSION, subdivisions=SUBDIVISIONS, inputs=inputs.sources,
+                   path=LIBRARY, saber=saber.info, slots=[])
     with zipfile.ZipFile(inputs.mod / "zz_rots_humanoids.pk3") as archive:
         for style, (name, code, file, setname) in STYLES.items():
             ref = reference(archive, "models/players/_humanoid_rots_" + setname + "/")
@@ -388,7 +406,7 @@ def export_catalog(source, inputs, folder, output):
             with (folder / (file + ".csv")).open(encoding="utf-8-sig", newline="") as fp:
                 ranked = list(csv.DictReader(fp))
             for suffix in DIRECTIONS:
-                slot = make_panel(inputs, assembler, model, ranked, data, ref, style, suffix, cache)
+                slot = make_panel(inputs, assembler, model, ranked, data, ref, style, suffix, cache, saber)
                 catalog["slots"].append(slot)
             print(name, len(data), "motion segments", flush=True)
     # Keep comparisons bound to the exact motion and catalog used for review.

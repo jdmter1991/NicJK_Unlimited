@@ -56,15 +56,16 @@ def emit(folder):
     catalog = json.loads((folder / "catalog.json").read_text(encoding="utf-8-sig"))
     clips = json.loads((folder / "material.json").read_text(encoding="utf-8-sig"))["clips"]
     result, samples = [], []
+    bolt = "emitter" if catalog.get("saber") else "weapon"
     for slot in catalog["slots"]:
         key, current = slot["id"], slot["current"]
         ref = "ja/" + key
         ms = slot["times"][key]
-        stock = path(ja_mesh.decode(clips[ref])["weapon"])
+        stock = path(ja_mesh.decode(clips[ref])[bolt])
         index = [("stock", ref, key), ("previous", current["library"] + "/" + key, current["source"])]
         index.extend((c["role"], c["id"], c["source"]) for c in slot["candidates"])
         for role, name, source in index:
-            points = path(ja_mesh.decode(clips[name])["weapon"])
+            points = path(ja_mesh.decode(clips[name])[bolt])
             span = current["span"] if role == "previous" else slot["stock"]
             metadata_ms = round(1000 * span[1] / abs(span[3]), 3)
             result.append(dict(slot=key, role=role, source=source, id=name, samples=len(points),

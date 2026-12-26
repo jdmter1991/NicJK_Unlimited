@@ -67,7 +67,7 @@ def describe(skeleton, palms, sample):
     direction = ja_arms.safe_unit(bolt[:, :, 2])
     delta = locations["r"] - bolt[:, :, 3]
     grip = norm(delta - (direction * delta).sum(1, keepdims=True) * direction)
-    tip = ja_match.tip(ja_paths.path(bolt))
+    tip = ja_match.tip(ja_paths.path(sample.get("emitter", bolt)))
     return dict(axes=axes, elbows=elbow, grip=grip, anchor=np.maximum.reduce(offsets), tip=tip)
 
 

@@ -78,7 +78,9 @@ def actions(catalog):
         "Yellow comes first. The second tab is Tavion. Compare the full approach and return before judging a still frame.",
         "",
         "1. Play the original speed first. Slow down and use the forward and back controls to inspect the two poses on each side of contact.",
-        "2. Use the same angle in all panes. The trail is the path of a 40-unit blade on Kyle. Check reach from the side and direction from the front.",
+        ("2. The trail starts from Kyle’s stock single_1 emitter and follows the tip of its 40-unit blade. "
+         "Check reach from the side and direction from the front." if catalog.get("saber") else
+         "2. The trail follows a 40-unit blade from Kyle’s hand. Check reach from the side and direction from the front."),
         "3. Play the full chain. Change the next cut to test the exit. A chain can use your saved choice for the second cut.",
         "4. Select a take, keep JA or request a correction. Rejecting one take leaves the others open. A note can pinpoint a problem such as the wrist turning at the exit.",
         "5. Export the decisions JSON. The local browser copy is convenient but can disappear when a file moves or browser data is cleared. Import the export to resume this exact review.",

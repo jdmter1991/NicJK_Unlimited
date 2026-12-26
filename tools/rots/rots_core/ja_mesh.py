@@ -1,8 +1,8 @@
 """Check the saber paths in a local JA review against skinned model triangles.
 
 This is a geometry check of the stored poses. It cannot test collision, attack
-damage, torso aim or runtime blending. The first four units at the hand are
-omitted to avoid treating the grip itself as a blade intersection.
+damage, torso aim or runtime blending. The full stock blade starts at the
+emitter. Old reviews with only a hand tag omit the first four grip units.
 """
 import argparse
 import base64
@@ -25,7 +25,10 @@ def decode(value):
     size, = struct.unpack_from("<I", content)
     header = json.loads(content[4:4 + size])
     arrays = {}
-    for key in ("matrices", "weapon"):
+    keys = ["matrices", "weapon"]
+    if "emitter" in header["arrays"]:
+        keys.append("emitter")
+    for key in keys:
         field = header["arrays"][key]
         if field["type"] != "float32":
             raise ValueError(f"{key} must contain 32-bit floats")
@@ -94,7 +97,8 @@ def geometry(clip, model):
     # The material file includes the exact same lifted poses as the browser.
     apply, triangles, surfaces, _ = model
     matrices = clip["matrices"]
-    blade = clip["weapon"]
+    blade = clip.get("emitter", clip["weapon"])
+    near = 0. if "emitter" in clip else 4.
     if matrices.shape[1:] != (53, 3, 4) or blade.shape != (len(matrices), 3, 4):
         raise ValueError("Unexpected JA review dimensions")
     hits = []
@@ -102,7 +106,7 @@ def geometry(clip, model):
     for start in range(0, len(matrices), 20):
         span = slice(start, start + 20)
         ix, iy, distance = intersect(blade[span, :, 3], blade[span, :, 2],
-                                     apply(matrices[span]), triangles)
+                                     apply(matrices[span]), triangles, near=near)
         hits.extend((start + int(i), str(surfaces[j]), round(float(d), 3)) for i, j, d in zip(ix, iy, distance))
     return dict(samples=len(matrices), min_axis=round(min_axis, 6), hits=len(hits),
                 hit_samples=len({i for i, _, _ in hits}),

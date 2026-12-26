@@ -68,6 +68,7 @@ class SaberView extends View {
     const f=Math.max(0,Math.min(1,(time-a.start)/(a.end-a.start)));
     const at=a.offset+f*(a.count-1);
     this.frame=Math.min(a.offset+a.count-2,Math.floor(at));this.frac=at-this.frame;
+    s.ms=a===s.focus?(time-a.start)*1000:-1;
     const label=a.key+"   "+(Math.round((at-a.offset)/a.density)+1)+"/"+a.keys;
     if(s.phase.textContent!==label)s.phase.textContent=label;
     this.subject=s;
@@ -96,10 +97,30 @@ class SaberView extends View {
       for(let i=0;i<14;i++){
         const d=2*Math.PI*i/14;
         add(along(a,d,.74),along(b,d,.74),tint);
-        add(along(a,d,.62),along(h,d,.62),[.46,.53,.6]);
+        if(!subject.hiltMesh)add(along(a,d,.62),along(h,d,.62),[.46,.53,.6]);
       }
       for(let i=0;i<9;i++)add(along(a,i,.28),along(b,i,.28),core);
-      add(a,b,core);add(h,a,[.82,.85,.86]);
+      add(a,b,core);if(!subject.hiltMesh)add(h,a,[.82,.85,.86]);
+    }
+    if(subject.recorded){
+      const pts=subject.recorded.points, amber=[1,.69,.19];
+      let closest=null;
+      for(let j=0;j<pts.length;j++){
+        const d=pts[j], spot=d[2];
+        if(j && d[0]-pts[j-1][0]<=50)add(pts[j-1][2],spot,[.82,.48,.07]);
+        for(let i=0;i<3;i++){
+          const p=spot.slice(),q=spot.slice();p[i]-=.45;q[i]+=.45;add(p,q,amber);
+        }
+        if(subject.ms>=0&&(!closest||Math.abs(d[0]-subject.ms)<Math.abs(closest[0]-subject.ms)))closest=d;
+      }
+      const matched=closest&&Math.abs(closest[0]-subject.ms)<=16;
+      const reading=matched?(subject.recorded.fired+closest[0])+" ms · Tip "+(-closest[2][1]).toFixed(1)+" forward":
+          subject.ms<0?"Outside the measured stroke":"No sample within 16 ms";
+      if(subject.sample.textContent!==reading)subject.sample.textContent=reading;
+      if(matched){
+        for(const y of [-.24,0,.24])add(closest[1].map((x,i)=>x+(i===2?y:0)),
+            closest[2].map((x,i)=>x+(i===2?y:0)),amber);
+      }
     }
     // View normally overlays debug lines. Depth-test the hilt and the
     // blade against the skinned mesh unless inspecting internal joints.
