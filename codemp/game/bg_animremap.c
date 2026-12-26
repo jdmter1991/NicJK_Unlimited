@@ -250,6 +250,14 @@ static qboolean AR_SameSkeleton( const byte *a, int aEnd, const byte *b, int bEn
 	return qtrue;
 }
 
+// Resolve these before the general standing fallback. Once a missing slot
+// has been filled with STAND1 its nonzero frame count makes the omission
+// invisible to PM_ManualBlockStance and to the visual animation lookup.
+static void AR_UseExistingPose( animation_t *table, int slot, int source ) {
+	if ( table[slot].numFrames <= 0 && table[source].numFrames > 0 )
+		table[slot] = table[source];
+}
+
 // animation.cfg (any size) into a full table, by the names this game knows
 static int AR_ReadAnimationCfg( const char *path, animation_t *table ) {
 	fileHandle_t f;
@@ -300,16 +308,14 @@ static int AR_ReadAnimationCfg( const char *path, animation_t *table ) {
 		table[anim].frameLerp = ( fps < 0 ) ? floor( 1000.0f / fps ) : ceil( 1000.0f / fps );
 		found++;
 	}
+	// Older humanoids may predate the separate NicJK guard and Tavion
+	// special. Use their own top parry and single-saber kata. Never
+	// import a frame number from a different skeleton.
+	AR_UseExistingPose( table, BOTH_MANUALBLOCK_GUARD, BOTH_P1_S1_T_ );
+	AR_UseExistingPose( table, BOTH_A1_SPECIAL_YODA, BOTH_A1_SPECIAL );
+	AR_UseExistingPose( table, BOTH_INAIRBACK1, BOTH_INAIR1 );
 	free( buf );
 	return found;
-}
-
-// Resolve these before the general standing fallback. Once a missing slot
-// has been filled with STAND1 its nonzero frame count makes the omission
-// invisible to PM_ManualBlockStance and to the visual animation lookup.
-static void AR_UseExistingPose( animation_t *table, int slot, int source ) {
-	if ( table[slot].numFrames <= 0 && table[source].numFrames > 0 )
-		table[slot] = table[source];
 }
 
 static arSkel_t *AR_FindSkel( const char *glaIn ) {
@@ -362,12 +368,6 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 		Com_Printf( S_COLOR_YELLOW "AnimRemap: %s.gla has no readable %s; the model is replaced as usual\n", gla, folderCfg );
 		return NULL;
 	}
-	// Older humanoids may predate the separate NicJK guard and Tavion
-	// special. Use their own top parry and single-saber kata. Never
-	// import a frame number from a different skeleton.
-	AR_UseExistingPose( s->table, BOTH_MANUALBLOCK_GUARD, BOTH_P1_S1_T_ );
-	AR_UseExistingPose( s->table, BOTH_A1_SPECIAL_YODA, BOTH_A1_SPECIAL );
-	AR_UseExistingPose( s->table, BOTH_INAIRBACK1, BOTH_INAIR1 );
 	// animations this game knows that the file lacks: the model's standing idle
 	// (named in the console when the humanoid table says this game uses them)
 	for ( i = 0; i < MAX_ANIMATIONS; i++ ) {
