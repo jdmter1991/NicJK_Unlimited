@@ -55,8 +55,8 @@ CHOICES = {
                   "obi_atk_sl2", "obi_atk_focus_clear_hit2"),
         "BR_TL": (OPTION, "Anakin and Mace both lift the saber with two hands. The final change of direction is sharper than JA. Check the return and the next overhead before deciding.",
                   "anakin_atk_sse2", "mace_atk_sfo"),
-        "BL_TR": (OPTION, "Obi-Wan keeps both hands together as the blade rises. Compare Mace's more emphatic finish against the stock return.",
-                  "obi_atk_fl", "mace_atk_sfe"),
+        "BL_TR": (OPTION, "Mace's rising cut keeps the grip farther forward. Obi-Wan brings it closer to the face. Both studies retain the first and last two JA keys. Check the measured contact before selecting either.",
+                  "mace_atk_sfe", "obi_atk_fl"),
         "_L__R": (PROPOSE, "A single Dooku sweep stays close to the horizontal JA path. Obi-Wan offers a more supported follow-through.",
                   "dooku_atk_so", "obi_atk_se3"),
         "TL_BR": (OPTION, "Mace keeps both hands on the hilt for this descending strike. Dooku's shorter gesture frees the left hand. Watch how it rejoins the two-handed JA return.",
@@ -106,9 +106,18 @@ GUIDE = {
     ("BOTH_A2_TR_BL", "jedik_atk_so"): (.25, .25),
     ("BOTH_A2__R__L", "obi_atk_sl2"): (.25, .25),
     ("BOTH_A2_BL_TR", "obi_atk_fl"): (.50, .25),
+    ("BOTH_A2_BL_TR", "mace_atk_sfe"): (.50, .25),
     ("BOTH_A2_TL_BR", "dooku_atk_fe"): (.50, .50),
     ("BOTH_A5__L__R", "yoda_atk_fo"): (.50, .25),
     ("BOTH_A5__R__L", "yoda_atk_so3"): (.50, .50),
+}
+
+
+# Change only the experimental poses reviewed at the specified phase.
+# This fit never affects weapon length, hit timing, speed or player movement.
+FIT = {
+    ("BOTH_A2_BL_TR", "mace_atk_sfe"): dict(forward=.5, anchor=True, limit_bend=True),
+    ("BOTH_A2_BL_TR", "obi_atk_fl"): dict(forward=.75, anchor=True, limit_bend=True),
 }
 
 
@@ -300,6 +309,7 @@ def make_panel(inputs, assembler, fighter, ranked, data, ref, style, suffix, cac
     for i, source in enumerate(sources):
         refrow = next(r for r in ranked if r["slot"] == key and r["source"] == source and r["recheck"] == "False")
         refrow = dict(refrow, spine=SPINE.get((key, source), "pelvis"), guide=GUIDE.get((key, source), (0., 0.)))
+        refrow.update(FIT.get((key, source), {}))
         align = True
         packed, candidate = assembler.prepare(key, refrow, align)
         candidate["record"] = refrow
@@ -363,10 +373,22 @@ def screen_geometry(catalog, rows, models=ja_mesh.MODELS):
             hits = {r["model"]: dict(count=int(r["hit_samples"]), surfaces=r["surfaces"])
                     for r in tests if int(r["hit_samples"])}
             item["mesh"] = dict(samples=count, models=list(models), hits=hits)
-            if hits and "eligible" in item:
+            if catalog.get("saber"):
+                if any(not 0 <= int(r["hilt_samples"]) <= count or
+                       bool(int(r["hilt_samples"])) != bool(r["hilt_surfaces"].split()) for r in tests):
+                    raise ValueError("Invalid hilt measurement for " + name)
+                touches = {r["model"]: dict(count=int(r["hilt_samples"]), surfaces=r["hilt_surfaces"])
+                           for r in tests if int(r["hilt_samples"])}
+                item["mesh"]["grip"] = touches
+                # A bracer can touch a hilt even on a stock swing. Report arm
+                # contact separately from a handle penetrating head or body.
+                item["mesh"]["body"] = any(not part.startswith(("r_arm", "l_arm"))
+                                          for r in tests for part in r["hilt_surfaces"].split())
+            if (hits or item["mesh"].get("body")) and "eligible" in item:
                 item["eligible"] = False
                 item["role"] = REVISE
-        if slot["candidates"] and slot["candidates"][0]["mesh"]["hits"]:
+        first = slot["candidates"][0]["mesh"] if slot["candidates"] else {}
+        if first.get("hits") or first.get("body"):
             slot["recommendation"] = (OPTION if any(c["eligible"] for c in slot["candidates"]) else REVISE)
             slot["reason"] += " The first study crosses a tested body. It is unavailable for selection."
     if index:

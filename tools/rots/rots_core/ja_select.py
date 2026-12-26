@@ -7,7 +7,7 @@ from .audit_md import frames
 from .inventory import digest
 from .ja_rest import moved, shortest_turn
 
-VERSION="ja-select-1.4"
+VERSION="ja-select-1.5"
 point=ja_arms.point
 norm=ja_rank.norm
 
@@ -139,7 +139,48 @@ def guide_weapon(fighter, rotations, standard, support, head):
                                 rotations[:, n["lhand"]])
 
 
-def constrain(fighter, standard, clip, share, support, spine, head=0.0, depth=0.0):
+def extension_limits(fighter, standard, clip):
+    """Stop the fit straightening a bent arm to solve a blade mismatch.
+
+    Both sources already have JA proportions. Use the longer reach at
+    each paired sample, so an extension in either reference is possible.
+    """
+    def reach(data, side):
+        def joint(name):
+            bone = fighter.humanoid.number[side + name]
+            return point(data[:, bone], fighter.rest.joints[bone])
+        return ja_arms.length(joint("hand") - joint("humerus"))
+
+    return {s: np.maximum(reach(standard, s), reach(clip, s)) for s in "rl"}
+
+
+def tip_target(original, rw, local, offset, forward):
+    """Derive a wrist target from the actual emitter when the saber is in front.
+
+    The new blade retains its orientation and the grip remains attached.
+    Only the requested fraction of the tip residual steers the hand.
+    """
+    if not 0 <= forward <= 1 or local is None or np.shape(local) != (3,) or not np.isfinite(local).all():
+        raise ValueError("Invalid reach fit")
+    tip = original[..., 3] + original[..., :3] @ local
+    target = tip - rw @ local - offset
+    lead = np.maximum(0., -tip[:, 1])
+    weight = forward * soft_switch(lead / max(1e-8, float(lead.max())))
+    return target, weight[:, None]
+
+
+def edge_influence(count, anchored):
+    """Use a second exact key at each end only where there is room."""
+    if count < 2 or (anchored and count < 10):
+        raise ValueError("Too few keys for the requested entry and return")
+    t = np.linspace(0., 1., count)
+    step = 1. / (count - 1)
+    margin = max(.29, (2 if anchored else 3) * step)
+    return soft_switch((np.minimum(t, 1. - t) - (step if anchored else 0.)) / margin)
+
+
+def constrain(fighter, standard, clip, share, support, spine, head=0.0, depth=0.0, *,
+              forward=0., local_tip=None, limit_bend=False):
     """Preserve stock footwork and engine movement. Only the upper body changes.
 
     Orientations come from the fitted motion in character space. Attach each
@@ -188,6 +229,11 @@ def constrain(fighter, standard, clip, share, support, spine, head=0.0, depth=0.
     rest_gap=palms["l"]-palms["r"]
     rest_offset=original[...,3]-palms["r"]
     gap=offsets["r"]-offsets["l"]+rest_gap*(1-share[:,None])-axis*(spacing*share[:,None])
+    limits = extension_limits(fighter, standard, clip) if limit_bend else {"l": None, "r": None}
+
+    def project(side, where):
+        return ja_arms.project(arms[side], where, limits[side])
+
     wrists={s:arms[s][2] for s in "rl"}
     if depth:
         # Derive a wrist target before the two-hand intersection. Reapply
@@ -196,16 +242,24 @@ def constrain(fighter, standard, clip, share, support, spine, head=0.0, depth=0.
             w = wrists[side]
             target = point(standard[:, n[side+"hand"]], joint(side+"hand"))
             amount = depth if side == "r" else depth * support[:, None]
-            wrists[side] = ja_arms.project(arms[side], w + (target - w) * amount)
+            wrists[side] = project(side, w + (target - w) * amount)
+    if forward:
+        offset = offsets["r"] + rest_offset * (1-share[:, None]) + axis * (primary*share[:, None])
+        target, amount = tip_target(original, rw, local_tip, offset, forward)
+        for side in "rl":
+            w = wrists[side]
+            goal = target if side == "r" else target + gap
+            portion = amount if side == "r" else amount * support[:, None]
+            wrists[side] = project(side, w + (goal-w) * portion)
     left_at_right=wrists["l"]-gap
     right=.5*(wrists["r"]+left_at_right)
     for _ in range(12):
-        right=ja_arms.project(arms["r"],ja_arms.project(arms["l"],right+gap)-gap)
-        if np.max(norm(right+gap-ja_arms.project(arms["l"],right+gap)))<1e-5:
+        right=project("r",project("l",right+gap)-gap)
+        if np.max(norm(right+gap-project("l",right+gap)))<1e-5:
             break
     for side,goal in (("r",right),("l",right+gap)):
         shoulder,hint,wrist,a,b=arms[side]
-        target=ja_arms.project(arms[side],wrists[side]+weight[:,None]*(goal-wrists[side]))
+        target=project(side,wrists[side]+weight[:,None]*(goal-wrists[side]))
         # Reconcile the original elbow plane and the one suggested by
         # the stock wrist. Project this hint onto the two-link solution.
         w, rad = n[side+"hand"], n[side+"radius"]
@@ -278,7 +332,7 @@ def centre_arc(fighter, standard, pose, share):
     return out, float(np.degrees(norm(arc).max()))
 
 
-def compose(fighter,record,spec,*,align=False):
+def compose(fighter,record,spec,*,align=False,local_tip=None):
     name=record["source"]
     first,last=int(record["first"]),int(record["last"])
     path=fighter.paths[name]
@@ -306,16 +360,18 @@ def compose(fighter,record,spec,*,align=False):
     joiner=ja_blend.joiner(fighter)
     aligned=joiner.at_times(src,at)
     support=ja_rank.lerp(fighter.mover.support[first:last+1],at)
-    t=np.linspace(0,1,len(standard))
-    # Preserve exact stock entry/exit. The source dominates the cut between.
-    # The six- and seven-key styles otherwise jump to full influence
-    # almost immediately. Give the entrance and exit three intervals.
-    margin = max(.29, 3 / (len(standard) - 1))
-    share = soft_switch(np.minimum(t, 1 - t) / margin)
+    anchor = record.get("anchor", False)
+    limit = record.get("limit_bend", False)
+    if not isinstance(anchor, bool) or not isinstance(limit, bool):
+        raise ValueError("Invalid grip or edge setting")
+    share = edge_influence(len(standard), anchor)
     aligned, contact = constrain(fighter, standard, aligned, share, support, record["spine"],
-                                 *record.get("guide", (0., 0.)))
+                                 *record.get("guide", (0., 0.)), forward=record.get("forward", 0.),
+                                 local_tip=local_tip, limit_bend=limit)
     if align:
         aligned,_ = centre_arc(fighter,standard,aligned,share)
+    if anchor:
+        aligned[[1, -2]] = standard[[1, -2]]
     if not np.isfinite(aligned).all():
         raise ValueError("Nonfinite pose")
     packed=ghoul2.pack_frames(file.parents,aligned)
@@ -326,7 +382,8 @@ def compose(fighter,record,spec,*,align=False):
         for child in group:
             same[child]=same[child] and same[file.parents[child]]
     packed[:,same]=file.packed[idx][:,same]
-    packed[[0,-1]]=file.packed[idx[[0,-1]]]
+    keep = [0, 1, -2, -1] if anchor else [0, -1]
+    packed[keep] = file.packed[idx[keep]]
     final=fighter.unpacked(packed)
     return packed,final,at+first,contact
 

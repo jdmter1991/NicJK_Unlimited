@@ -85,7 +85,7 @@ function choices(){
     if(candidate){
       const bad=d.rejected.includes(candidate.id);
       if(candidate.eligible)buttons.append(action(yes?"✓ Selected":"Select",()=>decide("select",candidate.id),yes?"chosen":""));
-      else buttons.append(one("small",Object.keys(candidate.mesh?.hits||{}).length?"Study only · blade crosses body":"Study only · needs work"));
+      else buttons.append(one("small",(candidate.mesh?.body||Object.keys(candidate.mesh?.hits||{}).length)?"Study only · saber crosses body":"Study only · needs work"));
       buttons.append(action(bad?"Undo rejection":"Reject",()=>reject(candidate.id),bad?"rejected":""));
     }
   });
@@ -249,6 +249,7 @@ function explain(p){
   if(p.joint){
     const comparisons=[p,ref,...p.candidates].map(q=>q.joint);
     const degrees=k=>comparisons.map(j=>decimal(j[k])+"°");
+    row("Smallest elbow bend, right / left",comparisons.map(j=>decimal(j.right_elbow_min_deg)+"° / "+decimal(j.left_elbow_min_deg)+"°"));
     row("Torso rotation, max",degrees("spine_turn_deg"));
     row("Torso outside JA poses",degrees("spine_off_deg"));
     row("Right wrist outside JA poses",degrees("right_wrist_off_deg"));
@@ -256,14 +257,21 @@ function explain(p){
     row("Entry / exit step difference",comparisons.map(j=>decimal(j.entry_step_delta)+" / "+decimal(j.exit_step_delta)+" u"));
     row("Entry / exit tip direction change",comparisons.map(j=>decimal(j.entry_step_turn_deg)+"° / "+decimal(j.exit_step_turn_deg)+"°"));
     row("JA line / wrist guidance",["Reference","Original export",...p.candidates.map(c=>(c.guide||[0,0]).map(v=>Math.round(100*v)+"%").join(" / "))]);
+    row("Reach guidance at full projection",["Reference","Original export",...p.candidates.map(c=>Math.round(100*(c.forward||0))+"%")]);
+    row("Original keys at each end",["All","Original export",...p.candidates.map(c=>c.anchor?"First two and last two":"First and last")]);
+    row("Maximum arm extension",["JA","Original export",...p.candidates.map(c=>c.limit_bend?"Longer of the two source poses":"JA bone lengths")]);
     row("Torso reference",["JA","Original export",...p.candidates.map(c=>c.spine==="stance"?"JA stance":"Source relative to hips")]);
   }
   if(p.mesh){
     const geometry=[p,ref,...p.candidates].map(q=>q.mesh);
     row("Models touched by blade",geometry.map(m=>Object.keys(m.hits).length+" of "+m.models.length));
-    row("Contact samples by model",geometry.map(m=>{
+    row("Blade crossings by model",geometry.map(m=>{
       const hits=Object.entries(m.hits);
       return hits.length?hits.map(([name,hit])=>name+" "+hit.count+"/"+m.samples).join(" · "):"Clear over "+m.samples+" poses";
+    }));
+    if(p.mesh.grip)row("Hilt crossings outside the hands",geometry.map(m=>{
+      const hits=Object.entries(m.grip);
+      return hits.length?hits.map(([name,hit])=>name+" "+hit.count+"/"+m.samples+" · "+hit.surfaces).join(" / "):"Clear over "+m.samples+" poses";
     }));
   }
   row("Support in source",["JA grip","Existing grip",...p.candidates.map(c=>Math.round(c.supported*100)+"%")]);
@@ -277,7 +285,8 @@ function explain(p){
     note.append(one("summary","How to read the reach and skin tests"));
     note.append(one("p","The forward difference compares tips at the same instant, when JA reaches over 35% of its maximum projection. A negative value means less reach. The sweep and blade tilt can still change who gets hit."));
     const measured=book.saber?"the 40-unit blade from the single_1 emitter":"the span from 4 to 40 units from the hand";
-    note.append(one("p","At each quarter-frame we tested "+measured+" against the posed triangles of "+m.models.join(", ")+". The grip is excluded. A study crossing a tested body cannot be selected. This test omits steering, aim and the blend between attacks."));
+    note.append(one("p","At each quarter-frame we tested "+measured+" against the posed triangles of "+m.models.join(", ")+". Blade crossings prevent selection. This test omits steering, aim and the blend between attacks."));
+    if(m.grip)note.append(one("p","A second check tests the triangles of the hilt against the posed body, omitting the hands. A crossing outside the arms prevents selection. The table also flags contact with forearms or bracers, which occurs even in some stock cuts. This check covers surface crossings, without classifying flush contact or full enclosure."));
     for(const [i,pane] of [p,ref,...p.candidates].entries()){
       const hits=Object.entries(pane.mesh.hits);
       if(hits.length)note.append(one("p",(i===0?p.id:pane.source)+"  ·  "+hits.map(([name,x])=>name+" ("+x.surfaces+")").join(", ")));
@@ -285,7 +294,7 @@ function explain(p){
     facts.append(note);
   }
 
-  facts.append(one("p","Nominal duration divides the number of frames by the stated rate. The game uses integer frame intervals, a shorter timer for attacks and a full return. Tip RMS measures path separation in JA units after timing, compression and quarter-frame sampling. Proximity measures the distance from the blade segment to the head and chest joints. It is a screening measurement. Compare the rendered skin as well. Arm length drift is the largest deviation from neighboring key lengths. The two values compare JA matrix and joint interpolation at quarter-frame intervals. Both use identical poses at the authored keys. For each wrist and the torso, the comparison finds the closest joint orientation in all 35 JA cuts and reports the largest gap across this motion. It describes the difference from JA poses, without setting an anatomical limit. Line and wrist guidance show how much the pose solver steers the blade direction and palm targets toward JA. The hand still has to stay within reach and on the grip. Entry and exit compare how far and in which direction the tip travels over the first and last frame intervals."));
+  facts.append(one("p","Nominal duration divides the number of frames by the stated rate. The game uses integer frame intervals, a shorter timer for attacks and a full return. Tip RMS measures path separation in JA units after timing, compression and quarter-frame sampling. Proximity measures the distance from the blade segment to the head and chest joints. It is a screening measurement. Compare the rendered skin as well. Arm length drift is the largest deviation from neighboring key lengths. The two values compare JA matrix and joint interpolation at quarter-frame intervals. Both use identical poses at the authored keys. For each wrist and the torso, the comparison finds the closest joint orientation in all 35 JA cuts and reports the largest gap across this motion. It describes the difference from JA poses, without setting an anatomical limit. Line and wrist guidance show how much the pose solver steers the blade direction and palm targets toward JA. The hand stays within reach. When enabled, the arm extension limit uses the longer shoulder-to-wrist reach of the two input poses at each key. Zero elbow bend is straight. Reach guidance draws the fitted tip toward JA most strongly in front of the player. Entry and exit compare how far and in which direction the tip travels over the first and last frame intervals."));
   if(p.candidates.length){
     const details=one("details");details.append(one("summary","Source references"));
     for(const c of p.candidates){

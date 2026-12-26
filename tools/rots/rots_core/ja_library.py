@@ -166,8 +166,11 @@ def bundle(inputs, selections, target, *, development):
 
 def identity(key, r, align):
     a, b = r.get("guide", (0., 0.))
-    return "%s/%s/%s-%s/%s/%s/%s/%g-%g/%s" % (
-        key, r["source"], r["first"], r["last"], r["sha256"][:16], ja_select.VERSION, r["spine"], a, b, "arc" if align else "direct")
+    edge = "anchor" if r.get("anchor") else "blend"
+    reach = "paired" if r.get("limit_bend") else "free"
+    return "%s/%s/%s-%s/%s/%s/%s/%g-%g-%g/%s/%s/%s" % (
+        key, r["source"], r["first"], r["last"], r["sha256"][:16], ja_select.VERSION, r["spine"],
+        a, b, r.get("forward", 0.), edge, reach, "arc" if align else "direct")
 
 
 class Assembler:
@@ -175,6 +178,7 @@ class Assembler:
         self.source = source
         self.inputs = inputs
         self.pool = {}
+        self.local_tip = None
 
     def prepare(self, key, reference, align=False):
         if not SWING.fullmatch(key) or reference["slot"] != key:
@@ -186,7 +190,11 @@ class Assembler:
             self.pool[name] = fighter
         fighter = self.pool[name]
         spec = self.inputs.cfg[key]
-        packed, final, at, contact = ja_select.compose(fighter, reference, spec, align=align)
+        if reference.get("forward") and self.local_tip is None:
+            from .ja_emitter import Single, LENGTH
+            bolt = Single(self.inputs.base, fighter.humanoid).local
+            self.local_tip = bolt[:, 3] - LENGTH * bolt[:, 0]
+        packed, final, at, contact = ja_select.compose(fighter, reference, spec, align=align, local_tip=self.local_tip)
         standard = self.inputs.original.final(frames(spec))
         q = ja_select.compare(fighter, standard, final, contact)
         if max(q[k] for k in ("ankle_error", "pelvis_error", "shift_entry", "shift_exit")) > 1e-5:
@@ -196,7 +204,8 @@ class Assembler:
         info = dict(id=identity(key, reference, align), source=reference["source"], body=name,
                     path=reference["path"], sha256=reference["sha256"], slot=key,
                     first=int(reference["first"]), last=int(reference["last"]), align=bool(align), spine=reference["spine"],
-                    guide=reference.get("guide", (0., 0.)),
+                    guide=reference.get("guide", (0., 0.)), forward=reference.get("forward", 0.),
+                    anchor=reference.get("anchor", False), limit_bend=reference.get("limit_bend", False),
                     ticks=[round(float(t), 5) for t in at], sourceMs=round(float(reference["source_ms"]), 2),
                     fullMs=round(float(reference["source_length_ms"]), 2), rate=round(float(reference["rate"]), 3),
                     targetMs=ja_rank.duration(spec), air=float(reference["air"]), measurements=q,

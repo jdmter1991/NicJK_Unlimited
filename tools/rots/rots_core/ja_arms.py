@@ -65,12 +65,18 @@ def elbow_at(shoulder, wrist, hint, a, b):
     return shoulder+proj*along+np.sqrt(np.maximum(a*a-proj**2,0))*safe_unit(pole)
 
 
-def project(arm, where):
+def project(arm, where, limit=None):
     """Do not stretch or invert a chain to reach a grip outside its workspace."""
     shoulder, elbow, wrist, a, b = arm
     vec = where-shoulder
     vec = np.where(length(vec) < 1e-9,wrist-shoulder,vec)
-    return shoulder+safe_unit(vec)*np.clip(length(vec),abs(a-b)+1e-6,a+b-1e-6)
+    projected = safe_unit(vec) * np.clip(length(vec), abs(a-b)+1e-6, a+b-1e-6)
+    if limit is not None:
+        if np.shape(limit) != (len(where), 1) or not np.isfinite(limit).all():
+            raise ValueError("Invalid arm reach limits")
+        furthest = np.maximum(abs(a-b)+1e-6, limit)
+        projected *= np.minimum(1., furthest / np.maximum(length(projected), 1e-10))
+    return shoulder + projected
 
 
 def support_weight(left, primary, axis, spacing, radius):

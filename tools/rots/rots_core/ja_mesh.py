@@ -93,7 +93,46 @@ def intersect(origin, axis, vertices, triangles, near=4.0, far=40.0):
     return frame, face, length[frame, face]
 
 
-def geometry(clip, model):
+def hilt_triangles(saber):
+    return np.concatenate([p.places[p.triangles] for _, _, _, p in saber.parts])
+
+
+def pierced(edges, faces):
+    """Match batches of triangles and test their three edges, in one direction."""
+    p = edges
+    direction = np.roll(p, -1, axis=1) - p
+    a, b, c = np.split(faces, 3, axis=1)
+    u, v, w = b - a, c - a, p - a
+    normal = np.cross(direction, v)
+    cross = np.cross(w, u)
+    dot = lambda x, y: (x * y).sum(-1)
+    det = dot(u, normal)
+    scale = np.divide(1., det, out=np.zeros_like(det), where=np.abs(det) > 1e-8)
+    x, y, d = (dot(w, normal) * scale, dot(direction, cross) * scale, dot(v, cross) * scale)
+    return ((x >= 0.) & (y >= 0.) & (x + y <= 1.) & (d > 1e-6) & (d < 1. - 1e-6)).any(axis=1)
+
+
+def hilt_test(poses, vertices, triangles, surfaces, grip, ids=None):
+    """Work in the rigid hilt's frame. Discard separated boxes first."""
+    where = (vertices - poses[:, None, :, 3]) @ poses[..., :3]
+    low, high = grip.min(1), grip.max(1)
+    lo, hi = low.min(0), high.max(0)
+    if ids is None:
+        ids = np.flatnonzero([not str(s).startswith(("r_hand", "l_hand")) for s in surfaces])
+    candidates = where[:, triangles[ids]]
+    lower, upper = candidates.min(2), candidates.max(2)
+    frames, parts = np.nonzero(((lower <= hi) & (upper >= lo)).all(-1))
+    if not len(frames):
+        return []
+    faces = candidates[frames, parts]
+    a, b = np.nonzero(((lower[frames, parts, None] <= high) & (upper[frames, parts, None] >= low)).all(-1))
+    if not len(a):
+        return []
+    mask = pierced(faces[a], grip[b]) | pierced(grip[b], faces[a])
+    return sorted({(int(frames[i]), str(surfaces[ids[parts[i]]])) for i in a[mask]})
+
+
+def geometry(clip, model, grip=None):
     # The material file includes the exact same lifted poses as the browser.
     apply, triangles, surfaces, _ = model
     matrices = clip["matrices"]
@@ -101,14 +140,28 @@ def geometry(clip, model):
     near = 0. if "emitter" in clip else 4.
     if matrices.shape[1:] != (53, 3, 4) or blade.shape != (len(matrices), 3, 4):
         raise ValueError("Unexpected JA review dimensions")
-    hits = []
+    hits, touches = [], []
+    ids = None
+    if grip is not None:
+        if "emitter" not in clip:
+            raise ValueError("A matched emitter is required to test the grip")
+        ids = np.flatnonzero([not str(s).startswith(("r_hand", "l_hand")) for s in surfaces])
     min_axis = float(np.min(np.linalg.norm(blade[:, :, 2], axis=-1)))
     for start in range(0, len(matrices), 20):
         span = slice(start, start + 20)
-        ix, iy, distance = intersect(blade[span, :, 3], blade[span, :, 2],
-                                     apply(matrices[span]), triangles, near=near)
+        vertices = apply(matrices[span])
+        ix, iy, distance = intersect(blade[span, :, 3], blade[span, :, 2], vertices, triangles, near=near)
+        if grip is not None:
+            poses = clip["weapon"][span]
+            touches.extend((start + i, region) for i, region in
+                           hilt_test(poses, vertices, triangles, surfaces, grip, ids))
         hits.extend((start + int(i), str(surfaces[j]), round(float(d), 3)) for i, j, d in zip(ix, iy, distance))
-    return dict(samples=len(matrices), min_axis=round(min_axis, 6), hits=len(hits),
+    hilt = {}
+    if grip is not None:
+        hilt = dict(hilt_samples=len({i for i, _ in touches}),
+                    hilt_surfaces=" ".join(sorted({s for _, s in touches})),
+                    hilt_crossings=json.dumps(touches, separators=(",", ":")))
+    return dict(samples=len(matrices), min_axis=round(min_axis, 6), hits=len(hits), **hilt,
                 hit_samples=len({i for i, _, _ in hits}),
                 min_distance=min((d for _, _, d in hits), default=None),
                 max_distance=max((d for _, _, d in hits), default=None),
@@ -117,6 +170,13 @@ def geometry(clip, model):
 
 
 def report(base, catalog, clips, names):
+    grip = None
+    if catalog.get("saber"):
+        from .ja_emitter import Single
+        saber = Single(base, base.humanoid())
+        if saber.info != catalog["saber"]:
+            raise ValueError("Use the matching hilt and player model")
+        grip = hilt_triangles(saber)
     models = {n: skin(base, n) for n in names}
     for model in models.values():
         for hand, tag in model[3].items():
@@ -129,7 +189,7 @@ def report(base, catalog, clips, names):
         for kind, asset in options:
             clip = decode(clips[asset])
             for name, model in models.items():
-                yield dict(slot=key, role=kind, id=asset, model=name, **geometry(clip, model))
+                yield dict(slot=key, role=kind, id=asset, model=name, **geometry(clip, model, grip))
 
 
 def main():

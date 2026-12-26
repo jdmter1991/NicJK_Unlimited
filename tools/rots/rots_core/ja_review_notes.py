@@ -38,6 +38,9 @@ def describe(s):
                    passage_ms=c["sourceMs"], full_ms=c["fullMs"], normalized_ms=c["targetMs"],
                    rate=c["rate"], control_ticks=json.dumps(c["ticks"]), spine=c["spine"],
                    aim_fraction=c["guide"][0], wrist_fraction=c["guide"][1],
+                   forward_fraction=c.get("forward", 0.), limit_bend=c.get("limit_bend", False),
+                   stock_keys_at_each_end=2 if c.get("anchor") else 1,
+                   minimum_elbow_r=j["right_elbow_min_deg"], minimum_elbow_l=j["left_elbow_min_deg"],
                    source_travel_removed=c["rootRemoved"], source_air=c["air"], support=c["supported"],
                    pelvis_error=q["pelvis_error"], ankle_error=q["ankle_error"], palm_error=q["hand_error"],
                    support_error=q["support_error"], arm_drift=c["sampling"]["joint_arm"],
@@ -47,6 +50,7 @@ def describe(s):
                    peak_ja=b["reach_ja"], peak_fitted=b["reach_new"], min_lead=b["front_min_lead"],
                    max_lead=b["front_max_lead"], tilt_rms=b["orientation_deg"],
                    body_tests=len(m["models"]), touches=json.dumps(m["hits"], sort_keys=True),
+                   grip_crossings=json.dumps(m.get("grip", {}), sort_keys=True),
                    packed_sha256=c["packedSha256"])
 
 
