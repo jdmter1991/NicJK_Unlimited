@@ -116,7 +116,8 @@ function serverPaths(p,initial=false){
     select.replaceChildren();
     for(const [j,test] of cases.entries()){
       const side=test.left===0?"center":Math.abs(test.left)+" "+(test.left>0?"left":"right");
-      const option=one("option","Test "+test.trial+" · "+test.forward+" forward · "+side);
+      const defense=["unguarded","auto defense","block input","counterattack"][test.guard];
+      const option=one("option","Test "+test.trial+" · "+test.forward+" forward · "+side+(defense?" · "+defense:""));
       option.value=String(j);select.append(option);
     }
     select.disabled=cases.length<2;
@@ -134,7 +135,7 @@ function serverPaths(p,initial=false){
     s.readout.className="measured"+(s.recorded?"":" absent");
     if(s.recorded){
       const r=s.recorded;
-      const label=r.first==null?"No damage":"First damage "+r.first+" ms";
+      const label=r.first==null?"No damage":r.damage+" damage · first at "+r.first+" ms";
       s.readout.textContent=label+" · "+r.points.length+" blade samples";
     }else s.readout.textContent="No matching server capture";
     if(s.bounds){

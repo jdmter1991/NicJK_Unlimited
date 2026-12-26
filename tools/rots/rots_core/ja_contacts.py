@@ -115,6 +115,22 @@ def capture(row, poses, limit):
                 recovery=int(row["ready_ms"]) if row["ready_ms"] else None)
 
 
+def group_capture(encounters, case):
+    """Overlay studies only if control name, setup and full control agree."""
+    for known in encounters:
+        if any(known[k] != case[k] for k in ("trial", "forward", "left", "target", "guard", "control")):
+            continue
+        tests = case["paths"]
+        base = known["paths"]
+        if base["ja"] != tests["ja"]:
+            raise ValueError("Control differs across repeats of the same encounter")
+        if any(base[k] != tests[k] for k in base.keys() & tests.keys()):
+            raise ValueError("Repeated study differs for matching poses in the same encounter")
+        base.update(tests)
+        return
+    encounters.append(case)
+
+
 def compare(catalog, base, runs, comparisons):
     files = ja_emitter.Single(base, base.humanoid()).info
     if catalog.get("saber") != files:
@@ -176,8 +192,12 @@ def compare(catalog, base, runs, comparisons):
                     paths[take] = read
             if "ja" not in paths:
                 continue
-            case = dict(trial=trial, forward=dx, left=dy, target=weapon, paths=paths)
-            traces[slot_name].append(case)
+            guards = {int(routes[n][key].get("guard", -1)) for n in (control, study)}
+            if len(guards) != 1 or not guards.issubset({-1, 0, 1, 2, 3}):
+                raise ValueError("Different or unknown defensive setups")
+            case = dict(trial=trial, forward=dx, left=dy, target=weapon, paths=paths,
+                        control=control, guard=guards.pop())
+            group_capture(traces[slot_name], case)
         audit.append(dict(control=control, study=study, pack=types[study][2],
                           samples=digest(folder / "blade-poses.csv"), cases=digest(folder / "styles.csv")))
     # Prefer the same distances across panes. Show differences before matches.

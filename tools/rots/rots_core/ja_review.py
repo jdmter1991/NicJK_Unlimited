@@ -435,7 +435,31 @@ def measure_geometry(base, catalog, data, folder):
     return trials
 
 
-def export_catalog(source, inputs, folder, output):
+def alternative_trials(catalog, cache):
+    """Use only the second reviewed option on top of the untouched JA prefix.
+
+    Keep unavailable slots on the stock path. Never promote a rejected take
+    or convert an experimental choice into a decision.
+    """
+    alternatives = {}
+    for slot in catalog["slots"]:
+        choices = slot["candidates"]
+        if len(choices) > 2:
+            raise ValueError("A separate trial pack is required for a third candidate")
+        if len(choices) < 2 or choices[1]["eligible"] is not True:
+            continue
+        key = slot["id"]
+        record = choices[1]
+        name = record["id"]
+        packed = cache[name]
+        if (key in alternatives or not SWING.fullmatch(key) or choices[0]["id"] == name
+                or sha(packed.astype("<u2").tobytes()) != record["packedSha256"]):
+            raise ValueError("Invalid alternate study for " + key)
+        alternatives[key] = (name, packed)
+    return alternatives
+
+
+def export_catalog(source, inputs, folder, output, *, alternatives=False):
     output.mkdir(exist_ok=True, parents=True)
     assembler = Assembler(source, inputs)
     model = ja.Fighter(source, inputs.base, "anakin", fit_arms=True)
@@ -475,6 +499,12 @@ def export_catalog(source, inputs, folder, output):
     (output / "material.json").write_text(json.dumps(material, separators=(",", ":")), encoding="utf-8")
     print("isolated development pack", len(dev), "trials", flush=True)
     bundle(inputs, dev, output / "zzz_ja_select_v1_development.pk3", development=True)
+    if alternatives:
+        other = alternative_trials(catalog, cache)
+        if other:
+            print("isolated alternate pack", len(other), "trials", flush=True)
+            bundle(inputs, other, output / "alternatives" / "zzz_ja_select_v1_alternatives.pk3",
+                   development=True)
     return catalog, material
 
 
@@ -485,14 +515,19 @@ def main():
     parser.add_argument("--cache")
     parser.add_argument("--page-only", action="store_true")
     parser.add_argument("--assets-only", action="store_true")
+    parser.add_argument("--alternatives", action="store_true",
+                        help="also export a separate development pack for the second candidates")
     args = parser.parse_args()
+    if args.page_only and args.alternatives:
+        parser.error("--alternatives requires rebuilding the poses")
     if args.page_only:
         get = lambda key: json.loads((args.output / (key + ".json")).read_text(encoding="utf-8"))
         catalog, material = get("catalog"), get("material")
     else:
         source, base = Game(str(args.extracted), args.cache), ja.JaBase(str(args.base))
         try:
-            catalog, material = export_catalog(source, Inputs(base, args.mod), args.rank, args.output)
+            catalog, material = export_catalog(source, Inputs(base, args.mod), args.rank, args.output,
+                                               alternatives=args.alternatives)
         finally:
             source.close()
             base.close()

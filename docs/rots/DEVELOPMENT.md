@@ -259,3 +259,31 @@ The command comparison reads contiguous held key pairs on each unopposed axis in
 On a private server, the two clients using the 5% simulated drop setting showed a largest gap of 31.03 and 22.18 u between local player state at display time and server position at the same command. Anakin was still idle during a server hit reaction and Obi-Wan was still guarding during a parry reaction. Largest first-acknowledgement position errors were 2.64 and 19.99 u. Different body sizes, build and server rate also varied. The measurements describe transient discrepancies. They cannot isolate the effect of loss. The single-client control matched all 1,657 play acknowledgements and 4,967 displayed samples. Treat short windows around forced placement separately. See `prediction_probe.py`.
 
 The isolated Anakin capture used the game's fallback hilt. Of 41 active samples, 10 landed on collision ticks and 23 had two active neighbors. The per-endpoint probe now separates sideways offset, axial overrun and distance outside the rounded capsule. A fast sweep's estimated chord, including scripted width and length, left the visible tip up to 18.11 u outside. This measurement is independent of the discrete victim test. Preserve the authored capsule. Remeasure with the configured Plasma hilt before making a comparison for the installed model.
+
+
+## Two development packs per review
+
+A review can test both proposed cuts against the same JA control. Run the existing
+`python -m rots_core.ja_review` command with `--alternatives` in a fresh directory.
+The primary pack still takes the first study only if eligible. The second pack
+under `alternatives/` contains eligible second choices only. Neither pack is
+a selection manifest. Use one pack at a time in a separate test directory.
+An excluded or absent choice retains the stock motion. The primary export,
+the second export and the decision file have separate paths.
+
+Use `tests/rots/style_probe.py` on captures with the same input sequence and
+test geometry. Pass `--compare REPORT CONTROL PRIMARY` and
+`--compare REPORT CONTROL SECOND` in one call to `rots_core.ja_contacts`.
+The review joins the recorded traces by slot, control run, trial, position,
+weapon and defense. It requires the complete control capture to agree.
+A first hit and a recorded blade pose can come from different server times.
+Damage is the observed result of the encounter, including idle contact, and
+the preview never substitutes it for a precise collision point.
+
+The retargeting viewer decoded all 6,300 samples of 35 paired comparisons.
+The comparison reader reproduced the previous 14-slot run and retained 21
+encounters when that same report was supplied twice. The missed yellow
+rising cut still reads 24 versus 0 damage in that earlier build. Direct live
+comparison of the new alternate packs is pending. No candidate has been
+approved or installed. Separate stock runs against the OpenJK MP comparison
+also agreed on all 28 additional rear, side and timing cases at a 25 ms step.
