@@ -48,6 +48,26 @@ class Support(unittest.TestCase):
         self.assertEqual(len(ja_gait.contacts(cycle)), 2)
         self.assertEqual(ja_gait.contacts(cycle * .1), [])
 
+    def test_repeated_landings_are_not_alternating_steps(self):
+        low = np.array([[1., 0., 11., 32., 19., 2., 2., 11., 27., 14., 2., 2.],
+                        [0., 0., 7., 27., 14., 0., 0., 10., 23., 11., 0., 0.]])
+        old = [(1, "footstep_l"), (5, "footstep_r"), (10, "footstep_r")]
+        self.assertEqual(overlay.gait_cues(low, old, True), (old, "preserve landings"))
+        for previous, physics in [(old, False), ([], True), ([(3, "footstep_l")], True)]:
+            with self.assertRaises(ValueError):
+                overlay.gait_cues(low, previous, physics)
+        with self.assertRaises(ValueError):
+            overlay.gait_cues(np.zeros_like(low), old, True)
+
+    def test_high_both_foot_landing_keeps_its_original_cues(self):
+        low = self.low.copy()
+        low[:, 2] += 36.
+        cues = [(0, "footstep_l"), (4, "footstep_r"), (5, "footstep_r")]
+        self.assertEqual(overlay.gait_cues(low, cues, True), (cues, "preserve landings"))
+        self.assertEqual(overlay.gait_cues(self.low, cues, True)[1], "plant")
+        with self.assertRaises(ValueError):
+            overlay.gait_cues(low, [(2, "footstep_r")], True)
+
     def test_aliases_are_read_by_frame_number(self):
         names = ("BOTH_WALK1", "BOTH_WALKBACK1")
         text = "LOWEREVENTS\n{\n" + "\n".join(

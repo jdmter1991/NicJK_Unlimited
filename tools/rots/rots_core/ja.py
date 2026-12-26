@@ -352,7 +352,12 @@ def animation_events(text, fighter, pieces, stock, counts={}):
 
     def steps(entry, clip, first, end):
         if entry.get('steps') and entry.get('loop') and not fighter.own_joints:
-            return ja_gait.contacts(ja_gait.feet(fighter.humanoid.file, clip.final[first:end + 1]))
+            low = ja_gait.feet(fighter.humanoid.file, clip.final[first:end + 1])
+            if entry.get('physics') and ja_gait.high_leap(low):
+                # Yoda's converted approach and retreat are a series of jumps.
+                # Preserve actual landings, including two on the same foot.
+                return footsteps(fighter, clip, first, end, True)
+            return ja_gait.contacts(low)
         # Shared walk cycles above key both directions to one physical frame.
         # Other mappings, including reversed landings, retain playback order.
         found = footsteps(fighter, clip, first, end, entry.get('loop'))

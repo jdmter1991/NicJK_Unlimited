@@ -287,3 +287,60 @@ rising cut still reads 24 versus 0 damage in that earlier build. Direct live
 comparison of the new alternate packs is pending. No candidate has been
 approved or installed. Separate stock runs against the OpenJK MP comparison
 also agreed on all 28 additional rear, side and timing cases at a 25 ms step.
+
+
+## Follow-up coverage, overhead fit and gait checks
+
+The report now checks the 245 individual requests, including all 30 fresh
+Strong inputs that return to ready. The remaining requests take 191 bridges
+and 24 direct links. A check for 30 direct links had survived from the
+earlier catalog that incorrectly let every Strong pair chain. The revised
+report ran on all 35 slots and wrote 46 proposal or stock rows. Both the
+conversion suite with local game data (397 tests) and the combat analysis
+suite (74 tests with the paired scene work in the development checkout)
+passed. The conversion run includes the eight new route and garment tests,
+six alternate pack checks and eight stride checks.
+
+The Reborn waist flap touches the pommel at sample 36 of the yellow overhead.
+JA and both proposals have the exact same 53 matrices, hilt and emitter at
+that authored key. The report retains this garment contact. Only that kind
+of exact stock repeat on a key is exempt from the body test. A changed
+matrix, another surface, an interpolated crossing or a blade crossing still
+blocks the candidate. The earlier red Vader study touched the same garment
+at nine changed samples. The revised pose uses 0.50 wrist and 0.80 forward
+guidance. On all six bodies the new study had no blade or non-arm hilt
+crossings. Desann still has forearm contact, also seen on stock. The
+largest reach shortfall fell from 8.81 to 7.08 units and the tip RMS
+difference from 4.26 to 3.34. These are geometry observations. The live
+outcome remains unconfirmed. Keep testing both candidates and the JA control.
+
+For converted locomotion, keep the supplied landing cues during the large
+Yoda leaps after verifying actual support at the cues. The alternating foot
+search is for walking and running cycles. Apply reversal to authored
+non-gait events as before. Full overlay validation is a separate step.
+
+The optional native Grievous stride study is available from the conversion
+directory. Supply the original extracted files, the matched v3 native joint
+archive and the supplied character model archive. Use an empty output
+directory. Only `--experiment` requests a new PK3.
+
+```text
+python -m rots_core.native_stride EXTRACTED JOINTS_PK3 MODELS_PK3 OUTPUT --cache CACHE
+```
+
+The corrected cycle changes 11 of 21 keys, only at the two hip, knee and
+ankle chains. Actual packed keys must match the source before fitting.
+Both ends, times and root travel remain unchanged. Over 40 intervals at 60 Hz
+the summed horizontal displacement of the same low foot material on both
+feet fell from 89.05 to 14.94 units at the 0.5-unit cutoff. This includes
+intervals moved above the threshold. It is not a reduction in root motion.
+The viewer permits inspection of raw distances as well as floor height.
+The peak ankle target shift is 1.85 units or less, and the maximum measured
+ankle packing error is below 0.012. The exporter rejects other clips and
+skeletons. No change was applied to the installed native pack.
+
+The server profiling reader now matches each numbered frame and all eight
+timing columns to the CSV, including negative renderer contributions.
+An SVPROF line with the words “per frame” is a summary. Rechecking the
+earlier 16 matches gave 19,920 identical frames. The first detailed 24-bot
+run also has 1,040 matched frames and six distinct profile windows.

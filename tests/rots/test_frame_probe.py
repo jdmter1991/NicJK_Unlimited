@@ -1,6 +1,6 @@
 import unittest
 
-from frame_probe import detail, frame_summary
+from frame_probe import detail, engine_frames, frame_summary
 
 
 class FrameCounters(unittest.TestCase):
@@ -14,6 +14,20 @@ class FrameCounters(unittest.TestCase):
     def test_missing_frame(self):
         with self.assertRaises(ValueError):
             frame_summary([dict(frame=4), dict(frame=6)])
+
+    def test_profile_summary_is_not_a_numbered_frame(self):
+        text = """
+SVPROF cm per frame: leaf visits 2085.0
+frame:307 all: 9 sv: 2 ev: 1234 cl: -1 gm: 3 rf: 4 bk: 2
+"""
+        data, = engine_frames(text)
+        self.assertEqual((data['frame'], data['sv_inclusive'], data['cl_inclusive']), (307, 5, 5))
+
+    def test_truncated_or_duplicated_line(self):
+        line = "frame:307 all: 9 sv: 2 ev: 1234 cl: -1 gm: 3 rf: 4 bk: 2"
+        for text in (line[:-3], line + ' ' + line):
+            with self.assertRaises(ValueError):
+                list(engine_frames(text))
 
     def test_profile_windows(self):
         text = """

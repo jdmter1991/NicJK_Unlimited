@@ -79,6 +79,11 @@ def contacts(low):
     return sorted(steps)
 
 
+def high_leap(low):
+    """Both soles rise past the JA player origin, unlike a running stride."""
+    return np.max(np.min(low, axis=0)) > FLOOR
+
+
 def center_walk(fighter, clip):
     """Remove only a persistent vertical bias, never the rise of each step."""
     low = ja_floor.soles(fighter, clip.final)

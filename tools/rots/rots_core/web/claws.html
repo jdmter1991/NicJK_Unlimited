@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NicJK · Grievous stride study</title>
+<style>
+:root{color-scheme:dark;--bg:#0e151d;--paper:#14212c;--rule:#304454;--text:#edf5f8;--dim:#b3c5d3;--accent:#ffd47d;--done:#8fe0c8}
+*{box-sizing:border-box}html{background:var(--bg);color:var(--text);font:16px/1.53 "Segoe UI",sans-serif}body{max-width:1170px;padding:34px 34px 46px;margin:auto}a{color:#a7dafa;text-decoration-thickness:1px;text-underline-offset:.2em}a:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset:3px}a:hover{color:white}header,footer,.shelf,.row{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}header{font-weight:600;letter-spacing:.11em;text-transform:uppercase;font-size:12px;border-bottom:1px solid var(--rule);padding-bottom:18px}header b{color:var(--accent);border-left:24px solid var(--accent);padding-left:12px;line-height:1}header time,small,footer{color:var(--dim)}h1,h2,h3,p{margin:0}h1{font-size:clamp(29px,4.2vw,48px);letter-spacing:-.03em;line-height:1.16;max-width:850px;margin:29px 0 15px}p{color:var(--dim);margin:.55em 0;max-width:85ch}strong{color:var(--text)}.lead{font-size:18px;color:#d9e6ef;max-width:85ch}
+nav{display:flex;gap:9px;flex-wrap:wrap;margin:19px 0 26px}.link{display:inline-block;text-decoration:none;background:#20384a;color:#cae9ff;padding:10px 15px;border-radius:6px;line-height:1.4;font-weight:600}.link:hover{background:#2c4e65}.link.first{color:#172130;background:var(--accent)}.link.first:hover{background:#ffe5ad}
+.stages{display:grid;grid-template-columns:repeat(3,1fr);background:var(--paper);border:1px solid var(--rule);border-radius:8px;overflow:hidden}.stages div{padding:18px 22px 15px;border-top:3px solid #597083}.stages div+div{border-left:1px solid var(--rule)}.stages div:first-child{border-top-color:var(--done)}.stages .now{border-top-color:var(--accent);background:#1b2935}.stages h3{font-size:17px;margin-top:3px}.stages span,.label{font-size:12px;letter-spacing:.105em;text-transform:uppercase;color:#b1c2cf;font-weight:700}.stages p{font-size:15px}.stages div:first-child span,.yes{color:var(--done)}.stages .now span,.next{color:var(--accent)}
+h2{font-size:22px;font-weight:650;margin:31px 0 9px}h3{font-size:17px}.rows{border-bottom:1px solid var(--rule)}article{display:grid;grid-template-columns:155px 1fr 240px;gap:24px;align-items:start;padding:17px 0;border-top:1px solid var(--rule)}article p{font-size:15px;margin:4px 0}.links{display:flex;flex-direction:column;gap:6px;font-size:14px;padding-top:1px}.label{margin-top:3px}code{font:95% Consolas,monospace;overflow-wrap:anywhere}details{border-bottom:1px solid var(--rule);margin-top:10px}summary{cursor:pointer;padding:11px 0 13px;color:#c5e1ef}img{width:100%;height:auto;display:block;margin:10px auto 16px}.shelf{align-items:flex-start;justify-content:flex-start;gap:12px 24px}footer{font-size:13px;border-top:1px solid var(--rule);margin-top:23px;padding-top:16px}
+@media(max-width:900px){article{grid-template-columns:1fr 200px;gap:6px 25px}.label{grid-column:span 2}.stages div{padding:14px 12px}.stages h3{font-size:16px}}
+@media(max-width:690px){body{padding:21px 17px}.stages,article{display:block}.stages div+div{border-left:none}.stages div{padding:14px 16px}.links{flex-direction:row;flex-wrap:wrap;gap:8px 18px;margin-top:10px}.lead{font-size:16px}.label{margin-bottom:5px}.link{font-size:15px}.shelf{gap:10px 16px}h2{margin-top:25px}nav{margin-bottom:20px}}
+
+body{max-width:1370px;padding-top:20px}h1{font-size:clamp(25px,3vw,38px);margin:18px 0 8px}p{margin:8px 0}.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+figure{margin:0;background:#212429;border:1px solid var(--rule);border-radius:8px;overflow:hidden}canvas{width:100%;height:clamp(265px,28vw,427px);display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+figcaption{padding:10px 15px;display:flex;flex-wrap:wrap;justify-content:space-between;font-size:15px;gap:6px;border-bottom:1px solid var(--rule);background:#192a37}output{font-variant-numeric:tabular-nums}figcaption b{color:var(--accent)}figure+figure b{color:var(--done)}
+button,select{font:inherit;font-weight:600;cursor:pointer;background:#213749;color:var(--text);border:1px solid #40627a;padding:6px 12px;border-radius:6px}button:hover,select:hover{background:#35556b}button:first-child{background:var(--accent);color:#101921}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:17px 0 12px}#state{margin-left:auto;font-size:14px}
+.rail{display:flex;gap:10px;align-items:center;padding:12px 0}input[type=range]{width:100%;height:25px;accent-color:var(--accent);margin:0}
+em{color:#ff9797;font-style:normal}.measures{display:flex;flex-wrap:wrap;justify-content:space-between;padding:10px 15px;gap:6px;color:#c4d6e0;font-size:14px;background:#14212c;border-top:1px solid var(--rule)}
+.rub{color:var(--accent)}.free{color:var(--done)}details{border-top:1px solid var(--rule);margin-top:22px;padding-top:15px}summary{cursor:pointer;color:#a7dafa}table{border-collapse:collapse;min-width:100%;font-size:14px;margin:7px 0}td,th{padding:8px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--rule)}td:first-child,th:first-child{text-align:left}
+@media(max-width:750px){body{padding:14px}.compare{grid-template-columns:1fr}canvas{height:clamp(184px,52vw,280px)}.bar{gap:5px;margin:12px 0 9px}button,select{font-size:14px;padding:5px 8px}#state{margin-left:0}figcaption,.measures{padding:6px 10px;font-size:13px}.rail{padding:6px 0}header{font-size:11px}}
+</style></head>
+<body><header><b>NicJK / ROTS</b><time>Native rig · Isolated stride trial</time></header>
+<h1>Does the trailing claw clear the floor?</h1>
+<p>Compare the same Grievous stride with a small lift during the leg swing. Both bodies travel the same distance at the same speed. <em>Pink shows mesh below the floor.</em></p>
+<div class="bar"><button id="go">Play</button>
+<select aria-label="Playback speed" id="speed"><option value=".1">0.1×</option><option value=".25" selected>0.25×</option><option value=".5">0.5×</option><option value="1">1×</option></select>
+<button id="left">Left foot</button><button id="right">Right foot</button><button id="full">Full rig</button><button id="front">Front</button>
+<label><input id="bones" type="checkbox"> Skeleton</label><output id="state">Loading model…</output></div>
+<div class="compare">
+<figure><figcaption><b>Original conversion</b><output id="height0"></output></figcaption><canvas id="v0"></canvas><div class="measures"><output id="d0"></output><output id="s0"></output></div></figure>
+<figure><figcaption><b>Clearance trial</b><output id="height1"></output></figcaption><canvas id="v1"></canvas><div class="measures"><output id="d1"></output><output id="s1"></output></div></figure>
+</div>
+<div class="rail"><button id="prev" aria-label="Previous tick">−1</button><input id="tick" type="range" min="0" max="40" value="18" aria-label="60 Hz simulation tick"><button id="next" aria-label="Next tick">+1</button></div>
+<p id="note">Drag either view to orbit. Use the wheel to zoom, or Shift and drag to pan. Grid spacing is five game units.</p>
+<details><summary>How to read this trial</summary>
+<p>Both panes use the same supplied native rig, visible skin and root path. The viewer omits weapons and cloth simulation to isolate foot motion. Poses are sampled on 41 ticks from 21 stored keys over a 40-tick stride. The clock stays at 60 Hz. Play speed changes the visualization only.</p>
+<p>The trial changes three joints per leg at selected keys. It leaves the pelvis, upper body, weapon bones and both loop endpoints intact. The support leg must stay near the ground while the opposite foot lifts. This version is a private study, with no change to the installed library or the combat resolver.</p>
+<p>The header shows signed clearance of the selected foot’s lowest vertex. Motion is the horizontal travel of the same low material across adjacent samples, averaged over vertices within 0.3 units of the lowest shared height. A foot can move quickly through the air without sliding. This table counts both feet only where a common point stays below the chosen height at both ends of a tick.</p>
+<div style="overflow:auto"><table id="sensitivity"></table></div></details>
+<script id="body" type="application/json">/*PAYLOAD*/</script><script>
+/*VIEW*/
+/*APP*/
+</script></body></html>

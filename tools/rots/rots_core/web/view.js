@@ -20,7 +20,7 @@ precision highp float; precision highp sampler2D;
 layout(location=0) in vec3 place; layout(location=1) in vec3 normal; layout(location=2) in vec2 uv;
 layout(location=3) in uvec4 bones; layout(location=4) in vec4 weights;
 uniform sampler2D poses; uniform float frame, part, posed; uniform mat4 camera;
-out vec3 n; out vec2 t;
+out vec3 n; out vec2 t; out float height;
 mat4x3 bone(uint b, float f) {
   int x = int(b) * 3, y = int(f);
   vec4 r0 = texelFetch(poses, ivec2(x, y), 0), r1 = texelFetch(poses, ivec2(x + 1, y), 0), r2 = texelFetch(poses, ivec2(x + 2, y), 0);
@@ -33,16 +33,17 @@ void main() {
     for (int i = 0; i < 4; i++) m += weights[i] * (bone(bones[i], frame) * (1.0 - part) + bone(bones[i], frame + 1.0) * part);
     p = m * vec4(place, 1.0); n = m * vec4(normal, 0.0);
   }
-  t = uv; gl_Position = camera * vec4(p, 1.0);
+  height = p.z; t = uv; gl_Position = camera * vec4(p, 1.0);
 }`;
 const MODEL_FS = `#version 300 es
 precision highp float;
-in vec3 n; in vec2 t; uniform sampler2D picture; uniform float plain, cut; uniform vec3 sun; out vec4 colour;
+in vec3 n; in vec2 t; in float height; uniform float markFloor; uniform sampler2D picture; uniform float plain, cut; uniform vec3 sun; out vec4 colour;
 void main() {
   vec4 c = plain > 0.5 ? vec4(0.72, 0.73, 0.76, 1.0) : texture(picture, t);
   if (cut > 0.5 && c.a < 0.5) discard;
   float light = 0.42 + 0.68 * max(dot(normalize(gl_FrontFacing ? -n : n), sun), 0.0);
   colour = vec4(c.rgb * light, 1.0);
+  if (markFloor > 0.5 && height < 0.0) colour.rgb = mix(colour.rgb, vec3(1., .28, .32), .76);
 }`;
 const LINE_VS = `#version 300 es
 layout(location=0) in vec3 place; layout(location=1) in vec3 tint; uniform mat4 camera; out vec3 c;
@@ -85,8 +86,8 @@ function moved(m, at, back) {                        // rows [3, 4] at a place i
 
 export class View {
   // one canvas with one or two figures side by side
-  constructor(canvas) {
-    this.canvas = canvas;
+  constructor(canvas, {manual = false, markFloor = false} = {}) {
+    this.canvas = canvas; this.markFloor = markFloor;
     const gl = this.gl = canvas.getContext('webgl2', {antialias: true});
     if (!gl) throw new Error('This browser has no WebGL 2, so nothing can be shown here.');
     this.model = program(gl, MODEL_VS, MODEL_FS);
@@ -100,7 +101,7 @@ export class View {
     this.time = 0; this.speed = 1; this.playing = true; this.loop = true; this.last = 0; this.onTime = null;
     this._mouse();
     const step = now => { this._tick(now); this.request = requestAnimationFrame(step); };
-    this.request = requestAnimationFrame(step);
+    this.request = manual ? null : requestAnimationFrame(step);
   }
 
   _mouse() {
@@ -156,6 +157,7 @@ export class View {
         gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image); gl.generateMipmap(gl.TEXTURE_2D);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        if (this.request === null) this.draw();
       };
       image.src = picture(p.texture);
     }
@@ -264,7 +266,12 @@ export class View {
     const camera = this._camera(width, height), two = this.figures.length > 1 && this.figures[1];
     const side = [Math.cos(this.turn) * 32, Math.sin(this.turn) * 32];
     const grid = [];
-    for (let i = -6; i <= 6; i++) for (const [a, b] of [[[i * 16, -96, 0], [i * 16, 96, 0]], [[-96, i * 16, 0], [96, i * 16, 0]]]) grid.push(...a, 0.24, 0.26, 0.3, ...b, 0.24, 0.26, 0.3);
+    const step = this.markFloor ? 5 : 16, count = this.markFloor ? 24 : 6, edge = count * step;
+    for (let i = -count; i <= count; i++) {
+      const p = i * step;
+      for (const [a, b] of [[[p, -edge, 0], [p, edge, 0]], [[-edge, p, 0], [edge, p, 0]]])
+        grid.push(...a, 0.24, 0.26, 0.3, ...b, 0.24, 0.26, 0.3);
+    }
     this._drawLines(grid, camera);
     this.figures.forEach((f, slot) => {
       if (!f) return;
@@ -283,6 +290,7 @@ export class View {
     const gl = this.gl, at = this.model.at, [frame, part] = f.clip ? this._where(f) : [0, 0];
     gl.useProgram(this.model.it); gl.bindVertexArray(f.array);
     gl.uniformMatrix4fv(at.camera, false, camera); gl.uniform3fv(at.sun, this.sun);
+    gl.uniform1f(at.markFloor, this.markFloor ? 1 : 0);
     gl.uniform1f(at.posed, f.clip ? 1 : 0); gl.uniform1f(at.frame, frame); gl.uniform1f(at.part, part);
     gl.uniform1i(at.poses, 1); gl.uniform1i(at.picture, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, f.poses);

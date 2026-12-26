@@ -77,7 +77,7 @@ CHOICES = {
         "TL_BR": (PROPOSE, "One quick Dooku cut with a close blade path and little change of direction. It does not import the surrounding combo.", "dooku_atk_sse", "dooku_atk_fe"),
     },
     3: {
-        "T__B_": (OPTION, "Vader carries the saber through the long red wind-up. Its line is close, but part of the overhead arc still falls short of JA reach.", "vader_atk_se"),
+        "T__B_": (OPTION, "Vader carries the saber through the long red wind-up. The revised grip clears the waist flap and reaches farther. Compare the remaining shortfall against stock.", "vader_atk_se"),
         "_R__L": (OPTION, "Mace swings one-handed. The grip follows the JA palm through the center. Check the hilt by the forearm and the weight of the swing at the red cadence.", "mace_atk_fl"),
         "BL_TR": (OPTION, "The Knight's rising cut stays close to the intended line. Compare the weight of the last wrist turn with the original red attack.", "jedik_atk_fo"),
     },
@@ -115,7 +115,7 @@ FIT = {
     ("BOTH_A5__R__L", "yoda_atk_so3"): fit("pelvis", .50, .50, .50),
     ("BOTH_A5__L__R", "yoda_atk_fo"): fit("pelvis", .50, .25, 0., limit_bend=False),
     ("BOTH_A3__R__L", "mace_atk_fl"): fit("stance", .50, .25, .50, stock_grip=True),
-    ("BOTH_A3_T__B_", "vader_atk_se"): fit("stance", .50, .25, .50, anchor=True, stock_grip=True),
+    ("BOTH_A3_T__B_", "vader_atk_se"): fit("stance", .50, .50, .80, anchor=True, stock_grip=True),
     ("BOTH_A3_BL_TR", "jedik_atk_fo"): fit("pelvis", .50, .25, .50, anchor=True, stock_grip=True),
     ("BOTH_A1_TR_BL", "dooku_atk_se2"): fit("stance", .50, .25, .50),
     ("BOTH_A1__L__R", "dooku_atk_focus_whirlwind"): fit("stance", .50, .25, .50),
@@ -376,7 +376,40 @@ def save_page(output, catalog, material, *, tool="select", name="Saber review.ht
     (output / name).write_text(html, encoding="utf-8")
 
 
-def screen_geometry(catalog, rows, models=ja_mesh.MODELS):
+def stock_garment(clips, stock, sample, tests, controls):
+    """Report only pre-existing flap contacts at identical authored JA poses.
+
+    A stock seam can put the pommel into loose clothing. This test never
+    excuses a blade, another surface or a changed pose on the same frame.
+    """
+    if not clips:
+        return {}
+    crossings = {}
+    for trial, original in zip(tests, controls):
+        if "hips_flaps" not in trial["hilt_surfaces"].split():
+            continue
+        def ticks(row):
+            return {i for i, surface in json.loads(row["hilt_crossings"]) if surface == "hips_flaps"}
+        same = ticks(trial) & ticks(original)
+        if same:
+            crossings[trial["model"]] = same
+    if not crossings:
+        return {}
+    a, b = ja_mesh.decode(clips[stock]), ja_mesh.decode(clips[sample])
+    fields = ("matrices", "weapon", "emitter")
+    count = int(tests[0]["samples"])
+    if any(k not in a or k not in b or a[k].shape != b[k].shape or len(a[k]) != count for k in fields):
+        return {}
+    result = {}
+    for model, times in crossings.items():
+        fixed = [i for i in sorted(times) if 0 <= i < count and i % SUBDIVISIONS == 0
+                 and all(np.array_equal(a[k][i], b[k][i]) for k in fields)]
+        if fixed:
+            result[model] = fixed
+    return result
+
+
+def screen_geometry(catalog, rows, models=ja_mesh.MODELS, *, clips=None):
     """Attach the skin tests to their precise motions before generating any pack."""
     index = {}
     for row in rows:
@@ -401,6 +434,13 @@ def screen_geometry(catalog, rows, models=ja_mesh.MODELS):
                 if any(not 0 <= int(r["hilt_samples"]) <= count or
                        bool(int(r["hilt_samples"])) != bool(r["hilt_surfaces"].split()) for r in tests):
                     raise ValueError("Invalid hilt measurement for " + name)
+                if clips:
+                    for r in tests:
+                        entries = json.loads(r["hilt_crossings"])
+                        if (not all(type(i) is int and 0 <= i < count and part for i, part in entries)
+                                or {part for _, part in entries} != set(r["hilt_surfaces"].split())
+                                or len({i for i, _ in entries}) != int(r["hilt_samples"])):
+                            raise ValueError("Invalid hilt contact list for " + name)
                 touches = {r["model"]: dict(count=int(r["hilt_samples"]), surfaces=r["hilt_surfaces"])
                            for r in tests if int(r["hilt_samples"])}
                 item["mesh"]["grip"] = touches
@@ -408,6 +448,16 @@ def screen_geometry(catalog, rows, models=ja_mesh.MODELS):
                 # contact separately from a handle penetrating head or body.
                 item["mesh"]["body"] = any(not part.startswith(("r_arm", "l_arm"))
                                           for r in tests for part in r["hilt_surfaces"].split())
+                if item is slot:
+                    controls = tests
+                if "eligible" in item and item["mesh"]["body"] and clips:
+                    fixed = stock_garment(clips, "ja/" + key, name, tests, controls)
+                    if fixed:
+                        item["mesh"]["stock_flap"] = fixed
+                        item["mesh"]["body"] = any(
+                            not part.startswith(("r_arm", "l_arm")) and
+                            (part != "hips_flaps" or i not in fixed.get(r["model"], ()))
+                            for r in tests for i, part in json.loads(r["hilt_crossings"]))
             if (hits or item["mesh"].get("body")) and "eligible" in item:
                 item["eligible"] = False
                 item["role"] = REVISE
@@ -423,7 +473,7 @@ def screen_geometry(catalog, rows, models=ja_mesh.MODELS):
 
 def measure_geometry(base, catalog, data, folder):
     rows = list(ja_mesh.report(base, catalog, data, ja_mesh.MODELS))
-    trials = screen_geometry(catalog, rows)
+    trials = screen_geometry(catalog, rows, clips=data)
     status = {c["id"]: c["role"] for slot in catalog["slots"] for c in slot["candidates"]}
     for row in rows:
         row["role"] = status.get(row["id"], row["role"])

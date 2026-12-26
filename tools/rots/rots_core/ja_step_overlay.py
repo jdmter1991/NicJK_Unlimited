@@ -189,6 +189,22 @@ def summarize(steps):
     return " ".join(str(f) + s.rsplit("_", 1)[-1] for f, s in steps)
 
 
+def gait_cues(low, previous, physics):
+    """A landing loop can touch down twice with the same foot."""
+    if physics and ja_gait.high_leap(low):
+        if not previous:
+            raise ValueError("Missing original landing cues")
+        for index, sound in previous:
+            if (sound not in ("footstep_l", "footstep_r") or not 0 <= index < low.shape[1]
+                    or low["lr".index(sound[-1]), index] > ja_floor.HANGS):
+                raise ValueError("Airborne or unknown landing cue")
+        return previous, "preserve landings"
+    steps = ja_gait.contacts(low)
+    if steps:
+        return [(n, "footstep_" + s) for n, s in steps], "plant"
+    raise ValueError(f"No alternating grounded support ({low.min(axis=1)})")
+
+
 def fit_set(base, source, old, exact, folder, name):
     text = exact.read(folder + "animevents.cfg").decode("latin1")
     cfg = ja.read_animations(exact.read(folder + "animation.cfg").decode("latin1"))
@@ -201,7 +217,7 @@ def fit_set(base, source, old, exact, folder, name):
     files, fitted, info = {}, model, {}
     if name == "brute":
         files, fitted, info = brute_loops(base, source, old, folder, data, model, cfg, chosen)
-    chosen_keys, results = {}, []
+    chosen_keys, preserved, results = {}, {}, []
     grouped = {}
     for key in sorted(chosen):
         a, b, loop, fps = cfg[key]
@@ -212,18 +228,22 @@ def fit_set(base, source, old, exact, folder, name):
         low = ja_gait.feet(fitted, fitted.final(slice(a, a+b)))
         before = ja_gait.feet(model, model.final(slice(a, a+b))) if fitted is not model else low
         old_steps = events_in_range(text, cfg, a, b)
-        steps = ja_gait.contacts(low)
-        if not steps:
-            raise ValueError(f"{name} {names} has no alternating grounded support ({low.min(axis=1)})")
+        try:
+            steps, mode = gait_cues(low, old_steps, all(chosen[k].get("physics") for k in names))
+        except ValueError as exc:
+            raise ValueError(f"{name} {names}: {exc}") from exc
         for key in names:
-            chosen_keys[key] = [(n, "footstep_" + s) for n, s in steps]
-        cue_heights = [low["lr".index(s), n] for n, s in steps]
+            if mode == "plant":
+                chosen_keys[key] = steps
+            else:
+                preserved[key] = steps
+        cue_heights = [low["lr".index(s[-1]), n] for n, s in steps]
         results.append(dict(library=name, slots=" ".join(names), first=a, frames=b,
-                            cues_old=summarize(old_steps), cues_new=summarize(chosen_keys[names[0]]),
+                            mode=mode, cues_old=summarize(old_steps), cues_new=summarize(steps),
                             n_old=len(old_steps), n_new=len(steps), before_floor=round(float(before.min()), 4),
                             after_floor=round(float(low.min()), 4), max_at_cue=round(max(cue_heights), 4)))
     replaced = annotate(text, chosen_keys)
-    for key, expected in chosen_keys.items():
+    for key, expected in {**chosen_keys, **preserved}.items():
         if events_in_range(replaced, cfg, *cfg[key][:2]) != expected:
             raise ValueError("Conflicting event placements " + key)
     files["animevents.cfg"] = replaced

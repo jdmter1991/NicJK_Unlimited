@@ -82,6 +82,21 @@ def detail(text):
     return windows
 
 
+def engine_frames(body):
+    """Match com_speeds records. SVPROF also contains the words 'per frame:'."""
+    pattern = re.compile(r'\bframe:(\d+) all:\s*(-?\d+) sv:\s*(-?\d+) ev:\s*(-?\d+) '
+                         r'cl:\s*(-?\d+) gm:\s*(-?\d+) rf:\s*(-?\d+) bk:\s*(-?\d+)')
+    for line in body.splitlines():
+        if not re.search(r'\bframe:\d', line):
+            continue
+        found = pattern.search(line)
+        if not found or len(re.findall(r'\bframe:\d', line)) != 1:
+            raise ValueError('Malformed engine frame record')
+        f, total, sv, event, cl, gm, front, back = map(int, found.groups())
+        yield dict(frame=f, all=total, sv_minus_game=sv, event=event, cl_minus_renderer=cl,
+                   game=gm, front=front, back=back, sv_inclusive=sv+gm, cl_inclusive=cl+front+back)
+
+
 def capture(home):
     spec = json.loads((home/'scenario.json').read_text())
     path = home / 'nicjk'
@@ -98,8 +113,8 @@ def capture(home):
             raise ValueError(f'Wrong player count {status} expected {bots} in {home}')
     data = [{k: int(v) for k,v in row.items()} for row in read(home/'frames.csv')]
     summary = frame_summary(data)
-    if body.count('frame:') != len(data):
-        raise ValueError(f'Differing frame count in {home}')
+    if list(engine_frames(body)) != data:
+        raise ValueError(f'Differing engine frames in {home}')
     count = len(set(r['who'] for r in read(path/'rots_logs/warmup.csv'))) if (path/'rots_logs/warmup.csv').is_file() else 0
     expect = sum(n.startswith('ROTS ') for n in spec['bots'])
     if count != expect:

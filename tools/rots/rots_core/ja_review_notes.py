@@ -55,6 +55,7 @@ def describe(s):
                    max_lead=b["front_max_lead"], tilt_rms=b["orientation_deg"],
                    body_tests=len(m["models"]), touches=json.dumps(m["hits"], sort_keys=True),
                    grip_crossings=json.dumps(m.get("grip", {}), sort_keys=True),
+                   identical_flap_samples=json.dumps(m.get("stock_flap", {}), sort_keys=True),
                    packed_sha256=c["packedSha256"])
 
 
@@ -214,17 +215,37 @@ def annotate(path, book, timing):
     ja_review.save_page(path, book, data)
 
 
+def checked_routes(slots):
+    """Cover every requested direction, including returns that refuse a chain."""
+    expected = {(f"BOTH_A{style}_{first}", f"BOTH_A{style}_{second}")
+                for style in ja_review.STYLES for first in ja_review.DIRECTIONS
+                for second in ja_review.DIRECTIONS}
+    result = []
+    for slot in slots:
+        if "angles" in slot["plan"]:
+            plan = ja_review.paths(slot["style"], slot["id"][8:])
+            if any(slot["plan"][k] != plan[k] for k in ("angles", "choices", "flow")):
+                raise ValueError(f"Unexpected follow-up plan for {slot['id']}")
+        for row in routes(slot):
+            key = row["first"], row["requested"]
+            if key not in expected:
+                raise ValueError(f"Unexpected or repeated transition {key}")
+            expected.remove(key)
+            result.append(row)
+    if expected:
+        raise ValueError("Missing transition requests")
+    return result
+
+
 def export(path, timing=None):
     book = json.loads((path / "catalog.json").read_text(encoding="utf-8-sig"))
     content = {k: v for k, v in book.items() if k != "catalogId"}
     if book["catalogId"] != ja_library.sha(ja_library.as_json(content).encode()):
         raise ValueError("The reviewed catalog has changed")
     proposals = [r for s in book["slots"] for r in describe(s)]
-    transitions = [r for s in book["slots"] for r in routes(s)]
+    transitions = checked_routes(book["slots"])
     if not all(r["decision"] == ja_review.PENDING for r in proposals):
         raise ValueError("Expected the undecided reference catalog")
-    if len(transitions) != 245 or sum(r["bridge"] == "Direct" for r in transitions) != 30:
-        raise ValueError("Check transition coverage")
     table(path / "proposals.csv", proposals)
     table(path / "chains.csv", transitions)
     (path / "Choosing the cuts.md").write_text(notes(book), encoding="utf-8")

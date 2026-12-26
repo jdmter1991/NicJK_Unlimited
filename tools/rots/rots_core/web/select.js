@@ -289,6 +289,10 @@ function explain(p){
       const hits=Object.entries(m.hits);
       return hits.length?hits.map(([name,hit])=>name+" "+hit.count+"/"+m.samples).join(" · "):"Clear over "+m.samples+" poses";
     }));
+    if(geometry.some(m=>m.stock_flap))row("Identical JA garment contact",geometry.map(m=>{
+      if(!m.stock_flap)return "—";
+      return Object.entries(m.stock_flap).map(([name,ids])=>name+" · same hilt and waist flap at key "+ids.map(k=>k/book.subdivisions+1).join(", ")).join(" / ");
+    }));
     if(p.mesh.grip)row("Hilt crossings outside the hands",geometry.map(m=>{
       const hits=Object.entries(m.grip);
       return hits.length?hits.map(([name,hit])=>name+" "+hit.count+"/"+m.samples+" · "+hit.surfaces).join(" / "):"Clear over "+m.samples+" poses";
@@ -306,7 +310,7 @@ function explain(p){
     note.append(one("p","The forward difference compares tips at the same instant, when JA reaches over 35% of its maximum projection. A negative value means less reach. The sweep and blade tilt can still change who gets hit."));
     const measured=book.saber?"the 40-unit blade from the single_1 emitter":"the span from 4 to 40 units from the hand";
     note.append(one("p","At each quarter-frame we tested "+measured+" against the posed triangles of "+m.models.join(", ")+". Blade crossings prevent selection. This test omits steering, aim and the blend between attacks."));
-    if(m.grip)note.append(one("p","A second check tests the triangles of the hilt against the posed body, omitting the hands. A crossing outside the arms prevents selection. The table also flags contact with forearms or bracers, which occurs even in some stock cuts. This check covers surface crossings, without classifying flush contact or full enclosure."));
+    if(m.grip)note.append(one("p","A second check tests the triangles of the hilt against the posed body, omitting the hands. A crossing outside the arms prevents selection. The one exception is a waist flap already touching the hilt at the same stock JA key, with identical body and weapon poses. The table also flags contact with forearms or bracers, which occurs even in some stock cuts. This check covers surface crossings, without classifying flush contact or full enclosure."));
     for(const [i,pane] of [p,ref,...p.candidates].entries()){
       const hits=Object.entries(pane.mesh.hits);
       if(hits.length)note.append(one("p",(i===0?p.id:pane.source)+"  ·  "+hits.map(([name,x])=>name+" ("+x.surfaces+")").join(", ")));
