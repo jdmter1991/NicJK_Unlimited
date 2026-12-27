@@ -64,3 +64,28 @@ With no options the report covers the appended slots. Repeat `--only` to include
 - A ratio of 1 is the edge length in the bind pose. The two tails are the worst lower and upper five percent bounds in any one frame. `compressed_pct` and `stretched_pct` count edge samples below 0.55 and above 1.45 across the entire clip.
 - `change95` tracks sudden deformation. It is the largest upper five percent bound on the absolute change of length ratio per 17 ms. `change_key` is the GLA key at the end of that interval. `peak_surface` and `edge` locate the fastest individual edge at that moment.
 - Use these numbers to locate an area for inspection. A tiny seam or an intentional fold can produce a large ratio. Check the image on the original body and a second model, in motion, before accepting a change.
+
+## Playback at the packed frame rate
+
+To inspect clip data offline, run these commands from `tools/rots` with a local JA library. Each command creates a new file.
+
+```text
+python export_packed.py path/to/control.pk3 control.json BOTH_A2_T__B_
+python export_packed.py path/to/take.pk3 take.json BOTH_A2_T__B_
+python -m unittest discover -s tests -p test_packed_viewer.py
+```
+
+The exporter groups aliases that share the same frames. It preserves all seven 16-bit words on each bone. Use separate files for matrix interpolation and joint interpolation. The exporter checks both ends of each interval and every bone. A slot spanning a change of interpolation mode cannot be represented by one bank.
+
+For a local viewer, import `unpackPlanes` and `poseAt` from `rots_core/web/packed.mjs`. For example, with `bank` set to the parsed JSON object, `slot` a name from animation.cfg and `elapsed` the local playback time in milliseconds, use the following browser code.
+
+```js
+const bytes = Uint8Array.from(atob(bank.data), c => c.charCodeAt(0));
+const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+const planes = new Uint8Array(await new Response(stream).arrayBuffer());
+bank.words = unpackPlanes(planes, bank.frames, bank.links.length);
+const step = bank.keys[slot][2];
+const matrices = poseAt(bank, slot, elapsed / step);
+```
+
+The reader respects reverse playback and clamps the sample to the slot. There are 12 values per bone in source order. The hash covers the expanded little-endian words. Use the same body, bind pose and blade attachment surfaces as the game. Keep model data, animation banks and any local review captures outside Git. These samples represent the authored pose. The game also applies world movement, aim, torso and leg blending and gameplay events. Verify those in a live run.
