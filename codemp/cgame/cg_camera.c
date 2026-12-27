@@ -140,6 +140,46 @@ static float CG_CampaignLerpAngle( float from, float to, float frac )
 	return from + frac * delta;
 }
 
+// SP computes FOLLOW from the rendered camera after MOVE. Filtering at
+// the server tick rate instead makes a crossing subject drift off center.
+// The server still supplies the initial view and the view after a cut.
+static void CG_CampaignFollowView( const entityState_t *cur, const entityState_t *next,
+	const vec3_t org, vec3_t angles )
+{
+	static int camera = -1, sequence, lastTime;
+	static vec3_t lastAngles;
+	vec3_t target, dir, desired;
+	int i;
+
+	if ( !cur || !( cur->apos.trDelta[2] > 0.0f ) || ( cur->generic1 & CAMF_SKIPPING ) )
+	{
+		camera = -1;
+		return;
+	}
+	if ( camera == cur->number && sequence == cur->generic1 &&
+		cg.time >= lastTime && cg.time - lastTime <= 100 )
+	{
+		const float frac = ( cg.time - lastTime ) / 100.0f * cur->apos.trDelta[2] / 100.0f;
+		VectorCopy( cur->boneAngles1, target );
+		if ( next && next->generic1 == cur->generic1 && next->apos.trDelta[2] > 0.0f )
+		{
+			for ( i = 0; i < 3; i++ )
+				target[i] += cg.frameInterpolation * ( next->boneAngles1[i] - target[i] );
+		}
+		VectorSubtract( target, org, dir );
+		vectoangles( dir, desired );
+		for ( i = 0; i < 3; i++ )
+		{
+			const float to = AngleNormalize180( desired[i] );
+			angles[i] = AngleNormalize180( lastAngles[i] + frac * AngleNormalize180( to - lastAngles[i] ) );
+		}
+	}
+	camera = cur->number;
+	sequence = cur->generic1;
+	lastTime = cg.time;
+	VectorCopy( angles, lastAngles );
+}
+
 // builds cg.refdef from the script camera while it has the view; qfalse when it hasn't
 qboolean CG_CampaignCameraView( void )
 {
@@ -150,7 +190,10 @@ qboolean CG_CampaignCameraView( void )
 	int				i;
 
 	if ( !cent || !( cent->currentState.generic1 & CAMF_ON ) )
+	{
+		CG_CampaignFollowView( NULL, NULL, NULL, NULL );
 		return qfalse;
+	}
 	cur = &cent->currentState;
 	next = &cent->nextState;
 	if ( cent->interpolate && cg.nextSnap && ( ( next->generic1 >> CAMF_CUT_SHIFT ) & CAMF_CUT_MASK ) == ( ( cur->generic1 >> CAMF_CUT_SHIFT ) & CAMF_CUT_MASK ) )
@@ -191,6 +234,8 @@ qboolean CG_CampaignCameraView( void )
 	else if ( fov_x > 179 )
 		fov_x = 179;
 
+	CG_CampaignFollowView( cur->apos.trDelta[2] > 0.0f && cent == CG_ScriptCameraEnt() ? cur : NULL,
+		cent->interpolate && cg.nextSnap ? next : NULL, org, ang );
 	CG_CampaignCameraShake( cent, org, ang );
 	VectorCopy( org, cg.refdef.vieworg );
 	VectorCopy( ang, cg.refdef.viewangles );

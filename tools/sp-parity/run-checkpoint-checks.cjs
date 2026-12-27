@@ -9,6 +9,7 @@ const game=path.join(root,'codemp/game'),client=path.join(root,'codemp/cgame');
 const g=name=>path.join(game,name),c=name=>path.join(client,name);
 const msvc=/^(?:cl|clang-cl)(?:\.exe)?$/i.test(path.basename(compiler));
 const tests=[
+ ['follow',g('g_camera.c'),c('cg_camera.c')],['roff-clock',g('g_camera.c')],['autodefense',g('w_saber.c')],
  ['first-style',g('g_campaign.c')],['allegiance',game],['saber-camera',g('w_saber.c')],['cast-order',game],
  ['heal',root],['heal-fx',c('cg_players.c')],['protect',game],['rifle',root],
  ['breakables',g('g_combat.c')],['gestures',game],['lightning',game],
@@ -34,8 +35,8 @@ for(const [id,...args] of tests){
  run(path.join(out,exe),[]);
  console.log('Passed '+id);
 }
-for(const script of ['test-campaign-credits.cjs','test-mission-route.cjs','test-skips.cjs','test-camera-cut-frames.cjs','test-nav.cjs',
- 'test-students.cjs','test-client-exits.cjs','test-speed-movies.cjs','test-movie-clock.cjs','test-pair-assets.cjs',
- 'test-replay-actors.cjs','test-actor-cues.cjs','test-pose-windows.cjs'])
+for(const script of ['test-signal-waits.cjs','test-campaign-credits.cjs','test-mission-route.cjs','test-skips.cjs','test-camera-cut-frames.cjs','test-nav.cjs',
+ 'test-students.cjs','test-idle-loops.cjs','test-client-exits.cjs','test-speed-movies.cjs','test-movie-clock.cjs','test-pair-assets.cjs',
+ 'test-replay-actors.cjs','test-actor-cues.cjs','test-pose-windows.cjs','test-crane.cjs','test-script-diagnostics.cjs'])
  run(process.execPath,[path.join(__dirname,script)]);
 console.log('Passed '+tests.length+' campaign checks');

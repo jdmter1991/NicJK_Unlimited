@@ -13,6 +13,13 @@ const raw=[
  '------- Game Initialization -------','DEBUG: ignored: set; [45000]'
 ].join('\r\n');
 const steps=split(raw);
+const {stoppedPrefix}=require('./replay-actors.cjs');
+const done=[{map:'yavin2'},{map:'academy2'}];
+assert.deepEqual(split(stoppedPrefix(raw,done,0)).map(s=>s.map),done.map(r=>r.map));
+assert.equal(stoppedPrefix(raw,done,2),'');
+assert.throws(()=>stoppedPrefix(raw,done,1),/Stopped log/);
+assert.throws(()=>stoppedPrefix(raw.replace('SPEED_BEGIN_2',''),done,0),/Stopped log/);
+assert(!stoppedPrefix(raw.replace('SPEED_BEGIN_2','2026-12-26 17:04:04 SPEED_BEGIN_2'),done,0).includes('another_map'));
 assert.deepEqual(steps.map(s=>s.map),['yavin2','academy2','academy3']);
 assert.deepEqual(sites(steps[0].lines.join('\n')),['1@1500']);
 assert(!steps[0].lines.some(s=>s.includes('next_actor')));

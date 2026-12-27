@@ -56,7 +56,7 @@ typedef struct campaignCamera_s {
 	char	cameraGroupTag[MAX_QPATH];
 	vec3_t	subjectPos;
 	float	subjectSpeed, followSpeed;
-	qboolean followInitLerp;
+	qboolean followInitLerp, hasFollowPoint;
 	float	distance;
 	qboolean distanceInitLerp;
 	int		trackEntNum;
@@ -323,6 +323,8 @@ static void Cam_RecordPlayerStart( void )
 	}
 }
 
+extern qboolean G_CampaignIsAcademy( void );
+
 static int Cam_ScriptTime( void )
 {
 	// JA SV_SpawnServer starts at 1000 and runs five 100 ms frames.
@@ -346,10 +348,10 @@ static int Cam_ScriptTime( void )
 
 // SP times blends from the last rendered frame, including the first
 // move of a camera enabled during play. Preserve the map startup clock
-// until the player has a rendered frame. Cuts and ROFF use separate clocks.
+// until the player has a rendered frame. A path launched after ENABLE
+// starts on the same render clock as other camera motion.
 static int Cam_BlendTime( void )
 {
-	extern qboolean G_CampaignIsAcademy( void );
 	const int commandTime = Cam_ScriptTime();
 	const int spTick = 50;
 	// OpenJK's CL_SetCGameTime marks a snapshot extrapolated within 5 ms
@@ -665,6 +667,29 @@ static void Cam_Shake( float intensity, int duration )
 	Cam_EnsureEntity();
 }
 
+// CGCam_Roff schedules from the previous render but starts interpolation
+// on the frame that consumes the delta. During map entry CL_AdjustTimeDelta
+// backs off 2 ms per frame. Until it has crossed its 5 ms threshold the
+// next 50 ms ROFF sample is not yet due on that first render.
+static int Cam_RoffTime( int frameMsec )
+{
+	const int command = Cam_ScriptTime();
+	const int tick = 50;
+	const int interpolation = 6;
+	if ( !G_CampaignIsAcademy() || command != level.time || firstCameraPlayerTime < 0 ||
+		G_CampaignSkippingCinematic() )
+		return command;
+	if ( frameMsec == tick )
+	{
+		const int joinTicks = level.newSession ? 1 : 4;
+		const int age = level.time - firstCameraPlayerTime;
+		const int frame = age / tick + (age > 0) - joinTicks;
+		if ( level.time == cinematicScriptStart || frame <= 4 )
+			return command - interpolation;
+	}
+	return level.time > cinematicScriptStart ? Cam_BlendTime() : command;
+}
+
 static void Cam_StartRoff( const char *roff )
 {
 	Cam_FollowDisable();
@@ -678,7 +703,7 @@ static void Cam_StartRoff( const char *roff )
 	}
 	cam.info_state |= CAMERA_ROFFING;
 	cam.roff_frame = 0;
-	cam.next_roff_time = Cam_ScriptTime();	// I can work right away
+	cam.next_roff_time = Cam_RoffTime( camRoffs[cam.roff - 1].mFrameTime );
 }
 
 /*
@@ -781,6 +806,22 @@ static void Cam_RoffNotetrack( const char *notetrack )
 Per frame (SP's CGCam_Update)
 -------------------------
 */
+// A ROFF can store a small turn across +/-180 as a nearly full revolution.
+// A server snapshot between authored frames must use the short arc.
+// Keep the raw endpoints for accumulation and the exact notes for cuts.
+static float Cam_RoffDelta( float delta )
+{
+	if ( ( delta > 180.0f || delta < -180.0f ) && G_CampaignIsAcademy() )
+	{
+		delta = fmodf( delta, 360.0f );
+		if ( delta > 180.0f )
+			delta -= 360.0f;
+		else if ( delta < -180.0f )
+			delta += 360.0f;
+	}
+	return delta;
+}
+
 static void Cam_Roff( void )
 {
 	while ( cam.next_roff_time <= level.time )
@@ -788,6 +829,9 @@ static void Cam_Roff( void )
 		camRoff_t		*roff;
 		camRoffFrame_t	*data;
 		vec3_t			org, ang;
+		// A camera command can arrive between snapshots. Do not lose the
+		// sub-frame remainder when advancing a frame of the path.
+		const int frameTime = G_CampaignIsAcademy() ? cam.next_roff_time : level.time;
 
 		if ( !cam.roff )
 			return;
@@ -812,11 +856,11 @@ static void Cam_Roff( void )
 		if ( !( cam.info_state & CAMERA_FOLLOWING ) )
 		{
 			VectorCopy( ang, cam.angles2 );
-			cam.pan_time = level.time;
+			cam.pan_time = frameTime;
 			cam.pan_duration = roff->mFrameTime;
 		}
 		VectorAdd( cam.origin, org, cam.origin2 );
-		cam.move_time = level.time;
+		cam.move_time = frameTime;
 		cam.move_duration = roff->mFrameTime;
 
 		if ( ++cam.roff_frame >= roff->frames )
@@ -879,6 +923,7 @@ static void Cam_FollowUpdate( int frametime )
 	VectorSubtract( cam.subjectPos, center, vec );
 	cam.subjectSpeed = VectorLengthSquared( vec ) * 100.0f / ( frametime > 0 ? frametime : 1 );
 	VectorCopy( center, cam.subjectPos );
+	cam.hasFollowPoint = qtrue;
 	VectorSubtract( center, cam.viewOrg, dir );	// the camera's last view origin (SP: cg.refdef.vieworg)
 	vectoangles( dir, cameraAngles );
 
@@ -1067,7 +1112,7 @@ static void Cam_Update( int frametime )
 		else
 		{
 			for ( i = 0; i < 3; i++ )
-				cam.viewAngles[i] = cam.angles[i] + ( cam.angles2[i] / cam.pan_duration ) * ( level.time - cam.pan_time );
+				cam.viewAngles[i] = cam.angles[i] + ( Cam_RoffDelta( cam.angles2[i] ) / cam.pan_duration ) * ( level.time - cam.pan_time );
 		}
 	}
 	else if ( cam.info_state & CAMERA_PANNING )
@@ -1207,7 +1252,6 @@ qboolean G_CampaignScriptFrame( void )
 
 void G_MaintainIcarus( int entNum )
 {
-	extern qboolean G_CampaignIsAcademy( void );
 	if ( G_CampaignScriptFrame() )
 	{
 		// NPC movement may have expired a track since the frame's initial
@@ -1664,6 +1708,7 @@ void G_CampaignCameraFrame( void )
 		return;
 	Cam_RecordPlayerStart();
 	Monitor_Frame();
+	cam.hasFollowPoint = qfalse;
 	if ( g_inCamera )
 	{
 		Cam_RainShake();
@@ -1700,6 +1745,17 @@ void G_CampaignCameraFrame( void )
 	camEnt->s.pos.trDuration = cam.shake_duration;
 	camEnt->s.apos.trDelta[0] = cam.shake_intensity;
 	camEnt->s.apos.trDelta[1] = ( cam.FOV + cam.FOV2 ) * 0.5f;
+	// The script camera has no model. Reuse its networked bone vector
+	// for the focus point, and the spare angular delta for FOLLOW speed.
+	// Keep the authoritative angles for older clients and discontinuities.
+	camEnt->s.apos.trDelta[2] = 0.0f;
+	VectorClear( camEnt->s.boneAngles1 );
+	if ( cam.hasFollowPoint && !( cam.info_state & CAMERA_TRACKING ) &&
+		!skippingCinematic && G_CampaignIsAcademy() )
+	{
+		VectorCopy( cam.subjectPos, camEnt->s.boneAngles1 );
+		camEnt->s.apos.trDelta[2] = cam.followSpeed;
+	}
 	bits = ( g_inCamera ? CAMF_ON : 0 ) | ( skippingCinematic ? CAMF_SKIPPING : 0 ) | ( ( cam.cuts & CAMF_CUT_MASK ) << CAMF_CUT_SHIFT );
 	camEnt->s.generic1 = bits;
 	// while it has the view the engine also sends what it sees, and the client's visible areas are the camera's

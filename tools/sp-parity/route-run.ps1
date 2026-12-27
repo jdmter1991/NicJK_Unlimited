@@ -6,7 +6,8 @@ param(
  [ValidateRange(0,2)][int]$Skill=1,[switch]$TraceEscort,
  [ValidateRange(1,6)][int]$Speed=4,[string]$Maps='all',
  [ValidateSet('entry','route','survey','conveyors','dark','door','audit','opening','speedrun')][string]$Mode='route',[string]$Data=$PSScriptRoot,[string]$Probe='',
- [string]$RunRoot=$PSScriptRoot,[string]$SteamBin='',[switch]$Resume,[switch]$UseModelConfig,[switch]$TeleportTriggers,[switch]$FollowTransitions)
+ [string]$RunRoot=$PSScriptRoot,[string]$SteamBin='',[switch]$Resume,[switch]$UseModelConfig,[switch]$TeleportTriggers,[switch]$FollowTransitions,
+ [switch]$ReuseArchives)
 $ErrorActionPreference='Stop'
 if($FollowTransitions -and (!$TeleportTriggers -or $Mode -ne 'speedrun' -or $Resume)){throw 'Use a fresh speedrun with TeleportTriggers.'}
 $originalChain=$env:NICJK_QA_CHAIN
@@ -42,6 +43,7 @@ while((Get-Date) -lt $deadline) {
 if(!$reserved){throw 'Bench busy'}
 $client=$null
 $failedClients=@()
+$failedCrane=@()
 $failedEndings=@()
 try{
  if($SteamBin){$env:PATH="$SteamBin;$env:PATH"}
@@ -67,6 +69,23 @@ try{
   $saberFile='zzzsaber_sidious_hd.pk3'
   $hilt=Join-Path $SteamBin "base\ja_Prequels\$saberFile"
   $continuing=$Resume -and ($Mode -ne 'speedrun' -or (Test-Path -LiteralPath "$homeDir\attempts.jsonl"))
+  if($ReuseArchives){
+   # Borrow only test archives, under the exclusive bench reservation.
+   # Keep configs and game outputs private. Validate each borrowed archive
+   # against the installation below, just like a fresh copy.
+   $pool=[IO.Directory]::CreateDirectory((Join-Path $RunRoot '.archive-cache')).FullName
+   $archives=@($saberFile)
+   if(!$sp){
+    $archives+='japro-assets.pk3'
+    if($UseModelConfig){$archives+='zz_md_humanoids.pk3'}
+    else{$archives+='zzzz_qa_stock_humanoid.pk3'}
+   }
+   foreach($archive in $archives){
+    if((Test-Path -LiteralPath "$pool\$archive" -PathType Leaf) -and !(Test-Path -LiteralPath "$game\$archive")){
+     [IO.File]::Move("$pool\$archive","$game\$archive")
+    }
+   }
+  }
   if($continuing -and !(Test-Path -LiteralPath "$game\$saberFile")){throw 'Use a fresh tag for the Sidious hilt profile.'}
   Copy-RouteModule $hilt "$game\$saberFile"
   if((Get-FileHash -LiteralPath $hilt).Hash -ne (Get-FileHash -LiteralPath "$game\$saberFile").Hash){throw 'Hilt archive verification failed.'}
@@ -167,6 +186,10 @@ try{
    }
    $client=$null
    if($status -ne 0 -and $status -ne 2){throw "Controller stopped with status $status"}
+   if($Mode -eq 'speedrun' -and (Test-Path -LiteralPath "$run\STOP")){
+    & node -e "require(process.argv[1]).archiveStopped(process.argv[2],process.argv[3])" "$PSScriptRoot\replay-actors.cjs" $homeDir "$game\qconsole.log"
+    if($LASTEXITCODE){throw 'Could not archive completed maps after STOP'}
+   }
   }while($status -eq 2)
   if($Mode -eq 'speedrun'){
    & node "$PSScriptRoot\check-client-exits.cjs" $homeDir
@@ -176,11 +199,23 @@ try{
     & node "$PSScriptRoot\check-endings.cjs" "$homeDir\ending.csv" $run $side
     if($LASTEXITCODE){$failedEndings+=$side}
    }
+   if($TeleportTriggers -and ($Maps -eq 'all' -or 't3_stamp' -in ($Maps -split ','))){
+    & node "$PSScriptRoot\check-crane.cjs" $run $side --if-planned
+    if($LASTEXITCODE){$failedCrane+=$side}
+   }
+  }
+  if($ReuseArchives){
+   foreach($archive in $archives){
+    if(!(Test-Path -LiteralPath "$pool\$archive") -and (Test-Path -LiteralPath "$game\$archive" -PathType Leaf)){
+     [IO.File]::Move("$game\$archive","$pool\$archive")
+    }
+   }
   }
   if(Test-Path -LiteralPath "$run\STOP"){break}
  }
  if($failedClients.Count){throw "Unexpected client termination. See process and attempt logs for $($failedClients -join ', ')"}
  if($failedEndings.Count){throw "Campaign ending incomplete for $($failedEndings -join ', '). Check the last duel, final camera sequence and credits."}
+ if($failedCrane.Count){throw "Tanaab crane ending incomplete for $($failedCrane -join ', '). Check the conveyor contact, signal and return to mission selection."}
 }finally{
  try{
   $env:NICJK_QA_CHAIN=$originalChain

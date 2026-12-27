@@ -6102,8 +6102,41 @@ qboolean Jedi_WaitingAmbush( gentity_t *self );
 void Jedi_Ambush( gentity_t *self );
 evasionType_t Jedi_SaberBlockGo( gentity_t *self, usercmd_t *cmd, vec3_t pHitloc, vec3_t phitDir, gentity_t *incoming, float dist );
 void NPC_SetLookTarget( gentity_t *self, int entNum, int clearTime );
+// SP tests incoming missiles only in normal AI states. Running the MP
+// check on a scripted actor also clears its look target and can light the
+// saber or queue a Force jump in the middle of a camera sequence.
+static qboolean SaberCampaignAutoDefense( const gentity_t *self )
+{
+	const gNPC_t *npc;
+	bState_t state;
+
+	if ( self->s.eType != ET_NPC || !G_CampaignIsAcademy() )
+		return qtrue;
+	npc = self->NPC;
+	if ( !npc || (npc->scriptFlags & SCF_IGNORE_ALERTS) )
+		return qfalse;
+	state = npc->tempBehavior != BS_DEFAULT ? npc->tempBehavior : npc->behaviorState;
+	if ( state == BS_DEFAULT )
+		state = npc->defaultBehavior;
+	switch ( state )
+	{
+	case BS_STAND_GUARD:
+	case BS_PATROL:
+	case BS_STAND_AND_SHOOT:
+	case BS_HUNT_AND_KILL:
+	case BS_INVESTIGATE:
+	case BS_DEFAULT:
+	case BS_FOLLOW_LEADER:
+		return qtrue;
+	default:
+		return qfalse;
+	}
+}
+
 void WP_SaberStartMissileBlockCheck_GProfBody( gentity_t *self, usercmd_t *ucmd );
 void WP_SaberStartMissileBlockCheck( gentity_t *self, usercmd_t *ucmd ) {
+	if ( !SaberCampaignAutoDefense( self ) )
+		return;
 	GPZ_PUSH( GPZ_SABERBLOCK );
 	WP_SaberStartMissileBlockCheck_GProfBody(self, ucmd);
 	GPZ_POP();

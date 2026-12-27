@@ -3,7 +3,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),cp=require('node:child_process');
 const assert=require('node:assert/strict'),{mapTime}=require('./route-clock.cjs');
-function split(raw){
+function split(raw,include){
  const steps=[];
  let step,prelude=[];
  for(const line of raw.split(/\r?\n/)){
@@ -15,14 +15,15 @@ function split(raw){
   }
   const load=/^SPEED_LOAD (\w+) \d+ \d+$/.exec(s);
   if(load){step={map:load[1],lines:prelude};steps.push(step);prelude=[];}
-  if(/^(?:CAMP[A-Z]+ |SPCLOCK |DEBUG: |INFO: \d+ Script scripts\/|SPEED_LOAD |SPEED_EXIT |SPEED_CREDITS |serverCommand: \d+ : kg2 )/.test(s)&&!/[a-z]:[\\/]|\\Users\\/i.test(s))(step?step.lines:prelude).push(s);
+  const normal=/^(?:CAMP[A-Z]+ |SPCLOCK |DEBUG: |INFO: \d+ Script scripts\/|SPEED_LOAD |SPEED_EXIT |SPEED_CREDITS |serverCommand: \d+ : kg2 )/.test(s);
+  if((normal||include?.(s))&&!/[a-z]:[\\/]|\\Users\\/i.test(s))(step?step.lines:prelude).push(s);
  }
  return steps;
 }
 function sites(log){
  return Array.from(log.matchAll(/^DEBUG: .*?: QA_SITE (\d+); \[(\d+)\]/gm),m=>m[1]+'@'+m[2]);
 }
-function recordings(dir,side){
+function recordings(dir,side,include){
  assert(['sp','nic'].includes(side));
  const d=path.join(dir,side);
  const a=fs.readFileSync(path.join(d,'attempts.jsonl'),'utf8').trim().split(/\r?\n/).map(JSON.parse);
@@ -39,7 +40,7 @@ function recordings(dir,side){
  const parts=[];
  let processed=0;
  for(const file of files){
-  const n=Number(file.split('-')[1]),steps=split(zlib.gunzipSync(fs.readFileSync(path.join(d,file))).toString('latin1'));
+  const n=Number(file.split('-')[1]),steps=split(zlib.gunzipSync(fs.readFileSync(path.join(d,file))).toString('latin1'),include);
   if(!steps.length)continue;
   assert.equal(steps.length,n-processed,'Unexpected load count in '+file);
   for(const step of steps){
@@ -66,5 +67,27 @@ function recover(dir,out){
  fs.writeFileSync(path.join(dest,'attempts.jsonl'),parts.map(p=>JSON.stringify(p.rec)).join('\n')+'\n');
  for(const script of ['route-actors.cjs','route-poses.cjs'])cp.execFileSync(process.execPath,[path.join(__dirname,script),out],{windowsHide:true,stdio:'inherit'});
 }
-module.exports={recordings,recover,sites,split};
+// STOP can arrive after the next devmap has already begun loading. Preserve
+// the whole original separately. Only completed attempts belong in replays.
+function stoppedPrefix(raw,rows,first){
+ const end=rows.length;
+ assert(first>=0&&first<=end);
+ if(first===end)return '';
+ const marker=new RegExp('^(?:\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d )?(?:\\^[0-9])*SPEED_BEGIN_'+end+'\\s*$','m');
+ const cut=raw.search(marker),prefix=cut<0?raw:raw.slice(0,cut);
+ assert.deepEqual(split(prefix).map(s=>s.map),rows.slice(first).map(r=>r.map),'Stopped log does not match completed maps');
+ return prefix;
+}
+function archiveStopped(out,log){
+ if(!fs.existsSync(log))return;
+ const results=path.join(out,'attempts.jsonl');
+ const rows=fs.existsSync(results)?fs.readFileSync(results,'utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse):[];
+ const first=Math.max(0,...fs.readdirSync(out).filter(f=>/^raw-\d+-\d+\.gz$/.test(f)).map(f=>Number(f.split('-')[1])));
+ const prefix=stoppedPrefix(fs.readFileSync(log,'latin1'),rows,first);
+ const stamp=Date.now(),original=path.join(out,'stopped-'+stamp+'.log');
+ if(fs.existsSync(original))throw Error('Stopped log already exists');
+ if(prefix)fs.writeFileSync(path.join(out,'raw-'+rows.length+'-'+stamp+'.gz'),zlib.gzipSync(Buffer.from(prefix,'latin1'),{level:1}),{flag:'wx'});
+ fs.renameSync(log,original);
+}
+module.exports={recordings,recover,sites,split,stoppedPrefix,archiveStopped};
 if(require.main===module)recover(...process.argv.slice(2));

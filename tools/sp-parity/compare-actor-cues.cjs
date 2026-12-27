@@ -29,7 +29,7 @@ function gather(data,names){
    if(sample.type==='body'&&cue.key.startsWith('anim_')){
     const ok=(actor.get('anim_lower')!==cue||sample.legs===cue.value)&&
              (actor.get('anim_upper')!==cue||sample.torso===cue.value);
-    cue.body.push({...sample,ok});
+    cue.body.push({...sample,ok,ownsRoot:actor.get('anim_lower')===cue});
    }
   }
  }
@@ -61,7 +61,7 @@ function gather(data,names){
    continue;
   }
   if(!site)continue;
-  const frame=/^CAMPFRAME (\d+) (\d+) (\w+) \S+ (\w+) /.exec(s);
+  const frame=/^CAMPFRAME (\d+) (\d+) (\w+) (\S+) (\w+) (\S+)(?: |$)/.exec(s);
   if(frame){
    function anim(v){
     if(!/^id\d+$/.test(v))return norm(v);
@@ -69,7 +69,8 @@ function gather(data,names){
     return norm(names[+v.slice(2)]);
    }
    const hand=/ wp=(\d+) slots=([01]{2})/.exec(s);
-   if(active.has(frame[2]))observe({type:'body',t:+frame[1],id:frame[2],legs:anim(frame[3]),torso:anim(frame[4]),
+   if(active.has(frame[2]))observe({type:'body',t:+frame[1],id:frame[2],legs:anim(frame[3]),torso:anim(frame[5]),
+    rootFrame:Number(frame[4]),torsoFrame:Number(frame[6]),
     weapon:hand&&+hand[1],slots:hand?.[2]});
    continue;
   }
@@ -94,6 +95,48 @@ function pair(a,b,track,limit=80){
 const dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
 const degrees=(a,b)=>Math.abs((a-b+540)%360-180);
 const p90=(pairs,f)=>pairs.length?pairs.map(([s,n])=>f(s,n)).sort((a,b)=>a-b)[Math.ceil(.9*pairs.length)-1].toFixed(2):'';
+// Raw frame numbers are comparable only on matching skeletons and animation sets.
+// A model with no independent torso bone can report -1. Never count that as a match.
+function frameStats(body,key){
+ const samples=body.filter(pair=>pair.every(m=>Number.isFinite(m[key])&&m[key]>=0));
+ return [samples.length,samples.filter(([s,n])=>s[key]===n[key]).length,
+  p90(samples,(s,n)=>Math.abs(s[key]-n[key]))];
+}
+// Compare the time of the same moving root frame relative to the assignment.
+// SP reports whole frame numbers, so this is a timing estimate, not a verdict.
+// Discard holds, restarts, ambiguous loops and samples across clip boundaries.
+function rootClock(a,b){
+ if(!a||!b||a.value!==b.value||!['anim_lower','anim_both'].includes(a.key))return [];
+ const moving=cue=>{
+  const pairs=[];
+  for(let i=1;i<cue.body.length;i++){
+   const x=cue.body[i-1],y=cue.body[i];
+   if(!x.ownsRoot||!y.ownsRoot||x.legs!==cue.value||y.legs!==cue.value)continue;
+   const dt=y.t-x.t,df=y.rootFrame-x.rootFrame;
+   if(x.rootFrame>=0&&df>0&&dt>0&&dt<=200&&df*1000<=80*dt)
+    pairs.push([x.t-cue.time,x.rootFrame,y.rootFrame,dt/df]);
+  }
+  return pairs;
+ };
+ const sp=moving(a),nic=moving(b),lag=[];
+ let i=0;
+ for(const [t,f] of sp){
+  while(i<nic.length&&nic[i][0]<t-500)i++;
+  let count=0,delta;
+  for(let j=i;j<nic.length&&nic[j][0]<=t+300;j++){
+   const [u,lo,hi,scale]=nic[j];
+   if(f<lo||f>=hi)continue;
+   const d=u+(f-lo)*scale-t;
+   if(Math.abs(d)<=300){count++;delta=d;}
+  }
+  if(count===1)lag.push(delta);
+ }
+ return lag;
+}
+function clockStats(a,b){
+ const samples=rootClock(a,b).sort((x,y)=>x-y);
+ return [samples.length,...[.1,.5,.9].map(p=>samples.length?samples[Math.ceil(p*samples.length)-1].toFixed(1):'')];
+}
 function evidence(c){
  if(!c||!c.key.startsWith('anim_'))return '';
  const ms=c.body.find(m=>m.ok)?.t;
@@ -120,7 +163,7 @@ function compare(map,sp,nic){
     const hands=(x?.hands||[]).filter(h=>h.t-x.time>=400);
     return [hands.length,hands.filter(h=>h.weapon===0&&h.slots==='00').length,
      [...new Set(hands.map(h=>h.weapon+' / '+h.slots))].join(' | ')];
-   })]);
+   }),...frameStats(body,'rootFrame'),...frameStats(body,'torsoFrame'),...clockStats(a,b)]);
  }
  return rows;
 }
@@ -138,9 +181,12 @@ function report(out,game,ref,test){
   'SP pose','NicJK pose','SP first requested pose ms','NicJK first requested pose ms','SP samples','NicJK samples','SP animations','NicJK animations',
   'Paired body','Same legs and torso','Paired pose','Eye distance P90','Hand distance P90','Yaw difference P90','Pitch difference P90',
   'Paired blade','Blade difference P90','SP blade ms and length','NicJK blade ms and length',
-  'SP hand samples','SP empty','SP weapon and slots','NicJK hand samples','NicJK empty','NicJK weapon and slots'];
+  'SP hand samples','SP empty','SP weapon and slots','NicJK hand samples','NicJK empty','NicJK weapon and slots',
+  'Paired root frames','Same root frame','Root frame difference P90',
+  'Paired torso frames','Same torso frame','Torso frame difference P90',
+  'Moving root samples','Root lag P10 ms','Root lag median ms','Root lag P90 ms'];
  fs.writeFileSync(out,csv([header,...rows]));
  console.log(rows.length+' cues, '+rows.filter(r=>r[10]==='same').length+' same assignments, '+rows.filter(r=>r[11]==='observed'&&r[12]==='other pose').length+' observed only in SP with sufficient samples in NicJK');
 }
-module.exports={animationNames,gather,compare,pair,evidence};
+module.exports={animationNames,gather,compare,pair,evidence,rootClock};
 if(require.main===module)report(...process.argv.slice(2));

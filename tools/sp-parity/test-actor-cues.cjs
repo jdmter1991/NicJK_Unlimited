@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {gather,compare,pair}=require('./compare-actor-cues.cjs');
+const {gather,compare,pair,rootClock}=require('./compare-actor-cues.cjs');
 function sample(id,t,body){
  return 'CAMPFRAME '+t+' '+id+' '+body+' 2 BOTH_STAND2 2 pos=1,2,3';
 }
@@ -30,7 +30,24 @@ const empty=slots=>gather([
  'DEBUG: player(5): set( "SET_SABERACTIVE", "true" ); [800]',
  sample(5,1100,'BOTH_STAND2')+' wp=1 slots=10'
 ].join('\n'));
-assert.deepEqual(compare('test',empty('00'),empty('10'))[0].slice(30),[1,1,'0 / 00',1,0,'0 / 10']);
+assert.deepEqual(compare('test',empty('00'),empty('10'))[0].slice(30,36),[1,1,'0 / 00',1,0,'0 / 10']);
+assert.deepEqual(rows[0].slice(36),[2,2,'0.00',2,2,'0.00',0,'','','']);
+const oneRoot=gather(data(93,200,false).replaceAll('BOTH_STAND2 2 pos','BOTH_STAND2 -1 pos')
+ .replace('BOTH_STAND1 2 ','BOTH_STAND1 5 '));
+const rootRow=compare('test',sp,oneRoot)[0];
+assert.deepEqual(rootRow.slice(36,42),[2,1,'3.00',0,0,'']);
+assert.equal(rootRow[12],'other pose');
+assert.deepEqual(compare('test',oneRoot,oneRoot)[0].slice(39,42),[0,0,'']);
+const track=(time,delay,frames)=>({time,key:'anim_both',value:'both_cin_1',body:frames.map((rootFrame,i)=>({
+ rootFrame,t:time+delay+100*i,legs:'both_cin_1',ownsRoot:true}))});
+const ref=track(1240,50,[11,13,15,17,17]),late=track(160,100,[10,12,14,16,18]);
+assert.deepEqual(rootClock(ref,late),[100,100,100]);
+assert.deepEqual(rootClock(ref,track(0,20,[11,13,15,17])),[-30,-30,-30]);
+assert.deepEqual(rootClock(ref,track(0,20,[10,12,10,12])),[]);
+assert.deepEqual(rootClock(ref,track(0,410,[11,13,15,17])),[]);
+assert.deepEqual(rootClock(ref,track(0,50,[10,100,110])),[]);
+late.body[1].ownsRoot=false;
+assert.deepEqual(rootClock(ref,late),[100]);
 const eq=require('./route-equipment.cjs').equipment({map:'test',idx:0},[
  'DEBUG: p(5): camera( ENABLE ); [100]',
  'DEBUG: p(5): set( "SET_WEAPON", "WP_NONE" ); [100]',
