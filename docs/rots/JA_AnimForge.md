@@ -48,6 +48,12 @@ Use **Full motion on JA** to review the same samples as the native pane. Shared 
 
 Auxiliary face and cloak tracks can lack a complete body performance. A two-arm skeleton cannot reproduce four arms. The preview may show a built-in hilt even when the source has no blade. Joint comparisons measure pose, not cloth, skin weights or actual contact. Inspect extreme spins and unusual proportions from multiple angles before accepting a move.
 
+## Shoulder and head checks
+
+Shoulder height is measured from the neck along the moving chest's up axis. The converter transfers the change from each actor's own neutral stance. It retains a small portion of the original position difference to preserve the silhouette. This lets a guard rise on one side and works when the torso leans or rolls. Bent arms absorb some of the shift while upper arm and forearm lengths remain fixed. A bounded translation moves the neck, skull and face together without turning the gaze.
+
+In the audit CSV, shrugMean and shrugPeak measure the absolute difference in that shoulder movement, in game units. shrugTick is the zero-based frame with the largest difference. tiltError compares left and right elevation, and shrugStep measures the largest one-frame change in the error. lookMax and headUpMax compare the two head axes in degrees. upperArmStretch and forearmStretch measure the largest absolute deviation from JA rest lengths after packing. Raw joint distances can increase because the skeletons have different shoulder heights. Check the arms against the collar as well as against the source grip.
+
 ## Reproduce from local data
 
 Use the existing ROTS conversion environment with NumPy. Prepare the decoded inventory and the five-style review with their original matching inputs. Run these commands from `tools/rots`.

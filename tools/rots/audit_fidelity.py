@@ -63,6 +63,34 @@ for c in items.values():
   if i%3:
    d=angle(x[:,[i,i+6]]-x[:,[i-1,i+5]],y[:,[i,i+6]]-y[:,[i-1,i+5]])
    r[k+'Angle']=d.mean();r[k+'AngMax']=d.max()
+ # Measure shrug relative to the neck in the rotating chest frame.
+ # Compare changes from each rig's own neutral stance.
+ def raised(track,rig,neck,chest,sides):
+  local=track['matrices'][:,rig[chest][0],:,2]
+  base=pos(track['matrices'],*rig[neck])
+  return np.stack([((pos(track['matrices'],*rig[s])-base)*local).sum(1)
+                   -(rig[s][1][2]-rig[neck][1][2]) for s in sides],axis=1)
+ source=raised(m,n,'neck_g','spine3_g',['shoulder_R_g','shoulder_L_g'])
+ target=raised(u,b,'cervical','thoracic',['rhumerus','lhumerus'])
+ shrug=target-source
+ r['rig']=c['model']
+ r['shrugMean']=abs(shrug).mean()
+ r['shrugPeak']=abs(shrug).max()
+ r['shrugTick']=int(np.argmax(abs(shrug))//2)
+ r['tiltError']=abs(shrug[:,0]-shrug[:,1]).mean()
+ r['shrugStep']=abs(np.diff(shrug,axis=0)).max(initial=0)
+ def axis(track,rig,name,col):
+  return track['matrices'][:,rig[name][0],:,col].astype(float)
+ for col,label in [(1,'look'),(2,'headUp')]:
+  err=angle(axis(m,n,'head_g',col),axis(u,b,'cranium',col))
+  r[label]=err.mean()
+  r[label+'Max']=err.max()
+ for i,name in [(3,'upperArm'),(4,'forearm')]:
+  errors=[]
+  for side,j in [('r',0),('l',6)]:
+   neutral=norm(b[side+ja[i+1]][1]-b[side+ja[i]][1])
+   errors.append(abs(norm(y[:,j+i+1]-y[:,j+i])-neutral))
+  r[name+'Stretch']=np.max(errors)
  r['head']=norm(x[:,-1]-y[:,-1]).mean()
  r['pose']=norm(x-y).mean()
  r['upper']=norm(x[:,[3,4,5,9,10,11]]-y[:,[3,4,5,9,10,11]]).mean()

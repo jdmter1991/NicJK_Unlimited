@@ -7,7 +7,7 @@ and shoulder, retaining rigid upper and lower arm lengths.
 import numpy as np
 from . import ghoul2
 from .ja_arms import length, safe_unit, point, elbow_at, project, support_weight
-from .ja_rest import moved, shortest_turn
+from .ja_rest import HEAD_BONES, moved, shortest_turn
 
 
 def limit(delta, amount):
@@ -22,13 +22,32 @@ def fit(mover, moves, weapons, out, joint):
     def sample(bone):
         return point(moves[:,rest.source[bone]], rest.carry[bone].point)
 
+    # Keep the JA neck length and native gaze. Absorb a small part of the
+    # torso mismatch across the entire neck and face, never the head alone.
+    offset = sample("cranium") - point(out[:,number["cranium"]],joint("cranium"))
+    shift = limit(offset*.65, .52)
+    for name in ("cervical", "cranium", *HEAD_BONES):
+        out[:,number[name],:,3] += shift
+
     for side in "rl":
         neck,upper,lower,hand = [side+s for s in ("clavical","humerus","radius","hand")]
         base = point(out[:,number["thoracic"]],joint(neck))
         target, middle, end = [sample(bone) for bone in (upper,lower,hand)]
         old = mover._turn(moves,neck)
         initial = old @ (joint(upper)-joint(neck))
-        aim = target-base
+        # Reconstruct the animated shoulder girdle on JA. Preserve native
+        # forward reach and width where possible, adapting narrow rigs.
+        chest = out[:,number["thoracic"],:,:3]
+        collar = point(out[:,number["cervical"]], joint("cervical"))
+        neutral = joint(upper)-joint("cervical")
+        relative = np.einsum("tij,ti->tj", chest, target-collar)
+        change = neutral + mover.source_fit[side] - relative
+        # Small differences keep the original silhouette. For large ones
+        # limit the residual so the arm cannot sink into the torso.
+        retain = np.array([1., 1., .68])
+        correction = change-retain*np.tanh(change/retain)
+        anchor = target + np.einsum("tij,tj->ti", chest, correction)
+        aim = anchor-base
         ideal = shortest_turn(initial,aim) @ old
         arm = ideal @ (joint(upper)-joint(neck))
         pivot = base + limit(aim-arm, 2.4)
@@ -45,7 +64,16 @@ def fit(mover, moves, weapons, out, joint):
         source[side] = end + grip[side]
         hilt[side] = (weapons[side].copy() if side in weapons else ghoul2.multiply(src,mover.grips[side][None]))
         # Keep the source elbow plane, especially near extension.
-        goals[side]=wrist
+        # Let bent arms absorb some collar movement without forcing a
+        # straight arm to lock at the end of its reach.
+        # Limit the adjustment on collapsed poses, where the source
+        # torso can fold further than the rigid JA spine permits.
+        direction = safe_unit(wrist-shoulder)
+        delta = limit((target-shoulder)*.72, .9)
+        along = np.sum(delta*direction, axis=1, keepdims=True)
+        spare = np.maximum(0., a+b-length(wrist-shoulder))
+        delta -= direction*(along-np.clip(along, -.22*spare, .33*spare))
+        goals[side] = project(arms[side], wrist+delta)
     axis = hilt["r"][...,2]
     weight = np.zeros((len(moves),1))
     if "l" not in weapons and "r" in weapons:
@@ -136,6 +164,16 @@ def reference(fighter, names, bind, matrices, blades):
             place=origin - rot @ rest.carry["pelvis"].turn.T @ (
                 hips_ja-rest.joints[mover.humanoid.number["pelvis"]])
         moves[:,i]=moved(rot,pivot,place)
+    # Store each shoulder's animated displacement relative to its own
+    # neutral collar in the source chest frame. In particular a bent-over
+    # character's shrug is not along world Z.
+    shrug = {}
+    chest = matrices[:,lookup["spine3_g"],:,:3]
+    for side in "rl":
+        bone = "shoulder_"+side.upper()+"_g"
+        offset = at(bone)-at("neck_g")
+        neutral = bind[lookup[bone]]-bind[lookup["neck_g"]]
+        shrug[side] = np.einsum("tij,ti->tj", chest, offset)-neutral
     weapons={}
     for side,slot in (("r","blade1"),("l","blade2")):
         if slot not in blades:
@@ -144,7 +182,7 @@ def reference(fighter, names, bind, matrices, blades):
         mat[...,3]=origin+(mat[...,3]-center)*reach
         weapons[side]=mat
     previous = getattr(mover, "source_fit", False)
-    mover.source_fit = True
+    mover.source_fit = shrug
     try:
         final = mover.final(moves,weapons)
     finally:
@@ -209,7 +247,7 @@ def rebuild(game, base, out):
         final, weapons = reference(fighter, names, bind, a["matrices"].astype(float), a)
         take = ja_review.motion(row["clip"], fighter.humanoid, fighter.hilts, final,
                                 header["seconds"]*1000, left="l" in weapons, saber=saber)
-        output = "pose26_"+key
+        output = "pose32_"+key
         resource(data, output, take)
         results[key] = dict(key=output, model=model, hands="".join(sorted(weapons)),
                             sha256=row["sha256"])
