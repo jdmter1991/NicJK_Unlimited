@@ -62,7 +62,9 @@ def measurements(rig, key, clips, idx, dt, stage):
                    first=int(idx[0]), count=len(idx), peak_key=int(idx[values["at"]]),
                    step=round(values["step"], 4), change=round(values["change"], 4),
                    flex=round(values["flex"], 4) if "flex" in values else "",
-                   twist=round(values["twist"], 4) if "twist" in values else "")
+                   twist=round(values["twist"], 4) if "twist" in values else "",
+                   **{k: round(values[k], 4) if k in values else "" for k in
+                      ("bend", "bend_ms", "length_error", "tag_step", "tag_shift")})
 
 
 def inspect(sk, cfg, arms=(), jumps=(), only=()):

@@ -150,6 +150,47 @@ class Rig:
             raise ValueError("Invalid animation range or frame rate")
         return frames(spec), math.ceil(1000. / abs(fps))
 
+    def _geometry(self, packed, dt, result):
+        """Measure the displayed suffix at each key and the midpoint of each interval."""
+        flags = [ghoul2.TURN_AT_JOINT if f & (ghoul2.TURN_AT_JOINT | ghoul2.TURN_FROM) else 0
+                 for f in self.sk.flags]
+        # The excerpt is already in playback order, starting at index zero.
+        # Its original flags carry absolute offsets into the complete GLA.
+        clip = ghoul2.SkeletonFile(self.sk.name, self.sk.names, self.sk.parents, self.sk.base,
+                                    packed, self.sk.scale, flags)
+        ages = np.repeat(intervals(dt, len(packed)) / 2., 2)
+        time = np.r_[0., ages.cumsum()]
+        names = [s + part for s in "rl" for part in ARMS + LEGS + ("hang_tag_bone",)
+                 if s + part in self.n]
+        frames = np.arange(len(time), dtype=float) / 2.
+        body = ghoul2.sampled_pose(clip, frames, [self.n[k] for k in names])
+        transforms = dict(zip(names, body.transpose(1, 0, 2, 3)))
+        joints = {k: joint_positions(transforms[k], self.rest[k]) for k in names}
+
+        def bend(name, a, b):
+            theta = np.degrees(np.arctan2(norm(np.cross(a, b)), np.sum(a * b, axis=-1)))
+            peak = int(theta.argmax())
+            result[name].update(bend=float(theta[peak]), bend_ms=float(time[peak]))
+
+        for s in "rl":
+            for group in (ARMS, LEGS):
+                root, mid, end = [s + suffix for suffix in group]
+                upper, lower = joints[mid] - joints[root], joints[end] - joints[mid]
+                bend(mid, upper, lower)
+                for name, other, vector in ((root, mid, upper), (mid, end, lower)):
+                    reference = norm(self.rest[other] - self.rest[name])
+                    result[name]["length_error"] = float(np.max(np.abs(norm(vector) - reference)))
+            fore, hand, tag = s + "radius", s + "hand", s + "hang_tag_bone"
+            forward = transforms[hand][..., :3] @ (self.rest[hand] - self.rest[fore])
+            bend(hand, joints[hand] - joints[fore], forward)
+            if tag in transforms:
+                relative = ghoul2.multiply(ghoul2.invert(transforms[hand]), transforms[tag])
+                turn, _ = motion(relative[..., :3], ages)
+                position = joint_positions(relative, self.rest[tag])
+                drift = norm(np.diff(position, axis=0)) * (TURN / ages)
+                result[hand].update(tag_step=float(turn.max(initial=0.)),
+                                    tag_shift=float(drift.max(initial=0.)))
+
     def measure(self, packed, dt):
         result = {}
         local = ghoul2.unpack(packed)[..., :3]
@@ -165,6 +206,7 @@ class Rig:
         for s in "rl":
             flex, twist, _, _ = knee(poses, self.rest, s)
             result[s + "tibia"].update(flex=float(flex.max()), twist=float(twist.max()))
+        self._geometry(packed, dt, result)
         return result
 
     def _hands(self, packed, dt, side):

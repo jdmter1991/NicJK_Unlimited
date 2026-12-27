@@ -15,6 +15,9 @@ By default the command only writes a new CSV. Repeat `--only` to narrow the repo
 - `first` is the first frame in playback order. `peak_key` is the GLA frame at the end of the fastest interval for that bone. Negative playback rates run backwards.
 - `step` measures peak joint rotation in degrees over 17 ms. `change` measures the largest change of angular velocity over the same period. Both account for the configured interval in whole milliseconds. They do not measure changes to the game clock from Force Speed or other rules.
 - `flex` measures knee flexion relative to the bind thigh and shin. `twist` measures the angular distance from a forward hinge at that flexion. They help locate a shin turning sideways. A crouch can fold much more deeply than a running step.
+- `bend` is the maximum elbow, knee or wrist angle in degrees, with zero at full extension. `bend_ms` is its time from the first displayed key. These checks include the midpoint of each interval. Two reasonable keys can hide an almost completely folded elbow between them.
+- `length_error` is the greatest difference in model units between the displayed segment length and its bind length. The value is on the bone at the start of the segment.
+- `tag_step` and `tag_shift` report the rotation in degrees and the movement in model units of the weapon tag relative to the hand, normalized to 17 ms. The position is the tag's bind pivot. Check the actual model surface and blade in game for grip clearance. An inactive hand can have an unused tag.
 - Each edited slot has source and candidate rows. Start with the peak frame, then watch the entire move from the side and front. Compare both hilts through the preceding turn and following return. Check floor contact, reach and weapon timing in game.
 
 ## What changes
