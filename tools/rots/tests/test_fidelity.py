@@ -12,6 +12,27 @@ from rots_core.ja_rest import HEAD_BONES
 
 
 class ShoulderTest(unittest.TestCase):
+    def test_emitter_alignment_keeps_pivot(self):
+        weapon = np.array([[[0., -1., 0., 4.], [1., 0., 0., -6.], [0., 0., 1., 3.]]])
+        axis = np.array([.008, -.005, 1.])
+        axis /= np.linalg.norm(axis)
+        result = fit.calibrate_emitter(weapon, axis)
+        np.testing.assert_allclose(result[..., :3] @ axis, weapon[..., 2], atol=1e-8)
+        np.testing.assert_array_equal(result[..., 3], weapon[..., 3])
+        np.testing.assert_allclose(np.linalg.det(result[..., :3]), 1.)
+        with self.assertRaises(ValueError):
+            fit.calibrate_emitter(weapon, np.zeros(3))
+
+    def test_parallel_reach_is_bounded(self):
+        zero = np.zeros((3, 3))
+        up = zero.copy()
+        up[:, 2] = 1.
+        anchors = {s: (zero, zero, 19.99*up) for s in "rl"}
+        arms = {s: (zero, zero, 19.*up, 10., 10.) for s in "rl"}
+        shift = fit.balance_reach(anchors, arms, up)
+        self.assertTrue(np.all(np.isfinite(shift)))
+        self.assertLessEqual(np.linalg.norm(shift, axis=1).max(), .700001)
+
     def solve(self, turn):
         joints = dict(thoracic=[0,0,-5], cervical=[0,0,0], cranium=[0,0,3])
         for name in HEAD_BONES:

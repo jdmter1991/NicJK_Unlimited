@@ -38,6 +38,83 @@ def fold(mover, moves, out, joint):
         out[:,number[bone]] = out[:,number["cranium"]]
 
 
+def calibrate_emitter(weapon, local_axis):
+    """Align the stock hilt's emitter, leaving its grip pivot in place."""
+    axis = np.asarray(local_axis, dtype=float)
+    if axis.shape != (3,) or not np.isfinite(axis).all() or np.linalg.norm(axis)<1e-8:
+        raise ValueError("Invalid emitter axis")
+    result = weapon.copy()
+    result[...,:3] = weapon[...,:3] @ shortest_turn(axis, np.array([0.,0.,1.]))
+    return result
+
+
+def native_blade(game, actor):
+    """Local axial distances of the original hilt's base and tip markers."""
+    from . import attach, coords, native
+    hilt = native.BODIES[actor].hilts[0][0]
+    shape = native.MESHES.get(hilt,hilt)
+    path = f"meshes\\weapons\\{shape}\\{shape}.xbl_gat"
+    tags = {t.name.lower():coords.points(t.position) for t in attach.attachments(game.read(path))}
+    ends = np.array([tags["att_saber_base"],tags["att_sabertip"]])
+    if not np.allclose(ends[:,:2],0.) or not 0 < ends[0,2] < ends[1,2]:
+        raise ValueError("Unexpected native blade markers")
+    return ends[:,2].tolist()
+
+
+def balance_reach(anchors, arms, up):
+    """Match both forearm bends with a bounded upper torso shift.
+
+    With both grips locked the desired shoulder translations lie on two
+    spheres. Pick the nearest point of their intersection circle.
+    """
+    centers, spans = [], []
+    for side in "rl":
+        start, _, goal = anchors[side]
+        base, _, wrist, a, b = arms[side]
+        centers.append(goal-start)
+        spans.append(length(wrist-base))
+
+    def error(offset):
+        worst = np.zeros_like(spans[0])
+        for i,side in enumerate("rl"):
+            a,b = arms[side][-2:]
+            def flex(span):
+                return np.arccos(np.clip((span*span-a*a-b*b)/(2*a*b),-1.,1.))
+            span = length(centers[i]-offset)
+            miss = abs(flex(span)-flex(spans[i]))
+            worst = np.maximum(worst, np.where((span > a+b) | (span < abs(a-b)), np.pi, miss))
+        return worst
+
+    best = np.zeros_like(up)
+    initial = error(best)
+    if initial.max() < np.radians(7.):
+        return best
+    line = centers[1]-centers[0]
+    distance = np.maximum(length(line),1.e-8)
+    axis = line/distance
+    x = (spans[0]**2-spans[1]**2+distance**2)/(2*distance)
+    center = centers[0]+x*axis
+    radius = np.sqrt(np.maximum(0.,spans[0]**2-x*x))
+    pole = center-axis*np.sum(center*axis,axis=1,keepdims=True)
+    shift = center-radius*safe_unit(pole)
+    strength = np.clip((initial-np.radians(6.))/np.radians(7.),0.,1.)
+    candidate = limit(shift, .70)*strength
+    cost = initial.copy()
+    # Nearly parallel arms may put the circle far outside a natural
+    # lean. Also consider the short vertical component on its own.
+    vertical = np.clip(np.sum(shift*up,axis=1,keepdims=True),-.55,.55)*up*strength
+    for trial in (candidate, .5*candidate, .25*candidate, vertical, .5*vertical):
+        score = error(trial)+length(trial)*np.radians(1.5)
+        best = np.where(score<cost,trial,best)
+        cost = np.minimum(cost,score)
+    # Soften isolated changes where the neighboring poses allow it.
+    if len(best)>2:
+        smooth = best.copy()
+        smooth[1:-1] = .25*(best[:-2]+2.*best[1:-1]+best[2:])
+        best = np.where(error(smooth)<=np.minimum(initial,cost+np.radians(.5)),smooth,best)
+    return best
+
+
 def align_elbow(arm, hand, up, lift, settle=0.):
     """Match native flexion after the hand and two-hand grip are fixed."""
     shoulder, elbow, wrist, a, b = arm
@@ -217,6 +294,19 @@ def fit(mover, moves, weapons, out, joint):
             t = np.clip((length(offset)-7.)/4., 0., 1.)
             attached += t*t*(3.-2.*t)*(weapons[side][...,3]-attached)
         hilt[side][...,3] = attached
+    if not mover.source_fit.get("collar_drop"):
+        adjustment = balance_reach(anchors, arms, chest[:,:,2])
+        if adjustment.any():
+            for bone in ("thoracic","cervical","cranium",*HEAD_BONES):
+                out[:,number[bone],:,3] += adjustment
+            out[:,number["upper_lumbar"],:,3] += .5*adjustment
+            for side in "rl":
+                start, hinge, goal = anchors[side]
+                base, mid, end, a, b = arms[side]
+                start = start+adjustment
+                hint = start + safe_unit(mid-base)/a - safe_unit(end-mid)/b
+                anchors[side] = (start,elbow_at(start,goal,hint,a,b),goal)
+                out[:,number[side+"clavical"],:,3] += adjustment
     # A JA tunic has a high inner collar relative to the outside of the
     # shoulder. Settle the neckline on relaxed guards without moving the
     # grip, changing arm lengths or changing the direction of the face.
@@ -235,6 +325,8 @@ def fit(mover, moves, weapons, out, joint):
             turn = shortest_turn(shoulder-pivot,shoulder-pivot-.72*down) @ current[:,:,:3]
             base = shoulder-turn@(joint(side+"humerus")-joint(name))
             out[:,number[name]] = moved(turn,joint(name),base)
+    if "r" in weapons and "emitter" in mover.source_fit:
+        hilt["r"] = calibrate_emitter(hilt["r"], mover.source_fit["emitter"])
     return anchors,hilt
 
 def reach_scale(leg, spine):
@@ -243,7 +335,7 @@ def reach_scale(leg, spine):
     return spine
 
 
-def reference(fighter, names, bind, matrices, blades, clip=""):
+def reference(fighter, names, bind, matrices, blades, clip="", *, saber=None):
     """Fit the displayed source binding, in place, to a canonical human T-pose.
 
     Rotations in the library are bind-relative. The same clip can have several
@@ -321,6 +413,8 @@ def reference(fighter, names, bind, matrices, blades, clip=""):
         raise ValueError("Invalid spine bind height")
     collapse = np.clip((.7-np.sum(segment*axis,axis=1)/height)/1.45,0.,1.)
     shrug = {"fold":collapse*collapse*(3.-2.*collapse),"large":leg<.9}
+    if saber is not None:
+        shrug["emitter"] = -saber.local[:,0]
     # Take the slack out of the collar on relaxed guards only. The hand
     # goals are already locked when the arm fit applies this preference.
     if clip == "mace_nav_altidle":
@@ -413,6 +507,7 @@ def rebuild(game, base, out):
     rows = {r["path"]:r for r in records("originals")}
     mapped = records("mapped")
     results = {}
+    markers = {"native_mace":native_blade(game,"mace")}
 
     def convert(model, key, row):
         if key in results:
@@ -423,14 +518,16 @@ def rebuild(game, base, out):
         header, a = read(key)
         if header["frames"] != row["frames"] or abs(header["seconds"]-row["seconds"]) > 1e-6:
             raise ValueError("Timing mismatch "+key)
-        final, weapons = reference(fighter, names, bind, a["matrices"].astype(float), a, row["clip"])
+        final, weapons = reference(fighter, names, bind, a["matrices"].astype(float), a, row["clip"], saber=saber)
         take = ja_review.motion(row["clip"], fighter.humanoid, fighter.hilts, final,
                                 header["seconds"]*1000, left="l" in weapons, saber=saber)
-        output = "pose46_"+key
+        output = "pose50_"+key
         resource(data, output, take)
         results[key] = dict(key=output, model=model, hands="".join(sorted(weapons)),
                             cloakOnly=bool(cloak_only(row, names, bind, a["matrices"])),
                             sha256=row["sha256"])
+        if model in markers and "r" in weapons:
+            results[key]["nativeBlade"] = markers[model]
 
     for path, ref in mapped.items():
         row = rows[path]

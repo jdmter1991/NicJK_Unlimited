@@ -111,11 +111,19 @@ for c in items.values():
  r["activity"]=norm(x-x[0]).max()
  r['spike']=norm(np.diff(y-x,axis=0)).max(initial=0)
  r['blade']=r['base']=r['tip']=None
+ r['hiltAxis']=r['reversedTicks']=r['emitterBase']=None
  if 'blade1'in m:
-  weapon=m['blade1'];bolt=u['weapon']
-  r['blade']=angle(weapon[...,2],bolt[...,2]).max()
+  weapon=m['blade1'];bolt=u['weapon'];emitter=u['emitter']
+  sourceAxis=weapon[...,2].astype(float)
+  targetAxis=emitter[...,2].astype(float)
+  r['blade']=angle(sourceAxis,targetAxis).max()
+  r['hiltAxis']=angle(sourceAxis,bolt[...,2].astype(float)).max()
+  r['reversedTicks']=int(np.sum(np.sum(sourceAxis*targetAxis,axis=1)<0))
   r['base']=norm(weapon[...,3]-bolt[...,3]+delta).mean()
-  r['tip']=norm(weapon[...,3]-bolt[...,3]+delta+40*(weapon[...,2]-bolt[...,2])).mean()
+  start,end=ref.get('nativeBlade',(0,40))
+  offset=weapon[...,3]-emitter[...,3]+delta
+  r['emitterBase']=norm(offset+start*sourceAxis).mean()
+  r['tip']=norm(offset+end*sourceAxis-40*targetAxis).mean()
  r['leftBlade']=None
  if 'blade2' in m and 'offhand' in u:
   r['leftBlade']=angle(m['blade2'][...,2],u['offhand'][...,2]).max()

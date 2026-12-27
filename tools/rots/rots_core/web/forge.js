@@ -44,9 +44,11 @@ class ForgeView extends View {
   if(!f.clip)return out;
   const [k,x]=this._where(f),next=Math.min(k+1,f.clip.header.frames-1);
   function add(a,b,col){out.push(...a,...col,...b,...col)}
-  for(const [m,len] of ($("guides").checked?this.blades||[]:[])){
-   function pos(d){const a=point(m,k,d),b=point(m,next,d);return a.map((v,j)=>v+x*(b[j]-v))}
-   const from=pos(0),to=pos(len);
+  for(const [m,len,start=0] of ($("guides").checked?this.blades||[]:[])){
+   const pose=new Float32Array(12);
+   blendPose(pose,0,m,k*12,m,next*12,x,null,0);
+   function pos(d){return point(pose,0,d)}
+   const from=pos(start),to=pos(len);
    if($("trail").checked&&!this.options.travel){
     for(let i=1;i<m.length/12;i++)add(point(m,i-1,len),point(m,i,len),i<=next?[.31,.79,.76]:[.22,.44,.49]);
    }
@@ -54,7 +56,7 @@ class ForgeView extends View {
     const shift=a=>a.map((v,j)=>v+w*[Math.cos(this.turn),Math.sin(this.turn),0][j]);
     add(shift(from),shift(to),w?[.15,.88,1]:[1,1,1]);
    }
-   if(!f.clip.emitter)add(pos(-4),pos(3),[.8,.82,.85]);
+   if(!f.clip.emitter)add(pos(-4),pos(start||3),[.8,.82,.85]);
   }
   if(!this.options.bones)this.gl.enable(this.gl.DEPTH_TEST);
   return out;
@@ -191,7 +193,10 @@ async function prepare(bodyKey,clipKey,native){
   if(clip.offhand&&(converted||$("style").value==="Dual"||selected.styles.join("")==="Dual"||selected.style==="Dual"))blades.push([clip.offhand,40]);
   if(!converted&&(selected.style==="Staff"||selected.styles.join("")==="Staff"||($("style").value==="Staff"&&selected.styles.includes("Staff"))))blades.push([clip.weapon,-40]);
  }else{
-  for(const k of Object.keys(clip))if(/^blade\d+$/.test(k))blades.push([clip[k],40]);
+  for(const k of Object.keys(clip))if(/^blade\d+$/.test(k)){
+   const markers=k==="blade1"&&original?.nativeBlade;
+   blades.push([clip[k],markers?markers[1]:40,markers?markers[0]:0]);
+  }
  }
  if(body.header.bones.length!==clip.header.arrays.matrices.shape[1])throw Error("Body and motion disagree");
  if(edited)reflectPose(body,clip,edit);
@@ -485,6 +490,7 @@ function rankSource(c,filter,actor,pick){
  return {c,score,reason};
 }
 function populateSources(path){
+ refreshActions();
  const q=$("query").value.toLowerCase().trim().split(/\s+/),owner=$("owner").value;
  const filter=$("sourceType").value,actor=character(),pick=activeTake();
  const pool=filter===fullGroup?[...sourceMap.values()].filter(c=>!c.cloakOnly):[singleGroup,comboGroup].includes(filter)?recordings:bodyClips;
@@ -500,16 +506,20 @@ function populateSources(path){
  for(const [name,items] of groups){
   const best=items.reduce((a,b)=>a.score>=b.score?a:b);
   if(!suggestion||best.score>suggestion.score)suggestion=best;
-  items.sort((a,b)=>Number(b===best)-Number(a===best)||byName.compare(a.c.motion,b.c.motion)||byName.compare(a.c.clip,b.c.clip));
-  const group=document.createElement("optgroup");
-  group.label=name+" · "+items.length;
+  items.sort((a,b)=>Number(b.c.category===best.c.category)-Number(a.c.category===best.c.category)||byName.compare(a.c.category,b.c.category)||Number(b===best)-Number(a===best)||byName.compare(a.c.motion,b.c.motion)||byName.compare(a.c.clip,b.c.clip));
+  let group,category;
   for(const item of items){
    const c=item.c;
+   if(category!==c.category){
+    category=c.category;
+    group=document.createElement("optgroup");
+    group.label=name+" · "+category+" ("+items.filter(i=>i.c.category===category).length+")";
+    fragment.append(group);
+   }
    const option=new Option((item===best?"★ ":"")+c.motion+(c.moves?"":" · "+c.clip)+" · "+format(c.seconds)+(c.mapped?" · JA":""),c.path);
    option.title=c.fullName+" · "+c.path;
    group.append(option);
   }
-  fragment.append(group);
  }
  list.replaceChildren(fragment);
  if(path&&found.some(c=>c.path===path))list.value=path;
@@ -562,20 +572,67 @@ function goSlot(restore=true,keepAction=false){
  else matchAction();
  show();
 }
+const actionSections=[
+ ["Full playback",[comboGroup,singleGroup,fullGroup]],
+ ["Saber attacks",["Attacks","Special attacks","Aerial attacks","Running attacks","Follow-ups","Kicks","Saber handling"]],
+ ["Guards and counters",["Defense","Blocks","Standard blocks","Alternate blocks","Parries and counters","Deflections"]],
+ ["Idle and movement",["Stances","Idles","Walks","Runs","Strafes","Transitions","Turns","Evasion","Climbing","Mounted"]],
+ ["Jump and fall",["Jumps","Airborne","Landings"]],
+ ["Force and grapples",["Force","Grapples","Paired"]],
+ ["Reactions and scenes",["Reactions","Knockdowns and getups","Deaths","Gestures","Intro and outro"]],
+ ["Other",["Facial layers","Cloak layers","Other"]]
+];
+function refreshActions(){
+ const menu=$("sourceType"),current=menu.value,counts=new Map();
+ let all=0;
+ for(const c of sourceMap.values()){
+  if(c.cloakOnly||!inScope(c)||($("convertedOnly").checked&&!c.mapped))continue;
+  if(!c.moves)all++;
+  for(const name of c.groups)counts.set(name,1+(counts.get(name)||0));
+ }
+ const frag=document.createDocumentFragment();
+ frag.append(new Option("All ROTS actions ("+all+")",""));
+ for(const [title,labels] of actionSections){
+  const g=document.createElement("optgroup");g.label=title;
+  for(const label of labels){
+   const count=counts.get(label)||0;
+   const o=new Option(label+" ("+count+")",label);
+   o.disabled=!count;g.append(o);
+  }
+  frag.append(g);
+ }
+ menu.replaceChildren(frag);menu.value=current;
+}
+function motionCategory(c){
+ if(c.moves)return c.groups[1];
+ return ["Alternate blocks","Standard blocks","Parries and counters","Deflections","Blocks","Defense","Special attacks","Aerial attacks","Running attacks","Follow-ups","Kicks","Attacks","Stances","Transitions","Landings","Airborne","Jumps","Strafes","Walks","Runs","Evasion","Deaths","Knockdowns and getups","Grapples","Reactions"].find(g=>c.groups.includes(g))||c.groups[0];
+}
 function sourceType(c){
  const v=c.clip.toLowerCase(),list=[];
  const test=(regex,label)=>{if(regex.test(v))list.push(label)};
  const nav=v.includes("_nav_"),attack=/atk|attack|slash|slice|_cut|kick|stab|impale/.test(v);
- if(attack)list.push("Attacks");
+ if(c.folder.endsWith("_facialanim")||v.includes("_meshanim_"))return ["Facial layers"];
+ if(c.folder==="cloak"&&v.endsWith("_ck")&&v!=="vader_atk_valor_ck")return ["Cloak layers"];
+ if(attack){
+  list.push("Attacks");
+  test(/special|valor/,"Special attacks");
+  test(/jump|air|leap/,"Aerial attacks");
+  test(/run|dash/,"Running attacks");
+  test(/atkdf|follow/,"Follow-ups");
+ }
+ test(/_(intro|outro)/,"Intro and outro");
+ test(/death|_die/,"Deaths");
  if(!attack){
   test(/block|blore|parry|shunt|deflect|blastdef|guard|reversal/,"Defense");
   test(/block[12]?_(hi|l|r|lowl|lowr)(?:_ck)?$/,"Blocks");
+  test(/_altblock[12]?_/,"Alternate blocks");
+  test(/_block[12]?_/,"Standard blocks");
   test(/blore|parry|shunt|reversal/,"Parries and counters");
   test(/blastdef|deflect/,"Deflections");
   if(nav){
-   test(/_nav_(?:(?:alt)?(?:frc)?stalk_?idle|altidle|idle(?:_combat|_alt)?|combatidle)(?:_ck)?$/,"Stances");
+   test(/_nav_(?:(?:alt)?(?:frc)?stalk_?idle(?:alt)?|altidle|idle(?:alt|_combat|_alt)?|combatidle)(?:_ck)?$/,"Stances");
    test(/run|sprint|dash/,"Runs");
-   if(!/idle|tostalk/.test(v))test(/walk|stalk|strafe|locomot/,"Walks");
+   if(!/idle|tostalk|trns/.test(v))test(/walk|stalk|strafe|locomot/,"Walks");
    test(/stalk[lr]|strafe/,"Strafes");
    test(/trns|tostalk|_to_/,"Transitions");
    test(/climb|ledge/,"Climbing");
@@ -828,13 +885,18 @@ function reflectPose(body,clip,edit){
 function start(){
  db.sets.push("nicjk_humanoid");
  initPanes();
- indexLibrary();favoriteControls();
+ indexLibrary();
+ for(const c of sourceMap.values()){
+  c.category=motionCategory(c);
+  c.search+=" "+c.groups.join(" ").toLowerCase();
+ }
+ favoriteControls();
  $("suggest").onclick=()=>{$("middle").value="full";preferSource();show()};
  set("totals",bodyClips.length+" clips · "+recordings.length+" replays · "+db.slots.length+" JA slots");
  options("set",db.sets.map(s=>{const key=s.replace(/^rots_humanoid_/,"");return [s,s==="nicjk_humanoid"?"NicJK · Custom humanoid":(cast[aliases[key]||key]||key)+(key.endsWith("_people")?" (Human rig)":"")+" · "+s]}));
  options("style",["Medium","Tavion","Fast","Strong","Desann","Dual","Staff","All"].map(s=>[s,s==="All"?"All JA slots":s]));
  options("group",[["","All actions"],...db.groups.map(n=>[n,n])],"Directional cuts");
- options("sourceType",[["","All ROTS actions"],[fullGroup,fullGroup],...(recordings.length?[[comboGroup,comboGroup],[singleGroup,singleGroup]]:[]),...Array.from(new Set(bodyClips.flatMap(c=>c.groups))).filter(n=>n!==fullGroup).sort().map(n=>[n,n])]);
+ refreshActions();
  options("body",["kyle","jedi","luke","tavion","desann","reborn"].map(s=>[s,"JA · "+s]));
  options("owner",[["","All folders"],...[...new Set([...sourceMap.values()].map(s=>s.folder))].sort().map(s=>[s,s])]);
  try{const local=localStorage.getItem(storage);if(local)decisions=validate({version:1,library:db.digest,picks:JSON.parse(local)})}catch(e){set("notice","Storage unavailable. Please export your decisions.")}

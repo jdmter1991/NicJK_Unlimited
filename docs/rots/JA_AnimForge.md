@@ -72,6 +72,12 @@ Mace's alternate idle and Vader's four idle guards use a slightly lower inner co
 
 The picker omits static T-pose layers from Anakin and Vader cloak files. It checks body transforms through the entire clip, including alternate character bindings. The moving Valor layer stays available. Archived entries retain their original IDs for existing plans and favorites. Previously saved cloak-only favorites can be removed or exported but cannot be previewed as attacks. Rebuild fidelity and the page together to refresh this filter.
 
+## Browsing ROTS actions
+
+Choose a moveset and a JA action to see related ROTS clips. The ROTS category menu shows counts for the moveset and conversion filter before text and folder filters. Categories overlap. The clip list groups results by performer and motion, with a star for the top suggestion per performer. All ROTS actions browses individual clips. Recorded moves and Recorded combos show gameplay sequences. Facial and cloak layers have their own categories.
+
+The JA preview aligns the stock primary emitter to the source blade while preserving the grip pivot. Mace's native guide uses the original base and tip attachments. JA retains its 40-unit blade, so matching directions can still produce different tip positions. The audit reports blade direction in degrees, hilt axis separately, and grip, emitter and tip offsets in model units. Native guides without measured markers use 0 and 40. Extreme arm reaches can move the upper torso by up to 0.70 units to reduce elbow error.
+
 ## Reproduce from local data
 
 Use the existing ROTS conversion environment with NumPy. Prepare the decoded inventory and the five-style review with their original matching inputs. Run these commands from `tools/rots`.

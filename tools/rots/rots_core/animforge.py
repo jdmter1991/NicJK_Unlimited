@@ -366,6 +366,8 @@ def page(out):
             if "mapped" in row:
                 take = resolve(row["key"], row["model"], row["sha256"])
                 row.update(mapped=take["key"], hands=take["hands"])
+                if take.get("nativeBlade"):
+                    row["nativeBlade"] = take["nativeBlade"]
                 if take.get("cloakOnly"):
                     row["cloakOnly"] = True
                 name = row["clip"].lower()
@@ -376,7 +378,10 @@ def page(out):
         for combo in db.get("combos", []):
             if all(p["path"] in mapped for p in combo["parts"]):
                 for part in combo["parts"]:
-                    part["preview"] = resolve(part["native"], combo["model"], part["sha256"])["key"]
+                    take = resolve(part["native"], combo["model"], part["sha256"])
+                    part["preview"] = take["key"]
+                    if take.get("nativeBlade"):
+                        combo["nativeBlade"] = take["nativeBlade"]
     data = json.dumps(db, ensure_ascii=True, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
     html = template.replace("/*DB*/", "const db="+data+";").replace("/*VIEW*/",view).replace("/*FORGE*/",logic)
     (out/"JA_AnimForge.html").write_text(html, encoding="utf-8")
