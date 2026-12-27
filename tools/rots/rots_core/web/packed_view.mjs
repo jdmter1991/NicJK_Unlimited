@@ -13,7 +13,7 @@ export function clipAt(clips, ms) {
   let offset = 0;
   for (const clip of clips) {
     if (ms < offset + clip.ms || clip === clips.at(-1)) {
-      const frame = Math.min(clip.count-1, Math.max(0, (ms-offset)/clip.interval));
+      const frame = Math.min(clip.next ? clip.count : clip.count-1, Math.max(0, (ms-offset)/clip.interval));
       return {clip, frame, offset};
     }
     offset += clip.ms;
@@ -103,7 +103,7 @@ export class PackedView extends View {
   }
   sample(ms) {
     const {clip,frame}=clipAt(this.sequence,ms);
-    const m=poseAt(clip.bank,clip.slot,frame);
+    const m=poseAt(clip.bank,clip.slot,frame,clip.next);
     const lines=bladePositions(m,this.source,this.style,this.baseScale);
     return {m,clip,frame,lines};
   }
@@ -140,7 +140,8 @@ export class PackedView extends View {
       wire.push(...line.base,...core,...line.tip,...core);
       if (this.trace) {
         let last=line.tip;
-        const stop=clipAt(this.sequence,this.lastSample).offset;
+        const cur=clipAt(this.sequence,this.lastSample);
+        const stop=cur.clip.trailStart ?? cur.offset;
         for (let h=1;h<=14;h++) {
           const key=Math.floor(this.lastSample/12)-h;
           if (key*12<stop) break;
