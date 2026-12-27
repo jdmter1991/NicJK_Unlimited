@@ -714,6 +714,14 @@ int	NAVNEW_MoveToGoal( gentity_t *self, navInfo_t *info )
 					self->NPC->aiFlags |= NPCAI_BLOCKED;
 					trap->Nav_GetNodePosition( oldBestNode, NPCS.NPCInfo->blockedDest );
 					trap->Nav_GetNodePosition( bestNode, origin );
+					if ( NPC_CinematicPointMove( self ) &&
+						DistanceSquared( self->r.currentOrigin, origin ) < self->r.maxs[0] * self->r.maxs[0] )
+					{
+						// Already on the fallback node. Repath on the next AI tick
+						// instead of running past it and steering backwards.
+						self->noWaypointTime = 0;
+						return WAYPOINT_NONE;
+					}
 				}
 			}
 		}

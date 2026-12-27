@@ -191,7 +191,7 @@ void BubbleShield_Update( void )
 }
 
 // SP's CheckArmor for the assassin droid: how much of the damage its armor / shield takes
-int AssassinDroid_CheckArmor( gentity_t *ent, int damage, int mod )
+int AssassinDroid_CheckArmor( gentity_t *ent, int damage, int mod, int dflags )
 {
 	gclient_t	*client = ent->client;
 	int			previousArmor;
@@ -203,7 +203,7 @@ int AssassinDroid_CheckArmor( gentity_t *ent, int damage, int mod )
 
 	// The Assassin Always Completely Ignores These Damage Types (MP has no gas or impact damage)
 	if ( mod == MOD_LAVA || mod == MOD_SLIME || mod == MOD_WATER ||
-		mod == MOD_FORCE_DARK || mod == MOD_MELEE ||
+		( mod == MOD_FORCE_DARK && !( dflags & DAMAGE_JA_LIGHTNING ) ) || mod == MOD_MELEE ||
 		mod == MOD_BOWCASTER || mod == MOD_BRYAR_PISTOL || mod == MOD_BRYAR_PISTOL_ALT || mod == MOD_BLASTER ||
 		mod == MOD_DISRUPTOR_SNIPER || mod == MOD_REPEATER || mod == MOD_REPEATER_ALT )
 	{

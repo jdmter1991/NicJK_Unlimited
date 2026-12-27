@@ -1686,6 +1686,12 @@ void SV_Frame( int msec ) {
 	if (svs.hibernation.enabled) {
 		frameMsec = 1000 / sv_hibernateFPS->integer;
 	}
+	else if ( sv_gametype && sv_gametype->integer == GT_SINGLE_PLAYER &&
+		Cvar_VariableIntegerValue( "skippingCinematic" ) ) {
+		// The elapsed time is already scaled. Run the skipped sequence in
+		// SP script ticks so waits and actor tasks can advance in order.
+		frameMsec = 50;
+	}
 	else {
 		frameMsec = 1000 / sv_fps->integer * com_timescale->value;
 	}

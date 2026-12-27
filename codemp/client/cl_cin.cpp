@@ -1425,6 +1425,8 @@ e_status CIN_RunCinematic (int handle)
 		RoQReset();
 	  } else {
 		RoQShutdown();
+		// Shutdown releases the handle. Report completion before indexing it again.
+		return FMV_EOF;
 	  }
 	}
 

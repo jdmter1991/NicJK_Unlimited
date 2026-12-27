@@ -76,6 +76,7 @@ qboolean FlyingCreature( gentity_t *ent )
 
 qboolean NAV_CheckAhead( gentity_t *self, vec3_t end, trace_t *trace, int clipmask );
 void NAV_StoreWaypoint( gentity_t *ent );
+static void NAV_StoreCampaignGoal( const gentity_t *ent );
 
 extern vec3_t NPCDEBUG_RED;
 
@@ -1405,6 +1406,9 @@ void SP_waypoint_navgoal( gentity_t *ent )
 	}
 	TAG_Add( ent->targetname, NULL, ent->s.origin, ent->s.angles, radius, RTF_NAVGOAL );
 
+	if ( level.gametype == GT_SINGLE_PLAYER && navCalculatePaths )
+		NAV_StoreCampaignGoal( ent );
+
 	ent->classname = "navgoal";
 	G_FreeEntity( ent );//can't do this, they need to be found later by some functions, though those could be fixed, maybe?
 }
@@ -1684,54 +1688,85 @@ static int numStoredWaypoints = 0;
 static waypointData_t tempWaypointList[MAX_STORED_WAYPOINTS]; //rwwFIXMEFIXME: Need.. dynamic.. memory
 
 
+// SP creates PT_GOALNODEs for waypoint_navgoal. MP only hard-connects
+// named edges, so defer until the incoming links are known. Adding
+// isolated targets would divert nearest-node searches to dead ends.
+static struct {
+	waypointData_t point;
+	vec3_t origin;
+} campaignGoals[MAX_STORED_WAYPOINTS];
+static int numCampaignGoals;
+
 void NAV_ClearStoredWaypoints(void)
 {
+	numCampaignGoals = 0;
 	numStoredWaypoints = 0;
 }
 
 
+static void NAV_CopyLinks( waypointData_t *point, const gentity_t *ent )
+{
+	memset( point, 0, sizeof( *point ) );
+	if ( ent->targetname )
+		Q_strncpyz( point->targetname, ent->targetname, MAX_QPATH );
+	if ( ent->target )
+		Q_strncpyz( point->target, ent->target, MAX_QPATH );
+	if ( ent->target2 )
+		Q_strncpyz( point->target2, ent->target2, MAX_QPATH );
+	if ( ent->target3 )
+		Q_strncpyz( point->target3, ent->target3, MAX_QPATH );
+	if ( ent->target4 )
+		Q_strncpyz( point->target4, ent->target4, MAX_QPATH );
+}
+
 void NAV_StoreWaypoint( gentity_t *ent )
 {
-	/*
-	if ( !tempWaypointList )
-	{
-		//tempWaypointList = (waypointData_t *) trap->Malloc(sizeof(waypointData_t)*MAX_STORED_WAYPOINTS, TAG_TEMP_WORKSPACE, qtrue);
-
-		int size = sizeof(waypointData_t)*MAX_STORED_WAYPOINTS;
-		trap->TrueMalloc((void **)&tempWaypointList, size);
-		memset(tempWaypointList, 0, size);
-	}
-	*/
-
 	if ( numStoredWaypoints >= MAX_STORED_WAYPOINTS )
-	{
-		//trap->Error( ERR_DROP, "Too many waypoints!  (%d > %d)\n", numStoredWaypoints, MAX_STORED_WAYPOINTS );
-		//rwwFIXMEFIXME: commented this out so I can load some of the SP levels.
 		return;
-	}
-	if ( ent->targetname )
-	{
-		Q_strncpyz( tempWaypointList[numStoredWaypoints].targetname, ent->targetname, MAX_QPATH );
-	}
-	if ( ent->target )
-	{
-		Q_strncpyz( tempWaypointList[numStoredWaypoints].target, ent->target, MAX_QPATH );
-	}
-	if ( ent->target2 )
-	{
-		Q_strncpyz( tempWaypointList[numStoredWaypoints].target2, ent->target2, MAX_QPATH );
-	}
-	if ( ent->target3 )
-	{
-		Q_strncpyz( tempWaypointList[numStoredWaypoints].target3, ent->target3, MAX_QPATH );
-	}
-	if ( ent->target4 )
-	{
-		Q_strncpyz( tempWaypointList[numStoredWaypoints].target4, ent->target4, MAX_QPATH );
-	}
-	tempWaypointList[numStoredWaypoints].nodeID = ent->health;
 
-	numStoredWaypoints++;
+	NAV_CopyLinks( &tempWaypointList[numStoredWaypoints], ent );
+	tempWaypointList[numStoredWaypoints++].nodeID = ent->health;
+}
+
+static void NAV_StoreCampaignGoal( const gentity_t *ent )
+{
+	if ( numCampaignGoals >= MAX_STORED_WAYPOINTS )
+		return;
+
+	NAV_CopyLinks( &campaignGoals[numCampaignGoals].point, ent );
+	VectorCopy( ent->s.origin, campaignGoals[numCampaignGoals].origin );
+	numCampaignGoals++;
+}
+
+static qboolean NAV_TargetsPoint( const waypointData_t *from, const waypointData_t *to )
+{
+	return to->targetname[0] && ( !Q_stricmp( from->target, to->targetname ) ||
+		!Q_stricmp( from->target2, to->targetname ) ||
+		!Q_stricmp( from->target3, to->targetname ) ||
+		!Q_stricmp( from->target4, to->targetname ) );
+}
+
+static void NAV_ConnectCampaignGoals( void )
+{
+	int i, j;
+	const int regular = numStoredWaypoints;
+
+	for ( i = 0; i < numCampaignGoals; ++i )
+	{
+		waypointData_t *point = &campaignGoals[i].point;
+		if ( numStoredWaypoints >= MAX_STORED_WAYPOINTS || trap->Nav_GetNumNodes() >= MAX_STORED_WAYPOINTS )
+			break;
+		for ( j = 0; j < regular + numCampaignGoals; ++j )
+		{
+			const waypointData_t *other = j < regular ? &tempWaypointList[j] : &campaignGoals[j - regular].point;
+			if ( other == point || (!NAV_TargetsPoint( point, other ) && !NAV_TargetsPoint( other, point )) )
+				continue;
+			point->nodeID = trap->Nav_AddRawPoint( campaignGoals[i].origin, 0, 12 );
+			if ( point->nodeID >= 0 )
+				tempWaypointList[numStoredWaypoints++] = *point;
+			break;
+		}
+	}
 }
 
 int NAV_GetStoredWaypoint( char *targetname )
@@ -1773,6 +1808,9 @@ void NAV_CalculatePaths( const char *filename, int checksum )
 	fatalErrorPointer = &fatalErrorString[0];
 #endif
 #if _HARD_CONNECT
+
+	if ( level.gametype == GT_SINGLE_PLAYER )
+		NAV_ConnectCampaignGoals();
 
 	//Find all connections and hard connect them
 	for ( i = 0; i < numStoredWaypoints; i++ )

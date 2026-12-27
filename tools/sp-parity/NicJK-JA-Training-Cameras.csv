@@ -1,0 +1,4 @@
+"Run","Map","Site","Occurrence","SP","NicJK","SP C/V/A","NicJK C/V/A","SP ms","NicJK ms","State","Camera matched","Review","First camera diff","Max camera ms","First voice diff","Max voice ms","Animation differences","View samples","Position","Pitch","Yaw","Roll","FOV","Within view tolerance","Verified difficulty"
+"rebound-pair","vjun3","3","1","87 · disable","87 · disable","57/9/8","57/9/8","64100","64100","Within limits","true","","","0","","0","","1205","0.025","0.015","0.01","0.006","0.012","1205","0"
+"rebound-pair","vjun3","4","1","87 · exit:academy5","87 · exit:academy5","127/15/17","127/15/17","99250","99250","Review","true","view difference","","0","","100","","1797","0.625","0.223","0.493","0.457","0.413","1791","0"
+"rebound-pair","t3_bounty","77","1","auto · disable","auto · disable","38/4/2","38/4/2","55100","55100","Review","true","view difference","","0","","0","","1018","1.231","0.165","0.086","0","0","1016","0"

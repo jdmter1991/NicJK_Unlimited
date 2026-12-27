@@ -1494,6 +1494,8 @@ qboolean Load_Menu(int handle) {
 	return qfalse;
 }
 
+#include "ui_campaign.h"
+
 void UI_LoadMenus(const char *menuFile, qboolean reset) {
 	pc_token_t token;
 	int handle;
@@ -1538,6 +1540,7 @@ void UI_LoadMenus(const char *menuFile, qboolean reset) {
 
 	trap->PC_FreeSource( handle );
 
+	Campaign_InstallMenus();
 	trap->PC_RemoveAllGlobalDefines ( );
 }
 

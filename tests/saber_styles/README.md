@@ -2,6 +2,10 @@
 
 The game uses the single-saber preference in `sess.saberLevel`. A valid cycle records that choice when the player makes it, including during an attack. Temporary limits affect the active, base and drawn stances without replacing the saved choice. Holocron rank changes, Siege class masks and the native JK2 limit use the same validation.
 
+## Campaign handoff
+
+Run `python tests/saber_styles/check_campaign.py` with the same compiler environment. Academy single-hilt loadouts cycle the learned Fast, Medium and Strong styles. A pending switch is checked against the current hilt before it takes effect. The saved multiplayer preference stays separate. The test exercises immediate and queued changes, cancellation, a changed hilt, ROTS, dual and staff.
+
 ## Standalone restore test
 
 From the repository root, run `python tests/saber_styles/check_restore.py` with a C compiler on the path. On Windows, use a Visual Studio developer shell. Set `CC` to an executable path to choose a compiler.

@@ -1,0 +1,6 @@
+"Run","Engine","Profile verified","Stop","Reason","Return ms","Observed ms","Damage events","Deaths","Attackers","First hit ms","First death by ms"
+"hallstock","sp","true","mission-failed","MISSIONFAILED_PRISONERS","149200","35200","30","4","granshooter, human_merc","8200","14200"
+"hallstock","nic","true","route-end","","147300","38000","20","1","granshooter, human_merc, weequay4","6425","25050"
+"squadstock","sp","true","route-end","","149150","38350","38","3","granshooter, human_merc","7200","15600"
+"squadstock","nic","true","death","","147300","33800","0","0","","",""
+"squadmd","nic","true","death","","147300","36950","0","0","","",""

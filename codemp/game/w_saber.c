@@ -3747,6 +3747,120 @@ void WP_SaberDamageAdd( int trVictimEntityNum, vec3_t trDmgDir, vec3_t trDmgSpot
 	}
 }
 
+static void SaberDamageTraceEnd( const vec3_t start, const vec3_t end, qboolean extrapolate, qboolean academy, vec3_t out )
+{
+	vec3_t dir;
+	if ( !extrapolate )
+	{
+		VectorCopy( end, out );
+		return;
+	}
+	VectorSubtract( end, start, dir );
+	VectorNormalize( dir );
+	// SP extends the completed sweep. Measuring from the old sample
+	// can cut a fast swing short before it reaches a breakable.
+	if ( academy )
+		VectorMA( end, SABER_EXTRAPOLATE_DIST, dir, out );
+	else
+		VectorMA( start, SABER_EXTRAPOLATE_DIST, dir, out );
+}
+
+static qboolean SaberCampaignBrush( const gentity_t *self, const gentity_t *hit )
+{
+	return level.gametype == GT_SINGLE_PLAYER && self->s.number < MAX_CLIENTS &&
+		hit->inuse && hit->takedamage && !hit->client && hit->health > 0 &&
+		(hit->flags & FL_DMG_BY_SABER_ONLY) && hit->classname &&
+		!Q_stricmp( hit->classname, "func_breakable" );
+}
+
+extern qboolean G_CampaignIsAcademy( void );
+
+// SP's saber droids have no torso split. They copy their attack to
+// both halves, with power only during the striking part of the swing.
+static int SaberCampaignDroidPower( const gentity_t *self )
+{
+	const playerState_t *ps = &self->client->ps;
+	const int left = ps->torsoTimer;
+	const int elapsed = BG_AnimLength( self->localAnimIndex, (animNumber_t)ps->legsAnim ) - left;
+
+	switch ( ps->legsAnim )
+	{
+	case BOTH_A2_TR_BL:
+		return elapsed >= 200 && left > 200 ? FORCE_LEVEL_2 : FORCE_LEVEL_0;
+	case BOTH_A1_BL_TR:
+		return elapsed >= 200 && left > 300 ? FORCE_LEVEL_1 : FORCE_LEVEL_0;
+	case BOTH_A1__L__R:
+		return elapsed >= 150 && left > 250 ? FORCE_LEVEL_1 : FORCE_LEVEL_0;
+	case BOTH_A3__L__R:
+		return elapsed >= 300 && left > 200 ? FORCE_LEVEL_3 : FORCE_LEVEL_0;
+	default:
+		return FORCE_LEVEL_0;
+	}
+}
+
+// Match the single-player per-hit limits in wp_saber.cpp. Each local or
+// network player in the campaign occupies a player slot.
+static float SaberCampaignDamage( const gentity_t *attacker, const gentity_t *victim, float damage, qboolean academy )
+{
+	int limit;
+	int skill = g_npcspskill.integer;
+
+	if ( !attacker->client || !victim->client || ( academy && (!g_saberDamageCapping.integer || g_saberRealisticCombat.integer) )
+		|| BG_SuperBreakWinAnim( attacker->client->ps.torsoAnim )
+		|| BG_StabDownAnim( attacker->client->ps.torsoAnim ) )
+	{
+		return damage;
+	}
+
+	if ( skill < 0 )
+	{
+		skill = 0;
+	}
+	else if ( skill > 3 )
+	{
+		skill = 3;
+	}
+
+	if ( victim->s.number >= MAX_CLIENTS )
+	{
+		if ( victim->client->NPC_class == CLASS_SHADOWTROOPER
+			|| ( victim->NPC && (victim->NPC->aiFlags & NPCAI_BOSS_CHARACTER) ) )
+		{
+			limit = ( 3 - skill ) * 5 + 10;
+		}
+		else if ( academy && (victim->client->ps.weapon == WP_SABER || victim->client->NPC_class == CLASS_REBORN
+			|| victim->client->NPC_class == CLASS_JEDI) )
+		{
+			limit = ( 3 - skill ) * 15 + 30;
+		}
+		else
+		{
+			return damage;
+		}
+	}
+	else if ( attacker->NPC )
+	{
+		if ( (attacker->NPC->aiFlags & (NPCAI_BOSS_CHARACTER|NPCAI_SUBBOSS_CHARACTER))
+			|| attacker->client->NPC_class == CLASS_SHADOWTROOPER )
+		{
+			limit = ( skill + 1 ) * 4 + 3;
+		}
+		else if ( academy && skill < 3 )
+		{
+			limit = ( skill + 1 ) * 10 + 20;
+		}
+		else
+		{
+			return damage;
+		}
+	}
+	else
+	{
+		return damage;
+	}
+	return damage > limit ? (float)limit : damage;
+}
+
 void WP_SaberApplyDamage( gentity_t *self )
 {
 	int i;
@@ -3762,7 +3876,7 @@ void WP_SaberApplyDamage( gentity_t *self )
 		victim = &g_entities[victimEntityNum[i]];
 
 // nmckenzie: SABER_DAMAGE_WALLS
-		if ( !victim->client )
+		if ( !victim->client && !SaberCampaignBrush( self, victim ) )
 		{
 			totalDmg[i] *= g_saberWallDamageScale.value;
 		}
@@ -3773,29 +3887,14 @@ void WP_SaberApplyDamage( gentity_t *self )
 		}
 		dflags |= saberKnockbackFlags[i];
 
-		if ( level.gametype == GT_SINGLE_PLAYER && victim->client && self->client
-			&& !BG_SuperBreakWinAnim( self->client->ps.torsoAnim ) && !BG_StabDownAnim( self->client->ps.torsoAnim ) )
-		{// NicJK campaign: SP's saber damage capping (g_saberDamageCapping) - a boss takes and deals at most this much
-		 // per hit (every player of the co-op campaign counts as SP's player)
-			if ( victim->s.number >= MAX_CLIENTS
-				&& ( victim->client->NPC_class == CLASS_SHADOWTROOPER
-					|| ( victim->NPC && (victim->NPC->aiFlags & NPCAI_BOSS_CHARACTER) ) ) )
-			{//hit a boss character
-				const float maxDmg = ( ( 3 - g_npcspskill.integer ) * 5 ) + 10;
-				if ( totalDmg[i] > maxDmg )
-				{
-					totalDmg[i] = maxDmg;
-				}
-			}
-			if ( victim->s.number < MAX_CLIENTS && self->NPC
-				&& ( (self->NPC->aiFlags & (NPCAI_BOSS_CHARACTER|NPCAI_SUBBOSS_CHARACTER))
-					|| self->client->NPC_class == CLASS_SHADOWTROOPER ) )
-			{//player hit by a boss character
-				const float maxDmg = ( ( g_npcspskill.integer + 1 ) * 4 ) + 3;
-				if ( totalDmg[i] > maxDmg )
-				{
-					totalDmg[i] = maxDmg;
-				}
+		if ( level.gametype == GT_SINGLE_PLAYER )
+		{
+			const qboolean academy = G_CampaignIsAcademy();
+			totalDmg[i] = SaberCampaignDamage( self, victim, totalDmg[i], academy );
+			if ( academy )
+			{
+				dflags |= DAMAGE_NO_KNOCKBACK;
+				dflags &= ~DAMAGE_DEATH_KNOCKBACK;
 			}
 		}
 
@@ -4400,17 +4499,7 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 		else
 		{
 			vec3_t saberEndExtrapolated;
-			if ( extrapolate )
-			{//extrapolate 16
-				vec3_t diff;
-				VectorSubtract( saberEnd, saberStart, diff );
-				VectorNormalize( diff );
-				VectorMA( saberStart, SABER_EXTRAPOLATE_DIST, diff, saberEndExtrapolated );
-			}
-			else
-			{
-				VectorCopy( saberEnd, saberEndExtrapolated );
-			}
+			SaberDamageTraceEnd( saberStart, saberEnd, extrapolate, G_CampaignIsAcademy(), saberEndExtrapolated );
 			JP_Trace(&tr, saberStart, saberTrMins, saberTrMaxs, saberEndExtrapolated, self->s.number, trMask, qfalse, 0, 0);
 
 			VectorCopy(saberStart, lastValidStart);
@@ -4441,6 +4530,29 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 		}
 
 		saberTraceDone = qtrue;
+	}
+
+	// SP accumulates blade travel through a brush before actor wound timers.
+	// An exiting sweep starts solid, so fraction alone can report zero travel.
+	if ( level.gametype == GT_SINGLE_PLAYER && tr.entityNum >= 0 &&
+		tr.entityNum < ENTITYNUM_WORLD && (tr.startsolid || tr.fraction < 1.0f) &&
+		SaberCampaignBrush( self, &g_entities[tr.entityNum] ) &&
+		!self->client->ps.saberInFlight )
+	{
+		const float inside = tr.allsolid ? 1.0f : tr.startsolid ? 0.5f : 1.0f - tr.fraction;
+		const int move = self->client->ps.saberMove;
+		const float rate = (BG_SaberInAttack( move ) || BG_SaberInTransitionAny( move )) ? 1.0f : 0.1f;
+		float length;
+		// Use the same segment as the hit fraction, including the SP extension.
+		if ( G_CampaignIsAcademy() )
+			VectorSubtract( lastValidEnd, lastValidStart, dir );
+		else
+			VectorSubtract( saberEnd, saberStart, dir );
+		length = VectorNormalize( dir );
+		if ( length < 1.0f && G_CampaignIsAcademy() ) length = 1.0f;
+		WP_SaberDamageAdd( tr.entityNum, dir, tr.startsolid ? saberStart : tr.endpos,
+			(int)(length * inside * rate), qfalse, 0 );
+		return qfalse;
 	}
 
 	if ( self->client->ps.saberAttackWound < level.time
@@ -4474,7 +4586,10 @@ static QINLINE qboolean CheckSaberDamage_GProfBody(gentity_t *self, int rSaberNu
 			}
 			else
 			{
-				attackStr = G_PowerLevelForSaberAnim( self, rSaberNum, qfalse );
+				if ( self->client->NPC_class == CLASS_SABER_DROID && G_CampaignIsAcademy() )
+					attackStr = SaberCampaignDroidPower( self );
+				else
+					attackStr = G_PowerLevelForSaberAnim( self, rSaberNum, qfalse );
 				if ( g_saberRealisticCombat.integer )
 				{
 					switch ( attackStr )
@@ -6144,8 +6259,41 @@ qboolean Jedi_WaitingAmbush( gentity_t *self );
 void Jedi_Ambush( gentity_t *self );
 evasionType_t Jedi_SaberBlockGo( gentity_t *self, usercmd_t *cmd, vec3_t pHitloc, vec3_t phitDir, gentity_t *incoming, float dist );
 void NPC_SetLookTarget( gentity_t *self, int entNum, int clearTime );
+// SP tests incoming missiles only in normal AI states. Running the MP
+// check on a scripted actor also clears its look target and can light the
+// saber or queue a Force jump in the middle of a camera sequence.
+static qboolean SaberCampaignAutoDefense( const gentity_t *self )
+{
+	const gNPC_t *npc;
+	bState_t state;
+
+	if ( self->s.eType != ET_NPC || !G_CampaignIsAcademy() )
+		return qtrue;
+	npc = self->NPC;
+	if ( !npc || (npc->scriptFlags & SCF_IGNORE_ALERTS) )
+		return qfalse;
+	state = npc->tempBehavior != BS_DEFAULT ? npc->tempBehavior : npc->behaviorState;
+	if ( state == BS_DEFAULT )
+		state = npc->defaultBehavior;
+	switch ( state )
+	{
+	case BS_STAND_GUARD:
+	case BS_PATROL:
+	case BS_STAND_AND_SHOOT:
+	case BS_HUNT_AND_KILL:
+	case BS_INVESTIGATE:
+	case BS_DEFAULT:
+	case BS_FOLLOW_LEADER:
+		return qtrue;
+	default:
+		return qfalse;
+	}
+}
+
 void WP_SaberStartMissileBlockCheck_GProfBody( gentity_t *self, usercmd_t *ucmd );
 void WP_SaberStartMissileBlockCheck( gentity_t *self, usercmd_t *ucmd ) {
+	if ( !SaberCampaignAutoDefense( self ) )
+		return;
 	GPZ_PUSH( GPZ_SABERBLOCK );
 	WP_SaberStartMissileBlockCheck_GProfBody(self, ucmd);
 	GPZ_POP();
@@ -9188,6 +9336,39 @@ static void G_GrabSomeMofos(gentity_t *self)
 	}
 }
 
+// SP's cinematic player think returns before WP_SaberUpdate. MP keeps
+// updating the server skeleton separately, including during a camera.
+// Discard the previous swing so a cut or teleport cannot sweep it through
+// the scene or bridge the gap when input resumes.
+static qboolean SaberCampaignCameraHold( gentity_t *self, gentity_t *saber ) {
+	if ( self->s.number >= MAX_CLIENTS || self->NPC ||
+		!G_CampaignIsAcademy() || !G_CampaignInCamera() ) return qfalse;
+
+	self->client->hasCurrentPosition = qfalse;
+	self->client->olderIsValid = qfalse;
+	self->client->lastSaberStorageTime = 0;
+	if ( saber && !self->client->ps.saberInFlight && (saber->r.contents & CONTENTS_LIGHTSABER) )
+		saber->r.contents &= ~CONTENTS_LIGHTSABER;
+	return qtrue;
+}
+
+// SP samples damage every half of its 100 ms game frame. Keep the last
+// traced trail for interpolation, while still updating the pose, hit box
+// and missile blocking on every server frame. One decision for all blades.
+static qboolean SaberCampaignTraceDue( const gentity_t *self, int firstSaber )
+{
+	const int interval = 50;
+	int previous;
+
+	if ( !G_CampaignIsAcademy() || !self->client->hasCurrentPosition )
+	{
+		return qtrue;
+	}
+
+	previous = self->client->saber[firstSaber].blade[0].trail.lastTime;
+	return (level.time < previous || level.time - previous >= interval) ? qtrue : qfalse;
+}
+
 void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd );
 void WP_SaberPositionUpdate( gentity_t *self, usercmd_t *ucmd ) {
 	GPZ_PUSH( GPZ_SABERPOS );
@@ -9213,6 +9394,7 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 	gentity_t *vehEnt = NULL;
 	int rSaberNum = 0;
 	int rBladeNum = 0;
+	qboolean traceDue;
 
 #ifdef _DEBUG
 	if (g_disableServerG2.integer)
@@ -9229,9 +9411,10 @@ void WP_SaberPositionUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 	if (self && self->inuse && self->client) {
 		gclient_t *cl = self->client;
 		if (cl->saberCycleQueue && (cl->ps.weaponTime <= 0 || self->health < 1)) {
-			if (!g_jk2_102sabersystem.integer && G_UsesSingleSaber(cl))
-				G_RestoreSaberStyle(cl);
-			else {
+			if (!g_jk2_102sabersystem.integer && G_UsesSingleSaber(cl)) {
+				if (level.gametype != GT_SINGLE_PLAYER || !G_CampaignCycleStyle(self, qtrue))
+					G_RestoreSaberStyle(cl);
+			} else {
 				cl->ps.fd.saberAnimLevel = cl->saberCycleQueue;
 				cl->saberCycleQueue = 0;
 			}
@@ -9675,6 +9858,9 @@ nextStep:
 		properAngles[1] = vehEnt->m_pVehicle->m_vOrientation[YAW];
 	}
 
+	if ( SaberCampaignCameraHold( self, mySaber ) )
+		returnAfterUpdate = 1;
+
 	if (returnAfterUpdate && saberNum)
 	{ //We don't even need to do GetBoltMatrix if we're only in here to keep the g2 server instance in sync
 		//but keep our saber entity in sync too, just copy it over our origin.
@@ -9947,6 +10133,7 @@ nextStep:
 
 		WP_SaberClearDamage();
 		saberDoClashEffect = qfalse;
+		traceDue = SaberCampaignTraceDue( self, rSaberNum );
 
 		if (g_jk2_102sabersystem.integer)
 		{ // JK2 1.02 saber system: one blade (blade 0 of saber 0, 40 units), 1.02 damage traces
@@ -10065,6 +10252,12 @@ nextStep:
 				}
 
 				self->client->saber[rSaberNum].blade[rBladeNum].storageTime = level.time;
+
+				if ( !traceDue )
+				{
+					rBladeNum++;
+					continue;
+				}
 
 				if (self->client->hasCurrentPosition && d_saberInterpolate.integer)
 				{

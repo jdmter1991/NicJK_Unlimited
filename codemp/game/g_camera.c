@@ -29,6 +29,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // what they walk into (SP's player had no contents in a cinematic); the use button skips the cinematic (its skip script).
 
 #include "g_local.h"
+#include "bg_campaign.h"
 
 #define MAX_CAMERA_GROUP_SUBJECTS	16
 #define MAX_ACCEL_PER_FRAME			10.0f
@@ -55,7 +56,7 @@ typedef struct campaignCamera_s {
 	char	cameraGroupTag[MAX_QPATH];
 	vec3_t	subjectPos;
 	float	subjectSpeed, followSpeed;
-	qboolean followInitLerp;
+	qboolean followInitLerp, hasFollowPoint;
 	float	distance;
 	qboolean distanceInitLerp;
 	int		trackEntNum;
@@ -78,6 +79,7 @@ typedef struct campaignCamera_s {
 } campaignCamera_t;
 
 static campaignCamera_t	cam;
+static int				cinematicScriptStart;
 qboolean				g_inCamera;		// SP's in_camera
 static gentity_t		*camEnt;
 
@@ -105,7 +107,8 @@ static int			numCamRoffs;
 
 static int Cam_LoadRoff( const char *name )
 {
-	char			path[MAX_QPATH];
+	char			path[MAX_QPATH + 12];
+	qboolean		scriptPath;
 	fileHandle_t	f;
 	int				len, i, version, count;
 	byte			*buf;
@@ -121,16 +124,26 @@ static int Cam_LoadRoff( const char *name )
 		Com_Printf( S_COLOR_RED"ROFF camera playback failed: too many camera ROFFs\n" );
 		return 0;
 	}
-	if ( !Q_stricmpn( name, "scripts/", 8 ) || strchr( name, '/' ) )
-		Q_strncpyz( path, name, sizeof( path ) );
-	else
-		Com_sprintf( path, sizeof( path ), "scripts/%s", name );
+	// SP G_LoadRoff resolves map subdirectories relative to scripts/.
+	// Preserve already qualified names and legacy root-relative paths.
+	scriptPath = !Q_stricmpn( name, "scripts/", 8 ) || !Q_stricmpn( name, "scripts\\", 8 );
+	Com_sprintf( path, sizeof( path ), "%s%s", scriptPath ? "" : "scripts/", name );
 	if ( !strchr( COM_SkipPath( path ), '.' ) )
 		Q_strcat( path, sizeof( path ), ".rof" );
 
+	f = 0;
 	len = trap->FS_Open( path, &f, FS_READ );
+	if ( (len <= 0 || !f) && !scriptPath && (strchr( name, '/' ) || strchr( name, '\\' )) )
+	{
+		if ( f )
+			trap->FS_Close( f );
+		f = 0;
+		len = trap->FS_Open( path + 8, &f, FS_READ );
+	}
 	if ( len <= 0 || !f )
 	{
+		if ( f )
+			trap->FS_Close( f );
 		Com_Printf( S_COLOR_RED"ROFF camera playback failed: %s not found\n", path );
 		return 0;
 	}
@@ -284,27 +297,95 @@ static void Cam_StopRoff( void )
 	cam.info_state &= ~( CAMERA_ROFFING | CAMERA_MOVING );
 }
 
+// SP stamps camera commands with cg.time. Before the first rendered
+// snapshot this is zero, while the game has already run its map startup.
+// Anchor that single window to the first campaign player. A later spawn,
+// a change of script player or a co-op join must not reopen it.
+static int firstCameraPlayerTime;
+static int cameraRainShake;
+
+static void Cam_RecordPlayerStart( void )
+{
+	int player;
+	if ( firstCameraPlayerTime >= 0 )
+		return;
+	// A trigger touched by ClientSpawn can enable the camera even before
+	// G_CampaignUpdateScriptPlayer assigns the player script name.
+	for ( player = 0; player < level.maxclients; player++ )
+	{
+		const gentity_t *ent = &g_entities[player];
+		if ( ent->inuse && ent->client && ent->client->pers.connected == CON_CONNECTED &&
+			ent->client->sess.sessionTeam != TEAM_SPECTATOR )
+		{
+			firstCameraPlayerTime = ent->client->pers.enterTime;
+			break;
+		}
+	}
+}
+
+extern qboolean G_CampaignIsAcademy( void );
+
+static int Cam_ScriptTime( void )
+{
+	// JA SV_SpawnServer starts at 1000 and runs five 100 ms frames.
+	// The reference joins at 1700 on a map change, 1900 in a new
+	// session. Its first rendered frame follows four 50 ms ticks later.
+	const int tick = 50;
+	const int spJoin = 1000 + 5 * 100 + ( level.newSession ? 400 : 200 );
+	int elapsed, spElapsed;
+
+	Cam_RecordPlayerStart();
+	if ( firstCameraPlayerTime < 0 || G_CampaignSkippingCinematic() )
+		return level.time;
+	elapsed = level.time - firstCameraPlayerTime;
+	if ( elapsed < 0 || elapsed >= 4 * tick )
+		return level.time;
+	// A deferred runner enters on the next SP script tick. A command
+	// executed in ClientSpawn itself has no delay.
+	spElapsed = elapsed ? ( elapsed / tick + 1 ) * tick : 0;
+	return level.time - ( spJoin + spElapsed );
+}
+
+// SP times blends from the last rendered frame, including the first
+// move of a camera enabled during play. Preserve the map startup clock
+// until the player has a rendered frame. A path launched after ENABLE
+// starts on the same render clock as other camera motion.
+static int Cam_BlendTime( void )
+{
+	const int commandTime = Cam_ScriptTime();
+	const int spTick = 50;
+	// OpenJK's CL_SetCGameTime marks a snapshot extrapolated within 5 ms
+	// of its server time. CL_AdjustTimeDelta then backs off 2 ms or
+	// advances 1 ms. At steady state the previous render is one tick
+	// behind, plus a 5..7 ms interpolation delay. Use its midpoint for
+	// the shared camera, independent of individual clients' frame rates.
+	const int spInterpolation = 6;
+	if ( commandTime == level.time && g_inCamera &&
+		firstCameraPlayerTime >= 0 && level.time - firstCameraPlayerTime >= 4 * spTick &&
+		!G_CampaignSkippingCinematic() )
+		return level.time - spTick - ( G_CampaignIsAcademy() ? spInterpolation : 0 );
+	return commandTime;
+}
+
 static void Cam_Enable( void )
 {
 	int i;
+	const int commandTime = Cam_ScriptTime();
 
-	cam.bar_time = level.time;
+	// ICARUS traces use session time. Anchor the corresponding map tick
+	// so multi-map QA can compare them with local animation samples.
+	if ( trap->Cvar_VariableIntegerValue( "g_ICARUSDebug" ) >= 5 )
+		Com_Printf( "CAMPCLOCK map=%d\nCAMPENTRY start=%d entered=%d previous=%d lead=%d\n", level.time, level.startTime,
+			firstCameraPlayerTime, level.previousTime, level.time - commandTime );
+	cam.bar_time = commandTime;
 	cam.FOV = CAMERA_DEFAULT_FOV;
 	cam.FOV2 = CAMERA_DEFAULT_FOV;
 	cam.next_roff_time = 0;
+	// Like JA CGCam_Enable, retain the script camera transform (zero
+	// on map entry). MOVE can set position without a matching PAN.
+	// The player's independent view direction must not aim that shot.
 	if ( !g_inCamera )
-	{	// starts where the script player looks from, until the script moves it
-		int pnum = G_CampaignScriptPlayer();
-		gentity_t *player = pnum >= 0 ? &g_entities[pnum] : NULL;
-		if ( player && player->client )
-		{
-			VectorCopy( player->client->ps.origin, cam.origin );
-			cam.origin[2] += player->client->ps.viewheight;
-			VectorCopy( player->client->ps.viewangles, cam.angles );
-			VectorCopy( cam.origin, cam.viewOrg );
-			VectorCopy( cam.angles, cam.viewAngles );
-		}
-	}
+		cinematicScriptStart = level.time;
 	g_inCamera = qtrue;
 	Cam_Cut();
 	Cam_EnsureEntity();
@@ -370,7 +451,7 @@ static void Cam_Move( vec3_t dest, float duration )
 	cam.info_state |= CAMERA_MOVING;
 	VectorCopy( dest, cam.origin2 );
 	cam.move_duration = duration;
-	cam.move_time = level.time;
+	cam.move_time = Cam_BlendTime();
 }
 
 static void Cam_SetAngles( vec3_t ang )
@@ -429,7 +510,7 @@ static void Cam_Pan( vec3_t dest, vec3_t panDirection, float duration )
 	}
 	cam.info_state |= CAMERA_PANNING;
 	cam.pan_duration = duration;
-	cam.pan_time = level.time;
+	cam.pan_time = Cam_BlendTime();
 }
 
 static void Cam_Roll( float dest, float duration )
@@ -447,15 +528,30 @@ static void Cam_Roll( float dest, float duration )
 	cam.pan_time = level.time;
 }
 
+static void Cam_SetFov( float fov )
+{
+	// JA CGCam_SetFOV changes the source of a running zoom. At the
+	// exact endpoint the next camera update still renders the zoom
+	// target, just as CGCam_Update does. A later cut takes effect at once.
+	if ( ( cam.info_state & CAMERA_ZOOMING ) && level.time <= cam.FOV_time + cam.FOV_duration )
+	{
+		cam.FOV = fov;
+		return;
+	}
+	cam.info_state &= ~( CAMERA_ZOOMING | CAMERA_ACCEL );
+	cam.FOV = cam.FOV2 = cam.viewFOV = fov;
+}
+
 static void Cam_Zoom( float FOV, float duration )
 {
 	if ( !duration )
 	{
-		cam.FOV = FOV;
+		Cam_SetFov( FOV );
 		return;
 	}
+	cam.info_state &= ~CAMERA_ACCEL;
 	cam.info_state |= CAMERA_ZOOMING;
-	cam.FOV_time = level.time;
+	cam.FOV_time = Cam_BlendTime();
 	cam.FOV2 = FOV;
 	cam.FOV_duration = duration;
 }
@@ -464,9 +560,10 @@ static void Cam_Zoom2( float FOV, float FOV2, float duration )
 {
 	if ( !duration )
 	{
-		cam.FOV = FOV2;
+		Cam_SetFov( FOV2 );
 		return;
 	}
+	cam.info_state &= ~CAMERA_ACCEL;
 	cam.info_state |= CAMERA_ZOOMING;
 	cam.FOV_time = level.time;
 	cam.FOV = FOV;
@@ -478,6 +575,7 @@ static void Cam_ZoomAccel( float initialFOV, float fovVelocity, float fovAccel, 
 {
 	if ( !duration )
 		return;
+	cam.info_state &= ~CAMERA_ZOOMING;
 	cam.info_state |= CAMERA_ACCEL;
 	cam.FOV_time = level.time;
 	cam.FOV2 = initialFOV;
@@ -494,14 +592,14 @@ static void Cam_Fade( vec4_t source, vec4_t dest, float duration )
 		cam.fade_duration = 0;
 		VectorCopy4( dest, cam.fade_source );
 		VectorCopy4( dest, cam.fade_dest );
-		cam.fade_time = level.time;
+		cam.fade_time = Cam_ScriptTime();
 		Cam_EnsureEntity();
 		return;
 	}
 	VectorCopy4( source, cam.fade_source );
 	VectorCopy4( dest, cam.fade_dest );
 	cam.fade_duration = duration;
-	cam.fade_time = level.time;
+	cam.fade_time = Cam_BlendTime();
 	cam.info_state |= CAMERA_FADING;
 	Cam_EnsureEntity();
 }
@@ -565,8 +663,31 @@ static void Cam_Shake( float intensity, int duration )
 		intensity = MAX_SHAKE_INTENSITY;
 	cam.shake_intensity = intensity;
 	cam.shake_duration = duration;
-	cam.shake_start = level.time;
+	cam.shake_start = Cam_ScriptTime();
 	Cam_EnsureEntity();
+}
+
+// CGCam_Roff schedules from the previous render but starts interpolation
+// on the frame that consumes the delta. During map entry CL_AdjustTimeDelta
+// backs off 2 ms per frame. Until it has crossed its 5 ms threshold the
+// next 50 ms ROFF sample is not yet due on that first render.
+static int Cam_RoffTime( int frameMsec )
+{
+	const int command = Cam_ScriptTime();
+	const int tick = 50;
+	const int interpolation = 6;
+	if ( !G_CampaignIsAcademy() || command != level.time || firstCameraPlayerTime < 0 ||
+		G_CampaignSkippingCinematic() )
+		return command;
+	if ( frameMsec == tick )
+	{
+		const int joinTicks = level.newSession ? 1 : 4;
+		const int age = level.time - firstCameraPlayerTime;
+		const int frame = age / tick + (age > 0) - joinTicks;
+		if ( level.time == cinematicScriptStart || frame <= 4 )
+			return command - interpolation;
+	}
+	return level.time > cinematicScriptStart ? Cam_BlendTime() : command;
 }
 
 static void Cam_StartRoff( const char *roff )
@@ -582,7 +703,7 @@ static void Cam_StartRoff( const char *roff )
 	}
 	cam.info_state |= CAMERA_ROFFING;
 	cam.roff_frame = 0;
-	cam.next_roff_time = level.time;	// I can work right away
+	cam.next_roff_time = Cam_RoffTime( camRoffs[cam.roff - 1].mFrameTime );
 }
 
 /*
@@ -685,6 +806,22 @@ static void Cam_RoffNotetrack( const char *notetrack )
 Per frame (SP's CGCam_Update)
 -------------------------
 */
+// A ROFF can store a small turn across +/-180 as a nearly full revolution.
+// A server snapshot between authored frames must use the short arc.
+// Keep the raw endpoints for accumulation and the exact notes for cuts.
+static float Cam_RoffDelta( float delta )
+{
+	if ( ( delta > 180.0f || delta < -180.0f ) && G_CampaignIsAcademy() )
+	{
+		delta = fmodf( delta, 360.0f );
+		if ( delta > 180.0f )
+			delta -= 360.0f;
+		else if ( delta < -180.0f )
+			delta += 360.0f;
+	}
+	return delta;
+}
+
 static void Cam_Roff( void )
 {
 	while ( cam.next_roff_time <= level.time )
@@ -692,6 +829,9 @@ static void Cam_Roff( void )
 		camRoff_t		*roff;
 		camRoffFrame_t	*data;
 		vec3_t			org, ang;
+		// A camera command can arrive between snapshots. Do not lose the
+		// sub-frame remainder when advancing a frame of the path.
+		const int frameTime = G_CampaignIsAcademy() ? cam.next_roff_time : level.time;
 
 		if ( !cam.roff )
 			return;
@@ -716,11 +856,11 @@ static void Cam_Roff( void )
 		if ( !( cam.info_state & CAMERA_FOLLOWING ) )
 		{
 			VectorCopy( ang, cam.angles2 );
-			cam.pan_time = level.time;
+			cam.pan_time = frameTime;
 			cam.pan_duration = roff->mFrameTime;
 		}
 		VectorAdd( cam.origin, org, cam.origin2 );
-		cam.move_time = level.time;
+		cam.move_time = frameTime;
 		cam.move_duration = roff->mFrameTime;
 
 		if ( ++cam.roff_frame >= roff->frames )
@@ -783,6 +923,7 @@ static void Cam_FollowUpdate( int frametime )
 	VectorSubtract( cam.subjectPos, center, vec );
 	cam.subjectSpeed = VectorLengthSquared( vec ) * 100.0f / ( frametime > 0 ? frametime : 1 );
 	VectorCopy( center, cam.subjectPos );
+	cam.hasFollowPoint = qtrue;
 	VectorSubtract( center, cam.viewOrg, dir );	// the camera's last view origin (SP: cg.refdef.vieworg)
 	vectoangles( dir, cameraAngles );
 
@@ -971,7 +1112,7 @@ static void Cam_Update( int frametime )
 		else
 		{
 			for ( i = 0; i < 3; i++ )
-				cam.viewAngles[i] = cam.angles[i] + ( cam.angles2[i] / cam.pan_duration ) * ( level.time - cam.pan_time );
+				cam.viewAngles[i] = cam.angles[i] + ( Cam_RoffDelta( cam.angles2[i] ) / cam.pan_duration ) * ( level.time - cam.pan_time );
 		}
 	}
 	else if ( cam.info_state & CAMERA_PANNING )
@@ -1058,6 +1199,20 @@ void G_CampaignCameraStopSkip( void )
 
 static void G_CampaignCameraStartSkip( void )
 {
+	// A skip script can disable the camera before a snapshot carries
+	// CAMF_SKIPPING. Deliver the cut reliably, ahead of the skip script.
+	trap->SendServerCommand( -1, "njkvoicecut" );
+	// Do not replay a pending voice event after the cut. Events emitted
+	// by a following scene are created after this pass and remain audible.
+	for ( int i = MAX_CLIENTS; i < level.num_entities; i++ )
+	{
+		gentity_t *ev = &g_entities[i];
+		if ( ev->inuse && ev->freeAfterEvent && ev->s.eType == ET_EVENTS + EV_ENTITY_SOUND &&
+			( ev->s.trickedentindex == CHAN_VOICE || ev->s.trickedentindex == CHAN_VOICE_ATTEN ||
+			  ev->s.trickedentindex == CHAN_VOICE_GLOBAL ) )
+			ev->r.svFlags |= SVF_NOCLIENT;
+	}
+
 	// skipping first: the skip script usually turns the camera off at once (SP only queued it for the next frame),
 	// and turning it off ends the skip
 	skippingCinematic = qtrue;
@@ -1079,6 +1234,38 @@ static void G_CampaignCameraStartSkip( void )
 qboolean G_CampaignSkippingCinematic( void )
 {
 	return skippingCinematic;
+}
+
+// SP advances ICARUS every 50 ms. Its wait test is strictly "elapsed > wait",
+// so advancing it at 40 Hz removes 25 ms from every whole-tick wait. Keep
+// camera interpolation, movement and the server's own tick rate independent.
+qboolean G_CampaignScriptFrame( void )
+{
+	const int spTick = 50;
+	if ( level.gametype != GT_SINGLE_PLAYER || !g_inCamera || skippingCinematic )
+		return qtrue;
+	if ( level.time <= cinematicScriptStart || level.previousTime < cinematicScriptStart )
+		return qtrue;
+	return ( level.time - cinematicScriptStart ) / spTick !=
+		( level.previousTime - cinematicScriptStart ) / spTick ? qtrue : qfalse;
+}
+
+void G_MaintainIcarus( int entNum )
+{
+	if ( G_CampaignScriptFrame() )
+	{
+		// NPC movement may have expired a track since the frame's initial
+		// task check. SP signals this before the NPC runs its next script.
+		if ( level.gametype == GT_SINGLE_PLAYER && entNum >= 0 && entNum < MAX_GENTITIES )
+		{
+			gentity_t *ent = &g_entities[entNum];
+			if ( ent->s.eType == ET_NPC && ent->client &&
+				( ent->taskID[TID_ANIM_LOWER] >= 0 || ent->taskID[TID_ANIM_UPPER] >= 0 ) &&
+				G_CampaignIsAcademy() )
+				G_ICARUS_CheckTasksCompleted( ent );
+		}
+		trap->ICARUS_MaintainTaskManager( entNum );
+	}
 }
 
 /*
@@ -1172,9 +1359,263 @@ qboolean G_CampaignInCamera( void )
 	return g_inCamera;
 }
 
+// Security monitors are local to the viewer. A private portal gives just
+// that viewer the camera's PVS. The player's actual body stays in the room.
+typedef struct {
+	gentity_t *source, *portal;
+	int cycleTime, cut, lastAngles[3];
+} monitorView_t;
+static monitorView_t monitors[MAX_CLIENTS];
+
+static void Monitor_Exit( int n );
+
+static qboolean Monitor_Panel( gentity_t *source ) {
+	return source && source->inuse && source->s.generic1 == CAMP_PANEL &&
+		source->classname && !Q_stricmp( source->classname, "misc_panel_turret" );
+}
+
+static void Panel_Input( gentity_t *gun, gentity_t *player, usercmd_t *cmd ) {
+	monitorView_t *m = &monitors[player->s.number];
+	if ( level.time >= m->cycleTime &&
+		(cmd->forwardmove || cmd->rightmove || cmd->upmove || (cmd->buttons & BUTTON_USE)) ) {
+		Monitor_Exit( player->s.number );
+		return;
+	}
+	vec3_t angles;
+	VectorCopy( gun->r.currentAngles, angles );
+	for ( int i = PITCH; i <= YAW; ++i ) {
+		float delta = AngleNormalize180( SHORT2ANGLE( cmd->angles[i] - m->lastAngles[i] ) );
+		m->lastAngles[i] = cmd->angles[i];
+		float limit = i == PITCH ? gun->random : gun->radius;
+		float offset = AngleSubtract( angles[i] + delta, gun->pos1[i] );
+		if ( limit > 0 ) offset = Com_Clamp( -limit, limit, offset );
+		angles[i] = AngleNormalize180( gun->pos1[i] + offset );
+	}
+	G_SetAngles( gun, angles );
+	gun->s.apos.trType = TR_INTERPOLATE;
+	if ( !(cmd->buttons & (BUTTON_ATTACK | BUTTON_ALT_ATTACK)) || level.time < gun->attackDebounceTime ) return;
+	gun->attackDebounceTime = level.time + gun->delay;
+	vec3_t start, dir;
+	AngleVectors( angles, dir, NULL, NULL );
+	VectorCopy( gun->r.currentOrigin, start );
+	start[2] -= 4;
+	gentity_t *bolt = CreateMissileNew( start, dir, gun->speed, 10000, gun, qfalse, qfalse, qfalse );
+	bolt->classname = "b_proj";
+	bolt->s.weapon = WP_TURRET;
+	VectorSet( bolt->r.mins, -9, -9, -9 );
+	VectorSet( bolt->r.maxs, 9, 9, 9 );
+	bolt->damage = gun->damage;
+	bolt->dflags = DAMAGE_DEATH_KNOCKBACK;
+	bolt->methodOfDeath = MOD_TURBLAST;
+	bolt->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+	bolt->passThroughNum = gun->s.number + 1;
+	G_Sound( gun, CHAN_AUTO, gun->genericValue11 );
+	VectorMA( start, 32, dir, start );
+	start[2] -= 4;
+	G_PlayEffectID( gun->genericValue13, start, dir );
+	if ( developer.integer ) Com_Printf( "CAMPPANEL shot=%d viewer=%d time=%d pitch=%.1f yaw=%.1f alt=%d\n",
+		gun->s.number, player->s.number, level.time, angles[PITCH], angles[YAW], !!(cmd->buttons & BUTTON_ALT_ATTACK) );
+}
+
+static void Panel_Use( gentity_t *gun, gentity_t *other, gentity_t *player ) {
+	if ( !player || !player->client || player->s.number >= level.maxclients ||
+		player->health <= 0 || player->client->sess.sessionTeam == TEAM_SPECTATOR ||
+		g_inCamera || gun->useDebounceTime > level.time || (gun->flags & FL_INACTIVE) ) return;
+	const int n = player->s.number;
+	if ( G_CampaignViewSource( n ) ) return;
+	for ( int i = 0; i < level.maxclients; ++i ) {
+		if ( G_CampaignViewSource( i ) == gun ) return;
+	}
+	G_SetAngles( gun, gun->pos1 );
+	gun->useDebounceTime = level.time + 200;
+	G_CampaignSetView( n, gun );
+	if ( gun->spawnflags & 1 ) G_Sound( gun, CHAN_AUTO, gun->genericValue12 );
+	G_Sound( player, CHAN_AUTO, gun->soundPos1 );
+	if ( gun->target ) G_UseTargets( gun, player );
+}
+
+static void Panel_Die( gentity_t *gun, gentity_t *inflictor, gentity_t *attacker, int damage, int mod ) {
+	gun->die = NULL;
+	gun->takedamage = qfalse;
+	gun->use = NULL;
+	gentity_t *viewer = NULL;
+	for ( int i = 0; i < level.maxclients; ++i ) {
+		if ( G_CampaignViewSource( i ) == gun ) {
+			viewer = &g_entities[i];
+			G_CampaignSetView( i, NULL );
+		}
+	}
+	gentity_t *activator = viewer ? viewer : attacker;
+	if ( gun->target3 ) G_UseTargets2( gun, activator, gun->target3 );
+	if ( gun->inuse && gun->target2 ) G_UseTargets2( gun, activator, gun->target2 );
+}
+
+void SP_misc_panel_turret( gentity_t *gun ) {
+	if ( level.gametype != GT_SINGLE_PLAYER ) {
+		G_FreeEntity( gun );
+		return;
+	}
+	G_SpawnFloat( "radius", "90", &gun->radius );
+	G_SpawnFloat( "random", "60", &gun->random );
+	G_SpawnFloat( "speed", "3000", &gun->speed );
+	G_SpawnInt( "delay", "200", &gun->delay );
+	G_SpawnInt( "damage", "50", &gun->damage );
+	if ( gun->delay < FRAMETIME ) gun->delay = FRAMETIME;
+	gun->takedamage = (gun->spawnflags & 1) ? qtrue : qfalse;
+	gun->s.modelindex = G_ModelIndex( "models/map_objects/imp_mine/ladyluck_gun.md3" );
+	gun->soundPos1 = G_SoundIndex( "sound/movers/camera_on.mp3" );
+	gun->soundPos2 = G_SoundIndex( "sound/movers/camera_off.mp3" );
+	gun->genericValue11 = G_SoundIndex( "sound/movers/objects/ladygun_fire" );
+	gun->genericValue12 = G_SoundIndex( "sound/movers/objects/ladygun_on" );
+	gun->genericValue13 = G_EffectIndex( "ships/imp_blastermuzzleflash" );
+	VectorCopy( gun->s.angles, gun->pos1 );
+	G_SetOrigin( gun, gun->s.origin );
+	G_SetAngles( gun, gun->s.angles );
+	VectorSet( gun->r.mins, -8, -8, -12 );
+	VectorSet( gun->r.maxs, 8, 8, 0 );
+	gun->r.contents = CONTENTS_SOLID;
+	gun->s.eType = ET_GENERAL;
+	gun->s.generic1 = CAMP_PANEL;
+	gun->s.weapon = WP_TURRET;
+	gun->use = Panel_Use;
+	gun->die = Panel_Die;
+	trap->LinkEntity( (sharedEntity_t *)gun );
+	if ( developer.integer ) Com_Printf( "CAMPPANEL gun=%d name=%s yaw=%.0f limit=%.0f pitch=%.0f delay=%d health=%d\n",
+		gun->s.number, gun->targetname ? gun->targetname : "", gun->pos1[YAW], (double)gun->radius, gun->random, gun->delay, gun->health );
+}
+
+static qboolean Monitor_Camera( gentity_t *source ) {
+	return source && source->inuse && source->s.generic1 == CAMP_MONITOR &&
+		source->classname && !Q_stricmp( source->classname, "misc_camera" );
+}
+
+gentity_t *G_CampaignViewSource( int n ) {
+	if ( level.gametype != GT_SINGLE_PLAYER || n < 0 || n >= level.maxclients ) return NULL;
+	gentity_t *source = monitors[n].source;
+	return source && source->inuse ? source : NULL;
+}
+
+void G_CampaignSetView( int n, gentity_t *source ) {
+	if ( level.gametype != GT_SINGLE_PLAYER || n < 0 || n >= level.maxclients ) return;
+	monitorView_t *m = &monitors[n];
+	if ( !source ) {
+		if ( m->portal && m->portal->inuse && m->portal->s.modelindex2 == CAMP_MONITOR ) {
+			G_FreeEntity( m->portal );
+		}
+		memset( m, 0, sizeof( *m ) );
+		return;
+	}
+	if ( !source->inuse || source->s.number >= ENTITYNUM_WORLD ||
+		(Monitor_Camera( source ) && source->health <= 0) ) return;
+	if ( !m->portal ) {
+		m->portal = G_Spawn( qtrue );
+		m->portal->classname = "campaign_monitor";
+		m->portal->s.eType = ET_INVISIBLE;
+		m->portal->s.modelindex2 = CAMP_MONITOR;
+		m->portal->s.clientNum = n;
+		m->portal->r.svFlags = SVF_SINGLECLIENT | SVF_BROADCAST | SVF_PORTAL;
+		m->portal->r.singleClient = n;
+	}
+	m->source = source;
+	m->cycleTime = level.time + (Monitor_Camera( source ) ? (int)(1000 * source->wait) : 500);
+	m->cut = (m->cut + 1) & CAMF_CUT_MASK;
+	m->portal->s.generic1 = CAMF_ON | (m->cut << CAMF_CUT_SHIFT);
+	m->portal->s.otherEntityNum = source->s.number;
+	m->portal->s.angles2[0] = Monitor_Panel( source ) ? 90 : 120;
+	m->portal->s.weapon = Monitor_Panel( source ) ? WP_TURRET : WP_NONE;
+	if ( Monitor_Panel( source ) ) {
+		m->cycleTime = level.time + 200;
+		for ( int i = 0; i < 3; ++i ) m->lastAngles[i] = g_entities[n].client->pers.cmd.angles[i];
+	}
+	if ( developer.integer ) {
+		Com_Printf( "CAMPMONITOR view=%s viewer=%d portal=%d\n",
+			source->targetname ? source->targetname : "", n, m->portal->s.number );
+	}
+}
+
+static void Monitor_Exit( int n ) {
+	gentity_t *source = G_CampaignViewSource( n );
+	gentity_t *player = &g_entities[n];
+	G_CampaignSetView( n, NULL );
+	if ( Monitor_Panel( source ) && player->inuse && player->client ) {
+		source->useDebounceTime = level.time + 200;
+		if ( developer.integer ) Com_Printf( "CAMPPANEL exit=%d viewer=%d\n", source->s.number, n );
+		G_Sound( player, CHAN_AUTO, source->soundPos2 );
+		if ( source->target2 ) G_UseTargets2( source, player, source->target2 );
+	} else if ( Monitor_Camera( source ) && player->inuse && player->client ) {
+		if ( developer.integer ) Com_Printf( "CAMPMONITOR exit=%s viewer=%d target=%s\n",
+			source->targetname ? source->targetname : "", n, source->target4 ? source->target4 : "" );
+		G_Sound( player, CHAN_AUTO, source->soundPos2 );
+		G_UseTargets2( source, player, source->target4 );
+	}
+}
+
+static void Monitor_Use( gentity_t *self, gentity_t *other, gentity_t *player ) {
+	if ( !player || !player->client || player->s.number >= level.maxclients || player->health <= 0 ||
+		player->client->sess.sessionTeam == TEAM_SPECTATOR || self->health <= 0 || g_inCamera ) return;
+	int n = player->s.number;
+	if ( G_CampaignViewSource( n ) == self ) {
+		gentity_t *next = self->target2 ? G_Find( NULL, FOFS( targetname ), self->target2 ) : NULL;
+		if ( !Monitor_Camera( next ) || next == self || next->health <= 0 || (next->flags & FL_INACTIVE) ) {
+			Monitor_Exit( n );
+			return;
+		}
+		self = next;
+	}
+	G_CampaignSetView( n, self );
+	G_Sound( player, CHAN_AUTO, self->soundPos1 );
+	G_UseTargets2( self, player, self->target3 );
+}
+
+static void Monitor_Input( gentity_t *player, usercmd_t *cmd ) {
+	int n = player->s.number;
+	gentity_t *source = G_CampaignViewSource( n );
+	if ( !source ) return;
+	if ( Monitor_Panel( source ) ) {
+		Panel_Input( source, player, cmd );
+	} else if ( cmd->forwardmove || cmd->rightmove || cmd->upmove ) {
+		Monitor_Exit( n );
+	} else if ( (cmd->buttons & BUTTON_USE) && level.time >= monitors[n].cycleTime ) {
+		if ( Monitor_Camera( source ) ) Monitor_Use( source, player, player );
+		else Monitor_Exit( n );
+	}
+	for ( int i = 0; i < 3; ++i ) {
+		player->client->ps.delta_angles[i] = ANGLE2SHORT( player->client->ps.viewangles[i] ) - cmd->angles[i];
+	}
+	cmd->forwardmove = cmd->rightmove = cmd->upmove = 0;
+	cmd->buttons = cmd->generic_cmd = 0;
+	player->client->ps.useDelay = level.time + 350;
+}
+
+static void Monitor_Frame( void ) {
+	for ( int i = 0; i < level.maxclients; ++i ) {
+		gentity_t *portal = monitors[i].portal;
+		if ( !portal ) continue;
+		gentity_t *source = G_CampaignViewSource( i );
+		gentity_t *viewer = &g_entities[i];
+		if ( !source || !viewer->inuse || !viewer->client || viewer->client->sess.sessionTeam == TEAM_SPECTATOR ||
+			viewer->health <= 0 || g_inCamera ) {
+			G_CampaignSetView( i, NULL );
+			continue;
+		}
+		vec3_t eye;
+		VectorCopy( source->r.currentOrigin, eye );
+		if ( source->client ) eye[2] += source->client->ps.viewheight;
+		G_SetOrigin( portal, eye );
+		VectorCopy( eye, portal->s.origin2 );
+		portal->s.pos.trType = TR_INTERPOLATE;
+		G_SetAngles( portal, source->client ? source->client->ps.viewangles : source->r.currentAngles );
+		portal->s.apos.trType = TR_INTERPOLATE;
+		trap->LinkEntity( (sharedEntity_t *)portal );
+	}
+}
+
 void G_CampaignCameraInit( void )
 {
+	memset( monitors, 0, sizeof( monitors ) );
 	memset( &cam, 0, sizeof( cam ) );
+	firstCameraPlayerTime = -1;
+	cameraRainShake = -1;
 	cam.FOV = cam.FOV2 = cam.viewFOV = CAMERA_DEFAULT_FOV;
 	cam.trackEntNum = ENTITYNUM_WORLD;
 	cam.bar_time = -100000;
@@ -1193,9 +1634,18 @@ qboolean G_CampaignCameraClientThink( gentity_t *ent, usercmd_t *ucmd )
 {
 	gclient_t *client = ent->client;
 
-	if ( !g_inCamera || !client )
+	if ( !client )
 		return qfalse;
-	if ( ( ucmd->buttons & BUTTON_USE ) && !( client->campaignCamOldButtons & BUTTON_USE ) )
+	if ( !g_inCamera )
+	{
+		// A switch may enable a camera later in this very user command.
+		// The same held button must not count as a second press to skip it.
+		client->campaignCamOldButtons = ucmd->buttons;
+		Monitor_Input( ent, ucmd );
+		if ( !g_inCamera )
+			return qfalse;
+	}
+	if ( !(ent->r.svFlags & SVF_BOT) && ( ucmd->buttons & BUTTON_USE ) && !( client->campaignCamOldButtons & BUTTON_USE ) )
 	{
 		if ( skippingCinematic )
 			G_CampaignCameraStopSkip();
@@ -1219,6 +1669,36 @@ qboolean G_CampaignCameraClientThink( gentity_t *ent, usercmd_t *ucmd )
 }
 
 // each server frame
+// SP fx_rain flag 16 requests outsideShake. The JA campaign uses
+// inside brushes on its rain-shake map. Check the script player, not
+// the moving camera. Do not disturb a stronger ICARUS shake here.
+static void Cam_RainShake( void )
+{
+	int player, contents;
+	if ( cameraRainShake < 0 )
+	{
+		gentity_t *rain = NULL;
+		cameraRainShake = 0;
+		while ( ( rain = G_Find( rain, FOFS( classname ), "fx_rain" ) ) != NULL )
+		{
+			if ( rain->spawnflags & 16 )
+				cameraRainShake = 1;
+		}
+	}
+	if ( !cameraRainShake || !G_CampaignScriptFrame() ||
+		( cam.shake_intensity > 0.45f && level.time < cam.shake_start + cam.shake_duration ) )
+		return;
+	player = G_CampaignScriptPlayer();
+	if ( player < 0 || player >= level.maxclients )
+		return;
+	contents = trap->PointContents( g_entities[player].r.currentOrigin, player );
+	if ( contents & ( CONTENTS_INSIDE | CONTENTS_SOLID | CONTENTS_WATER ) )
+		return;
+	cam.shake_start = level.time;
+	cam.shake_duration = 100;
+	cam.shake_intensity = 0.45f;
+}
+
 void G_CampaignCameraFrame( void )
 {
 	int frametime = level.time - level.previousTime;
@@ -1226,8 +1706,14 @@ void G_CampaignCameraFrame( void )
 
 	if ( level.gametype != GT_SINGLE_PLAYER )
 		return;
+	Cam_RecordPlayerStart();
+	Monitor_Frame();
+	cam.hasFollowPoint = qfalse;
 	if ( g_inCamera )
+	{
+		Cam_RainShake();
 		Cam_Update( frametime );
+	}
 	if ( !camEnt || !camEnt->inuse )
 		return;
 
@@ -1237,6 +1723,16 @@ void G_CampaignCameraFrame( void )
 	VectorCopy( cam.viewOrg, camEnt->s.origin2 );			// the engine merges what is seen from here
 	VectorCopy( cam.viewAngles, camEnt->s.apos.trBase );
 	camEnt->s.apos.trType = TR_INTERPOLATE;
+	// A scripted linear move has a known end even if the next snapshot
+	// is late. Keep origin2 at the live viewpoint for SVF_PORTAL visibility.
+	// The unused origin and angular timestamp carry the goal and end time.
+	camEnt->s.apos.trTime = 0;
+	if ( g_inCamera && ( cam.info_state & CAMERA_MOVING ) &&
+		!( cam.info_state & ( CAMERA_ROFFING | CAMERA_CUT ) ) )
+	{
+		VectorCopy( cam.origin2, camEnt->s.origin );
+		camEnt->s.apos.trTime = (int)( cam.move_time + cam.move_duration );
+	}
 	camEnt->s.angles2[0] = cam.viewFOV;
 	camEnt->s.angles2[1] = cam.fade_source[3];
 	camEnt->s.angles2[2] = cam.fade_dest[3];
@@ -1249,6 +1745,17 @@ void G_CampaignCameraFrame( void )
 	camEnt->s.pos.trDuration = cam.shake_duration;
 	camEnt->s.apos.trDelta[0] = cam.shake_intensity;
 	camEnt->s.apos.trDelta[1] = ( cam.FOV + cam.FOV2 ) * 0.5f;
+	// The script camera has no model. Reuse its networked bone vector
+	// for the focus point, and the spare angular delta for FOLLOW speed.
+	// Keep the authoritative angles for older clients and discontinuities.
+	camEnt->s.apos.trDelta[2] = 0.0f;
+	VectorClear( camEnt->s.boneAngles1 );
+	if ( cam.hasFollowPoint && !( cam.info_state & CAMERA_TRACKING ) &&
+		!skippingCinematic && G_CampaignIsAcademy() )
+	{
+		VectorCopy( cam.subjectPos, camEnt->s.boneAngles1 );
+		camEnt->s.apos.trDelta[2] = cam.followSpeed;
+	}
 	bits = ( g_inCamera ? CAMF_ON : 0 ) | ( skippingCinematic ? CAMF_SKIPPING : 0 ) | ( ( cam.cuts & CAMF_CUT_MASK ) << CAMF_CUT_SHIFT );
 	camEnt->s.generic1 = bits;
 	// while it has the view the engine also sends what it sees, and the client's visible areas are the camera's
@@ -1258,4 +1765,78 @@ void G_CampaignCameraFrame( void )
 	else
 		camEnt->r.svFlags &= ~SVF_PORTAL;
 	trap->LinkEntity( (sharedEntity_t *)camEnt );
+}
+
+static void Monitor_Aim( gentity_t *self ) {
+	gentity_t *target = self->target ? G_Find( NULL, FOFS( targetname ), self->target ) : NULL;
+	self->s.loopSound = 0;
+	self->nextthink = level.time + 100;
+	if ( target ) {
+		vec3_t dir, angles;
+		VectorSubtract( target->r.currentOrigin, self->r.currentOrigin, dir );
+		vectoangles( dir, angles );
+		for ( int i = 0; i < 3; ++i ) {
+			const float delta = AngleNormalize180( angles[i] - self->r.currentAngles[i] );
+			if ( fabsf( delta ) > 0.1f ) self->s.loopSound = self->noise_index;
+			self->s.apos.trBase[i] = self->r.currentAngles[i];
+			self->s.apos.trDelta[i] = delta * 10;
+			self->r.currentAngles[i] = AngleNormalize180( angles[i] );
+		}
+		self->s.apos.trType = TR_LINEAR_STOP;
+		self->s.apos.trTime = level.time;
+		self->s.apos.trDuration = 100;
+	}
+}
+
+static void Monitor_Die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int mod ) {
+	self->takedamage = qfalse;
+	self->r.contents = 0;
+	self->s.eFlags |= EF_NODRAW;
+	self->s.loopSound = 0;
+	self->use = NULL;
+	self->think = NULL;
+	self->nextthink = 0;
+	trap->LinkEntity( (sharedEntity_t *)self );
+	for ( int i = 0; i < level.maxclients; ++i ) {
+		if ( G_CampaignViewSource( i ) == self ) Monitor_Exit( i );
+	}
+	G_PlayEffectID( G_EffectIndex( "sparks/spark" ), self->r.currentOrigin, self->r.currentAngles );
+	G_UseTargets2( self, attacker ? attacker : self, self->closetarget );
+}
+
+void SP_misc_camera( gentity_t *self ) {
+	if ( level.gametype != GT_SINGLE_PLAYER ) {
+		G_FreeEntity( self );
+		return;
+	}
+	gentity_t *base = G_Spawn( qtrue );
+	base->classname = "campaign_camera_base";
+	base->s.modelindex = G_ModelIndex( "models/map_objects/kejim/impcam_base.md3" );
+	VectorCopy( self->s.origin, base->s.origin );
+	base->s.origin[2] += 16;
+	G_SetOrigin( base, base->s.origin );
+	G_SetAngles( base, self->s.angles );
+	trap->LinkEntity( (sharedEntity_t *)base );
+
+	self->s.modelindex = G_ModelIndex( "models/map_objects/kejim/impcam.md3" );
+	self->s.generic1 = CAMP_MONITOR;
+	self->soundPos1 = G_SoundIndex( "sound/movers/camera_on.mp3" );
+	self->soundPos2 = G_SoundIndex( "sound/movers/camera_off.mp3" );
+	self->noise_index = G_SoundIndex( "sound/movers/objects/cameramove_lp2" );
+	G_SpawnFloat( "wait", "0.5", &self->wait );
+	G_SetOrigin( self, self->s.origin );
+	G_SetAngles( self, self->s.angles );
+	VectorSet( self->r.mins, -8, -8, -12 );
+	VectorSet( self->r.maxs, 8, 8, 0 );
+	self->r.contents = CONTENTS_SOLID;
+	self->health = 10;
+	if ( self->spawnflags & 1 ) {
+		G_EffectIndex( "sparks/spark" );
+		self->takedamage = qtrue;
+		self->die = Monitor_Die;
+	}
+	self->use = Monitor_Use;
+	self->think = Monitor_Aim;
+	self->nextthink = level.time + START_TIME_LINK_ENTS;
+	trap->LinkEntity( (sharedEntity_t *)self );
 }

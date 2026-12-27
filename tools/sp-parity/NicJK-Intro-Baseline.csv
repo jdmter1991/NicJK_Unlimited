@@ -1,0 +1,6 @@
+"Map","Site","Script","Input ms SP","Input ms NicJK","SP dispatch ms","NicJK dispatch ms","SP transition ms","NicJK transition ms","Camera commands","Camera sequence","Voice order","Animation assignments","SP weapon","NicJK weapon","Both returned"
+"t1_rail","22","t1_rail/intro_skip#1","10000","10000","50","2500","0","0","2","true","true","true","SABER","SABER","true"
+"t1_sour","27","t1_sour/intro_skip#58","10000","10000","50","2500","0","0","2","true","true","true","SABER","SABER","true"
+"t2_dpred","46","t2_dpredicament/intro_skip#1","10000","10000","0","0","0","0","2","true","true","true","NONE","MELEE","true"
+"taspir2","103","taspir2/intro_skip#2","10000","10000","150","5000","5150","10000","3","true","false","false","SABER","SABER","true"
+"taspir2","104","taspir2/intro_skip2#2","61000","61000","150","5000","5150","10000","3","true","true","true","SABER","SABER","true"

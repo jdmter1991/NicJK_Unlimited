@@ -2004,7 +2004,7 @@ void CG_DrawHUD(centity_t	*cent)
 			CG_DrawHudTribes();
 		} else {
 			cg.tribesHUD = qfalse;
-			if (cg_drawScore.integer && !(cgs.gametype == GT_POWERDUEL || (cgs.serverMod == SVMOD_JAPRO && cg.predictedPlayerState.stats[STAT_RACEMODE]))) {  // JAPRO - Clientside - Add cvar to show player score on HUD.
+			if (cgs.gametype != GT_SINGLE_PLAYER && cg_drawScore.integer && !(cgs.gametype == GT_POWERDUEL || (cgs.serverMod == SVMOD_JAPRO && cg.predictedPlayerState.stats[STAT_RACEMODE]))) {  // JAPRO - Clientside - Add cvar to show player score on HUD.
 				//scoreStr = va("Score: %i", cgs.clientinfo[cg.snap->ps.clientNum].score);
 				if (cgs.gametype == GT_DUEL && cgs.fraglimit > 0)
 				{//A duel that requires more than one kill to knock the current enemy back to the queue
@@ -6993,13 +6993,15 @@ static void CG_DrawUpperRight( void ) {
 			y = CG_DrawFPS( y );
 		}
 
-		if ( cg_drawTimer.integer) {
-			y = CG_DrawTimer( y );
-		}
+		if ( cgs.gametype != GT_SINGLE_PLAYER )
+		{
+			if ( cg_drawTimer.integer )
+				y = CG_DrawTimer( y );
 
-        if((cg_drawScores.integer == 3 || ((cg_drawStatus.integer == 2 || cg_drawStatus.integer == 3) && (cgs.gametype == GT_CTF || cgs.gametype == GT_CTY))) && cg_drawTimer.integer != 7){
-            CG_DrawTaystHUD("");
-        }
+			if ( (cg_drawScores.integer == 3 || ((cg_drawStatus.integer == 2 || cg_drawStatus.integer == 3) &&
+				(cgs.gametype == GT_CTF || cgs.gametype == GT_CTY))) && cg_drawTimer.integer != 7 )
+				CG_DrawTaystHUD( "" );
+		}
 
 		if(!(cg.tribesHUD)) {
 
@@ -7011,10 +7013,12 @@ static void CG_DrawUpperRight( void ) {
 			if (cg_specHud.integer)
 				y = CG_DrawMiniMap(y);
 
-			y = CG_DrawEnemyInfo(y);
+			if ( cgs.gametype != GT_SINGLE_PLAYER )
+				y = CG_DrawEnemyInfo(y);
 		}
 
-		y = CG_DrawMiniScoreboard ( y );
+		if ( cgs.gametype != GT_SINGLE_PLAYER )
+			y = CG_DrawMiniScoreboard ( y );
 
 		if(!(cg.tribesHUD)) {
 
@@ -9921,7 +9925,7 @@ static void CG_DrawTeamVote(void) {
 }
 
 static qboolean CG_DrawScoreboard() {
-	return CG_DrawOldScoreboard();
+	return cgs.gametype == GT_SINGLE_PLAYER ? qfalse : CG_DrawOldScoreboard();
 }
 
 /*
@@ -9930,11 +9934,13 @@ CG_DrawIntermission
 =================
 */
 static void CG_DrawIntermission( void ) {
-//	int key;
-	//if (cg_singlePlayer.integer) {
-	//	CG_DrawCenterString();
-	//	return;
-	//}
+	if ( cgs.gametype == GT_SINGLE_PLAYER )
+	{
+		cg.scoreBoardShowing = qfalse;
+		if ( !CG_CampaignUIDraw() )
+			CG_DrawCenterString();
+		return;
+	}
 	cg.scoreFadeTime = cg.time;
 	cg.scoreBoardShowing = CG_DrawScoreboard();
 	if (cg_autoScreenshot.integer && !cgs.takenscreenshot) {
@@ -11617,6 +11623,13 @@ static void CG_Draw2D( void ) {
 		return;
 	}
 
+	// Essential interaction must still work with the gameplay HUD hidden.
+	if ( CG_MissionMenuDraw() ) {
+		CG_CampaignVideoStop();
+		return;
+	}
+	if ( CG_CampaignVideoDraw() ) return;
+
 	if (cgs.clientinfo[cg.snap->ps.clientNum].team == TEAM_SPECTATOR)
 	{
 		cgRageTime = 0;
@@ -11656,8 +11669,7 @@ static void CG_Draw2D( void ) {
 
 	// NicJK campaign: an in-game video covers everything; the script camera's cinematic bars and fade (SP); while
 	// the camera has the view, no HUD
-	if ( CG_CampaignVideoDraw() )
-		return;
+
 	CG_CampaignCameraDraw2D();
 	CG_DrawCaptionText();
 	// NicJK campaign: SP's campaign screens (cg_campaignui.c) - its end credits, mission failed screen and datapad
@@ -11673,7 +11685,7 @@ static void CG_Draw2D( void ) {
 		return;
 	}
 
-    if (cg_killfeed.integer) CG_Draw2DNew();
+    if (cgs.gametype != GT_SINGLE_PLAYER && cg_killfeed.integer) CG_Draw2DNew();
 
 	CG_Draw2DScreenTints();
 

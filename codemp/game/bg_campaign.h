@@ -9,6 +9,35 @@ Copyright (C) 2026, NicJK contributors. GPLv2 (see LICENSE.txt).
 
 #pragma once
 
+// njkface keeps eyelids independent from speech and timed expressions.
+// The last argument is an absolute server time, so delivery cannot extend a hold.
+typedef enum {
+	CAMP_EYES_KEEP, CAMP_EYES_OPEN, CAMP_EYES_CLOSE, CAMP_EYES_TIMED
+} campaignEyes_t;
+#define CAMP_FACE_KEEP (-1)
+#define CAMP_FACE_NORMAL (-2)
+
+// Campaign-only markers in existing network fields. No playerState changes.
+#define CAMP_RACK_ITEM 2        // ET_ITEM modelindex2 (a nonzero value is a dropped item)
+#define CAMP_FORCE_VISIBLE 251  // ET_GENERAL generic1
+#define CAMP_PANEL 248          // ET_GENERAL generic1, remote gun
+#define CAMP_SENTRY 249         // ET_GENERAL generic1, aim in angles2
+#define CAMP_ION_CANNON 250     // ET_GENERAL generic1, scale and recoil
+#define CAMP_RAIL 254           // ET_MOVER generic1, scenery without player collision
+#define CAMP_MONITOR 253        // Private ET_INVISIBLE modelindex2, camera body generic1
+#define CAMP_TARGET_BEAM 252    // ET_GENERAL generic1
+
+// Campaign NPCs do not collect holocrons. For an explicit blade command,
+// their time2 snapshot can carry up to two sets of eight independent blades.
+// Bits 0-15 are blades, 16 marks an explicit mask. Bits 17-23
+// extend MP's 8-bit g2radius. Leave the weapon definition byte intact.
+#define CAMPAIGN_SCRIPT_BLADES (1 << 16)
+#define CAMPAIGN_BLADE_MASK ((CAMPAIGN_SCRIPT_BLADES << 1) - 1)
+#define CAMPAIGN_RADIUS_MASK 0x00fe0000
+#define CAMPAIGN_RADIUS_BITS(r) (((r) << 9) & CAMPAIGN_RADIUS_MASK)
+#define CAMPAIGN_RADIUS_HIGH(bits) (((bits) & CAMPAIGN_RADIUS_MASK) >> 9)
+#define CAMPAIGN_BLADE_BIT(s,b) (1 << ((s) * MAX_BLADES + (b)))
+
 // SP's objectiveTable (objectives.h) - do not reorder: CS_CAMPAIGN_UI sends the states by these numbers
 #define CAMPAIGN_OBJECTIVES \
 	CAMPAIGN_OBJ( LIGHTSIDE_OBJ ) \

@@ -27,6 +27,7 @@ void BG_AnimRemap_Reset( void );
 // with its own frames. The slot is a bgAllAnims index holding its table,
 // for reading its animevents.cfg.
 qboolean BG_AnimRemap_OwnSkeleton( const char *gla );
+int BG_ModelAnimSet( const char *gla, qboolean campaign );
 int BG_AnimRemap_OwnSkeletonSlot( const char *gla );
 
 // Print what is loaded (and which models have been built so far).

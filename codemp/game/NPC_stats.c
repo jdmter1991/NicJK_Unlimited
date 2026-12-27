@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "anims.h"
 #include "bg_rots_body.h"
 #include "ghoul2/G2.h"
+#include "qcommon/qfiles.h"
 
 extern qboolean NPCsPrecached;
 
@@ -604,6 +605,38 @@ void NPC_PrecacheWeapons( team_t playerTeam, int spawnflags, char *NPCtype )
 #endif
 }
 
+// The SP mouse and remote have one rigid lower.md3 and no upper parts.
+// Leave multipart and animated MD3s unsupported until they have an animator.
+typedef struct {
+	char legs[MAX_QPATH];
+	qboolean multipart;
+} npcMD3_t;
+
+static int NPC_CampaignMD3( const npcMD3_t *model )
+{
+	fileHandle_t f = 0;
+	md3Header_t header;
+	char path[MAX_QPATH];
+	int len;
+
+	if ( level.gametype != GT_SINGLE_PLAYER || model->multipart || !model->legs[0] ||
+		strlen( model->legs ) + sizeof( "models/players//animation.cfg" ) > sizeof( path ) )
+		return 0;
+
+	Com_sprintf( path, sizeof( path ), "models/players/%s/lower.md3", model->legs );
+	len = trap->FS_Open( path, &f, FS_READ );
+	if ( !f )
+		return 0;
+	if ( len >= (int)sizeof( header ) )
+		trap->FS_Read( &header, sizeof( header ), f );
+	trap->FS_Close( f );
+	if ( len < (int)sizeof( header ) || LittleLong( header.ident ) != MD3_IDENT ||
+		LittleLong( header.version ) != MD3_VERSION || LittleLong( header.numFrames ) != 1 )
+		return 0;
+
+	return G_ModelIndex( path );
+}
+
 /*
 void NPC_Precache ( char *NPCName )
 
@@ -619,6 +652,7 @@ void NPC_Precache ( gentity_t *spawner )
 	char	*patch;
 	char	sound[MAX_QPATH];
 	qboolean	md3Model = qfalse;
+	npcMD3_t md3 = { 0 };
 	char	playerModel[MAX_QPATH];
 	char	customSkin[MAX_QPATH];
 	char	sessionName[MAX_QPATH+15];
@@ -681,13 +715,8 @@ void NPC_Precache ( gentity_t *spawner )
 				continue;
 			}
 
-			if(!Q_stricmp("none", value))
-			{
-			}
-			else
-			{
-				//Q_strncpyz( ri.headModelName, value, sizeof(ri.headModelName), qtrue);
-			}
+			if ( Q_stricmp( "none", value ) )
+				md3.multipart = qtrue;
 			md3Model = qtrue;
 			continue;
 		}
@@ -700,13 +729,8 @@ void NPC_Precache ( gentity_t *spawner )
 				continue;
 			}
 
-			if(!Q_stricmp("none", value))
-			{
-			}
-			else
-			{
-				//Q_strncpyz( ri.torsoModelName, value, sizeof(ri.torsoModelName), qtrue);
-			}
+			if ( Q_stricmp( "none", value ) )
+				md3.multipart = qtrue;
 			md3Model = qtrue;
 			continue;
 		}
@@ -718,7 +742,7 @@ void NPC_Precache ( gentity_t *spawner )
 			{
 				continue;
 			}
-			//Q_strncpyz( ri.legsModelName, value, sizeof(ri.legsModelName), qtrue);
+			Q_strncpyz( md3.legs, value, sizeof( md3.legs ) );
 			md3Model = qtrue;
 			continue;
 		}
@@ -862,7 +886,8 @@ void NPC_Precache ( gentity_t *spawner )
 	{
 		if ( md3Model )
 		{
-			Com_Printf("MD3 model using NPCs are not supported in MP\n");
+			if ( !NPC_CampaignMD3( &md3 ) )
+				Com_Printf( "Unsupported MD3 NPC %s\n", spawner->NPC_type );
 		}
 		else if ( !Q_stricmp( playerModel, "player" ) )
 		{//NicJK campaign: SP's "player" NPC takes the player's model when it spawns (NPC_ParseParms) - nothing to precache
@@ -1011,6 +1036,66 @@ void NPC_BuildRandom( gentity_t *NPC )
 #endif
 
 extern void SetupGameGhoul2Model(gentity_t *ent, char *modelname, char *skinName);
+extern qboolean G_CampaignIsAcademy( void );
+
+// SP's WP_SaberInitBladeData copies the player's active style into a
+// CLASS_PLAYER double unless its NPC definition already selected one.
+// Do this before the first Force update fills an unset style with fast.
+static void NPC_CampaignDoubleStyle( gclient_t *actor, const gclient_t *player )
+{
+	int style;
+	if ( !player || actor->NPC_class != CLASS_PLAYER || actor->ps.fd.saberAnimLevel ||
+		!G_CampaignIsAcademy() )
+		return;
+
+	style = player->ps.fd.saberAnimLevel;
+	if ( style <= SS_NONE || style >= SS_NUM_SABER_STYLES )
+		return;
+	actor->ps.fd.saberAnimLevelBase = actor->ps.fd.saberAnimLevel =
+		actor->ps.fd.saberDrawAnimLevel = style;
+}
+
+// SP initializes the cinematic player from the player's saber choices.
+// Resolve before SetupGameGhoul2Model. Weapon and blade state remain
+// under script control, including scenes where the actor is unarmed.
+static void NPC_CampaignPlayerSabers( gentity_t *npc, int playerNum )
+{
+	char userinfo[MAX_INFO_STRING] = { 0 };
+	char name[MAX_QPATH];
+	const qboolean localGame = !trap->Cvar_VariableIntegerValue( "dedicated" );
+	const gclient_t *player = playerNum >= 0 ? g_entities[playerNum].client : NULL;
+
+	if ( player )
+		trap->GetUserinfo( playerNum, userinfo, sizeof( userinfo ) );
+
+	for ( int hand = 0; hand < MAX_SABERS; hand++ )
+	{
+		const char *chosen = player ? G_CampaignHilt( playerNum, hand ) : NULL;
+		if ( player && !chosen )
+		{
+			if ( player->saber[hand].model[0] && player->saber[hand].name[0] )
+				chosen = player->saber[hand].name;
+			else
+				chosen = Info_ValueForKey( userinfo, hand ? "saber2" : "saber1" );
+		}
+		if ( chosen && chosen[0] )
+			Q_strncpyz( name, chosen, sizeof( name ) );
+		else
+		{
+			trap->Cvar_VariableStringBuffer( hand ? "g_campaignPlayerSaber2" : "g_campaignPlayerSaber1", name, sizeof( name ) );
+			if ( !name[0] && localGame )
+				trap->Cvar_VariableStringBuffer( hand ? "saber2" : "saber1", name, sizeof( name ) );
+		}
+		if ( name[0] && Q_stricmp( name, "none" ) && Q_stricmp( name, "remove" ) )
+			WP_SetSaber( npc->s.number, npc->client->saber, hand, name );
+	}
+
+	if ( npc->client->saber[0].model[0] )
+		npc->s.npcSaber1 = G_ModelIndex( va( "@%s", npc->client->saber[0].name ) );
+	npc->s.npcSaber2 = npc->client->saber[1].model[0] ? G_ModelIndex( va( "@%s", npc->client->saber[1].name ) ) : 0;
+	NPC_CampaignDoubleStyle( npc->client, player );
+}
+
 qboolean NPC_ParseParms( const char *NPCName, gentity_t *NPC )
 {
 	const char	*token;
@@ -1026,6 +1111,7 @@ qboolean NPC_ParseParms( const char *NPCName, gentity_t *NPC )
 	renderInfo_t	*ri = &NPC->client->renderInfo;
 	gNPCstats_t		*stats = NULL;
 	qboolean	md3Model = qtrue;
+	npcMD3_t md3 = { 0 };
 	char	surfOff[1024];
 	char	surfOn[1024];
 	qboolean parsingPlayer = qfalse;
@@ -1575,6 +1661,8 @@ qboolean NPC_ParseParms( const char *NPCName, gentity_t *NPC )
 					ri->headPitchRangeUp =
 					ri->headPitchRangeDown = 0;
 				}
+				else
+					md3.multipart = qtrue;
 				continue;
 			}
 
@@ -1594,6 +1682,8 @@ qboolean NPC_ParseParms( const char *NPCName, gentity_t *NPC )
 					ri->torsoPitchRangeUp =
 					ri->torsoPitchRangeDown = 0;
 				}
+				else
+					md3.multipart = qtrue;
 				continue;
 			}
 
@@ -1604,11 +1694,7 @@ qboolean NPC_ParseParms( const char *NPCName, gentity_t *NPC )
 				{
 					continue;
 				}
-				/*
-				Q_strncpyz( ri->legsModelName, value, sizeof(ri->legsModelName), qtrue);
-				//Need to do this here to get the right index
-				G_ParseAnimFileSet( ri->legsModelName, ri->legsModelName, &ci->animFileIndex );
-				*/
+				Q_strncpyz( md3.legs, value, sizeof( md3.legs ) );
 				continue;
 			}
 
@@ -3664,6 +3750,8 @@ Ghoul2 Insert Start
 			{
 				Q_strncpyz( model, "kyle", sizeof( model ) );
 			}
+			if ( level.gametype == GT_SINGLE_PLAYER && NPC->client )
+				NPC_CampaignPlayerSabers( NPC, pnum );
 			slash = strchr( model, '/' );
 			if ( slash )
 			{
@@ -3671,6 +3759,9 @@ Ghoul2 Insert Start
 				Q_strncpyz( customSkin, slash + 1, sizeof( customSkin ) );
 			}
 			Q_strncpyz( playerModel, model, sizeof( playerModel ) );
+			if ( developer.integer && level.gametype == GT_SINGLE_PLAYER && NPC->client )
+				Com_Printf( "CAMPDOUBLE %d %s model=%s skin=%s saber=%s\n", NPC->s.number,
+					NPC->targetname ? NPC->targetname : "-", playerModel, customSkin, NPC->client->saber[0].name );
 		}
 		if ( BG_RotsBody( playerModel ) )
 		{//NicJK: a fighter of "Revenge of the Sith" (g_rots.c), or the character that stands in where they are off
@@ -3693,8 +3784,19 @@ Ghoul2 Insert Start
 	}
 	else
 	{
-		Com_Printf("MD3 MODEL NPC'S ARE NOT SUPPORTED IN MP!\n");
-		return qfalse;
+		int model = NPC_CampaignMD3( &md3 );
+		int anim = model ? BG_ParseAnimationFile( va( "models/players/%s/animation.cfg", md3.legs ), NULL, qfalse ) : -1;
+		if ( anim < 0 )
+		{
+			Com_Printf( "Unsupported MD3 NPC %s (lower model %s)\n", NPCName, md3.legs );
+			return qfalse;
+		}
+
+		NPC->localAnimIndex = anim;
+		NPC->s.modelindex = model;
+		NPC->s.modelGhoul2 = 0;
+		if ( NPC->NPC_type )
+			NPC_Precache( NPC ); // publish the normal NPC sound sets
 	}
 /*
 Ghoul2 Insert End

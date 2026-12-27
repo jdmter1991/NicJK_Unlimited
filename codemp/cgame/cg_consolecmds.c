@@ -124,6 +124,10 @@ CG_ScoresDown_f
 =================
 */
 static void CG_ScoresDown_f( void ) {
+	if ( cgs.gametype == GT_SINGLE_PLAYER ) {
+		CG_CampaignObjectivesDown_f();
+		return;
+	}
 
 	CG_BuildSpectatorString();
 	if ( !cg.demoPlayback && cg.scoresRequestTime + 2000 < cg.time ) { //don't clear the scoreboard when watching a demo
@@ -152,6 +156,10 @@ CG_ScoresUp_f
 =================
 */
 static void CG_ScoresUp_f( void ) {
+	if ( cgs.gametype == GT_SINGLE_PLAYER ) {
+		CG_CampaignObjectivesUp_f();
+		return;
+	}
 	if ( cg.showScores ) {
 		cg.showScores = qfalse;
 		cg.scoreFadeTime = cg.time;
@@ -2473,6 +2481,7 @@ static consoleCommand_t	commands[] = {
 	{ "-scores",					CG_ScoresUp_f },
 	{ "+campaign_objectives",		CG_CampaignObjectivesDown_f },	// NicJK campaign: SP's datapad objectives, held up
 	{ "-campaign_objectives",		CG_CampaignObjectivesUp_f },
+	{ "campaign_nav",				CG_MissionNav_f },
 	{ "campaign_objectives",		CG_CampaignObjectives_f },		// the same, on / off
 	{ "briefing",					CG_SiegeBriefing_f },
 	{ "clientlist",					CG_ClientList_f },

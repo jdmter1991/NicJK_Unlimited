@@ -1,0 +1,2 @@
+"Map","Site","Script","Input ms SP","Input ms NicJK","SP dispatch ms","NicJK dispatch ms","SP transition ms","NicJK transition ms","Camera commands","Camera sequence","Voice order","Animation assignments","SP weapon","NicJK weapon","Both returned"
+"vjun1","70","vjun1/kyle_control_room_skip#1","3000","3000","0","0","9800","9150","5","true","true","true","SABER","SABER","true"

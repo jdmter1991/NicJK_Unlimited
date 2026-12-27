@@ -1608,6 +1608,40 @@ Mutes sound on specified channel for specified entity.
 */
 void S_MuteSound(int entityNum, int entchannel)
 {
+	// Voice channels share one speaker. Never allocate a replacement
+	// channel to mute an expired line: that can evict an unrelated sound.
+	if ( S_CheckChannelStomp( CHAN_VOICE, entchannel ) )
+	{
+		if ( !s_soundStarted || entityNum < 0 || entityNum >= MAX_GENTITIES )
+			return;
+		int count = MAX_CHANNELS;
+#ifdef USE_OPENAL
+		if ( s_UseOpenAL )
+			count = s_numChannels;
+#endif
+		for ( int i = 0; i < count; ++i )
+		{
+			channel_t *voice = &s_channels[i];
+			if ( !voice->thesfx || voice->entnum != entityNum ||
+				!S_CheckChannelStomp( CHAN_VOICE, voice->entchannel ) )
+				continue;
+#ifdef USE_OPENAL
+			if ( s_UseOpenAL )
+			{
+				alSourceStop( voice->alSource );
+				alSourcei( voice->alSource, AL_BUFFER, 0 );
+				voice->bLooping = voice->bProcessed = voice->bPlaying = voice->bStreaming = false;
+			}
+#endif
+			memset( &voice->MP3StreamHeader, 0, sizeof( voice->MP3StreamHeader ) );
+			voice->thesfx = NULL;
+			voice->master_vol = voice->leftvol = voice->rightvol = 0;
+			voice->entnum = voice->entchannel = voice->startSample = 0;
+		}
+		s_entityWavVol[entityNum] = s_entityWavVol_back[entityNum] = 0;
+		return;
+	}
+
 	//I guess this works.
 	channel_t *ch = S_PickChannel( entityNum, entchannel );
 

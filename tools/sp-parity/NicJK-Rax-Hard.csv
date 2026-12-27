@@ -1,0 +1,4 @@
+"Run","Map","Site","Occurrence","SP","NicJK","SP C/V/A","NicJK C/V/A","SP ms","NicJK ms","State","Camera matched","Review","First camera diff","Max camera ms","First voice diff","Max voice ms","Animation differences","View samples","Position","Pitch","Yaw","Roll","FOV","Within view tolerance","Verified difficulty"
+"shhard-pair","t2_dpred","37","1","auto · disable","auto · disable","51/7/12","51/7/12","94350","94400","Review","true","view difference","","100","","100","","1786","0.94","0.152","1.781","0","0.113","1672","2"
+"shhard-pair","t2_dpred","38","1","207 · disable","207 · disable","6/0/0","6/0/0","6400","6400","Review","true","view difference","","0","","","","121","0.946","0.097","0.654","0.486","0.283","116","2"
+"shhard-pair","t2_dpred","39","1","2029 · disable","2029 · disable","7/1/0","7/1/0","9350","9350","Review","true","view difference","","0","","0","","180","5.587","0.062","0.138","0","0","40","2"

@@ -1,0 +1,6 @@
+"Script","Instruction","Path","Pack","Version","Frames","FrameMs","Found"
+"t2_wedge/playerspawn","20","scripts/t2_wedge/roffs/camera_intro.rof","assets0.pk3","2","440","50","True"
+"t1_sour/intro","203","scripts/t1_sour/rofs/jadenbored_camera.rof","assets0.pk3","2","306","50","True"
+"kor1/encounter1_d","59","scripts/kor1/camera1.rof","assets0.pk3","2","450","50","True"
+"taspir2/intro","88","scripts/taspir2/roffs/jump_dodge_camera.rof","assets0.pk3","2","49","50","True"
+"vjun2/tempkyle","106","scripts/vjun2/roffs/vjun2_piperoom3.rof","assets0.pk3","2","500","50","True"

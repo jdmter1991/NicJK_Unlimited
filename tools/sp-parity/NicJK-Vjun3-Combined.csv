@@ -1,0 +1,3 @@
+"Map","Mode","Site","Occurrence","SP ending","NicJK ending","Camera match","State","Reason","SP ms","NicJK ms","Camera drift ms","Voice drift ms","Views","Within","Position","Pitch","Yaw","Roll","FOV","SP unfinished","NicJK unfinished"
+"vjun3","Protected","3","1","disable","disable","true","Within limits","","64100","64100","0","0","1206","1206","0.126","0.05","0.023","0.015","0.033","",""
+"vjun3","Protected","4","1","exit:academy5","exit:academy5","true","Review","view difference","99250","99250","0","100","1796","1792","0.333","0.26","0.228","0.24","0.141","",""

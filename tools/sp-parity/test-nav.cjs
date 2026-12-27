@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {visits,compare}=require('./compare-nav.cjs');
+const shot=state=>'DEBUG: t397(41): camera( '+state+' ); [88375]';
+const nav=(t,id,x=0,yaw=0)=>'SPEED_NAV '+t+' '+id+' npc_jaden1 '+x+' 0 0 0 90 0 '+yaw+' 100 0 0 12 90 90 1105 2046 90';
+const trace=(...lines)=>visits(lines.join('\r\n'));
+const on=shot('ENABLE'),off=shot('DISABLE');
+const sp=trace(on,nav(10,3,0,358),nav(60,3,4,2),off);
+const nic=trace(nav(5,45),on,nav(15,45),nav(65,45,4),off,'SPEED_EXIT maps/academy5.bsp 88650 +saberMenu',nav(88650,45),nav(88700,45));
+assert.equal(nic.size,1);
+const row=compare(sp,nic)[0];
+assert.deepEqual(row.slice(0,6),['npc_jaden1',100,0,0,1,0]);
+assert.deepEqual(row.slice(6,14),[2,50,90,12,90,4,96,4]);
+assert.equal(compare(sp,trace(on,nav(10,2),off,on,nav(20,2),off))[1][5],'');
+assert.equal(trace(on,nav(5,1),nav(205,1)).size,2);
+assert.throws(()=>trace(on,'SPEED_NAV 1 2'));
+console.log('Verified camera boundaries, menu exclusion, identity, repeated goals and yaw wrapping.');

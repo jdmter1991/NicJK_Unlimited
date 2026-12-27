@@ -499,6 +499,14 @@ void CL_SystemInfoChanged( void ) {
 
 			gameSet = qtrue;
 		}
+		// A campaign listen server and its client share timescale. A short
+		// skip can already be over when its fast-forward snapshot arrives.
+		// Applying that stale value here undoes Cam_Disable's restore and
+		// can even carry the skip speed into the next level.
+		if ( com_sv_running->integer && !Q_stricmp( key, "timescale" ) &&
+			Cvar_VariableIntegerValue( "g_gametype" ) == GT_SINGLE_PLAYER ) {
+			continue;
+		}
 		Cvar_Server_Set( key, value );
 	}
 	// if game folder should not be set and it is set at the client side

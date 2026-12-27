@@ -27,7 +27,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "game/bg_saga.h"
 #include "cg_swtorfx.h"
 
-#define MASK_CAMERACLIP (MASK_SOLID|CONTENTS_PLAYERCLIP)
+// JA SP traces its camera against solid geometry. Player-only clips
+// can otherwise push the camera off its authored line of sight.
+#define MASK_CAMERACLIP (cgs.gametype == GT_SINGLE_PLAYER ? MASK_SOLID : (MASK_SOLID|CONTENTS_PLAYERCLIP))
 #define CAMERA_SIZE	4
 
 
@@ -371,8 +373,13 @@ CG_CalcTargetThirdPersonViewLocation
 static void CG_CalcIdealThirdPersonViewLocation(void)
 {
 	float thirdPersonRange = cg_thirdPersonRange.value;
-	float newThirdPersonRange;// = cg_thirdPersonRange.value;
+	float newThirdPersonRange;
 	int f;
+
+	// Use JA SP's camera distance for the default view. Preserve custom
+	// distances and the subsequent vehicle and zoom overrides.
+	if ( cgs.gametype == GT_SINGLE_PLAYER && thirdPersonRange == 100.0f )
+		thirdPersonRange = 80.0f;
 
 	if (cgs.serverMod == SVMOD_JAPRO && cg.predictedPlayerState.pm_flags & PMF_FOLLOW && cg_specCameraMode.integer) {
 		thirdPersonRange = cg.predictedPlayerState.persistant[PERS_CAMERA_SETTINGS];
@@ -2226,7 +2233,9 @@ Currently just for screen shaking (and music volume management)
 */
 void CG_CalcScreenEffects(void)
 {
-	CG_SE_UpdateShake(cg.refdef.vieworg, cg.refdef.viewangles);
+	// The campaign camera already applied local effects before AnglesToAxis.
+	if ( !CG_CampaignCameraOn() )
+		CG_SE_UpdateShake(cg.refdef.vieworg, cg.refdef.viewangles);
 	CG_SE_UpdateMusic();
 }
 
@@ -3050,7 +3059,7 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 	}
 
 	if ( CG_CampaignCameraOn() )
-	{	// NicJK campaign: the script camera has the view - the player is seen like anyone else, no view weapon
+	{	// NicJK campaign: the script camera owns the scene, including the view weapon
 		cg.renderingThirdPerson = qtrue;
 	}
 

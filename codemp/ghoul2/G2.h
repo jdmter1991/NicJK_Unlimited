@@ -40,6 +40,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define BONE_ANIM_OVERRIDE_LOOP		0x0010
 #define BONE_ANIM_OVERRIDE_FREEZE	( 0x0040 + BONE_ANIM_OVERRIDE )
 #define BONE_ANIM_BLEND				0x0080
+#define BONE_ANIM_CINEMATIC		0x10000 // model_root selects the map GLA, consumed by SetBoneAnim
 #define BONE_ANIM_TOTAL				( BONE_ANIM_OVERRIDE | BONE_ANIM_OVERRIDE_LOOP | BONE_ANIM_OVERRIDE_FREEZE | BONE_ANIM_BLEND)
 
 

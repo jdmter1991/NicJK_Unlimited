@@ -157,6 +157,7 @@ XCVAR_DEF( g_saberDebugPrint,			"0",			NULL,						CVAR_CHEAT,										qfalse )
 #endif
 XCVAR_DEF( g_saberDmgDelay_Idle,		"350",			NULL,				CVAR_ARCHIVE,									qtrue )
 XCVAR_DEF( g_saberDmgDelay_Wound,		"0",			NULL,				CVAR_ARCHIVE,									qtrue )
+XCVAR_DEF( g_saberDamageCapping,		"1",			NULL,				CVAR_CHEAT,										qfalse )
 XCVAR_DEF( g_saberDmgVelocityScale,		"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 XCVAR_DEF( g_saberLockFactor,			"2",			NULL,				CVAR_ARCHIVE,									qtrue )
 XCVAR_DEF( g_saberLocking,				"1",			NULL,				CVAR_ARCHIVE,									qtrue )
@@ -337,6 +338,7 @@ XCVAR_DEF( g_antiWallhack,				"0",			NULL,				CVAR_ARCHIVE,									qtrue )
 // NicJK campaign (gametype 5): set by a campaign level change, read when the next map loads
 XCVAR_DEF( g_campaignSpawnTarget,			"",				NULL,				CVAR_TEMP                   ,					qfalse )
 XCVAR_DEF( g_campaignPlayerModel,			"",				NULL,				CVAR_TEMP                   ,					qfalse )	// NicJK campaign: the previous level's player model, for its "player" NPCs
+XCVAR_DEF( g_saberDarkSideSaberColor,		"0",			NULL,				CVAR_ARCHIVE,					qfalse )
 XCVAR_DEF( g_campaignLightSide,				"",				NULL,				CVAR_TEMP                   ,					qfalse )	// SP's cross-level LIGHTSIDE_OBJ ("display status")
 XCVAR_DEF( g_manualBlock,					"0",			NULL,				0                           ,					qtrue )	// experimental: off unless the host turns it on (never saved)
 // Ways that animations bring themselves (rootmotion.cfg beside a model's own skeleton, bg_rootmotion.h). 1: the player goes

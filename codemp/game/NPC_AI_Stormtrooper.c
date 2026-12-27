@@ -27,6 +27,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 extern void G_AddVoiceEvent( gentity_t *self, int event, int speakDebounceTime );
 extern void AI_GroupUpdateSquadstates( AIGroupInfo_t *group, gentity_t *member, int newSquadState );
 extern qboolean AI_GroupContainsEntNum( AIGroupInfo_t *group, int entNum );
+extern qboolean AI_IsActiveGroupMember( const AIGroupInfo_t *group, const gentity_t *member );
+extern void AI_SetNewGroupCommander( AIGroupInfo_t *group );
 extern void AI_GroupUpdateEnemyLastSeen( AIGroupInfo_t *group, vec3_t spot );
 extern void AI_GroupUpdateClearShotTime( AIGroupInfo_t *group );
 extern void NPC_TempLookTarget( gentity_t *self, int lookEntNum, int minLookTime, int maxLookTime );
@@ -1747,6 +1749,17 @@ int ST_GetCPFlags( void )
 	}
 	return cpFlags;
 }
+// SP squad AI repositions for lost sight or a close threat. Do not start
+// an MP scouting or interception run against a visible, distant NPC.
+static qboolean ST_CampaignFiringPosition( gentity_t *self )
+{
+	gentity_t *enemy = self->enemy;
+	return level.gametype == GT_SINGLE_PLAYER && self->client->ps.weapon == WP_BLASTER
+		&& enemy && enemy->NPC && enemy->health > 0
+		&& DistanceSquared( self->r.currentOrigin, enemy->r.currentOrigin ) >= 128 * 128
+		&& NPC_ClearLOS4( enemy );
+}
+
 /*
 -------------------------
 ST_Commander
@@ -1774,7 +1787,12 @@ void ST_Commander( void )
 	int			curMemberNum, lastMemberNum;
 	float		avoidDist;
 
+	if ( !group )
+		return;
 	group->processed = qtrue;
+	// A scripted removal can happen between the squad refresh and this think.
+	if ( !AI_IsActiveGroupMember( group, group->commander ) )
+		AI_SetNewGroupCommander( group );
 
 	if ( group->enemy == NULL || group->enemy->client == NULL )
 	{//hmm, no enemy...?!
@@ -1796,6 +1814,8 @@ void ST_Commander( void )
 		for ( i = 0; i < group->numGroup; i++ )
 		{
 			member = &g_entities[group->member[i].number];
+			if ( !AI_IsActiveGroupMember( group, member ) )
+				continue;
 			SetNPCGlobals( member );
 			if ( trap->ICARUS_TaskIDPending( (sharedEntity_t *)NPCS.NPC, TID_MOVE_NAV ) )
 			{//running somewhere that a script requires us to go, don't break from that
@@ -1912,7 +1932,7 @@ void ST_Commander( void )
 
 		//get the next guy
 		member = &g_entities[group->member[i].number];
-		if ( !member->enemy )
+		if ( !AI_IsActiveGroupMember( group, member ) || !member->enemy )
 		{//don't include guys that aren't angry
 			continue;
 		}
@@ -2116,6 +2136,10 @@ void ST_Commander( void )
 					AI_GroupUpdateSquadstates( group, NPCS.NPC, SQUAD_SCOUT );
 					//we're not using a cp, so we need to set runner to true right here
 					runner = qtrue;
+				}
+				else if ( !cpFlags && ST_CampaignFiringPosition( NPCS.NPC ) )
+				{
+					continue;
 				}
 				else if ( enemyProtected )
 				{//if no-one has a clear shot at the enemy, someone should go after him
@@ -2462,6 +2486,7 @@ static void ST_CutOff( void )
 	trace_t		tr;
 
 	if ( !g_npcSmart.integer || !enemy || !enemy->client || enemy->health <= 0
+		|| ST_CampaignFiringPosition( self )
 		|| ( !enemyLOS && level.time - NPCS.NPCInfo->enemyLastSeenTime > 3000 ) )
 	{//(it saw its enemy go, a moment ago at most)
 		return;

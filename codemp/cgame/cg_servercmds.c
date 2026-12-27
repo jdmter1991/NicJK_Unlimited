@@ -1116,6 +1116,7 @@ void CG_KillCEntityG2(int entNum)
 	int j;
 	clientInfo_t *ci = NULL;
 	centity_t *cent = &cg_entities[entNum];
+	memset( &cent->campaignFace, 0, sizeof( cent->campaignFace ) );
 
 	if (entNum < MAX_CLIENTS)
 	{
@@ -1872,6 +1873,8 @@ typedef struct serverCommand_s {
 	void		(*func)(void);
 } serverCommand_t;
 
+extern void CG_CampaignVoiceCut_f( void );
+
 int svcmdcmp( const void *a, const void *b ) {
 	return Q_stricmp( (const char *)a, ((serverCommand_t*)b)->cmd );
 }
@@ -1897,7 +1900,9 @@ static serverCommand_t	commands[] = {
 	{ "nfr",				CG_NewForceRank_f },
 	{ "njkcredits",			CG_CampaignCredits_f },	// NicJK campaign: SP's end credits (cg_campaignui.c)
 	{ "njkdissolve",		CG_CampaignDissolve_f },	// NicJK campaign: SP's end screen dissolve (cg_campaignui.c)
+	{ "njkface",			CG_CampaignFace_f },
 	{ "njkvid",				CG_CampaignVideo_f },	// NicJK campaign: SP's in-game video (cg_camera.c)
+	{ "njkvoicecut",			CG_CampaignVoiceCut_f },
 	{ "print",				CG_Print_f },
 	{ "rcg",				CG_RestoreClientGhoul_f },
 	{ "remapShader",		CG_RemapShader_f },

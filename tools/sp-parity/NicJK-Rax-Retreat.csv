@@ -1,0 +1,4 @@
+"Run","Map","Site","Occurrence","SP","NicJK","SP C/V/A","NicJK C/V/A","SP ms","NicJK ms","State","Camera matched","Review","First camera diff","Max camera ms","First voice diff","Max voice ms","Animation differences","View samples","Position","Pitch","Yaw","Roll","FOV","Within view tolerance","Verified difficulty"
+"raxcover-pair","t2_dpred","37","1","auto · disable","auto · disable","51/7/12","51/7/12","94400","94250","Review","true","command timing · voice timing · duration · view difference","","150","","150","","1770","3.944","0.965","1.392","0","0.239","1501","0"
+"raxcover-pair","t2_dpred","38","1","207 · disable","207 · disable","6/0/0","6/0/0","6400","6400","Review","true","view difference","","0","","","","122","5.007","3.958","1.69","3.959","0.199","113","0"
+"raxcover-pair","t2_dpred","39","1","2029 · disable","2029 · disable","7/1/0","7/1/0","9350","9350","Review","true","view difference","","0","","0","","181","5.798","38.118","0.147","0","0","39","0"

@@ -1166,6 +1166,13 @@ qboolean NPC_ValidEnemy( gentity_t *ent )
 	{//don't go after spectators
 		return qfalse;
 	}
+	// As in SP, a player who chose the dark side has no NPC allies.
+	// Keep the spectator, health and FL_NOTARGET checks above this test.
+	if ( ent->s.number < MAX_CLIENTS && !ent->NPC && ent->client->playerTeam == NPCTEAM_FREE &&
+		G_CampaignDarkSide() )
+	{
+		return qtrue;
+	}
 	if ( ent->NPC && ent->client )
 	{
 		entTeam = ent->client->playerTeam;

@@ -600,7 +600,7 @@ void GlobalUse(gentity_t *self, gentity_t *other, gentity_t *activator)
 	self->use(self, other, activator);
 }
 
-void G_UseTargets2( gentity_t *ent, gentity_t *activator, const char *string ) {
+static void G_DispatchTargets( gentity_t *ent, gentity_t *activator, const char *string, qboolean scriptUse ) {
 	gentity_t		*t;
 
 	if ( !ent ) {
@@ -617,9 +617,16 @@ void G_UseTargets2( gentity_t *ent, gentity_t *activator, const char *string ) {
 		return;
 	}
 
+	// ICARUS may explicitly activate its owner, or include it among
+	// same-name targets. Ordinary target chains retain the MP guard.
+	if ( scriptUse && !Q_stricmp( string, "self" ) ) {
+		GlobalUse( ent, ent, activator );
+		return;
+	}
+
 	t = NULL;
 	while ( (t = G_Find (t, FOFS(targetname), string)) != NULL ) {
-		if ( t == ent ) {
+		if ( t == ent && !scriptUse ) {
 			trap->Print ("WARNING: Entity used itself.\n");
 		} else {
 			if ( t->use ) {
@@ -632,6 +639,14 @@ void G_UseTargets2( gentity_t *ent, gentity_t *activator, const char *string ) {
 		}
 	}
 }
+void G_UseTargets2( gentity_t *ent, gentity_t *activator, const char *string ) {
+	G_DispatchTargets( ent, activator, string, qfalse );
+}
+
+void G_ScriptUseTargets( gentity_t *ent, const char *target ) {
+	G_DispatchTargets( ent, ent, target, level.gametype == GT_SINGLE_PLAYER );
+}
+
 /*
 ==============================
 G_UseTargets
@@ -1018,6 +1033,8 @@ G_FreeEntity
 Marks the entity as free
 =================
 */
+extern void AI_DeleteSelfFromGroup( gentity_t *self );
+
 void G_FreeEntity( gentity_t *ed ) {
 	//gentity_t *te;
 	int i, entnum;
@@ -1039,6 +1056,18 @@ void G_FreeEntity( gentity_t *ed ) {
 
 	if ( ed->neverFree ) {
 		return;
+	}
+
+	// SET_REMOVE bypasses the death handler. Drop the squad reference
+	// before the fake client and NPC data (or the entity slot) go away.
+	if ( ed->NPC && ed->NPC->group ) {
+		AI_DeleteSelfFromGroup( ed );
+	}
+
+	// A scripted breakable can destroy itself before its ROFF ends.
+	// Retire that motion before the server recycles the entity number.
+	if ( level.gametype == GT_SINGLE_PLAYER && ed->r.mIsRoffing ) {
+		trap->ROFF_Purge_Ent( ed->s.number );
 	}
 
 	//rww - this may seem a bit hackish, but unfortunately we have no access
@@ -1102,29 +1131,19 @@ void G_FreeEntity( gentity_t *ed ) {
 
 	if (ed->s.eFlags & EF_SOUNDTRACKER)
 	{
-		int i = 0;
-		gentity_t *ent;
-
-		while (i < MAX_CLIENTS)
+		// Trackers can belong to scripted NPCs as well as players.
+		const int owner = ed->s.trickedentindex;
+		if ( owner >= 0 && owner < ENTITYNUM_WORLD )
 		{
-			ent = &g_entities[i];
-
-			if (ent && ent->inuse && ent->client)
+			gentity_t *ent = &g_entities[owner];
+			if ( ent->inuse && ent->client )
 			{
-				int ch = TRACK_CHANNEL_NONE-50;
-
-				while (ch < NUM_TRACK_CHANNELS-50)
+				for ( int i = 1; i < TRACK_CHANNEL_MAX; ++i )
 				{
-					if (ent->client->ps.fd.killSoundEntIndex[ch] == ed->s.number)
-					{
-						ent->client->ps.fd.killSoundEntIndex[ch] = 0;
-					}
-
-					ch++;
+					if ( ent->client->ps.fd.killSoundEntIndex[i] == ed->s.number )
+						ent->client->ps.fd.killSoundEntIndex[i] = 0;
 				}
 			}
-
-			i++;
 		}
 
 		//make sure clientside loop sounds are killed on the tracker and client
@@ -1357,9 +1376,23 @@ void G_KillBox (gentity_t *ent) {
 			continue;
 		}
 
-		if ( level.gametype == GT_SINGLE_PLAYER && hit->s.number < MAX_CLIENTS && ent->s.number < MAX_CLIENTS )
-		{ //NicJK campaign: co-op players never telefrag each other (SP has one player)
-			continue;
+		if ( level.gametype == GT_SINGLE_PLAYER )
+		{
+			// SP's G_KillBox checks contents after the broad-phase query.
+			// Non-solid doubles can share a mark with a live cinematic NPC.
+			if ( ent->s.eType == ET_NPC )
+			{
+				if ( hit->client->ps.stats[STAT_HEALTH] <= 0 || !(hit->r.contents & CONTENTS_BODY) )
+					continue;
+			}
+			else
+			{
+				// Co-op players never telefrag each other. As in SP, only
+				// actors with overlapping contents can block a player spawn.
+				if ( (ent->s.number < MAX_CLIENTS && hit->s.number < MAX_CLIENTS) ||
+					!(hit->r.contents & ent->r.contents) )
+					continue;
+			}
 		}
 
 		// nail it
@@ -1500,6 +1533,9 @@ void G_MuteSound( int entnum, int channel )
 {
 	gentity_t	*te, *e;
 
+	if ( entnum < 0 || entnum >= MAX_GENTITIES )
+		return;
+
 	te = G_TempEntity( vec3_origin, EV_MUTE_SOUND );
 	te->r.svFlags = SVF_BROADCAST;
 	te->s.trickedentindex2 = entnum;
@@ -1507,12 +1543,40 @@ void G_MuteSound( int entnum, int channel )
 
 	e = &g_entities[entnum];
 
-	if (e && (e->s.eFlags & EF_SOUNDTRACKER))
+	if ( e->inuse && !e->client && (e->s.eFlags & EF_SOUNDTRACKER) )
 	{
 		G_FreeEntity(e);
-		e->s.eFlags = 0;
 	}
 }
+
+// A tracked sound lives in a temporary entity. An index saved by an NPC
+// or a client can survive that entity, including across a map transition.
+// A replacement may stop only the sound owned by this actor and channel.
+static qboolean G_TrackSound( gentity_t *owner, gentity_t *sound, int channel )
+{
+	if ( !owner || !owner->client || channel <= TRACK_CHANNEL_NONE || channel >= NUM_TRACK_CHANNELS )
+		return qfalse;
+
+	int *slot = &owner->client->ps.fd.killSoundEntIndex[channel - TRACK_CHANNEL_NONE];
+	const int previous = *slot;
+	*slot = 0;
+	if ( previous >= MAX_CLIENTS && previous < ENTITYNUM_WORLD )
+	{
+		const gentity_t *old = &g_entities[previous];
+		if ( old != sound && old->inuse && !old->client && (old->s.eFlags & EF_SOUNDTRACKER) &&
+			old->s.trickedentindex == owner->s.number && old->s.saberEntityNum == channel )
+		{
+			// G_MuteSound already releases the tracker. Never free by index again.
+			G_MuteSound( previous, CHAN_VOICE );
+		}
+	}
+
+	*slot = sound->s.number;
+	sound->s.trickedentindex = owner->s.number;
+	sound->s.eFlags |= EF_SOUNDTRACKER;
+	return qtrue;
+}
+
 
 /*
 =============
@@ -1528,27 +1592,8 @@ void G_Sound( gentity_t *ent, int channel, int soundIndex ) {
 	te->s.eventParm = soundIndex;
 	te->s.saberEntityNum = channel;
 
-	if (ent && ent->client && channel > TRACK_CHANNEL_NONE)
-	{ //let the client remember the index of the player entity so he can kill the most recent sound on request
-		if (g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse &&
-			ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS)
-		{
-			G_MuteSound(ent->client->ps.fd.killSoundEntIndex[channel-50], CHAN_VOICE);
-			if (ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS && g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse)
-			{
-				G_FreeEntity(&g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]]);
-			}
-			ent->client->ps.fd.killSoundEntIndex[channel-50] = 0;
-		}
-
-		ent->client->ps.fd.killSoundEntIndex[channel-50] = te->s.number;
-		te->s.trickedentindex = ent->s.number;
-		te->s.eFlags = EF_SOUNDTRACKER;
-		// fix: let other players know about this
-		// for case that they will meet this one
+	if ( G_TrackSound( ent, te, channel ) )
 		te->r.svFlags |= SVF_BROADCAST;
-		//te->freeAfterEvent = qfalse;
-	}
 }
 
 void G_RaceSound( gentity_t *ent, int channel, int soundIndex, int racesound ) {
@@ -1561,27 +1606,8 @@ void G_RaceSound( gentity_t *ent, int channel, int soundIndex, int racesound ) {
 	te->s.saberEntityNum = channel;
 	te->s.eFlags2 = racesound;
 
-	if (ent && ent->client && channel > TRACK_CHANNEL_NONE)
-	{ //let the client remember the index of the player entity so he can kill the most recent sound on request
-		if (g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse &&
-			ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS)
-		{
-			G_MuteSound(ent->client->ps.fd.killSoundEntIndex[channel-50], CHAN_VOICE);
-			if (ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS && g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse)
-			{
-				G_FreeEntity(&g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]]);
-			}
-			ent->client->ps.fd.killSoundEntIndex[channel-50] = 0;
-		}
-
-		ent->client->ps.fd.killSoundEntIndex[channel-50] = te->s.number;
-		te->s.trickedentindex = ent->s.number;
-		te->s.eFlags = EF_SOUNDTRACKER;
-		// fix: let other players know about this
-		// for case that they will meet this one
+	if ( G_TrackSound( ent, te, channel ) )
 		te->r.svFlags |= SVF_BROADCAST;
-		//te->freeAfterEvent = qfalse;
-	}
 }
 
 #if 0
@@ -1594,28 +1620,7 @@ void G_SoundPrivate( gentity_t *ent, int channel, int soundIndex ) {
 	te->s.eventParm = soundIndex;
 	te->s.saberEntityNum = channel;
 
-	if (ent && ent->client && channel > TRACK_CHANNEL_NONE)
-	{ //let the client remember the index of the player entity so he can kill the most recent sound on request
-		if (g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse &&
-			ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS)
-		{
-			G_MuteSound(ent->client->ps.fd.killSoundEntIndex[channel-50], CHAN_VOICE);
-			if (ent->client->ps.fd.killSoundEntIndex[channel-50] > MAX_CLIENTS && g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]].inuse)
-			{
-				G_FreeEntity(&g_entities[ent->client->ps.fd.killSoundEntIndex[channel-50]]);
-			}
-			ent->client->ps.fd.killSoundEntIndex[channel-50] = 0;
-		}
-
-		ent->client->ps.fd.killSoundEntIndex[channel-50] = te->s.number;
-		te->s.trickedentindex = ent->s.number;
-		te->s.eFlags = EF_SOUNDTRACKER;
-		// fix: let other players know about this
-		// for case that they will meet this one
-		//te->r.svFlags |= SVF_SINGLECLIENT;
-		//te->r.singleClient = ent->s.number;
-		//te->freeAfterEvent = qfalse;
-	}
+	G_TrackSound( ent, te, channel );
 }
 #endif
 
@@ -1644,6 +1649,8 @@ void G_EntitySound( gentity_t *ent, int channel, int soundIndex ) {
 	te->s.eventParm = soundIndex;
 	te->s.clientNum = ent->s.number;
 	te->s.trickedentindex = channel;
+	if ( level.gametype == GT_SINGLE_PLAYER && channel == CHAN_VOICE_GLOBAL )
+		te->r.svFlags |= SVF_BROADCAST;
 }
 
 //To make porting from SP easier.
@@ -1872,6 +1879,18 @@ void TryUse( gentity_t *ent )
 		}
 	}
 
+	// SP checks the ground entity, so a player standing on the hatch can
+	// board without aiming a use trace back down through their feet.
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->s.number < MAX_CLIENTS &&
+		ent->client->ps.groundEntityNum >= MAX_CLIENTS && ent->client->ps.groundEntityNum < ENTITYNUM_WORLD ) {
+		gentity_t *walker = &g_entities[ent->client->ps.groundEntityNum];
+		if ( walker->inuse && walker->genericValue15 == 1 && walker->m_pVehicle &&
+			walker->m_pVehicle->m_pVehicleInfo->type == VH_WALKER && !walker->m_pVehicle->m_pPilot ) {
+			walker->m_pVehicle->m_pVehicleInfo->Board( walker->m_pVehicle, (bgEntity_t *)ent );
+			return;
+		}
+	}
+
 	if (ent->client->jetPackOn)
 	{ //can't use anything else to jp is off
 		goto tryJetPack;
@@ -1960,6 +1979,9 @@ void TryUse( gentity_t *ent )
 		!ent->client->ps.zoomMode && !BG_IsRots(&ent->client->ps)) // NicJK: Revenge of the Sith fighters have no animations for riding
 	{ //if target is a vehicle then perform appropriate checks
 		Vehicle_t *pVeh = target->m_pVehicle;
+				if ( level.gametype == GT_SINGLE_PLAYER && target->genericValue15 == 1 &&
+					pVeh->m_pVehicleInfo && pVeh->m_pVehicleInfo->type == VH_WALKER &&
+					ent->client->ps.groundEntityNum != target->s.number ) return;
 
 		if (pVeh->m_pVehicleInfo)
 		{
@@ -2307,10 +2329,10 @@ void G_ROFF_NotetrackCallback( gentity_t *cent, const char *notetrack)
 	{
 		if (addlArg) //including an additional argument means reset to original position before loop
 		{
-			VectorCopy(cent->s.origin2, cent->s.pos.trBase);
-			VectorCopy(cent->s.origin2, cent->r.currentOrigin);
-			VectorCopy(cent->s.angles2, cent->s.apos.trBase);
-			VectorCopy(cent->s.angles2, cent->r.currentAngles);
+			VectorCopy(cent->roffStartOrigin, cent->s.pos.trBase);
+			VectorCopy(cent->roffStartOrigin, cent->r.currentOrigin);
+			VectorCopy(cent->roffStartAngles, cent->s.apos.trBase);
+			VectorCopy(cent->roffStartAngles, cent->r.currentAngles);
 		}
 
 		trap->ROFF_Play(cent->s.number, cent->roffid, qfalse);

@@ -1,0 +1,7 @@
+"Engine","Map","FromMap","VerifiedIncomingHandoff","Profile","Skill","FixedMilliseconds","Starts","Stops","Health","RequestedExit"
+"sp","yavin1b",,"False","True","0","50","4","2","100","academy1"
+"sp","academy1","yavin1b","True","True","0","50","1","1","100","yavin2"
+"sp","yavin2","academy1","True","True","0","50","4","4","100","+ingameGotoTier"
+"nic","yavin1b",,"False","True","0","50","4","2","78","academy1"
+"nic","academy1","yavin1b","True","True","0","50","1","1","100","yavin2"
+"nic","yavin2","academy1","True","True","0","50","4","4","100","+ingameGotoTier"

@@ -262,6 +262,7 @@ public:
 #endif
 	qhandle_t		mModel;		// this and the next entries do NOT go across the network. They are for gameside access ONLY
 	char			mFileName[MAX_QPATH];
+	qhandle_t		mCampaignGLA;	// local map animation bank, zero for the GLM default
 	int				mAnimFrameDefault;
 	int				mSkelFrameNum;
 	int				mMeshFrameNum;
@@ -296,6 +297,7 @@ public:
 	mGoreSetTag(0),
 #endif
 	mModel(0),
+	mCampaignGLA(0),
 	mAnimFrameDefault(0),
 	mSkelFrameNum(-1),
 	mMeshFrameNum(-1),

@@ -268,6 +268,10 @@ void G_AttackDelay( gentity_t *self, gentity_t *enemy )
 		case WP_ROCKET_LAUNCHER:
 			attDelay += Q_irand( 500, 1500 );
 			break;
+		case WP_CONCUSSION:
+			if ( level.gametype == GT_SINGLE_PLAYER && self->client && self->client->NPC_class != CLASS_VEHICLE )
+				attDelay += Q_irand( 500, 1500 );
+			break;
 //		case WP_BLASTER_PISTOL:	// apparently some enemy only version of the blaster
 //			attDelay -= Q_irand( 500, 1500 );
 //			break;
@@ -441,8 +445,11 @@ void G_SetEnemy( gentity_t *self, gentity_t *enemy )
 
 	if ( self->enemy == NULL )
 	{
-		//TEMP HACK: turn on our saber
-		if ( self->health > 0 )
+		// An MP auto-draw on first contact would override an explicit
+		// script cue, even for an enemy assigned by the script itself.
+		if ( self->health > 0 && !(level.gametype == GT_SINGLE_PLAYER && self->NPC &&
+			((self->r.svFlags & SVF_IGNORE_ENEMIES) || self->NPC->behaviorState == BS_CINEMATIC ||
+				self->NPC->tempBehavior == BS_CINEMATIC)) )
 		{
 			G_ForceSaberOn(self);
 		}
@@ -740,6 +747,22 @@ void ChangeWeapon( gentity_t *ent, int newWeapon )
 			ent->NPC->burstSpacing = 2000;//attack debounce
 		else
 			ent->NPC->burstSpacing = 1500;//attack debounce
+		break;
+
+	case WP_CONCUSSION:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( level.gametype == GT_SINGLE_PLAYER && ent->client->NPC_class != CLASS_VEHICLE )
+		{
+			// SP spaces even scripted shots. Alternate fire has a fixed delay.
+			if ( ent->NPC->scriptFlags & SCF_ALT_FIRE )
+				ent->NPC->burstSpacing = 1200;
+			else if ( g_npcspskill.integer <= 0 )
+				ent->NPC->burstSpacing = 2300;
+			else if ( g_npcspskill.integer == 1 )
+				ent->NPC->burstSpacing = 1800;
+			else
+				ent->NPC->burstSpacing = 1200;
+		}
 		break;
 
 	case WP_THERMAL:
@@ -2562,6 +2585,11 @@ float IdealDistance ( gentity_t *self )
 	{
 	case WP_ROCKET_LAUNCHER:
 		ideal += 200;
+		break;
+
+	case WP_CONCUSSION:
+		if ( level.gametype == GT_SINGLE_PLAYER && NPCS.NPC->client->NPC_class != CLASS_VEHICLE )
+			ideal += 200;
 		break;
 
 	case WP_THERMAL:

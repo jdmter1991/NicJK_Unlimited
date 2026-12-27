@@ -1,0 +1,8 @@
+"Run","Attempt","Build","Humanoid","CameraStarts","CameraStops","ProfileVerified","LastGameMs","DroidApproach","CombatSamples","Result","HP"
+"duelchainnic","0","baseline","model config","2","2","True","49500","0","0","client-exit","100"
+"stacknic","0","baseline","model config","2","2","True","67200","1","26","death","-2"
+"squadnic","0","updated","model config","2","2","True","72100","1","35","death","0"
+"squadnic","1","updated","model config","2","2","True","160850","1","189","route-end","85"
+"squadnic","2","updated","model config","2","2","True","61275","1","14","death","0"
+"squadstocknic","0","updated","stock","2","2","True","64050","1","19","death","0"
+"squadstocknic","1","updated","stock","2","2","True","68650","1","29","death","-1"

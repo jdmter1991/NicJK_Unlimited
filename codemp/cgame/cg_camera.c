@@ -33,7 +33,7 @@ extern displayContextDef_t cgDC;
 #define	BAR_DURATION	1000.0f
 #define BAR_HEIGHT		( 480 / 10 )
 
-static centity_t *CG_CampaignCameraEnt( void )
+static centity_t *CG_ScriptCameraEnt( void )
 {
 	const char	*s;
 	int			num;
@@ -53,6 +53,24 @@ static centity_t *CG_CampaignCameraEnt( void )
 	return cent;
 }
 
+// The source camera is visible to the other players in its room.
+static centity_t *CG_CampaignCameraEnt( void ) {
+	centity_t *script = CG_ScriptCameraEnt();
+	if ( cgs.gametype != GT_SINGLE_PLAYER || !cg.snap ||
+		(script && (script->currentState.generic1 & CAMF_ON)) ) return script;
+	for ( int i = 0; i < cg.snap->numEntities; ++i ) {
+		const entityState_t *s = &cg.snap->entities[i];
+		if ( s->eType == ET_INVISIBLE && s->modelindex2 == CAMP_MONITOR && s->clientNum == cg.clientNum &&
+			cg_entities[s->number].currentValid ) return &cg_entities[s->number];
+	}
+	return script;
+}
+
+qboolean CG_CampaignViewing( int num ) {
+	centity_t *view = CG_CampaignCameraEnt();
+	return view && view->currentState.modelindex2 == CAMP_MONITOR && view->currentState.otherEntityNum == num;
+}
+
 qboolean CG_CampaignCameraOn( void )
 {
 	centity_t *cent = CG_CampaignCameraEnt();
@@ -69,16 +87,36 @@ static void CG_CampaignCameraShake( const centity_t *cent, vec3_t origin, vec3_t
 {
 	const entityState_t *s = &cent->currentState;
 	float	intensity_scale, intensity;
+	vec3_t	delta;
 	int		i;
 
-	if ( s->pos.trDuration <= 0 || cg.time > s->pos.trTime + s->pos.trDuration || cg.time < s->pos.trTime )
+	int start = s->pos.trTime, duration = s->pos.trDuration;
+	float amplitude = s->apos.trDelta[0];
+	// SP shares one shake between scripted commands and local effects.
+	// Resolve the latest start before building the camera axes and frustum.
+	if ( ( s->generic1 & CAMF_ON ) && cgScreenEffects.shake_duration > 0 &&
+		cgScreenEffects.shake_start <= cg.time )
+	{
+		if ( duration <= 0 || cgScreenEffects.shake_start >= start )
+		{
+			start = cgScreenEffects.shake_start;
+			duration = cgScreenEffects.shake_duration;
+			amplitude = cgScreenEffects.shake_intensity;
+		}
+		else if ( start <= cg.time )
+			cgScreenEffects.shake_duration = 0;
+	}
+	if ( duration <= 0 || cg.time < start || cg.time - start > duration )
 		return;
-	intensity_scale = 1.0f - ( (float)( cg.time - s->pos.trTime ) / (float)s->pos.trDuration ) * ( CG_CampaignCameraFOVAvg( cent ) / 90.0f );
-	intensity = s->apos.trDelta[0] * intensity_scale;
+	intensity_scale = 1.0f - ( (float)( cg.time - start ) / duration ) * ( CG_CampaignCameraFOVAvg( cent ) / 90.0f );
+	intensity = amplitude * intensity_scale;
 	for ( i = 0; i < 3; i++ )
-		origin[i] += Q_flrand( -1.0f, 1.0f ) * intensity;
-	for ( i = 0; i < 2; i++ )	// don't do ROLL
-		angles[i] += Q_flrand( -1.0f, 1.0f ) * intensity;
+		delta[i] = Q_flrand( -1.0f, 1.0f ) * intensity;
+	VectorAdd( origin, delta, origin );
+	// JA CGCam_UpdateShake reuses the vertical displacement as roll.
+	for ( i = 0; i < 2; i++ )
+		delta[i] = Q_flrand( -1.0f, 1.0f ) * intensity;
+	VectorAdd( angles, delta, angles );
 }
 
 void CG_CampaignCameraShakeView( void )
@@ -88,6 +126,58 @@ void CG_CampaignCameraShakeView( void )
 		return;
 	CG_CampaignCameraShake( cent, cg.refdef.vieworg, cg.refdef.viewangles );
 	AnglesToAxis( cg.refdef.viewangles, cg.refdef.viewaxis );
+}
+
+// A scripted PAN can cross zero with an already unwrapped starting
+// angle. At its endpoint the next snapshot can be two turns away.
+static float CG_CampaignLerpAngle( float from, float to, float frac )
+{
+	float delta = fmodf( to - from, 360.0f );
+	if ( delta > 180.0f )
+		delta -= 360.0f;
+	else if ( delta < -180.0f )
+		delta += 360.0f;
+	return from + frac * delta;
+}
+
+// SP computes FOLLOW from the rendered camera after MOVE. Filtering at
+// the server tick rate instead makes a crossing subject drift off center.
+// The server still supplies the initial view and the view after a cut.
+static void CG_CampaignFollowView( const entityState_t *cur, const entityState_t *next,
+	const vec3_t org, vec3_t angles )
+{
+	static int camera = -1, sequence, lastTime;
+	static vec3_t lastAngles;
+	vec3_t target, dir, desired;
+	int i;
+
+	if ( !cur || !( cur->apos.trDelta[2] > 0.0f ) || ( cur->generic1 & CAMF_SKIPPING ) )
+	{
+		camera = -1;
+		return;
+	}
+	if ( camera == cur->number && sequence == cur->generic1 &&
+		cg.time >= lastTime && cg.time - lastTime <= 100 )
+	{
+		const float frac = ( cg.time - lastTime ) / 100.0f * cur->apos.trDelta[2] / 100.0f;
+		VectorCopy( cur->boneAngles1, target );
+		if ( next && next->generic1 == cur->generic1 && next->apos.trDelta[2] > 0.0f )
+		{
+			for ( i = 0; i < 3; i++ )
+				target[i] += cg.frameInterpolation * ( next->boneAngles1[i] - target[i] );
+		}
+		VectorSubtract( target, org, dir );
+		vectoangles( dir, desired );
+		for ( i = 0; i < 3; i++ )
+		{
+			const float to = AngleNormalize180( desired[i] );
+			angles[i] = AngleNormalize180( lastAngles[i] + frac * AngleNormalize180( to - lastAngles[i] ) );
+		}
+	}
+	camera = cur->number;
+	sequence = cur->generic1;
+	lastTime = cg.time;
+	VectorCopy( angles, lastAngles );
 }
 
 // builds cg.refdef from the script camera while it has the view; qfalse when it hasn't
@@ -100,7 +190,10 @@ qboolean CG_CampaignCameraView( void )
 	int				i;
 
 	if ( !cent || !( cent->currentState.generic1 & CAMF_ON ) )
+	{
+		CG_CampaignFollowView( NULL, NULL, NULL, NULL );
 		return qfalse;
+	}
 	cur = &cent->currentState;
 	next = &cent->nextState;
 	if ( cent->interpolate && cg.nextSnap && ( ( next->generic1 >> CAMF_CUT_SHIFT ) & CAMF_CUT_MASK ) == ( ( cur->generic1 >> CAMF_CUT_SHIFT ) & CAMF_CUT_MASK ) )
@@ -109,7 +202,7 @@ qboolean CG_CampaignCameraView( void )
 		for ( i = 0; i < 3; i++ )
 		{
 			org[i] = cur->pos.trBase[i] + f * ( next->pos.trBase[i] - cur->pos.trBase[i] );
-			ang[i] = LerpAngle( cur->apos.trBase[i], next->apos.trBase[i], f );
+			ang[i] = CG_CampaignLerpAngle( cur->apos.trBase[i], next->apos.trBase[i], f );
 		}
 		fov_x = cur->angles2[0] + f * ( next->angles2[0] - cur->angles2[0] );
 	}
@@ -118,23 +211,47 @@ qboolean CG_CampaignCameraView( void )
 		VectorCopy( cur->pos.trBase, org );
 		VectorCopy( cur->apos.trBase, ang );
 		fov_x = cur->angles2[0];
+		// When there is no future snapshot, keep a known linear MOVE
+		// advancing for at most one SP tick. Never cross a known cut,
+		// extrapolate a monitor or advance beyond the scripted endpoint.
+		if ( !cg.nextSnap && cg.snap && cur->apos.trTime > cg.snap->serverTime &&
+			cg.time > cg.snap->serverTime && cent == CG_ScriptCameraEnt() )
+		{
+			int remaining = cur->apos.trTime - cg.snap->serverTime;
+			int age = cg.time - cg.snap->serverTime;
+			float f;
+			if ( age > 50 ) age = 50;
+			if ( age > remaining ) age = remaining;
+			f = (float)age / remaining;
+			for ( i = 0; i < 3; i++ )
+				org[i] += f * ( cur->origin[i] - org[i] );
+			if ( cg_debugAnim.integer == -2 )
+				Com_Printf( "CAMPMOVE %d age=%d remaining=%d\n", cg.time, age, remaining );
+		}
 	}
 	if ( fov_x < 1 )
 		fov_x = 1;
 	else if ( fov_x > 179 )
 		fov_x = 179;
 
+	CG_CampaignFollowView( cur->apos.trDelta[2] > 0.0f && cent == CG_ScriptCameraEnt() ? cur : NULL,
+		cent->interpolate && cg.nextSnap ? next : NULL, org, ang );
 	CG_CampaignCameraShake( cent, org, ang );
 	VectorCopy( org, cg.refdef.vieworg );
 	VectorCopy( ang, cg.refdef.viewangles );
 	AnglesToAxis( cg.refdef.viewangles, cg.refdef.viewaxis );
 
-	// SP's CG_CalcFOVFromX, with the widescreen adjustment the player's view has
-	if ( cg_fovAspectAdjust.integer )
+	// Scripted zoom is a horizontal lens angle. Match OpenJK SP's default
+	// framing even when the MP gameplay view uses widescreen compensation.
+	if ( cg_debugAnim.integer == -2 )
 	{
-		const float baseAspect = 0.75f;
-		const float aspect = (float)cgs.glconfig.vidWidth / (float)cgs.glconfig.vidHeight;
-		fov_x = atan( tan( fov_x * M_PI / 360.0f ) * baseAspect * aspect ) * 360.0f / M_PI;
+		static int nextLens;
+		if ( nextLens <= cg.time || nextLens > cg.time + 50 )
+		{
+			nextLens = cg.time + 50;
+			Com_Printf( "CAMPLENS %d fov=%.2f origin=%.2f,%.2f,%.2f pitch=%.2f yaw=%.2f roll=%.2f\n",
+				cg.time, fov_x, org[0], org[1], org[2], ang[PITCH], ang[YAW], ang[ROLL] );
+		}
 	}
 	x = cg.refdef.width / tan( fov_x / 360 * M_PI );
 	fov_y = atan2( cg.refdef.height, x );
@@ -157,7 +274,18 @@ void CG_CampaignCameraDraw2D( void )
 	if ( !cent )
 		return;
 	s = &cent->currentState;
-
+	if ( s->modelindex2 == CAMP_MONITOR ) {
+		trap->R_SetColor( NULL );
+		if ( s->weapon == WP_TURRET ) {
+			qhandle_t overlay = trap->R_RegisterShaderNoMip( "gfx/hud/generic_target" );
+			CG_DrawPic( 30, 90, 128, 300, overlay );
+			CG_DrawPic( 610, 90, -128, 300, overlay );
+			CG_DrawPic( 296, 216, 48, 48, trap->R_RegisterShaderNoMip( "gfx/2d/panel_crosshair" ) );
+		} else {
+			CG_DrawPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, trap->R_RegisterShaderNoMip( "gfx/2d/workingCamera" ) );
+		}
+		return;
+	}
 	f = ( cg.time - s->time2 ) / BAR_DURATION;
 	if ( f < 0 )
 		f = 0;
@@ -387,21 +515,75 @@ void CG_DrawCaptionText( void )
 
 /*
 ===============================================================================
-IN-GAME VIDEO (SP's SET_VIDEO_PLAY / inGameCinematic): a .roq played over the whole screen while the game runs on.
-The server sends "njkvid <name> <fade in> <fade out>"; the video ends at its end, or when the cinematic is skipped.
+IN-GAME VIDEO (SP's SET_VIDEO_PLAY / inGameCinematic)
+The server sends "njkvid <name> <fade in> <fade out>". On a solo listen
+server, hold the game clock for the movie, as OpenJK SP does.
 ===============================================================================
 */
 static struct {
 	int			handle;
 	int			startTime;
 	qboolean	fadeIn, fadeOut;
+	qboolean	paused, captured;
 } cgVideo = { -1 };
+
+static void CG_CampaignVideoRelease( void )
+{
+	if ( cgVideo.captured )
+	{
+		cgVideo.captured = qfalse;
+		trap->Key_SetCatcher( trap->Key_GetCatcher() & ~KEYCATCH_CGAME );
+	}
+	if ( cgVideo.paused )
+	{
+		cgVideo.paused = qfalse;
+		if ( !(trap->Key_GetCatcher() & KEYCATCH_UI) )
+			trap->Cvar_Set( "cl_paused", "0" );
+		if ( cg_debugAnim.integer == -2 )
+			Com_Printf( "CAMPVIDEO resume %d %d\n", cg.time, trap->Milliseconds() );
+	}
+}
+
+static qboolean CG_CampaignVideoSolo( void )
+{
+	int i;
+	if ( cgs.gametype != GT_SINGLE_PLAYER || !cgs.localServer || cg.demoPlayback )
+		return qfalse;
+	for ( i = 0; i < cgs.maxclients; ++i )
+	{
+		const clientInfo_t *ci = &cgs.clientinfo[i];
+		if ( i != cg.clientNum && ci->infoValid && ci->botSkill < 0 )
+			return qfalse;
+	}
+	return qtrue;
+}
+
+static void CG_CampaignVideoHold( void )
+{
+	int keys;
+	char value[16];
+	if ( !CG_CampaignVideoSolo() )
+		return;
+	// The listening client owns this pause. Do not take a menu's pause
+	// or its keys. SV_CheckPaused independently checks for other players.
+	keys = trap->Key_GetCatcher();
+	trap->Cvar_VariableStringBuffer( "cl_paused", value, sizeof( value ) );
+	if ( atoi( value ) || (keys & (KEYCATCH_CGAME | KEYCATCH_UI)) )
+		return;
+	cgVideo.captured = qtrue;
+	trap->Key_SetCatcher( keys | KEYCATCH_CGAME );
+	cgVideo.paused = qtrue;
+	trap->Cvar_Set( "cl_paused", "1" );
+	if ( cg_debugAnim.integer == -2 )
+		Com_Printf( "CAMPVIDEO hold %d %d\n", cg.time, trap->Milliseconds() );
+}
 
 void CG_CampaignVideoStop( void )
 {
 	if ( cgVideo.handle >= 0 )
 		trap->CIN_StopCinematic( cgVideo.handle );
 	cgVideo.handle = -1;
+	CG_CampaignVideoRelease();
 }
 
 void CG_CampaignVideo_f( void )
@@ -416,8 +598,13 @@ void CG_CampaignVideo_f( void )
 		Q_strcat( name, sizeof( name ), ".roq" );
 	cgVideo.fadeIn = atoi( CG_Argv( 2 ) ) ? qtrue : qfalse;
 	cgVideo.fadeOut = atoi( CG_Argv( 3 ) ) ? qtrue : qfalse;
-	cgVideo.startTime = cg.time;
-	cgVideo.handle = trap->CIN_PlayCinematic( name, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, CIN_system );
+	cgVideo.startTime = trap->Milliseconds();
+	// This handle is advanced here, not by the standalone cinematic player.
+	// CIN_system would switch cls.state away from the active game and stop
+	// snapshots, including the script camera's skip and end commands.
+	cgVideo.handle = trap->CIN_PlayCinematic( name, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0 );
+	if ( cgVideo.handle >= 0 )
+		CG_CampaignVideoHold();
 }
 
 qboolean CG_CampaignVideoPlaying( void )
@@ -429,26 +616,37 @@ qboolean CG_CampaignVideoPlaying( void )
 qboolean CG_CampaignVideoDraw( void )
 {
 	centity_t *cent;
+	e_status status;
 
 	if ( cgVideo.handle < 0 )
 		return qfalse;
+	if ( cgVideo.paused && !CG_CampaignVideoSolo() )
+		CG_CampaignVideoRelease();
 	cent = CG_CampaignCameraEnt();
 	if ( cent && ( cent->currentState.generic1 & CAMF_SKIPPING ) )
 	{
 		CG_CampaignVideoStop();
 		return qfalse;
 	}
-	if ( trap->CIN_RunCinematic( cgVideo.handle ) == FMV_EOF )
+	status = trap->CIN_RunCinematic( cgVideo.handle );
+	// Non-looping movies release their handle on completion. Some clients
+	// return FMV_IDLE after closing the file. Never draw the stale frame.
+	if ( status == FMV_EOF || status == FMV_IDLE )
 	{
-		CG_CampaignVideoStop();
+		cgVideo.handle = -1;
+		CG_CampaignVideoRelease();
 		return qfalse;
 	}
 	trap->CIN_DrawCinematic( cgVideo.handle );
-	if ( cgVideo.fadeIn && cg.time - cgVideo.startTime < 1000 )
-	{	// up from black over the first second (SP's cl_VidFadeUp)
-		vec4_t black = { 0, 0, 0, 0 };
-		black[3] = 1.0f - ( cg.time - cgVideo.startTime ) / 1000.0f;
-		CG_FillRect( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, black );
+	if ( cgVideo.fadeIn )
+	{
+		const unsigned int elapsed = (unsigned int)trap->Milliseconds() - (unsigned int)cgVideo.startTime;
+		if ( elapsed < 1000 )
+		{
+			vec4_t black = { 0, 0, 0, 0 };
+			black[3] = 1.0f - elapsed / 1000.0f;
+			CG_FillRect( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, black );
+		}
 	}
 	return qtrue;
 }

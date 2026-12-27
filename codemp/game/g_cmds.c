@@ -4191,6 +4191,9 @@ void Cmd_SaberAttackCycle_f(gentity_t* ent)
 		selectLevel = ent->client->ps.fd.saberAnimLevel;
 	}
 
+	if ( level.gametype == GT_SINGLE_PLAYER && G_CampaignCycleStyle( ent, qfalse ) )
+		return;
+
 	// One bounded pass in NicJK order. A restricted hilt can have no alternative.
 	for (step = 0; step < SS_TAVION; ++step) {
 		if (++selectLevel > SS_TAVION) selectLevel = SS_FAST;

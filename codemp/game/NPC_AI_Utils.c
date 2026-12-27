@@ -217,6 +217,14 @@ qboolean AI_FindSelfInPreviousGroup( gentity_t *self )
 	return qfalse;
 }
 
+// ICARUS may remove an actor without a death event. An entity number
+// can also be reused before the next periodic squad check.
+qboolean AI_IsActiveGroupMember( const AIGroupInfo_t *group, const gentity_t *member )
+{
+	return member && member->inuse && member->health > 0 && member->client &&
+		member->NPC && member->NPC->group == group;
+}
+
 void AI_InsertGroupMember( AIGroupInfo_t *group, gentity_t *member )
 {
 	int i;
@@ -237,7 +245,7 @@ void AI_InsertGroupMember( AIGroupInfo_t *group, gentity_t *member )
 		group->member[group->numGroup++].number = member->s.number;
 		group->numState[member->NPC->squadState]++;
 	}
-	if ( !group->commander || (member->NPC->rank > group->commander->NPC->rank) )
+	if ( !AI_IsActiveGroupMember( group, group->commander ) || member->NPC->rank > group->commander->NPC->rank )
 	{//keep track of highest rank
 		group->commander = member;
 	}
@@ -547,7 +555,9 @@ void AI_SetNewGroupCommander( AIGroupInfo_t *group )
 	{
 		member = &g_entities[group->member[i].number];
 
-		if ( !group->commander || (member && member->NPC && group->commander->NPC && member->NPC->rank > group->commander->NPC->rank) )
+		if ( !AI_IsActiveGroupMember( group, member ) )
+			continue;
+		if ( !group->commander || member->NPC->rank > group->commander->NPC->rank )
 		{//keep track of highest rank
 			group->commander = member;
 		}
@@ -562,7 +572,7 @@ void AI_DeleteGroupMember( AIGroupInfo_t *group, int memberNum )
 	{
 		group->commander = NULL;
 	}
-	if ( g_entities[group->member[memberNum].number].NPC )
+	if ( g_entities[group->member[memberNum].number].NPC && g_entities[group->member[memberNum].number].NPC->group == group )
 	{
 		g_entities[group->member[memberNum].number].NPC->group = NULL;
 	}
@@ -728,6 +738,16 @@ qboolean AI_RefreshGroup( AIGroupInfo_t *group )
 {
 	gentity_t	*member;
 	int			i;//, j;
+
+	// Validate the slot before merging groups or reading squadState.
+	for ( i = group->numGroup - 1; i >= 0; i-- )
+	{
+		member = &g_entities[group->member[i].number];
+		if ( !AI_IsActiveGroupMember( group, member ) )
+			AI_DeleteGroupMember( group, i );
+	}
+	if ( !group->numGroup )
+		return qfalse;
 
 	//see if we should merge with another group
 	for ( i = 0; i < MAX_FRAME_GROUPS; i++ )

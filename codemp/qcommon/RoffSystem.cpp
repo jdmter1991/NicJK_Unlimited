@@ -91,6 +91,10 @@ CROFFSystem::CROFF::~CROFF()
 //---------------------------------------------------------------------------
 qboolean CROFFSystem::Restart()
 {
+	for ( TROFFEntList::iterator it = mROFFEntList.begin(); it != mROFFEntList.end(); ++it )
+		delete *it;
+	mROFFEntList.clear();
+
 	TROFFList::iterator itr = mROFFList.begin();
 
 	// remove everything from the list
@@ -487,61 +491,35 @@ qboolean CROFFSystem::Unload( int id )
 //---------------------------------------------------------------------------
 qboolean CROFFSystem::Clean(qboolean isClient)
 {
-#if 0
-	TROFFList::iterator			itr, next;
-	TROFFEntList::iterator		entI, nextEnt;
-	itr = mROFFList.begin();
-	while ( itr != mROFFList.end() )
+	// A listen server shares the cache with its renderer. Drop only the
+	// departing VM's playback records before releasing its cached motions.
+	for ( TROFFEntList::iterator it = mROFFEntList.begin(); it != mROFFEntList.end(); )
 	{
-		next = itr;
-		++next;
-
-		if (isClient)
+		if ( (*it)->mIsClient == isClient )
 		{
-			(*itr).second->mUsedByClient = qfalse;
+			delete *it;
+			it = mROFFEntList.erase( it );
 		}
 		else
 		{
-			(*itr).second->mUsedByServer = qfalse;
+			++it;
 		}
-		if ((*itr).second->mUsedByClient == qfalse && (*itr).second->mUsedByServer == qfalse)
-		{	// we are not used on both client and server, so unload
-			Unload( (*itr).first );
-		}
-
-		itr = next;
 	}
 
-	entI = mROFFEntList.begin();
-	while ( entI != mROFFEntList.end() )
+	for ( TROFFList::iterator it = mROFFList.begin(); it != mROFFList.end(); )
 	{
-		nextEnt = entI;
-		++nextEnt;
+		CROFF *motion = it->second;
+		if ( isClient )
+			motion->mUsedByClient = qfalse;
+		else
+			motion->mUsedByServer = qfalse;
 
-		if ((*entI)->mIsClient == isClient)
-		{
-			delete (*entI);
-			mROFFEntList.erase( entI );
-		}
-
-		entI = nextEnt;
-	}
-	mROFFEntList.clear();
-
-	return qtrue;
-#else
-	TROFFList::iterator itr;
-
-	itr = mROFFList.begin();
-
-	while ( itr != mROFFList.end() )
-	{
-		Unload( (*itr).first );
-
-		itr = mROFFList.begin();
+		const int id = it->first;
+		++it;
+		if ( !motion->mUsedByClient && !motion->mUsedByServer )
+			Unload( id );
 	}
 	return qtrue;
-#endif
 }
 
 //---------------------------------------------------------------------------

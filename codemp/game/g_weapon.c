@@ -581,6 +581,43 @@ BLASTER
 ======================================================================
 */
 
+static void WP_TraceSetStart( gentity_t *ent, vec3_t start, vec3_t mins, vec3_t maxs );
+static int SPW_SkillDamage( gentity_t *ent, int easy, int normal, int hard, int player );
+
+// OpenJK SP wp_blaster_rifle.cpp. Players, map shooters and vehicle guns
+// use their own weapon handling. Only campaign NPCs use these weapon rules.
+static qboolean SPW_IsCampaignShooter( const gentity_t *ent )
+{
+	return level.gametype == GT_SINGLE_PLAYER && ent->NPC && ent->client
+		&& ent->client->NPC_class != CLASS_VEHICLE;
+}
+
+static int SPW_BlasterVelocity( const gentity_t *ent )
+{
+	if ( ent->client->NPC_class == CLASS_BOBAFETT )
+	{
+		return 2300;
+	}
+	return g_npcspskill.integer < 2 ? 1150 : 1610;
+}
+
+static void SPW_BlasterAim( const gentity_t *ent, qboolean altFire, vec3_t angs )
+{
+	float spread = altFire ? 1.5f : 0.5f;
+	if ( (ent->client->ps.fd.forcePowersActive & (1 << FP_SEE))
+		&& ent->client->ps.fd.forcePowerLevel[FP_SEE] >= FORCE_LEVEL_2 )
+	{
+		return;
+	}
+	if ( !altFire && (ent->client->NPC_class == CLASS_STORMTROOPER
+		|| ent->client->NPC_class == CLASS_SWAMPTROOPER) )
+	{
+		spread += (6 - ent->NPC->currentAim) * 0.25f;
+	}
+	angs[PITCH] += Q_flrand( -1.0f, 1.0f ) * spread;
+	angs[YAW] += Q_flrand( -1.0f, 1.0f ) * spread;
+}
+
 //---------------------------------------------------------
 void WP_FireBlasterMissile( gentity_t *ent, vec3_t start, vec3_t dir, qboolean altFire )
 //---------------------------------------------------------
@@ -589,7 +626,14 @@ void WP_FireBlasterMissile( gentity_t *ent, vec3_t start, vec3_t dir, qboolean a
 	int	damage		= BLASTER_DAMAGE;
 	gentity_t *missile;
 
-	if (ent->s.eType == ET_NPC)
+	const qboolean campaignNPC = SPW_IsCampaignShooter( ent );
+	if ( campaignNPC )
+	{
+		velocity = SPW_BlasterVelocity( ent );
+		damage = ent->client->NPC_class == CLASS_BOBAFETT ? 20 : SPW_SkillDamage( ent, 6, 12, 16, 20 );
+		WP_TraceSetStart( ent, start, vec3_origin, vec3_origin );
+	}
+	else if (ent->s.eType == ET_NPC)
 	{ //animent
 		if (JK2O_TWEAKWEAPONS & WT_TRIBES) {
 			velocity = 10440 * JK2O_PROJVELOCITYSCALE;//10440 but thats too fast?
@@ -605,7 +649,7 @@ void WP_FireBlasterMissile( gentity_t *ent, vec3_t start, vec3_t dir, qboolean a
 		velocity = 10440 * JK2O_PROJVELOCITYSCALE;//10440 but thats too fast?
 		damage = 6 * JK2O_WEAPONDAMAGESCALE;
 	}
-	missile = CreateMissileNew( start, dir, velocity, 10000, ent, altFire, qtrue, qtrue );
+	missile = CreateMissileNew( start, dir, velocity, 10000, ent, altFire, !campaignNPC, qtrue );
 
 	missile->classname = "blaster_proj";
 	missile->s.weapon = WP_BLASTER;
@@ -617,6 +661,10 @@ void WP_FireBlasterMissile( gentity_t *ent, vec3_t start, vec3_t dir, qboolean a
 
 	// we don't want it to bounce forever
 	missile->bounceCount = 8;
+	if ( campaignNPC )
+	{
+		return;
+	}
 
 	if (ent->client && !ent->client->sess.raceMode && (JK2O_TWEAKWEAPONS & WT_PROJECTILE_GRAVITY)) //JAPRO - Serverside - Give bullets gravity!
 		missile->s.pos.trType = TR_GRAVITY;
@@ -701,6 +749,14 @@ static void WP_FireBlaster( gentity_t *ent, qboolean altFire, int seed )
 
 	vectoangles( forward, angs );
 
+	if ( SPW_IsCampaignShooter( ent ) )
+	{
+		SPW_BlasterAim( ent, altFire, angs );
+		AngleVectors( angs, dir, NULL, NULL );
+		WP_FireBlasterMissile( ent, muzzle, dir, altFire );
+		return;
+	}
+
 	if (ent && ent->client && JK2O_TWEAKWEAPONS & WT_TRIBES) { //Chaingun Overheat mechanic
 		if (ent->client->ps.jetpackFuel > 0) {
 			if (altFire)
@@ -763,6 +819,36 @@ DISRUPTOR
 
 ======================================================================
 */
+extern qboolean G_CampaignIsAcademy( void );
+qboolean G_GetHitLocFromSurfName( gentity_t *ent, const char *surfName, int *hitLoc, vec3_t point, vec3_t dir, vec3_t bladeDir, int mod );
+
+// SP uses the struck Ghoul2 surface for these three beams. The MP trace
+// stores the surface index on the target before clearing surfaceFlags.
+static qboolean SPW_RifleDodge( gentity_t *target, gentity_t *shooter, trace_t *tr, qboolean concussion )
+{
+	if ( G_CampaignIsAcademy() && target->NPC && target->client )
+	{
+		int location = HL_NONE;
+		char surface[MAX_QPATH] = { 0 };
+
+		if ( target->s.weapon != WP_SABER && target->client->NPC_class != CLASS_BOBAFETT &&
+			target->client->NPC_class != CLASS_REBORN )
+			return qfalse;
+		if ( !target->inuse || !target->ghoul2 || target->client->g2LastSurfaceTime != level.time ||
+			target->client->g2LastSurfaceHit < 0 )
+			return qfalse;
+
+		trap->G2API_GetSurfaceName( target->ghoul2, target->client->g2LastSurfaceHit, 0, surface );
+		if ( surface[0] )
+			G_GetHitLocFromSurfName( target, surface, &location, tr->endpos, vec3_origin, vec3_origin, MOD_UNKNOWN );
+		return location != HL_NONE && Jedi_DodgeEvasion( target, shooter, tr, location );
+	}
+
+	if ( concussion && target->s.weapon != WP_SABER )
+		return qfalse;
+	return Jedi_DodgeEvasion( target, shooter, tr, concussion ? HL_NONE : G_GetHitLocation( target, tr->endpos ) );
+}
+
 //---------------------------------------------------------
 static void WP_DisruptorMainFire( gentity_t *ent )
 //---------------------------------------------------------
@@ -781,7 +867,7 @@ static void WP_DisruptorMainFire( gentity_t *ent )
 		damage = DISRUPTOR_MAIN_DAMAGE_SIEGE;
 	}
 
-	if (JK2O_PROJG2COLLISION) {
+	if ( G_CampaignIsAcademy() || JK2O_PROJG2COLLISION ) {
 		ghoul2 = qtrue;
 	}
 
@@ -832,7 +918,7 @@ static void WP_DisruptorMainFire( gentity_t *ent )
 			continue;
 		}
 
-		if ( Jedi_DodgeEvasion( traceEnt, ent, &tr, G_GetHitLocation(traceEnt, tr.endpos) ) )
+		if ( SPW_RifleDodge( traceEnt, ent, &tr, qfalse ) )
 		{//act like we didn't even hit him
 			VectorCopy( tr.endpos, start );
 			ignore = tr.entityNum;
@@ -1022,7 +1108,7 @@ void WP_DisruptorAltFire(gentity_t *ent)
 	qboolean	ghoul2 = qfalse;
 
 
-	if (JK2O_PROJG2COLLISION)
+	if ( G_CampaignIsAcademy() || JK2O_PROJG2COLLISION )
 		ghoul2 = qtrue;
 
 	//VectorCopy( muzzle, muzzle2 ); // making a backup copy
@@ -1145,7 +1231,7 @@ void WP_DisruptorAltFire(gentity_t *ent)
 			continue;
 		}
 
-		if (Jedi_DodgeEvasion(traceEnt, ent, &tr, G_GetHitLocation(traceEnt, tr.endpos)))
+		if ( SPW_RifleDodge( traceEnt, ent, &tr, qfalse ) )
 		{
 			skip = tr.entityNum;
 			VectorCopy(tr.endpos, start);
@@ -1640,9 +1726,72 @@ static void WP_BowcasterMainFire( gentity_t *ent, int seed )
 }
 
 //---------------------------------------------------------
+// SP bowcasters use the skill table for every NPC bolt, including charged
+// volleys. Only the alternate shot bounces. Keep the MP player path below.
+static void SPW_FireNPCBowcaster( gentity_t *ent, qboolean altFire )
+{
+	vec3_t start, angs, dir;
+	int i, count = 1;
+	const int damage = SPW_SkillDamage( ent, 12, 24, 36, 45 );
+
+	VectorCopy( muzzle, start );
+	WP_TraceSetStart( ent, start, vec3_origin, vec3_origin );
+	if ( !altFire )
+	{
+		count = ( level.time - ent->client->ps.weaponChargeTime ) / BOWCASTER_CHARGE_UNIT;
+		if ( count < 1 ) count = 1;
+		if ( count > 5 ) count = 5;
+		if ( !(count & 1) ) count--;
+	}
+
+	for ( i = 0; i < count; i++ )
+	{
+		gentity_t *missile;
+		float speed = 1300.0f;
+
+		if ( altFire )
+		{
+			VectorCopy( forward, dir );
+		}
+		else
+		{
+			speed *= 1.0f + Q_flrand( -1.0f, 1.0f ) * BOWCASTER_VEL_RANGE;
+			vectoangles( forward, angs );
+			if ( !(ent->client->ps.fd.forcePowersActive & (1 << FP_SEE))
+				|| ent->client->ps.fd.forcePowerLevel[FP_SEE] < FORCE_LEVEL_2 )
+			{
+				float spread = 0.5f + (6 - ent->NPC->currentAim) * 0.25f;
+				angs[PITCH] += Q_flrand( -1.0f, 1.0f ) * BOWCASTER_ALT_SPREAD * 0.2f;
+				angs[YAW] += (i + 0.5f) * BOWCASTER_ALT_SPREAD - count * 0.5f * BOWCASTER_ALT_SPREAD;
+				angs[PITCH] += Q_flrand( -1.0f, 1.0f ) * spread;
+				angs[YAW] += Q_flrand( -1.0f, 1.0f ) * spread;
+			}
+			AngleVectors( angs, dir, NULL, NULL );
+		}
+
+		missile = CreateMissileNew( start, dir, speed, 10000, ent, altFire, qfalse, qtrue );
+		missile->classname = altFire ? "bowcaster_alt_proj" : "bowcaster_proj";
+		missile->s.weapon = WP_BOWCASTER;
+		VectorSet( missile->r.maxs, BOWCASTER_SIZE, BOWCASTER_SIZE, BOWCASTER_SIZE );
+		VectorScale( missile->r.maxs, -1, missile->r.mins );
+		missile->damage = damage;
+		missile->dflags = DAMAGE_DEATH_KNOCKBACK;
+		missile->methodOfDeath = MOD_BOWCASTER;
+		missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+		if ( altFire ) missile->flags |= FL_BOUNCE;
+		missile->bounceCount = altFire ? 3 : 0;
+	}
+}
+
 static void WP_FireBowcaster( gentity_t *ent, qboolean altFire, int seed )
 //---------------------------------------------------------
 {
+	if ( SPW_IsCampaignShooter( ent ) )
+	{
+		SPW_FireNPCBowcaster( ent, altFire );
+		return;
+	}
+
 	if ( altFire )
 	{
 		if (JK2O_TWEAKWEAPONS & WT_TRIBES)
@@ -4677,6 +4826,26 @@ void WP_FireSpinfusorAlt(gentity_t* ent)
 		missile->s.pos.trType = TR_GRAVITY;
 }
 
+// OpenJK wp_concussion.cpp uses the same accuracy cone for both modes.
+static void SPW_ConcussionAim( const gentity_t *ent )
+{
+	const float spread = 0.7f + ( 6 - ent->NPC->currentAim ) * 0.25f;
+	vec3_t angles;
+	vectoangles( forward, angles );
+	angles[PITCH] += Q_flrand( -1.0f, 1.0f ) * spread;
+	angles[YAW] += Q_flrand( -1.0f, 1.0f ) * spread;
+	AngleVectors( angles, forward, NULL, NULL );
+}
+
+
+// SP players use the full-strength rifle with no NPC aim spread.
+// Keep the existing campaign NPC difficulty table and vehicle handling.
+static qboolean SPW_UseCampaignConcussion( const gentity_t *ent )
+{
+	return SPW_IsCampaignShooter( ent ) ||
+		( ent->s.number < MAX_CLIENTS && ent->client && !ent->NPC && G_CampaignIsAcademy() );
+}
+
 static void WP_FireConcussionAlt( gentity_t *ent )
 {//a rail-gun-like beam
 	int			damage = CONC_ALT_DAMAGE, skip, traces = DISRUPTOR_ALT_TRACES;
@@ -4685,7 +4854,8 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 	vec3_t		/*muzzle2,*/ dir;
 	trace_t		tr;
 	gentity_t	*traceEnt, *tent;
-	int			shotRange = 16384;
+	const qboolean campaignRifle = SPW_UseCampaignConcussion( ent );
+	const int shotRange = campaignRifle ? 8192 : 16384;
 	qboolean	hitDodged = qfalse;
 	vec3_t shot_mins, shot_maxs;
 	int			i;
@@ -4693,7 +4863,11 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 	qboolean	ghoul2 = qfalse;
 
 //[JAPRO - Serverside - Weapons - Tweak weapons Buff Conc alt - Start]
-	if (JK2O_TWEAKWEAPONS & WT_TRIBES) {
+	if ( campaignRifle ) {
+		if ( ent->NPC )
+			SPW_ConcussionAim( ent );
+		damage = SPW_SkillDamage( ent, 10, 20, 30, 225 );
+	} else if (JK2O_TWEAKWEAPONS & WT_TRIBES) {
 		if (ent->client) {
 			damage = ent->client->ps.fd.forcePower * 0.5f * JK2O_WEAPONDAMAGESCALE;
 			ent->client->jetPackDebReduce = level.time + 300;
@@ -4710,7 +4884,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 
 //[JAPRO - Serverside - Weapons - Tweak weapons Buff Conc alt - End]
 
-	if (JK2O_PROJG2COLLISION)
+	if ( G_CampaignIsAcademy() || JK2O_PROJG2COLLISION )
 		ghoul2 = qtrue;
 
 	//Shove us backwards for half a second
@@ -4718,7 +4892,9 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 	if (ent->client->sess.raceMode && ent->client->sess.movementStyle == MV_TRIBES)
 		return;
 
-	if (ent->client->sess.raceMode)
+	if ( campaignRifle )
+		shove = -200;
+	else if (ent->client->sess.raceMode)
 		shove = 200;
 	else if (JK2O_TWEAKWEAPONS & WT_TRIBES)
 		shove = 0;
@@ -4744,7 +4920,8 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 			ent->client->ps.pm_time = 250;
 		}
 	}
-//	ent->client->ps.pm_flags |= PMF_TIME_KNOCKBACK|PMF_TIME_NOFRICTION;
+	if ( campaignRifle )
+		ent->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
 	//FIXME: only if on ground?  So no "rocket jump"?  Or: (see next FIXME)
 	//FIXME: instead, set a forced ucmd backmove instead of this sliding
 
@@ -4765,7 +4942,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 	VectorSet( shot_mins, -1, -1, -1 );
 	VectorSet( shot_maxs, 1, 1, 1 );
 
-	if ( JK2O_UNLAGGED & UNLAGGED_HITSCAN )
+	if ( !campaignRifle && (JK2O_UNLAGGED & UNLAGGED_HITSCAN) )
 		G_TimeShiftAllClients( ent->client->pers.cmd.serverTime, ent, ghoul2 );
 
 	for ( i = 0; i < traces; i++ )
@@ -4781,7 +4958,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 			JP_Trace( &tr, start, shot_mins, shot_maxs, end, skip, MASK_SHOT, qfalse, 0, 0 );
 
 		if ( tr.entityNum == ENTITYNUM_NONE ) {
-			if ( JK2O_UNLAGGED & UNLAGGED_HITSCAN )
+			if ( !campaignRifle && (JK2O_UNLAGGED & UNLAGGED_HITSCAN) )
 				G_UnTimeShiftAllClients( ent, ghoul2 );
 			return;
 		}
@@ -4832,11 +5009,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 			break;
 		}
 
-		if ( traceEnt->s.weapon == WP_SABER )//&& traceEnt->NPC
-		{//FIXME: need a more reliable way to know we hit a jedi?
-			hitDodged = Jedi_DodgeEvasion( traceEnt, ent, &tr, HL_NONE );
-			//acts like we didn't even hit him
-		}
+		hitDodged = SPW_RifleDodge( traceEnt, ent, &tr, qtrue );
 		if ( !hitDodged )
 		{
 			if ( render_impact )
@@ -4865,7 +5038,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 					G_Damage( traceEnt, ent, ent, forward, tr.endpos, damage, DAMAGE_NO_KNOCKBACK|DAMAGE_NO_HIT_LOC, MOD_CONC_ALT );
 
 					//do knockback and knockdown manually
-					if ( traceEnt->client && !(JK2O_TWEAKWEAPONS & WT_TRIBES))
+					if ( traceEnt->client && (campaignRifle || !(JK2O_TWEAKWEAPONS & WT_TRIBES)))
 					{//only if we hit a client
 						vec3_t pushDir;
 						VectorCopy( forward, pushDir );
@@ -4957,7 +5130,7 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 		hitDodged = qfalse;
 	}
 
-	if ( JK2O_UNLAGGED & UNLAGGED_HITSCAN )
+	if ( !campaignRifle && (JK2O_UNLAGGED & UNLAGGED_HITSCAN) )
 		G_UnTimeShiftAllClients( ent, ghoul2 );
 
 	//just draw one beam all the way to the end
@@ -5008,7 +5181,17 @@ static void WP_FireConcussion( gentity_t *ent )
 	float	vel = CONC_VELOCITY;
 	gentity_t *missile;
 
-	if (ent->client->sess.raceMode) {
+	const qboolean campaignRifle = SPW_UseCampaignConcussion( ent );
+	if ( campaignRifle ) {
+		// SP scales direct damage by difficulty and keeps splash constant.
+		damage = SPW_SkillDamage( ent, 15, 30, 50, 150 );
+		splashDamage = 50;
+		vel = 3000;
+		if ( ent->NPC )
+			SPW_ConcussionAim( ent );
+		ent->client->ps.pm_time = 300;
+		ent->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+	} else if (ent->client->sess.raceMode) {
 		if (ent->client->sess.movementStyle == MV_TRIBES) {
 			vel = 3040;
 			damage = 75;
@@ -5041,7 +5224,7 @@ static void WP_FireConcussion( gentity_t *ent )
 	VectorCopy( muzzle, start );
 	WP_TraceSetStart( ent, start, vec3_origin, vec3_origin );//make sure our start point isn't on the other side of a wall
 
-	missile = CreateMissileNew( start, forward, vel, 10000, ent, qfalse, qtrue, qtrue );
+	missile = CreateMissileNew( start, forward, vel, 10000, ent, qfalse, !campaignRifle, !campaignRifle );
 
 	missile->classname = "conc_proj";
 	missile->s.weapon = WP_CONCUSSION;
@@ -5059,12 +5242,12 @@ static void WP_FireConcussion( gentity_t *ent )
 
 	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
 	missile->splashDamage = splashDamage;
-	missile->splashRadius = CONC_SPLASH_RADIUS;
+	missile->splashRadius = campaignRifle ? 300 : CONC_SPLASH_RADIUS;
 
 	// we don't want it to ever bounce
 	missile->bounceCount = 0;
 
-	if (JK2O_TWEAKWEAPONS & WT_PROJECTILE_GRAVITY) //JAPRO - Serverside - Give bullets gravity!
+	if ( !campaignRifle && (JK2O_TWEAKWEAPONS & WT_PROJECTILE_GRAVITY) ) //JAPRO - Serverside - Give bullets gravity!
 		missile->s.pos.trType = TR_GRAVITY;
 }
 
@@ -7708,7 +7891,7 @@ void FireWeapon( gentity_t *ent, qboolean altFire ) {
 
 		case WP_CONCUSSION:
 			if (altFire) {
-				if (JK2O_TWEAKWEAPONS & WT_TRIBES)
+				if ( !SPW_IsCampaignShooter( ent ) && (JK2O_TWEAKWEAPONS & WT_TRIBES) )
 					WP_FireSpinfusorAlt(ent);
 				else
 					WP_FireConcussionAlt(ent);
@@ -8222,9 +8405,9 @@ float NPC_ShotSpeed( gentity_t *self )
 	case WP_BRYAR_OLD:
 		return BRYAR_PISTOL_VEL;
 	case WP_BLASTER:
-		return BLASTER_VELOCITY;
+		return SPW_IsCampaignShooter( self ) ? SPW_BlasterVelocity( self ) : BLASTER_VELOCITY;
 	case WP_BOWCASTER:
-		return BOWCASTER_VELOCITY;
+		return SPW_IsCampaignShooter( self ) ? 1300 : BOWCASTER_VELOCITY;
 	case WP_REPEATER:
 		return REPEATER_VELOCITY;
 	case WP_DEMP2:
@@ -8234,7 +8417,7 @@ float NPC_ShotSpeed( gentity_t *self )
 	case WP_ROCKET_LAUNCHER:
 		return ROCKET_VELOCITY;
 	case WP_CONCUSSION:
-		return CONC_VELOCITY;
+		return SPW_IsCampaignShooter( self ) ? 3000 : CONC_VELOCITY;
 	case WP_THERMAL:
 		return TD_VELOCITY;
 	default:

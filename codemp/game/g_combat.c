@@ -3094,9 +3094,16 @@ extern void RunEmplacedWeapon( gentity_t *ent, usercmd_t **ucmd );
 		}
 		else if (self->NPC && self->client && self->client->NPC_class != CLASS_MARK1 &&
 			self->client->NPC_class != CLASS_VEHICLE)
-		{ //in this case if we're an NPC it's my guess that we want to get removed straight away.
-			self->think = G_FreeEntity;
-			self->nextthink = level.time;
+		{
+			// A campaign NPC with no death animation can still own a script.
+			// Keep its normal dead think until ICARUS finishes the queued work.
+			if ( level.gametype != GT_SINGLE_PLAYER ||
+				( !self->behaviorSet[BSET_DEATH] &&
+				  !( (self->NPC->scriptFlags & SCF_FFDEATH) && self->behaviorSet[BSET_FFDEATH] ) ) )
+			{
+				self->think = G_FreeEntity;
+				self->nextthink = level.time;
+			}
 		}
 
 		if (self->client->ourSwoopNum) {
@@ -3262,6 +3269,20 @@ int CheckArmor (gentity_t *ent, int damage, int dflags)
 	}
 	// armor
 	count = client->ps.stats[STAT_ARMOR];
+	if ( level.gametype == GT_SINGLE_PLAYER && ent->s.number < MAX_CLIENTS && !ent->NPC )
+	{
+		// SP CheckArmor saves the whole hit above half shields. At or
+		// below half it saves 40 percent, rounded up. A one-point hit
+		// drains a shield point but still causes one point of damage.
+		if ( count <= 0 || damage <= 0 )
+			return 0;
+		save = ( count > client->ps.stats[STAT_MAX_HEALTH] / 2 || client->NPC_class == CLASS_ATST )
+			? damage : (int)ceil( damage * 0.40 );
+		if ( save > count )
+			save = count;
+		client->ps.stats[STAT_ARMOR] -= save;
+		return damage == 1 ? 0 : save;
+	}
 
 	if (dflags & DAMAGE_HALF_ABSORB)
 	{	// Half the damage gets absorbed by the shields, rather than 100%
@@ -4592,6 +4613,122 @@ void G_CheckForDismemberment(gentity_t *ent, gentity_t *enemy, vec3_t point, int
 	G_Dismember(ent, enemy, boltPoint, hitLocUse, 90, 0, deathAnim, postDeath);
 }
 
+extern qboolean G_CampaignIsAcademy( void );
+
+// SP breakables can reserve damage for an actor's targetname. Check the
+// attacker (the projectile owner), not the projectile or the activator.
+// The shield, saber-only and heavy-weapon checks run before this filter.
+static qboolean G_BreakableDamageAllowed( const gentity_t *target, gentity_t *attacker, int mod )
+{
+	const qboolean brush = (target->flags & FL_BBRUSH) ? qtrue : qfalse;
+	if ( !brush && (target->client || !target->NPC_targetname || !target->classname
+		|| Q_stricmp( target->classname, "misc_model_breakable" )) )
+		return qtrue;
+
+	if ( G_CampaignIsAcademy() )
+	{
+		if ( target->NPC_targetname && ( !attacker || !attacker->targetname
+			|| Q_stricmp( target->NPC_targetname, attacker->targetname ) ) )
+			return qfalse;
+		return qtrue;
+	}
+
+	// Multiplayer permits heavy Siege melee, but excludes ordinary melee,
+	// DEMP and pistol fire from breakable brushes.
+	if ( brush )
+	{
+		if ( mod == MOD_MELEE )
+			return G_HeavyMelee( attacker );
+		if ( mod == MOD_DEMP2 || mod == MOD_DEMP2_ALT
+			|| mod == MOD_BRYAR_PISTOL || mod == MOD_BRYAR_PISTOL_ALT )
+			return qfalse;
+	}
+	return qtrue;
+}
+
+// SP protects the incoming hit before armor. An alternate fire mode or
+// explosion may have a separate means of death in the MP protocol.
+static int G_AcademyProtectDamage( const gentity_t *target, const gentity_t *attacker, int damage, int mod )
+{
+	const int rank = target->client->ps.fd.forcePowerLevel[FP_PROTECT];
+	if ( damage <= 0 || !rank )
+		return damage;
+
+	switch ( mod )
+	{
+	case MOD_CRUSH:
+		if ( attacker && attacker->client )
+			return damage;
+		break;
+	case MOD_FALLING:
+		if ( target->NPC && (target->NPC->aiFlags & NPCAI_DIE_ON_IMPACT) )
+			return damage;
+		break;
+	case MOD_MELEE:
+	case MOD_SABER:
+	case MOD_BRYAR_PISTOL:
+	case MOD_BRYAR_PISTOL_ALT:
+	case MOD_BLASTER:
+	case MOD_TURBLAST:
+	case MOD_DISRUPTOR:
+	case MOD_DISRUPTOR_SPLASH:
+	case MOD_DISRUPTOR_SNIPER:
+	case MOD_BOWCASTER:
+	case MOD_REPEATER:
+	case MOD_REPEATER_ALT:
+	case MOD_REPEATER_ALT_SPLASH:
+	case MOD_DEMP2:
+	case MOD_DEMP2_ALT:
+	case MOD_FLECHETTE:
+	case MOD_FLECHETTE_ALT_SPLASH:
+	case MOD_ROCKET:
+	case MOD_ROCKET_SPLASH:
+	case MOD_ROCKET_HOMING:
+	case MOD_ROCKET_HOMING_SPLASH:
+	case MOD_THERMAL:
+	case MOD_THERMAL_SPLASH:
+	case MOD_TRIP_MINE_SPLASH:
+	case MOD_TIMED_MINE_SPLASH:
+	case MOD_DET_PACK_SPLASH:
+	case MOD_CONC:
+	case MOD_CONC_ALT:
+	case MOD_WATER:
+	case MOD_SLIME:
+	case MOD_LAVA:
+		break;
+	default:
+		return damage;
+	}
+
+	if ( damage == 1 || rank >= FORCE_LEVEL_4 )
+		return 0;
+	return (int)ceil( damage * ( (4 - rank) * 0.25f ) );
+}
+
+// OpenJK applies the blaster hit location to the damage left after
+// shields. Concussion blasts have no location multiplier in SP.
+static int G_CampaignBlasterDamage( int damage, int hitLoc )
+{
+	float scale;
+	switch ( hitLoc ) {
+	case HL_HAND_RT: case HL_HAND_LT: case HL_FOOT_RT: case HL_FOOT_LT:
+		scale = 0.25f;
+		break;
+	case HL_LEG_RT: case HL_LEG_LT:
+		scale = 0.75f;
+		break;
+	case HL_ARM_RT: case HL_ARM_LT:
+		scale = 0.5f;
+		break;
+	case HL_HEAD:
+		scale = 2.0f;
+		break;
+	default:
+		return damage;
+	}
+	return (int)ceil( damage * scale );
+}
+
 void G_LocationBasedDamageModifier(gentity_t *ent, vec3_t point, int mod, int dflags, int *damage)
 {
 	int hitLoc = -1;
@@ -4770,6 +4907,7 @@ void BotStyle_NoteHit( gentity_t *attacker, gentity_t *targ, int damage, int mod
 void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_t dir, vec3_t point, int damage, int dflags, int mod ) {
 	gclient_t	*client;
 	int			take, asave, max, subamt = 0, knockback;
+	int campaignHitLoc = HL_NONE;
 	float		famt = 0, hamt = 0, shieldAbsorbed = 0;
 
 	if (!targ)
@@ -4931,20 +5069,8 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 		}
 	}
 
-	if (targ->flags & FL_BBRUSH)
-	{
-		if (mod == MOD_DEMP2 ||
-			mod == MOD_DEMP2_ALT ||
-			mod == MOD_BRYAR_PISTOL ||
-			mod == MOD_BRYAR_PISTOL_ALT ||
-			mod == MOD_MELEE)
-		{ //these don't damage bbrushes.. ever
-			if ( mod != MOD_MELEE || !G_HeavyMelee( attacker ) )
-			{ //let classes with heavy melee ability damage breakable brushes with fists
-				return;
-			}
-		}
-	}
+	if ( !G_BreakableDamageAllowed( targ, attacker, mod ) )
+		return;
 
 //JAPRO - Fix dueling so falling to death dosnt loop - Start
 	if (mod != MOD_FALLING) {
@@ -5149,7 +5275,19 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 		if (targ->inuse && (targ->client || targ->s.eType == ET_NPC) &&
 			attacker->inuse && (attacker->client || attacker->s.eType == ET_NPC))
 		{ //check for location based damage stuff.
-			G_LocationBasedDamageModifier(targ, point, mod, dflags, &damage);
+			if ( level.gametype == GT_SINGLE_PLAYER && mod == MOD_BLASTER && inflictor && inflictor->s.weapon == WP_BLASTER &&
+				targ->client && targ->client->NPC_class != CLASS_VEHICLE )
+			{
+				if ( point && targ->ghoul2 && targ->client->g2LastSurfaceTime == level.time && !(dflags & DAMAGE_RADIUS) )
+				{
+					char surface[MAX_QPATH] = { 0 };
+					trap->G2API_GetSurfaceName( targ->ghoul2, targ->client->g2LastSurfaceHit, 0, surface );
+					if ( surface[0] )
+						G_GetHitLocFromSurfName( targ, surface, &campaignHitLoc, point, vec3_origin, vec3_origin, mod );
+				}
+			}
+			else if ( level.gametype != GT_SINGLE_PLAYER || (mod != MOD_CONC && mod != MOD_CONC_ALT) )
+				G_LocationBasedDamageModifier(targ, point, mod, dflags, &damage);
 		}
 	}
 
@@ -5184,6 +5322,21 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 		VectorNormalize(dir);
 	}
 
+	if ( client && (client->ps.fd.forcePowersActive & (1 << FP_PROTECT)) && G_CampaignIsAcademy() )
+	{
+		if ( !(dflags & DAMAGE_NO_PROTECTION) )
+		{
+			const int reduced = G_AcademyProtectDamage( targ, attacker, damage, mod );
+			if ( reduced < damage && !Q_irand( 0, 4 ) )
+				G_Sound( targ, CHAN_ITEM, G_SoundIndex( "sound/weapons/force/protecthit.wav" ) );
+			if ( damage > 0 && !reduced )
+				return;
+			damage = reduced;
+		}
+		if ( client->ps.fd.forcePowerLevel[FP_PROTECT] == FORCE_LEVEL_3 )
+			dflags |= DAMAGE_NO_KNOCKBACK;
+	}
+
 	knockback = damage;
 
 	if (g_tribesMode.integer && client && !client->sess.raceMode)
@@ -5192,7 +5345,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	if ( knockback > 200 ) {
 		knockback = 200;
 	}
-	if ( targ->flags & FL_NO_KNOCKBACK ) {
+	// G_Damage applies momentum before checking invincibility. A hit
+	// between AI ticks must not slide Rosh out of the twins' heal.
+	if ( (targ->flags & FL_NO_KNOCKBACK) || Rosh_BeingHealed( targ ) ) {
 		knockback = 0;
 	}
 	if ( dflags & DAMAGE_NO_KNOCKBACK ) {
@@ -5647,7 +5802,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	// save some from armor
 	if ( targ->client && targ->client->NPC_class == CLASS_ASSASSIN_DROID )
 	{// NicJK campaign: SP's CheckArmor for the assassin droid (NPC_AI_AssassinDroid.c)
-		asave = AssassinDroid_CheckArmor( targ, take, mod );
+		asave = AssassinDroid_CheckArmor( targ, take, mod, dflags );
 	}
 	else
 	asave = CheckArmor (targ, take, dflags);
@@ -5902,6 +6057,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	}
 
 	if ( g_debugDamage.integer ) {
+		if ( g_debugDamage.integer > 1 && level.gametype == GT_SINGLE_PLAYER && attacker && attacker->client && targ->client )
+			trap->Print( "CAMPHIT t=%d from=%d to=%d damage=%d armor=%d\n",
+				level.time, attacker->s.number, targ->s.number, take, asave );
 		trap->Print( "%i: client:%i health:%i damage:%i armor:%i\n", level.time, targ->s.number,
 			targ->health, take, asave );
 	}
@@ -6017,7 +6175,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 
 	if ( !(dflags & DAMAGE_NO_PROTECTION) )
 	{//protect overridden by no_protection
-		if (take && targ->client && (targ->client->ps.fd.forcePowersActive & (1 << FP_PROTECT)))
+		if (take && targ->client && (targ->client->ps.fd.forcePowersActive & (1 << FP_PROTECT)) && !G_CampaignIsAcademy())
 		{
 			if (targ->client->ps.fd.forcePower)
 			{
@@ -6182,6 +6340,8 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 				take /= (targ->client->ps.fd.forcePowerLevel[FP_RAGE]+1);
 			}
 		}
+		if ( campaignHitLoc != HL_NONE && take > 0 )
+			take = G_CampaignBlasterDamage( take, campaignHitLoc );
 		BotStyle_NoteHit( attacker, targ, take, mod );	// (bots learn which saber style fares how against which - records only)
 		take = G_RotsTakes( targ, attacker, take, mod );	// (the fighters of "Revenge of the Sith")
 		targ->health = targ->health - take;
@@ -6314,9 +6474,14 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 				}
 			}
 
+			// player_die starts the NPC's death behavior itself. Starting it
+			// again can run the same scripted target twice.
+			const qboolean npcDeath = level.gametype == GT_SINGLE_PLAYER &&
+				targ->NPC && targ->die == player_die;
 			targ->enemy = attacker;
 			targ->die (targ, inflictor, attacker, take, mod);
-			G_ActivateBehavior( targ, BSET_DEATH );
+			if ( !npcDeath )
+				G_ActivateBehavior( targ, BSET_DEATH );
 			return;
 		}
 		else
