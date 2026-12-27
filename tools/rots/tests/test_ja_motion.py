@@ -54,6 +54,46 @@ def fixture():
                                flags=[ghoul2.joint_suffix(0, 4)] * count)
 
 
+class PhysicalMotion(unittest.TestCase):
+    def setUp(self):
+        self.sk = fixture()
+        self.rig = motion.Rig(self.sk)
+        self.clip = self.sk.packed[6:10].copy()
+
+    def turn(self, name, degrees):
+        index = self.rig.n[name]
+        point = self.rig.points[index]
+        self.clip[:, index] = ghoul2.pack(moved(spin(np.array(degrees), (0., 0., 1.)), point, point))
+
+    def test_fold_between_frames_at_variable_speed(self):
+        self.turn("rradius", [0., 152., 208., 285.])
+        measurements = self.rig.measure(self.clip, [11., 20., 12.])
+        radius = measurements["rradius"]
+        self.assertAlmostEqual(radius["bend"], 180., delta=.2)
+        self.assertEqual(radius["bend_ms"], 21.)
+        self.assertLess(radius["length_error"], .05)
+        self.assertLess(measurements["rhand"]["bend"], .3)
+        self.assertLess(measurements["rhand"]["tag_step"], .02)
+
+    def test_tag_parentage_and_wrist_motion(self):
+        for s in "rl":
+            self.turn(s + "hand", [0., 12., 39., 54.])
+        r = self.rig.measure(self.clip, 17.)
+        self.assertAlmostEqual(r["rhand"]["tag_step"], 27., delta=.12)
+        self.assertAlmostEqual(r["rhand"]["bend"], 54., delta=.25)
+        self.assertGreater(r["rhand"]["tag_shift"], .5)
+        self.assertLess(r["lhand"]["tag_step"], .02)
+        self.assertLess(r["lhand"]["tag_shift"], .02)
+
+    def test_reverse_slot_tracks_time_from_entry(self):
+        self.turn("lhand", [0., 19., 58., 26.])
+        before = self.clip.copy()
+        result = self.rig.measure(self.clip[::-1], 19.)
+        self.assertAlmostEqual(result["lhand"]["bend"], 58., delta=.25)
+        self.assertEqual(result["lhand"]["bend_ms"], 19.)
+        np.testing.assert_array_equal(before, self.clip)
+
+
 class Clock(unittest.TestCase):
     def test_constant_speed_past_half_turn(self):
         rotation = spin(np.arange(115., 248., 7.))
