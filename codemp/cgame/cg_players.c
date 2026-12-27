@@ -16138,12 +16138,13 @@ static qboolean CG_DrawThrownSabers( centity_t *cent, clientInfo_t *ci, const re
 	return qtrue;
 }
 
+static qboolean powerHiltsOff[MAX_GENTITIES];
+
 // The hilts leave the hands with the blades. Their models are taken off the player, as the game does it with the one saber of its own
 // throw: shrunk to nothing they would be seen, since the renderer smooths the bones of a player's models and gives them their size back
 static void CG_HiltsInHands( centity_t *cent, qboolean there )
 {
-	static qboolean	off[MAX_GENTITIES];
-	qboolean		*const isOff = &off[cent->currentState.number];
+	qboolean		*const isOff = &powerHiltsOff[cent->currentState.number];
 	int				s;
 
 	if ( there )
@@ -16941,7 +16942,10 @@ void CG_Player( centity_t *cent ) {
 		g2HasWeapon = qfalse;
 	}
 
-	if (!g2HasWeapon)
+	// A power temporarily removes the hilts. CG_HiltsInHands restores them.
+	// Clearing the equipped weapon here would replay both ignition sounds each frame.
+	if ( !g2HasWeapon && !( cent->weapon == WP_SABER && cent->currentState.weapon == WP_SABER
+		&& powerHiltsOff[cent->currentState.number] ) )
 	{ //force a redup of the weapon instance onto the client instance
 		cent->ghoul2weapon = NULL;
 		cent->weapon = 0;
@@ -17585,6 +17589,7 @@ void CG_Player( centity_t *cent ) {
 
 	CGP_MARK(0);
 	CG_G2PlayerAngles( cent, legs.axis, rootAngles );
+	CG_ExpForce_CounterFacing( cent, rootAngles, legs.axis );
 	CGP_MARK(1);
 	if ( !CG_CampaignHumanoid( cent ) )
 		CG_G2PlayerHeadAnims( cent );
