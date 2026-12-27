@@ -14,6 +14,30 @@ def limit(delta, amount):
     return delta * np.minimum(1., amount / np.maximum(length(delta), 1e-8))
 
 
+def fold(mover, moves, out, joint):
+    """Replace axial spine collapse with a bounded forward curl on JA."""
+    number = mover.humanoid.number
+    amount = mover.source_fit.get("fold")
+    if amount is None or not amount.any():
+        return
+    parent = "pelvis"
+    for bone, degrees in (("lower_lumbar", 47.), ("upper_lumbar", 88.),
+                          ("thoracic", 108.), ("cervical", 0.)):
+        angle = np.radians(degrees)*amount
+        c,s = np.cos(angle),np.sin(angle)
+        pitch = np.broadcast_to(np.eye(3),(len(moves),3,3)).copy()
+        pitch[:,1,1] = pitch[:,2,2] = c
+        pitch[:,2,1],pitch[:,1,2] = s,-s
+        pos = point(out[:,number[parent]],joint(bone))
+        rot = out[:,number[bone],:,:3] @ pitch
+        out[:,number[bone]] = moved(rot,joint(bone),pos)
+        parent = bone
+    pos = point(out[:,number[parent]],joint("cranium"))
+    out[:,number["cranium"]] = moved(out[:,number["cranium"],:,:3],joint("cranium"),pos)
+    for bone in HEAD_BONES:
+        out[:,number[bone]] = out[:,number["cranium"]]
+
+
 def fit(mover, moves, weapons, out, joint):
     rest, number = mover.rest, mover.humanoid.number
     primary, spacing = mover.grip_fit
@@ -24,6 +48,7 @@ def fit(mover, moves, weapons, out, joint):
 
     # Keep the JA neck length and native gaze. Absorb a small part of the
     # torso mismatch across the entire neck and face, never the head alone.
+    fold(mover, moves, out, joint)
     offset = sample("cranium") - point(out[:,number["cranium"]],joint("cranium"))
     shift = limit(offset*.65, .52)
     for name in ("cervical", "cranium", *HEAD_BONES):
@@ -46,7 +71,19 @@ def fit(mover, moves, weapons, out, joint):
         # limit the residual so the arm cannot sink into the torso.
         retain = np.array([1., 1., .68])
         correction = change-retain*np.tanh(change/retain)
+        # When the neutral target already fits the native height, avoid
+        # introducing a larger deviation through lateral adjustments.
+        if mover.source_fit.get("large", False):
+            correction[:,2] = change[:,2] - .15*np.tanh(change[:,2]/.15)
         anchor = target + np.einsum("tij,tj->ti", chest, correction)
+        # Allow protraction along the reach direction for long extensions.
+        span = sum(np.linalg.norm(joint(x)-joint(y)) for x,y in ((upper,lower),(lower,hand)))
+        ray = end-anchor
+        stretch = np.maximum(0., length(ray)-span+.12)
+        slide = safe_unit(ray) * (.78*np.tanh(stretch/.95))
+        vertical = chest[:,:,2]
+        slide -= vertical*np.sum(slide*vertical,axis=1,keepdims=True)
+        anchor += slide
         aim = anchor-base
         ideal = shortest_turn(initial,aim) @ old
         arm = ideal @ (joint(upper)-joint(neck))
@@ -69,10 +106,10 @@ def fit(mover, moves, weapons, out, joint):
         # Limit the adjustment on collapsed poses, where the source
         # torso can fold further than the rigid JA spine permits.
         direction = safe_unit(wrist-shoulder)
-        delta = limit((target-shoulder)*.72, .9)
+        delta = limit((end-wrist)*.84, 1.65)
         along = np.sum(delta*direction, axis=1, keepdims=True)
         spare = np.maximum(0., a+b-length(wrist-shoulder))
-        delta -= direction*(along-np.clip(along, -.22*spare, .33*spare))
+        delta -= direction*(along-np.clip(along, -.2*spare, .48*spare))
         goals[side] = project(arms[side], wrist+delta)
     axis = hilt["r"][...,2]
     weight = np.zeros((len(moves),1))
@@ -136,6 +173,16 @@ def reference(fighter, names, bind, matrices, blades):
     origin=center.copy()
     # Scale the stance, never multiply the height of a jump by the leg ratio.
     origin[:,2]+=(leg-1)*np.minimum(center[:,2],base[2])
+    hips_ja = np.mean([rest.joints[mover.humanoid.number[s+"femurYZ"]]
+                       for s in "rl"],axis=0)
+    if leg > 1.5:
+        # On an inverted short rig the head, not the feet, determines the
+        # clearance. Blend the two height offsets through the somersault.
+        rise = (at("head_g")-center)[:,2]
+        inverted = np.clip(-rise/neck, 0., 1.)
+        inverted *= inverted*(3.-2.*inverted)
+        head_lift = -(spine-1.)*rise
+        origin[:,2] += inverted*(center[:,2]+head_lift-origin[:,2])
     count=len(matrices)
     moves=np.broadcast_to(np.eye(3,4),(count,len(rest.bind),3,4)).copy()
     for i,name in enumerate(fighter.skeleton.names):
@@ -155,19 +202,31 @@ def reference(fighter, names, bind, matrices, blades):
         rot=matrices[:,lookup[key],:,:3]
         scale=leg if key.startswith(("ankle","hip","knee","toe")) else reach
         place=origin+(at(key)-center)*scale
+        if leg > 1.5 and key.startswith(("ankle","hip","knee","toe")):
+            # The hip spacing follows the JA pelvis, not the leg scale.
+            side = "R" if "_R_" in key else "L"
+            hip = at("hip_"+side+"_g")
+            offset = rest.joints[mover.humanoid.number[side.lower()+"femurYZ"]]-hips_ja
+            place = origin + matrices[:,lookup["root_pelvis_g"],:,:3] @ offset + (at(key)-hip)*leg
         pivot=rest.bind[i]
         if name=="root_pelvis_g":
             pivot=rest.carry["pelvis"].point
             # Pin the midpoint between the JA hips, not the pelvis bone origin.
-            hips_ja = np.mean([rest.joints[mover.humanoid.number[s+"femurYZ"]]
-                               for s in "rl"], axis=0)
             place=origin - rot @ rest.carry["pelvis"].turn.T @ (
                 hips_ja-rest.joints[mover.humanoid.number["pelvis"]])
         moves[:,i]=moved(rot,pivot,place)
     # Store each shoulder's animated displacement relative to its own
     # neutral collar in the source chest frame. In particular a bent-over
     # character's shrug is not along world Z.
-    shrug = {}
+    # Some effects animate the spine translations beyond zero length.
+    # Measure axial shortening in the source joint's own frame.
+    axis = matrices[:,lookup["spine2_g"],:,2]
+    segment = at("spine3_g")-at("spine2_g")
+    height = bind[lookup["spine3_g"]][2]-bind[lookup["spine2_g"]][2]
+    if height <= 1e-5:
+        raise ValueError("Invalid spine bind height")
+    collapse = np.clip((.7-np.sum(segment*axis,axis=1)/height)/1.45,0.,1.)
+    shrug = {"fold":collapse*collapse*(3.-2.*collapse),"large":leg<.9}
     chest = matrices[:,lookup["spine3_g"],:,:3]
     for side in "rl":
         bone = "shoulder_"+side.upper()+"_g"
@@ -247,7 +306,7 @@ def rebuild(game, base, out):
         final, weapons = reference(fighter, names, bind, a["matrices"].astype(float), a)
         take = ja_review.motion(row["clip"], fighter.humanoid, fighter.hilts, final,
                                 header["seconds"]*1000, left="l" in weapons, saber=saber)
-        output = "pose32_"+key
+        output = "pose34_"+key
         resource(data, output, take)
         results[key] = dict(key=output, model=model, hands="".join(sorted(weapons)),
                             sha256=row["sha256"])

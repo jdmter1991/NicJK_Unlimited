@@ -54,6 +54,12 @@ Shoulder height is measured from the neck along the moving chest's up axis. The 
 
 In the audit CSV, shrugMean and shrugPeak measure the absolute difference in that shoulder movement, in game units. shrugTick is the zero-based frame with the largest difference. tiltError compares left and right elevation, and shrugStep measures the largest one-frame change in the error. lookMax and headUpMax compare the two head axes in degrees. upperArmStretch and forearmStretch measure the largest absolute deviation from JA rest lengths after packing. Raw joint distances can increase because the skeletons have different shoulder heights. Check the arms against the collar as well as against the source grip.
 
+## Reach and extreme poses
+
+A nearly straight arm has little remaining reach. The solver allows the shoulder to move forward in the chest plane before fitting the native wrist target, and limits elbow extension near lockout. Short rigs use separate hip anchors so leg scaling does not widen the pelvis. During an inverted flip the vertical offset blends toward head clearance. If the source spine segment shortens below 70% of its neutral length along its local axis, the JA torso bends forward instead of reversing its bones. This approximates a compressed pose while keeping rigid spine lengths and preserving the head rotation.
+
+The audit records compressedTicks, invertedTicks, headWorldZ (mean absolute vertical head error), and wristStep (the peak change in pelvis-relative wrist error). wristStepTick is the zero-based frame following that change. These measurements identify poses worth inspecting at real speed and frame by frame.
+
 ## Reproduce from local data
 
 Use the existing ROTS conversion environment with NumPy. Prepare the decoded inventory and the five-style review with their original matching inputs. Run these commands from `tools/rots`.

@@ -111,6 +111,15 @@ for c in items.values():
  r['leftBlade']=None
  if 'blade2' in m and 'offhand' in u:
   r['leftBlade']=angle(m['blade2'][...,2],u['offhand'][...,2]).max()
+ # Detect compression from source translations, regardless of clip name.
+ dz = n["spine3_g"][1][2]-n["spine2_g"][1][2]
+ axis2 = axis(m,n,"spine2_g",2)
+ axial = pos(m["matrices"],*n["spine3_g"])-pos(m["matrices"],*n["spine2_g"])
+ r["compressedTicks"] = int(np.sum(np.sum(axial*axis2,axis=1)<.7*dz))
+ r["wristStep"] = norm(np.diff(y[:,[5,11]]-x[:,[5,11]],axis=0)).max(initial=0)
+ r["wristStepTick"] = int(np.argmax(norm(np.diff(y[:,[5,11]]-x[:,[5,11]],axis=0)))//2+1) if len(y)>1 else 0
+ r["invertedTicks"] = int(np.sum(x[:,-1,2]<0))
+ r["headWorldZ"] = abs(y[:,-1,2]+delta[:,2]-x[:,-1,2]).mean()
  r['det']=np.max(np.abs(np.linalg.det(u['matrices'][...,:3])-1))
  rows.append(r)
  if len(rows)%400==0:print(len(rows),flush=True)

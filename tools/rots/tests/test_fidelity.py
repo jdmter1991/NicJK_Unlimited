@@ -54,3 +54,24 @@ class ShoulderTest(unittest.TestCase):
             np.testing.assert_allclose(bent[side][0],flat[side][0]@turn.T,atol=1e-8)
         self.assertGreater(np.diff(flat["r"][0][:,2])[0],1.9)
         np.testing.assert_allclose(flat["l"][0][0],flat["l"][0][1])
+
+    def test_compression_bends_the_spine_without_stretching_or_turning_the_face(self):
+        names = ["pelvis","lower_lumbar","upper_lumbar","thoracic","cervical","cranium",*HEAD_BONES]
+        num = {name:i for i,name in enumerate(names)}
+        mover = SimpleNamespace(humanoid=SimpleNamespace(number=num),
+                                source_fit={"fold":np.array([0.,.5,1.])})
+        def joint(name):
+            return np.array([0.,0.,5.*num[name]])
+        out = np.broadcast_to(np.eye(3,4),(3,len(names),3,4)).copy()
+        original = out.copy()
+        fit.fold(mover, original, out, joint)
+        np.testing.assert_allclose(out[0],original[0])
+        last = np.zeros((3,3))
+        for name in names[1:6]:
+            pt = fit.point(out[:,num[name]],joint(name))
+            np.testing.assert_allclose(fit.length(pt-last),5.)
+            last = pt
+        self.assertTrue(np.all(np.diff(last[:,2]) < 0))
+        for bone in ["cranium",*HEAD_BONES]:
+            np.testing.assert_allclose(out[:,num[bone],:,:3],original[:,num[bone],:,:3])
+            np.testing.assert_allclose(out[:,num[bone]],out[:,num["cranium"]])
