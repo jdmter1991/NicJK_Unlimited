@@ -1884,6 +1884,17 @@ Main NPC AI - called once per frame
 #if	AI_TIMERS
 extern int AITime;
 #endif//	AI_TIMERS
+extern qboolean G_CampaignIsAcademy( void );
+
+// A script can alternate between BS_CINEMATIC and BS_JUMP. An enemy
+// acquired during the jump blocks later ICARUS angle commands.
+static qboolean NPC_ScriptedJump( const gentity_t *self )
+{
+	return level.gametype == GT_SINGLE_PLAYER && g_inCamera && self->NPC &&
+		(self->NPC->behaviorState == BS_JUMP || self->NPC->tempBehavior == BS_JUMP) &&
+		G_CampaignIsAcademy();
+}
+
 /*
 -------------------------
 NPC_SmartSense
@@ -1909,6 +1920,8 @@ static void NPC_SmartSense( gentity_t *self )
 	{
 		return;
 	}
+	if ( NPC_ScriptedJump( self ) )
+		return;
 	TIMER_Set( self, "smartSense", 250 );
 	for ( i = 0; i < level.num_entities; i++ )
 	{

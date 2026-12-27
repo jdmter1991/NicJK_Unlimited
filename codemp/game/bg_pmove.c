@@ -5262,7 +5262,33 @@ PM_AirMove
 
 ===================
 */
+#ifdef _GAME
+static qboolean PM_CampaignWalker( void );
+extern qboolean G_CampaignIsAcademy( void );
+
+// A script may switch back to cinematic steering before a jump lands.
+// SP uses raw command speed in the air and never brakes an actor that
+// is already moving faster along that direction.
+static qboolean PM_ScriptedAirControl( vec3_t direction, float speed )
+{
+	float along;
+	if ( !PM_CampaignWalker() || pm->ps->clientNum >= MAX_GENTITIES ||
+		pm->ps->pm_type != PM_NORMAL || !G_CampaignIsAcademy() ||
+		!NPC_CinematicPointMove( &g_entities[pm->ps->clientNum] ) )
+		return qfalse;
+	along = DotProduct( pm->ps->velocity, direction );
+	if ( along < 0.0f )
+		speed *= pm_sp_airDecelRate;
+	if ( along < speed )
+		PM_Accelerate( direction, speed, pm_sp_airaccelerate );
+	return qtrue;
+}
+#endif
+
 static void PM_AirMove( void ) {
+#ifdef _GAME
+	float commandSpeed;
+#endif
 	int			i;
 	vec3_t		wishvel;
 	float		fmove, smove;
@@ -5493,6 +5519,9 @@ static void PM_AirMove( void ) {
 
 	VectorCopy (wishvel, wishdir);
 	wishspeed = VectorNormalize(wishdir);
+#ifdef _GAME
+	commandSpeed = wishspeed;
+#endif
 
 	if (moveStyle == MV_SURF) //suspect - Devy?
 	{
@@ -5534,6 +5563,13 @@ static void PM_AirMove( void ) {
 			accelerate *= 0.5f;
 		}
 	}
+#ifdef _GAME
+	if ( PM_ScriptedAirControl( wishdir, commandSpeed ) )
+	{
+		// Continue through ground-plane clipping and gravity below.
+	}
+	else
+#endif
 	// not on ground, so little effect on velocity
 	if (moveStyle == MV_QW) {
 		PM_AirAccelerate(wishdir, wishspeed, pm_qw_airaccelerate);//pm_qw_airaccel

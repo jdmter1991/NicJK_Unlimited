@@ -62,7 +62,7 @@ try {
  # Relinking a cached Release build must pick up the actual campaign changes
  # even if symbols and optional diagnostics are disabled.
  if(!$sp -and !$Client -and !$Cgame){
-  $plain=@((@('NPC_behavior','NPC_stats','w_saber','g_utils','g_ICARUScb','g_camera')+$GameUnits)|Where-Object {$_ -notin $units}|Select-Object -Unique)
+  $plain=@((@('NPC','NPC_move','bg_pmove','NPC_behavior','NPC_stats','w_saber','g_utils','g_ICARUScb','g_camera')+$GameUnits)|Where-Object {$_ -notin $units}|Select-Object -Unique)
  }
  if($Cgame){
   $plain=@('cg_camera','cg_newDraw','cg_players')

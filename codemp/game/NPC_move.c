@@ -256,18 +256,146 @@ NPC_GetMoveDirectionAltRoute
 */
 extern int	NAVNEW_MoveToGoal( gentity_t *self, navInfo_t *info );
 extern qboolean NAVNEW_AvoidCollision( gentity_t *self, gentity_t *goal, navInfo_t *info, qboolean setBlockedInfo, int blockedMovesLimit );
+extern qboolean G_CampaignIsAcademy( void );
+
+// Match SP's path corner tests. The distance here is to the intermediate
+// point, not the final script goal. On straight segments keep full speed.
+static float NPC_CornerRadius( const vec3_t incoming, const vec3_t outgoing, float radius )
+{
+	vec3_t a, b;
+	float first, second, dot;
+
+	VectorCopy( incoming, a );
+	VectorCopy( outgoing, b );
+	if ( fabsf( a[2] ) > 60.0f )
+		a[2] = 0.0f;
+	if ( fabsf( b[2] ) > 60.0f )
+		b[2] = 0.0f;
+	first = VectorNormalize( a );
+	second = VectorNormalize( b );
+	if ( first <= 0.0f )
+		return 0.0f;
+	dot = DotProduct( a, b );
+	if ( ( first > 150.0f && second > 150.0f && dot < 0.64f ) ||
+		( second > 30.0f && dot < 0.5f ) )
+		return fmaxf( 40.0f, radius );
+	return 0.0f;
+}
+
+// A moving actor's nearest node is periodically invalidated by MP.
+// Keep one verified leg for an active point task, independently of
+// those caches. Recheck clearance and body avoidance on every step.
+typedef struct {
+	const gNPC_t *actor;
+	int tick, node, goalNode;
+	float braking, distance;
+	vec3_t destination;
+} cinematicLeg_t;
+
+static qboolean NPC_AcademyPathLeg( gentity_t *self, navInfo_t *info, float *scale )
+{
+	static cinematicLeg_t legs[MAX_GENTITIES];
+	cinematicLeg_t *leg = &legs[self->s.number];
+	gentity_t *goal = self->NPC->goalEntity;
+	const int count = trap->Nav_GetNumNodes();
+	const qboolean resume = leg->actor == self->NPC &&
+		level.time > leg->tick && level.time - leg->tick <= 200 &&
+		VectorCompare( leg->destination, goal->r.currentOrigin );
+	int current = resume ? leg->node : self->waypoint;
+	const int end = resume ? leg->goalNode : goal->waypoint;
+	navInfo_t route;
+	trace_t trace;
+	vec3_t node, delta, next, outgoing, previous, incoming;
+	float radius, reach, distance, braking;
+	int following;
+
+	leg->actor = NULL;
+	if ( current < 0 || current >= count || end < 0 || end >= count || current == end ||
+		( !resume && self->noWaypointTime <= level.time ) )
+		return qfalse;
+	for ( int i = 0; i < 4; i++ )
+	{
+		trap->Nav_GetNodePosition( current, node );
+		VectorSubtract( node, self->r.currentOrigin, delta );
+		if ( fabsf( delta[2] ) >= 60.0f ||
+			DistanceSquared( node, goal->r.currentOrigin ) >= info->distance * info->distance )
+			return qfalse;
+		radius = (float)trap->Nav_GetNodeRadius( current );
+		reach = fmaxf( 3.0f * fminf( self->r.maxs[0], 20.0f ), 0.4f * radius );
+		distance = sqrtf( delta[0] * delta[0] + delta[1] * delta[1] );
+		following = trap->Nav_GetBestNodeAltRoute2( current, end, WAYPOINT_NONE );
+		if ( following < 0 || following >= count || following == current )
+			return qfalse;
+		if ( distance < reach )
+		{
+			if ( following == end )
+				return qfalse;
+			VectorCopy( node, previous );
+			current = following;
+			continue;
+		}
+		if ( resume && current == leg->node && distance > leg->distance + 4.0f )
+			return qfalse;
+		if ( !NAV_CheckAhead( self, node, &trace, (self->clipmask & ~CONTENTS_BODY) | CONTENTS_BOTCLIP ) )
+			return qfalse;
+		if ( resume && current == leg->node )
+			braking = leg->braking;
+		else
+		{
+			trap->Nav_GetNodePosition( following, next );
+			VectorSubtract( next, node, outgoing );
+			// SP measures the planned turn from the preceding waypoint.
+			// The actor advances before reaching its center, making the
+			// remaining line of sight shallower than the planned turn.
+			if ( i > 0 )
+			{
+				VectorSubtract( node, previous, incoming );
+			}
+			else
+			{
+				VectorCopy( delta, incoming );
+			}
+			braking = NPC_CornerRadius( incoming, outgoing, radius );
+		}
+		route = *info;
+		if ( fabsf( delta[2] ) < 10.0f )
+			delta[2] = 0.0f;
+		VectorNormalize( delta );
+		VectorCopy( delta, route.direction );
+		VectorCopy( delta, route.pathDirection );
+		if ( !NAVNEW_AvoidCollision( self, goal, &route, qfalse, 5 ) )
+			return qfalse;
+		leg->actor = self->NPC;
+		leg->node = current;
+		leg->goalNode = end;
+		leg->tick = level.time;
+		leg->braking = braking;
+		leg->distance = distance;
+		VectorCopy( goal->r.currentOrigin, leg->destination );
+		if ( braking > distance )
+			*scale = distance / braking;
+		route.flags |= NIF_MACRO_NAV;
+		*info = route;
+		return qtrue;
+	}
+	return qfalse;
+}
+
 // SP STEER::SafeToGoTo only tries a direct trace inside 400 units.
 // Follow the current clear segment until the intermediate point is
 // reached. A stale, blocked or receding node falls back to normal routing.
-static qboolean NPC_ContinueCinematicPath( gentity_t *self, navInfo_t *info )
+static qboolean NPC_ContinueCinematicPath( gentity_t *self, navInfo_t *info, float *scale )
 {
 	vec3_t node, delta;
 	trace_t trace;
 	navInfo_t segment;
 	float reach;
 
-	if ( info->distance < 400.0f || !NPC_CinematicPointMove( self ) ||
-		self->waypoint == WAYPOINT_NONE || self->noWaypointTime <= level.time ||
+	if ( info->distance < 400.0f || !NPC_CinematicPointMove( self ) )
+		return qfalse;
+	if ( G_CampaignIsAcademy() && (unsigned)self->s.number < MAX_GENTITIES )
+		return NPC_AcademyPathLeg( self, info, scale );
+	if ( self->waypoint == WAYPOINT_NONE || self->noWaypointTime <= level.time ||
 		self->NPC->goalEntity->waypoint == WAYPOINT_NONE || self->waypoint == self->NPC->goalEntity->waypoint )
 		return qfalse;
 
@@ -292,7 +420,7 @@ static qboolean NPC_ContinueCinematicPath( gentity_t *self, navInfo_t *info )
 	return qtrue;
 }
 
-qboolean NPC_GetMoveDirectionAltRoute( vec3_t out, float *distance, qboolean tryStraight )
+static qboolean NPC_GetMoveDirectionAltRoute( vec3_t out, float *distance, qboolean tryStraight, float *scale )
 {
 	vec3_t		angles;
 	qboolean	clearPath;
@@ -319,7 +447,7 @@ qboolean NPC_GetMoveDirectionAltRoute( vec3_t out, float *distance, qboolean try
 		return qtrue;
 	}
 
-	if ( tryStraight && NPC_ContinueCinematicPath( NPCS.NPC, &frameNavInfo ) )
+	if ( tryStraight && NPC_ContinueCinematicPath( NPCS.NPC, &frameNavInfo, scale ) )
 	{
 		VectorCopy( frameNavInfo.direction, out );
 		return qtrue;
@@ -402,15 +530,13 @@ qboolean NPC_GetMoveDirectionAltRoute( vec3_t out, float *distance, qboolean try
 	return qtrue;
 }
 
-void G_UcmdMoveForDir( gentity_t *self, usercmd_t *cmd, vec3_t dir )
+static void NPC_CommandForDirection( gentity_t *self, usercmd_t *cmd, const vec3_t dir )
 {
 	vec3_t	forward, right;
 	float	fDot, rDot;
 
 	AngleVectors( self->r.currentAngles, forward, right, NULL );
 
-	dir[2] = 0;
-	VectorNormalize( dir );
 	//NPCs cheat and store this directly because converting movement into a ucmd loses precision
 	VectorCopy( dir, self->client->ps.moveDir );
 
@@ -450,17 +576,31 @@ void G_UcmdMoveForDir( gentity_t *self, usercmd_t *cmd, vec3_t dir )
 	*/
 }
 
+void G_UcmdMoveForDir( gentity_t *self, usercmd_t *cmd, vec3_t dir )
+{
+	dir[2] = 0;
+	VectorNormalize( dir );
+	NPC_CommandForDirection( self, cmd, dir );
+}
+
+
 qboolean NPC_CinematicPointMove( const gentity_t *self )
 {
 	return level.gametype == GT_SINGLE_PLAYER && g_inCamera && self && self->NPC && self->client &&
 		self->s.eType == ET_NPC && self->s.NPC_class != CLASS_VEHICLE &&
-		self->NPC->behaviorState == BS_CINEMATIC && !self->NPC->combatMove &&
+		// A script can issue SET_NAVGOAL without switching the actor to
+		// BS_CINEMATIC. Use the same point steering for that task only.
+		(self->NPC->behaviorState == BS_CINEMATIC ||
+		 (G_CampaignIsAcademy() && self->NPC->behaviorState == BS_DEFAULT &&
+		  !self->enemy && self->taskID[TID_MOVE_NAV] >= 0)) && !self->NPC->combatMove &&
 		self->NPC->goalEntity && self->NPC->goalEntity == self->NPC->tempGoal &&
 		(self->NPC->goalEntity->flags & FL_NAVGOAL) && !(self->client->ps.eFlags2 & EF2_FLYING) &&
-		!(self->watertype & CONTENTS_LADDER) && self->client->ps.groundEntityNum != ENTITYNUM_NONE;
+		!(self->watertype & CONTENTS_LADDER) &&
+		// SP keeps steering on stairs and uneven ground between contacts.
+		(self->client->ps.groundEntityNum != ENTITYNUM_NONE || G_CampaignIsAcademy());
 }
 
-// OpenJK SP STEER::Activate, GoTo and Seek for a grounded cinematic actor
+// OpenJK SP STEER::Activate, GoTo and Seek for a cinematic actor
 // moving to a scripted point. Use the NPC data without the MP run multiplier.
 static float NPC_CampaignGoalSpeed( const gentity_t *ent, const usercmd_t *cmd, float *maxSpeed )
 {
@@ -480,19 +620,23 @@ static float NPC_CampaignGoalSpeed( const gentity_t *ent, const usercmd_t *cmd, 
 	return speed;
 }
 
-extern qboolean G_CampaignIsAcademy( void );
 
 // SP STEER::DeActivate constrains each change in velocity, then sends a
 // world-space direction to Pmove. Keep the existing collision-aware route.
-static void NPC_SteerCinematicPoint( gentity_t *self, usercmd_t *cmd, vec3_t dir )
+static void NPC_SteerCinematicPoint( gentity_t *self, usercmd_t *cmd, vec3_t dir, float scale )
 {
 	float maxSpeed;
-	const float desired = NPC_CampaignGoalSpeed( self, cmd, &maxSpeed );
+	const float desired = scale * NPC_CampaignGoalSpeed( self, cmd, &maxSpeed );
 	vec3_t current, change;
 	float speed;
 
 	VectorCopy( self->client->ps.velocity, current );
-	current[2] = dir[2] = 0.0f;
+	// STEER::Seek keeps the full velocity on ramps and drops only
+	// a small height correction from the target direction.
+	if ( !G_CampaignIsAcademy() )
+		current[2] = dir[2] = 0.0f;
+	else if ( fabsf( dir[2] * self->NPC->distToGoal ) < 10.0f )
+		dir[2] = 0.0f;
 	VectorNormalize( dir );
 	VectorScale( dir, desired, change );
 	VectorSubtract( change, current, change );
@@ -510,7 +654,17 @@ static void NPC_SteerCinematicPoint( gentity_t *self, usercmd_t *cmd, vec3_t dir
 		speed = 0.0f;
 		VectorClear( dir );
 	}
-	G_UcmdMoveForDir( self, cmd, dir );
+	if ( G_CampaignIsAcademy() )
+	{
+		NPC_CommandForDirection( self, cmd, dir );
+		cmd->upmove = 0;
+		if ( speed < self->NPC->stats.walkSpeed + 5.0f )
+			cmd->buttons |= BUTTON_WALKING;
+		else
+			cmd->buttons &= ~BUTTON_WALKING;
+	}
+	else
+		G_UcmdMoveForDir( self, cmd, dir );
 	// SP STEER::DeActivate reduces the integer speed for a backward
 	// command while an actor turns to face a scripted destination.
 	self->NPC->desiredSpeed = (int)speed;
@@ -536,6 +690,7 @@ extern int navTime;
 #endif//	AI_TIMERS
 qboolean NPC_MoveToGoal( qboolean tryStraight )
 {
+	float	pathScale = 1.0f;
 	float	distance;
 	vec3_t	dir;
 
@@ -559,7 +714,7 @@ qboolean NPC_MoveToGoal( qboolean tryStraight )
 	//FIXME: if can't get to goal & goal is a target (enemy), try to find a waypoint that has line of sight to target, at least?
 	//Get our movement direction
 #if 1
-	if ( NPC_GetMoveDirectionAltRoute( dir, &distance, tryStraight ) == qfalse )
+	if ( NPC_GetMoveDirectionAltRoute( dir, &distance, tryStraight, &pathScale ) == qfalse )
 #else
 	if ( NPC_GetMoveDirection( dir, &distance ) == qfalse )
 #endif
@@ -582,7 +737,7 @@ qboolean NPC_MoveToGoal( qboolean tryStraight )
 	//If in combat move, then move directly towards our goal
 	if ( NPC_CinematicPointMove( NPCS.NPC ) )
 	{
-		NPC_SteerCinematicPoint( NPCS.NPC, &NPCS.ucmd, dir );
+		NPC_SteerCinematicPoint( NPCS.NPC, &NPCS.ucmd, dir, pathScale );
 	}
 	else if ( NPC_CheckCombatMove() )
 	{//keep current facing
