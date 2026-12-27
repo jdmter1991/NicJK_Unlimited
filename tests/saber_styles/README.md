@@ -6,6 +6,10 @@ The game uses the single-saber preference in `sess.saberLevel`. A valid cycle re
 
 Run `python tests/saber_styles/check_campaign.py` with the same compiler environment. Academy single-hilt loadouts cycle the learned Fast, Medium and Strong styles. A pending switch is checked against the current hilt before it takes effect. The saved multiplayer preference stays separate. The test exercises immediate and queued changes, cancellation, a changed hilt, ROTS, dual and staff.
 
+## Campaign and Force power equipment
+
+Run `python tests/saber_styles/check_hilts.py` from the repository root with a C compiler on the path. The test compiles the client’s actual weapon cleanup and hilt visibility code. It covers two separate owners, temporarily hidden sabers during a cast, hilt restoration, a genuine equipment change, and unarmed NPCs in and out of campaign cutscenes.
+
 ## Standalone restore test
 
 From the repository root, run `python tests/saber_styles/check_restore.py` with a C compiler on the path. On Windows, use a Visual Studio developer shell. Set `CC` to an executable path to choose a compiler.
