@@ -46,3 +46,18 @@ You can also give full `BOTH_` names in the attack columns. These are taken lite
 Each distinct join is measured once. The tool reads the outgoing last key and incoming first key in playback order. It reports parent-space rotation gaps in degrees, model-space wrist, elbow and foot displacements in game units, and the change in signed angular velocity on either side in degrees per 17 ms. A one-key hold has no measurable velocity. The weapon tag results are for the tag bones. Actual hilt attachment and blade clearance also depend on the mesh, saber definition and in-game blending.
 
 Use `--exact` only for paths authored to share one packed pose. It preserves the report and returns a failing exit status for a different key. Two adjacent samples split from one continuous take are expected to differ. Many original JA clips also rely on the game's normal blend. A zero gap can still have an abrupt change of direction, so check the speed change and inspect the clip on both sides.
+
+## Measuring the skinned mesh
+
+Use a local `model.glm` that was made for this exact skeleton and bind pose. The tool checks the bone count. Equal counts cannot establish a matching bind pose. Compare the same player, level of detail and motion before and after a change.
+
+```sh
+python check_skin.py local.pk3 model.glm joints.csv
+python check_skin.py original model.glm jump.csv --only BOTH_JUMPATTACK6 --lod 0
+```
+
+With no options the report covers the appended slots. Repeat `--only` to include specific moves, including stock controls. Each side of the body has rows for the elbow, wrist, knee and ankle where measurable. Each row samples edges that cross a change in skin weights near the joint. The tool excludes bolt surfaces, hidden surfaces, caps, edges shorter than 0.38 units and edges with negligible changes in weights. It applies the full linear blend of the vertex weights. It cannot infer surface overrides from a skin file.
+
+- A ratio of 1 is the edge length in the bind pose. The two tails are the worst lower and upper five percent bounds in any one frame. `compressed_pct` and `stretched_pct` count edge samples below 0.55 and above 1.45 across the entire clip.
+- `change95` tracks sudden deformation. It is the largest upper five percent bound on the absolute change of length ratio per 17 ms. `change_key` is the GLA key at the end of that interval. `peak_surface` and `edge` locate the fastest individual edge at that moment.
+- Use these numbers to locate an area for inspection. A tiny seam or an intentional fold can produce a large ratio. Check the image on the original body and a second model, in motion, before accepting a change.
