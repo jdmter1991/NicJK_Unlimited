@@ -76,7 +76,8 @@ def play(options, scenes):
     with open(os.path.join(folder, 'rots_scenes.cfg'), 'w') as file:
         for i, line in enumerate(lines):
             file.write('set scene%d "%s%s"\n' % (i, line, 'vstr scene%d' % (i + 1) if i + 1 < len(lines) else ''))
-        file.write('set cg_draw2D 0\nset cg_thirdPerson 1\nset com_maxfps 60\nwait 120\nteam s\nwait 30\ntogglemenu\nwait 150\nvstr scene0\n')
+        # A failed switch within five seconds of spawning leaves the camera player attackable.
+        file.write('set cg_draw2D 0\nset cg_thirdPerson 1\nset com_maxfps 60\nwait 660\nteam s\nwait 120\ntogglemenu\nwait 150\nvstr scene0\n')
     width, height = options.size.split('x')
     settings = ('fs_game %s sv_fps 60 sv_pure 0 g_gametype 0 bot_minplayers 0 r_fullscreen 0 r_mode -1 r_customwidth %s r_customheight %s in_mouse 0 '
                 'com_introplayed 1 g_warmup 0' % (options.mod, width, height)).split()
@@ -123,8 +124,9 @@ def of_the_game(options, scene):
 def of_the_program(options, scene):
     """What the test program does with the same keys, and {(tick, fighter): (move, frame, x, y, z, yaw)}"""
     keys = ['0 -fast' if text == '-' else text for text in scene['keys']]
-    text = subprocess.run([options.duel, options.data, 'play', *scene['classes'], *keys, '%.2f' % scene['distance'], 'look', 'places'],
-                          capture_output=True, text=True).stdout
+    text = subprocess.run([options.duel, options.data, 'play', *scene['classes'], *keys, '%.2f' % scene['distance'],
+                           'look', 'places', 'through=%d' % scene['ticks']],
+                          capture_output=True, text=True, check=True).stdout
     happened, places = [], {}
     for line in text.splitlines():                  # its first tick is 1000
         move = re.match(r' *(\d+) +(\d+): (\S+) from frame', line)
@@ -139,6 +141,39 @@ def of_the_program(options, scene):
     return happened, places
 
 
+def coverage(options, scene, rows, places, end):
+    """Report contaminated or truncated scenes before comparing combat."""
+    actors = {r['who'] for r in rows}
+    if len(actors) != 2 or {r['fighter'] for r in rows} != {0, 1}:
+        return ['expected a pair, found %d actors' % len(actors)]
+    wrong = []
+    outsiders = {r['target'] for r in rows}
+    events = tables(options, scene)[1]
+    if os.path.isfile(events):
+        with open(events, encoding='utf-8-sig', newline='') as source:
+            outsiders.update(r[k] for r in csv.DictReader(source) for k in ('attacker', 'victim'))
+    else:
+        wrong.append('missing event table')
+    outsiders -= actors | {'', '-1', '2047'}
+    if outsiders:
+        wrong.append('outside target or hit involving ' + ', '.join(sorted(outsiders)))
+    for who in (0, 1):
+        fighter = [r for r in rows if r['fighter'] == who]
+        ticks = [int(r['tick']) for r in fighter]
+        if len(set(ticks)) != len(ticks):
+            wrong.append('fighter %d has duplicate game ticks' % (who + 1))
+        # A defeated NPC can legitimately be removed near the end of the scene.
+        last = max(fighter, key=lambda r: int(r['tick']))
+        until = min(max(ticks), end) if float(last['health']) <= 0 else end
+        absent = sorted(set(range(1, until + 1)) - set(ticks))
+        if absent:
+            wrong.append('fighter %d missing %d game ticks from %d' % (who + 1, len(absent), absent[0]))
+        missing = [i for i in range(1, end + 1) if (i, who) not in places]
+        if missing:
+            wrong.append('fighter %d missing %d reference ticks from %d' % (who + 1, len(missing), missing[0]))
+    return wrong
+
+
 def compare(options, scene):
     """True if both are alike; prints what differs"""
     rows, game = of_the_game(options, scene)
@@ -149,6 +184,7 @@ def compare(options, scene):
     last = max(int(row['tick']) for row in rows)
     end = min(scene['ticks'], last) - 6             # the game's table ends a little earlier or later
     wrong, far = [], []
+    wrong.extend(coverage(options, scene, rows, places, end))
     if last < 0.8 * scene['ticks']:
         wrong.append('the table ends at tick %d of %d' % (last, scene['ticks']))
     for who in (0, 1):
@@ -167,6 +203,8 @@ def compare(options, scene):
         if name == row['sequence'] and tick <= end:
             away = max(((float(row['x']) - X - x) ** 2 + (float(row['y']) - Y - y) ** 2) ** 0.5, abs(float(row['z']) - FLOOR - z))
             far.append((away, abs((float(row['yaw']) - yaw + 180) % 360 - 180), tick, name))
+    if not far:
+        wrong.append('no corresponding positions')
     place, turn = max(far, default=(0, 0, 0, '')), max(far, key=lambda one: one[1], default=(0, 0, 0, ''))
     if place[0] > FAR:
         wrong.append('%.1f units apart at tick %d (%s)' % (place[0], *place[2:]))
