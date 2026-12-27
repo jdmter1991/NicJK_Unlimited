@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // world.c -- world query functions
 
 #include "server.h"
+#include "game/bg_rots_body.h"
 #include <atomic>
 #include "qcommon/com_profile.h"
 #include "qcommon/q_jobs.h"
@@ -797,7 +798,20 @@ Ghoul2 Insert Start
 			}
 			else
 			{
-				re->G2API_CollisionDetect(G2Trace, *((CGhoul2Info_v *)touch->ghoul2), angles, touch->r.currentOrigin, sv.time, touch->s.number, clip->start, clip->end, touch->modelScale, G2VertSpaceServer, 0, clip->useLod, fRadius);
+				vec3_t bodyOrigin, bodyScale;
+				VectorCopy( touch->r.currentOrigin, bodyOrigin );
+				VectorCopy( touch->modelScale, bodyScale );
+				// The native fighter's snapshot carries body yaw and size.
+				// Preserve the rewound origin and touch only the query copies.
+				// Other games can use the same flag with a different meaning.
+				if ( ( touch->s.eFlags & EF_ROTS_COMBAT ) &&
+					( touch->s.eType == ET_PLAYER || touch->s.eType == ET_NPC ) &&
+					touch->s.NPC_class != CLASS_VEHICLE && Cvar_VariableString( "njkx" )[0] )
+				{
+					angles[YAW] = touch->s.apos.trBase[YAW];
+					BG_RotsTraceModel( touch->s.iModelScale, MINS_Z, bodyOrigin, bodyScale );
+				}
+				re->G2API_CollisionDetect(G2Trace, *((CGhoul2Info_v *)touch->ghoul2), angles, bodyOrigin, sv.time, touch->s.number, clip->start, clip->end, bodyScale, G2VertSpaceServer, 0, clip->useLod, fRadius);
 			}
 
 			tN = 0;

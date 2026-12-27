@@ -2025,6 +2025,9 @@ qboolean G_RotsSaberUpdate( gentity_t *self )
 	{
 		return qfalse;
 	}
+	// This path exits before WP_SaberPositionUpdate reaches its normal
+	// G_UpdateClientAnims call. Other players still hit this body's mesh.
+	G_RotsPose( self );
 	self->client->lastSaberStorageTime = 0;		// SaberUpdateSelf: never solid
 	if ( self->client->saberStoredIndex && self->client->saberStoredIndex != ENTITYNUM_NONE )
 	{
