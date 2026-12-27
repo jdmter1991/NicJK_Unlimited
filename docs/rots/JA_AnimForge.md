@@ -15,6 +15,17 @@ The full review includes 1,417 stock JA slots and nine NicJK additions. There ar
 5. Use **Pick full ROTS**, **Pick excerpt**, or **Keep JA**. Add a note before picking. One slot in one moveset has one active choice. A new pick for the same key replaces that choice. Clear removes only the current choice. Saved picks jump back to their destinations.
 6. **Export decisions** before closing, moving or updating the page. Import validates the source and stock fingerprints and merges choices. The browser may isolate storage for different local files. A proposal is not permission to install or publish an asset.
 
+## Browse, edit and combine moves
+
+ROTS clips are grouped by performer, with the destination character first. Each group has a star for a suggested starting point based on the earlier shortlist, the action name, the guard direction and preview availability. Suggestions are never saved automatically. Readable names use clip IDs and sequence metadata, including inferred labels for abbreviated names. Check the original ID below the full name when two variants look alike.
+
+- **Full moves & combos** shows complete attack, Force and grapple sources alongside gameplay recordings. **Recorded moves** isolates 133 single-action recordings. **Recorded combos** isolates 272 chains with multiple attack sequences. These are counts of recorded actions, not guaranteed hits. **Show all characters** widens the scope.
+- Ten characters have recorded attack chains. Human-rig variants share their source character. A moveset with no recording can use its uncut motions and browse other characters' chains. The 29 Grievous recordings are native-only. The other 376 recordings have both previews.
+- Replays sample the recorded animation phases at 60 Hz with per-transition blends. Segment buttons jump to the beginning of each step. Source IDs show when a character uses another character's motion. A sequence may leave an attack before its individual clip ends, as recorded. Use the ordinary clip list to inspect every frame. Root travel uses the recorded path on the source rig. Playback approximates the game's skeletal blending. It does not simulate hit detection, live opponent reactions, input branching, camera or gameplay logic.
+- **Edit anim** previews a full left/right mirror or a leg-only mirror on the two ROTS motion panes. Full mirror also reflects blade guides and travel. Legs-only edits anchor at the original hips. This option needs a left and right leg hierarchy. Vanilla remains the reference. Edits are proposals and never overwrite source assets.
+- **Favorite** stores the complete motion, JA slot, mirror option and timing. **Favorites** is shared across movesets. Choose **NicJK · Custom humanoid** or any target, then open Favorites. **Preview** recalls the original JA slot. **Use current slot** keeps the selected JA slot. Review, then use **Pick full ROTS** or **Pick replay**. Assigning the same target and slot replaces its prior pick. Favorites remain separate.
+- **Export decisions** includes favorites and assignments. Import checks the source and timing before merging. Keep the matching library and combos.json beside the picker when generating plans. An export is a review plan. It does not create a finished GLA or change the live game.
+
 ## Read the clocks
 
 The three panes loop independently. Each has a pause button, a position slider and a viewing multiplier. **Restart all** resets the three clocks. The large scrubber compares elapsed time, holding any shorter pane at its last frame. Slow playback for inspection affects the viewer only.
@@ -37,7 +48,9 @@ Use the existing ROTS conversion environment with NumPy. Prepare the decoded inv
 
 ```
 python -m rots_core.animforge EXTRACTED JA_BASE INVENTORY/clips.csv REVIEW OUTPUT --cache CACHE
+python -m rots_core.forge_combos INVENTORY/gameplay.csv RECORDINGS_DIR OUTPUT EXTRACTED CACHE
+python -m rots_core.animforge EXTRACTED JA_BASE INVENTORY/clips.csv REVIEW OUTPUT --part page
 python -m rots_core.forge_plans OUTPUT JA_AnimForge-picks.json PLANS
 ```
 
-The first command writes a local page and compressed resources. Its optional phases run in order with `--part rots`, `--part ja`, `--part motion`, `--part extra` and `--part page`. The second command validates the exported choices and writes a separate proposal file per chosen moveset. Keep generated output local. Only the implementation and synthetic tests belong in the source archive.
+The first command writes a local page and compressed resources. Its optional phases run in order with `--part rots`, `--part ja`, `--part motion`, `--part extra` and `--part page`. The two optional middle commands build replay data from local gameplay recordings and refresh the page. The final command validates the exported choices and writes a separate proposal file per chosen moveset. Keep generated output local. Only the implementation and synthetic tests belong in the source archive.

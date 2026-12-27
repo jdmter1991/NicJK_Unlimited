@@ -43,7 +43,13 @@ def plans(files, destinations, slots, sources):
                 raise ValueError("Inconsistent source timing")
             plan.update(path=source["path"], sha256=source["sha256"], first=0, last=choice["last"],
                         timing=choice["mode"], speed=raw / duration, duration_ms=duration,
-                        paired=source["paired"], source_binding=source["actor"])
+                        paired=source["paired"], source_binding=source.get("actor") or source["family"])
+            edit = choice.get("mirror","none")
+            if edit not in ("none","full","legs"):
+                raise ValueError("Invalid mirror edit")
+            plan["mirror"] = edit
+            if "parts" in source:
+                plan.update(recording=source["recording"], steps=source["parts"], moves=source["moves"])
         elif kind == "fitted":
             hits = [c for c in slot["picks"] if c["id"] == choice["id"] and
                     c["sha"] == choice["packedSha256"] and c["path"] == choice["path"] and
@@ -69,7 +75,16 @@ def main():
     for slot in slots:
         slot["fingerprint"] = sha((args.library/"ForgeData"/(slot["key"] + ".js")).read_bytes())
     destinations = ["rots_humanoid_" + ("obiwan" if s == "obi" else s) for s in ja.MOVES["sets"]]
-    result = plans(read(args.decisions), destinations, slots, read(args.library/"originals.json"))
+    destinations.append("nicjk_humanoid")
+    sources = read(args.library/"originals.json")
+    if (args.library/"combos.json").is_file():
+        replays = read(args.library/"combos.json")
+        hashes = {s["path"]:s["sha256"] for s in sources}
+        for replay in replays:
+            if any(hashes.get(p["path"]) != p["sha256"] for p in replay["parts"]):
+                raise ValueError("Replay source changed")
+        sources.extend(replays)
+    result = plans(read(args.decisions), destinations, slots, sources)
     args.output.mkdir(exist_ok=True, parents=True)
     for target, plan in result.items():
         (args.output/(target + ".json")).write_text(as_json(plan), encoding="utf-8")

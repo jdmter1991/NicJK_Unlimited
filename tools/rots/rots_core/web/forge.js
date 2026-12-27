@@ -96,9 +96,88 @@ function fit(){
  for(const p of panes)Object.assign(p.view,{turn:angle,lift:.12,centre:[0,-4,(lo+hi)/2],far});
  render();
 }
+// Interpolate rotations on the short arc and anchor skinning matrices at bind joints.
+function rotation(m,i){
+ const a=m[i],b=m[i+5],c=m[i+10],t=a+b+c;
+ let q;
+ if(t>0)q=[m[i+9]-m[i+6],m[i+2]-m[i+8],m[i+4]-m[i+1],1+t];
+ else if(a>b&&a>c)q=[1+a-b-c,m[i+1]+m[i+4],m[i+2]+m[i+8],m[i+9]-m[i+6]];
+ else if(b>c)q=[m[i+1]+m[i+4],1-a+b-c,m[i+6]+m[i+9],m[i+2]-m[i+8]];
+ else q=[m[i+2]+m[i+8],m[i+6]+m[i+9],1-a-b+c,m[i+4]-m[i+1]];
+ const n=Math.hypot(...q)||1;
+ return q.map(v=>v/n);
+}
+function blendPose(out,k,a,i,b,j,t,joints,bone){
+ if(t<=0||t>=1){
+  const m=t<=0?a:b,at=t<=0?i:j;
+  for(let n=0;n<12;n++)out[k+n]=m[at+n];
+  return;
+ }
+ const u=rotation(a,i),v=rotation(b,j),sign=u.reduce((s,x,n)=>s+x*v[n],0)<0?-1:1;
+ const q=u.map((x,n)=>x*(1-t)+v[n]*t*sign),length=Math.hypot(...q);
+ const [x,y,z,w]=q.map(r=>r/length);
+ const r=[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)];
+ for(let row=0;row<3;row++){
+  const n=4*row;
+  let p=a[i+n+3]*(1-t)+b[j+n+3]*t;
+  for(let col=0;col<3;col++){
+   const h=n+col,d=r[3*row+col];
+   if(joints)p+=(a[i+h]*(1-t)+b[j+h]*t-d)*joints[3*bone+col];
+   out[k+h]=d;
+  }
+  out[k+n+3]=p;
+ }
+}
+async function replayMotion(rec,native,joints){
+ const inputs=await Promise.all(rec.parts.map(p=>{
+  const c=sourceMap.get(p.path);
+  return asset(native?p.native:c.mapped).then(unpack);
+ }));
+ const header=structuredClone(inputs[0].header),out={header};
+ header.name=rec.clip;header.frames=rec.frames;header.seconds=rec.seconds;
+ for(const key of Object.keys(header.arrays)){
+  if(key==="way"||!inputs.every(data=>data[key])){
+   delete header.arrays[key];continue;
+  }
+  const bones=key==="matrices"?header.arrays[key].shape[1]:1,stride=bones*12;
+  const buf=out[key]=new Float32Array(rec.frames*stride);
+  header.arrays[key].shape[0]=rec.frames;
+  let at=0;
+  for(const [index,part] of rec.parts.entries()){
+   const data=inputs[index],m=data[key],base=at-stride;
+   if(m.length!==stride*data.header.frames)throw Error("Incompatible replay track "+key);
+   for(const [frame,weight] of part.samples){
+    const f=Math.floor(frame),g=Math.min(f+1,data.header.frames-1);
+    for(let b=0;b<bones;b++){
+     const n=12*b,pivot=key==="matrices"?joints:null;
+     blendPose(buf,at+n,m,f*stride+n,m,g*stride+n,frame-f,pivot,b);
+     if(base>=0&&weight<1)blendPose(buf,at+n,buf,base+n,buf,at+n,weight,pivot,b);
+    }
+    at+=stride;
+   }
+  }
+  if(at!==buf.length||!buf.every(Number.isFinite))throw Error("Invalid replay "+key);
+ }
+ if(native){
+  // Project the recorded trajectory into the initial facing, in JA units.
+  const [,,x0,y0,z0,fx,fz]=rec.parts[0].samples[0];
+  const way=out.way=new Float32Array(12*rec.frames);
+  let i=0;
+  for(const p of rec.parts)for(const [,,x,y,z,u,v] of p.samples){
+   const angle=Math.atan2(fx*v-fz*u,fx*u+fz*v),a=Math.cos(angle),b=Math.sin(angle);
+   way.set([a,-b,0,-.858*((x-x0)*fz-(z-z0)*fx),b,a,0,-.858*((x-x0)*fx+(z-z0)*fz),0,0,1,.858*(y-y0)],i);
+   i+=12;
+  }
+ }
+ return out;
+}
 async function prepare(bodyKey,clipKey,native){
- const [model,clip,standard]=await Promise.all([asset(bodyKey),asset(clipKey).then(unpack),native?null:asset("ja_kyle")]);
+ const edited=native||clipKey===original?.mapped;
+ const edit=$("edit").value;
+ const rec=original?.moves&&clipKey===original.path?original:null;
+ const [model,standard]=await Promise.all([asset(bodyKey),native?null:asset("ja_kyle")]);
  const body=await unpack(model.body),blades=[];
+ const clip=rec?await replayMotion(rec,native,body.joints):await unpack(await asset(clipKey));
  if(!native){
   const count=clip.header.frames,stride=clip.header.arrays.matrices.shape[1]*12;
   const data=new Float32Array(count*(stride+12));
@@ -108,19 +187,21 @@ async function prepare(bodyKey,clipKey,native){
   }
   clip.matrices=data;clip.header.arrays.matrices.shape[1]++;
   blades.push([clip.emitter,40]);
-  const converted=clipKey===original.mapped;
+  const converted=edited;
   if(clip.offhand&&(converted||$("style").value==="Dual"||selected.styles.join("")==="Dual"||selected.style==="Dual"))blades.push([clip.offhand,40]);
   if(!converted&&(selected.style==="Staff"||selected.styles.join("")==="Staff"||($("style").value==="Staff"&&selected.styles.includes("Staff"))))blades.push([clip.weapon,-40]);
  }else{
   for(const k of Object.keys(clip))if(/^blade\d+$/.test(k))blades.push([clip[k],40]);
  }
  if(body.header.bones.length!==clip.header.arrays.matrices.shape[1])throw Error("Body and motion disagree");
+ if(edited)reflectPose(body,clip,edit);
  return {body,bodyKey,clip,blades,pictures:(standard||model).pictures};
 }
 function activeTake(){return selected?.picks.find(x=>x.key===$("take").value)}
 function flowTime(slot=selected){return (slot.flow||[slot]).reduce((sum,v)=>sum+v.ms,0)/1000}
 function fullDuration(){return Math.max(1/60,original.seconds)}
 function timing(){
+ markFavorite();
  if(!selected||!original)return;
  const speed=Number($("speed").value);
  if(!Number.isFinite(speed)||speed<.05||speed>4){set("effective","Use 0.05× to 4×. The previous timing is still active.");return;}
@@ -157,6 +238,15 @@ function render(){
   v.draw();p.bar.style.width=f*100+"%";p.slider.value=f;
   p.counter.textContent=stage+(1+Math.round(frame*(count-1)))+" / "+count;
   p.clock.textContent=format(p.elapsed)+" / "+format(p.duration);
+ }
+ if(original.moves){
+  const tick=Math.round(panes[2].elapsed/span*(original.frames-1));
+  let found=false;
+  for(const btn of $("segments").children){
+   const on=!found&&tick<Number(btn.dataset.end);
+   if(on!==btn.classList.contains("current"))btn.classList.toggle("current",on);
+   if(on)found=true;
+  }
  }
  $("scrub").value=Math.min(1,now/total);set("readout",format(now)+" / "+format(total));
 }
@@ -196,15 +286,18 @@ function updateLayout(){
 function decision(){
  if(!selected)return;
  const rec=decisions[identity()];
- set("decision",rec?(rec.kind==="stock"?"Keep JA":rec.kind==="full"?rec.path+" · "+rec.rate.toFixed(3)+"×":"Fitted · "+rec.source)+(rec.note?" · "+rec.note:""):"Undecided");
+ set("decision",rec?(rec.kind==="stock"?"Keep JA":rec.kind==="full"?(mirrors[rec.mirror||"none"]+" · ")+(sourceMap.get(rec.path)?.fullName||rec.path)+" · "+rec.rate.toFixed(3)+"×":"Fitted · "+rec.source)+(rec.note?" · "+rec.note:""):"Undecided");
  set("review","Saved picks · "+Object.keys(decisions).length);
 }
 function fail(err){set("notice",err.message||String(err));console.error(err)}
 async function show(){
- const token=++epoch;ready=false;
+ const token=++epoch;ready=false;markFavorite();
  $("choose").disabled=$("fitted").disabled=$("keep").disabled=true;
  if(!selected){set("notice","No matching JA slots.");return}
  take=activeTake();original=sourceMap.get($("source").value);
+ sourceSummary();timelineBar();
+ if(original?.moves||$("edit").value!=="none")$("middle").value="full";
+ set("choose",original?.moves?"Pick replay":"Pick full ROTS");
  $("stage").classList.toggle("empty",!original);
  $("duo").disabled=!original;
  if(!original){
@@ -237,9 +330,9 @@ async function show(){
   $("stock").querySelector(".cap").textContent=selected.nicjk?"A   /   NicJK extension":"A   /   Vanilla JA";
   set("why",selected.reason||"No fitted passage here. Compare the entire original directly with the JA target.");
   set("trace",take?"Earlier excerpt only · "+take.role+" · source ticks "+take.first+"–"+take.last+" · "+(original.path===take.path?"Same source in the full pane":"Different full source selected"):"");
-  set("meta",original.actor+" · "+original.frames+" ticks · "+original.tags+" · "+original.path+(original.paired?" · paired role":""));
+  set("meta",original.moves?original.tags+" · "+original.frames+" ticks":original.actor+" · "+original.frames+" ticks · "+original.tags+" · "+original.path+(original.paired?" · paired role":""));
   set("notice",!middle?($("middle").value==="fit"?"No earlier fitted passage for this slot.":"This source has no full JA conversion yet. Compare the uncut source with vanilla JA."):"");$("choose").disabled=$("keep").disabled=false;$("fitted").disabled=!take||$("middle").value!=="fit";
-  timing();ready=true;rewind();fit();decision();
+  timing();ready=true;markFavorite();rewind();fit();decision();
  }catch(e){if(token===epoch)fail(e)}
 }
 // A measured playback skeleton can be shared by unrelated characters.
@@ -253,17 +346,189 @@ function character(){
 }
 function belongs(c,actor=character()){
  if(!c)return false;
+ if(c.moves)return c.family===actor;
  const prefix=c.clip.toLowerCase().replace(/^rv_/,"").split("_")[0];
  if(prefix!==actor&&!(actor==="oldobi"&&prefix==="obiold"))return false;
  // A grapple file can be named for the attacker while animating the victim.
  return c.folder!=="grapple"||(rigs[actor]||actor).split(" ").includes(c.actor);
 }
-function inScope(c){return $("everyone").checked||belongs(c)}
+function inScope(c){return $("set").value==="nicjk_humanoid"||$("everyone").checked||belongs(c)}
+// Names are browsing aids. Keep the exact resource path as the option value.
+const cast={
+ anakin:"Anakin Skywalker",obi:"Obi-Wan Kenobi",oldobi:"Obi-Wan Kenobi (Old)",
+ dooku:"Count Dooku",mace:"Mace Windu",cin:"Cin Drallig",vader:"Darth Vader",
+ serra:"Serra Keto",yoda:"Yoda",grievous:"General Grievous",palpatine:"Chancellor Palpatine",
+ jedik:"Jedi Knight",jedis:"Jedi Sentinel",jedip:"Jedi Padawan",jedib:"Jedi Brute",
+ gbguard:"Grievous Bodyguard",bdroid:"Battle Droid",sbdroid:"Super Battle Droid",
+ ddroid:"Destroyer Droid",gpdroid:"Grapple Droid",crdroid:"Crab Droid",bzd:"Buzz Droid",
+ ctroop:"Clone Trooper",assassin:"Clone Assassin",r2d2:"R2-D2",c3p0:"C-3PO",airbd:"Air Battle Droid",
+ airblaze:"Airborne Clone",cwalker:"Clone Walker",clncom:"Clone Commander",nbrute:"Neimoidian Brute",
+ nguard:"Neimoidian Guard",nscout:"Neimoidian Scout",nemaid:"Neimoidian Aide",
+ wat:"Wat Tambor",runeh:"Rune Haako",test:"Test motions",gb:"Paired moves",gr:"Paired moves"
+};
+const words={
+ atmpt:"Attempt",sfo:"Opening Attack",sfl:"Linking Attack",sfe:"Finishing Attack",bfo:"Back Opening Attack",
+ altfo:"Alternate Opening Attack",altso:"Alternate Opening Attack",rtosso:"Running Opening Attack",leftslash:"Left Slash",rightslash:"Right Slash",forcepull:"Force Pull",hitnoimpale:"Hit Without Impale",
+ frcstalkf:"Force Walk Forward",stalkidle:"Combat Idle",jumpreact:"Jump Reaction",jumpu:"Jump Up",
+ atk:"Attack",att:"Attack",atkdf:"Attack Deflection",nav:"Movement",alt:"Alternate",frc:"Force",
+ altidle:"Alternate Idle",combatidle:"Combat Idle",frcrun:"Force Run",stalk:"Combat Walk",
+ altdodge:"Alternate Dodge",altjump:"Alternate Jump",rjump:"Running Jump",altstalk:"Alternate Combat Walk",
+ frcstalk:"Force Walk",altfrcstalk:"Alternate Force Walk",altblock:"Alternate Block",
+ blockshunt:"Block Shunt",altblockshunt:"Alternate Block Shunt",blore:"Block Reaction",
+ altblore:"Alternate Block Reaction",blastdef:"Blaster Deflection",hitre:"Hit Reaction",
+ althitre:"Alternate Hit Reaction",kd:"Knockdown",lnch:"Launch",frcpush:"Force Push",
+ frcgrab:"Force Grab",saberlock:"Saber Lock",sbrlck:"Saber Lock",sbrthr:"Saber Throw",
+ sbrthrw:"Saber Throw",saberthrow:"Saber Throw",frcsweep:"Force Sweep",frcrush:"Force Rush",
+ l:"Left",r:"Right",f:"Forward",b:"Back",hi:"High",lo:"Low",lowr:"Low Right",lowl:"Low Left",
+ trns:"Transition",meshanim:"Facial Animation",ck:"Cloak",gb:"Grapple B",gr:"Grapple R",
+ in:"Start",out:"End",inair:"In Air",ongroundidle:"On Ground Idle",grnd:"Ground",ltn:"Lightning",
+ jumpbeg:"Jump Start",jumpmid:"Jump Airborne",jumpend:"Jump Landing",backflip:"Back Flip",
+ shieldup:"Shield Up",shielddown:"Shield Down",armcutstab:"Arm Cut and Stab",armcutstb:"Arm Cut and Stab",
+ jumpkick:"Jump Kick",flipkick:"Flip Kick",jumpatk:"Jump Attack",jumpcrescent:"Jump Crescent",
+ altjumpcrescent:"Alternate Jump Crescent",combat:"Combat",idle:"Idle",loop:"Loop",
+ fo:"Opening Attack",so:"Opening Attack",sso:"Opening Attack",fl:"Linking Attack",sl:"Linking Attack",
+ ssl:"Linking Attack",fe:"Finishing Attack",se:"Finishing Attack",sse:"Finishing Attack",
+ gfe:"Finishing Attack",gse:"Finishing Attack",gf:"Ground Finisher",altgf:"Alternate Ground Finisher"
+};
+function readable(t){
+ const [,base,n]=t.toLowerCase().match(/^(.*?)(\d*)$/);
+ const direction=base.match(/^((?:alt)?(?:frc)?(?:stalk|dodge|strafe|idle|walk|run)|airdodge)([flrb])$/);
+ const value=words[base]||(direction?readable(direction[1])+" "+words[direction[2]]:
+  base==="v"&&n?"Variant":base.charAt(0).toUpperCase()+base.slice(1));
+ return (value+(n?" "+n:"")).trim();
+}
+function describe(c){
+ let id=c.clip.toLowerCase().replace(/^rv_/,""),[lead,...parts]=id.split("_").filter(Boolean);
+ if(lead==="obiold")lead="oldobi";
+ const role=c.folder==="grapple"&&!belongs(c,lead);
+ const body=Object.keys(rigs).find(k=>rigs[k].split(" ").includes(c.actor))||c.actor;
+ c.family=role?body:lead;
+ c.performer=cast[c.family]||readable(c.family);
+ if(role)c.performer+=" (Partner)";
+ const cloak=parts.at(-1)==="ck";
+ if(cloak)parts.pop();
+ const kind=parts[0];
+ let name=parts.map(readable).join(" ");
+ if(kind==="nav"&&parts.length>1)name=parts.slice(1).map(readable).join(" ");
+ if(kind==="atk"&&parts.length>1){
+  const code=parts[1];
+  const seq=c.sequences.split(" | ").find(x=>x.toLowerCase().startsWith(code+"_")&&!/_GU$/.test(x));
+  if(seq&&/^(?:s?[fs][ole]|g[fs]e)\d*$/.test(code)){
+   const detail=seq.slice(code.length+1).replace(/([a-z])([A-Z])/g,"$1 $2").split(/[ _]+/).map(readable).join(" ");
+   name=readable(code)+" · "+detail;
+  }else if(/Attack/.test(readable(code)))name=parts.slice(1).map(readable).join(" ");
+ }
+ if(kind==="nav"&&parts[1]==="idle"&&parts[2]==="combat")name="Combat Idle";
+ c.motion=(name||"Motion")+(cloak?" (Cloak)":"");
+ c.fullName=c.performer+" · "+c.motion;
+}
+const fullGroup="Full moves & combos",comboGroup="Recorded combos",singleGroup="Recorded moves";
+const recordings=db.combos||[];
+function indexLibrary(){
+ for(const c of db.sources){
+  c.groups=sourceType(c);describe(c);
+  if(c.groups.includes("Attacks")||c.groups.includes("Force")||c.groups.includes("Grapples"))c.groups.push(fullGroup);
+ }
+ for(const r of recordings){
+  const clips=r.parts.map(p=>sourceMap.get(p.path));
+  if(!clips.every((c,i)=>c&&c.sha256===r.parts[i].sha256))throw Error("Recording source mismatch");
+  r.actor=r.family;r.performer=cast[r.family]||readable(r.family);
+  r.groups=[fullGroup,r.moves.length>1?comboGroup:singleGroup];
+  r.folder="Recordings";r.sequences=r.clip;
+  r.key=r.path;r.mapped=clips.every(c=>c.mapped)?r.path:undefined;
+  r.tags="Recorded at 60 Hz · "+r.recording;
+  r.steps=r.parts.map((p,i)=>({name:clips[i].motion,clip:clips[i].clip,sequence:p.sequence,count:p.samples.length}));
+  r.motion=(r.moves.length>1?"Combo ×"+r.moves.length:"Gameplay")+" · "+r.moves.map(s=>s.replace(/([a-z])([A-Z])/g,"$1 $2").split(/[ _]+/).map(readable).join(" ")).join(" → ");
+  r.fullName=r.performer+" · "+r.motion;
+  sourceMap.set(r.path,r);
+ }
+ for(const c of sourceMap.values())c.search=[c.fullName,c.clip,c.folder,c.path,c.actor,c.bound_bodies,c.sequences,c.tags,c.roles,c.steps?.map(t=>t.clip).join(" ")].join(" ").toLowerCase();
+}
+function timelineBar(){
+ const box=$("segments");
+ box.replaceChildren();box.hidden=!original?.steps;
+ if(box.hidden)return;
+ const rec=original;
+ let tick=0;
+ for(const step of rec.steps){
+  const first=tick;
+  const btn=document.createElement("button");
+  btn.textContent=step.name;
+  btn.title=step.sequence+" · "+step.clip+" · "+step.count+" ticks";
+  btn.onclick=()=>{
+   if(!ready||original!==rec)return;
+   play(false);
+   now=span*first/(rec.frames-1);
+   for(const p of panes)p.elapsed=Math.min(p.duration,now);
+   render();
+  };
+  tick+=step.count;btn.dataset.end=tick;box.append(btn);
+ }
+}
+let suggestion=null;
+const byName=new Intl.Collator("en",{numeric:true,sensitivity:"base"});
+function rankSource(c,filter,actor,pick){
+ const ideal={Stances:/_nav_(idle_combat|combatidle|idle)$/,Idles:/_nav_(idle|altidle|idle_combat)$/,
+  Runs:/_nav_run(_loop)?$/,Walks:/_nav_walk$/,Jumps:/_nav_jump_in$/,Landings:/_nav_jump_out$/,
+  Airborne:/_nav_jump_middle$/,Strafes:/_nav_stalkl$/}[filter];
+ const own=belongs(c,actor),known=filter==="Attacks"&&c.path===pick?.path;
+ const dir=selected?.name.match(/_(TR|TL|BR|BL|T_|_R|_L)$/)?.[1];
+ const side={TR:"r",TL:"l",BR:"lowr",BL:"lowl",T_:"hi",_R:"r",_L:"l"}[dir]||"hi";
+ const guard=["Blocks","Parries and counters"].includes(filter)&&c.clip.endsWith("_"+side);
+ const match=guard||ideal?.test(c.clip);
+ const reason=c.moves?"Recorded gameplay":known?"Earlier shortlist":match?"Motion name match":filter?"Category match":"Browsing suggestion";
+ const score=(own?1000:0)+(known?500:0)+(match?120:0)+(c.mapped?40:0)+(c.actor===actor?10:0)+(c.moves?80+Math.min(4,c.moves.length)*6+(/^(FO|SO|SFO|SSO)_/.test(c.moves[0])?24:0):0)
+  +(/_atk_/.test(c.clip)&&filter==="Attacks"?12:0)+(/opening/.test(c.roles)?6:0)
+  -(/_alt|_ck$/.test(c.clip)?3:0)-(c.paired?5:0);
+ return {c,score,reason};
+}
 function populateSources(path){
  const q=$("query").value.toLowerCase().trim().split(/\s+/),owner=$("owner").value;
- const found=db.sources.filter(c=>inScope(c)&&(!$("convertedOnly").checked||c.mapped)&&(!$("sourceType").value||c.groups.includes($("sourceType").value))&&(!owner||c.folder===owner)&&q.every(w=>c.search.includes(w)));
- options("source",found.map(c=>[c.path,c.clip+" · "+c.folder+" · "+format(c.seconds)+(c.mapped?" · JA":"")]),path);
- set("sourceCount",found.length+" / "+db.sources.length);
+ const filter=$("sourceType").value,actor=character(),pick=activeTake();
+ const pool=filter===fullGroup?[...sourceMap.values()]:[singleGroup,comboGroup].includes(filter)?recordings:db.sources;
+ const found=pool.filter(c=>inScope(c)&&(!$("convertedOnly").checked||c.mapped)&&(!filter||c.groups.includes(filter))&&(!owner||c.folder===owner)&&q.every(w=>c.search.includes(w)));
+ const buckets=new Map();
+ for(const c of found){
+  if(!buckets.has(c.performer))buckets.set(c.performer,[]);
+  buckets.get(c.performer).push(rankSource(c,filter,actor,pick));
+ }
+ const groups=[...buckets].sort(([a],[b])=>Number(b===cast[actor])-Number(a===cast[actor])||byName.compare(a,b));
+ const list=$("source"),fragment=document.createDocumentFragment();
+ suggestion=null;
+ for(const [name,items] of groups){
+  const best=items.reduce((a,b)=>a.score>=b.score?a:b);
+  if(!suggestion||best.score>suggestion.score)suggestion=best;
+  items.sort((a,b)=>Number(b===best)-Number(a===best)||byName.compare(a.c.motion,b.c.motion)||byName.compare(a.c.clip,b.c.clip));
+  const group=document.createElement("optgroup");
+  group.label=name+" · "+items.length;
+  for(const item of items){
+   const c=item.c;
+   const option=new Option((item===best?"★ ":"")+c.motion+(c.moves?"":" · "+c.clip)+" · "+format(c.seconds)+(c.mapped?" · JA":""),c.path);
+   option.title=c.fullName+" · "+c.path;
+   group.append(option);
+  }
+  fragment.append(group);
+ }
+ list.replaceChildren(fragment);
+ if(path&&found.some(c=>c.path===path))list.value=path;
+ else preferSource();
+ set("sourceCount",found.length+" / "+pool.length);
+}
+function preferSource(){
+ if(suggestion)$("source").value=suggestion.c.path;
+}
+function sourceSummary(){
+ const path=$("source").value,c=sourceMap.get(path);
+ $("sourceInfo").hidden=!c;
+ if(!c)return;
+ const active=suggestion?.c===c;
+ set("fullName",c.fullName);
+ set("clipId",c.moves?c.steps.map(t=>t.clip).join(" → "):c.clip);
+ $("source").title=c.fullName+" · "+c.path;
+ $("suggest").disabled=!suggestion||active;
+ set("suggest",active?"★ Suggested":"★ Preview suggestion");
+ set("basis",active?suggestion.reason:suggestion?.c.fullName||"");
+ $("suggest").title=suggestion?suggestion.c.fullName+" · "+suggestion.reason:"";
 }
 function follow(){
  if(!selected)return;
@@ -275,9 +540,10 @@ function follow(){
 }
 function goSlot(restore=true,keepAction=false){
  selected=slotMap.get($("slot").value);
- if(!selected){ready=false;set("matches","· 0");epoch++;set("notice","No matching JA slots. Try All actions and All JA slots.");for(const b of ["choose","fitted","keep","undo"])$(b).disabled=true;return}
+ if(!selected){$("sourceInfo").hidden=true;ready=false;markFavorite();set("matches","· 0");epoch++;set("notice","No matching JA slots. Try All actions and All JA slots.");for(const b of ["choose","fitted","keep","undo"])$(b).disabled=true;return}
  $("undo").disabled=false;
  const rec=restore&&decisions[identity()];
+ if(!$("pin").checked)$("edit").value=rec?.kind==="full"&&inScope(sourceMap.get(rec.path))?rec.mirror||"none":"none";
  options("take",selected.picks.length?selected.picks.map((p,i)=>[p.key,(i+1)+" · "+p.source+"  ["+p.first+"–"+p.last+"]"]):[["","No fitted passage"]],rec?.pickKey);
  $("take").disabled=$("pair").disabled=!selected.picks.length;
  $("note").value=rec?.note||"";
@@ -285,10 +551,10 @@ function goSlot(restore=true,keepAction=false){
  if(rec?.kind==="full")$("middle").value="full";
  if(!rec&&!$("pin").checked){$("mode").value="raw";$("rate").value=$("speed").value=1;}
  if($("pin").checked&&$("source").value){
-  // Keep the user's audition in place when changing the destination.
+  populateSources($("source").value);
  }else if(rec?.kind==="full"&&inScope(sourceMap.get(rec.path))){
   $("mode").value=rec.mode;$("rate").value=$("speed").value=rec.adjust;
-  $("owner").value="";$("query").value="";$("sourceType").value="";$("convertedOnly").checked=false;populateSources(rec.path);
+  $("owner").value="";$("query").value="";$("sourceType").value="";$("convertedOnly").checked=false;if(sourceMap.get(rec.path)?.moves)$("sourceType").value=fullGroup;populateSources(rec.path);
  }else if(rec?.kind==="fitted"&&activeTake()&&inScope(sourceMap.get(activeTake().path)))follow();
  else if(keepAction){populateSources();preferSource()}
  else matchAction();
@@ -354,15 +620,6 @@ function matchAction(){
  if(!$("source").options.length){$("owner").value="";populateSources()}
  preferSource();
 }
-function preferSource(){
- const filter=$("sourceType").value,pick=activeTake(),actor=character();
- const candidates=Array.from($("source").options,opt=>sourceMap.get(opt.value));
- const ideal={Stances:/_nav_(idle_combat|combatidle|idle)$/,Idles:/_nav_(idle|altidle|idle_combat)$/,Runs:/_nav_run(_loop)?$/,Walks:/_nav_walk$/,Jumps:/_nav_jump_in$/,Blocks:/_block_hi$/,Strafes:/_nav_stalkl$/}[filter];
- const score=c=>(belongs(c,actor)?100:0)+(c.actor===actor?5:0)+(ideal?.test(c.clip)?20:0)+(c.mapped?10:0);
- const preferred=(filter==="Attacks"&&candidates.find(c=>c.path===pick?.path))||
-  candidates.reduce((best,c)=>!best||score(c)>score(best)?c:best,null);
- if(preferred)$("source").value=preferred.path;
-}
 function related(){
  if(!selected)return;
  matchAction();show();
@@ -373,7 +630,7 @@ function targets(wanted){
  let available=db.slots.filter(s=>applicable(s)&&(!group||s.groups.includes(group))&&
    (s.name+" "+s.description+" "+s.label+" "+s.groups.join(" ")).toLowerCase().includes(q));
  set("matches","· "+available.length);
- options("slot",available.map(s=>[s.name,s.name+" · "+(s.frames===1?"hold":format(s.ms/1000))]),wanted);
+ options("slot",available.map(s=>[s.name,s.label+" · "+s.name+" · "+(s.frames===1?"hold":format(s.ms/1000))]),wanted);
  goSlot();
 }
 function bump(id,n,callback){
@@ -390,7 +647,7 @@ function choose(kind){
  if(kind==="full"){
   const adjust=Number($("speed").value);
   if(!Number.isFinite(adjust)||adjust<.05||adjust>4){set("notice","Choose a multiplier from 0.05 to 4.");return}
-  Object.assign(record,{path:original.path,sha256:original.sha256,source:original.clip,first:0,last:original.frames-1,mode:$("mode").value,adjust,rate,durationMs:span*1000});
+  Object.assign(record,{mirror:$("edit").value,path:original.path,sha256:original.sha256,source:original.clip,first:0,last:original.frames-1,mode:$("mode").value,adjust,rate,durationMs:span*1000});
  }else if(kind==="fitted"){
   if(!take)return;
   Object.assign(record,{pickKey:take.key,id:take.id,path:take.path,source:take.source,packedSha256:take.sha,first:take.first,last:take.last,durationMs:selected.ms});
@@ -404,7 +661,7 @@ function validate(obj){
   if(!s||r.fingerprint!==s.fingerprint||!db.sets.includes(r.target)||k!==r.target+"/"+s.name||r.jaMs!==s.ms||typeof r.note!=="string")throw Error("Invalid destination or JA clock");
   if(r.kind==="full"){
    const c=sourceMap.get(r.path);
-   if(!c||r.source!==c.clip||c.sha256!==r.sha256||r.first!==0||r.last!==c.frames-1||!["ja","flow","raw"].includes(r.mode)||!Number.isFinite(r.adjust)||r.adjust<.05||r.adjust>4)throw Error("Source or speed changed");
+   if(!Object.hasOwn(mirrors,r.mirror??"none")||!c||r.source!==c.clip||c.sha256!==r.sha256||r.first!==0||r.last!==c.frames-1||!["ja","flow","raw"].includes(r.mode)||!Number.isFinite(r.adjust)||r.adjust<.05||r.adjust>4)throw Error("Source or speed changed");
    const raw=Math.max(1/60,c.seconds),speed=r.adjust*(r.mode==="ja"?raw*1000/s.ms:r.mode==="flow"?raw/flowTime(s):1);
    if(!Number.isFinite(r.rate)||!Number.isFinite(r.durationMs)||Math.abs(r.rate-speed)>1e-8||Math.abs(r.durationMs-raw*1000/speed)>.001)throw Error("Timing changed");
   }else if(r.kind==="fitted"){
@@ -417,8 +674,9 @@ function shelf(){
  const list=$("saved");list.replaceChildren();
  for(const r of Object.values(decisions)){
   const b=document.createElement("button");
-  b.textContent=r.target+" · "+r.slot+" → "+(r.source||"Keep JA");
+  b.textContent=r.target+" · "+r.slot+" → "+((r.mirror&&r.mirror!=="none"?mirrors[r.mirror]+" · ":"")+(r.source||"Keep JA"));
   b.onclick=()=>{$("pin").checked=false;$("set").value=r.target;
+   $("everyone").disabled=r.target==="nicjk_humanoid";$("everyone").checked=$("everyone").disabled;
    if(r.path&&!belongs(sourceMap.get(r.path)))$("everyone").checked=true;
    $("style").value="All";$("group").value="";$("find").value="";targets(r.slot);scrollTo(0,0)};
   list.append(b);
@@ -433,17 +691,150 @@ function step(n){
  for(const p of panes)p.elapsed=Math.min(p.duration,Math.max(0,p.elapsed+delta));
  now=Math.min(total,Math.max(0,now+delta));render();
 }
+const favKey=storage+":favorites";
+let favorites=[];
+const mirrors={none:"Original",full:"Mirror full animation",legs:"Mirror legs only"};
+function favId(r){return JSON.stringify([r.slot,r.path,r.mirror||"none",r.mode,r.adjust])}
+function favNow(){
+ return {slot:selected?.name,path:original?.path,mirror:$("edit").value,mode:$("mode").value,adjust:Number($("speed").value)};
+}
+function markFavorite(){
+ const active=favorites.some(r=>favId(r)===favId(favNow()));
+ set("heart",active?"♥ Favorited":"♡ Favorite");
+ $("heart").classList.toggle("loved",active);
+ $("heart").disabled=!ready||!original;
+ set("favorites","Favorites · "+favorites.length);
+}
+function checkedFavorites(list){
+ if(!Array.isArray(list))throw Error("Invalid favorites list");
+ for(const r of list){
+  const c=sourceMap.get(r.path);
+  if(!c||c.sha256!==r.sha256||!slotMap.has(r.slot)||!Object.hasOwn(mirrors,r.mirror)||
+   !["raw","ja","flow"].includes(r.mode)||!Number.isFinite(r.adjust)||r.adjust<.05||r.adjust>4)throw Error("Unknown favorite or invalid speed");
+ }
+ return list;
+}
+function previewFavorite(r,useCurrent){
+ const c=sourceMap.get(r.path);
+ $("pin").checked=false;
+ if(!useCurrent||!selected){
+  $("style").value="All";$("group").value="";$("find").value="";targets(r.slot);
+ }
+ $("everyone").checked=!belongs(c);
+ $("convertedOnly").checked=false;$("query").value=$("owner").value="";
+ $("sourceType").value=c.moves?fullGroup:"";
+ populateSources(c.path);
+ $("mode").value=r.mode;$("rate").value=$("speed").value=r.adjust;$("edit").value=r.mirror;
+ $("middle").value="full";
+ $("favPanel").open=false;
+ show();scrollTo(0,0);
+}
+function favoriteList(){
+ markFavorite();
+ const list=$("favList");list.replaceChildren();
+ const sorted=[...favorites].sort((a,b)=>byName.compare(sourceMap.get(a.path).fullName,sourceMap.get(b.path).fullName));
+ for(const r of sorted){
+  const c=sourceMap.get(r.path),row=document.createElement("div"),title=document.createElement("div");
+  row.className="row favRow";title.className="grow";title.textContent=c.fullName;
+  const detail=document.createElement("small");
+  detail.textContent=r.slot+" · "+mirrors[r.mirror]+" · "+({raw:"ROTS",ja:"JA cut",flow:"JA flow"})[r.mode]+" × "+r.adjust;
+  title.append(document.createElement("br"),detail);row.append(title);
+  for(const [label,action] of [["Preview",()=>previewFavorite(r,false)],["Use current slot",()=>previewFavorite(r,true)],["Remove",()=>{favorites=favorites.filter(x=>x!==r);saveFavorites()}]]){
+   const b=document.createElement("button");b.textContent=label;b.onclick=action;row.append(b);
+  }
+  list.append(row);
+ }
+ if(!sorted.length)list.textContent="Choose Favorite beside a ROTS clip to add it here.";
+}
+function saveFavorites(){
+ favoriteList();
+ try{localStorage.setItem(favKey,JSON.stringify(favorites))}catch(e){set("notice","Export decisions to retain favorites.")}
+}
+function favoriteControls(){
+ try{favorites=checkedFavorites(JSON.parse(localStorage.getItem(favKey)||"[]"))}catch(e){set("notice","Could not restore favorites.")}
+ $("favorites").onclick=()=>{$("favPanel").open=!$("favPanel").open;favoriteList()};
+ $("heart").onclick=()=>{
+  if(!ready||!original)return;
+  const r={...favNow(),sha256:original.sha256,source:original.clip};
+  try{checkedFavorites([r])}catch(e){set("notice",e.message);return}
+  const i=favorites.findIndex(v=>favId(v)===favId(r));
+  if(i<0)favorites.push(r);else favorites.splice(i,1);
+  saveFavorites();
+ };
+ $("edit").onchange=()=>{$("middle").value="full";show()};
+ favoriteList();
+}
+// The preview stores final skinning transforms in X-lateral viewer space.
+// Conjugate rotations and reflect offsets. Anchor each leg at its unedited hip.
+function mirrorMap(body){
+ const names=body.header.bones;
+ return names.map((name,i)=>{
+  const other=name.replace(/_([LR])_/g,(_,s)=>s==="L"?"_R_":"_L_")
+   .replace(/(hip[FR])([LR])_/,(_,p,s)=>p+(s==="L"?"R":"L")+"_");
+  const pair=other===name?name.replace(/^[lr]/,s=>s==="l"?"r":"l"):other;
+  const j=names.indexOf(pair);
+  return j<0?i:j;
+ });
+}
+function hipRoots(body){
+ return body.header.bones.map((_,i)=>{
+  let p=i;
+  for(let n=0;p>=0&&n<body.header.bones.length;n++){
+   if(/^(?:[lr]femurYZ|hip_[LR]_g)$/i.test(body.header.bones[p]))return p;
+   p=body.header.parents[p];
+  }
+  return -1;
+ });
+}
+function reflectPose(body,clip,edit){
+ if(edit==="none")return;
+ const full=edit==="full",pair=mirrorMap(body),roots=hipRoots(body),j=body.joints;
+ const width=pair.length,src=clip.matrices,dst=src.slice();
+ if(!full&&!roots.some((p,i)=>p>=0&&pair[i]!==i))throw Error("No left/right leg pairs on this rig. Choose a different edit.");
+ for(let f=0;f<clip.header.frames;f++){
+  const base=f*width*12,correction=new Map();
+  for(let i=0;i<width;i++){
+   const h=roots[i];
+   if(!full&&h<0)continue;
+   if(!full&&!correction.has(h)){
+    const delta=[];
+    for(let row=0;row<3;row++){
+     const a=base+12*h+4*row,b=base+12*pair[h]+4*row,sign=row===0?-1:1;
+     let value=src[a+3]-sign*src[b+3];
+     for(let k=0;k<3;k++)value+=src[a+k]*j[h*3+k]-sign*src[b+k]*j[pair[h]*3+k];
+     delta.push(value);
+    }
+    correction.set(h,delta);
+   }
+   for(let row=0;row<3;row++){
+    const a=base+12*i+4*row,b=base+12*pair[i]+4*row,sign=row===0?-1:1;
+    let offset=sign*src[b+3]+(full?0:correction.get(h)[row]);
+    for(let k=0;k<3;k++){
+     dst[a+k]=sign*src[b+k]*(k===0?-1:1);
+     if(j&&pair[i]!==i)offset+=sign*src[b+k]*j[pair[i]*3+k]-dst[a+k]*j[i*3+k];
+    }
+    dst[a+3]=offset;
+   }
+  }
+ }
+ clip.matrices=dst;
+ if(full)for(const [key,data] of Object.entries(clip)){
+  if(!/^(blade\d+|weapon|emitter|offhand|way)$/.test(key))continue;
+  for(let i=0;i<data.length;i+=12)for(const n of [1,2,3,4,8])data[i+n]*=-1;
+ }
+}
 function start(){
+ db.sets.push("nicjk_humanoid");
  initPanes();
- for(const c of db.sources)c.groups=sourceType(c);
- for(const c of db.sources)c.search=[c.clip,c.folder,c.path,c.actor,c.bound_bodies,c.sequences,c.tags,c.roles].join(" ").toLowerCase();
- set("totals",db.sources.length+" ROTS clips  /  "+db.slots.length+" JA slots");
- options("set",db.sets.map(s=>[s,s]));
+ indexLibrary();favoriteControls();
+ $("suggest").onclick=()=>{$("middle").value="full";preferSource();show()};
+ set("totals",db.sources.length+" clips · "+recordings.length+" replays · "+db.slots.length+" JA slots");
+ options("set",db.sets.map(s=>{const key=s.replace(/^rots_humanoid_/,"");return [s,s==="nicjk_humanoid"?"NicJK · Custom humanoid":(cast[aliases[key]||key]||key)+(key.endsWith("_people")?" (Human rig)":"")+" · "+s]}));
  options("style",["Medium","Tavion","Fast","Strong","Desann","Dual","Staff","All"].map(s=>[s,s==="All"?"All JA slots":s]));
  options("group",[["","All actions"],...db.groups.map(n=>[n,n])],"Directional cuts");
- options("sourceType",[["","All ROTS actions"],...Array.from(new Set(db.sources.flatMap(c=>c.groups))).sort().map(n=>[n,n])]);
+ options("sourceType",[["","All ROTS actions"],[fullGroup,fullGroup],...(recordings.length?[[comboGroup,comboGroup],[singleGroup,singleGroup]]:[]),...Array.from(new Set(db.sources.flatMap(c=>c.groups))).filter(n=>n!==fullGroup).sort().map(n=>[n,n])]);
  options("body",["kyle","jedi","luke","tavion","desann","reborn"].map(s=>[s,"JA · "+s]));
- options("owner",[["","All folders"],...[...new Set(db.sources.map(s=>s.folder))].sort().map(s=>[s,s])]);
+ options("owner",[["","All folders"],...[...new Set([...sourceMap.values()].map(s=>s.folder))].sort().map(s=>[s,s])]);
  try{const local=localStorage.getItem(storage);if(local)decisions=validate({version:1,library:db.digest,picks:JSON.parse(local)})}catch(e){set("notice","Storage unavailable. Please export your decisions.")}
  populateSources();shelf();targets("BOTH_A2_T__B_");
  $("group").onchange=()=>{$("find").value="";targets()};
@@ -452,6 +843,9 @@ function start(){
  $("style").onchange=()=>{$("find").value="";targets()};$("find").oninput=()=>targets($("slot").value);
  $("slot").onchange=()=>goSlot();
  $("set").onchange=()=>{
+  const custom=$("set").value==="nicjk_humanoid";
+  if(custom||$("everyone").disabled)$("everyone").checked=custom;
+  $("everyone").disabled=custom;
   if(!inScope(original))$("pin").checked=false;
   $("owner").value="";
   if($("pin").checked)populateSources(original?.path);
@@ -466,7 +860,8 @@ function start(){
   show();
  };
  $("prev").onclick=()=>bump("slot",-1,goSlot);$("next").onclick=()=>bump("slot",1,goSlot);
- $("convertedOnly").onchange=$("sourceType").onchange=$("owner").onchange=$("query").oninput=()=>{populateSources($("source").value);show()};
+ $("sourceType").onchange=()=>{$("middle").value="full";$("owner").value=$("query").value="";populateSources();show()};
+ $("convertedOnly").onchange=$("owner").onchange=$("query").oninput=()=>{populateSources($("source").value);show()};
  $("all").onclick=()=>{$("convertedOnly").checked=false;$("query").value="";$("owner").value="";$("sourceType").value="";populateSources($("source").value);show()};
  $("body").onchange=$("source").onchange=show;
  $("take").onchange=()=>{if(!$("pin").checked)follow();show()};$("pair").onclick=()=>{follow();show()};
@@ -486,7 +881,7 @@ function start(){
  $("undo").onclick=()=>{if(selected){delete decisions[identity()];persist()}};
  $("review").onclick=()=>{$("shelf").open=true;$("shelf").scrollIntoView()};
  $("save").onclick=()=>{
-  const a=document.createElement("a"),file={version:1,library:db.digest,stage:"proposals",picks:decisions};
+  const a=document.createElement("a"),file={version:1,library:db.digest,stage:"proposals",picks:decisions,favorites};
   validate(file);a.href=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:"application/json"}));
   a.download="JA_AnimForge-picks.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
  };
@@ -494,8 +889,10 @@ function start(){
  $("file").onchange=async()=>{
   try{
    if(!$("file").files[0])return;
-   const picks=validate(JSON.parse(await $("file").files[0].text()));
+   const file=JSON.parse(await $("file").files[0].text());
+   const picks=validate(file),added=checkedFavorites(file.favorites||[]);
    if(Object.keys(picks).some(k=>decisions[k])&&!confirm("Replace overlapping picks from this file?"))return;
+   favorites=[...new Map([...favorites,...added].map(r=>[favId(r),r])).values()];saveFavorites();
    decisions={...decisions,...picks};persist();goSlot();
   }catch(e){fail(e)}finally{$("file").value=""}
  };

@@ -340,6 +340,9 @@ def page(out):
             row["hands"] = record.get("hands","r")
     db = dict(sources=rows, slots=slots, sets=profiles, groups=forge_roles.GROUPS)
     db["digest"] = sha(as_json(db).encode())
+    # Existing picks use the original catalogue ID. Replays carry individual digests.
+    if (out/"combos.json").is_file():
+        db["combos"] = json.loads((out/"combos.json").read_text(encoding="utf-8"))
     data = json.dumps(db, ensure_ascii=True, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
     html = template.replace("/*DB*/", "const db="+data+";").replace("/*VIEW*/",view).replace("/*FORGE*/",logic)
     (out/"JA_AnimForge.html").write_text(html, encoding="utf-8")
