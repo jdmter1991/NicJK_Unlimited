@@ -22,13 +22,33 @@ TEST = """
 import {inflateSync} from "node:zlib";
 import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
-const {poseAt, unpackPlanes, surfaceAt} = await import(pathToFileURL(process.argv[1]));
+const {poseAt, unpackPlanes, surfaceAt, joinTracks} = await import(pathToFileURL(process.argv[1]));
 const {bank, hand, sample} = JSON.parse(readFileSync(0,'utf-8'));
 bank.words = unpackPlanes(inflateSync(Buffer.from(bank.data,'base64')),bank.frames,bank.links.length);
 const result = sample.map(f => {
     const m = poseAt(bank, 'test', f);
     return [[...m],surfaceAt(m,hand)];
 });
+// Cross the phase split using the original forward and reverse order.
+// The second group shares an endpoint and must end one interval sooner.
+const track = (slot, count) => ({bank,slot,count,interval:17,ms:17*count});
+const half=bank.frames/2, rev=bank.keys.test[3];
+bank.keys.before=[rev ? half : 0,half,17,rev];
+bank.keys.after=[rev ? 0 : half,half,17,rev];
+bank.keys.shared=[rev ? 0 : half-1,half+1,17,rev];
+const before=track('before',half);
+const split=joinTracks([before,track('after',half)],()=>true);
+const matched=joinTracks([before,track('shared',half+1)]);
+const separate=joinTracks([before,track('after',half)]);
+if (split[0].ms!==17*half || split[0].next!=='after' || split[1].trailStart!==0 ||
+    matched[0].ms!==17*(half-1) || matched[0].next || matched[1].trailStart!==0 ||
+    separate[0].ms!==17*half || separate[0].next || separate[1].trailStart!==17*half ||
+    before.ms!==17*half) throw Error('Wrong sequence duration');
+for (const part of [0,.125,.25,.5,.75,.875,1]) {
+  const pos=half-1+part;
+  const x=poseAt(bank,'before',pos,split[0].next),y=poseAt(bank,'test',pos);
+  if(x.some((v,i)=>Math.abs(v-y[i])>1e-10)) throw Error('Discontinuous boundary');
+}
 const invalid = [
     () => unpackPlanes([],1,1),
     () => poseAt(bank,'missing',0),

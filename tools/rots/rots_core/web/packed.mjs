@@ -82,22 +82,47 @@ function orderFor(links) {
   return order;
 }
 
-// The input is a single homogeneous range. JA and the appended range can
-// share one skeleton but use different interpolation rules.
-export function poseAt(bank, slot, frame) {
-  const {keys,words,links,joints,joint} = bank;
+function spanOf(bank, slot) {
+  const {keys,words,links,joints} = bank;
   if (!Object.hasOwn(keys, slot)) throw Error('Unknown animation slot ' + slot);
   const [first, count, , reversed] = keys[slot], bones = links.length;
-  if (!Number.isFinite(frame) || count < 1 || first < 0 || first + count > bank.frames ||
-      words.length !== bank.frames*bones*7 || joints.length !== bones) throw Error('Invalid animation span');
-  const position = Math.min(count-1, Math.max(frame,0));
-  const f = reversed ? count-1-position : position, k = Math.floor(f), t = f-k;
+  if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(first) ||
+      first < 0 || first + count > bank.frames || words.length !== bank.frames*bones*7 ||
+      joints.length !== bones) throw Error('Invalid animation span');
+  return {first, count, reversed, start: reversed ? first+count-1 : first, end: reversed ? first : first+count-1};
+}
+
+export function sameEndpoint(a, left, b, right) {
+  const width = a.links.length * 7;
+  if (b.links.length !== a.links.length) return false;
+  const u = spanOf(a,left).end * width, v = spanOf(b,right).start * width;
+  for (let i=0; i<width; ++i) if (a.words[u+i] !== b.words[v+i]) return false;
+  return true;
+}
+
+// The input is a single homogeneous range. JA and the appended range can
+// share one skeleton but use different interpolation rules. A supplied
+// next slot means the boundary contains two consecutive source samples.
+export function poseAt(bank, slot, frame, next = null) {
+  const {words,links,joints,joint} = bank, bones = links.length;
+  const {first,count,reversed,end} = spanOf(bank,slot);
+  if (!Number.isFinite(frame)) throw Error('Invalid animation frame');
+  let a, b, t;
+  if (next != null && frame > count-1) {
+    a=end; b=spanOf(bank,next).start;
+    t=Math.min(1,frame-(count-1));
+    if (t===1) { a=b; t=0; }
+  } else {
+    const position = Math.min(count-1, Math.max(frame,0));
+    const f = reversed ? count-1-position : position, k = Math.floor(f);
+    a=first+k; b=a+1; t=f-k;
+  }
   const out = new Float64Array(bones*12);
   for (const i of orderFor(links)) {
-    const p = links[i], off = ((first+k)*bones+i)*7;
+    const p = links[i], off = (a*bones+i)*7;
     let m = decode(words,off);
     if (t) {
-      const n = decode(words,off+bones*7);
+      const n = decode(words,(b*bones+i)*7);
       if (joint) m = jointBlend(m,n,t,joints[i]);
       else for (let j = 0; j < 12; j++) m[j] += (n[j]-m[j])*t;
     }
@@ -109,6 +134,26 @@ export function poseAt(bank, slot, frame) {
     }
   }
   return out;
+}
+
+// Match only complete keys in playback order. Unrelated boundaries keep
+// their full duration. Callers opt into interpolation across a verified
+// source split. A split has no duplicate key to remove.
+export function joinTracks(clips, consecutive = () => false) {
+  let offset=0, trailStart=0;
+  return clips.map((part,i) => {
+    const cur={...part, ms:part.count * part.interval, trailStart, next:null};
+    const after=clips[i+1];
+    if (after && cur.count > 1 && sameEndpoint(cur.bank,cur.slot,after.bank,after.slot)) {
+      cur.ms-=cur.interval;
+    } else if (after && cur.bank===after.bank && consecutive(cur,after)) {
+      cur.next=after.slot;
+    } else {
+      trailStart=offset+cur.ms;
+    }
+    offset+=cur.ms;
+    return cur;
+  });
 }
 
 // Posed tag triangle. Orthogonalize after the vertex transform, just as

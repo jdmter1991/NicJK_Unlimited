@@ -89,3 +89,5 @@ const matrices = poseAt(bank, slot, elapsed / step);
 ```
 
 The reader respects reverse playback and clamps the sample to the slot. There are 12 values per bone in source order. The hash covers the expanded little-endian words. Use the same body, bind pose and blade attachment surfaces as the game. Keep model data, animation banks and any local review captures outside Git. These samples represent the authored pose. The game also applies world movement, aim, torso and leg blending and gameplay events. Verify those in a live run.
+
+For a full sequence, build one `track` per slot and call `joinTracks` on the ordered list. If the last key of one part is the first of the next, the viewer samples that pose once. When a single take has been split between consecutive samples, provide a predicate identifying those two tracks. The sampler interpolates between the end of one part and the first key of the next in that case. Unrelated slots keep their full duration. Use `clipAt` with elapsed time and pass the resulting clip's `next` field as the fourth argument to `poseAt` when sampling manually.
