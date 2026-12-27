@@ -11,7 +11,7 @@ small,.muted,label{color:var(--muted)}small{font-size:12px}.tag{border:1px solid
 input,button,select,textarea{font:inherit;color:inherit;background:#18212d;border:1px solid #334053;border-radius:6px;min-width:0;padding:7px 10px;max-width:100%}select{width:100%;height:37px}button{cursor:pointer;font-weight:550;white-space:nowrap}button:hover,select:hover{border-color:var(--ice)}button:disabled{opacity:.45;cursor:default}
 .primary{color:#09221f;background:var(--ice);border-color:var(--ice)}input[type=range],input[type=checkbox]{accent-color:var(--ice);padding:0;margin:0}input[type=checkbox]{vertical-align:middle}
 label{font-size:12px}label>select,label>input:not([type=checkbox]){display:block;color:white;font-size:14px;margin-top:4px;width:100%}
-.filters{display:grid;grid-template-columns:1fr .8fr 1.15fr 1.8fr;gap:10px;margin-bottom:12px}.group{border:1px solid var(--line);background:#121923;border-radius:10px;padding:13px;min-width:0}
+.filters{display:grid;grid-template-columns:1.13fr .7fr 1fr 1fr 1.75fr;gap:10px;margin-bottom:12px}.group{border:1px solid var(--line);background:#121923;border-radius:10px;padding:13px;min-width:0}
 #stage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
 #stage.duo{grid-template-columns:repeat(2,minmax(0,1fr))}#stage.duo #pick{display:none}
 article{overflow:hidden;padding:0!important}article>div{padding:11px 13px}article h2{margin:5px 0 0;font:600 15px/1.3 Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -34,12 +34,12 @@ footer{margin-top:10px;color:var(--muted);font-size:12px}#saved button{margin:5p
 <main>
 <div class="filters">
 <label>Destination moveset<select id="set"></select></label>
-<label>JA style<select id="style"></select></label>
-<label>Find a vanilla slot<input id="find" placeholder="Direction, special or ID"></label>
+<label>JA style<select id="style"></select></label><label>JA action <span id="matches"></span><select id="group"></select></label>
+<label>Find a vanilla slot<input id="find" placeholder="Move name or ID"></label>
 <label>Vanilla Jedi Academy animation<select id="slot"></select></label></div>
 <nav><button id="prev">← Slot</button><button id="next">Slot →</button><select id="body" aria-label="JA preview model"></select><button id="duo">A/B only</button><select id="middle" aria-label="Middle pane"><option value="full">Full motion on JA</option><option value="fit">Earlier fitted passage</option></select><label><input id="flow" type="checkbox" checked> JA start + return</label><span class="grow"></span>
 <button data-turn="0">Front</button><button data-turn=".75">¾ view</button><button data-turn="1.5708">Side</button><button data-turn="3.14159">Back</button><button id="fit">Fit</button>
-<label><input id="travel" type="checkbox"> Root travel</label><label><input id="bones" type="checkbox"> Bones</label><label><input id="trail" type="checkbox" checked> Tip path</label></nav>
+<label><input id="travel" type="checkbox"> Root travel</label><label><input id="bones" type="checkbox"> Bones</label><label><input id="guides" type="checkbox" checked> Saber guides</label><label><input id="trail" type="checkbox"> Tip path</label></nav>
 <div id="notice" role="status"></div>
 <div id="stage"></div>
 <div class="group row"><button id="play" class="primary">Pause</button><button id="restart">Restart all</button><button id="back" title="Previous source frame">−1</button><button id="fwd" title="Next source frame">+1</button><input id="scrub" aria-label="Playback position" type="range" min="0" max="1" step=".0001" value="0">
@@ -47,8 +47,8 @@ footer{margin-top:10px;color:var(--muted);font-size:12px}#saved button{margin:5p
 <div class="tools">
 <div class="group"><h3>Full ROTS library <small id="sourceCount"></small></h3>
 <div class="row"><select id="owner" aria-label="Source folder" class="grow" style="max-width:45%"></select><input class="grow" id="query" placeholder="Clip, actor, sequence" aria-label="Search ROTS"></div>
-<select id="source" size="1" aria-label="Full ROTS clip"></select>
-<div class="row"><button id="prior">← Clip</button><button id="after">Clip →</button><button id="pair">Load pick</button><label><input id="pin" type="checkbox"> Pin source</label><button id="all">Clear filters</button></div><p id="meta" class="muted"></p></div>
+<div class="row" style="margin-top:7px"><select class="grow" id="sourceType" aria-label="Source action"></select><button id="related">Similar actions</button></div><select id="source" size="1" aria-label="Full ROTS clip"></select>
+<div class="row"><button id="prior">← Clip</button><button id="after">Clip →</button><button id="pair">Load pick</button><label><input id="pin" type="checkbox"> Pin source</label><label><input id="convertedOnly" type="checkbox"> JA previews only</label><button id="all">Clear filters</button></div><p id="meta" class="muted"></p></div>
 <div class="group"><h3>ROTS timing</h3>
 <div class="row"><select id="mode" aria-label="ROTS timing"><option value="raw">Original ROTS speed</option><option value="ja">Match JA cut only</option><option value="flow">Match JA full attack</option></select><button id="reset">Reset</button></div>
 <div class="row"><label class="grow">Fine adjustment<input id="rate" type="range" min=".05" max="4" step=".01" value="1"></label><label>Multiplier<input type="number" id="speed" min=".05" max="4" step=".01" value="1"></label></div>
@@ -57,9 +57,9 @@ footer{margin-top:10px;color:var(--muted);font-size:12px}#saved button{margin:5p
 <div class="row"><button id="choose" class="primary">Pick full ROTS</button><button id="fitted">Pick excerpt</button><button id="keep">Keep JA</button><button id="undo">Clear</button></div>
 <div id="decision"></div><input id="note" class="wide" placeholder="Optional note, saved with your next pick"></div>
 </div>
-<div class="group"><div class="cap" id="desc"></div><div id="why"></div><div id="trace"></div></div>
+<div class="group"><div class="cap" id="desc"></div><div id="shared" style="margin-top:6px;color:#ffcc77"></div><div id="why"></div><div id="trace"></div></div>
 <details class="group" id="shelf"><summary>Saved picks by destination</summary><div id="saved"></div></details>
-<details class="group"><summary>How to compare</summary><p>Choose the destination first. The source folder is independent, so any clip may be auditioned for any style. Pick a fitted passage to load its entire original beside it. Use Pin source to keep the same ROTS clip while browsing other JA styles and slots. Load pick retrieves the complete motion behind the selected passage. Drag to orbit, scroll to zoom, right-drag to pan. Space plays or pauses. Arrow keys step through source ticks.</p>
+<details class="group"><summary>How to compare</summary><p>Choose the destination first. A shared slot has a single choice per destination, even when it appears in several styles. Use All JA slots and All actions for unrestricted browsing. Similar actions narrows the source list using motion names and inventory tags. It never approves or saves a pick. The source folder is independent, so any clip may be auditioned for any style. Pick a fitted passage to load its entire original beside it. Use Pin source to keep the same ROTS clip while browsing other JA styles and slots. Load pick retrieves the complete motion behind the selected passage. Drag to orbit, scroll to zoom, right-drag to pan. Space plays or pauses. Arrow keys step through source ticks.</p>
 <p>The middle pane plays the whole motion on a JA body when a conversion is available. The full ROTS pane uses the original body and complete motion. Root travel shows the authored path before gameplay collision. Weapon lines are visual guides. A paired clip shows one participant. An unarmed or non-human source may need a custom conversion. Earlier fitted passages are short JA-timed experiments. No fitting is invented for an arbitrary pair. Non-attack durations are nominal animation.cfg times.</p><p>Picks are proposals. Export the JSON before moving the folder. The source path, motion digest, timing and destination are stored per slot. This viewer never modifies the game.</p></details>
 <footer>Local assets · JA_AnimForge 1 · Keep the ForgeData folder beside this page.</footer></main>
 <script>/*DB*/</script><script>/*VIEW*/</script><script>/*FORGE*/</script></html>

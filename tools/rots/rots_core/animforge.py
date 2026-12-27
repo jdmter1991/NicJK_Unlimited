@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 import numpy as np
-from . import ban, bnm, ghoul2, ja, ja_emitter, ja_review, native, scene
+from . import forge_roles, ban, bnm, ghoul2, ja, ja_emitter, ja_review, native, scene
 from .audit_md import frames
 from .game import Game
 from .ja_library import sha, as_json
@@ -117,9 +117,22 @@ def targets(base, review, out):
     names = {1:"Fast",2:"Medium",3:"Strong",4:"Desann",5:"Tavion",6:"Dual",7:"Staff"}
     all_slots = []
     stock = ja.read_animations(base.text(ja.HUMANOID + "animation.cfg"))
+    extra = {}
+    if base.nicjk:
+        import zipfile
+        from .ja_library import NICJK
+        with zipfile.ZipFile(base.nicjk) as package:
+            paths = {p.lower(): p for p in package.namelist()}
+            full = ja.read_animations(package.read(paths[NICJK+"animation.cfg"]).decode("latin1"))
+            extended = ghoul2.SkeletonFile.read(package.read(paths[NICJK+"_humanoid.gla"]))
+        extra = {k:v for k,v in full.items() if k not in stock}
+        if extended.names != humanoid.file.names or not all(full.get(k)==v for k,v in stock.items()):
+            raise ValueError("Unexpected NicJK animation prefix")
+        stock.update(extra)
     for i, (name, spec) in enumerate(stock.items()):
-        if spec[1] < 1 or not spec[3] or spec[0] + spec[1] > len(humanoid.file.packed):
-            continue
+        rig = extended if name in extra else humanoid.file
+        if spec[1] < 1 or not spec[3] or spec[0] < 0 or spec[0] + spec[1] > len(rig.packed):
+            raise ValueError("Invalid JA span " + name)
         match = re.match(r"BOTH_[ASTBRD]([1-7])_", name)
         style = int(match[1]) if match else 0
         cut = bool(re.fullmatch(r"BOTH_A[1-7]_[A-Z_]{5}",name))
@@ -133,10 +146,10 @@ def targets(base, review, out):
             ms = ja_review.timing(spec,name,style)
             clock = "JA attack"
         key = "j"+str(i)
-        pose = humanoid.file.final(frames(spec))
+        pose = rig.final(frames(spec))
         if len(pose) == 1:
             pose = np.repeat(pose, 2, axis=0)
-        resource(out,key,ja_review.motion(name,humanoid,hilts,pose,ms,left=style==6,saber=saber))
+        resource(out,key,ja_review.motion(name,humanoid,hilts,pose,ms,left=(style==6 or (not cut and "Dual" in forge_roles.classify(name)["styles"])),saber=saber))
         picks = []
         if slot:
             for j, c in enumerate(slot["candidates"]):
@@ -145,7 +158,7 @@ def targets(base, review, out):
                 picks.append(dict(key=ref,id=c["id"],source=c["source"],first=c["first"],last=c["last"],
                                   path=c["path"],sha=c["packedSha256"],role=c["role"],eligible=c["eligible"]))
         all_slots.append(dict(key=key,name=name,style=names.get(style,"Other"),cut=cut,frames=spec[1],
-                              first=spec[0],fps=spec[3],ms=ms,clock=clock,picks=picks,
+                              first=spec[0],fps=spec[3],ms=ms,clock=clock,picks=picks,nicjk=name in extra,
                               description=slot["direction"] if slot else name,reason=slot["reason"] if slot else ""))
     return all_slots
 
@@ -175,7 +188,15 @@ def build(args):
         base = ja.JaBase(str(args.base))
         source = Game(str(args.extracted), str(args.cache) if args.cache else None)
         try:
-            choreography(base,args.review,out,game=source)
+            choreography(base,args.review,out,game=source, fresh=args.part == "all")
+        finally:
+            source.close()
+            base.close()
+    if args.part in ("all","extra"):
+        base = ja.JaBase(str(args.base))
+        source = Game(str(args.extracted), str(args.cache) if args.cache else None)
+        try:
+            extend(source,base,out)
         finally:
             source.close()
             base.close()
@@ -187,12 +208,12 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for key in ("extracted","base","inventory","review","output"):
         parser.add_argument(key,type=Path)
-    parser.add_argument("--part",choices=("all","rots","ja","motion","page"),default="all")
+    parser.add_argument("--part",choices=("all","rots","ja","motion","extra","page"),default="all")
     parser.add_argument("--cache",type=Path)
     build(parser.parse_args())
 
 
-def choreography(base, review, out, *, game=None, poses=None):
+def choreography(base, review, out, *, game=None, poses=None, fresh=False):
     """Route complete JA attacks and uncut donors without sharing a clock."""
     data = out/"ForgeData"
     slots = json.loads((out/"slots.json").read_text(encoding="utf-8"))
@@ -225,7 +246,8 @@ def choreography(base, review, out, *, game=None, poses=None):
                 raise ValueError("JA timer mismatch " + k)
             s["flow"].append(dict(key=name,name=k,ms=ms,frames=spec[1]))
     roster = {}
-    mapped = {}
+    previous = out/"mapped.json"
+    mapped = json.loads(previous.read_text(encoding="utf-8")) if not fresh and previous.is_file() else {}
     for i, (path, c) in enumerate(candidates.items()):
         clip, body = c["source"], c["body"]
         if poses is not None:
@@ -250,6 +272,52 @@ def choreography(base, review, out, *, game=None, poses=None):
     (out/"slots.json").write_text(as_json(slots),encoding="utf-8")
     (out/"mapped.json").write_text(as_json(mapped),encoding="utf-8")
 
+def extend(game, base, out, *, family=None):
+    """Offer full overlays for exact, compatible donor paths with a stock JA bone map."""
+    sources = json.loads((out/"originals.json").read_text(encoding="utf-8"))
+    mapped = json.loads((out/"mapped.json").read_text(encoding="utf-8"))
+    h = base.humanoid()
+    saber = ja_emitter.Single(base, h)
+    sets = {body: name for name, info in ja.MOVES["sets"].items() if not info.get("own_joints")
+            for body in (info["bodies"] or info["clips_of"][:1])}
+    roster, skipped = {}, {}
+    for row in sources:
+        name, path = row["clip"], row["path"]
+        if path in mapped or family and not re.search(family, name):
+            continue
+        members = [row["actor"], *row["bound_bodies"].split()]
+        for member in members:
+            if member not in sets:
+                continue
+            profile = sets[member]
+            if profile not in roster:
+                roster[profile] = ja.Fighter(game, base, profile, h, fit_arms=True)
+                roster[profile].cape = None
+            fighter = roster[profile]
+            if fighter.paths.get(name) == path:
+                break
+        else:
+            continue
+        if sha(game.read(path)) != row["sha256"]:
+            raise ValueError("Unexpected change to " + path)
+        try:
+            motion = fighter._converted(name, False, np.arange(row["frames"]))
+        except (ValueError, KeyError, IndexError, np.linalg.LinAlgError) as err:
+            skipped[path] = str(err)
+            continue
+        if len(motion.final) != row["frames"] or not np.isfinite(motion.final).all():
+            raise ValueError("Invalid pose " + path)
+        ref = "converted_" + row["key"]
+        resource(out/"ForgeData", ref, ja_review.motion(name,h,fighter.hilts,motion.final,
+                 row["seconds"]*1000,left="l" in motion.hands,saber=saber))
+        mapped[path] = dict(key=ref, frames=row["frames"], sha256=row["sha256"], hands=motion.hands,
+                            profile=profile)
+        if len(mapped) % 125 == 0:
+            print("Converted",len(mapped),flush=True)
+    (out/"mapped.json").write_text(as_json(mapped),encoding="utf-8")
+    (out/"unmapped.json").write_text(as_json(skipped),encoding="utf-8")
+    print("JA overlays",len(mapped),"conversion errors",len(skipped),flush=True)
+
 def page(out):
     web = Path(__file__).parent / "web"
     template = (web / "forge.html").read_text(encoding="utf-8")
@@ -259,6 +327,7 @@ def page(out):
     slots = json.loads((out / "slots.json").read_text(encoding="utf-8"))
     slots.sort(key=lambda s: (not s["cut"], s["name"]))
     for s in slots:
+        s.update(forge_roles.classify(s["name"]))
         s["fingerprint"] = sha((out / "ForgeData" / (s["key"] + ".js")).read_bytes())
     profiles = ["rots_humanoid_" + ("obiwan" if s == "obi" else s) for s in ja.MOVES["sets"]]
     mapped = json.loads((out/"mapped.json").read_text(encoding="utf-8"))
@@ -268,7 +337,8 @@ def page(out):
             if record["frames"] != row["frames"] or record["sha256"] != row["sha256"]:
                 raise ValueError("Unexpected JA conversion length")
             row["mapped"] = record["key"]
-    db = dict(sources=rows, slots=slots, sets=profiles)
+            row["hands"] = record.get("hands","r")
+    db = dict(sources=rows, slots=slots, sets=profiles, groups=forge_roles.GROUPS)
     db["digest"] = sha(as_json(db).encode())
     data = json.dumps(db, ensure_ascii=True, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
     html = template.replace("/*DB*/", "const db="+data+";").replace("/*VIEW*/",view).replace("/*FORGE*/",logic)

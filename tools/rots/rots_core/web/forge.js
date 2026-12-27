@@ -44,7 +44,7 @@ class ForgeView extends View {
   if(!f.clip)return out;
   const [k,x]=this._where(f),next=Math.min(k+1,f.clip.header.frames-1);
   function add(a,b,col){out.push(...a,...col,...b,...col)}
-  for(const [m,len] of this.blades||[]){
+  for(const [m,len] of ($("guides").checked?this.blades||[]:[])){
    function pos(d){const a=point(m,k,d),b=point(m,next,d);return a.map((v,j)=>v+x*(b[j]-v))}
    const from=pos(0),to=pos(len);
    if($("trail").checked&&!this.options.travel){
@@ -108,8 +108,9 @@ async function prepare(bodyKey,clipKey,native){
   }
   clip.matrices=data;clip.header.arrays.matrices.shape[1]++;
   blades.push([clip.emitter,40]);
-  if(clip.offhand)blades.push([clip.offhand,40]);
-  if(selected.style==="Staff")blades.push([clip.weapon,-40]);
+  const converted=clipKey===original.mapped;
+  if(clip.offhand&&(converted||$("style").value==="Dual"||selected.styles.join("")==="Dual"||selected.style==="Dual"))blades.push([clip.offhand,40]);
+  if(!converted&&(selected.style==="Staff"||selected.styles.join("")==="Staff"||($("style").value==="Staff"&&selected.styles.includes("Staff"))))blades.push([clip.weapon,-40]);
  }else{
   for(const k of Object.keys(clip))if(/^blade\d+$/.test(k))blades.push([clip[k],40]);
  }
@@ -223,9 +224,12 @@ async function show(){
    p.clip=data.clip;v.setClip(0,p.clip);
    p.title.textContent=[selected.name,$("middle").value==="fit"?take?.source:original.clip,original.clip][i];p.title.title=p.title.textContent;
   }
-  set("desc",selected.style+" · "+selected.description+" · "+selected.clock+" timing");
+  const assoc=selected.styles;
+  set("desc",(selected.nicjk?"NicJK · ":"JA · ")+(selected.cut?selected.description:selected.label)+" · "+(selected.frames===1?"Held pose":selected.clock+" timing"));
+  set("shared",assoc.length>1?"Shared slot · "+assoc.join(", ")+". One choice applies to every use of this animation in "+$("set").value+".":assoc.length===1?"Style family · "+assoc[0]:"Other JA animation · check its use before replacing it.");
+  $("stock").querySelector(".cap").textContent=selected.nicjk?"A   /   NicJK extension":"A   /   Vanilla JA";
   set("why",selected.reason||"No fitted passage here. Compare the entire original directly with the JA target.");
-  set("trace",take?take.role+" · fitted source ticks "+take.first+"–"+take.last+" · "+(original.path===take.path?"Same source in the full pane":"Different full source selected"):"");
+  set("trace",take?"Earlier excerpt only · "+take.role+" · source ticks "+take.first+"–"+take.last+" · "+(original.path===take.path?"Same source in the full pane":"Different full source selected"):"");
   set("meta",original.actor+" · "+original.frames+" ticks · "+original.tags+" · "+original.path+(original.paired?" · paired role":""));
   set("notice",!middle?($("middle").value==="fit"?"No earlier fitted passage for this slot.":"This source has no full JA conversion yet. Compare the uncut source with vanilla JA."):"");$("choose").disabled=$("keep").disabled=false;$("fitted").disabled=!take||$("middle").value!=="fit";
   timing();ready=true;rewind();fit();decision();
@@ -233,20 +237,20 @@ async function show(){
 }
 function populateSources(path){
  const q=$("query").value.toLowerCase().trim().split(/\s+/),owner=$("owner").value;
- const found=db.sources.filter(c=>(!owner||c.folder===owner)&&q.every(w=>c.search.includes(w)));
- options("source",found.map(c=>[c.path,c.clip+" · "+c.folder+" · "+format(c.seconds)]),path);
+ const found=db.sources.filter(c=>(!$("convertedOnly").checked||c.mapped)&&(!$("sourceType").value||c.groups.includes($("sourceType").value))&&(!owner||c.folder===owner)&&q.every(w=>c.search.includes(w)));
+ options("source",found.map(c=>[c.path,c.clip+" · "+c.folder+" · "+format(c.seconds)+(c.mapped?" · JA":"")]),path);
  set("sourceCount",found.length+" / "+db.sources.length);
 }
 function follow(){
  if(!selected)return;
  const pick=activeTake();
  if(!pick)return;
- $("query").value="";$("owner").value="";
+ $("query").value="";$("owner").value="";$("sourceType").value="";
  populateSources(pick.path);
 }
 function goSlot(restore=true){
  selected=slotMap.get($("slot").value);
- if(!selected){ready=false;epoch++;set("notice","No matching JA slots.");for(const b of ["choose","fitted","keep","undo"])$(b).disabled=true;return}
+ if(!selected){ready=false;set("matches","· 0");epoch++;set("notice","No matching JA slots. Try All actions and All JA slots.");for(const b of ["choose","fitted","keep","undo"])$(b).disabled=true;return}
  $("undo").disabled=false;
  const rec=restore&&decisions[identity()];
  options("take",selected.picks.length?selected.picks.map((p,i)=>[p.key,(i+1)+" · "+p.source+"  ["+p.first+"–"+p.last+"]"]):[["","No fitted passage"]],rec?.pickKey);
@@ -259,14 +263,50 @@ function goSlot(restore=true){
   // Keep the user's audition in place when changing the destination.
  }else if(rec?.kind==="full"){
   $("mode").value=rec.mode;$("rate").value=$("speed").value=rec.adjust;
-  $("owner").value="";$("query").value="";populateSources(rec.path);
+  $("owner").value="";$("query").value="";$("sourceType").value="";$("convertedOnly").checked=false;populateSources(rec.path);
  }else if(activeTake())follow();
  show();
 }
+function sourceType(c){
+ const v=c.clip.toLowerCase(),list=[];
+ const test=(regex,label)=>{if(regex.test(v))list.push(label)};
+ test(/block|parry|shunt|deflect|blastdef|guard|reversal/,"Defense");
+ test(/idle|stance|ready|guard|stalkidle/,"Stances");
+ test(/run|sprint|dash/,"Runs");
+ test(/walk|stalk|strafe|locomot/,"Walks");
+ test(/jump|fall|land|inair|leap|flip/,"Jumps");
+ test(/dodge|evade|roll|cartwheel/,"Evasion");
+ test(/hit|knock|pain|down|react|stun|juggle/,"Reactions");
+ test(/atk|attack|slash|slice|cut|kick|stab|impale/,"Attacks");
+ test(/frc|force|push|pull|lightning|heal/,"Force");
+ test(/grab|grapple|lock/,"Grapples");
+ if(c.paired)list.push("Paired");
+ if(!list.length)list.push("Other");
+ return list;
+}
+function related(){
+ if(!selected)return;
+ const category=$("group").value||selected.groups[0];
+ const filter=/Parries|Blocks|parries|Knockaways|Deflections|Bounces|Reflected/.test(category)?"Defense":
+ /Stances|Idles/.test(category)?"Stances":/Run/.test(category)?"Runs":/Walk|Strafes/.test(category)?"Walks":
+ /Jump|Airborne|Landing|Acrobatic/.test(category)?"Jumps":/Roll/.test(category)?"Evasion":
+ /reactions|Knockdown/.test(category)?"Reactions":/Force/.test(category)?"Force":
+ /locks/.test(category)?"Grapples":"Attacks";
+ $("query").value="";$("sourceType").value=filter;populateSources();
+ if(!$("source").options.length){$("owner").value="";populateSources()}
+ const actor=$("set").value.replace(/^rots_humanoid_/,"").replace(/^obiwan$/,"obi");
+ const candidates=Array.from($("source").options,opt=>sourceMap.get(opt.value));
+ const preferred=candidates.find(c=>c.actor===actor&&c.mapped)||candidates.find(c=>c.actor===actor)||candidates.find(c=>c.mapped);
+ if(preferred)$("source").value=preferred.path;
+ show();
+}
 function targets(wanted){
- const style=$("style").value,q=$("find").value.toLowerCase().trim();
- const available=db.slots.filter(s=>(style==="All"||s.style===style)&&(s.name+" "+s.description).toLowerCase().includes(q));
- options("slot",available.map(s=>[s.name,s.name+" · "+format(s.ms/1000)]),wanted);
+ const style=$("style").value,q=$("find").value.toLowerCase().trim(),group=$("group").value;
+ const applicable=s=>style==="All"||s.styles.includes(style);
+ let available=db.slots.filter(s=>applicable(s)&&(!group||s.groups.includes(group))&&
+   (s.name+" "+s.description+" "+s.label+" "+s.groups.join(" ")).toLowerCase().includes(q));
+ set("matches","· "+available.length);
+ options("slot",available.map(s=>[s.name,s.name+" · "+(s.frames===1?"hold":format(s.ms/1000))]),wanted);
  goSlot();
 }
 function bump(id,n,callback){
@@ -311,7 +351,7 @@ function shelf(){
  for(const r of Object.values(decisions)){
   const b=document.createElement("button");
   b.textContent=r.target+" · "+r.slot+" → "+(r.source||"Keep JA");
-  b.onclick=()=>{$("pin").checked=false;$("set").value=r.target;$("style").value="All";$("find").value="";targets(r.slot);scrollTo(0,0)};
+  b.onclick=()=>{$("pin").checked=false;$("set").value=r.target;$("style").value="All";$("group").value="";$("find").value="";targets(r.slot);scrollTo(0,0)};
   list.append(b);
  }
  if(!list.children.length)list.textContent="No picks yet.";
@@ -326,19 +366,24 @@ function step(n){
 }
 function start(){
  initPanes();
+ for(const c of db.sources)c.groups=sourceType(c);
  for(const c of db.sources)c.search=[c.clip,c.folder,c.path,c.actor,c.bound_bodies,c.sequences,c.tags,c.roles].join(" ").toLowerCase();
  set("totals",db.sources.length+" ROTS clips  /  "+db.slots.length+" JA slots");
  options("set",db.sets.map(s=>[s,s]));
- options("style",["Medium","Tavion","Fast","Strong","Desann","Dual","Staff","Other","All"].map(s=>[s,s==="All"?"All JA slots":s]));
+ options("style",["Medium","Tavion","Fast","Strong","Desann","Dual","Staff","All"].map(s=>[s,s==="All"?"All JA slots":s]));
+ options("group",[["","All actions"],...db.groups.map(n=>[n,n])],"Directional cuts");
+ options("sourceType",[["","All ROTS actions"],...Array.from(new Set(db.sources.flatMap(c=>c.groups))).sort().map(n=>[n,n])]);
  options("body",["kyle","jedi","luke","tavion","desann","reborn"].map(s=>[s,"JA · "+s]));
  options("owner",[["","All folders"],...[...new Set(db.sources.map(s=>s.folder))].sort().map(s=>[s,s])]);
  try{const local=localStorage.getItem(storage);if(local)decisions=validate({version:1,library:db.digest,picks:JSON.parse(local)})}catch(e){set("notice","Storage unavailable. Please export your decisions.")}
  populateSources();shelf();targets("BOTH_A2_T__B_");
+ $("group").onchange=()=>{$("find").value="";targets()};
+ $("related").onclick=related;
  $("style").onchange=()=>{$("find").value="";targets()};$("find").oninput=()=>targets($("slot").value);
  $("set").onchange=$("slot").onchange=()=>goSlot();
  $("prev").onclick=()=>bump("slot",-1,goSlot);$("next").onclick=()=>bump("slot",1,goSlot);
- $("owner").onchange=$("query").oninput=()=>{populateSources($("source").value);show()};
- $("all").onclick=()=>{$("query").value="";$("owner").value="";populateSources($("source").value);show()};
+ $("convertedOnly").onchange=$("sourceType").onchange=$("owner").onchange=$("query").oninput=()=>{populateSources($("source").value);show()};
+ $("all").onclick=()=>{$("convertedOnly").checked=false;$("query").value="";$("owner").value="";$("sourceType").value="";populateSources($("source").value);show()};
  $("body").onchange=$("source").onchange=show;
  $("take").onchange=()=>{if(!$("pin").checked)follow();show()};$("pair").onclick=()=>{follow();show()};
  $("prior").onclick=()=>bump("source",-1,show);$("after").onclick=()=>bump("source",1,show);
@@ -347,7 +392,7 @@ function start(){
  $("mode").onchange=timing;$("reset").onclick=()=>{$("speed").value=$("rate").value=1;$("mode").value="raw";timing()};
  $("duo").onclick=()=>{$("duo").dataset.duo=$("duo").dataset.duo==="1"?"0":"1";updateLayout();fit()};
  $("fit").onclick=$("travel").onchange=fit;
- $("bones").onchange=$("trail").onchange=render;
+ $("guides").onchange=$("bones").onchange=$("trail").onchange=render;
  for(const b of document.querySelectorAll("[data-turn]"))b.onclick=()=>{angle=Number(b.dataset.turn);fit()};
  $("play").onclick=()=>{if(!playing&&now>=total)rewind();play(!playing)};
  $("middle").onchange=$("flow").onchange=show;$("restart").onclick=()=>{rewind();play(true)};
