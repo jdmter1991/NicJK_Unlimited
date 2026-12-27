@@ -2963,12 +2963,18 @@ static int NPC_GetWalkSpeed( gentity_t *ent )
 NPC_GetRunSpeed
 -------------------------
 */
+extern qboolean G_CampaignIsAcademy( void );
+
 static int NPC_GetRunSpeed( gentity_t *ent )
 {
 	int	runSpeed = 0;
 
 	if ( ( ent->client == NULL ) || ( ent->NPC == NULL ) )
 		return 0;
+
+	// Even ambient actors use their NPC file speed in an Academy shot.
+	if ( g_inCamera && G_CampaignIsAcademy() )
+		return ent->NPC->stats.runSpeed;
 
 	// team no longer indicates species/race.  Use NPC_class to adjust speed for specific npc types
 	switch( ent->client->NPC_class)
@@ -5326,15 +5332,27 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 			if ( pmove.ps->groundEntityNum != ENTITYNUM_NONE || pmove.ps->velocity[2] > 0 )
 				pmove.ps->velocity[2] = 0;
 		}
-		// SP handles a stale NPC command in one move capped at 200 ms. MP
-		// subdivides up to a second, which can expire a new ICARUS pose
-		// before the client has a chance to play the end of the animation.
-		if ( level.gametype == GT_SINGLE_PLAYER && ent->s.eType == ET_NPC &&
-			pmove.cmd.serverTime - pmove.ps->commandTime > 200 &&
-			( BG_CinematicAnim( ent->localAnimIndex, pmove.ps->legsAnim ) ||
-			  BG_CinematicAnim( ent->localAnimIndex, pmove.ps->torsoAnim ) ) )
+		// SP consumes a command in one move of at most 200 ms. MP can
+		// split a stale command into a second of movement, skipping a
+		// pose or taking several steps as a dormant double wakes up.
+		if ( level.gametype == GT_SINGLE_PLAYER && ent->s.eType == ET_NPC )
 		{
-			pmove.ps->commandTime = pmove.cmd.serverTime - 200;
+			const qboolean scriptedMove = g_inCamera && ent->NPC &&
+				ent->client->NPC_class != CLASS_VEHICLE &&
+				(ent->NPC->behaviorState == BS_CINEMATIC || ent->NPC->behaviorState == BS_JUMP ||
+				 NPC_CinematicPointMove( ent )) &&
+				G_CampaignIsAcademy();
+			if ( scriptedMove )
+			{
+				pmove.pmove_fixed = qtrue;
+				pmove.pmove_msec = 200;
+			}
+			if ( pmove.cmd.serverTime - pmove.ps->commandTime > 200 &&
+				( scriptedMove || BG_CinematicAnim( ent->localAnimIndex, pmove.ps->legsAnim ) ||
+				  BG_CinematicAnim( ent->localAnimIndex, pmove.ps->torsoAnim ) ) )
+			{
+				pmove.ps->commandTime = pmove.cmd.serverTime - 200;
+			}
 		}
 		GPZ_PUSH( GPZ_PMOVE );
 		Pmove (&pmove);

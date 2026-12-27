@@ -9,6 +9,7 @@ const game=path.join(root,'codemp/game'),client=path.join(root,'codemp/cgame');
 const g=name=>path.join(game,name),c=name=>path.join(client,name);
 const msvc=/^(?:cl|clang-cl)(?:\.exe)?$/i.test(path.basename(compiler));
 const tests=[
+ ['jump-sense',g('NPC.c')],['corners',g('NPC_move.c')],['steer',g('NPC_move.c')],
  ['follow',g('g_camera.c'),c('cg_camera.c')],['roff-clock',g('g_camera.c')],['autodefense',g('w_saber.c')],
  ['first-style',g('g_campaign.c')],['allegiance',game],['saber-camera',g('w_saber.c')],['cast-order',game],
  ['heal',root],['heal-fx',c('cg_players.c')],['protect',game],['rifle',root],
@@ -20,7 +21,8 @@ const tests=[
  ['landing',game],['movie',client],['sweep',g('w_saber.c')],['double-style',g('NPC_stats.c')],
  ['queued-input',root],['blade-time',c('cg_players.c')],['double-weapon',game],['sound',game]
 ];
-if(process.argv[5])tests.push(['spawns',g('NPC_spawn.c'),path.resolve(process.argv[5],'NPC_spawn.cpp')],
+if(process.argv[5])tests.push(['air',g('bg_pmove.c'),path.resolve(process.argv[5],'bg_pmove.cpp')],
+ ['spawns',g('NPC_spawn.c'),path.resolve(process.argv[5],'NPC_spawn.cpp')],
  ['shake',client,path.resolve(process.argv[5])],['actor-health',game,path.resolve(process.argv[5])]);
 fs.mkdirSync(out);
 function run(command,args){
