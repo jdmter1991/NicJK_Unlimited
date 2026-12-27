@@ -290,7 +290,7 @@ void CG_UpdateTaystJKCGFlags( void ) {
 
 	flags |= TAYSTJK_CGFLAG_SCORE_DEATHS;
 	if ( cgs.expForce )
-		flags |= TAYSTJK_CGFLAG_EXPFORCE;
+		flags |= TAYSTJK_CGFLAG_EXPFORCE | TAYSTJK_CGFLAG_XFSTATUS;
 
 	if ( taystJKcgflags.integer != flags )
 		trap->Cvar_Set( "taystJKcgflags", va( "%i", flags ) );

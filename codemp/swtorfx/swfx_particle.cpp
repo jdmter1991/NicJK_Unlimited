@@ -116,6 +116,7 @@ struct Instance::Source {
 	Turner		turner;							// of these two; a part is turned as a part
 	int			node;							// the part it belongs to, or -1 for one that began with a particle
 	int			part;							// the same, or that of the particle
+	int			order;							// fixed when the source starts, shared by its particles and trails
 	const Prt	*def, *what;					// the emitter and what it emits; def is NULL when the part names a particle itself
 	Frame		at;								// at the end of the last step
 	ticks_t		start, begin, last, end;		// begin: before its start when it runs up; end: when it stopped emitting
@@ -140,7 +141,7 @@ struct Instance::Source {
 };
 
 struct Instance::Shown {						// a model that is a part of the effect
-	int			node;
+	int			node, order;
 	bool		stopped;
 	ticks_t		begin, end;
 	std::string	model;
@@ -253,6 +254,7 @@ Instance::Source *Instance::AddSource( int node, const Prt *def, const Frame &at
 	s->on = 0;
 	s->carried = false;
 	s->node = node;
+	s->order = node >= 0 ? (int)FieldNum( effect.GetGraph().nodes[node], "_fxDrawOrder", 0 ) : 0;
 	s->def = def->type == PT_EMITTER ? def : NULL;
 	s->what = what;
 	s->at = s->aim = at;
@@ -464,6 +466,7 @@ void Instance::PartStarted( int node ) {
 		Shown *m = new Shown;
 		const char *in = n.Value( "_fxHowToStartModel" ), *out = n.Value( "_fxHowToStopModel" );
 		m->node = node;
+		m->order = (int)FieldNum( n, "_fxDrawOrder", 0 );
 		m->stopped = false;
 		m->begin = m->end = effect.Now();
 		m->model = CanonicalPath( res );
@@ -608,7 +611,7 @@ void Instance::DrawThrower( const Thrower &t, DrawList &out ) const {
 	}
 	if ( round ) s.at = t.box;
 	s.reach = Vec3( most[0], most[1], most[2] );
-	if ( seen && fade > 0 ) out.shines.push_back( s );
+	if ( seen && fade > 0 ) out.shines.push_back( std::move( s ) );
 }
 
 void Instance::PartStopped( int node ) {
@@ -928,12 +931,15 @@ static void Dye( const float weapon[3], float color[4] ) {
 
 void Instance::DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &out ) const {
 	const Prt	*w = s.what;
-	std::vector<Bit::Piece> way( b.path );
-	if ( alive ) way.push_back( b.Here( s ) );
+	const size_t count = b.path.size() + ( alive ? 1 : 0 );
 	const float	life = alive ? Sec( b.last - b.born ) : b.life;
 	const float	decay = std::min( w->trailDecay.Num( life, b.life, Mix( b.seed, F_TRAIL ), 0 ), w->trailSeconds );
 	const float	seconds = decay * std::min( w->trailLength.Num( life, b.life, Mix( b.seed, F_LIFE + 40 ), 1 ), w->trailMost ) * s.trailScale;
-	if ( way.size() < 2 || !( seconds > 0.001f ) ) return;
+	if ( count < 2 || !( seconds > 0.001f ) ) return;
+	// Only the live tip is new. Read the history in place, including the last
+	// segment that straddles the end of the fade.
+	const Bit::Piece tip = alive ? b.Here( s ) : Bit::Piece{};
+	const auto piece = [&]( size_t i ) -> const Bit::Piece & { return i < b.path.size() ? b.path[i] : tip; };
 	float		tint[4] = { 1, 1, 1, 1 }, part4[4], ends[4][4];
 	static const float white[3] = { 1, 1, 1 };
 	float		dye[3];
@@ -957,16 +963,18 @@ void Instance::DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &
 		rb.def = w;
 		rb.few = s.Few();
 		rb.node = s.part;
-		rb.order = s.node >= 0 ? (int)FieldNum( effect.GetGraph().nodes[s.node], "_fxDrawOrder", 0 ) : 0;
-		for ( size_t i = way.size(); i-- > 0; ) {
-			const Bit::Piece &p = way[i];
+		rb.order = s.order;
+		rb.points.reserve( count );
+		for ( size_t i = count; i-- > 0; ) {
+			const Bit::Piece &p = piece( i );
 			float age = Sec( last - p.at ) / seconds, part = 1;
 			Vec3 at = p.pos;
-			if ( age > 1 && i + 1 < way.size() ) {						// the end lies between two pieces
-				const float next = Sec( last - way[i + 1].at ) / seconds;
+			if ( age > 1 && i + 1 < count ) {						// the end lies between two pieces
+				const Bit::Piece &newer = piece( i + 1 );
+				const float next = Sec( last - newer.at ) / seconds;
 				if ( next >= 1 ) continue;
 				part = age > next ? ( 1 - next ) / ( age - next ) : 1;
-				at = Add( way[i + 1].pos, Mul( Sub( p.pos, way[i + 1].pos ), part ) );
+				at = Add( newer.pos, Mul( Sub( p.pos, newer.pos ), part ) );
 				age = 1;
 			}
 			if ( age < 0 ) age = 0;
@@ -984,7 +992,7 @@ void Instance::DrawRibbon( const Source &s, const Bit &b, bool alive, DrawList &
 			}
 			rb.points.push_back( q );
 		}
-		if ( rb.points.size() > 1 ) out.ribbons.push_back( rb );
+		if ( rb.points.size() > 1 ) out.ribbons.push_back( std::move( rb ) );
 	}
 }
 
@@ -1036,12 +1044,12 @@ void Instance::Live( Source &s, ticks_t to ) {
 				n->stopped = true;
 				n->end = dies;
 			}
-			if ( w->trails && b.path.size() > 1 ) s.gone.push_back( b );
+			if ( w->trails && b.path.size() > 1 ) s.gone.push_back( std::move( b ) );
 			continue;
 		}
 		Fly( s, b, to );
 		if ( w->trails ) b.Shorten( to, s.trailKeep );
-		if ( keep != i ) s.bits[keep] = b;
+		if ( keep != i ) s.bits[keep] = std::move( b );
 		keep++;
 	}
 	s.bits.resize( keep );
@@ -1169,6 +1177,7 @@ void Instance::DrawArc( const Arc &a, DrawList &out ) const {
 	const float			near = effect.Param( "NICJK_AIM" ) ? (float)atof( effect.Param( "NICJK_AIM" ) ) : 1e9f;	// the scene's bolts spread as far as its set
 	cp.reserve( (size_t)( len / gap ) + 4 );
 	ds.reserve( (size_t)( len / gap ) + 4 );
+	ws.reserve( (size_t)( len / gap ) + 4 );
 
 	for ( int i = (int)floorf( -gone / gap ), done = 0; !done; i++ ) {
 		float	d = i * gap + gone, ends = 1;
@@ -1281,7 +1290,6 @@ void Instance::Draw( DrawList &out ) const {
 		const Source	&s = *sources[i];
 		const Prt		*w = s.what;
 		const bool		linked = s.def ? s.def->linked : true;
-		const int		order = s.node >= 0 ? (int)FieldNum( effect.GetGraph().nodes[s.node], "_fxDrawOrder", 0 ) : 0;
 
 		for ( size_t k = 0; k < s.bits.size(); k++ ) {
 			const Bit	&b = s.bits[k];
@@ -1311,7 +1319,7 @@ void Instance::Draw( DrawList &out ) const {
 				Mesh g;
 				g.def = w;
 				g.model = w->model.c_str();
-				g.order = order;
+				g.order = s.order;
 				g.at = f;
 				g.at.pos = pos;
 				const float u = w->uniform3d.Num( age, b.life, Mix( b.seed, F_UNIFORM ), 1 );
@@ -1388,7 +1396,7 @@ void Instance::Draw( DrawList &out ) const {
 					p.axis = Mul( Add( Mul( d, cosf( o ) ), Mul( Add( Mul( side, cosf( a ) ), Mul( over, sinf( a ) ) ), sinf( o ) ) ), sign );
 				}
 			}
-			p.order = order;
+			p.order = s.order;
 			out.sprites.push_back( p );
 		}
 		for ( size_t k = 0; k < s.gone.size(); k++ ) DrawRibbon( s, s.gone[k], false, out );
@@ -1404,7 +1412,7 @@ void Instance::Draw( DrawList &out ) const {
 		g.node = m.node;
 		g.model = m.model.c_str();
 		g.at = effect.Where( m.node );
-		g.order = (int)FieldNum( effect.GetGraph().nodes[m.node], "_fxDrawOrder", 0 );
+		g.order = m.order;
 		g.scale[0] = k.x; g.scale[1] = k.y; g.scale[2] = k.z;
 		g.color[0] = g.color[1] = g.color[2] = g.color[3] = 1;
 		m.color.Eval( age, 1, seed, g.color, 4 );

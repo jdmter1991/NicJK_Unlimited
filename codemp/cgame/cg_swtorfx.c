@@ -99,7 +99,7 @@ static const char *swfxLike[][2] = {
 };
 
 typedef struct swfxSide_s {
-	qboolean		used;
+	qboolean		used, detached;
 	swfxAnchor_t	at;
 	int				lost;						// when it was last seen
 	void			*ghoul2;					// what the bolts below belong to
@@ -465,6 +465,7 @@ int CG_SwtorFx_Play( int fx, const swfxAnchor_t *caster, const swfxAnchor_t *tar
 	if ( !s->inst ) return 0;
 	swfxSerial = ( swfxSerial + 1 ) & 0xFFFFF;
 	s->serial = swfxSerial * SWFX_MAX_ACTIVE + i + 1;
+	s->start = startTime;
 	s->aim = -1;
 	for ( i = 0; i < swfxAliases; i++ ) {
 		if ( swfxAlias[i].ground[0] && swfxAlias[i].fx == fx ) s->aim = CG_SwtorFx_Aim( swfxAlias[i].ground );
@@ -515,17 +516,30 @@ qboolean CG_SwtorFx_Alive( int handle ) {
 
 void CG_SwtorFx_Move( int handle, qboolean target, const swfxAnchor_t *to ) {
 	swfxSlot_t *s = CG_SwtorFx_Slot( handle );
-	if ( !s || !to || to->entity >= MAX_GENTITIES ) return;
+	if ( !s || !to || to->entity >= MAX_GENTITIES || s->side[target != qfalse].detached ) return;
 	s->side[target != qfalse].used = qtrue;
 	s->side[target != qfalse].at = *to;
 	s->side[target != qfalse].lost = cg.time;
 }
 
+// Keep the final placement for any fade, but never let a new occupant of
+// the same entity slot capture it. A brief gap between snapshots is fine.
+static void CG_SwtorFx_Detach( swfxSlot_t *s, swfxSide_t *side ) {
+	memset( side, 0, sizeof( *side ) );
+	side->at.entity = -1;
+	side->detached = qtrue;
+	trap->ext.SWTORFX_Stop( s->inst, qfalse );
+}
+
 void CG_SwtorFx_EntityGone( int entity ) {
 	int i, k;
+	if ( entity < 0 || entity >= MAX_GENTITIES ) return;
+	memset( swfxBlades[entity], 0, sizeof( swfxBlades[entity] ) );
 	for ( i = 0; i < SWFX_MAX_ACTIVE; i++ ) {
-		for ( k = 0; k < 2 && swfxSlots[i].inst; k++ ) {
-			if ( swfxSlots[i].side[k].used && swfxSlots[i].side[k].at.entity == entity ) trap->ext.SWTORFX_Stop( swfxSlots[i].inst, qfalse );
+		swfxSlot_t *s = &swfxSlots[i];
+		for ( k = 0; k < 2 && s->inst; k++ ) {
+			swfxSide_t *side = &s->side[k];
+			if ( side->used && side->at.entity == entity ) CG_SwtorFx_Detach( s, side );
 		}
 	}
 }
@@ -550,7 +564,7 @@ void CG_SwtorFx_Frame( void ) {
 			swfxSide_t *side = &s->side[k];
 			if ( !side->used ) continue;
 			if ( side->at.entity >= 0 && side->at.entity != cg.snap->ps.clientNum && !cg_entities[side->at.entity].currentValid ) {
-				if ( cg.time - side->lost > SWFX_LOST_TIME ) trap->ext.SWTORFX_Stop( s->inst, qfalse );
+				if ( cg.time - side->lost > SWFX_LOST_TIME ) CG_SwtorFx_Detach( s, side );
 				continue;						// it stays where it was last seen
 			}
 			side->lost = cg.time;
@@ -570,6 +584,46 @@ void CG_SwtorFx_Reset( void ) {
 }
 
 // ---------------------------------------------------------------- the runner
+// On demand in a devmap or demo. Match the instance numbers to swtorfx_info.
+// Read the blade samples already drawn. Do not query or pose another model.
+static void CG_SwtorFx_TellAnchors( int me ) {
+	int i, k, j, active = 0, links = 0, detached = 0, sabers = 0, fresh = 0;
+	for ( i = 0; i < SWFX_MAX_ACTIVE; ++i ) {
+		const swfxSlot_t *s = &swfxSlots[i];
+		if ( !s->inst ) continue;
+		++active;
+		for ( k = 0; k < 2; ++k ) {
+			const swfxSide_t *side = &s->side[k];
+			const int ent = side->at.entity;
+			if ( side->detached ) ++detached;
+			if ( !side->used || ent < 0 || ent >= MAX_GENTITIES ) continue;
+			++links;
+			for ( j = 0; j < side->known; ++j ) {
+				const int row = side->row[j];
+				const char *name;
+				vec3_t origin;
+				matrix3_t axis;
+				qboolean drawn;
+				if ( row < 0 ) continue;
+				name = swfxBones[row].name;
+				if ( Q_stricmpn( name, "fx_saber", 8 ) ) continue;
+				drawn = side->lost == cg.time && CG_SwtorFx_BladePlace( &cg_entities[ent], name, origin, axis );
+				if ( drawn ) ++fresh;
+				if ( ++sabers <= 8 ) trap->Print( "SWTORFX %d %s %d %s %s at %d ms\n",
+					s->inst, k ? "target" : "caster", ent, name, drawn ? "blade" : "no blade", cg.time - s->start );
+			}
+		}
+	}
+	trap->Print( "SWTORFX anchors at %d: %d active, %d entity links, %d detached sides, %d of %d saber points on current blades\n",
+		cg.time, active, links, detached, fresh, sabers );
+	if ( !cg.time || me < 0 || me >= MAX_GENTITIES ) return;
+	for ( i = 0; i < MAX_SABERS; ++i ) for ( j = 0; j < SWFX_BLADES; ++j ) {
+		const swfxBlade_t *b = &swfxBlades[me][i][j];
+		if ( b->time == cg.time ) trap->Print( "SWTORFX own saber %d blade %d base %.1f %.1f %.1f direction %.3f %.3f %.3f\n",
+			i, j, b->base[0], b->base[1], b->base[2], b->dir[0], b->dir[1], b->dir[2] );
+	}
+}
+
 // Where the bones that an effect asks for are on its figures: units forwards, to the left and up from the ground point.
 static void CG_SwtorFx_TellBones( const swfxSlot_t *s ) {
 	const char	*name;
@@ -629,7 +683,7 @@ void CG_SwtorFxRunner_f( void ) {
 	Q_strncpyz( name, CG_Argv( 1 ), sizeof( name ) );
 	trap->Cvar_VariableStringBuffer( "sv_cheats", cheats, sizeof( cheats ) );
 	if ( !name[0] ) {
-		trap->Print( "usage: fx_swtor_runner <effect> [self|point|carry] [speed] [name=value ...], fx_swtor_runner stop, fx_swtor_runner bones\n" );
+		trap->Print( "usage: fx_swtor_runner <effect> [self|point|carry] [speed] [name=value ...], fx_swtor_runner stop, fx_swtor_runner bones, fx_swtor_runner anchors\n" );
 		return;
 	}
 	if ( !cg.snap || ( !atoi( cheats ) && !cg.demoPlayback ) ) {
@@ -641,6 +695,10 @@ void CG_SwtorFxRunner_f( void ) {
 			if ( started[i] ) CG_SwtorFx_Stop( started[i] );
 			started[i] = 0;
 		}
+		return;
+	}
+	if ( !Q_stricmp( name, "anchors" ) ) {
+		CG_SwtorFx_TellAnchors( me );
 		return;
 	}
 	if ( !Q_stricmp( name, "bones" ) ) {

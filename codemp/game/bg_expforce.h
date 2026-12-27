@@ -4,6 +4,7 @@
 
 #include "qcommon/q_shared.h"
 
+#define TAYSTJK_CGFLAG_XFSTATUS (1<<3) // understands private xfstatus commands
 #define EXPFORCE_DIR			"ext_data/forceabilities"
 #define EXPFORCE_EXT			".ability"
 #define EXPFORCE_ICONS			"gfx/expforce"	// pictures from the user's own package (tools/swtorfx/pack.py), never shipped
@@ -45,7 +46,11 @@ typedef enum {
 } expForceState_t;
 
 typedef enum { EST_STUN, EST_ROOT, EST_SLOW, EST_OVER, EST_SHIELD, EST_OVER2, EST_OVER3, EST_RESIST, EST_REPEL, EST_EMPOWER, EST_SPEED, EST_CLOAK, EST_MEND, EST_REFLECT, EST_NUM } expStatusKind_t;	// what a power leaves on somebody (append only)
+// Only these numbers contribute to the private HUD. The final slot is the active channel.
+// They are written as decimal tokens on changes, never copied into playerState or entityState.
+typedef struct { int net, start, end, hits; } expForceHudSlot_t;
 #define EST_IS_OVER( status )	( ( status ) == EST_OVER || ( status ) == EST_OVER2 || ( status ) == EST_OVER3 )	// three different ones run side by side; the clients see one bit
+#define EST_HARMFUL( k, d )	( (k) == EST_STUN || (k) == EST_ROOT || (k) == EST_SLOW || ( EST_IS_OVER( k ) && (d)->damageOver ) )
 
 typedef enum {
 	EFK_INSTANT,		// the effect at once (or after "cast", the moment of the animation where it leaves the hand)

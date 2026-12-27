@@ -1971,6 +1971,78 @@ int FS_Read( void *buffer, int len, fileHandle_t f ) {
 	}
 }
 
+// Resolve a central directory entry to the physical offset of the compressed data.
+static bool FS_PakData( unzFile zip, const fileInPack_t &entry, uint64_t &start, uint64_t &size ) {
+	unz_file_info64 info;
+	if ( unzSetOffset( zip, entry.pos ) != UNZ_OK ||
+	     unzGetCurrentFileInfo64( zip, &info, NULL, 0, NULL, 0, NULL, 0 ) != UNZ_OK ||
+	     unzOpenCurrentFile( zip ) != UNZ_OK ) return false;
+	start = unzGetCurrentFileZStreamPos64( zip );
+	size = info.compressed_size;
+	return unzCloseCurrentFile( zip ) == UNZ_OK && start != 0;
+}
+
+// After a batch of slow reads, give the OS a sequential pass over a packed
+// folder. No bytes from this pass are served to callers. All assets still go
+// through the normal search path, pure checks and ZIP reader.
+int FS_ReadAheadPak( const char *member, const char *folder ) {
+	if ( !member || !folder || !*folder ) return 0;
+	const int len = (int)strlen( folder );
+	if ( folder[len-1] != '/' || Q_stricmpn( member, folder, len ) ) return 0;
+
+	// Use the very same resolution as FS_ReadFile, including loose overrides.
+	fileHandle_t f = 0;
+	FS_FOpenFileRead( member, &f, qfalse );
+	if ( !f ) return 0;
+	unzFile zip = fsh[f].zipFile ? fsh[f].handleFiles.file.z : NULL;
+	FS_FCloseFile( f );
+	if ( !zip ) return 0;
+	searchpath_t *search = fs_searchpaths;
+	while ( search && ( !search->pack || search->pack->handle != zip ) ) search = search->next;
+	if ( !search ) return 0;
+	const pack_t *pak = search->pack;
+
+	// Only large contiguous groups. Skip unusual orderings, small patches
+	// and spans that include a disproportionate amount of other data.
+	int first = -1, last = -1;
+	uint64_t total = 0;
+	for ( int i = 0; i < pak->numfiles; ++i ) {
+		const fileInPack_t &entry = pak->buildBuffer[i];
+		if ( !entry.name || Q_stricmpn( entry.name, folder, len ) ) continue;
+		if ( first < 0 ) first = i;
+		else if ( last + 1 != i ) return 0;
+		last = i;
+		total += entry.len;
+	}
+	if ( first < 0 || last - first + 1 < 128 ) return 0;
+	uint64_t start, firstSize, tail, size;
+	if ( !FS_PakData( zip, pak->buildBuffer[first], start, firstSize ) ||
+	     !FS_PakData( zip, pak->buildBuffer[last], tail, size ) ||
+	     tail <= start || firstSize > tail - start || tail > 0x7fffffff || size > 0x7fffffff - tail ) return 0;
+	const uint64_t length = tail + size - start;
+	const int block = 2 * 1024 * 1024;
+	const int maxRead = 384 * 1024 * 1024;
+	if ( length < block || length > maxRead || length > total + block ) return 0;
+
+	FILE *file = fopen( pak->pakFilename, "rb" );
+	if ( !file ) return 0;
+	int done = 0;
+	if ( !fseek( file, (long)start, SEEK_SET ) ) {
+		void *buf = malloc( block );
+		if ( buf ) {
+			while ( done < (int)length ) {
+				const int want = Q_min( block, (int)length - done );
+				const int got = (int)fread( buf, 1, want, file );
+				done += got;
+				if ( got != want ) break;
+			}
+			free( buf );
+		}
+	}
+	fclose( file );
+	return done;
+}
+
 /*
 =================
 FS_FOpenFileReadLarge

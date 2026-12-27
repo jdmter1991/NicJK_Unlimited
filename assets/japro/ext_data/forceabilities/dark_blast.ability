@@ -130,6 +130,17 @@ visual dark_blast_playable
 	hand			left
 }
 
+// Sandbox keeps the small, host-driven bolt. The projectile-only cutscene visual has no hit.
+visual dark_blast_small
+{
+	moves			host
+	projectile		"DarkForceBlastProjectile"
+	impact			"Cinematics/exp/seasons/01/ep_01/cine_vfx_dark_force_blast_impact"
+	sound			impact "Play_ability_universal_electric_explode_target"
+	fallback		projectile "concussion/shot"
+	fallback		impact "concussion/explosion"
+}
+
 ability dark_blast_cinematic_playable
 {
 	name			"Dark Blast (cinematic)"

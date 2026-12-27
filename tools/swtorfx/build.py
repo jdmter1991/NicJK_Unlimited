@@ -142,6 +142,8 @@ def main(argv: List[str]) -> int:
     if len(argv) != 1 or not out:
         print(__doc__)
         return 2
+    if not out.lower().endswith(".pk3"):
+        raise SystemExit(f"{out}: the name of a package ends in .pk3")
     try:
         arch = tor.Archives(assets(argv[0]))
         say(f"SWTOR {arch.build()}")
