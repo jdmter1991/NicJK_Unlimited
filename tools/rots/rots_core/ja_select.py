@@ -45,11 +45,21 @@ def supported_spine(rotations, source, base, n, share, support):
     """Place the spine above the pelvis that actually drives these feet."""
     back = [n[a] for a in ("lower_lumbar", "upper_lumbar", "thoracic", "cervical", "cranium")]
     hip, ribs = n["pelvis"], n["thoracic"]
-    if support == "pelvis":
+    if support in ("pelvis", "gesture"):
         # The donor can turn its hips by more than 100 degrees in a cut.
         # Apply its relative back movement to the existing JA pelvis.
         relative = base[:, hip] @ source[:, hip].swapaxes(-1, -2)
         rotations[:, back] = mix_turns(base[:, back], relative[:, None] @ source[:, back], share)
+        if support == "gesture":
+            # A grounded excerpt can still have a head pitched for a jump.
+            # Keep its local gesture relative to the interpolation between
+            # the two boundary orientations, applied to JA's existing gaze.
+            ids = back[-2:]
+            section = source[:, ids]
+            time = np.linspace(0., 1., len(share))
+            straight = ja_blend.straight(section[0], section[-1], time)
+            change = ja_blend.limited(section @ straight.swapaxes(-1, -2), ja_blend.SWUNG)
+            rotations[:, ids] = mix_turns(base[:, ids], change @ base[:, ids], share)
     elif support == "stance":
         # For a large body turn keep the JA weight shift. Spread the
         # remaining difference over the spine within the JA joining budget.
@@ -337,6 +347,13 @@ def centre_arc(fighter, standard, pose, share):
     return out, float(np.degrees(norm(arc).max()))
 
 
+def donor_amount(record):
+    amount = record.get("donor", 1.)
+    if type(amount) not in (int, float) or not 0 < amount <= 1:
+        raise ValueError("Invalid donor contribution")
+    return float(amount)
+
+
 def compose(fighter,record,spec,*,align=False,local_tip=None):
     name=record["source"]
     first,last=int(record["first"]),int(record["last"])
@@ -371,7 +388,10 @@ def compose(fighter,record,spec,*,align=False,local_tip=None):
     if not all(isinstance(s, bool) for s in (anchor, limit, grip)):
         raise ValueError("Invalid grip or edge setting")
     share = edge_influence(len(standard), anchor)
-    aligned, contact = constrain(fighter, standard, aligned, share, support, record["spine"],
+    # Retain more of this slot's native JA pose where a donor changes
+    # contact. The timing grid and arc alignment retain their full weight.
+    amount = donor_amount(record)
+    aligned, contact = constrain(fighter, standard, aligned, share * amount, support, record["spine"],
                                  *record.get("guide", (0., 0.)), forward=record.get("forward", 0.),
                                  local_tip=local_tip, limit_bend=limit, stock_grip=grip)
     if align:

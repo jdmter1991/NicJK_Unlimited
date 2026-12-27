@@ -169,9 +169,11 @@ def identity(key, r, align):
     edge = "anchor" if r.get("anchor") else "blend"
     reach = "paired" if r.get("limit_bend") else "free"
     palm = "guided-palm" if r.get("stock_grip") else "source-palm"
+    amount = ja_select.donor_amount(r)
+    suffix = "" if amount == 1. else "/donor-" + str(amount)
     return "%s/%s/%s-%s/%s/%s/%s/%g-%g-%g/%s/%s/%s/%s" % (
         key, r["source"], r["first"], r["last"], r["sha256"][:16], ja_select.VERSION, r["spine"],
-        a, b, r.get("forward", 0.), edge, reach, palm, "arc" if align else "direct")
+        a, b, r.get("forward", 0.), edge, reach, palm, "arc" if align else "direct") + suffix
 
 
 class Assembler:
