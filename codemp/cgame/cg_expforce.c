@@ -92,6 +92,7 @@ typedef struct xfHands_s {						// the newest cast of a caster, and whether his 
 	int						seen;				// cg.time when its entity was last there
 	int						until;				// the server's pose is over then, 0 = not known yet
 	qboolean				posed, over;		// he had an animation of it; he has done with it
+	int                     counterTarget, counterStart, counterEnd;
 } xfHands_t;
 
 typedef struct xfFlight_s {						// the look of one flight that the rules know nothing of
@@ -1141,6 +1142,33 @@ qboolean CG_ExpForce_WeaponAway( const centity_t *cent )
 		&& cent->currentState.saberMove <= LS_READY && !cent->currentState.saberInFlight && !( cent->currentState.eFlags & EF_DEAD ) ) ? qtrue : qfalse;
 }
 
+// A counter can answer a parry to either side. Turn the rendered body and
+// attached hilt together without steering the camera or the predicted player.
+void CG_ExpForce_CounterFacing( const centity_t *cent, vec3_t angles, matrix3_t axis )
+{
+	const xfHands_t *h = &hands[cent->currentState.number];
+	vec3_t delta, aim;
+	float weight;
+
+	if ( !on || !cg_expandedForceAnims.integer || !h->counterEnd || h->over
+		|| cg.time < h->counterStart || cg.time >= h->counterEnd
+		|| cent->currentState.torsoAnim != BOTH_ROLL_STAB || cent->currentState.weapon != WP_SABER
+		|| ( cent->currentState.eFlags & EF_DEAD ) || !There( h->counterTarget ) )
+	{
+		return;
+	}
+	VectorSubtract( cg_entities[h->counterTarget].lerpOrigin, cent->lerpOrigin, delta );
+	delta[2] = 0;
+	if ( VectorLengthSquared( delta ) < 1.0f )
+	{
+		return;
+	}
+	vectoangles( delta, aim );
+	weight = Com_Clamp( 0, 1, Q_min( ( cg.time - h->counterStart ) / 180.0f, ( h->counterEnd - cg.time ) / 200.0f ) );
+	angles[YAW] += AngleNormalize180( aim[YAW] - cent->lerpAngles[YAW] ) * weight;
+	AnglesToAxis( angles, axis );
+}
+
 /* His newest cast has his hands. The own player is drawn as the next snapshot has him (CG_PredictPlayerState) */
 static void Poses( const snapshot_t *snap, qboolean own )
 {
@@ -1172,6 +1200,13 @@ static void Poses( const snapshot_t *snap, qboolean own )
 			}
 			if ( d && !Done( es, d ) && !CG_SwtorCast_Follow( es, d, hands[es->clientNum].until ) )
 			{
+				if ( es->eventParm == EFS_CAST && ( !strcmp( d->id, "swtor_riposte" ) || !strcmp( d->id, "swtor_retaliation" ) ) )
+				{
+					xfHands_t *h = &hands[es->clientNum];
+					h->counterTarget = es->otherEntityNum2;
+					h->counterStart = es->pos.trTime;
+					h->counterEnd = h->counterStart + d->castMs + d->recoveryMs;
+				}
 				Pose( es );
 			}
 		}
@@ -2487,7 +2522,12 @@ void CG_ExpForceFrame( void )
 		{	// a demo went back
 			s->stopAt = cg.time;
 		}
-		if ( !s->gone )
+		// Force Leech and Serenity return to the caster 400 ms after the hit,
+		// just as the carrier expires. Finish a pending release during the
+		// existing hit grace period. Never finish a cancelled or unseen hit.
+		if ( !s->gone || ( s->state == EFS_HIT && s->arrived && s->left && !s->echo
+			&& !s->done[EFV_RELEASE] && s->vis->delay[EFV_RELEASE] > 0
+			&& cg.time >= s->left + s->vis->delay[EFV_RELEASE] ) )
 		{
 			Show( s );
 		}

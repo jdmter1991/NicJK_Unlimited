@@ -188,15 +188,15 @@ static const swPower_t powers[] = {
 	{ "swtor_npc_force_blast",            { "fp_1h_tele_cast_right_start_1", "fp_1h_tele_cast_right_loop_1", "fp_1h_tele_cast_right_end_1" }, 267 },
 	{ "swtor_npc_death_field",            { NULL, "fp_1h_elect_charge_right_2", "cb_buff_consumption_exit" }, 344 },
 	// with a lit saber
+	// Riposte and Retaliation keep their timed BOTH_ROLL_STAB thrust. The shared
+	// SWTOR swing carries the blade sideways and upward at the 502 ms hit.
 	{ "swtor_ravage",                     { NULL, NULL, "cb_saber_ravage_whole" }, 233 },
-	{ "swtor_retaliation",                { NULL, NULL, "cb_saber_sp1_attack_right_5" }, 502 },
 	{ "swtor_furious_strike",             { NULL, NULL, "cb_saber_sp1_attack_right_9" }, 433 },
 	{ "swtor_obliterate",                 { NULL, NULL, "cb_saber_charge_4" }, 661 },
 	{ "swtor_impale",                     { NULL, NULL, "cb_saber_sp2_attack_right_13" }, 807 },
 	{ "swtor_shatter",                    { NULL, NULL, "cb_saber_sp2_attack_right_4" }, 672 },
 	{ "swtor_vengeful_slam",              { NULL, NULL, "cb_saber_360_smash_01" }, 633 },
 	{ "swtor_blade_barrage",              { NULL, NULL, "cb_saber_blade_barrage_whole" }, 233 },
-	{ "swtor_riposte",                    { NULL, NULL, "cb_saber_sp1_attack_right_5" }, 502 },
 	{ "swtor_zealous_leap",               { NULL, NULL, "cb_saber_charge_3" }, 651 },
 	{ "swtor_overhead_slash",             { NULL, NULL, "cb_saber_sp2_attack_right_2" }, 706 },
 	{ "swtor_plasma_brand",               { NULL, NULL, "cb_saber_sp2_attack_right_4" }, 672 },

@@ -1004,7 +1004,7 @@ visual swtor_force_serenity
 	release			"abilities/jedi_consular/jc_force_serenity_caster" 667
 	also			release "abilities/shared/fx_abl_shared_life_steal_caster" 267
 	sound			caster "Play_ability_jediconsular_forceserenity_castloop" target loop
-	sound			release "Play_ability_sithsorcerer_force_leech_impact" 667
+	sound			release "Play_ability_sithsorcerer_force_leech_cast_impact" 667
 	sound			impact "Play_ability_jediconsular_forceserenity_impact"
 	sound			impact "Play_ability_sithsorcerer_force_leech_drain" caster
 	hand			left

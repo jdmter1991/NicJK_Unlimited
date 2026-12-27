@@ -324,6 +324,22 @@ def wav(a: np.ndarray) -> bytes:
     return struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(s), b"WAVE", b"fmt ", 16, 1, 1, RATE, RATE * 2, 2, 16, b"data", len(s)) + s
 
 
+# Measured at the third-person listener with JA effects at 0.5. Lift only
+# quiet foreground cues. Keep relative levels across random takes and leave
+# the loud attacks, environmental beds and secondary ticks alone.
+_EVENT_DB = {
+    "play_ability_jediconsular_benevolence_prebuff": 8,
+    "play_ability_jediconsular_benevolence_buff": 8,
+    "play_ability_jediconsular_benevolence_castloop": 8,
+    "play_ability_jediconsular_salvation_cast": 10,
+    "play_ability_jediconsular_forcebreach_wave": 5,
+    "play_ability_jediconsular_revive_cast": 5,
+    "play_ability_sithinquisitor_creepingterror_cast": 12,
+    "play_ability_sithinquisitor_creepingterror_targetloop": 12,
+    "play_ability_sithwarrior_feint_activate": 6,
+}
+
+
 def files(sounds: Sounds, event: str) -> Tuple[Dict[str, bytes], str]:
     """The files of one event and a remark."""
     base, note = file_key(event), ""
@@ -334,9 +350,14 @@ def files(sounds: Sounds, event: str) -> Tuple[Dict[str, bytes], str]:
     if got is None:
         return {f"swtorfx/{base}.snd": b"loop 0\n"}, note or f"{event}: no sound in the game's banks"
     out, text = {}, f"loop {int(got[1])}\n" + (f"limit {got[2]:g}\n" if got[2] else "")
+    # A missing branch can leave just the initial zero sample in the mix.
+    # Preserve real takes (including quiet ones) and their existing file names.
     for i, a in enumerate(got[0]):
+        if len(a) <= 1 and not np.any(a):
+            continue
         name = f"swtorfx/s/{base}{i}.wav"
-        out[name] = wav(a)
+        db = _EVENT_DB.get(event.strip().lower(), 0)
+        out[name] = wav(a * (10 ** (db / 20)) if db else a)
         text += f"file {name} {len(a) / RATE:.2f}\n"
     out[f"swtorfx/{base}.snd"] = text.encode()
     return out, note
