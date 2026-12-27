@@ -369,6 +369,17 @@ static qboolean Is_Enemy( const centity_t *cent )
 
 static void Ask_Server( void );
 
+// The interpolation origin already includes the display lift after CG_Player.
+// Undo it only on drawn native fighters. Snapshot origins have no such lift.
+static float Drawn_Floor( const centity_t *cent )
+{
+	if ( ( cent->currentState.eFlags & EF_ROTS_COMBAT ) && cent->currentState.NPC_class != CLASS_VEHICLE )
+	{
+		return MINS_Z - BG_RotsModelLift( cent->modelScale[2], MINS_Z );
+	}
+	return MINS_Z;
+}
+
 // At the end of a picture: where everybody was drawn. The server goes back to the same places (Trail_At).
 void CG_RotsEndFrame( void )
 {
@@ -395,7 +406,7 @@ void CG_RotsEndFrame( void )
 			continue;
 		body->entity = cent->currentState.number;
 		VectorCopy( cent->lerpOrigin, body->origin );
-		body->origin[2] += MINS_Z;
+		body->origin[2] += Drawn_Floor( cent );
 		VectorCopy( cent->currentState.pos.trDelta, body->velocity );
 		body->yaw = cent->lerpAngles[YAW];
 		past[slot].count++;
@@ -1447,7 +1458,7 @@ static qboolean Env_Seen( void *user, int entity, rotsOther_t *out )
 	memset( out, 0, sizeof( *out ) );
 	out->entity = entity;
 	VectorCopy( cent->lerpOrigin, out->origin );
-	out->origin[2] += MINS_Z;
+	out->origin[2] += Drawn_Floor( cent );
 	out->yaw = cent->lerpAngles[YAW];
 	out->radius = ROTS_BOX;
 	out->alive = !( cent->currentState.eFlags & EF_DEAD );

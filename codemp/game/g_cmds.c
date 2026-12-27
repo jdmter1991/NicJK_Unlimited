@@ -9141,6 +9141,8 @@ static void Cmd_SetSaberStyle_f( gentity_t *ent )
 		trap->SendServerCommand( ent - g_entities, va( "print \"Saber style: %d. Usage: /setsaberstyle <1-7>\n\"", ent->client->ps.fd.saberAnimLevel ) );
 		return;
 	}
+	if ( ent->client->ps.eFlags & EF_ROTS_COMBAT )
+		return;
 	trap->Argv( 1, arg, sizeof( arg ) );
 	style = atoi( arg );
 	if ( style < SS_FAST || style >= SS_NUM_SABER_STYLES )

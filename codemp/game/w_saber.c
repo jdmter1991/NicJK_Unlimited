@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "w_saber.h"
 #include "bg_animremap.h"
 #include "bg_rootmotion.h"
+#include "bg_rots_body.h"
 #include "ai_main.h"
 #include "ghoul2/G2.h"
 
@@ -2489,7 +2490,9 @@ static QINLINE qboolean G_G2TraceCollide(trace_t *tr, vec3_t lastValidStart, vec
 
 	if (g2Hit && g2Hit->inuse && g2Hit->ghoul2)
 	{
-		vec3_t g2HitOrigin;
+		vec3_t g2HitOrigin, traceScale;
+
+		VectorCopy( g2Hit->modelScale, traceScale );
 
 		angles[ROLL] = angles[PITCH] = 0;
 
@@ -2497,6 +2500,10 @@ static QINLINE qboolean G_G2TraceCollide(trace_t *tr, vec3_t lastValidStart, vec
 		{
 			VectorCopy(g2Hit->client->ps.origin, g2HitOrigin);
 			angles[YAW] = G_RotsYaw( g2Hit ); // Native fighters can turn independently of their view.
+			if ( BG_IsRots( &g2Hit->client->ps ) && g2Hit->s.NPC_class != CLASS_VEHICLE )
+			{
+				BG_RotsTraceModel( g2Hit->client->ps.iModelScale, MINS_Z, g2HitOrigin, traceScale );
+			}
 		}
 		else
 		{
@@ -2509,11 +2516,11 @@ static QINLINE qboolean G_G2TraceCollide(trace_t *tr, vec3_t lastValidStart, vec
 			g2Hit->s.NPC_class == CLASS_VEHICLE &&
 			g2Hit->m_pVehicle)
 		{
-			trap->G2API_CollisionDetectCache ( G2Trace, g2Hit->ghoul2, angles, g2HitOrigin, level.time, g2Hit->s.number, lastValidStart, lastValidEnd, g2Hit->modelScale, 0, g_g2TraceLod.integer, fRadius );
+			trap->G2API_CollisionDetectCache ( G2Trace, g2Hit->ghoul2, angles, g2HitOrigin, level.time, g2Hit->s.number, lastValidStart, lastValidEnd, traceScale, 0, g_g2TraceLod.integer, fRadius );
 		}
 		else
 		{
-			trap->G2API_CollisionDetect ( G2Trace, g2Hit->ghoul2, angles, g2HitOrigin, level.time, g2Hit->s.number, lastValidStart, lastValidEnd, g2Hit->modelScale, 0, g_g2TraceLod.integer, fRadius );
+			trap->G2API_CollisionDetect ( G2Trace, g2Hit->ghoul2, angles, g2HitOrigin, level.time, g2Hit->s.number, lastValidStart, lastValidEnd, traceScale, 0, g_g2TraceLod.integer, fRadius );
 		}
 
 		if (G2Trace[0].mEntityNum != g2Hit->s.number)

@@ -118,6 +118,7 @@ typedef struct duel_s {
 
 static duel_t	duel;
 static int		lag;
+static int		playThrough;			// last completed picture requested by a scene
 static qboolean	bots;					// every second fighter is a bot: his counters come by chance
 static qboolean	looks;					// the camera of an input follows the other fighter
 static qboolean	places_too;				// prints the place of everybody in every tick
@@ -875,7 +876,9 @@ static void Run_Play( rotsData_t *data, const int classes[2], const char *first,
 	Duel_Begin( data, classes, 2, distance );
 	memset( pads, 0, sizeof( pads ) );
 	pads[1].cameraYaw = 180.0f;
-	for ( i = 1; i <= last + 180; i++ ) {
+	// Body_End closes the preceding tick. Include the step that seals the last requested picture.
+	last = Q_max( last + 180, playThrough + 1 );
+	for ( i = 1; i <= last; i++ ) {
 		Use_Input( keys[0], counts[0], i, &pads[0] );
 		Use_Input( keys[1], counts[1], i, &pads[1] );
 		for ( k = 0; k < 2; k++ ) {
@@ -1529,6 +1532,20 @@ static void Check_RigClock( void ) {
 	rotsRig_t rig;
 	rotsRigClip_t clip;
 	int ticks, step, mode, part;
+	static const int sizes[] = { 0, 40, 85, 90, 100, 104, 110, 118, 200 };
+	int i;
+
+	for ( i = 0; i < (int)( sizeof( sizes ) / sizeof( sizes[0] ) ); ++i ) {
+		vec3_t origin = { 11.0f, -13.0f, 27.0f }, scale = { 0.0f, 0.0f, 0.0f };
+		const float size = sizes[i] ? sizes[i] / 100.0f : 1.0f;
+
+		BG_RotsTraceModel( sizes[i], -24.0f, origin, scale );
+		if ( scale[0] != size || scale[1] != size || scale[2] != size || origin[0] != 11.0f || origin[1] != -13.0f
+			|| fabsf( origin[2] - 24.0f * size - 3.0f ) > 0.00001f
+			|| fabsf( origin[2] - BG_RotsModelLift( size, -24.0f ) - 27.0f ) > 0.00001f ) {
+			Fail( "rig trace at %d percent", sizes[i] );
+		}
+	}
 
 	memset( &rig, 0, sizeof( rig ) );
 	memset( &clip, 0, sizeof( clip ) );
@@ -2063,6 +2080,8 @@ int main( int argc, char **argv ) {
 			bots = qtrue;
 		} else if ( !strcmp( argv[i], "look" ) ) {
 			looks = qtrue;
+		} else if ( !Q_strncmp( argv[i], "through=", 8 ) ) {
+			playThrough = Com_Clampi( 0, 36000, atoi( argv[i] + 8 ) );
 		} else if ( !strcmp( argv[i], "places" ) ) {
 			places_too = qtrue;
 		} else {
@@ -2073,7 +2092,7 @@ int main( int argc, char **argv ) {
 		mode = argc > 2 ? argv[2] : "";
 	}
 	if ( argc < 3 ) {
-		printf( "duel rots.dat moves [class [victim]] | areas | shots [class] | play class class input [input] | random seed ticks [fighters]\n" );
+		printf( "duel rots.dat moves [class [victim]] | areas | shots [class] | play class class input [input] [through=tick] | random seed ticks [fighters]\n" );
 		return 2;
 	}
 	data = Load( argv[1] );

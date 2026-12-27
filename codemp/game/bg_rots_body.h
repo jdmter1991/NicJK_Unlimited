@@ -48,6 +48,20 @@ const rotsBody_t *BG_RotsBody( const char *modelName );
 // Is the skeleton that the body's model.glm names installed? The body and the skeletons are separate packs.
 qboolean BG_RotsBody_HasSkeleton( const rotsBody_t *body );
 
+// cg_players draws a scaled body about its feet. Keep the physics origin
+// (and the replay / lag compensation history) in player coordinates.
+static inline float BG_RotsModelLift( float size, float minZ ) {
+	return size > 0.0f ? minZ * ( 1.0f - size ) : 0.0f;
+}
+
+// origin and scale are private copies for one Ghoul2 query. A player can
+// have an iModelScale without the modelScale vector used by native NPCs.
+static inline void BG_RotsTraceModel( int percent, float minZ, vec3_t origin, vec3_t scale ) {
+	const float size = percent > 0 ? percent / 100.0f : 1.0f;
+	VectorSet( scale, size, size, size );
+	origin[2] += BG_RotsModelLift( size, minZ );
+}
+
 // An animation of the original in the .gla of a skeleton.
 typedef struct rotsRigClip_s {
 	char	name[MAX_QPATH];						// as in rots.dat, "anakin/anakin_nav_walk"
