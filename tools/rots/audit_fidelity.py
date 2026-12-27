@@ -91,6 +91,14 @@ for c in items.values():
    neutral=norm(b[side+ja[i+1]][1]-b[side+ja[i]][1])
    errors.append(abs(norm(y[:,j+i+1]-y[:,j+i])-neutral))
   r[name+'Stretch']=np.max(errors)
+ # Measure elbow flexion directly, separate from the two segment axes.
+ def flex(q):
+  return angle(q[:,[4,10]]-q[:,[3,9]],q[:,[5,11]]-q[:,[4,10]])
+ bend=abs(flex(x.astype(float))-flex(y.astype(float)))
+ r["bend"]=bend.mean()
+ r["bendMax"]=bend.max()
+ r["bendTick"]=int(np.argmax(bend)//2)
+ r["bendStep"]=abs(np.diff(flex(y.astype(float))-flex(x.astype(float)),axis=0)).max(initial=0)
  r['head']=norm(x[:,-1]-y[:,-1]).mean()
  r['pose']=norm(x-y).mean()
  r['upper']=norm(x[:,[3,4,5,9,10,11]]-y[:,[3,4,5,9,10,11]]).mean()

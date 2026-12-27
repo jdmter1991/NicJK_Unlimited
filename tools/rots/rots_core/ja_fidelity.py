@@ -38,9 +38,65 @@ def fold(mover, moves, out, joint):
         out[:,number[bone]] = out[:,number["cranium"]]
 
 
+def align_elbow(arm, hand, up, lift):
+    """Match native flexion after the hand and two-hand grip are fixed."""
+    shoulder, elbow, wrist, a, b = arm
+    def constrain(v):
+        # Only use vertical travel that reduces the native shrug error.
+        z = np.sum(v*up,axis=1,keepdims=True)
+        allowed = np.clip(z, np.minimum(0.,lift), np.maximum(0.,lift))
+        return limit(v+(allowed-z)*up, 1.45)
+
+    # The shoulder-to-hand span determines elbow flexion. Start by sharing
+    # the endpoint correction and refine the span along the available axes.
+    preferred = length(wrist-shoulder)
+    slide = constrain((hand-wrist)*.58)
+    for _ in range(4):
+        axis = hand-shoulder-slide
+        unit = safe_unit(axis)
+        err = length(axis)-preferred
+        z = np.sum(unit*up,axis=1,keepdims=True)
+        used = np.sum(slide*up,axis=1,keepdims=True)
+        room = np.where(err*z>0,np.maximum(lift,0.)-used,used-np.minimum(lift,0.))
+        free = np.clip(room/.12,0.,1.)
+        grad = unit-(1.-free)*z*up
+        slide = constrain(slide+grad*err/(1.04-(1.-free)*z*z))
+
+    # Minimize correction jitter across adjacent samples,.
+    # Do not let filtering introduce stretch or a new bend error.
+    if len(slide) > 2:
+        avg = slide.copy()
+        avg[1:-1] = .25*(slide[:-2]+2.*slide[1:-1]+slide[2:])
+        smooth = constrain(avg)
+        diff = abs(length(hand-shoulder-smooth)-preferred)
+        margin = np.minimum(a+b-preferred,preferred-abs(a-b))
+        slide += (smooth-slide)*np.clip(1.-diff/.14,0.,1.)*np.clip(margin/.6,0.,1.)
+    # The unadjusted triangle is feasible. A step back to it is always
+    # available if an outstretched pose reaches a singularity.
+    span = length(hand-shoulder-slide)
+    bad = (span > a+b) | (span < abs(a-b))
+    if bad.any():
+        lo = np.zeros_like(span)
+        hi = np.ones_like(span)
+        for _ in range(14):
+            mid = (lo+hi)*.5
+            size = length(hand-shoulder-mid*slide)
+            valid = (size <= a+b) & (size >= abs(a-b))
+            lo,hi = np.where(valid,mid,lo),np.where(valid,hi,mid)
+        slide = np.where(bad,lo*slide,slide)
+    start = shoulder+slide
+    # For equal weights, maximize agreement with both source directions
+    # around the remaining circle of possible elbow positions.
+    upper = safe_unit(elbow-shoulder)
+    lower = safe_unit(wrist-elbow)
+    hint = start + upper/a - lower/b
+    return start, elbow_at(start, hand, hint, a, b)
+
+
 def fit(mover, moves, weapons, out, joint):
     rest, number = mover.rest, mover.humanoid.number
     primary, spacing = mover.grip_fit
+    lifts = {}
     arms, grip, source, hilt, goals = {}, {}, {}, {}, {}
 
     def sample(bone):
@@ -90,6 +146,8 @@ def fit(mover, moves, weapons, out, joint):
         pivot = base + limit(aim-arm, 2.4)
         shoulder = pivot+arm
         out[:,number[neck]] = moved(ideal,joint(neck),pivot)
+        lifts[side] = np.sum((collar + np.einsum("tij,tj->ti",chest,neutral+mover.source_fit[side])
+                              - shoulder)*vertical,axis=1,keepdims=True)
         a = np.linalg.norm(joint(lower)-joint(upper))
         b = np.linalg.norm(joint(hand)-joint(lower))
         elbow = shoulder+safe_unit(middle-target)*a
@@ -130,7 +188,10 @@ def fit(mover, moves, weapons, out, joint):
     for side in "rl":
         shoulder,elbow,wrist,a,b=arms[side]
         constrained=goals[side]
-        hinge=elbow_at(shoulder,constrained,elbow,a,b)
+        old_start = shoulder
+        shoulder,hinge = align_elbow(arms[side], constrained, chest[:,:,2], lifts[side])
+        collar_index = number[side+"clavical"]
+        out[:,collar_index,:,3] += shoulder-old_start
         anchors[side]=(shoulder,hinge,constrained)
         mover.given[side]=0.0
         attached = constrained + grip[side] + primary*hilt[side][...,2]
@@ -306,7 +367,7 @@ def rebuild(game, base, out):
         final, weapons = reference(fighter, names, bind, a["matrices"].astype(float), a)
         take = ja_review.motion(row["clip"], fighter.humanoid, fighter.hilts, final,
                                 header["seconds"]*1000, left="l" in weapons, saber=saber)
-        output = "pose34_"+key
+        output = "pose38_"+key
         resource(data, output, take)
         results[key] = dict(key=output, model=model, hands="".join(sorted(weapons)),
                             sha256=row["sha256"])

@@ -75,3 +75,32 @@ class ShoulderTest(unittest.TestCase):
         for bone in ["cranium",*HEAD_BONES]:
             np.testing.assert_allclose(out[:,num[bone],:,:3],original[:,num[bone],:,:3])
             np.testing.assert_allclose(out[:,num[bone]],out[:,num["cranium"]])
+
+    def test_fixed_grip_and_height_bounds_through_extension(self):
+        frames = 81
+        angles = np.linspace(-1.3,1.3,frames)
+        up = np.tile([0.,0.,1.],(frames,1))
+        base = np.zeros_like(up)
+        elbow = base + [10.,0.,0.]
+        wrist = elbow + 8*np.column_stack((np.cos(angles),np.sin(angles),angles*0))
+        hand = wrist.copy()
+        hand[:,0] -= .6
+        hand[:,2] = .25
+        arm = (base,elbow,wrist,10.,8.)
+        lift = np.linspace(-.3,.3,frames)[:,None]
+        shoulder,hinge = fit.align_elbow(arm,hand,up,lift)
+        np.testing.assert_allclose(fit.length(hinge-shoulder),10.,atol=1.e-6)
+        np.testing.assert_allclose(fit.length(hand-hinge),8.,atol=1.e-6)
+        self.assertTrue(np.all(abs(lift[:,0]-shoulder[:,2])<=abs(lift[:,0])+1.e-8))
+        self.assertLess(float(fit.length(shoulder).max()),1.46)
+        before = abs(fit.length(hand-base)-fit.length(wrist-base))
+        after = abs(fit.length(hand-shoulder)-fit.length(wrist-base))
+        self.assertLess(after.mean(),.2*before.mean())
+        self.assertTrue(np.isfinite(hinge).all())
+
+    def test_vertical_reach_keeps_exact_endpoints(self):
+        up = np.array([[0.,0.,1.]])
+        arm = (up*0., up*10., up*18., 10., 8.)
+        shoulder,hinge = fit.align_elbow(arm,up*18.,up,np.zeros((1,1)))
+        np.testing.assert_allclose(shoulder,up*0.)
+        np.testing.assert_allclose(hinge,up*10.,atol=1.e-6)

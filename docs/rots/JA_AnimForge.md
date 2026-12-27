@@ -60,6 +60,12 @@ A nearly straight arm has little remaining reach. The solver allows the shoulder
 
 The audit records compressedTicks, invertedTicks, headWorldZ (mean absolute vertical head error), and wristStep (the peak change in pelvis-relative wrist error). wristStepTick is the zero-based frame following that change. These measurements identify poses worth inspecting at real speed and frame by frame.
 
+## Elbow flexion with a fixed grip
+
+The hand targets, including the second hand on a shared hilt, are solved before the elbows. For rigid arm bones, the distance from shoulder to wrist determines the bend. The solver allows up to 1.45 units of collar movement to recover the source span. Vertical travel is restricted to the interval between the previous shoulder height and the native elevation on JA. The remaining elbow position on the circle around the arm axis balances the direction of both segments.
+
+In the audit, bend measures the mean absolute difference in elbow flexion across both arms in degrees. bendMax is the largest individual error, bendTick is its zero-based frame and bendStep measures the largest change in signed error between consecutive samples. The older elbowAngle and wristAngle columns compare segment directions. They measure different things from flexion. Inspect peak frames in the context of neighboring poses, especially during fast two-handed moves.
+
 ## Reproduce from local data
 
 Use the existing ROTS conversion environment with NumPy. Prepare the decoded inventory and the five-style review with their original matching inputs. Run these commands from `tools/rots`.
