@@ -72,6 +72,14 @@ Mace's alternate idle and Vader's four idle guards use a slightly lower inner co
 
 The picker omits static T-pose layers from Anakin and Vader cloak files. It checks body transforms through the entire clip, including alternate character bindings. The moving Valor layer stays available. Archived entries retain their original IDs for existing plans and favorites. Previously saved cloak-only favorites can be removed or exported but cannot be previewed as attacks. Rebuild fidelity and the page together to refresh this filter.
 
+## Choreography review
+
+Choose **ROTS choreography picks** or press **Next pick** to start a comparison. The review keeps your destination moveset, opens all characters, clears the search and pin, and plays the full source at original speed in three panes. Choose NicJK as the destination for a mixed library. Browsing does not commit a replacement. **Pick full ROTS** or **Pick replay** saves a decision for the destination and JA slot. Alternatives for the same slot compete for one decision. Shared guards and katas affect multiple styles.
+
+The review draws on the contrasting attack and counter rhythms of Revenge of the Sith. The 37 proposals span 33 JA slots. A source may appear under several styles. Two additional Staff entries are step studies only. They do not supply a staff grip. Smaller local libraries omit unavailable comparisons.
+
+For directional cuts the screening measure compares the blade tip displacement in the front plane over four sample intervals, favoring fast strokes in front of the body. The second blade is checked independently for Dual. This is a direction check only. Preview the full entrance, recovery, feet and both hands before choosing. Timing and collision in the game still require testing once replacements are selected.
+
 ## Browsing ROTS actions
 
 Choose a moveset and a JA action to see related ROTS clips. The ROTS category menu shows counts for the moveset and conversion filter before text and folder filters. Categories overlap. The clip list groups results by performer and motion, with a star for the top suggestion per performer. All ROTS actions browses individual clips. Recorded moves and Recorded combos show gameplay sequences. Facial and cloak layers have their own categories.

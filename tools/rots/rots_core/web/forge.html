@@ -46,6 +46,10 @@ footer{margin-top:10px;color:var(--muted);font-size:12px}#saved button{margin:5p
 </style>
 <header><h1>JA_<b>AnimForge</b></h1><span class="tag">MOTION REVIEW</span><small id="totals"></small><span class="grow"></span><button id="favorites">Favorites</button><button id="review">Saved picks</button><button id="load">Import</button><input id="file" type="file" accept=".json" hidden><button class="primary" id="save">Export decisions</button></header>
 <main>
+<div id="auditionBar" class="group" hidden>
+<div class="row"><label style="flex:1 1 270px;min-width:0">ROTS choreography picks<select id="audition" style="width:100%"><option value="">Choose a comparison</option></select></label>
+<button id="prevAudition">Previous pick</button><button id="nextAudition">Next pick</button></div>
+<div id="pitch" aria-live="polite" style="color:var(--ice);overflow-wrap:anywhere"></div></div>
 <details id="favPanel" class="group"><summary>Favorites across all movesets</summary><p>Choose your destination below. Preview uses the favorite’s original JA slot. Use current slot keeps the JA slot you are browsing. Save with Pick full ROTS or Pick replay.</p><div id="favList"></div></details>
 <div class="filters">
 <label>Destination moveset<select id="set"></select></label>

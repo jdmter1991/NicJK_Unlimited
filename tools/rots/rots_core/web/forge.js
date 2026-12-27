@@ -300,6 +300,7 @@ async function show(){
  $("choose").disabled=$("fitted").disabled=$("keep").disabled=true;
  if(!selected){set("notice","No matching JA slots.");return}
  take=activeTake();original=sourceMap.get($("source").value);
+ auditionNote();
  sourceSummary();timelineBar();
  if(original?.moves||$("edit").value!=="none")$("middle").value="full";
  set("choose",original?.moves?"Pick replay":"Pick full ROTS");
@@ -475,6 +476,8 @@ function timelineBar(){
 let suggestion=null;
 const byName=new Intl.Collator("en",{numeric:true,sensitivity:"base"});
 function rankSource(c,filter,actor,pick){
+ const review=auditions[$("audition").value];
+ if(review?.slot===selected&&review?.clip===c)return {c,score:3000,reason:"Choreography pick"};
  const ideal={Stances:/_nav_(idle_combat|combatidle|idle)$/,Idles:/_nav_(idle|altidle|idle_combat)$/,
   Runs:/_nav_run(_loop)?$/,Walks:/_nav_walk$/,Jumps:/_nav_jump_in$/,Landings:/_nav_jump_out$/,
   Airborne:/_nav_jump_middle$/,Strafes:/_nav_stalkl$/}[filter];
@@ -550,9 +553,9 @@ function follow(){
  $("query").value="";$("owner").value="";$("sourceType").value="";
  populateSources(pick.path);
 }
-function goSlot(restore=true,keepAction=false){
+function goSlot(restore=true,keepAction=false,auditionItem=null){
  selected=slotMap.get($("slot").value);
- if(!selected){$("sourceInfo").hidden=true;ready=false;markFavorite();set("matches","· 0");epoch++;set("notice","No matching JA slots. Try All actions and All JA slots.");for(const b of ["choose","fitted","keep","undo"])$(b).disabled=true;return}
+ if(!selected){auditionNote();$("sourceInfo").hidden=true;ready=false;markFavorite();set("matches","· 0");epoch++;set("notice","No matching JA slots. Try All actions and All JA slots.");for(const b of ["choose","fitted","keep","undo"])$(b).disabled=true;return}
  $("undo").disabled=false;
  const rec=restore&&decisions[identity()];
  if(!$("pin").checked)$("edit").value=rec?.kind==="full"&&inScope(sourceMap.get(rec.path))?rec.mirror||"none":"none";
@@ -562,7 +565,9 @@ function goSlot(restore=true,keepAction=false){
  if(rec?.kind==="fitted")$("middle").value="fit";
  if(rec?.kind==="full")$("middle").value="full";
  if(!rec&&!$("pin").checked){$("mode").value="raw";$("rate").value=$("speed").value=1;}
- if($("pin").checked&&$("source").value){
+ if(auditionItem){
+  populateSources(auditionItem.clip.path);
+ }else if($("pin").checked&&$("source").value){
   populateSources($("source").value);
  }else if(rec?.kind==="full"&&inScope(sourceMap.get(rec.path))){
   $("mode").value=rec.mode;$("rate").value=$("speed").value=rec.adjust;
@@ -683,14 +688,14 @@ function related(){
  if(!selected)return;
  matchAction();show();
 }
-function targets(wanted){
+function targets(wanted,auditionItem=null){
  const style=$("style").value,q=$("find").value.toLowerCase().trim(),group=$("group").value;
  const applicable=s=>style==="All"||s.styles.includes(style);
  let available=db.slots.filter(s=>applicable(s)&&(!group||s.groups.includes(group))&&
    (s.name+" "+s.description+" "+s.label+" "+s.groups.join(" ")).toLowerCase().includes(q));
  set("matches","· "+available.length);
  options("slot",available.map(s=>[s.name,s.label+" · "+s.name+" · "+(s.frames===1?"hold":format(s.ms/1000))]),wanted);
- goSlot();
+ goSlot(!auditionItem,false,auditionItem);
 }
 function bump(id,n,callback){
  const el=$(id);if(!el.options.length)return;
@@ -882,6 +887,94 @@ function reflectPose(body,clip,edit){
   for(let i=0;i<data.length;i+=12)for(const n of [1,2,3,4,8])data[i+n]*=-1;
  }
 }
+// Full-length auditions. Never stored in the user's decisions until picked.
+const choreography = [["Medium","STAND2","obi_nav_stalk_idle","Ready guard","Start with Obi-Wan’s watchful guard. Look for an easy step into either diagonal without a windup."],
+ ["Medium","STAND2","anakin_nav_idle_combat","Pressure guard","Compare a more aggressive starting posture for the same yellow slot. Choose one guard."],
+ ["Medium","A2_T__B_","anakin_atk_so","Driving overhead","The downward line gives the exchange a clear accent. Keep the whole recovery."],
+ ["Medium","A2_BL_TR","anakin_atk_sfo","Rising opener","Use the rising slice to take the initiative, then watch where the blade settles."],
+ ["Medium","A2_BR_TL","obi_atk_fe","Rising answer","A counter from below suits a measured exchange better than a second power stroke."],
+ ["Medium","A2_TR_BL","anakin_atk_sfl","Diagonal riposte","A crisp change of line after the rising opener. Check whether it returns cleanly to the selected guard."],
+ ["Medium","A2__R__L","obi_atk_so","Level sweep","A broad sweep for changing sides without stopping the duel."],
+ ["Medium","A2_SPECIAL","SFO_Right_Slice > SFL_Vertical_Chop > SSE2_Double_Windmill","Pressure sequence","The sustained turning finish fits the Mustafar rhythm. Keep this multi-hit phrase in the kata slot."],
+ ["Medium","A2_SPECIAL","SFO_Low_Right_Glide > SFL_Low_Left_Glide > SFE_360_SpinChop","Counter sequence","Compare the alternating lines and final turning cut against the more aggressive kata."],
+ ["Fast","SABERFAST_STANCE","dooku_nav_idle","Fencing guard","Try a poised start that leaves room for a sudden blade change."],
+ ["Fast","A1__R__L","dooku_atk_sfo","High swipe","A direct horizontal interruption inspired by the close exchanges aboard the Invisible Hand."],
+ ["Fast","A1_BL_TR","obi_atk_fl","Quick rising cut","An economical lift for a quick answer out of guard."],
+ ["Fast","A1_TL_BR","obi_atk_sfo","Quick diagonal","A descending glide from the opposite side. Check recovery before chaining."],
+ ["Fast","A1_SPECIAL","SFO_High_Right_Swipe > SFL_Mid_Left_Swipe > SFE_Lunge","Fencing sequence","Two changes of line and a thrust give this kata a distinct finish. Also shared by Tavion."],
+ ["Strong","SABERSLOW_STANCE","mace_nav_altidle","Composed guard","Let the stillness before the attack carry the weight. Inspect the corrected shoulders."],
+ ["Strong","A3_T__B_","mace_atk_sso","Committed overhead","The deliberate downward finish suits a decisive single blow."],
+ ["Strong","A3_T__B_","anakin_atk_so","Overhead alternative","Try the same attack proposed for Medium here if yellow should stay more defensive."],
+ ["Strong","A3_TR_BL","mace_atk_so","Power diagonal","A decisive descending diagonal with a strong finish, inspired by the office duel."],
+ ["Strong","A3_TL_BR","anakin_atk_sl2","Reverse diagonal","The longer opposite cut gives the style a second line of pressure."],
+ ["Strong","A3__L__R","mace_atk_sfl","Level power cut","A level path that reads clearly beside the two diagonals."],
+ ["Strong","A3_SPECIAL","Mace_Atk_FO > Mace_Atk_FL > Mace_Atk_FE","Three-cut finish","Use the complete progression for a committed finish. This slot also affects Desann."],
+ ["Desann","SABERDESANN_STANCE","vader_nav_stalk_idle","Heavy guard","Vader is a secondary reference for controlled weight. Check reach on the larger Desann body."],
+ ["Desann","A4_T__B_","vader_atk_se","Vertical punishment","A nearly vertical finish distinguishes this heavy cut from the sweeping attacks."],
+ ["Desann","A4_TR_BL","vader_atk_so","Heavy diagonal","Use the descending arc for deliberate forward pressure."],
+ ["Desann","A4__L__R","anakin_atk_fe","Broad lateral strike","A wider, more mobile alternative to the planted heavy attacks."],
+ ["Tavion","SABERTAVION_STANCE","dooku_nav_altidle","Invitation guard","A fencing posture invites a counter. Check the silhouette on Tavion’s own model."],
+ ["Tavion","A5_BL_TR","dooku_atk_fo","Underhand reply","Use an underhand line for an angled answer after a parry."],
+ ["Tavion","A5_BR_TL","mace_atk_sfo","Reverse lift","A quick lift in the opposite direction. Borrow the blade line without importing the heavier guard."],
+ ["Tavion","A5__L__R","dooku_atk_fl","Fencing cut","A flat change of side fits a mobile duelist."],
+ ["Tavion","A5_TR_BL","obi_atk_ssl2","Angled finish","Try the downward finish after the lighter fencing cuts."],
+ ["Dual","SABERDUAL_STANCE","serra_nav_stalk_idle","Paired guard","Keep both hands independently armed. Check separation from the hips."],
+ ["Dual","A6__L__R","serra_atk_sso","Paired sweep","Both blades sweep across on similar lines. Watch the second blade through recovery."],
+ ["Dual","A6__L__R","serra_atk_sse","Paired follow-through","A longer alternative with a slight downward bias on both blades. Choose one paired sweep."],
+ ["Dual","P6_S6_T_","serra_block1_hi","High paired block","Compare the two weapon positions at contact and on exit."],
+ ["Fast","P1_S1_TR","obi_block1_r","Shared right guard","Test the high right line from Obi-Wan’s defensive vocabulary. This one JA slot affects all five single styles."],
+ ["Medium","P1_S1_T_","mace_block1_hi","Shared overhead guard","A compact answer to a heavy downward strike. Check all five single styles before approving."],
+ ["Tavion","P1_S1_BL","dooku_altblock1_lowl","Shared low guard","Try the low outside line as a fencing response. This slot is shared across single styles."],
+ ["Staff","WALK_STAFF","obi_nav_walk","Footwork study only","Compare step cadence only. Retain the JA staff grip and both blade ends."],
+ ["Staff","RUN_STAFF","mace_nav_run","Footwork study only","Compare forward drive only. A single-hilt run cannot replace a staff grip directly."]];
+const auditions=[];
+function buildAuditions(){
+ const menu=$("audition"),groups=new Map();
+ for(const [style,id,name,title,why] of choreography){
+  const slot=slotMap.get("BOTH_"+id);
+  const matches=[...sourceMap.values()].filter(c=>c.clip===name&&c.mapped&&!c.cloakOnly);
+  if(!slot?.styles.includes(style)||matches.length!==1)continue;
+  const clip=matches[0];
+  if(!groups.has(style)){
+   const group=document.createElement("optgroup");group.label=style;
+   groups.set(style,group);menu.append(group);
+  }
+  const i=auditions.length;
+  auditions.push({style,slot,clip,why});
+  const label=style+" · "+title+" · "+clip.performer+" · "+format(clip.seconds);
+  groups.get(style).append(new Option(label,String(i)));
+ }
+ $("auditionBar").hidden=!auditions.length;
+ menu.options[0].textContent="Choreography review · "+auditions.length+" comparisons";
+ menu.onchange=()=>{if(menu.value!=="")audition(Number(menu.value));else set("pitch","")};
+ $("prevAudition").onclick=()=>stepAudition(-1);
+ $("nextAudition").onclick=()=>stepAudition(1);
+}
+function stepAudition(dir){
+ const v=$("audition").value;
+ audition(v===""?(dir===1?0:auditions.length-1):(Number(v)+dir+auditions.length)%auditions.length);
+}
+function audition(i){
+ const item=auditions[i];
+ if(!item)return;
+ const {style,slot,clip}=item;
+ $("audition").value=String(i);
+ $("style").value=style;$("group").value=slot.groups[0];
+ $("find").value=$("query").value=$("owner").value="";
+ $("pin").checked=false;$("everyone").checked=true;
+ $("sourceType").value=clip.moves?comboGroup:clip.groups[0];
+ $("duo").dataset.duo="0";$("middle").value="full";
+ $("slow").value="1";for(const p of panes)p.mult.value="1";
+ targets(slot.name,item);
+}
+function auditionNote(){
+ const menu=$("audition"),item=auditions[menu.value];
+ if(item&&item.slot===selected&&item.clip===original&&$("middle").value==="full"&&$("edit").value==="none"){
+  set("pitch",(Number(menu.value)+1)+" / "+auditions.length+" · "+item.why);
+ }else{
+  menu.value="";set("pitch","");
+ }
+}
 function start(){
  db.sets.push("nicjk_humanoid");
  initPanes();
@@ -890,7 +983,7 @@ function start(){
   c.category=motionCategory(c);
   c.search+=" "+c.groups.join(" ").toLowerCase();
  }
- favoriteControls();
+ favoriteControls();buildAuditions();
  $("suggest").onclick=()=>{$("middle").value="full";preferSource();show()};
  set("totals",bodyClips.length+" clips · "+recordings.length+" replays · "+db.slots.length+" JA slots");
  options("set",db.sets.map(s=>{const key=s.replace(/^rots_humanoid_/,"");return [s,s==="nicjk_humanoid"?"NicJK · Custom humanoid":(cast[aliases[key]||key]||key)+(key.endsWith("_people")?" (Human rig)":"")+" · "+s]}));
