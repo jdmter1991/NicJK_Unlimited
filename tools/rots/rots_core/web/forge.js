@@ -264,41 +264,79 @@ function goSlot(restore=true){
  }else if(rec?.kind==="full"){
   $("mode").value=rec.mode;$("rate").value=$("speed").value=rec.adjust;
   $("owner").value="";$("query").value="";$("sourceType").value="";$("convertedOnly").checked=false;populateSources(rec.path);
- }else if(activeTake())follow();
+ }else if(rec?.kind==="fitted"&&activeTake())follow();
+ else matchAction();
  show();
 }
 function sourceType(c){
  const v=c.clip.toLowerCase(),list=[];
  const test=(regex,label)=>{if(regex.test(v))list.push(label)};
- test(/block|parry|shunt|deflect|blastdef|guard|reversal/,"Defense");
- test(/idle|stance|ready|guard|stalkidle/,"Stances");
- test(/run|sprint|dash/,"Runs");
- test(/walk|stalk|strafe|locomot/,"Walks");
- test(/jump|fall|land|inair|leap|flip/,"Jumps");
- test(/dodge|evade|roll|cartwheel/,"Evasion");
- test(/hit|knock|pain|down|react|stun|juggle/,"Reactions");
- test(/atk|attack|slash|slice|cut|kick|stab|impale/,"Attacks");
+ const nav=v.includes("_nav_"),attack=/atk|attack|slash|slice|_cut|kick|stab|impale/.test(v);
+ if(attack)list.push("Attacks");
+ if(!attack){
+  test(/block|blore|parry|shunt|deflect|blastdef|guard|reversal/,"Defense");
+  test(/block(2)?_(hi|l|r|lowl|lowr)(?:_ck)?$/,"Blocks");
+  test(/blore|parry|shunt|reversal/,"Parries and counters");
+  test(/blastdef|deflect/,"Deflections");
+  if(nav){
+   test(/_nav_(?:(?:alt)?(?:frc)?stalk_idle|altidle|idle(?:_combat|_alt)?|combatidle)(?:_ck)?$/,"Stances");
+   test(/run|sprint|dash/,"Runs");
+   if(!/idle|tostalk/.test(v))test(/walk|stalk|strafe|locomot/,"Walks");
+   test(/stalk[lr]|strafe/,"Strafes");
+   test(/trns|tostalk|_to_/,"Transitions");
+   test(/climb|ledge/,"Climbing");
+   test(/turn/,"Turns");
+  }
+  test(/jump|fall|land|inair|leap|flip/,"Jumps");
+  test(/land|jump_out|jumpend/,"Landings");
+  test(/inair|jump_middle|jumpmid|fall_?loop/,"Airborne");
+  test(/dodge|evade|roll|cartwheel|flip/,"Evasion");
+  test(/hit|knock|pain|down|react|stun|juggle|_kd_|death/,"Reactions");
+  test(/_kd_|knockdown|getup/,"Knockdowns and getups");
+  if(!/_kd_|block|blastdef/.test(v))test(/idle/,"Idles");
+ }
+ if(!v.includes("nokick"))test(/kick/,"Kicks");
  test(/frc|force|push|pull|lightning|heal/,"Force");
- test(/grab|grapple|lock/,"Grapples");
+ test(/saberthrow|sbrthr|saberon|saberoff/,"Saber handling");
+ test(/grab|grapple|_lock|saberlock/,"Grapples");
+ test(/taunt|angry|gesture|dance/,"Gestures");
+ test(/riding|mounted/,"Mounted");
  if(c.paired)list.push("Paired");
  if(!list.length)list.push("Other");
  return list;
 }
-function related(){
- if(!selected)return;
+const matchesJA={
+ "Directional cuts":"Attacks","Attack starts":"Attacks","Recoveries":"Attacks",
+ "Special attacks":"Attacks",Katas:"Attacks",Kicks:"Kicks",
+ Stances:"Stances",Idles:"Idles",Blocks:"Blocks",Parries:"Parries and counters",
+ "Broken parries":"Parries and counters",Knockaways:"Defense",Bounces:"Defense",
+ Deflections:"Deflections","Reflected attacks":"Deflections","Saber locks":"Grapples",
+ "Saber handling":"Saber handling","Draw and put away":"Saber handling",
+ "Force actions":"Force","Hit reactions":"Reactions","Rolls and dodges":"Evasion",
+ "Knockdowns and getups":"Knockdowns and getups","Taunts and gestures":"Gestures",
+ "Ledges and climbing":"Climbing","Mounted attacks":"Mounted",Acrobatics:"Evasion",
+ Runs:"Runs",Walks:"Walks",Strafes:"Strafes",Transitions:"Transitions",Turns:"Turns",
+ Jumps:"Jumps",Airborne:"Airborne",Landings:"Landings"
+};
+function matchAction(){
  const category=$("group").value||selected.groups[0];
- const filter=/Parries|Blocks|parries|Knockaways|Deflections|Bounces|Reflected/.test(category)?"Defense":
- /Stances|Idles/.test(category)?"Stances":/Run/.test(category)?"Runs":/Walk|Strafes/.test(category)?"Walks":
- /Jump|Airborne|Landing|Acrobatic/.test(category)?"Jumps":/Roll/.test(category)?"Evasion":
- /reactions|Knockdown/.test(category)?"Reactions":/Force/.test(category)?"Force":
- /locks/.test(category)?"Grapples":"Attacks";
- $("query").value="";$("sourceType").value=filter;populateSources();
+ const filter=matchesJA[category]||"";
+ $("query").value="";$("sourceType").value=filter;
+ const pick=activeTake();
+ if(filter==="Attacks"&&pick)$("owner").value="";
+ populateSources();
  if(!$("source").options.length){$("owner").value="";populateSources()}
  const actor=$("set").value.replace(/^rots_humanoid_/,"").replace(/^obiwan$/,"obi");
  const candidates=Array.from($("source").options,opt=>sourceMap.get(opt.value));
- const preferred=candidates.find(c=>c.actor===actor&&c.mapped)||candidates.find(c=>c.actor===actor)||candidates.find(c=>c.mapped);
+ const ideal={Stances:/_nav_(idle_combat|combatidle)$/,Idles:/_nav_(idle|altidle|idle_combat)$/,Runs:/_nav_run_loop$/,Walks:/_nav_walk$/,Jumps:/_nav_jump_in$/,Blocks:/_block_hi$/,Strafes:/_nav_stalkl$/}[filter];
+ const score=c=>(c.actor===actor?100:0)+(ideal?.test(c.clip)?20:0)+(c.mapped?10:0);
+ const preferred=(filter==="Attacks"&&candidates.find(c=>c.path===pick?.path))||
+  candidates.reduce((best,c)=>!best||score(c)>score(best)?c:best,null);
  if(preferred)$("source").value=preferred.path;
- show();
+}
+function related(){
+ if(!selected)return;
+ matchAction();show();
 }
 function targets(wanted){
  const style=$("style").value,q=$("find").value.toLowerCase().trim(),group=$("group").value;
@@ -379,6 +417,7 @@ function start(){
  populateSources();shelf();targets("BOTH_A2_T__B_");
  $("group").onchange=()=>{$("find").value="";targets()};
  $("related").onclick=related;
+ $("pin").onchange=()=>{if(!$("pin").checked)goSlot()};
  $("style").onchange=()=>{$("find").value="";targets()};$("find").oninput=()=>targets($("slot").value);
  $("set").onchange=$("slot").onchange=()=>goSlot();
  $("prev").onclick=()=>bump("slot",-1,goSlot);$("next").onclick=()=>bump("slot",1,goSlot);
