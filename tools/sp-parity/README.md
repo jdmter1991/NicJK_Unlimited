@@ -8,7 +8,15 @@ Use the [trigger run instructions](TRIGGERS.md) to visit campaign triggers, comp
 
 Use the [campaign speedrun instructions](SPEEDRUN.md) to play with movement, combat and original cutscenes. The scene and camera tools below use different test methods.
 
-Run with PowerShell 7 and Node.js. Extract this folder first. The default paths point to this PC’s Steam data, local OpenJK SP reference, NicJK release build and shared bench lock. Override them with `-GameData`, `-OpenJK`, `-NicJK` and `-Bench` if needed.
+Run with PowerShell 7 and Node.js. Extract this folder first. The default `-GameData` is the standard Steam location. Set `-OpenJK` and `-NicJK` to the folders containing the two Windows clients. The script looks for a probe under `tools/sp-parity/probe/reference` and the multiplayer build under `build/Release` if no other location is supplied. Use the same `-Bench` file for every session on this machine. The directory must exist. Without an explicit path the runner looks for an existing `bench.lock` in its folder and then in its parent directories. Planning with `-PlanOnly` needs the data files only.
+
+For repeated checks, set these variables in the current PowerShell session after adjusting the example paths. Explicit command arguments take precedence.
+
+```powershell
+$env:NICJK_QA_OPENJK = (Resolve-Path .\probe\reference).Path
+$env:NICJK_QA_NICJK = (Resolve-Path ..\..\build\Release).Path
+$env:NICJK_QA_BENCH = (Resolve-Path ..\..\..\bench.lock).Path
+```
 
 ## Audit the camera starts
 
