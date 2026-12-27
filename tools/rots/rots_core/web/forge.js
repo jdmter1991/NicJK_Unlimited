@@ -131,7 +131,7 @@ function blendPose(out,k,a,i,b,j,t,joints,bone){
 async function replayMotion(rec,native,joints){
  const inputs=await Promise.all(rec.parts.map(p=>{
   const c=sourceMap.get(p.path);
-  return asset(native?p.native:c.mapped).then(unpack);
+  return asset(native?p.native:(p.preview||c.mapped)).then(unpack);
  }));
  const header=structuredClone(inputs[0].header),out={header};
  header.name=rec.clip;header.frames=rec.frames;header.seconds=rec.seconds;
@@ -186,7 +186,7 @@ async function prepare(bodyKey,clipKey,native){
    data.set(clip.weapon.subarray(i*12,(i+1)*12),i*(stride+12)+stride);
   }
   clip.matrices=data;clip.header.arrays.matrices.shape[1]++;
-  blades.push([clip.emitter,40]);
+  if(!edited||rec||original.hands==null||original.hands.includes("r"))blades.push([clip.emitter,40]);
   const converted=edited;
   if(clip.offhand&&(converted||$("style").value==="Dual"||selected.styles.join("")==="Dual"||selected.style==="Dual"))blades.push([clip.offhand,40]);
   if(!converted&&(selected.style==="Staff"||selected.styles.join("")==="Staff"||($("style").value==="Staff"&&selected.styles.includes("Staff"))))blades.push([clip.weapon,-40]);
@@ -331,7 +331,7 @@ async function show(){
   set("why",selected.reason||"No fitted passage here. Compare the entire original directly with the JA target.");
   set("trace",take?"Earlier excerpt only · "+take.role+" · source ticks "+take.first+"–"+take.last+" · "+(original.path===take.path?"Same source in the full pane":"Different full source selected"):"");
   set("meta",original.moves?original.tags+" · "+original.frames+" ticks":original.actor+" · "+original.frames+" ticks · "+original.tags+" · "+original.path+(original.paired?" · paired role":""));
-  set("notice",!middle?($("middle").value==="fit"?"No earlier fitted passage for this slot.":"This source has no full JA conversion yet. Compare the uncut source with vanilla JA."):"");$("choose").disabled=$("keep").disabled=false;$("fitted").disabled=!take||$("middle").value!=="fit";
+  set("notice",!middle?($("middle").value==="fit"?"No earlier fitted passage for this slot.":"This source has no full JA conversion yet. Compare the uncut source with vanilla JA."):(original.warning||""));$("choose").disabled=$("keep").disabled=false;$("fitted").disabled=!take||$("middle").value!=="fit";
   timing();ready=true;markFavorite();rewind();fit();decision();
  }catch(e){if(token===epoch)fail(e)}
 }

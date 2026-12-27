@@ -116,7 +116,10 @@ class Mover:
         seen = multiply(chest[:, None], moves)
         blades = {side: multiply(chest, weapon) for side, weapon in weapons.items()}
         anchors = {}
-        if self.grip_fit is not None:
+        if getattr(self,"source_fit",False):
+            from . import ja_fidelity
+            anchors, blades = ja_fidelity.fit(self, moves, weapons, out, joint)
+        elif self.grip_fit is not None:
             from . import ja_arms
             anchors, blades = ja_arms.fit(self, seen, blades, out, joint)
         for side, _ in SIDES:

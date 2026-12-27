@@ -200,6 +200,15 @@ def build(args):
         finally:
             source.close()
             base.close()
+    if args.part in ("all","fidelity"):
+        from . import ja_fidelity
+        base = ja.JaBase(str(args.base))
+        source = Game(str(args.extracted), str(args.cache) if args.cache else None)
+        try:
+            ja_fidelity.rebuild(source, base, out)
+        finally:
+            source.close()
+            base.close()
     if args.part in ("all","page"):
         page(out)
 
@@ -208,7 +217,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for key in ("extracted","base","inventory","review","output"):
         parser.add_argument(key,type=Path)
-    parser.add_argument("--part",choices=("all","rots","ja","motion","extra","page"),default="all")
+    parser.add_argument("--part",choices=("all","rots","ja","motion","extra","fidelity","page"),default="all")
     parser.add_argument("--cache",type=Path)
     build(parser.parse_args())
 
@@ -343,6 +352,29 @@ def page(out):
     # Existing picks use the original catalogue ID. Replays carry individual digests.
     if (out/"combos.json").is_file():
         db["combos"] = json.loads((out/"combos.json").read_text(encoding="utf-8"))
+    # Resolve replacement previews after computing the stable selection ID.
+    if (out/"fidelity.json").is_file():
+        bindings = json.loads((out/"fidelity.json").read_text(encoding="utf-8"))
+
+        def resolve(key, model, digest):
+            take = bindings[key]
+            if take["model"] != model or take["sha256"] != digest:
+                raise ValueError("Rebuild fidelity for " + key)
+            return take
+
+        for row in rows:
+            if "mapped" in row:
+                take = resolve(row["key"], row["model"], row["sha256"])
+                row.update(mapped=take["key"], hands=take["hands"])
+                name = row["clip"].lower()
+                if "_meshanim_" in name or name.endswith("_ck"):
+                    row["warning"] = "Auxiliary track. Check the native body before picking."
+                elif row["model"] == "native_grievous":
+                    row["warning"] = "JA can represent only the primary pair of arms."
+        for combo in db.get("combos", []):
+            if all(p["path"] in mapped for p in combo["parts"]):
+                for part in combo["parts"]:
+                    part["preview"] = resolve(part["native"], combo["model"], part["sha256"])["key"]
     data = json.dumps(db, ensure_ascii=True, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
     html = template.replace("/*DB*/", "const db="+data+";").replace("/*VIEW*/",view).replace("/*FORGE*/",logic)
     (out/"JA_AnimForge.html").write_text(html, encoding="utf-8")

@@ -42,6 +42,12 @@ For example, the Medium overhead starts for 239 ms, cuts for 199 ms and returns 
 
 These are pose previews. In-game blends, model scale, collision, root travel, flight, blade activation, hilt geometry and counterattacks can change the result. A complete move can include its own preparation, follow-through or multiple strikes. Do not automatically sandwich that motion between JA start and return clips. Evaluate the full choreography and then determine movement, interruption, recovery and hit windows on the server and client. A robot, cinematic or partnered action may be unsuitable for JA combat. The character shown in the JA model selector does not change the destination moveset.
 
+## Comparing full poses
+
+Use **Full motion on JA** to review the same samples as the native pane. Shared combo segments use the actual performing character's binding. The converter estimates leg and torso scales independently, fits the collar and arms, and preserves the source blade direction and detached weapon travel. The earlier fitted passages use the original experiment. They do not inherit this solve.
+
+Auxiliary face and cloak tracks can lack a complete body performance. A two-arm skeleton cannot reproduce four arms. The preview may show a built-in hilt even when the source has no blade. Joint comparisons measure pose, not cloth, skin weights or actual contact. Inspect extreme spins and unusual proportions from multiple angles before accepting a move.
+
 ## Reproduce from local data
 
 Use the existing ROTS conversion environment with NumPy. Prepare the decoded inventory and the five-style review with their original matching inputs. Run these commands from `tools/rots`.
@@ -49,8 +55,10 @@ Use the existing ROTS conversion environment with NumPy. Prepare the decoded inv
 ```
 python -m rots_core.animforge EXTRACTED JA_BASE INVENTORY/clips.csv REVIEW OUTPUT --cache CACHE
 python -m rots_core.forge_combos INVENTORY/gameplay.csv RECORDINGS_DIR OUTPUT EXTRACTED CACHE
+python -m rots_core.animforge EXTRACTED JA_BASE INVENTORY/clips.csv REVIEW OUTPUT --cache CACHE --part fidelity
 python -m rots_core.animforge EXTRACTED JA_BASE INVENTORY/clips.csv REVIEW OUTPUT --part page
+python audit_fidelity.py OUTPUT metrics.csv
 python -m rots_core.forge_plans OUTPUT JA_AnimForge-picks.json PLANS
 ```
 
-The first command writes a local page and compressed resources. Its optional phases run in order with `--part rots`, `--part ja`, `--part motion`, `--part extra` and `--part page`. The two optional middle commands build replay data from local gameplay recordings and refresh the page. The final command validates the exported choices and writes a separate proposal file per chosen moveset. Keep generated output local. Only the implementation and synthetic tests belong in the source archive.
+The first command writes a local page and compressed resources. Its optional phases run in order with `--part rots`, `--part ja`, `--part motion`, `--part extra`, `--part fidelity` and `--part page`. After adding recorded combos, rerun fidelity and page to include their character-specific bindings. The audit checks duration, sample count and finite values and reports deviations after packing and unpacking JA frames. The final command validates the exported choices and writes a separate proposal file per chosen moveset. Keep generated output local. Only the implementation and synthetic tests belong in the source archive.
