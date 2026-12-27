@@ -217,6 +217,8 @@ class Assembler:
                     rawEntry=float(reference["entry"]), rawExit=float(reference["exit"]),
                     rawHeading=float(reference["bearing"]), rawError=float(reference["direction_error"]),
                     packedSha256=sha(packed.astype("<u2").tobytes()))
+        if ja_select.donor_amount(reference) != 1.:
+            info["donor"] = ja_select.donor_amount(reference)
         return packed, info
 
 
