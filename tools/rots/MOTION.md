@@ -24,3 +24,25 @@ By default the command only writes a new CSV. Repeat `--only` to narrow the repo
 `--air` is for jump attacks. It corrects a knee that turns away from the hinge and softens large local hip, knee and ankle steps. Use it on the airborne portion of the move. Keep ground contacts and deep planted crouches under manual review.
 
 The candidate preserves the original bind skeleton, flags, clip lengths, root motion, first and last poses, and unselected frame ranges. The command reopens the serialized GLA to verify the packed data. It does not choose any replacement animation or change the attack mechanics. A lower peak alone cannot establish that the choreography looks right.
+
+## From one attack into the next
+
+Use `check_chains.py` on a local humanoid to measure joins that a clip-by-clip audit cannot see.
+
+```sh
+python check_chains.py local.pk3 turn.csv --chain BOTH_A6_BR_TL BOTH_T6_TL_TR BOTH_A6_TR_BL
+python check_chains.py local.pk3 joins.csv --routes Chains.csv --character trial
+```
+
+Repeat `--chain` for several paths. A route sheet uses one row per ordered pair of attacks and their connecting turn. For example, the following row expands to the three slots in the first command and the separate start and return for each cut.
+
+```csv
+Character,Style,First attack,Follow up,Turn
+trial,6,BR_TL,TR_BL,BOTH_T6_TL_TR
+```
+
+You can also give full `BOTH_` names in the attack columns. These are taken literally. Use `--turns-only` to skip inferring starts and returns from directions. Run the check separately for each model with its own skeleton. When testing a partial replacement, supply the slots that play after fallback.
+
+Each distinct join is measured once. The tool reads the outgoing last key and incoming first key in playback order. It reports parent-space rotation gaps in degrees, model-space wrist, elbow and foot displacements in game units, and the change in signed angular velocity on either side in degrees per 17 ms. A one-key hold has no measurable velocity. The weapon tag results are for the tag bones. Actual hilt attachment and blade clearance also depend on the mesh, saber definition and in-game blending.
+
+Use `--exact` only for paths authored to share one packed pose. It preserves the report and returns a failing exit status for a different key. Two adjacent samples split from one continuous take are expected to differ. Many original JA clips also rely on the game's normal blend. A zero gap can still have an abrupt change of direction, so check the speed change and inspect the clip on both sides.
