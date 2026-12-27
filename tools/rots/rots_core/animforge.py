@@ -366,6 +366,8 @@ def page(out):
             if "mapped" in row:
                 take = resolve(row["key"], row["model"], row["sha256"])
                 row.update(mapped=take["key"], hands=take["hands"])
+                if take.get("cloakOnly"):
+                    row["cloakOnly"] = True
                 name = row["clip"].lower()
                 if "_meshanim_" in name or name.endswith("_ck"):
                     row["warning"] = "Auxiliary track. Check the native body before picking."

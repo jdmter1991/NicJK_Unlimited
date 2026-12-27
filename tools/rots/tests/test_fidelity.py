@@ -104,3 +104,18 @@ class ShoulderTest(unittest.TestCase):
         shoulder,hinge = fit.align_elbow(arm,up*18.,up,np.zeros((1,1)))
         np.testing.assert_allclose(shoulder,up*0.)
         np.testing.assert_allclose(hinge,up*10.,atol=1.e-6)
+
+    def test_cloak_filter_checks_body_motion_and_preserves_playable_clips(self):
+        names = [k+"_"+s+"_g" for s in "RL"
+                 for k in ("shoulder","elbow","wrist","hip","knee","ankle")]
+        names.extend(["neck_g","head_g","spine3_g","cape"])
+        bind = np.zeros((len(names),3))
+        m = np.broadcast_to(np.eye(3,4),(3,len(names),3,4)).copy()
+        m[:,:,:,3] = [0.,1.,-38.]
+        m[1,-1,0,3] += 5.
+        row = dict(folder="cloak", clip="rv_anakin_guard_ck")
+        self.assertTrue(fit.cloak_only(row,names,bind,m))
+        self.assertFalse(fit.cloak_only(dict(row,folder="anakin"),names,bind,m))
+        m[1,1,1,3] += .2
+        self.assertFalse(fit.cloak_only(row,names,bind,m))
+        self.assertFalse(fit.cloak_only(dict(row,clip="vader_atk_valor_ck"),names,bind,m))

@@ -352,7 +352,9 @@ function belongs(c,actor=character()){
  // A grapple file can be named for the attacker while animating the victim.
  return c.folder!=="grapple"||(rigs[actor]||actor).split(" ").includes(c.actor);
 }
-function inScope(c){return $("set").value==="nicjk_humanoid"||$("everyone").checked||belongs(c)}
+// Preserve old favorite and plan IDs, but never offer cloth overlays as body moves.
+const bodyClips=db.sources.filter(c=>!c.cloakOnly);
+function inScope(c){return !!c&&!c.cloakOnly&&($("set").value==="nicjk_humanoid"||$("everyone").checked||belongs(c))}
 // Names are browsing aids. Keep the exact resource path as the option value.
 const cast={
  anakin:"Anakin Skywalker",obi:"Obi-Wan Kenobi",oldobi:"Obi-Wan Kenobi (Old)",
@@ -485,7 +487,7 @@ function rankSource(c,filter,actor,pick){
 function populateSources(path){
  const q=$("query").value.toLowerCase().trim().split(/\s+/),owner=$("owner").value;
  const filter=$("sourceType").value,actor=character(),pick=activeTake();
- const pool=filter===fullGroup?[...sourceMap.values()]:[singleGroup,comboGroup].includes(filter)?recordings:db.sources;
+ const pool=filter===fullGroup?[...sourceMap.values()].filter(c=>!c.cloakOnly):[singleGroup,comboGroup].includes(filter)?recordings:bodyClips;
  const found=pool.filter(c=>inScope(c)&&(!$("convertedOnly").checked||c.mapped)&&(!filter||c.groups.includes(filter))&&(!owner||c.folder===owner)&&q.every(w=>c.search.includes(w)));
  const buckets=new Map();
  for(const c of found){
@@ -735,12 +737,12 @@ function favoriteList(){
  const sorted=[...favorites].sort((a,b)=>byName.compare(sourceMap.get(a.path).fullName,sourceMap.get(b.path).fullName));
  for(const r of sorted){
   const c=sourceMap.get(r.path),row=document.createElement("div"),title=document.createElement("div");
-  row.className="row favRow";title.className="grow";title.textContent=c.fullName;
+  row.className="row favRow";title.className="grow";title.textContent=c.fullName+(c.cloakOnly?" · Archived cloak layer":"");
   const detail=document.createElement("small");
   detail.textContent=r.slot+" · "+mirrors[r.mirror]+" · "+({raw:"ROTS",ja:"JA cut",flow:"JA flow"})[r.mode]+" × "+r.adjust;
   title.append(document.createElement("br"),detail);row.append(title);
   for(const [label,action] of [["Preview",()=>previewFavorite(r,false)],["Use current slot",()=>previewFavorite(r,true)],["Remove",()=>{favorites=favorites.filter(x=>x!==r);saveFavorites()}]]){
-   const b=document.createElement("button");b.textContent=label;b.onclick=action;row.append(b);
+   const b=document.createElement("button");b.textContent=label;b.onclick=action;b.disabled=!!c.cloakOnly&&label!=="Remove";row.append(b);
   }
   list.append(row);
  }
@@ -828,11 +830,11 @@ function start(){
  initPanes();
  indexLibrary();favoriteControls();
  $("suggest").onclick=()=>{$("middle").value="full";preferSource();show()};
- set("totals",db.sources.length+" clips · "+recordings.length+" replays · "+db.slots.length+" JA slots");
+ set("totals",bodyClips.length+" clips · "+recordings.length+" replays · "+db.slots.length+" JA slots");
  options("set",db.sets.map(s=>{const key=s.replace(/^rots_humanoid_/,"");return [s,s==="nicjk_humanoid"?"NicJK · Custom humanoid":(cast[aliases[key]||key]||key)+(key.endsWith("_people")?" (Human rig)":"")+" · "+s]}));
  options("style",["Medium","Tavion","Fast","Strong","Desann","Dual","Staff","All"].map(s=>[s,s==="All"?"All JA slots":s]));
  options("group",[["","All actions"],...db.groups.map(n=>[n,n])],"Directional cuts");
- options("sourceType",[["","All ROTS actions"],[fullGroup,fullGroup],...(recordings.length?[[comboGroup,comboGroup],[singleGroup,singleGroup]]:[]),...Array.from(new Set(db.sources.flatMap(c=>c.groups))).filter(n=>n!==fullGroup).sort().map(n=>[n,n])]);
+ options("sourceType",[["","All ROTS actions"],[fullGroup,fullGroup],...(recordings.length?[[comboGroup,comboGroup],[singleGroup,singleGroup]]:[]),...Array.from(new Set(bodyClips.flatMap(c=>c.groups))).filter(n=>n!==fullGroup).sort().map(n=>[n,n])]);
  options("body",["kyle","jedi","luke","tavion","desann","reborn"].map(s=>[s,"JA · "+s]));
  options("owner",[["","All folders"],...[...new Set([...sourceMap.values()].map(s=>s.folder))].sort().map(s=>[s,s])]);
  try{const local=localStorage.getItem(storage);if(local)decisions=validate({version:1,library:db.digest,picks:JSON.parse(local)})}catch(e){set("notice","Storage unavailable. Please export your decisions.")}

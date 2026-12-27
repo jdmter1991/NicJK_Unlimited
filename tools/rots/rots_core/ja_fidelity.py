@@ -38,13 +38,14 @@ def fold(mover, moves, out, joint):
         out[:,number[bone]] = out[:,number["cranium"]]
 
 
-def align_elbow(arm, hand, up, lift):
+def align_elbow(arm, hand, up, lift, settle=0.):
     """Match native flexion after the hand and two-hand grip are fixed."""
     shoulder, elbow, wrist, a, b = arm
     def constrain(v):
         # Only use vertical travel that reduces the native shrug error.
         z = np.sum(v*up,axis=1,keepdims=True)
         allowed = np.clip(z, np.minimum(0.,lift), np.maximum(0.,lift))
+        allowed += settle*(lift-allowed)
         return limit(v+(allowed-z)*up, 1.45)
 
     # The shoulder-to-hand span determines elbow flexion. Start by sharing
@@ -62,7 +63,7 @@ def align_elbow(arm, hand, up, lift):
         grad = unit-(1.-free)*z*up
         slide = constrain(slide+grad*err/(1.04-(1.-free)*z*z))
 
-    # Minimize correction jitter across adjacent samples,.
+    # Minimize correction jitter across adjacent samples.
     # Do not let filtering introduce stretch or a new bend error.
     if len(slide) > 2:
         avg = slide.copy()
@@ -71,6 +72,19 @@ def align_elbow(arm, hand, up, lift):
         diff = abs(length(hand-shoulder-smooth)-preferred)
         margin = np.minimum(a+b-preferred,preferred-abs(a-b))
         slide += (smooth-slide)*np.clip(1.-diff/.14,0.,1.)*np.clip(margin/.6,0.,1.)
+    # At full extension a small span error produces a large bend error.
+    # Refine only along the chest plane with the wrist and height locked.
+    reach = hand-shoulder-slide
+    axial = np.sum(reach*up,axis=1,keepdims=True)
+    horizontal = reach-axial*up
+    radius = length(horizontal)
+    goal = np.sqrt(np.maximum(0.,preferred**2-axial**2))
+    direction = horizontal/np.maximum(radius,1.e-8)
+    along = np.sum(slide*direction,axis=1,keepdims=True)
+    room = np.sqrt(np.maximum(0.,1.92**2-length(slide)**2+along**2))
+    step = np.clip(radius-goal, -room-along, room-along)
+    # Fade near a vertical pole. Keep the extra motion within 0.55 units.
+    slide += direction*np.clip(step,-.55,.55)*np.clip(radius/2.,0.,1.)
     # The unadjusted triangle is feasible. A step back to it is always
     # available if an outstretched pose reaches a singularity.
     span = length(hand-shoulder-slide)
@@ -189,7 +203,8 @@ def fit(mover, moves, weapons, out, joint):
         shoulder,elbow,wrist,a,b=arms[side]
         constrained=goals[side]
         old_start = shoulder
-        shoulder,hinge = align_elbow(arms[side], constrained, chest[:,:,2], lifts[side])
+        shoulder,hinge = align_elbow(arms[side], constrained, chest[:,:,2], lifts[side],
+                                      mover.source_fit.get("settle", 0.))
         collar_index = number[side+"clavical"]
         out[:,collar_index,:,3] += shoulder-old_start
         anchors[side]=(shoulder,hinge,constrained)
@@ -202,6 +217,24 @@ def fit(mover, moves, weapons, out, joint):
             t = np.clip((length(offset)-7.)/4., 0., 1.)
             attached += t*t*(3.-2.*t)*(weapons[side][...,3]-attached)
         hilt[side][...,3] = attached
+    # A JA tunic has a high inner collar relative to the outside of the
+    # shoulder. Settle the neckline on relaxed guards without moving the
+    # grip, changing arm lengths or changing the direction of the face.
+    drop = mover.source_fit.get("collar_drop", 0.)
+    if drop:
+        down = -drop*chest[:,:,2]
+        for name in ("cervical", "cranium", *HEAD_BONES):
+            out[:,number[name],:,3] += down
+        out[:,number["thoracic"],:,3] += .72*down
+        out[:,number["upper_lumbar"],:,3] += .32*down
+        for side in "rl":
+            name = side+"clavical"
+            shoulder = anchors[side][0]
+            current = out[:,number[name]]
+            pivot = point(current, joint(name))
+            turn = shortest_turn(shoulder-pivot,shoulder-pivot-.72*down) @ current[:,:,:3]
+            base = shoulder-turn@(joint(side+"humerus")-joint(name))
+            out[:,number[name]] = moved(turn,joint(name),base)
     return anchors,hilt
 
 def reach_scale(leg, spine):
@@ -210,7 +243,7 @@ def reach_scale(leg, spine):
     return spine
 
 
-def reference(fighter, names, bind, matrices, blades):
+def reference(fighter, names, bind, matrices, blades, clip=""):
     """Fit the displayed source binding, in place, to a canonical human T-pose.
 
     Rotations in the library are bind-relative. The same clip can have several
@@ -288,6 +321,14 @@ def reference(fighter, names, bind, matrices, blades):
         raise ValueError("Invalid spine bind height")
     collapse = np.clip((.7-np.sum(segment*axis,axis=1)/height)/1.45,0.,1.)
     shrug = {"fold":collapse*collapse*(3.-2.*collapse),"large":leg<.9}
+    # Take the slack out of the collar on relaxed guards only. The hand
+    # goals are already locked when the arm fit applies this preference.
+    if clip == "mace_nav_altidle":
+        shrug["collar_drop"] = .73
+        shrug["settle"] = .30
+    elif clip in ("vader_nav_idle", "vader_nav_idlealt", "vader_nav_stalk_idle",
+                  "vader_nav_stalk_idlealt"):
+        shrug["collar_drop"] = .55
     chest = matrices[:,lookup["spine3_g"],:,:3]
     for side in "rl":
         bone = "shoulder_"+side.upper()+"_g"
@@ -310,6 +351,24 @@ def reference(fighter, names, bind, matrices, blades):
     if not np.isfinite(final).all():
         raise ValueError("Invalid source retarget")
     return fighter.unpacked(ghoul2.pack_frames(fighter.humanoid.parents,final)),weapons
+
+def cloak_only(row, names, bind, matrices):
+    """Distinguish a cloak layer in a displaced T-pose from a playable take."""
+    name = row["clip"].lower()
+    if row["folder"] != "cloak" or not ("anakin" in name or "vader" in name):
+        return False
+    indices = [names.index(k+"_"+s+"_g") for s in "RL"
+               for k in ("shoulder","elbow","wrist","hip","knee","ankle")]
+    indices.extend(names.index(k) for k in ("neck_g","head_g","spine3_g"))
+    tracks = matrices[:,indices]
+    # The layer can have a constant root translation. All body axes must
+    # remain in bind orientation and all joints share the same offset.
+    rotation = tracks[...,:3]
+    if not np.allclose(rotation, np.eye(3), atol=1e-4):
+        return False
+    delta = (rotation @ bind[indices,:,None])[...,0]+tracks[...,3]-bind[indices]
+    return np.allclose(delta, delta[0,0], atol=1e-3)
+
 
 def rebuild(game, base, out):
     """Write sidecar takes. Leave the source catalogue and saved pick IDs intact."""
@@ -364,12 +423,13 @@ def rebuild(game, base, out):
         header, a = read(key)
         if header["frames"] != row["frames"] or abs(header["seconds"]-row["seconds"]) > 1e-6:
             raise ValueError("Timing mismatch "+key)
-        final, weapons = reference(fighter, names, bind, a["matrices"].astype(float), a)
+        final, weapons = reference(fighter, names, bind, a["matrices"].astype(float), a, row["clip"])
         take = ja_review.motion(row["clip"], fighter.humanoid, fighter.hilts, final,
                                 header["seconds"]*1000, left="l" in weapons, saber=saber)
-        output = "pose38_"+key
+        output = "pose46_"+key
         resource(data, output, take)
         results[key] = dict(key=output, model=model, hands="".join(sorted(weapons)),
+                            cloakOnly=bool(cloak_only(row, names, bind, a["matrices"])),
                             sha256=row["sha256"])
 
     for path, ref in mapped.items():

@@ -62,9 +62,15 @@ The audit records compressedTicks, invertedTicks, headWorldZ (mean absolute vert
 
 ## Elbow flexion with a fixed grip
 
-The hand targets, including the second hand on a shared hilt, are solved before the elbows. For rigid arm bones, the distance from shoulder to wrist determines the bend. The solver allows up to 1.45 units of collar movement to recover the source span. Vertical travel is restricted to the interval between the previous shoulder height and the native elevation on JA. The remaining elbow position on the circle around the arm axis balances the direction of both segments.
+The hand targets, including the second hand on a shared hilt, are solved before the elbows. For rigid arm bones, the distance from shoulder to wrist determines the bend. The solver allows up to 1.92 units of collar movement to recover the source span. Vertical travel is restricted to the interval between the previous shoulder height and the native elevation on JA. The remaining elbow position on the circle around the arm axis balances the direction of both segments.
 
 In the audit, bend measures the mean absolute difference in elbow flexion across both arms in degrees. bendMax is the largest individual error, bendTick is its zero-based frame and bendStep measures the largest change in signed error between consecutive samples. The older elbowAngle and wristAngle columns compare segment directions. They measure different things from flexion. Inspect peak frames in the context of neighboring poses, especially during fast two-handed moves.
+
+## Idle shoulders and cloak overlays
+
+Mace's alternate idle and Vader's four idle guards use a slightly lower inner collar. Face and neck move together, with the original gaze and hand targets. For extreme reaches the last elbow correction moves horizontally along the chest by at most 0.55 units within the total collar budget.
+
+The picker omits static T-pose layers from Anakin and Vader cloak files. It checks body transforms through the entire clip, including alternate character bindings. The moving Valor layer stays available. Archived entries retain their original IDs for existing plans and favorites. Previously saved cloak-only favorites can be removed or exported but cannot be previewed as attacks. Rebuild fidelity and the page together to refresh this filter.
 
 ## Reproduce from local data
 
