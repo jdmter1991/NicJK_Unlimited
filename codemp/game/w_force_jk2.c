@@ -2354,8 +2354,7 @@ void WP_ForcePowersUpdate_JK2( gentity_t *self, usercmd_t *ucmd )
 		self->client->ps.fd.forcePowerSelected = 0;
 	}
 
-	if ( ((self->client->sess.selectedFP != self->client->ps.fd.forcePowerSelected) ||
-		(self->client->sess.saberLevel != self->client->ps.fd.saberAnimLevel)) &&
+	if (self->client->sess.selectedFP != self->client->ps.fd.forcePowerSelected &&
 		!(self->r.svFlags & SVF_BOT) )
 	{
 		if (self->client->sess.updateUITime < level.time)
@@ -2363,7 +2362,6 @@ void WP_ForcePowersUpdate_JK2( gentity_t *self, usercmd_t *ucmd )
 		  //through their force powers or saber attack levels
 
 			self->client->sess.selectedFP = self->client->ps.fd.forcePowerSelected;
-			self->client->sess.saberLevel = self->client->ps.fd.saberAnimLevel;
 		}
 	}
 

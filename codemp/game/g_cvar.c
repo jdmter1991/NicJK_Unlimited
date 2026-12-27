@@ -202,6 +202,11 @@ void CVU_TweakSaber(void) {
 		(jcinfo.integer |= JAPRO_CINFO_JK2LUNGE) : (jcinfo.integer &= ~JAPRO_CINFO_JK2LUNGE);
 	(g_tweakSaber.integer & ST_JK2RDFA) ?
 		(jcinfo.integer |= JAPRO_CINFO_JK2DFA) : (jcinfo.integer &= ~JAPRO_CINFO_JK2DFA);
+	(g_tweakSaber.integer & ST_REDDFANOFORCE) ?
+		(jcinfo2.integer |= JAPRO_CINFO2_REDDFANOFORCE) : (jcinfo2.integer &= ~JAPRO_CINFO2_REDDFANOFORCE);
+	(g_tweakSaber.integer & ST_EASIERBACKSLASH) ?
+		(jcinfo2.integer |= JAPRO_CINFO2_EASIERBACKSLASH) : (jcinfo2.integer &= ~JAPRO_CINFO2_EASIERBACKSLASH);
+	trap->Cvar_Set("jcinfo2", va("%i", jcinfo2.integer));
 	trap->Cvar_Set("jcinfo", va("%i", jcinfo.integer));
 }
 
@@ -210,6 +215,9 @@ void CVU_TweakForce(void) {
 		(jcinfo.integer |= JAPRO_CINFO_FORCECOMBO) : (jcinfo.integer &= ~JAPRO_CINFO_FORCECOMBO);
 	(g_tweakForce.integer & FT_FASTGRIP) ?
 		(jcinfo.integer |= JAPRO_CINFO_FASTGRIP) : (jcinfo.integer &= ~JAPRO_CINFO_FASTGRIP);
+	(g_tweakForce.integer & FT_NO_CROUCHATTACK_FP) ?
+		(jcinfo2.integer |= JAPRO_CINFO2_CROUCHNOFORCE) : (jcinfo2.integer &= ~JAPRO_CINFO2_CROUCHNOFORCE);
+	trap->Cvar_Set("jcinfo2", va("%i", jcinfo2.integer));
 	trap->Cvar_Set("jcinfo", va("%i", jcinfo.integer));
 
 	//have to do this on startup somehow?
@@ -704,6 +712,8 @@ void G_RegisterCvars( void ) {
 void G_UpdateCvars( void ) {
 	size_t i = 0;
 	const cvarTable_t *cv = NULL;
+	// Console toggle commands may already have called trap->Cvar_Update.
+	static int oldStyleRules, oldNative, oldTribes;
 
 	for ( i=0, cv=gameCvarTable; i<gameCvarTableSize; i++, cv++ ) {
 		if ( cv->vmCvar ) {
@@ -724,6 +734,20 @@ void G_UpdateCvars( void ) {
 		}
 	}
 	G_SaberProfileEnforce();
+	// Re-evaluate only on a rules change, including the return from native JK2.
+	if (oldStyleRules != g_saberDisable.integer || oldNative != g_jk2_102sabersystem.integer ||
+		oldTribes != (JK2O_TWEAKWEAPONS & WT_TRIBES)) {
+		int slot;
+		oldStyleRules = g_saberDisable.integer;
+		oldNative = g_jk2_102sabersystem.integer;
+		oldTribes = JK2O_TWEAKWEAPONS & WT_TRIBES;
+		for (slot = 0; slot < level.maxclients; ++slot) {
+			gclient_t *cl = g_entities[slot].client;
+			if (cl && cl->pers.connected == CON_CONNECTED && cl->sess.sessionTeam != TEAM_SPECTATOR &&
+				G_UsesSingleSaber(cl))
+				G_RestoreSaberStyle(cl);
+		}
+	}
 	G_UpdateExpandedInfo();
 }
 

@@ -64,10 +64,6 @@ static qboolean BotNav_PathClear(bot_state_t* bs, vec3_t dir, float dist, float 
 // Declarations for functions this file uses that no header declares. MSVC accepts a call to an
 // undeclared function; GCC and Clang then reject the real declaration further down as a conflict.
 qboolean BG_InKnockDown(int anim);
-void trap_EA_Attack(int client);
-void trap_EA_ForcePower(int client);
-void trap_EA_MoveBack(int client);
-void trap_EA_Jump(int client);
 void Bot_UpdateEnemySwingMemory(bot_state_t* bs);
 #ifndef min
 #define min(a, b) (((a) < (b)) ? (a) : (b))
@@ -796,7 +792,9 @@ static int botEvalNavSteers, botEvalNavJumps, botEvalNavGoals;
 #define BOTSEQ_LONGLEAP		8	// SP attacks: run with Force Speed, then jump + attack into the long leap attack
 #define BOTSEQ_ALTJUMP		9	// acrobatic attacks (g_acrobaticAttacks): forward + jump + alt attack - flip stab, jump spin kick, flip attack
 #define BOTSEQ_BOSSMELEE	10	// Single Player boss melee (g_bossMelee): crouch + alt attack - Tavion's slam; + back with dual sabers Alora's spin throw
-#define BOTSEQ_MAX			11
+#define BOTSEQ_LEFTJUMP		11
+#define BOTSEQ_RIGHTJUMP	12
+#define BOTSEQ_MAX			13
 
 static int botEvalSeqTried[BOTSEQ_MAX], botEvalSeqStarted[BOTSEQ_MAX];	// indexed by BOTSEQ_*
 
@@ -1170,7 +1168,7 @@ static void BotEval_Report(void) {
 	BotJump_Report();
 	trap->Print("BOTEVAL force economy: went into recovery %d, powers switched off to regenerate %d; grips noticed %d, push at the gripper %d, absorb instead %d, got free %d\n",
 		botEvalFpRecover, botEvalFpPowersOff, botEvalGripSeen, botEvalGripPush, botEvalGripAbsorb, botEvalGripFree);
-	trap->Print("BOTEVAL stance chosen: (unused %d %d) strong against an enemy who keeps swinging %d, (unused %d) heaviest style against one who does not press %d, medium against one who keeps away %d\n",
+	trap->Print("BOTEVAL stance chosen: (unused %d %d) strong against an enemy who keeps swinging %d, tavion at close range %d, heaviest style against one who does not press %d, medium against one who keeps away %d\n",
 		botEvalStyleWhy[0], botEvalStyleWhy[1], botEvalStyleWhy[2], botEvalStyleWhy[3], botEvalStyleWhy[4], botEvalStyleWhy[5]);
 	trap->Print("BOTEVAL by style (kills/deaths/close-combat thinks): fast %d/%d/%d medium %d/%d/%d strong %d/%d/%d desann %d/%d/%d tavion %d/%d/%d dual %d/%d/%d staff %d/%d/%d\n",
 		botEvalStyleKills[SS_FAST], botEvalStyleDeaths[SS_FAST], botEvalStyleThinks[SS_FAST], botEvalStyleKills[SS_MEDIUM], botEvalStyleDeaths[SS_MEDIUM], botEvalStyleThinks[SS_MEDIUM],
@@ -5884,11 +5882,17 @@ static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercm
 		const playerState_t *sps = &g_entities[bs->client].client->ps;
 
 		const qboolean inFwdRoll = (sps->legsAnim == BOTH_ROLL_F) ? qtrue : qfalse;
-		const int maxFrames = (bs->seqType == BOTSEQ_ROLLSTAB) ? 44 : (bs->seqType == BOTSEQ_LONGLEAP) ? 48 : (bs->seqType == BOTSEQ_PULLATTACK) ? 24 : (bs->seqType == BOTSEQ_SPKICK) ? 16 : (bs->seqType == BOTSEQ_BOSSMELEE) ? 18 : 9;
+		// In the JK2-style jump window the swing must already have started.
+		const qboolean swingFirst = bs->seqType == BOTSEQ_JUMPATTACK &&
+			sps->fd.saberAnimLevel == SS_DESANN && !sps->stats[STAT_RACEMODE] &&
+			(JK2O_TWEAKSABER & ST_JK2RDFA);
+		const int maxFrames = (bs->seqType == BOTSEQ_ROLLSTAB || swingFirst) ? 44 : (bs->seqType == BOTSEQ_LONGLEAP) ? 48 : (bs->seqType == BOTSEQ_PULLATTACK) ? 24 : (bs->seqType == BOTSEQ_SPKICK) ? 16 : (bs->seqType == BOTSEQ_BOSSMELEE) ? 18 : 9;
 		const int keepGenCmd = ucmd->generic_cmd;
 		qboolean started;
 
 		switch (bs->seqType) {
+		case BOTSEQ_LEFTJUMP:	started = sps->saberMove == LS_JUMPATTACK_CART_LEFT; break;
+		case BOTSEQ_RIGHTJUMP:	started = sps->saberMove == LS_JUMPATTACK_ARIAL_RIGHT; break;
 		case BOTSEQ_ROLLSTAB:	started = (sps->saberMove == LS_ROLL_STAB) ? qtrue : qfalse; break;
 		case BOTSEQ_SPKICK:		started = (BG_KickMove(sps->saberMove) || sps->saberMove == LS_HILT_BASH) ? qtrue : qfalse; break;
 		case BOTSEQ_PULLATTACK:	started = (sps->saberMove == LS_PULL_ATTACK_STAB || sps->saberMove == LS_PULL_ATTACK_SWING) ? qtrue : qfalse; break;
@@ -5920,9 +5924,26 @@ static void BotInputToUserCommand_Inner(bot_state_t* bs, bot_input_t* bi, usercm
 			ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_FORCEPOWER | BUTTON_FORCEGRIP | BUTTON_FORCE_LIGHTNING | BUTTON_FORCE_DRAIN);
 			ucmd->generic_cmd = 0;
 			switch (bs->seqType) {
+			case BOTSEQ_LEFTJUMP:
+			case BOTSEQ_RIGHTJUMP:
+				ucmd->forwardmove = 0;
+				ucmd->rightmove = bs->seqType == BOTSEQ_LEFTJUMP ? -127 : 127;
+				// A blocked jump can leave us grounded. Release a held jump and
+				// wait for real upward movement before committing the side cut.
+				if (bs->seqFrame >= 1 && (sps->groundEntityNum == ENTITYNUM_NONE || !(sps->pm_flags & PMF_JUMP_HELD)))
+					ucmd->upmove = 127;
+				if (bs->seqFrame >= 2 && sps->groundEntityNum == ENTITYNUM_NONE && sps->velocity[2] > 20.0f)
+					ucmd->buttons |= BUTTON_ATTACK;
+				break;
 			case BOTSEQ_JUMPATTACK:
-				ucmd->upmove = (bs->seqFrame >= 1) ? 127 : 0;
-				if (bs->seqFrame >= 2) ucmd->buttons |= BUTTON_ATTACK;
+				if (swingFirst) {
+					ucmd->buttons |= BUTTON_ATTACK;
+					if (bs->seqFrame > 0 && BG_SaberInAttack(sps->saberMove))
+						ucmd->upmove = 127;
+				} else {
+					ucmd->upmove = (bs->seqFrame >= 1) ? 127 : 0;
+					if (bs->seqFrame >= 2) ucmd->buttons |= BUTTON_ATTACK;
+				}
 				break;
 			case BOTSEQ_LUNGE:
 				ucmd->upmove = -127;
@@ -16915,9 +16936,10 @@ static void Bot_SelectStyleTargeted(bot_state_t* bs) {
 				const int st = cand[ci];
 				float v;
 				if (st == SS_MEDIUM && offense < 2) continue;
-				if ((st == SS_STRONG || st == SS_DESANN || st == SS_TAVION) && offense < 3) continue;
-				if (st == SS_DESANN && bs->styleNoDesann) continue;
+				if (st == SS_STRONG && offense < 3) continue;
+				if (!G_SingleStyleAllowed(cl, st)) continue;
 				v = Bot_StyleValue(st, es);
+				if (st == SS_TAVION && enDist[c] < 100.0f && (es == SS_STRONG || es == SS_DESANN || (myHealth < 40 && enAtk[c] > 0.5f))) v += 0.2f;
 				if (ep->weapon != WP_SABER || enDist[c] > 200.0f || enAir[c] > 0.35f) {
 					if (st == SS_MEDIUM) v += 0.4f;
 				} else if (enAtk[c] > 0.5f) {
@@ -16930,8 +16952,7 @@ static void Bot_SelectStyleTargeted(bot_state_t* bs) {
 				if (st == current) v += 0.15f;
 				if (v > best) { best = v; want = st; }
 			}
-			why = (want == SS_MEDIUM) ? 5 : (want == SS_STRONG) ? 2 : (want == SS_DESANN) ? 4 : -1;
-			(void)myHealth;
+			why = (want == SS_MEDIUM) ? 5 : (want == SS_STRONG) ? 2 : (want == SS_DESANN) ? 4 : (want == SS_TAVION) ? 3 : -1;
 			// a decision stands for a while so the bot is not forever cycling styles
 			bs->styleDecisionTime = level.time + 5000;
 			bs->styleCyclePresses = 0;
@@ -16949,9 +16970,8 @@ static void Bot_SelectStyleTargeted(bot_state_t* bs) {
 		bs->lastStyleSwitchTime = level.time;
 		return;
 	}
-	if (bs->styleCyclePresses >= 6) {
-		if (bs->styleWanted == SS_DESANN) bs->styleNoDesann = qtrue;
-		bs->styleWanted = 0;	// the saber does not allow this style
+	if (bs->styleCyclePresses >= 6 || !G_SingleStyleAllowed(cl, bs->styleWanted)) {
+		bs->styleWanted = 0;	// A temporary restriction can disappear by the next decision.
 		return;
 	}
 	// one press per debounce period, like tapping the key (the server debounces at 300 ms)
@@ -16961,6 +16981,7 @@ static void Bot_SelectStyleTargeted(bot_state_t* bs) {
 }
 
 void Bot_SelectOptimalSaberStyle(bot_state_t* bs) {
+	if (!bs->currentEnemy || !bs->currentEnemy->client) return;
 	int dist = bs->frame_Enemy_Len;
 
 	// the style-switch trick's way back: the second blade on again once the swing is over
@@ -17203,6 +17224,51 @@ void Bot_ExecuteRushAttack(bot_state_t* bs) {
 	trap->EA_Attack(bs->client);
 }
 
+// Only commit to an aerial when the route has headroom and a floor at the landing.
+static qboolean Bot_SingleJumpPath(const bot_state_t *bs, int side)
+{
+	const gentity_t *self = &g_entities[bs->client];
+	vec3_t right, angles, end, down, top;
+	trace_t tr;
+	VectorSet(angles, 0, bs->viewangles[YAW], 0);
+	AngleVectors(angles, NULL, right, NULL);
+	VectorCopy(self->client->ps.origin, top);
+	top[2] += 36.0f;
+	trap->Trace(&tr, self->client->ps.origin, self->r.mins, self->r.maxs, top, bs->client, MASK_SOLID, qfalse, 0, 0);
+	if (tr.startsolid || tr.allsolid || tr.fraction < 1) return qfalse;
+	VectorMA(top, 112.0f * side, right, end);
+	trap->Trace(&tr, top, self->r.mins, self->r.maxs, end, bs->client, MASK_SOLID, qfalse, 0, 0);
+	if (tr.startsolid || tr.allsolid || tr.fraction < 1) return qfalse;
+	VectorCopy(end, down);
+	down[2] = self->client->ps.origin[2] - 48.0f;
+	trap->Trace(&tr, end, self->r.mins, self->r.maxs, down, bs->client, MASK_SOLID | CONTENTS_LAVA | CONTENTS_SLIME, qfalse, 0, 0);
+	return !tr.startsolid && !tr.allsolid && tr.fraction < 1 && tr.plane.normal[2] >= 0.7f &&
+		!(tr.contents & (CONTENTS_LAVA | CONTENTS_SLIME));
+}
+
+static qboolean Bot_SingleStyleJumpAvailable(const bot_state_t *bs)
+{
+	const gclient_t *cl = g_entities[bs->client].client;
+	const playerState_t *ps = &cl->ps;
+	return (ps->fd.saberAnimLevel == SS_DESANN || ps->fd.saberAnimLevel == SS_TAVION) &&
+		G_UsesSingleSaber(cl) && ps->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1 &&
+		ps->fd.forceRageRecoveryTime < level.time && ps->fd.forcePower >= 25 &&
+		cl->saber[0].jumpAtkFwdMove != LS_NONE;
+}
+
+// Legacy tactics still pick their own move. Use the same ordered usercmds
+// as the enhanced AI when a special requires a windup or a crouch first.
+static void Bot_StartSingleStyleSequence(bot_state_t *bs, int sequence)
+{
+	const playerState_t *ps = &g_entities[bs->client].client->ps;
+	if (!bs->seqType && ps->saberMove == LS_READY && ps->weaponTime <= 0 &&
+		ps->groundEntityNum != ENTITYNUM_NONE && !ps->saberHolstered && !ps->saberInFlight) {
+		bs->seqType = sequence;
+		bs->seqFrame = 0;
+		botEvalSeqTried[sequence]++;
+	}
+}
+
 void Bot_ExecuteDFA(bot_state_t* bs)
 {
 	int dist = bs->frame_Enemy_Len;
@@ -17225,6 +17291,12 @@ void Bot_ExecuteDFA(bot_state_t* bs)
 	// Face enemy
 	trap->EA_View(bs->client, angles);*/
 
+	if (bs->cur_ps.fd.saberAnimLevel == SS_DESANN || bs->cur_ps.fd.saberAnimLevel == SS_TAVION) {
+		if (Bot_SingleStyleJumpAvailable(bs))
+			Bot_StartSingleStyleSequence(bs, BOTSEQ_JUMPATTACK);
+		return;
+	}
+
 	// JKA DFA: jump+forward+attack combo
 	trap->EA_MoveForward(bs->client);
 	BOT_EA_JUMP(bs->client);
@@ -17240,6 +17312,12 @@ void Bot_ExecuteCrouchLunge(bot_state_t* bs)
 
 	// Range check - DFA effective range
 	if (dist > 100) return;
+
+	if (bs->cur_ps.fd.saberAnimLevel == SS_DESANN) {
+		if (bs->cur_ps.fd.forcePower >= 25 && g_entities[bs->client].client->saber[0].lungeAtkMove != LS_NONE)
+			Bot_StartSingleStyleSequence(bs, BOTSEQ_LUNGE);
+		return;
+	}
 
 	trap->EA_Crouch(bs->client);
 	trap->EA_MoveForward(bs->client);
@@ -18401,7 +18479,7 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 				const int em = ep->saberMove;
 				const qboolean rooted = (BG_SaberInKata(em) || em == LS_A_LUNGE || em == LS_SPINATTACK_DUAL || em == LS_SPINATTACK) ? qtrue : qfalse;
 				if (rooted && em != LS_DUAL_SPIN_PROTECT && level.time >= bs->proPunishTime) {
-					if (style == SS_FAST && dist >= 40 && dist <= 130) {
+					if ((style == SS_FAST || style == SS_DESANN) && dist >= 40 && dist <= 130) {
 						want = BOTSEQ_LUNGE;
 					} else if (style == SS_STAFF && dist >= 90 && dist <= 200) {
 						want = BOTSEQ_JUMPATTACK;	// butterfly
@@ -18410,6 +18488,17 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 						bs->proPunishTime = level.time + 1500;
 						botEvalProPunish++;
 					}
+				}
+			}
+			if (!want && ready && !secondary && (style == SS_DESANN || style == SS_TAVION) &&
+				!g_jk2_102sabersystem.integer && !sp->stats[STAT_RACEMODE] && !enemySwinging &&
+				!g_manualBlock.integer && bs->frame_Enemy_Vis && dist <= 68 && !(sp->pm_flags & PMF_DUCKED) &&
+				level.time >= bs->seqKickCooldown && level.time >= bs->seqNextSpecialTime) {
+				const int flags = g_entities[bs->client].client->saber[0].saberFlags;
+				if ((flags & SFL_NOT_THROWABLE) && !(flags & SFL_NO_KICKS) &&
+					(enemyRecovering || enemyVulnerable || Q_irand(1, 100) <= 12)) {
+					bs->seqKickFwd = bs->seqKickRight = 0;
+					want = BOTSEQ_SPKICK;
 				}
 			}
 			if (!want && style == SS_STAFF && !secondary && g_spAttacks.integer && !g_jk2_102sabersystem.integer
@@ -18489,8 +18578,9 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 				}
 			}
 			if (!want && !secondary && sp->fd.forcePower >= 25 && level.time >= bs->seqNextSpecialTime) {
-				const qboolean jumpStyle = (style == SS_MEDIUM || style == SS_STRONG || style == SS_DUAL || style == SS_STAFF) ? qtrue : qfalse;
-				const qboolean crouchStyle = (style == SS_FAST || style == SS_DUAL || style == SS_STAFF) ? qtrue : qfalse;
+				const qboolean jumpStyle = Bot_SingleStyleJumpAvailable(bs) ||
+					style == SS_MEDIUM || style == SS_STRONG || style == SS_DUAL || style == SS_STAFF;
+				const qboolean crouchStyle = (style == SS_DESANN || style == SS_FAST || style == SS_DUAL || style == SS_STAFF) ? qtrue : qfalse;
 				const float speed2 = sp->velocity[0] * sp->velocity[0] + sp->velocity[1] * sp->velocity[1];
 				vec3_t efw, toMe;
 				qboolean enemyFacingMe, opening;
@@ -18507,14 +18597,28 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 				roll = Q_irand(1, 100);
 
 				// Experienced players keep these for when they will land: the lunge is the fast style's
-				// punish and nothing else, the dual and staff crouch spins leave the back open and are
+				// or Desann punish. The dual and staff crouch spins leave the back open and are
 				// not used, and a jump attack against a standing, watching enemy is a free hit for him.
-				if (pro && (style != SS_FAST || !opening)) {
+				if (pro && ((style != SS_FAST && style != SS_DESANN) || !opening)) {
 					/* no crouch special */
 				} else
 				if (crouchStyle && dist >= 50 && dist <= 110 && level.time >= bs->seqLungeCooldown
 					&& roll <= (opening ? 85 : 30)) {
 					want = BOTSEQ_LUNGE;			// quick punish at close range
+				}
+				if (!want && ready && (style == SS_DESANN || style == SS_TAVION) && !g_jk2_102sabersystem.integer &&
+					level.time >= bs->seqJumpCooldown && bs->frame_Enemy_Vis && !sp->stats[STAT_RACEMODE] &&
+					G_UsesSingleSaber(g_entities[bs->client].client)) {
+					const gclient_t *cl = g_entities[bs->client].client;
+					const saberInfo_t *saber = &cl->saber[0];
+					if (dist >= 48 && dist <= 100 && roll <= 24 && enemySwinging && !pro &&
+						sp->fd.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0 && !cl->pers.noCartwheel &&
+						!(saber->saberFlags & SFL_NO_CARTWHEELS)) {
+						const int side = roll & 1 ? 1 : -1;
+						if ((side > 0 ? saber->jumpAtkRightMove : saber->jumpAtkLeftMove) == LS_INVALID &&
+							Bot_SingleJumpPath(bs, side))
+							want = side > 0 ? BOTSEQ_RIGHTJUMP : BOTSEQ_LEFTJUMP;
+					}
 				}
 				if (want) {
 					/* chosen */
@@ -18555,13 +18659,16 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 			bs->specialDuration = (want == BOTSEQ_ROLLSTAB) ? 1300 : 1000;
 			bs->lastSpecialTime = level.time;
 			switch (want) {
+			case BOTSEQ_LEFTJUMP:
+			case BOTSEQ_RIGHTJUMP:
 			case BOTSEQ_JUMPATTACK:	bs->seqJumpCooldown = level.time + Q_irand(6000, 10000); break;
 			case BOTSEQ_LUNGE:		bs->seqLungeCooldown = level.time + Q_irand(3000, 5500); break;
 			case BOTSEQ_ROLLSTAB:	bs->seqRollCooldown = level.time + Q_irand(9000, 14000); break;
 			case BOTSEQ_SPKICK:		bs->seqKickCooldown = level.time + Q_irand(2500, 4000); break;
 			default:				bs->seqBackCooldown = level.time + Q_irand(1500, 3000); break;
 			}
-			if (want == BOTSEQ_JUMPATTACK || want == BOTSEQ_LUNGE || want == BOTSEQ_ROLLSTAB) {
+			if (want == BOTSEQ_JUMPATTACK || want == BOTSEQ_LUNGE || want == BOTSEQ_ROLLSTAB ||
+				want == BOTSEQ_LEFTJUMP || want == BOTSEQ_RIGHTJUMP) {
 				bs->seqNextSpecialTime = level.time + Q_irand(2200, 3400);
 			}
 			return;
@@ -18650,8 +18757,8 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 	// DFA ATTACK (40% + priority) - REDUCED GATING
 	if (dist <= 200 && Q_irand(1, 100) <= (specialChance + 5)) { // Increased from 30% to 40%, bonus from 0 to 5
 
-		// CHECK SABER STYLE - only for MEDIUM, STRONG, DUAL, STAFF
-		if (bs->cur_ps.fd.saberAnimLevel == SS_MEDIUM ||
+		if (Bot_SingleStyleJumpAvailable(bs) ||
+			bs->cur_ps.fd.saberAnimLevel == SS_MEDIUM ||
 			bs->cur_ps.fd.saberAnimLevel == SS_STRONG ||
 			bs->cur_ps.fd.saberAnimLevel == SS_DUAL ||
 			bs->cur_ps.fd.saberAnimLevel == SS_STAFF) {
@@ -18669,8 +18776,8 @@ static void Bot_ExecuteSaberCombat_Body(bot_state_t* bs) {
 	// Crouch Lunge ATTACK (40% + priority) - REDUCED GATING
 	if (!(bs->features & BOTF_SPECIALS) && dist <= 100 && Q_irand(1, 100) <= (specialChance + 5)) { // Increased from 30% to 40%, bonus from 0 to 5
 
-		// CHECK SABER STYLE - only for FAST, DUAL, STAFF
-		if (bs->cur_ps.fd.saberAnimLevel == SS_FAST ||
+		if (bs->cur_ps.fd.saberAnimLevel == SS_DESANN ||
+			bs->cur_ps.fd.saberAnimLevel == SS_FAST ||
 			bs->cur_ps.fd.saberAnimLevel == SS_DUAL ||
 			bs->cur_ps.fd.saberAnimLevel == SS_STAFF) {
 
@@ -20542,7 +20649,15 @@ void NewBotAI_NF(bot_state_t* bs)
 		return;
 	}
 
-	g_entities[bs->client].client->ps.fd.saberAnimLevel = SS_STRONG;
+	// The no-Force routine used to overwrite just the active field every think.
+	// Retain its Strong default for an unassigned bot with a compatible single.
+	{
+		gclient_t *cl = g_entities[bs->client].client;
+		if (!cl->sess.saberLevel && !cl->saberCycleQueue && cl->ps.weaponTime <= 0 &&
+			cl->ps.fd.saberAnimLevel != SS_STRONG && G_SingleStyleAllowed(cl, SS_STRONG)) {
+			cl->ps.fd.saberAnimLevelBase = cl->ps.fd.saberDrawAnimLevel = cl->ps.fd.saberAnimLevel = SS_STRONG;
+		}
+	}
 	//if ((g_entities[bs->client].client->ps.saberMove == LS_A_L2R) || (g_entities[bs->client].client->ps.saberMove == LS_A_TL2BR) || (g_entities[bs->client].client->ps.saberMove == LS_R_L2R))
 		//horiz = qtrue;
 
@@ -20559,7 +20674,7 @@ void NewBotAI_NF(bot_state_t* bs)
 			if (bs->origin[2] < bs->currentEnemy->client->ps.origin[2]) {
 				BOT_EA_JUMP(bs->client);
 				level.clients[bs->client].ps.fd.forcePowerSelected = FP_LEVITATION;
-				trap_EA_ForcePower(bs->client);
+				trap->EA_ForcePower(bs->client);
 			}
 			else if (g_entities[bs->client].client->ps.groundEntityNum == ENTITYNUM_NONE) {
 				trap->EA_Crouch(bs->client);
@@ -20586,10 +20701,10 @@ void NewBotAI_NF(bot_state_t* bs)
 			if (bs->currentEnemy->client->ps.saberMove > 1) {
 
 				if (g_entities[bs->client].client->ps.saberMove >= LS_PARRY_UP && g_entities[bs->client].client->ps.saberMove <= LS_PARRY_LL)
-					trap_EA_Attack(bs->client);
+					trap->EA_Attack(bs->client);
 				else {
-					trap_EA_MoveBack(bs->client);
-					trap_EA_Jump(bs->client);
+					trap->EA_MoveBack(bs->client);
+					BOT_EA_JUMP(bs->client);
 				}
 			}
 			else

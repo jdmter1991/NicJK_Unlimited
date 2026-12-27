@@ -607,6 +607,9 @@ extern int bgForcePowerCost[NUM_FORCE_POWERS][NUM_FORCE_POWER_LEVELS];
 #define JAPRO_CINFO2_SABERSWITCH			(1<<2) //UI
 #define	JAPRO_CINFO2_FIXPLAYERCOLLISION		(1<<3)
 #define	JAPRO_CINFO2_WTTRIBES				(1<<4)
+#define JAPRO_CINFO2_REDDFANOFORCE			(1<<5) // Predict the server's jump attack cost.
+#define JAPRO_CINFO2_CROUCHNOFORCE			(1<<6)
+#define JAPRO_CINFO2_EASIERBACKSLASH		(1<<7)
 
 //JAPRO - Serverside + clientside restrictions
 #define JAPRO_RESTRICT_BHOP					(1<<0)
@@ -962,7 +965,8 @@ typedef enum {
 #define	EF2_HYPERSPACE			(1<<5)		// Used to both start the hyperspace effect on the predicted client and to let the vehicle know it can now jump into hyperspace (after turning to face the proper angle)
 #define	EF2_BRACKET_ENTITY		(1<<6)		// Draw as bracketed
 #define	EF2_SHIP_DEATH			(1<<7)		// "died in ship" mode
-#define	EF2_NOT_USED_1			(1<<8)		// not used
+#define	EF2_NOT_USED_1			(1<<8)		// Tribes props in NPC slots only
+#define EF2_SABER_SLOW_FALL		EF2_NOT_USED_1	// Player slots only, until landing
 
 
 typedef enum {
@@ -2050,6 +2054,7 @@ void BG_FixSaberMoveData( void );
 void BG_FixWeaponAttackAnim( void );
 
 void BG_SaberStartTransAnim( int clientNum, int saberAnimLevel, int weapon, int anim, float *animSpeed, int broken );
+int BG_SingleStyleHoldTime(const animation_t *a, int flags, float speed);
 int BG_SaberMoveTime( const animation_t *a, int anim, float speed );
 qboolean BG_SaberMovePaced( const struct bgRootSet_s *set, int anim );
 float BG_SaberMovePace( const struct bgRootSet_s *set, const animation_t *timed, const animation_t *shown, int anim, float speed );

@@ -2484,7 +2484,10 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			break;
 
 		{
-			qhandle_t swingSound = trap->S_RegisterSound(va("sound/weapons/saber/saberhup%i.wav", Q_irand(1, 8)));
+			// A zero parameter is the original MP swing. A hilt can override any bank below.
+			int swing = cgs.serverMod == SVMOD_JAPRO ? es->eventParm : 0;
+			int index = swing == SS_STRONG ? Q_irand(7, 9) : swing == SS_FAST ? Q_irand(1, 3) : Q_irand(1, 8);
+			qhandle_t swingSound = trap->S_RegisterSound(va("sound/weapons/saber/saberhup%i.wav", index));
 			clientInfo_t *client = NULL;
 			if ( cg_entities[es->number].currentState.eType == ET_NPC )
 			{

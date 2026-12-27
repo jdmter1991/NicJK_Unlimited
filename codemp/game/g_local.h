@@ -739,7 +739,7 @@ typedef struct clientSession_s {
 	int			spectatorClient;	// for chasecam and follow mode
 	int			wins, losses;		// tournament stats
 	int			selectedFP;			// check against this, if doesn't match value in playerstate then update userinfo
-	int			saberLevel;			// similar to above method, but for current saber attack level
+	int			saberLevel;			// preferred single style, independent of temporary equipment
 	int			setForce;			// set to true once player is given the chance to set force powers
 	int			updateUITime;		// only update userinfo for FP/SL if < level.time
 	qboolean	teamLeader;			// true when this client is a team leader
@@ -1609,6 +1609,9 @@ void BroadcastTeamChange( gclient_t *client, int oldTeam );
 void SetTeam( gentity_t *ent, char *s, qboolean forcedToJoin );
 void Cmd_FollowCycle_f( gentity_t *ent, int dir );
 void Cmd_SaberAttackCycle_f(gentity_t *ent);
+qboolean G_UsesSingleSaber(const gclient_t *cl);
+qboolean G_SingleStyleAllowed(gclient_t *cl, int style);
+void G_RestoreSaberStyle(gclient_t *cl);
 int G_ItemUsable(playerState_t *ps, int forcedUse);
 void Cmd_ToggleSaber_f(gentity_t *ent);
 void Cmd_EngageDuel_f(gentity_t *ent, int dueltype);

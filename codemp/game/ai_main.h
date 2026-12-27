@@ -477,7 +477,6 @@ typedef struct bot_state_s
 	int kataCooldownTime;		// earliest level.time for the next deliberate kata
 	int styleWanted;			// saber style the bot is cycling towards (SS_*), 0 = none
 	int styleDecisionTime;		// level.time of the next style decision
-	qboolean styleNoDesann;		// the heaviest style could not be reached by cycling
 	int styleCyclePresses;		// cycle commands sent for the current decision
 	int styleTrickBack;			// level.time to turn the second blade back on after the style-switch trick (0: none)
 

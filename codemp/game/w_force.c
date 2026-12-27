@@ -190,11 +190,6 @@ void WP_InitForcePowers( gentity_t *ent ) {
 	if ( !ent || !ent->client )
 		return;
 
-	ent->client->ps.fd.saberAnimLevel = ent->client->sess.saberLevel;
-
-	if ( ent->client->ps.fd.saberAnimLevel < FORCE_LEVEL_1 || ent->client->ps.fd.saberAnimLevel > FORCE_LEVEL_3 )
-		ent->client->ps.fd.saberAnimLevel = FORCE_LEVEL_1;
-
 	// so that the client configstring is already modified with this when we need it
 	if ( !speedLoopSound )
 		speedLoopSound = G_SoundIndex( "sound/weapons/force/speedloop.wav" );
@@ -235,7 +230,7 @@ void WP_InitForcePowers( gentity_t *ent ) {
 		if ( !ent->client->sess.setForce )
 			trap->SendServerCommand( ent-g_entities, "scl" );
 		ent->client->sess.setForce = qtrue;
-
+		G_RestoreSaberStyle(ent->client);
 		return;
 	}
 
@@ -451,6 +446,7 @@ void WP_InitForcePowers( gentity_t *ent ) {
 	for ( /*i=0*/; i<NUM_FORCE_POWERS; i++ )
 		ent->client->ps.fd.forcePowerBaseLevel[i] = ent->client->ps.fd.forcePowerLevel[i];
 	ent->client->ps.fd.forceUsingAdded = 0;
+	G_RestoreSaberStyle(ent->client);
 }
 
 void WP_SpawnInitForcePowers( gentity_t *ent )
@@ -5945,19 +5941,6 @@ void HolocronUpdate(gentity_t *self)
 					self->client->ps.fd.forcePowerLevel[i] = FORCE_LEVEL_1;
 				}
 
-				//make sure that the player's saber stance is reset so they can't continue to use that stance when they don't have the skill for it anymore.
-				if ( self->client->saber[0].model[0] && self->client->saber[1].model[0] )
-				{ //dual
-					self->client->ps.fd.saberAnimLevelBase = self->client->ps.fd.saberAnimLevel = self->client->ps.fd.saberDrawAnimLevel = SS_DUAL;
-				}
-				else if ( (self->client->saber[0].saberFlags & SFL_TWO_HANDED) )
-				{ //staff
-					self->client->ps.fd.saberAnimLevel = self->client->ps.fd.saberDrawAnimLevel = SS_STAFF;
-				}
-				else
-				{
-					self->client->ps.fd.saberAnimLevelBase = self->client->ps.fd.saberAnimLevel = self->client->ps.fd.saberDrawAnimLevel = SS_MEDIUM;
-				}
 			}
 			else
 			{
@@ -6169,10 +6152,8 @@ void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 	}
 	*/
 	//The stance in relation to power level is no longer applicable with the crazy new akimbo/staff stances.
-	if (!self->client->ps.fd.saberAnimLevel)
-	{
+	if (!self->client->ps.fd.saberAnimLevel && self->NPC)
 		self->client->ps.fd.saberAnimLevel = FORCE_LEVEL_1;
-	}
 
 	if (level.gametype != GT_SIEGE)
 	{
@@ -6192,8 +6173,7 @@ void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 		self->client->ps.fd.forcePowerSelected = 0;
 	}
 
-	if ( ((self->client->sess.selectedFP != self->client->ps.fd.forcePowerSelected) ||
-		(self->client->sess.saberLevel != self->client->ps.fd.saberAnimLevel)) &&
+	if (self->client->sess.selectedFP != self->client->ps.fd.forcePowerSelected &&
 		!(self->r.svFlags & SVF_BOT) )
 	{
 		if (self->client->sess.updateUITime < level.time)
@@ -6201,7 +6181,6 @@ void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 		  //through their force powers or saber attack levels
 
 			self->client->sess.selectedFP = self->client->ps.fd.forcePowerSelected;
-			self->client->sess.saberLevel = self->client->ps.fd.saberAnimLevel;
 		}
 	}
 
@@ -6308,13 +6287,15 @@ void WP_ForcePowersUpdate_GProfBody( gentity_t *self, usercmd_t *ucmd )
 		}
 	}
 
-	if (level.gametype == GT_HOLOCRON)
-	{
-		HolocronUpdate(self);
-	}
-	if (level.gametype == GT_JEDIMASTER)
-	{
-		JediMasterUpdate(self);
+	if (level.gametype == GT_HOLOCRON || level.gametype == GT_JEDIMASTER) {
+		const int offense = self->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE];
+		if (level.gametype == GT_HOLOCRON)
+			HolocronUpdate(self);
+		else
+			JediMasterUpdate(self);
+		if (!self->NPC && offense != self->client->ps.fd.forcePowerLevel[FP_SABER_OFFENSE] &&
+			G_UsesSingleSaber(self->client))
+			G_RestoreSaberStyle(self->client);
 	}
 
 	SeekerDroneUpdate(self);
