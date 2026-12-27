@@ -185,6 +185,7 @@ function animate(t){
  requestAnimationFrame(animate);
 }
 function updateLayout(){
+ if(!original)return;
  const mid=$("middle").value==="fit"?take:original.mapped;
  const hide=$("duo").dataset.duo==="1"||!mid;
  $("pick").querySelector(".cap").textContent=$("middle").value==="fit"?"B   /   Earlier JA fit":"B   /   Full motion on JA";
@@ -204,7 +205,13 @@ async function show(){
  $("choose").disabled=$("fitted").disabled=$("keep").disabled=true;
  if(!selected){set("notice","No matching JA slots.");return}
  take=activeTake();original=sourceMap.get($("source").value);
- if(!selected||!original){set("notice","No matching clip. Change the search or clear filters.");return}
+ $("stage").classList.toggle("empty",!original);
+ $("duo").disabled=!original;
+ if(!original){
+  for(const id of ["meta","trace","why","effective","desc","shared"])set(id,"");
+  set("notice",$("everyone").checked?"No matching clip. Change the action or clear filters.":"No matching clip for "+$("set").value+". Try Show all characters or change the filters.");
+  decision();return;
+ }
  set("notice","Loading motion…");updateLayout();
  const jaBody="ja_"+$("body").value;
  try{
@@ -235,9 +242,26 @@ async function show(){
   timing();ready=true;rewind();fit();decision();
  }catch(e){if(token===epoch)fail(e)}
 }
+// A measured playback skeleton can be shared by unrelated characters.
+const aliases={obiwan:"obi",obiold:"oldobi",serra_people:"serra",yoda_people:"yoda",
+ knight:"jedik",sentinel:"jedis",padawan:"jedip",brute:"jedib",chancellor:"palpatine"};
+const rigs={obi:"obi obiduel obicloak",oldobi:"obiold",anakin:"anakin anakinduel anakincloak anakinhooddown",
+ vader:"darthvader",jedik:"jdknight_a jdknight_b",jedis:"jdsniper",jedip:"padwfem",jedib:"jdbrute_b",palpatine:"palpatine_grey"};
+function character(){
+ const key=$("set").value.replace(/^rots_humanoid_/,"");
+ return aliases[key]||key;
+}
+function belongs(c,actor=character()){
+ if(!c)return false;
+ const prefix=c.clip.toLowerCase().replace(/^rv_/,"").split("_")[0];
+ if(prefix!==actor&&!(actor==="oldobi"&&prefix==="obiold"))return false;
+ // A grapple file can be named for the attacker while animating the victim.
+ return c.folder!=="grapple"||(rigs[actor]||actor).split(" ").includes(c.actor);
+}
+function inScope(c){return $("everyone").checked||belongs(c)}
 function populateSources(path){
  const q=$("query").value.toLowerCase().trim().split(/\s+/),owner=$("owner").value;
- const found=db.sources.filter(c=>(!$("convertedOnly").checked||c.mapped)&&(!$("sourceType").value||c.groups.includes($("sourceType").value))&&(!owner||c.folder===owner)&&q.every(w=>c.search.includes(w)));
+ const found=db.sources.filter(c=>inScope(c)&&(!$("convertedOnly").checked||c.mapped)&&(!$("sourceType").value||c.groups.includes($("sourceType").value))&&(!owner||c.folder===owner)&&q.every(w=>c.search.includes(w)));
  options("source",found.map(c=>[c.path,c.clip+" · "+c.folder+" · "+format(c.seconds)+(c.mapped?" · JA":"")]),path);
  set("sourceCount",found.length+" / "+db.sources.length);
 }
@@ -245,10 +269,11 @@ function follow(){
  if(!selected)return;
  const pick=activeTake();
  if(!pick)return;
+ if(!belongs(sourceMap.get(pick.path)))$("everyone").checked=true;
  $("query").value="";$("owner").value="";$("sourceType").value="";
  populateSources(pick.path);
 }
-function goSlot(restore=true){
+function goSlot(restore=true,keepAction=false){
  selected=slotMap.get($("slot").value);
  if(!selected){ready=false;set("matches","· 0");epoch++;set("notice","No matching JA slots. Try All actions and All JA slots.");for(const b of ["choose","fitted","keep","undo"])$(b).disabled=true;return}
  $("undo").disabled=false;
@@ -261,10 +286,11 @@ function goSlot(restore=true){
  if(!rec&&!$("pin").checked){$("mode").value="raw";$("rate").value=$("speed").value=1;}
  if($("pin").checked&&$("source").value){
   // Keep the user's audition in place when changing the destination.
- }else if(rec?.kind==="full"){
+ }else if(rec?.kind==="full"&&inScope(sourceMap.get(rec.path))){
   $("mode").value=rec.mode;$("rate").value=$("speed").value=rec.adjust;
   $("owner").value="";$("query").value="";$("sourceType").value="";$("convertedOnly").checked=false;populateSources(rec.path);
- }else if(rec?.kind==="fitted"&&activeTake())follow();
+ }else if(rec?.kind==="fitted"&&activeTake()&&inScope(sourceMap.get(activeTake().path)))follow();
+ else if(keepAction){populateSources();preferSource()}
  else matchAction();
  show();
 }
@@ -275,11 +301,11 @@ function sourceType(c){
  if(attack)list.push("Attacks");
  if(!attack){
   test(/block|blore|parry|shunt|deflect|blastdef|guard|reversal/,"Defense");
-  test(/block(2)?_(hi|l|r|lowl|lowr)(?:_ck)?$/,"Blocks");
+  test(/block[12]?_(hi|l|r|lowl|lowr)(?:_ck)?$/,"Blocks");
   test(/blore|parry|shunt|reversal/,"Parries and counters");
   test(/blastdef|deflect/,"Deflections");
   if(nav){
-   test(/_nav_(?:(?:alt)?(?:frc)?stalk_idle|altidle|idle(?:_combat|_alt)?|combatidle)(?:_ck)?$/,"Stances");
+   test(/_nav_(?:(?:alt)?(?:frc)?stalk_?idle|altidle|idle(?:_combat|_alt)?|combatidle)(?:_ck)?$/,"Stances");
    test(/run|sprint|dash/,"Runs");
    if(!/idle|tostalk/.test(v))test(/walk|stalk|strafe|locomot/,"Walks");
    test(/stalk[lr]|strafe/,"Strafes");
@@ -326,10 +352,13 @@ function matchAction(){
  if(filter==="Attacks"&&pick)$("owner").value="";
  populateSources();
  if(!$("source").options.length){$("owner").value="";populateSources()}
- const actor=$("set").value.replace(/^rots_humanoid_/,"").replace(/^obiwan$/,"obi");
+ preferSource();
+}
+function preferSource(){
+ const filter=$("sourceType").value,pick=activeTake(),actor=character();
  const candidates=Array.from($("source").options,opt=>sourceMap.get(opt.value));
- const ideal={Stances:/_nav_(idle_combat|combatidle)$/,Idles:/_nav_(idle|altidle|idle_combat)$/,Runs:/_nav_run_loop$/,Walks:/_nav_walk$/,Jumps:/_nav_jump_in$/,Blocks:/_block_hi$/,Strafes:/_nav_stalkl$/}[filter];
- const score=c=>(c.actor===actor?100:0)+(ideal?.test(c.clip)?20:0)+(c.mapped?10:0);
+ const ideal={Stances:/_nav_(idle_combat|combatidle|idle)$/,Idles:/_nav_(idle|altidle|idle_combat)$/,Runs:/_nav_run(_loop)?$/,Walks:/_nav_walk$/,Jumps:/_nav_jump_in$/,Blocks:/_block_hi$/,Strafes:/_nav_stalkl$/}[filter];
+ const score=c=>(belongs(c,actor)?100:0)+(c.actor===actor?5:0)+(ideal?.test(c.clip)?20:0)+(c.mapped?10:0);
  const preferred=(filter==="Attacks"&&candidates.find(c=>c.path===pick?.path))||
   candidates.reduce((best,c)=>!best||score(c)>score(best)?c:best,null);
  if(preferred)$("source").value=preferred.path;
@@ -389,7 +418,9 @@ function shelf(){
  for(const r of Object.values(decisions)){
   const b=document.createElement("button");
   b.textContent=r.target+" · "+r.slot+" → "+(r.source||"Keep JA");
-  b.onclick=()=>{$("pin").checked=false;$("set").value=r.target;$("style").value="All";$("group").value="";$("find").value="";targets(r.slot);scrollTo(0,0)};
+  b.onclick=()=>{$("pin").checked=false;$("set").value=r.target;
+   if(r.path&&!belongs(sourceMap.get(r.path)))$("everyone").checked=true;
+   $("style").value="All";$("group").value="";$("find").value="";targets(r.slot);scrollTo(0,0)};
   list.append(b);
  }
  if(!list.children.length)list.textContent="No picks yet.";
@@ -419,7 +450,21 @@ function start(){
  $("related").onclick=related;
  $("pin").onchange=()=>{if(!$("pin").checked)goSlot()};
  $("style").onchange=()=>{$("find").value="";targets()};$("find").oninput=()=>targets($("slot").value);
- $("set").onchange=$("slot").onchange=()=>goSlot();
+ $("slot").onchange=()=>goSlot();
+ $("set").onchange=()=>{
+  if(!inScope(original))$("pin").checked=false;
+  $("owner").value="";
+  if($("pin").checked)populateSources(original?.path);
+  goSlot(true,true);
+ };
+ $("everyone").onchange=()=>{
+  const path=$("source").value;
+  if(!inScope(original))$("pin").checked=false;
+  $("owner").value="";
+  populateSources(path);
+  if(!$("everyone").checked&&$("source").value!==path&&!$("query").value)preferSource();
+  show();
+ };
  $("prev").onclick=()=>bump("slot",-1,goSlot);$("next").onclick=()=>bump("slot",1,goSlot);
  $("convertedOnly").onchange=$("sourceType").onchange=$("owner").onchange=$("query").oninput=()=>{populateSources($("source").value);show()};
  $("all").onclick=()=>{$("convertedOnly").checked=false;$("query").value="";$("owner").value="";$("sourceType").value="";populateSources($("source").value);show()};

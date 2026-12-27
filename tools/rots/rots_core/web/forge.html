@@ -29,9 +29,10 @@ footer{margin-top:10px;color:var(--muted);font-size:12px}#saved button{margin:5p
 .lane{display:flex;align-items:center;gap:6px;padding:0 12px 12px}.lane input{flex:1;min-width:28px}.lane button,.lane select{font-size:12px;padding:4px 6px;width:auto;height:30px}
 #pick .bar span{background:#ffcc77}article .reading{padding:7px 12px}.lane input{width:55px}
 @media(max-width:720px){.lane{flex-wrap:wrap}.lane input{flex-basis:100%}}
-.filters label{min-width:0}.filters .pin{align-self:center;white-space:nowrap;margin-top:16px}
+.filters label{min-width:0}.filters .pin{align-self:center;white-space:nowrap;display:flex;flex-direction:column;gap:4px}
 .pair{grid-template-columns:1fr 2fr 2fr 1fr}.pair select{font-weight:600}.pair #source{border-color:#39726f}
-@media(max-width:1000px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.filters .pin{grid-column:1/-1;margin:0}.pair label:first-child,.pair label:last-child{grid-row:2}.pair label{display:flex;flex-direction:column;justify-content:end}.pair label>select{min-width:0}}
+@media(max-width:1000px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.filters .pin{grid-column:1/-1;flex-direction:row;gap:12px}.pair label:first-child,.pair label:last-child{grid-row:2}.pair label{display:flex;flex-direction:column;justify-content:end}.pair label>select{min-width:0}}
+#stage.empty{display:none}
 </style>
 <header><h1>JA_<b>AnimForge</b></h1><span class="tag">MOTION REVIEW</span><small id="totals"></small><span class="grow"></span><button id="review">Saved picks</button><button id="load">Import</button><input id="file" type="file" accept=".json" hidden><button class="primary" id="save">Export decisions</button></header>
 <main>
@@ -39,7 +40,7 @@ footer{margin-top:10px;color:var(--muted);font-size:12px}#saved button{margin:5p
 <label>Destination moveset<select id="set"></select></label>
 <label>JA style<select id="style"></select></label><label>JA action <span id="matches"></span><select id="group"></select></label>
 <label>ROTS action<select id="sourceType" aria-label="ROTS action"></select></label>
-<label class="pin"><input id="pin" type="checkbox"> Pin source</label></div>
+<div class="pin"><label><input id="everyone" type="checkbox"> Show all characters</label><label><input id="pin" type="checkbox"> Pin source</label></div></div>
 <div class="filters pair">
 <label>Find a vanilla slot<input id="find" placeholder="Move name or ID"></label>
 <label>Vanilla JA animation<select id="slot"></select></label>
@@ -66,7 +67,7 @@ footer{margin-top:10px;color:var(--muted);font-size:12px}#saved button{margin:5p
 </div>
 <div class="group"><div class="cap" id="desc"></div><div id="shared" style="margin-top:6px;color:#ffcc77"></div><div id="why"></div><div id="trace"></div></div>
 <details class="group" id="shelf"><summary>Saved picks by destination</summary><div id="saved"></div></details>
-<details class="group"><summary>How to compare</summary><p>Choose the destination first. A shared slot has a single choice per destination, even when it appears in several styles. Use All JA slots and All actions for unrestricted browsing. JA action automatically selects a related ROTS action. Change ROTS action independently to explore alternatives. Similar actions resets the match. Pin source holds the current clip when changing JA actions. It never approves or saves a pick. The source folder is independent, so any clip may be auditioned for any style. Pick a fitted passage to load its entire original beside it. Use Pin source to keep the same ROTS clip while browsing other JA styles and slots. Load pick retrieves the complete motion behind the selected passage. Drag to orbit, scroll to zoom, right-drag to pan. Space plays or pauses. Arrow keys step through source ticks.</p>
+<details class="group"><summary>How to compare</summary><p>Choose the destination first. A shared slot has a single choice per destination, even when it appears in several styles. Use All JA slots and All actions for unrestricted browsing. The destination moveset limits the ROTS list to that character. Show all characters widens the current action to every source. JA action automatically selects a related ROTS action. Change ROTS action independently to explore alternatives. Similar actions resets the match. Pin source holds the current clip when changing JA actions. It never approves or saves a pick. The source folder is independent, so any clip may be auditioned for any style. Pick a fitted passage to load its entire original beside it. Use Pin source to keep the same ROTS clip while browsing other JA styles and slots. Load pick retrieves the complete motion behind the selected passage. Drag to orbit, scroll to zoom, right-drag to pan. Space plays or pauses. Arrow keys step through source ticks.</p>
 <p>The middle pane plays the whole motion on a JA body when a conversion is available. The full ROTS pane uses the original body and complete motion. Root travel shows the authored path before gameplay collision. Weapon lines are visual guides. A paired clip shows one participant. An unarmed or non-human source may need a custom conversion. Earlier fitted passages are short JA-timed experiments. No fitting is invented for an arbitrary pair. Non-attack durations are nominal animation.cfg times.</p><p>Picks are proposals. Export the JSON before moving the folder. The source path, motion digest, timing and destination are stored per slot. This viewer never modifies the game.</p></details>
 <footer>Local assets · JA_AnimForge 1 · Keep the ForgeData folder beside this page.</footer></main>
 <script>/*DB*/</script><script>/*VIEW*/</script><script>/*FORGE*/</script></html>
