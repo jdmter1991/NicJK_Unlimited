@@ -4,6 +4,12 @@ Start **JA_AnimForge.exe** beside JA_AnimForge.html and the ForgeData directory 
 
 The desktop profile is under LocalAppData/JA_AnimForge/Profile. Use Export decisions to save favorites, edits and picks to JSON. Import a previous browser export to continue in the desktop app. The original HTML file remains usable separately.
 
+## Paired in-game reviews
+
+A local review can use a separate copy of the same executable beside `Review.html` and the `In game` capture folder. If both catalogues are present, pass `--review` to open the review. The two pages use separate local origins, so changes to a review leave the library’s saved favorites and decisions alone.
+
+Use the review table to compare complete chains or individual parts and export choices to a CSV. Import that CSV on the review page to continue. Test launches and package generation remain separate, explicit operations. The desktop app does not execute a page’s scripts as native commands.
+
 ## Building
 
 Use Windows x64, PowerShell and the .NET 10 SDK or a compatible later SDK. From this directory run
