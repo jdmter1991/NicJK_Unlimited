@@ -12,6 +12,29 @@ from rots_core.ja_rest import HEAD_BONES
 
 
 class ShoulderTest(unittest.TestCase):
+    def test_refine_locked_grips(self):
+        # Near extension, a nearly vertical grapple and a regular guard.
+        zero = np.zeros((3, 3))
+        up = zero.copy()
+        up[:, 2] = 1.
+        right = np.array([[19.45,0.,0.], [0.,0.,16.8], [16.,0.,0.]])
+        left = np.array([[16.,0.,0.]]*3)
+        anchors = {"r": (zero, zero, right.copy()), "l": (zero, zero, left.copy())}
+        target = np.array([[19.99,0.,0.], [0.,0.,16.], [16.,0.,0.]])
+        arms = {"r": (zero, zero, target, 10., 10.), "l": (zero, zero, left, 10., 10.)}
+        r, l = fit.refine_reach(anchors, arms, up)
+        np.testing.assert_array_equal(anchors["r"][2], right)
+        np.testing.assert_array_equal(anchors["l"][2], left)
+        np.testing.assert_allclose(r[:, 2], l[:, 2], atol=1e-8)
+        np.testing.assert_allclose([r[-1], l[-1]], 0., atol=1e-8)
+
+        def flex(x):
+            return 2.*np.degrees(np.arccos(np.linalg.norm(x, axis=1)/20.))
+        for goal, delta, reference in [(right, r, target), (left, l, left)]:
+            self.assertLess(abs(flex(goal-delta)-flex(reference)).max(), 6.)
+            self.assertLessEqual(abs(delta[:, 2]).max(), .60)
+            self.assertLessEqual(np.linalg.norm(delta[:, :2], axis=1).max(), 1.45)
+
     def test_emitter_alignment_keeps_pivot(self):
         weapon = np.array([[[0., -1., 0., 4.], [1., 0., 0., -6.], [0., 0., 1., 3.]]])
         axis = np.array([.008, -.005, 1.])

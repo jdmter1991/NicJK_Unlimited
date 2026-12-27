@@ -115,6 +115,74 @@ def balance_reach(anchors, arms, up):
     return best
 
 
+def refine_reach(anchors, arms, up):
+    """Keep both grips and collar heights fixed while refining extreme spans."""
+    info = []
+    for side in "rl":
+        start, _, goal = anchors[side]
+        base, _, wrist, a, b = arms[side]
+        target = length(wrist-base)
+        def bend(span, a=a, b=b):
+            return np.degrees(np.arccos(np.clip((span**2-a*a-b*b)/(2*a*b), -1., 1.)))
+        info.append((goal-start, bend, bend(target), a, b))
+
+    def score(offsets):
+        errors = []
+        for (reach, bend, wanted, a, b), delta in zip(info, offsets):
+            span = length(reach-delta)
+            miss = abs(bend(span)-wanted)
+            errors.append(np.where((span > a+b+1e-8) | (span < abs(a-b)-1e-8), 180., miss))
+        return np.maximum(*errors)
+
+    zero = np.zeros_like(up)
+    best = [zero, zero]
+    initial = score(best)
+    # Reserve headroom below seven degrees for local GLA quantization.
+    if initial.max() <= 6.35:
+        return best
+    # Search a common vertical translation, then solve the remaining
+    # horizontal radii independently in the plane of the shoulders.
+    def trial(height):
+        pair = []
+        for reach, bend, wanted, a, b in info:
+            z = np.sum(reach*up,axis=1,keepdims=True)
+            flat = reach-z*up
+            radius = length(flat)
+            axial = z-height
+            current = np.hypot(radius,axial)
+            angle = np.clip(bend(current),wanted-4.9,wanted+4.9)
+            span2 = a*a+b*b+2*a*b*np.cos(np.radians(angle))
+            desired = np.sqrt(np.maximum(0.,span2-axial**2))
+            step = np.clip(radius-desired,-1.45,1.45)
+            pair.append(height*up+flat*step/np.maximum(radius,.25))
+        return pair
+
+    def cost(pair):
+        miss = score(pair)
+        return miss + .45*(length(pair[0])+length(pair[1]))
+
+    value = initial.copy()
+    for height in np.linspace(-.60,.60,25):
+        pair = trial(height)
+        new = cost(pair)
+        best = [np.where((new<value)&(initial>4.9),x,y) for x,y in zip(pair,best)]
+        value = np.minimum(value,new)
+    # Smooth in chest space so a turn cannot introduce a shoulder shrug.
+    height = np.sum(best[0]*up,axis=1,keepdims=True)
+    if len(up)>2:
+        def smooth(x):
+            avg = x.copy()
+            avg[1:-1] = .25*(x[:-2]+2.*x[1:-1]+x[2:])
+            return avg
+        pair = []
+        for delta in best:
+            avg = smooth(delta)
+            pair.append(avg+(smooth(height)-np.sum(avg*up,axis=1,keepdims=True))*up)
+        accept = score(pair)<=np.minimum(initial,np.maximum(5.5,score(best)))
+        best = [np.where(accept,x,y) for x,y in zip(pair,best)]
+    return best
+
+
 def align_elbow(arm, hand, up, lift, settle=0.):
     """Match native flexion after the hand and two-hand grip are fixed."""
     shoulder, elbow, wrist, a, b = arm
@@ -296,17 +364,21 @@ def fit(mover, moves, weapons, out, joint):
         hilt[side][...,3] = attached
     if not mover.source_fit.get("collar_drop"):
         adjustment = balance_reach(anchors, arms, chest[:,:,2])
-        if adjustment.any():
+        shifted = {s:(a+adjustment,h,g) for s,(a,h,g) in anchors.items()}
+        extra = dict(zip("rl",refine_reach(shifted,arms,chest[:,:,2])))
+        if adjustment.any() or any(x.any() for x in extra.values()):
+            torso = adjustment + .5*(extra["r"]+extra["l"])
             for bone in ("thoracic","cervical","cranium",*HEAD_BONES):
-                out[:,number[bone],:,3] += adjustment
-            out[:,number["upper_lumbar"],:,3] += .5*adjustment
+                out[:,number[bone],:,3] += torso
+            out[:,number["upper_lumbar"],:,3] += .5*torso
             for side in "rl":
                 start, hinge, goal = anchors[side]
                 base, mid, end, a, b = arms[side]
-                start = start+adjustment
+                delta = adjustment+extra[side]
+                start = start+delta
                 hint = start + safe_unit(mid-base)/a - safe_unit(end-mid)/b
                 anchors[side] = (start,elbow_at(start,goal,hint,a,b),goal)
-                out[:,number[side+"clavical"],:,3] += adjustment
+                out[:,number[side+"clavical"],:,3] += delta
     # A JA tunic has a high inner collar relative to the outside of the
     # shoulder. Settle the neckline on relaxed guards without moving the
     # grip, changing arm lengths or changing the direction of the face.
@@ -521,7 +593,7 @@ def rebuild(game, base, out):
         final, weapons = reference(fighter, names, bind, a["matrices"].astype(float), a, row["clip"], saber=saber)
         take = ja_review.motion(row["clip"], fighter.humanoid, fighter.hilts, final,
                                 header["seconds"]*1000, left="l" in weapons, saber=saber)
-        output = "pose50_"+key
+        output = "pose52_"+key
         resource(data, output, take)
         results[key] = dict(key=output, model=model, hands="".join(sorted(weapons)),
                             cloakOnly=bool(cloak_only(row, names, bind, a["matrices"])),
