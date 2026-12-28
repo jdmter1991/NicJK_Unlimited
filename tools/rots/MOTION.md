@@ -91,3 +91,19 @@ const matrices = poseAt(bank, slot, elapsed / step);
 The reader respects reverse playback and clamps the sample to the slot. There are 12 values per bone in source order. The hash covers the expanded little-endian words. Use the same body, bind pose and blade attachment surfaces as the game. Keep model data, animation banks and any local review captures outside Git. These samples represent the authored pose. The game also applies world movement, aim, torso and leg blending and gameplay events. Verify those in a live run.
 
 For a full sequence, build one `track` per slot and call `joinTracks` on the ordered list. If the last key of one part is the first of the next, the viewer samples that pose once. When a single take has been split between consecutive samples, provide a predicate identifying those two tracks. The sampler interpolates between the end of one part and the first key of the next in that case. Unrelated slots keep their full duration. Use `clipAt` with elapsed time and pass the resulting clip's `next` field as the fourth argument to `poseAt` when sampling manually.
+
+## Checking blade contact with the character
+
+Use the player mesh and the held hilt GLM from the same local setup used for playback. Supply slots that play with the selected weapon. The commands create new reports and leave the inputs untouched.
+
+```sh
+python check_blades.py local.pk3 player.glm single.glm hand.csv --mode single --only BOTH_A1_SPECIAL
+python check_blades.py local.pk3 player.glm single.glm dual.csv --mode dual --offhand second.glm --only BOTH_JUMPATTACK6
+python check_blades.py local.pk3 player.glm staff.glm staff.csv --mode staff --only BOTH_BUTTERFLY_FR1 --only BOTH_BUTTERFLY_FL1 --divisions 4
+```
+
+The check uses the posed hand attachment triangles and the rigid hilt's `*blade1` emitter. Dual uses both hands. Staff also uses `*blade2` on the right hilt. Default reach is 40 game units for a single or dual blade and 32 for staff. Use `--length` for another uniform blade length and `--scale 0.5` for a half-height player. The player and hilt scale together. The blade reach stays in game units.
+
+By default the scanner tests the keys and the pose halfway between each pair. A row with a blank sample marks a blade that cleared the mesh at every sampled time. Contact rows include time in playback order, the fractional GLA key, distance from the emitter, surface, triangle and the bone with the largest combined weight. Count distinct slot, blade and sample combinations to avoid counting both sides of clothing or both faces along an edge as separate contact times.
+
+This is a finite segment test against weighted triangles at the selected level of detail. It excludes attachment tags, caps and surfaces marked off in the GLM. It cannot infer runtime skin overrides. Clothing can register a crossing. Blade glow, hilt geometry, world collision and transitions driven by player input need separate in-game checks.
