@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // cg_main.c -- initialization and primary entry point for cgame
 #include "cg_local.h"
 #include "game/bg_campaign_maps.h"
+#include "../game/bg_quake.h"
 
 #include "ui/ui_shared.h"
 #include "game/bg_rootmotion.h"
@@ -2140,6 +2141,8 @@ void CG_StartMusic( qboolean bForceStart ) {
 	char	*s;
 	char	parm1[MAX_QPATH], parm2[MAX_QPATH];
 
+	if (CGQ_Active()) { CGQ_Music(); return; }
+
 	// start the background music
 	s = (char *)CG_ConfigString( CS_MUSIC );
 	Q_strncpyz( parm1, COM_Parse( (const char **)&s ), sizeof( parm1 ) );
@@ -3423,6 +3426,7 @@ Ghoul2 Insert End
 //	CG_LoadingString( "clients" );
 
 	CG_RegisterClients();		// if low on memory, some clients will be deferred
+	CGQ_Init();
 
 	CG_AssetCache();
 	CG_LoadHudMenu();      // load new hud stuff

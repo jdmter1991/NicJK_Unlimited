@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // cg_draw.c -- draw all of the graphical elements during
 // active (after loading) gameplay
 #include "cg_local.h"
+#include "../game/bg_quake.h"
 #include "hud_strafehelper.h"
 #include "hud_tribes.h"
 
@@ -2004,7 +2005,7 @@ void CG_DrawHUD(centity_t	*cent)
 			CG_DrawHudTribes();
 		} else {
 			cg.tribesHUD = qfalse;
-			if (cgs.gametype != GT_SINGLE_PLAYER && cg_drawScore.integer && !(cgs.gametype == GT_POWERDUEL || (cgs.serverMod == SVMOD_JAPRO && cg.predictedPlayerState.stats[STAT_RACEMODE]))) {  // JAPRO - Clientside - Add cvar to show player score on HUD.
+			if (cgs.gametype != GT_SINGLE_PLAYER && !CGQ_Campaign() && cg_drawScore.integer && !(cgs.gametype == GT_POWERDUEL || (cgs.serverMod == SVMOD_JAPRO && cg.predictedPlayerState.stats[STAT_RACEMODE]))) {  // JAPRO - Clientside - Add cvar to show player score on HUD.
 				//scoreStr = va("Score: %i", cgs.clientinfo[cg.snap->ps.clientNum].score);
 				if (cgs.gametype == GT_DUEL && cgs.fraglimit > 0)
 				{//A duel that requires more than one kill to knock the current enemy back to the queue
@@ -7013,11 +7014,13 @@ static void CG_DrawUpperRight( void ) {
 			if (cg_specHud.integer)
 				y = CG_DrawMiniMap(y);
 
-			if ( cgs.gametype != GT_SINGLE_PLAYER )
+			if ( cgs.gametype != GT_SINGLE_PLAYER && !CGQ_Campaign() )
 				y = CG_DrawEnemyInfo(y);
 		}
 
-		if ( cgs.gametype != GT_SINGLE_PLAYER )
+		if ( CGQ_Campaign() )
+			y = CGQ_Party( y );
+		else if ( cgs.gametype != GT_SINGLE_PLAYER )
 			y = CG_DrawMiniScoreboard ( y );
 
 		if(!(cg.tribesHUD)) {
@@ -11617,6 +11620,11 @@ static void CG_Draw2D( void ) {
 	float			fallTime;
 	float			bestTime;
 	int				drawSelect = 0;
+
+	if (CGQ_Active()) {
+		CGQ_Hud();
+		if (CGQ_Classic() || cg.snap->ps.pm_type==PM_INTERMISSION || (CGQ_Campaign() && cg.showScores)) return;
+	}
 
 	// if we are taking a levelshot for the menu, don't draw anything
 	if ( cg.levelShot ) {

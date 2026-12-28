@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "cg_local.h"
 #include "game/bg_campaign.h"
+#include "../game/bg_quake.h"
 /*
 Ghoul2 Insert Start
 */
@@ -3963,6 +3964,7 @@ static void CG_AddCEntity( centity_t *cent ) {
 
 	// calculate the current origin
 	CG_CalcEntityLerpPositions( cent );
+	if (CGQ_Active() && CGQ_Render(cent)) return;
 
     if( cg_ambientSounds.integer )
     {

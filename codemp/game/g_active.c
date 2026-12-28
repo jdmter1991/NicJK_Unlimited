@@ -24,6 +24,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "g_local.h"
 #include "g_nav.h"
+#include "bg_quake.h"
+#include "g_quake_ja.h"
 #include "bg_saga.h"
 #include "g_unlagged.h"
 #include "bg_animremap.h"
@@ -4940,6 +4942,7 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 	else {
 		pmove.tracemask = MASK_PLAYERSOLID;
 	}
+	GQ_PreMove(ent->s.number);
 	pmove.trace = SV_PMTrace;
 	pmove.pointcontents = trap->PointContents;
 	pmove.debugLevel = g_debugMove.integer;
@@ -6147,6 +6150,7 @@ void ClientThink( int clientNum, usercmd_t *ucmd ) {
 		ent->client->pers.cmd = *ucmd; //Somehow this crashes the server if you try to board a vehicle without it having spawned yet...? somtimes?
 	}
 
+	if ( GQ_Freeze( clientNum ) ) return;
 	if ( level.gametype == GT_SINGLE_PLAYER && ent->s.eType == ET_NPC && !g_inCamera )
 		NPC_CampaignMatchWeapon( ent, qfalse );
 
@@ -6465,7 +6469,7 @@ void ClientEndFrame( gentity_t *ent ) {
 	}
 
 	// burn from lava, etc
-	P_WorldEffects (ent);
+	if (!GQ_Jedi()) P_WorldEffects (ent);
 
 	// apply all the damage taken this frame
 	P_DamageFeedback (ent);

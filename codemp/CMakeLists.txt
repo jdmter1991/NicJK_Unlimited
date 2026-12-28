@@ -407,6 +407,10 @@ if(BuildMPEngine)
 	set(MPEngineIncludeDirectories ${MPEngineAndDedIncludeDirectories})
 	set(MPEngineFiles ${MPEngineAndDedFiles})
 	set(MPEngineDefines ${MPSharedDefines})
+	option(NICJK_Q1_TEST_DRIVER "Build loopback-only compatibility test input" OFF)
+	if(NICJK_Q1_TEST_DRIVER)
+		set_property(SOURCE "${MPDir}/client/cl_input.cpp" APPEND PROPERTY COMPILE_DEFINITIONS NICJK_Q1_TEST_DRIVER)
+	endif()
 
 	#    Dependencies
 

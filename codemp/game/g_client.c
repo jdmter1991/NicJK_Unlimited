@@ -23,6 +23,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "g_local.h"
+#include "bg_quake.h"
+#include "g_quake_ja.h"
 #include "ghoul2/G2.h"
 #include "bg_saga.h"
 #include "bg_local.h"
@@ -3145,6 +3147,7 @@ char *ClientConnect( int clientNum, qboolean firstTime, qboolean isBot ) {
 
 	ent->s.number = clientNum;
 	ent->classname = "connecting";
+	GQ_ClientConnect(clientNum,firstTime);
 
 	trap->GetUserinfo( clientNum, userinfo, sizeof( userinfo ) );
 
@@ -4378,6 +4381,11 @@ void ClientSpawn(gentity_t *ent) {
 	index = ent - g_entities;
 	client = ent->client;
 
+	if (GQ_Active() && !GQ_NativeSpawn(index)) {
+		GQ_Begin(index);
+		return;
+	}
+
 	//first we want the userinfo so we can see if we should update this client's saber -rww
 	trap->GetUserinfo( index, userinfo, sizeof( userinfo ) );
 
@@ -4442,7 +4450,10 @@ void ClientSpawn(gentity_t *ent) {
 	// find a spawn point
 	// do it before setting health back up, so farthest
 	// ranging doesn't count this client
-	if ( client->sess.sessionTeam == TEAM_SPECTATOR ) {
+	if ( GQ_NativeSpawn(index) ) {
+		GQ_SpawnPose(index,spawn_origin,spawn_angles);
+		spawnPoint=&g_entities[ENTITYNUM_WORLD];
+	} else if ( client->sess.sessionTeam == TEAM_SPECTATOR ) {
 		spawnPoint = SelectSpectatorSpawnPoint (
 						spawn_origin, spawn_angles);
 	} else if (level.gametype == GT_CTF || level.gametype == GT_CTY) {
@@ -5163,7 +5174,8 @@ void ClientSpawn(gentity_t *ent) {
 		}
 	}
 
-	if ( level.gametype == GT_SINGLE_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime )
+	if ( GQ_NativeSpawn(index) ) GQ_Equip(index);
+	else if ( level.gametype == GT_SINGLE_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime )
 	{	// NicJK campaign: SP's start loadout, the state brought from the last level, or the checkpoint's (playersave)
 		G_CampaignClientSpawn( ent, spawnPoint );
 	}
@@ -5199,7 +5211,7 @@ void ClientSpawn(gentity_t *ent) {
 
 	if (!level.intermissiontime) {
 		if (ent->client->sess.sessionTeam != TEAM_SPECTATOR) {
-			G_KillBox(ent);
+			if (!GQ_NativeSpawn(index)) G_KillBox(ent);
 			// force the base weapon up
 			//client->ps.weapon = WP_BRYAR_PISTOL;
 			//client->ps.weaponstate = FIRST_WEAPON;
@@ -5235,7 +5247,7 @@ void ClientSpawn(gentity_t *ent) {
 			}
 
 			// Campaign targets need the initialized script player below.
-			if ( level.gametype != GT_SINGLE_PLAYER )
+			if ( !GQ_NativeSpawn( index ) && level.gametype != GT_SINGLE_PLAYER )
 				G_UseTargets(spawnPoint, ent);
 
 			// positively link the client, even if the command times are weird
@@ -5321,7 +5333,7 @@ void ClientSpawn(gentity_t *ent) {
 
 	// SP fires the start after the first command. Running an activator
 	// script earlier loses its tasks when ICARUS_FreeEnt resets the client.
-	if ( level.gametype == GT_SINGLE_PLAYER && client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime )
+	if ( level.gametype == GT_SINGLE_PLAYER && !GQ_NativeSpawn( index ) && client->sess.sessionTeam != TEAM_SPECTATOR && !level.intermissiontime )
 	{
 		G_CampaignUpdateScriptPlayer();
 		if ( spawnPoint && G_CampaignShouldFireSpawnTargets( spawnPoint ) )
@@ -5405,6 +5417,7 @@ void ClientDisconnect( int clientNum ) {
 		return;
 	}
 
+	GQ_Disconnect(clientNum);
 	ExpForce_ClientGone( ent );
 	G_CampaignClientDisconnect( clientNum );	// NicJK campaign: the slot's carried state goes with the player
 	G_RotsDisconnect( clientNum );

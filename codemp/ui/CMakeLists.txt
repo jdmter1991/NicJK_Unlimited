@@ -100,6 +100,18 @@ set(MPUIRendererFiles
 source_group("rd-common" FILES ${MPUIRendererFiles})
 set(MPUIFiles ${MPUIFiles} ${MPUIRendererFiles})
 
+if(NICJK_Q1_TEST_DRIVER)
+    set_property(SOURCE ui_main.c APPEND PROPERTY COMPILE_DEFINITIONS NICJK_Q1_TEST_DRIVER)
+endif()
+add_library(nicjk_q1slots STATIC ui_quake_slots.cpp)
+set_target_properties(nicjk_q1slots PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden)
+target_compile_features(nicjk_q1slots PRIVATE cxx_std_17)
+if(MSVC)
+    target_compile_options(nicjk_q1slots PRIVATE /EHsc)
+else()
+    target_compile_options(nicjk_q1slots PRIVATE -fexceptions)
+endif()
+list(APPEND MPUILibraries nicjk_q1slots)
 add_library(${MPUI} SHARED ${MPUIFiles})
 
 if(NOT MSVC)
