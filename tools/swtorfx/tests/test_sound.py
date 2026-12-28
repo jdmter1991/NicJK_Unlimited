@@ -73,6 +73,31 @@ def pitch(a):
 
 
 class Mix(unittest.TestCase):
+    def test_event_gain_is_case_insensitive_and_local(self):
+        class Bank:
+            def event(self, name):
+                return [np.full(2205, 0.1)], False, 0.0
+
+        def first(name):
+            files, _ = sound.files(Bank(), name)
+            return struct.unpack_from("<h", next(v for k, v in files.items() if k.endswith(".wav")), 44)[0]
+
+        self.assertAlmostEqual(first("Play_ability_JediConsular_salvation_cast") / first("other"), 10 ** 0.5, places=2)
+
+    def test_empty_mix_is_not_a_random_take(self):
+        class Bank:
+            def event(self, name):
+                return [np.zeros(1), np.full(2205, 0.001)], False, 0.0
+
+        files, note = sound.files(Bank(), "rumble")
+        base = "swtorfx/s/" + sound.file_key("rumble")
+        self.assertFalse(note)
+        self.assertNotIn(base + "0.wav", files)
+        self.assertIn(base + "1.wav", files)
+        manifest = files["swtorfx/" + sound.file_key("rumble") + ".snd"]
+        self.assertEqual(manifest.count(b"file "), 1)
+        self.assertIn((base + "1.wav").encode(), manifest)
+
     def test_one_sound(self):
         s = sounds([tone(1, 50, 11, gain=-6.0, cents=-1200.0), box(50, 0, [1], gain=-6.0)], {"Play_a": [1]}, {11: (880, 0.5)})
         (a,), on, limit = s.event("play_A")
