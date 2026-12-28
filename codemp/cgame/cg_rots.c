@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "cg_local.h"
 #include "ui/menudef.h"
 #include "game/bg_rots_body.h"
+#include "game/bg_rots_pose.h"
 #include "game/bg_pmove_rots.h"
 #include "ghoul2/G2.h"
 #include "cg_rots_show.h"
@@ -89,11 +90,7 @@ typedef struct shown_s {
 } shown_t;
 
 static struct {
-	void	*ghoul2;
-	int		slot;
-	int		time;
-	int		blendEnds;
-	qboolean	blending;
+	rotsPoseHistory_t	root;
 	int		cueSlot;				// whose sounds have been played
 	float	cueFrame;				// up to here
 	int		cueTime;
@@ -215,12 +212,12 @@ void CG_RotsRestart( void )
 	CG_RotsShowRestart();
 	for ( i = 0; i < MAX_GENTITIES; i++ )
 	{	// the players keep their bodies, and those bodies the animations of their upper halves
-		void			*ghoul2 = drawn[i].ghoul2 == cg_entities[i].ghoul2 ? drawn[i].ghoul2 : NULL;
+		void			*ghoul2 = drawn[i].root.ghoul2 == cg_entities[i].ghoul2 ? drawn[i].root.ghoul2 : NULL;
 		const qboolean	layered = (qboolean)( ghoul2 && drawn[i].layered );
 
 		Twin_Free( i );
 		memset( &drawn[i], 0, sizeof( drawn[i] ) );
-		drawn[i].ghoul2 = ghoul2;
+		drawn[i].root.ghoul2 = ghoul2;
 		drawn[i].layered = layered;
 		drawn[i].layer = -2;
 	}
@@ -1120,7 +1117,7 @@ static void Layer_Find( const rotsData_t *data, const centity_t *cent, rotsLayer
 
 // msec: of the blend from the present pose, 0 = none. speed: Ghoul2's, only a blend needs one, everything else is set anew
 // in the next picture. Below 0 the clip goes from its last frame to its first.
-static void Bone_Play( const centity_t *cent, const char *bone, const rotsRigClip_t *clip, float frame, int msec, float speed )
+static void Bone_PlayAt( const centity_t *cent, const char *bone, const rotsRigClip_t *clip, float frame, int msec, float speed, int time )
 {
 	const qboolean	back = (qboolean)( msec > 0 && speed < 0.0f );
 	void			*const twin = twins[cent->currentState.number].ghoul2;
@@ -1130,8 +1127,13 @@ static void Bone_Play( const centity_t *cent, const char *bone, const rotsRigCli
 	{
 		trap->G2API_SetBoneAnim( i ? twin : cent->ghoul2, 0, bone, back ? clip->first + clip->count - 1 : clip->first,
 			back ? clip->first - 1 : clip->first + clip->count, BONE_ANIM_OVERRIDE_FREEZE | ( msec > 0 ? BONE_ANIM_BLEND : 0 ),
-			msec > 0 ? speed : STANDS_STILL, cg.time, frame, msec );
+			msec > 0 ? speed : STANDS_STILL, time, frame, msec );
 	}
+}
+
+static void Bone_Play( const centity_t *cent, const char *bone, const rotsRigClip_t *clip, float frame, int msec, float speed )
+{
+	Bone_PlayAt( cent, bone, clip, frame, msec, speed, cg.time );
 }
 
 /*
@@ -1200,7 +1202,7 @@ static void Layer_Set( const centity_t *cent, const rotsRig_t *rig, const rotsDa
 	const float			frame = clip ? BG_RotsRigFrame( rig, clip, layer->frame ) : baseFrame;
 	int					i;
 
-	if ( drawn[number].ghoul2 != cent->ghoul2 )
+	if ( drawn[number].root.ghoul2 != cent->ghoul2 )
 	{
 		drawn[number].layered = qfalse;
 		drawn[number].layer = -1;
@@ -1301,11 +1303,14 @@ static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t 
 	const int		number = cent->currentState.number;
 	const rotsBody_t	*body = Body_Of( cent, qtrue );
 	const float		frame = BG_RotsRigFrame( rig, clip, shown->frame );
-	const qboolean	known = (qboolean)( drawn[number].ghoul2 == cent->ghoul2 && cg.time - drawn[number].time < 500
-						&& drawn[number].time <= cg.time );
-	const qboolean	begins = (qboolean)( shown->blendLeft > 0.0f && ( !drawn[number].blending || drawn[number].slot != shown->slot ) );
-	const int		msec = known && begins ? (int)( shown->blendLeft * 1000.0f / ROTS_TICKS ) : 0;
-	const qboolean	plays = (qboolean)( msec > 0 || !known || shown->blendLeft <= 0.0f || cg.time >= drawn[number].blendEnds );
+	const qboolean			ownBody = (qboolean)( number == cg.predictedPlayerState.clientNum );
+	const int				life = ownBody ? cg.predictedPlayerState.persistant[PERS_SPAWN_COUNT] : 0;
+	const int				poseTime = BG_RotsPoseTime( cg.time, cg.predictedPlayerState.commandTime,
+										(qboolean)( cgs.localServer && ownBody ), 19 );
+	const rotsPoseStep_t	step = BG_RotsPoseStep( &drawn[number].root, cent->ghoul2, life,
+										poseTime, shown->slot, shown->blendLeft );
+	const int				msec = step.msec;
+	const qboolean			plays = step.plays;
 
 	if ( twins[number].ghoul2 && ( twins[number].of != cent->ghoul2 || twins[number].wears != body
 		|| abs( cg.time - twins[number].asked ) > TWIN_STAYS ) )
@@ -1314,24 +1319,17 @@ static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t 
 	}
 	if ( plays )
 	{
-		Bone_Play( cent, "model_root", clip, frame, msec, STANDS_STILL );
-		if ( msec > 0 )
-		{
-			drawn[number].blendEnds = cg.time + msec;
-		}
+		Bone_PlayAt( cent, "model_root", clip, frame, msec, STANDS_STILL, poseTime );
 	}
 	Layer_Set( cent, rig, data, layer, clip, frame, msec, plays, shown->blendLeft > 0.0f ? STANDS_STILL : BG_RotsRigSpeed( rig, clip, speed ) );
 	drawn[number].cape = NULL;
 	if ( body && body->cape[0] )
 	{
 		Cape_Set( cent, body->cape, rig, data, slot, clip, shown->frame, msec, plays );
-		CG_RotsCape( cent, body, (qboolean)( slot->cape != ROTS_NONE ), (qboolean)( !known || begins || drawn[number].slot != shown->slot ),
+		CG_RotsCape( cent, body, (qboolean)( slot->cape != ROTS_NONE ), (qboolean)( !step.known || step.begins || drawn[number].root.slot != shown->slot ),
 			shown->blendLeft / ROTS_TICKS, (qboolean)( data->seqs[slot->seq].flags[0] >> ROTSQ_IDLE & 1 ) );
 	}
-	drawn[number].ghoul2 = cent->ghoul2;
-	drawn[number].slot = shown->slot;
-	drawn[number].time = cg.time;
-	drawn[number].blending = (qboolean)( shown->blendLeft > 0.0f );
+	drawn[number].root = step.next;
 	drawn[number].pose = (int)frame;
 	return (int)frame;
 }
@@ -1565,7 +1563,7 @@ qboolean CG_RotsAnimate( centity_t *cent )
 	}
 	if ( !rig )
 	{	// the address of his body may belong to another one the next time
-		drawn[cent->currentState.number].ghoul2 = NULL;
+		drawn[cent->currentState.number].root.ghoul2 = NULL;
 		return qfalse;
 	}
 	if ( cent->currentState.activeForcePass )
@@ -1597,7 +1595,7 @@ qboolean CG_RotsCorpse( centity_t *corpse, int clientNum )
 	static const char	*bones[3] = { "model_root", "spine1_g", "neck_g" };
 	int				i;
 
-	if ( !corpse->ghoul2 || !source->ghoul2 || drawn[clientNum].ghoul2 != source->ghoul2 || !drawn[clientNum].time )
+	if ( !corpse->ghoul2 || !source->ghoul2 || drawn[clientNum].root.ghoul2 != source->ghoul2 || !drawn[clientNum].root.time )
 	{
 		return qfalse;
 	}

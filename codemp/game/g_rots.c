@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "w_saber.h"
 #include "bg_saga.h"
 #include "bg_rots_body.h"
+#include "bg_rots_pose.h"
 #include "bg_pmove_rots.h"
 #include "bg_local.h"
 #include "ghoul2/G2.h"
@@ -72,6 +73,7 @@ typedef struct rotsFighter_s {
 	}					struck[STRUCK_KEPT];
 	rotsParry_t			parries[STRUCK_KEPT];	// positive decisions for incoming JA / JK2 swings
 	qboolean			saberShown;		// the clients see the saber in the air
+	rotsPoseHistory_t	pose;		// last collision pose of this body
 	int					balls[ROTS_MAX_SPAWNED];	// entities that show a blast on its way, 0 = none
 } rotsFighter_t;
 
@@ -2047,7 +2049,7 @@ qboolean G_RotsSaberUpdate( gentity_t *self )
 // Poses the server's copy of the body, for the blades and shots of the others. qfalse: not such a fighter.
 qboolean G_RotsPose( gentity_t *self )
 {
-	const rotsFighter_t	*fighter = self->client ? Fighter( self ) : NULL;
+	rotsFighter_t		*fighter = self->client ? Fighter( self ) : NULL;
 	const rotsSim_t		*sim;
 	const rotsRig_t		*rig;
 	const rotsRigClip_t	*clip;
@@ -2067,11 +2069,20 @@ qboolean G_RotsPose( gentity_t *self )
 	{
 		// Match BG_RotsSendState. Freezing a one-frame range discards the
 		// fractional pose and stepping to sim->frame leads the moving body.
-		const float part = BG_RotsTickPart( sim, self->client->ps.commandTime );
+		const int				command = self->client->ps.commandTime;
+		const qboolean			local = (qboolean)( !dedicated.integer && self->client->pers.localClient );
+		const int				poseTime = BG_RotsPoseTime( level.time, command, local, 100 );
+		const float				part = BG_RotsTickPart( sim, command );
+		const rotsPoseStep_t	step = BG_RotsPoseStep( &fighter->pose, self->ghoul2, 0,
+										poseTime, sim->slot, (float)sim->blendLeft );
 
-		frame = BG_RotsRigFrame( rig, clip, BG_RotsShownFrame( rotsData, sim, part ) );
-		trap->G2API_SetBoneAnim( self->ghoul2, 0, "model_root", clip->first, clip->first + clip->count,
-			BONE_ANIM_OVERRIDE_FREEZE, ROTS_POSE_SPEED, level.time, frame, 0 );
+		if ( step.plays )
+		{
+			frame = BG_RotsRigFrame( rig, clip, BG_RotsShownFrame( rotsData, sim, part ) );
+			trap->G2API_SetBoneAnim( self->ghoul2, 0, "model_root", clip->first, clip->first + clip->count,
+				BONE_ANIM_OVERRIDE_FREEZE | ( step.msec ? BONE_ANIM_BLEND : 0 ), ROTS_POSE_SPEED, poseTime, frame, step.msec );
+		}
+		fighter->pose = step.next;
 	}
 	return qtrue;
 }

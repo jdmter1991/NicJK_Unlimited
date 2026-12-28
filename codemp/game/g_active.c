@@ -5190,6 +5190,12 @@ void ClientThink_real_GProfBody( gentity_t *ent ) {
 		GPZ_PUSH( GPZ_PMOVE );
 		Pmove (&pmove);
 		GPZ_POP();
+		// The host sees each local command. Waiting for the next server
+		// frame can skip the start of a short native transition.
+		if ( !dedicated.integer && client->pers.localClient && BG_IsRots( &client->ps ) )
+		{
+			G_RotsPose( ent );
+		}
 		// NicJK: an animation begun by this command - its variation is picked from this command's time (the
 		// predicting client sees the same command and picks the same)
 		BG_AnimVariantTimes( ent->client->animVarStart, oldLegs, oldTorso, ent->client->ps.legsAnim, ent->client->ps.torsoAnim,

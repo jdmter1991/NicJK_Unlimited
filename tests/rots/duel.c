@@ -49,6 +49,7 @@ that do not belong together, a difference between two equal runs.
 #include "qcommon/q_shared.h"
 #include "game/bg_rots.h"
 #include "game/bg_rots_body.h"
+#include "game/bg_rots_pose.h"
 
 #define MAX_BODIES		8
 #define MAX_LOG			512
@@ -1583,6 +1584,61 @@ static void Check_Heading( rotsData_t *data ) {
 	}
 }
 
+static void Check_PoseClock( void ) {
+	rotsPoseHistory_t empty = { 0 };
+	rotsPoseStep_t step;
+	int body, other;
+	int i;
+
+	if ( BG_RotsPoseTime( 1100, 1000, qtrue, 100 ) != 1000 ||
+		 BG_RotsPoseTime( 1100, 999, qtrue, 100 ) != 1100 ||
+		 BG_RotsPoseTime( 1100, 1081, qtrue, 19 ) != 1081 ||
+		 BG_RotsPoseTime( 1100, 1080, qtrue, 19 ) != 1100 ||
+		 BG_RotsPoseTime( 1100, 1089, qfalse, 19 ) != 1100 ||
+		 BG_RotsPoseTime( 1100, 1101, qtrue, 19 ) != 1100 ||
+		 BG_RotsPoseTime( 12, 0, qtrue, 19 ) != 12 ) {
+		Fail( "local pose clock" );
+	}
+
+	step = BG_RotsPoseStep( &empty, &body, 1, 200, 4, 3.0f );
+	if ( !step.plays || step.known || step.msec ) {
+		Fail( "first pose must have no previous body" );
+	}
+	step = BG_RotsPoseStep( &step.next, &body, 1, 205, 4, 0.0f );
+	if ( !step.known || !step.plays || step.msec ) {
+		Fail( "steady pose" );
+	}
+	step = BG_RotsPoseStep( &step.next, &body, 1, 210, 4, 3.0f );
+	if ( !step.begins || !step.plays || step.msec != 50 ) {
+		Fail( "same-slot restart" );
+	}
+	for ( i = 0; i < 50; i++ ) {
+		step = BG_RotsPoseStep( &step.next, &body, 1, 210 + i, 4, 3.0f - i / 17 );
+		if ( !step.known || step.begins || step.plays || step.msec || step.next.start != 210 ) {
+			Fail( "restarted a blend after %d ms", i );
+		}
+	}
+	step = BG_RotsPoseStep( &step.next, &body, 1, 260, 4, 1.0f );
+	if ( !step.plays || step.begins || step.msec ) {
+		Fail( "blend expiry" );
+	}
+	step = BG_RotsPoseStep( &step.next, &body, 1, 265, 5, 2.0f );
+	if ( !step.plays || !step.begins || step.msec != 33 ) {
+		Fail( "interrupted blend" );
+	}
+	step = BG_RotsPoseStep( &step.next, &body, 1, 266, 5, 0.0f );
+	if ( !step.plays || step.next.blending || step.msec ) {
+		Fail( "ended blend" );
+	}
+	for ( i = 0; i < 4; i++ ) {
+		const rotsPoseStep_t fresh = BG_RotsPoseStep( &step.next, i == 0 ? &other : &body,
+				i == 1 ? 2 : 1, i == 2 ? 265 : i == 3 ? 766 : 267, 9, 3.0f );
+		if ( fresh.known || !fresh.plays || fresh.msec ) {
+			Fail( "carried a blend across discontinuity %d", i );
+		}
+	}
+}
+
 static void Check_RigClock( void ) {
 	rotsRig_t rig;
 	rotsRigClip_t clip;
@@ -2209,6 +2265,7 @@ int main( int argc, char **argv ) {
 
 		Check_Contact();
 		Check_RigClock();
+	Check_PoseClock();
 		Check_Heading( data );
 		Check_Parry();
 		if ( Run_Wild( data, seed, ticks, count ) != Run_Wild( data, seed, ticks, count ) ) {
