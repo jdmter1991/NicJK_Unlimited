@@ -2,6 +2,7 @@
 """Build a flat NicJK resource archive from the checked-out assets and two pinned releases."""
 
 import argparse
+from binascii import crc32
 import hashlib
 import json
 import os
@@ -16,6 +17,11 @@ HERE = Path(__file__).resolve().parent
 BASE = "https://github.com/jdmter1991/NicJK_Unlimited/releases/download"
 BANK = "zz_swtorfx_all.pk3"
 MOTIONS = "zz_nicjk_rots_humanoids.pk3"
+# The Steam and standalone data releases use CRLF in these core text files.
+# Pure servers compare the CRC of each entry, independent of ZIP compression.
+CORE_TEXT = (".ability", ".cfg", ".def", ".efx", ".h", ".menu", ".qc",
+             ".sab", ".shader", ".skin", ".str", ".txt", ".veh")
+
 # The bank keeps the full original animation index and appends the casts.
 # Both source GLAs and their replacements are independently pinned.
 OVERRIDES = {
@@ -118,12 +124,17 @@ def assemble(core, bank, motions, output):
             files = index([("core", src), (BANK, fx), (MOTIONS, anim)])
             expected = {}
             with ZipFile(pending, "x", ZIP_DEFLATED, allowZip64=False, compresslevel=4) as z:
-                for path, (_, handle, member) in sorted(files.items()):
+                for path, (role, handle, member) in sorted(files.items()):
                     record = ZipInfo(member.filename, (2000, 1, 1, 0, 0, 0))
                     record.create_system = 3
                     record.external_attr = 0o100644 << 16
-                    z.writestr(record, handle.read(member), compress_type=ZIP_DEFLATED, compresslevel=4)
-                    expected[path] = (member.file_size, member.CRC)
+                    data = handle.read(member)
+                    if role == "core" and path.endswith(CORE_TEXT) and b"\0" not in data:
+                        data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                        expected[path] = (len(data), crc32(data))
+                    else:
+                        expected[path] = (member.file_size, member.CRC)
+                    z.writestr(record, data, compress_type=ZIP_DEFLATED, compresslevel=4)
         with ZipFile(pending) as test:
             entries = {key(i.filename): (i.file_size, i.CRC) for i in test.infolist()}
             if len(entries) != len(test.infolist()) or entries != expected or test.testzip():
