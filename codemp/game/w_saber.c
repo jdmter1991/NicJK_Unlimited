@@ -3121,6 +3121,7 @@ static QINLINE int G_PowerLevelForSaberAnim( gentity_t *ent, int saberNum, qbool
 		const int style = ent->client->ps.fd.saberAnimLevel;
 		const qboolean extraStyle = style == SS_DESANN || style == SS_TAVION;
 		saberInfo_t *saber = &ent->client->saber[saberNum];
+		anim = BG_AnimForgeBase( anim );
 		if ( anim >= BOTH_A1_T__B_ && anim <= BOTH_D1_B____ )
 		{
 			//FIXME: these two need their own style

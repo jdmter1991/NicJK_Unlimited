@@ -78,10 +78,30 @@ endif(BuildMPRend2)
 
 #	Add the assets target when building modules
 if(BuildMPGame OR BuildMPCGame OR BuildMPUI)
-	add_custom_target(Assets
-		COMMAND
-		${CMAKE_COMMAND} -E tar cf "${CMAKE_CURRENT_BINARY_DIR}/japro-assets.pk3" --format=zip -- .
-		WORKING_DIRECTORY  "${CMAKE_SOURCE_DIR}/assets/japro")
+	option(NICJK_FULL_ASSETS "Include pinned SWTOR effects, sounds and ROTS humanoids in japro-assets.pk3" ON)
+	set(NICJK_CONTENT_DIR "${CMAKE_BINARY_DIR}/nicjk-content" CACHE PATH "Cache for the two pinned NicJK content packs")
+	if(NICJK_FULL_ASSETS)
+		find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+		option(NICJK_DOWNLOAD_CONTENT "Fetch missing content packs from the release pinned by tools/assets/packs.json" ON)
+		set(_download_flag)
+		if(NICJK_DOWNLOAD_CONTENT)
+			set(_download_flag --download)
+		endif()
+		add_custom_target(Assets
+			COMMAND ${CMAKE_COMMAND} -E tar cf "${CMAKE_CURRENT_BINARY_DIR}/nicjk-core.pk3" --format=zip -- .
+			COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/assets/assemble.py"
+				--core "${CMAKE_CURRENT_BINARY_DIR}/nicjk-core.pk3"
+				--cache "${NICJK_CONTENT_DIR}"
+				--output "${CMAKE_CURRENT_BINARY_DIR}/japro-assets.pk3" ${_download_flag}
+			WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/assets/japro"
+			COMMENT "Assembling and checking the integrated NicJK pack"
+			VERBATIM)
+	else()
+		add_custom_target(Assets
+			COMMAND ${CMAKE_COMMAND} -E tar cf "${CMAKE_CURRENT_BINARY_DIR}/japro-assets.pk3" --format=zip -- .
+			WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/assets/japro"
+			VERBATIM)
+	endif()
 endif(BuildMPGame OR BuildMPCGame OR BuildMPUI)
 
 #    Common things between Engine and Dedicated Server

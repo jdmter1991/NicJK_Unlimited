@@ -90,6 +90,12 @@ const bgRootSet_t *BG_RootMotion_AnimSet( int animIndex );
 // Whether the moves of a stroke follow each other without a break ("joined").
 qboolean BG_RootMotion_Joined( const bgRootSet_t *set );
 
+// Named JA-compatible packs can opt into blended turns and extended chains.
+qboolean BG_AnimForgeSet( const bgRootSet_t *set );
+int BG_AnimForgeLegsForPose( const bgRootSet_t *set, int legs, int torso );
+float BG_AnimForgeJumpTurn( const bgRootSet_t *set, float legsFrame, float torsoFrame, float turned );
+int BG_AnimForgeBase( int anim );
+
 // Whether a stroke is always made with the legs ("whole").
 qboolean BG_RootMotion_Whole( const bgRootSet_t *set, int anim );
 // Whether it is a leap besides, which takes him its own way whatever keys are held.

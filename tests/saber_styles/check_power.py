@@ -98,6 +98,10 @@ int main(void) {
         int hit, t;
         ps->saberAnimLevel = ps->fd.saberAnimLevel = cases[i].style;
         ps->torsoAnim = cases[i].anim;
+        if (BG_AnimForgeBase(ps->torsoAnim) != ps->torsoAnim) {
+            fprintf(stderr, "Stock slot remapped: %s\n", cases[i].name);
+            return 1;
+        }
         length = cases[i].ms;
         for (hit = 0; hit < 2; ++hit) {
             for (t = 0; t <= length; ++t) {
@@ -130,6 +134,8 @@ def main():
     compile_test("\n".join([
         FIXTURE,
         "enum {" + ",\n".join(symbols) + "};",
+        required(r"(?m)^(#define\s+SABER_ANIM_GROUP_SIZE[^\r\n]+)", read(GAME / "anims.h")),
+        function(read(GAME / "bg_saber.c"), "BG_AnimForgeBase"),
         function(sp, "PM_PowerLevelForSaberAnim"),
         function(mp, "G_PowerLevelForSaberAnim"),
         "static const struct { int style, anim, ms; const char *name; } cases[] = {",

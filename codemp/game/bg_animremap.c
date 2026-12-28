@@ -65,7 +65,7 @@ extern stringID_table_t animTable[MAX_ANIMATIONS + 1];
 #define AR_MAX_ENTRIES		16384	// remap lines after wildcard expansion (a "MODEL * set:*" line adds ~67)
 #define AR_MAX_MODELFILES	256
 #define AR_MAX_SETS			64
-#define AR_MAX_TABLES		48
+#define AR_MAX_TABLES		(2 * AR_MAX_SETS)  // one visual table and at most one pmove table per set
 #define AR_MAX_ANIMSETS		32
 #define AR_MAX_SETANIMS		4096
 #define AR_NAME				64
@@ -136,6 +136,7 @@ typedef struct {
 	qboolean	ok;
 	int			slot;				// bgAllAnims slot holding the table (-1 none)
 	animation_t	*table;
+	byte		mode[MAX_ANIMATIONS]; // per-clip free/timing opt-in, zero follows normal JA rules
 	qboolean	torsoLegs;			// its animation.cfg says "nicjk-torso: legs": walking and running move the
 								// whole body (a WoW character's motions: the arms swing with the legs, also
 								// with weapons drawn), where this game holds the torso in its stance
@@ -149,6 +150,7 @@ typedef struct {
 typedef struct {
 	char	model[AR_NAME];		// a model's folder name, or "name*" for every model whose name starts with it
 	char	gla[MAX_QPATH];
+	char	skin[AR_NAME];		// optional skin on a pack that retains the complete stock frame prefix
 	qboolean warned;			// its missing GLA was reported
 } arSkelLine_t;
 static arSkelLine_t	ar_skelLines[AR_MAX_SKELLINES];
@@ -259,7 +261,7 @@ static void AR_UseExistingPose( animation_t *table, int slot, int source ) {
 }
 
 // animation.cfg (any size) into a full table, by the names this game knows
-static int AR_ReadAnimationCfg( const char *path, animation_t *table ) {
+static int AR_ReadAnimationCfg( const char *path, animation_t *table, byte *mode ) {
 	fileHandle_t f;
 	char *buf, *line, *next;
 	int len, i, found = 0;
@@ -302,6 +304,12 @@ static int AR_ReadAnimationCfg( const char *path, animation_t *table ) {
 			continue; // names only single player has, comments
 		if ( fps == 0 )
 			fps = 1;
+		// An explicit per-model line still takes precedence. Read modes only
+		// from the matching row, never from a previous or neighbouring row.
+		if ( mode && count > 0 ) {
+			mode[anim] = strstr( line, "// nicjk-mode timing" ) ? AR_TIMING
+				: strstr( line, "// nicjk-mode free" ) ? AR_FREE : AR_FIT;
+		}
 		table[anim].firstFrame = first;
 		table[anim].numFrames = count;
 		table[anim].loopFrames = loop;
@@ -361,7 +369,7 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 		return NULL;
 	Q_strncpyz( slash, "/animation.cfg", sizeof( folderCfg ) - ( slash - folderCfg ) );
 	s->table = ar_skelTables[s - ar_skels];
-	found = AR_ReadAnimationCfg( folderCfg, s->table );
+	found = AR_ReadAnimationCfg( folderCfg, s->table, s->mode );
 	s->ownTiming = ar_cfgOwnTiming;
 	s->torsoLegs = ar_cfgTorsoLegs;
 	if ( found <= 0 ) {
@@ -371,6 +379,10 @@ static arSkel_t *AR_FindSkel( const char *glaIn ) {
 	// animations this game knows that the file lacks: the model's standing idle
 	// (named in the console when the humanoid table says this game uses them)
 	for ( i = 0; i < MAX_ANIMATIONS; i++ ) {
+		// Optional chain slots have no standing fallback. A missing slot
+		// must not select an unarmed pose as the next part of a saber cut.
+		if ( i >= BOTH_AF1_B_BR && i <= BOTH_AF7_AIR_GUARD )
+			continue;
 		if ( s->table[i].numFrames > 0 )
 			continue;
 		if ( humanoid && humanoid[i].numFrames > 0 ) {
@@ -691,6 +703,10 @@ static void AR_ParseFile( const char *filename, const char *fixedModel ) {
 			if ( n >= 3 && !fixedModel && ar_numSkelLines < AR_MAX_SKELLINES ) {
 				Q_strncpyz( ar_skelLines[ar_numSkelLines].model, tok[1], AR_NAME );
 				AR_NormalizeGLA( tok[2], ar_skelLines[ar_numSkelLines].gla, MAX_QPATH );
+				ar_skelLines[ar_numSkelLines].skin[0] = 0;
+				if ( n == 5 && !Q_stricmp( tok[3], "skin" ) &&
+					!Q_stricmpn( ar_skelLines[ar_numSkelLines].gla, "models/players/rots_humanoid_", 29 ) )
+					Q_strncpyz( ar_skelLines[ar_numSkelLines].skin, tok[4], AR_NAME );
 				ar_skelLines[ar_numSkelLines].warned = qfalse;
 				ar_numSkelLines++;
 			}
@@ -805,38 +821,46 @@ static qboolean AR_ModelMatch( const char *pattern, const char *model ) {
 // The skeleton file a model is drawn with, by its name alone (the same on the server, whose own
 // Ghoul2 instance may be Kyle's, and on every client): its "skeleton" line, else the GLA its
 // model.glm names (header animName, 64 bytes at 72)
-static qboolean AR_ModelGLA( const char *model, char *out, int size ) {
+// Ghoul2 caches the mesh and GLA by model folder. A skin can select
+// extended animations because the ROTS pack starts with every original
+// JA frame. Other skins keep those stock frames, input times and events.
+static qboolean AR_UseSkin( const arSkelLine_t *line, const char *skin ) {
+	return !line->skin[0] || !Q_stricmp( line->skin, skin && skin[0] ? skin : "default" );
+}
+
+static arSkelLine_t *AR_SkeletonLine( const char *model ) {
+	int pass, i;
+	for ( pass = 0; pass < 2; pass++ ) {
+		for ( i = ar_numSkelLines - 1; i >= 0; i-- ) {
+			const char *pat = ar_skelLines[i].model;
+			const int len = strlen( pat );
+			const qboolean wild = len > 1 && pat[len - 1] == '*';
+			if ( wild == ( pass == 1 ) && AR_ModelMatch( pat, model ) )
+				return &ar_skelLines[i];
+		}
+	}
+	return NULL;
+}
+
+static qboolean AR_ModelGLA( const char *model, const char *skin, char *out, int size ) {
 	fileHandle_t f;
 	char hdr[136];
-	int i, len;
+	int len;
+	arSkelLine_t *line = AR_SkeletonLine( model );
 
 	out[0] = 0;
-	// its "skeleton" line: an exact name wins over a "name*" pattern, and among equals the last line wins (the
-	// renderer picks the same line: rd-common/tr_animremap_gla.h). A line whose GLA file is missing is passed over
-	// with a note, so the model falls back to the GLA its model.glm names (the standard humanoid for most models)
-	{
-		int pass;
-		for ( pass = 0; pass < 2; pass++ ) {
-			for ( i = ar_numSkelLines - 1; i >= 0; i-- ) {
-				const char *pat = ar_skelLines[i].model;
-				const int plen = strlen( pat );
-				const qboolean wild = ( plen > 1 && pat[plen - 1] == '*' ) ? qtrue : qfalse;
-				if ( wild != ( pass == 1 ) || !AR_ModelMatch( pat, model ) )
-					continue;
-				len = trap->FS_Open( va( "%s.gla", ar_skelLines[i].gla ), &f, FS_READ );
-				if ( f )
-					trap->FS_Close( f );
-				if ( len <= 0 ) {
-					if ( !ar_skelLines[i].warned ) {
-						ar_skelLines[i].warned = qtrue;
-						Com_Printf( S_COLOR_YELLOW "AnimRemap: skeleton %s %s: no such GLA, %s keeps its own skeleton file\n", pat, ar_skelLines[i].gla, model );
-					}
-					pass = 2;	// as the renderer: the chosen line's file is missing, the model keeps its header's GLA
-					break;
-				}
-				Q_strncpyz( out, ar_skelLines[i].gla, size );
-				return qtrue;
-			}
+	if ( line && AR_UseSkin( line, skin ) ) {
+		len = trap->FS_Open( va( "%s.gla", line->gla ), &f, FS_READ );
+		if ( f )
+			trap->FS_Close( f );
+		if ( len > 0 ) {
+			Q_strncpyz( out, line->gla, size );
+			return qtrue;
+		}
+		if ( !line->warned ) {
+			line->warned = qtrue;
+			Com_Printf( S_COLOR_YELLOW "AnimRemap: skeleton %s %s: no such GLA, %s keeps its own skeleton file\n",
+				line->model, line->gla, model );
 		}
 	}
 	len = trap->FS_Open( va( "models/players/%s/model.glm", model ), &f, FS_READ );
@@ -911,7 +935,8 @@ static int AR_FindOrBuildSet( const char *model, const char *skin, const char *g
 	// at their own speed (free), so gameplay timing is unchanged
 	skelFrames = base;
 	{
-		arSkel_t *own = AR_FindSkel( gla );
+		const arSkelLine_t *line = AR_SkeletonLine( model );
+		arSkel_t *own = line && !AR_UseSkin( line, skin ) ? NULL : AR_FindSkel( gla );
 		if ( own ) {
 			int differ = 0;
 			skelFrames = own->table;
@@ -943,9 +968,29 @@ static int AR_FindOrBuildSet( const char *model, const char *skin, const char *g
 	// on SWTOR's own skeleton. Decided by the model's name, so the server and clients agree
 	{
 		char tgla[MAX_QPATH];
-		arSkel_t *ts = AR_ModelGLA( model, tgla, sizeof( tgla ) ) ? AR_FindSkel( tgla ) : NULL;
+		arSkel_t *ts = AR_ModelGLA( model, skin, tgla, sizeof( tgla ) ) ? AR_FindSkel( tgla ) : NULL;
 
 		set->torsoLegs = ( ts && ts->torsoLegs ) ? qtrue : qfalse;
+		// The model decides gameplay on both peers, even if a deferred
+		// client is briefly drawing another model. Visuals always address
+		// the loaded GLA. No per-bot copy of the complete move list is needed.
+		if ( ts && !Q_stricmpn( ts->gla, "models/players/rots_humanoid_", 29 ) ) {
+			for ( i = 0; i < MAX_ANIMATIONS; i++ ) {
+				const int mode = ts->mode[i];
+				if ( !mode || map[i] >= 0 || !ts->table[i].numFrames )
+					continue;
+				if ( set->visual && skelFrames == ts->table )
+					set->visual[i] = AR_MakeEntry( &base[i], &ts->table[i], mode );
+				if ( mode != AR_TIMING )
+					continue;
+				if ( !set->pmove )
+					set->pmove = AR_AllocTable( base );
+				if ( !set->pmove )
+					break;
+				set->pmove[i] = AR_MakeEntry( &base[i], &ts->table[i], mode );
+				set->hasTiming = qtrue;
+			}
+		}
 		if ( ts && ts->ownTiming ) {
 			int timed = 0;
 			set->swtor = qtrue;
@@ -1105,7 +1150,7 @@ qboolean BG_AnimRemap_ModelOwnSkeleton( const char *modelSkin ) {
 		return qfalse;
 	BG_AnimRemap_SplitModel( modelSkin, model, sizeof( model ), skin, sizeof( skin ) );
 	AR_LoadCentral();
-	return ( AR_ModelGLA( model, gla, sizeof( gla ) ) && AR_FindSkel( gla ) ) ? qtrue : qfalse;
+	return ( AR_ModelGLA( model, skin, gla, sizeof( gla ) ) && AR_FindSkel( gla ) ) ? qtrue : qfalse;
 }
 
 // the skeleton file (GLA, no extension) a model is drawn with, when that is a skeleton of its own: its animevents.cfg
@@ -1118,7 +1163,7 @@ qboolean BG_AnimRemap_ModelSkeletonGLA( const char *modelSkin, char *gla, int si
 		return qfalse;
 	BG_AnimRemap_SplitModel( modelSkin, model, sizeof( model ), skin, sizeof( skin ) );
 	AR_LoadCentral();
-	if ( AR_ModelGLA( model, gla, size ) && AR_FindSkel( gla ) )
+	if ( AR_ModelGLA( model, skin, gla, size ) && AR_FindSkel( gla ) )
 		return qtrue;
 	gla[0] = 0;
 	return qfalse;

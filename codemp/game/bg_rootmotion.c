@@ -319,7 +319,8 @@ const bgRootSet_t *BG_RootMotion_Set( const char *gla ) {
 		ReadRootMotion( set );
 		ReadHips( set );
 	}
-	return set->numMoves ? set : NULL;
+	// A layered saber set can supply a hip track without driving player travel.
+	return ( set->numMoves || BG_AnimForgeSet( set ) ) ? set : NULL;
 }
 
 const bgRootSet_t *BG_RootMotion_ClientSet( int clientNum, const char *modelSkin ) {
@@ -478,4 +479,53 @@ qboolean BG_RootMotion_TakesOff( const bgRootMove_t *move, float from, float to 
 			return qtrue;
 	}
 	return qfalse;
+}
+
+qboolean BG_AnimForgeSet( const bgRootSet_t *set ) {
+	return ( set && set->numHips && !Q_stricmpn( set->folder, "models/players/rots_humanoid_", 29 ) ) ? qtrue
+	                                                                                                  : qfalse;
+}
+
+// JA can start a leg-only flip during an attack, or start a torso
+// attack partway through a flip. Inverting the pelvis under an upright
+// saber cut twists the lumbar chain. Both Ghoul2 users need the same
+// airborne leg pose. Never rewrite the player state or weapon timers.
+int BG_AnimForgeLegsForPose( const bgRootSet_t *set, int legs, int torso ) {
+	int upright;
+	if ( legs == torso )
+		return legs;
+	switch ( legs ) {
+	case BOTH_FLIP_F:
+		upright = BOTH_FORCEINAIR1;
+		break;
+	case BOTH_FLIP_BACK1:
+	case BOTH_FLIP_BACK2:
+	case BOTH_FLIP_BACK3:
+	case BOTH_FLIP_B:
+		upright = BOTH_FORCEINAIRBACK1;
+		break;
+	case BOTH_FLIP_L:
+		upright = BOTH_FORCEINAIRLEFT1;
+		break;
+	case BOTH_FLIP_R:
+		upright = BOTH_FORCEINAIRRIGHT1;
+		break;
+	default:
+		return legs;
+	}
+	return BG_AnimForgeSet( set ) ? upright : legs;
+}
+
+float BG_AnimForgeJumpTurn( const bgRootSet_t *set, float legsFrame, float torsoFrame, float turned ) {
+	float gap, size, share;
+	if ( !BG_AnimForgeSet( set ) )
+		return 0.0f;
+	gap = AngleNormalize180( HipsAt( set, torsoFrame ) - HipsAt( set, legsFrame ) - turned );
+	size = fabsf( gap );
+	// With the legs tucked, the upper body has less room than on a stride.
+	// Fade before the wrap so a rearward cut does not reverse both knees.
+	share = Com_Clamp( 0.0f, 60.0f, size - 22.0f );
+	if ( size > 130.0f )
+		share *= ( 180.0f - size ) / 50.0f;
+	return gap < 0.0f ? -share : share;
 }

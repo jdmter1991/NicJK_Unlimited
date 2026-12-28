@@ -4508,11 +4508,91 @@ qboolean BG_OwnFullBodySwing( int anim )
 			 || ( pm_entSelf->localAnimIndex == 0 && pm && pm->ps && BG_AnimRemap_SwtorClient( pm->ps->clientNum ) ) ) );
 }
 
+// Keep engine style/strength and equipment modifiers on the stock class.
+// The extra frames affect the pose, not the strength of the saber.
+int BG_AnimForgeBase( int anim ) {
+	static const int fromBottom[] = { BOTH_T1_BL_BR, BOTH_T1_BR__R, BOTH_T1_BR_TR, BOTH_T1_BR_T_,
+	                                  BOTH_T1_BR_TL, BOTH_T1_BR__L, BOTH_T1_BR_BL, BOTH_T1_BR_T_ };
+	if ( anim == BOTH_AF3_DFA_RETURN )
+		return BOTH_R3_B__S1;
+	if ( anim >= BOTH_AF2_LOW_START && anim <= BOTH_AF5_LOW_RETURN ) {
+		const int i = anim - BOTH_AF2_LOW_START;
+		static const int part[] = { BOTH_S2_S1_T_, BOTH_A2_T__B_, BOTH_R2_B__S1 };
+		return part[i % 3] + ( i / 3 ) * SABER_ANIM_GROUP_SIZE;
+	}
+	if ( anim >= BOTH_AF2_LOW_TO_BR && anim <= BOTH_AF5_LOW_TO_REPEAT ) {
+		int i = anim - BOTH_AF2_LOW_TO_BR;
+		return fromBottom[i % 8] + ( 1 + i / 8 ) * SABER_ANIM_GROUP_SIZE;
+	}
+	return anim;
+}
 void PM_SetSaberMove(short newMove)
 {
 	unsigned int setflags = saberMoveData[newMove].animSetFlags;
 	int	anim = saberMoveData[newMove].animToUse;
 	int parts = SETANIM_TORSO;
+
+	// An extended skeleton may provide bottom turns and reversals.
+	// Keep the JA move graph and its selected follow-up. Both peers use the
+	// same per-model timing table. Never route a model without these slots.
+	int chainAnim = -1;
+	if ( pm->animations && BG_AnimForgeSet( pm->rootMotion ) && !pm->ps->stats[STAT_RACEMODE] &&
+	     pm->ps->fd.saberAnimLevel >= SS_FAST && pm->ps->fd.saberAnimLevel <= SS_DUAL &&
+	     !( pm->ps->eFlags & EF_ROTS_COMBAT ) && !JK2SWINGS( pm->ps ) && !pm->ps->m_iVehicleNum &&
+	     pm->ps->saberMove >= LS_A_TL2BR && pm->ps->saberMove <= LS_A_T2B ) {
+		int from = saberMoveData[pm->ps->saberMove].endQuad;
+		int offset = BOTH_AF1_B_BR + ( pm->ps->fd.saberAnimLevel - 1 ) * 14;
+		if ( from == Q_B && PM_SaberInTransition( newMove ) ) {
+			int to = saberMoveData[newMove].endQuad;
+			if ( to >= Q_BR && to <= Q_BL && pm->animations[offset + to].numFrames > 1 )
+				chainAnim = offset + to;
+		} else if ( newMove >= LS_A_TL2BR && newMove <= LS_A_T2B && from == saberMoveData[newMove].startQuad &&
+		            from >= Q_BR && from <= Q_BL && from != Q_T && pm->animations[offset + 7 + from].numFrames > 1 ) {
+			int step = transitionMove[Q_T][from];
+			if ( step != LS_NONE && saberMoveData[step].chain_attack == newMove ) {
+				chainAnim = offset + 7 + from;
+				newMove = step;
+				setflags = saberMoveData[step].animSetFlags;
+				anim = saberMoveData[step].animToUse;
+			}
+		}
+	}
+	// Select a low chain only on entry from the ground. Once selected,
+	// the actual preceding animation carries that choice over button-up,
+	// without a timer, a new playerstate flag, or different attack rules.
+	if ( pm->animations && BG_AnimForgeSet( pm->rootMotion ) && !JK2SWINGS( pm->ps ) &&
+	     !( pm->ps->eFlags & EF_ROTS_COMBAT ) && !pm->ps->m_iVehicleNum && !pm->ps->stats[STAT_RACEMODE] ) {
+		const int style = pm->ps->fd.saberAnimLevel;
+		const int prev = pm->ps->torsoAnim;
+		const qboolean low = ( pm->ps->pm_flags & PMF_DUCKED ) && ( pm->ps->groundEntityNum != ENTITYNUM_NONE ) &&
+		                     pm->cmd.forwardmove >= 0 && pm->cmd.rightmove == 0;
+		int use = -1;
+		if ( style == SS_STRONG && newMove == LS_R_T2B &&
+		     ( pm->ps->saberMove == LS_A_JUMP_T__B_ || prev == BOTH_FORCELEAP2_T__B_ ) ) {
+			use = BOTH_AF3_DFA_RETURN;
+		} else if ( style >= SS_MEDIUM && style <= SS_TAVION ) {
+			int base = BOTH_AF2_LOW_START + ( style - SS_MEDIUM ) * 3;
+			int from = BOTH_AF2_LOW_TO_BR + ( style - SS_MEDIUM ) * 8;
+			if ( newMove == LS_S_T2B && low )
+				use = base;
+			else if ( newMove == LS_A_T2B &&
+			          ( prev == base || prev == from + 7 ||
+			            ( low && prev != from + Q_T && !PM_SaberInTransition( pm->ps->saberMove ) ) ) )
+				use = base + 1;
+			else if ( pm->ps->saberMove == LS_A_T2B &&
+			          ( prev == base + 1 || ( low && pm->animations[base + 1].numFrames <= 1 ) ) ) {
+				if ( newMove == LS_R_T2B )
+					use = base + 2;
+				else if ( PM_SaberInTransition( newMove ) ) {
+					int to = saberMoveData[newMove].endQuad;
+					if ( to >= Q_BR && to <= Q_BL )
+						use = from + ( to == Q_T && low ? 7 : to );
+				}
+			}
+		}
+		if ( use >= 0 && pm->animations[use].numFrames > 1 )
+			chainAnim = use;
+	}
 
 	//Either in here, or where this function is called: check if sabermove is a deflect projectile anim, and also check if that projectile belongs to someone in another dimension? if so .. cancel?
 	//Idea: for duels, could make duelers projectiles svf_singleclient and set singleclient to their opponent.. so they dont show up to non duelers so they cant predict them..? the saber anim cancel would still need to be done serverside tho..
@@ -4639,6 +4719,8 @@ void PM_SetSaberMove(short newMove)
 	}
 */
 
+	if ( chainAnim >= 0 )
+		anim = chainAnim;
 	// If the move does the same animation as the last one, we need to force a restart...
 	if (newMove > LS_PUTAWAY && (saberMoveData[pm->ps->saberMove].animToUse == anim ||
 		((pm->ps->fd.saberAnimLevel == SS_DESANN || pm->ps->fd.saberAnimLevel == SS_TAVION) &&
@@ -4686,6 +4768,36 @@ void PM_SetSaberMove(short newMove)
 
 		if (anim == BOTH_WALKBACK1 || anim == BOTH_WALKBACK2 || anim == BOTH_WALK1)
 		{ //normal stance when walking backward so saber doesn't look like it's cutting through leg
+			anim = PM_GetSaberStance();
+		}
+
+		// On crouch release this command can still see the previous leg
+		// animation. Keep the equipped idle on the torso as the legs rise.
+		if ( newMove == LS_READY && anim == BOTH_CROUCH1IDLE && pm->animations && BG_AnimForgeSet( pm->rootMotion ) &&
+		     !JK2SWINGS( pm->ps ) && pm->ps->groundEntityNum != ENTITYNUM_NONE &&
+		     !( pm->ps->eFlags & ( EF_ROTS_COMBAT | EF_DEAD ) ) && !pm->ps->m_iVehicleNum &&
+		     !pm->ps->stats[STAT_RACEMODE] && !pm->ps->saberInFlight && !pm->ps->saberHolstered &&
+		     pm->ps->fd.saberAnimLevel >= SS_FAST && pm->ps->fd.saberAnimLevel <= SS_STAFF ) {
+			anim = PM_GetSaberStance();
+		}
+
+		// JA sets the legs first. A one-command gap before the special
+		// used to borrow the unarmed jump's torso, taking the rear hand
+		// off the shaft for one frame. Preserve the equipped guard during
+		// takeoff. The next actual special still plays on both channels.
+		if ( newMove == LS_READY &&
+		     ( anim == BOTH_FORCEJUMP1 || anim == BOTH_FORCEJUMPBACK1 || anim == BOTH_FORCEJUMPLEFT1 ||
+		       anim == BOTH_FORCEJUMPRIGHT1 || anim == BOTH_FORCEINAIR1 || anim == BOTH_FORCEINAIRBACK1 ||
+		       anim == BOTH_FORCEINAIRLEFT1 || anim == BOTH_FORCEINAIRRIGHT1 || anim == BOTH_FORCELAND1 ||
+		       anim == BOTH_FORCELANDBACK1 || anim == BOTH_FORCELANDLEFT1 || anim == BOTH_FORCELANDRIGHT1 ||
+		       anim == BOTH_JUMP1 || anim == BOTH_JUMPBACK1 || anim == BOTH_JUMPLEFT1 || anim == BOTH_JUMPRIGHT1 ||
+		       anim == BOTH_INAIR1 || anim == BOTH_INAIRBACK1 || anim == BOTH_INAIRLEFT1 ||
+		       anim == BOTH_INAIRRIGHT1 || anim == BOTH_LAND1 || anim == BOTH_LANDBACK1 || anim == BOTH_LANDLEFT1 ||
+		       anim == BOTH_LANDRIGHT1 ) &&
+		     pm->animations && BG_AnimForgeSet( pm->rootMotion ) && !JK2SWINGS( pm->ps ) &&
+		     !( pm->ps->eFlags & EF_ROTS_COMBAT ) && !pm->ps->m_iVehicleNum && !pm->ps->stats[STAT_RACEMODE] &&
+		     !pm->ps->saberInFlight && !pm->ps->saberHolstered &&
+		     ( pm->ps->fd.saberAnimLevel == SS_DUAL || pm->ps->fd.saberAnimLevel == SS_STAFF ) ) {
 			anim = PM_GetSaberStance();
 		}
 
@@ -4773,7 +4885,18 @@ void PM_SetSaberMove(short newMove)
 			}
 		}
 
-		PM_SetAnim(parts, anim, setflags);
+		// A crouch release during a low cut must not play the upper-body
+		// recovery on the legs. The two special spins have real foot turns.
+		if ( pm->animations && BG_AnimForgeSet( pm->rootMotion ) && !( pm->ps->eFlags & EF_ROTS_COMBAT ) &&
+		     !pm->ps->stats[STAT_RACEMODE] ) {
+			if ( anim >= BOTH_AF2_LOW_START && anim <= BOTH_AF7_AIR_GUARD )
+				parts = SETANIM_TORSO;
+			else if ( ( newMove == LS_SPINATTACK_DUAL || newMove == LS_SPINATTACK ) && anim >= 0 &&
+			          anim < MAX_ANIMATIONS && bgAllAnims[0].anims &&
+			          pm->animations[anim].firstFrame != bgAllAnims[0].anims[anim].firstFrame )
+				parts = SETANIM_BOTH;
+		}
+		PM_SetAnim( parts, anim, setflags );
 		if (parts != SETANIM_LEGS &&
 			(pm->ps->legsAnim == BOTH_ARIAL_LEFT ||
 			pm->ps->legsAnim == BOTH_ARIAL_RIGHT))

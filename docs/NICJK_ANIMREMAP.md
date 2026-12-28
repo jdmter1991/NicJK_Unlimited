@@ -22,11 +22,11 @@ models/players/_humanoid_vader/    MovieDuels' Vader, _humanoid_luke, _humanoid_
 models/players/_humanoid_<body>/   a SWTOR body type retargeted to the JA skeleton     (Durasteel Studio)
 ```
 
-Nothing in the engine knows these names. A model is given a humanoid with one line in
-`per-model-anims-config.cfg`:
+Assign a humanoid in `per-model-anims-config.cfg` using the model folder name.
 
 ```
 skeleton  MODEL  models/players/_humanoid_vader/_humanoid
+skeleton  MODEL  models/players/rots_humanoid_SET/_humanoid  skin SKIN
 ```
 
 - `MODEL` is the model's folder name, or `name*` for every model whose name starts with it. An exact name wins
@@ -36,11 +36,24 @@ skeleton  MODEL  models/players/_humanoid_vader/_humanoid
   (`MODEL FROM TO [fit|free|timing]`) and `animset` lines still apply on top, when the animset's GLA is that one.
 - Each humanoid in use has its own table (up to 112 at once); models that share one share its table. Adding a
   humanoid is adding a folder and a line: no engine change.
-- A model has one skeleton file, so it is on one humanoid: it cannot mix frames of two (a MovieDuels humanoid and
-  NicJK's custom frames), and the choice is per model, not per skin.
+- Use the second form for one skin of an integrated ROTS humanoid. Replace `SET` with the moveset name
+  and `SKIN` with the skin name. Omit `skin SKIN` to apply the moveset to all skins. A model shares a
+  single GLA. Other skins use the original JA frames at the start of that file. This cannot select two
+  different skeleton files for skins of one model.
 - If the GLA is missing (the pk3 is not installed), the line is passed over with a yellow note and the model
   keeps the skeleton its model file names, normally the stock humanoid. A GLA with other bones is refused the
   same way.
+
+### ROTS movesets on the JA skeleton
+
+The `rots_humanoid_` folders in the standard archive carry timing markers for the selected moves.
+The optional `_body` variants fit the original proportions of Yoda and Grievous. Use the regular
+folders for JA-sized models. Explicit model remaps can override the packaged defaults.
+
+Desann and Tavion keep their JA ready stances. All sets use JA Staff, and only Serra and Grievous
+use custom Dual moves. Runs stay on JA except for Yoda, Serra and Grievous. Directional flips play
+as full-body moves. If a separate torso attack starts in midair, the legs switch to an upright
+airborne pose so a partial flip cannot twist the character. Jump physics still come from JA.
 
 `zz_md_humanoids.pk3` is built from MovieDuels' MD_Assets2.pk3 with `tools/animremap/build_md_humanoids.py`
 (MovieDuels' own `_humanoid` folder is left out: it would replace the stock one).
@@ -138,8 +151,8 @@ would hide the user's loose file.
 * Only the humanoid skeleton (`_humanoid`) and real clients (players and bots)
   are remapped; NPCs and custom skeletons keep their animations.
 * Facial (head) animations and death ragdoll setup use the original table.
-* Up to 64 different model/skin combinations with remaps at once (48 with tables
-  in use); more fall back to normal animations with a console warning.
+* Up to 64 different model/skin combinations with remaps at once, each with a visual
+  table and an optional movement table. Additional combinations fall back to normal animations with a console warning.
 * `fit` rounds the per-frame time to whole milliseconds, so the shown length can
   differ from the original by a few ms (the log shows the shown length); the
   gameplay timer is untouched.

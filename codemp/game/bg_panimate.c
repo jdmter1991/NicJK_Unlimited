@@ -174,6 +174,8 @@ qboolean BG_InSpecialJump( int anim )
 
 qboolean BG_InSaberStandAnim( int anim )
 {
+	if ( anim >= BOTH_AF1_LOW_GUARD && anim <= BOTH_AF7_AIR_GUARD )
+		return qtrue;
 	switch ( (anim) )
 	{
 	case BOTH_SABERFAST_STANCE:
@@ -3310,6 +3312,7 @@ void PM_SetTorsoAnimTimer(int time )
 
 void BG_SaberStartTransAnim( int clientNum, int saberAnimLevel, int weapon, int anim, float *animSpeed, int broken )
 {
+	anim = BG_AnimForgeBase( anim );
 	if (JK2SABER())
 	{ // JK2 1.02 saber system (mv bg_panimate.c:BG_SaberStartTransAnim): only the transition speed, and
 	  // in 1.02 it only reaches the server's ghoul2 torso (mv w_saber.c:3879). The pmove timer ignores it

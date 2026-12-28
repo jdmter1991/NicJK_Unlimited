@@ -23,6 +23,7 @@ on:
 
 jobs:
   msvc:
+    if: "!startsWith(github.ref, 'refs/tags/nicjk-data-')"
     name: Windows ${{ matrix.arch }} ${{ matrix.build_type }} (${{ matrix.portable }}${{ matrix.sanitizer == 'AddressSanitizer' && ', AddressSanitizer' || '' }})
     runs-on: windows-2022
     strategy:
@@ -156,6 +157,7 @@ jobs:
           if-no-files-found: error
 
   ubuntu:
+    if: "!startsWith(github.ref, 'refs/tags/nicjk-data-')"
     name: Ubuntu ${{ matrix.arch }} ${{ matrix.build_type }} (${{ matrix.portable }})
     runs-on: ubuntu-22.04
     strategy:

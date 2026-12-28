@@ -3767,6 +3767,9 @@ void G_UpdateClientAnims(gentity_t *self, float animSpeedScale)
 
 	torsoAnim = (self->client->ps.torsoAnim);
 	legsAnim = (self->client->ps.legsAnim);
+	if ( legsAnim != torsoAnim && self->client->ps.weapon == WP_SABER &&
+	     !( self->client->ps.eFlags & ( EF_ROTS_COMBAT | EF_DEAD ) ) && !self->client->ps.m_iVehicleNum )
+		legsAnim = BG_AnimForgeLegsForPose( G_AnimRemap_RootMotion( self ), legsAnim, torsoAnim );
 
 	if (self->client->ps.saberLockFrame)
 	{

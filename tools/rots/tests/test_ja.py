@@ -395,6 +395,44 @@ class Matching(unittest.TestCase):
 class Profiles(unittest.TestCase):
     KEYS = {'clip', 'from', 'to', 'loop', 'back', 'free', 'speed', 'lifted', 'physics', 'way', 'steps', 'why'}
 
+    def test_ja_run_defaults_leave_the_source_library_and_other_slots_intact(self):
+        exceptions = {'yoda', 'yoda_people', 'serra', 'serra_people', 'grievous'}
+        self.assertLessEqual(exceptions, set(ja.MOVES['sets']))
+        for profile, plan in ja.MOVES['sets'].items():
+            with self.subTest(profile=profile):
+                before = dict(plan['moves'])
+                chosen = ja.default_moves(profile, plan['moves'])
+                runs = {k for k in before if k.startswith('BOTH_RUN')}
+                guarded = {'BOTH_SABERDESANN_STANCE', 'BOTH_SABERTAVION_STANCE', 'BOTH_SABERSTAFF_STANCE'}
+                if profile not in ('serra', 'serra_people', 'grievous'):
+                    guarded.add('BOTH_SABERDUAL_STANCE')
+                if profile in exceptions:
+                    self.assertIn('BOTH_RUN2', runs)
+                else:
+                    guarded.update(runs)
+                self.assertEqual(chosen, {k: v for k, v in before.items() if k not in guarded})
+                self.assertEqual(plan['moves'], before)
+
+    def test_keep_stock_guards_without_losing_attacks_or_jumps(self):
+        protected = ('BOTH_SABERDESANN_STANCE', 'BOTH_SABERTAVION_STANCE', 'BOTH_SABERSTAFF_STANCE')
+        dual = 'BOTH_SABERDUAL_STANCE'
+        other = ('BOTH_SABERFAST_STANCE', 'BOTH_A4_T__B_', 'BOTH_A5_TR_BL', 'BOTH_JUMP1',
+                 'BOTH_FLIP_L', 'BOTH_FLIP_BACK1', 'BOTH_FORCELANDBACK1', 'BOTH_SABERSTAFF_SPIN')
+        example = {slot: object() for slot in protected + (dual,) + other}
+        for profile in ('vader', 'padawan', 'serra', 'grievous_k', 'yoda'):
+            with self.subTest(profile=profile):
+                selected = ja.default_moves(profile, example)
+                self.assertFalse(set(protected).intersection(selected))
+                self.assertEqual(dual in selected, profile in ('serra', 'grievous_k'))
+                self.assertTrue(all(selected[k] is example[k] for k in other))
+                self.assertEqual(len(example), len(other) + 4)
+
+    def test_a_borrowed_run_does_not_change_the_profile(self):
+        samples = dict(BOTH_RUN1='serra_nav_run', BOTH_RUN_DUAL='serra_nav_run',
+                       BOTH_RUNBACK2='yoda_nav_stalkb', BOTH_WALK2='walk', BOTH_WALL_RUN_LEFT='wall')
+        self.assertEqual(ja.default_moves('padawan', samples),
+                         dict(BOTH_WALK2='walk', BOTH_WALL_RUN_LEFT='wall'))
+
     def test_every_choice_is_complete(self):
         for name, plan in ja.MOVES['sets'].items():
             for move, entry in plan['moves'].items():

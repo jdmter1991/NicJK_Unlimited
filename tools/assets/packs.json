@@ -1,0 +1,13 @@
+{
+  "tag": "nicjk-data-20261229",
+  "files": {
+    "zz_swtorfx_all.pk3": {
+      "bytes": 399357559,
+      "sha256": "4bbc77fb7ab047028d3cddf1924f70f468e99b2924a37d94ba89c659f4095999"
+    },
+    "zz_nicjk_rots_humanoids.pk3": {
+      "bytes": 232673800,
+      "sha256": "90074901d02c0428bea99a024276136a12b31115540470d28f175023fe36cb4a"
+    }
+  }
+}

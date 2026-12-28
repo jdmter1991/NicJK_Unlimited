@@ -13,7 +13,7 @@ What this fork adds on top of TaystJK:
 - **Faster collision on huge maps**, with built-in server and bot profiling to find what costs time.
 - **A reworked bot AI** that fights with every saber move, uses the Force by the game's own rules, finds its way on maps without bot routes, and plays objectives.
 - **The fighters of Revenge of the Sith**: 22 characters with the original skeletons, animations and saber combat of the Xbox game, for players, bots and NPCs, beside Jedi Academy's own combat. *Needs your own copy of that game.*
-- **Expanded Force powers with SWTOR's own effects**: powers with a wheel, quick slots and keys of their own, for players, bots and NPCs, off by default. *Needs your own installation of The Old Republic.*
+- **Expanded Force powers with SWTOR's own effects**: powers with a wheel, quick slots and keys of their own, for players, bots and NPCs, off by default. The standard build includes the effects and sounds.
 
 See [docs/NICJK.md](docs/NICJK.md) for the details and measurements, and [docs/NICJK_BOTS.md](docs/NICJK_BOTS.md) for the bot settings.
 
@@ -42,19 +42,15 @@ The programs are `nicjk` (client) and `nicjkded` (dedicated server), settings ar
 
 Large showcase maps are published as separate, optional PK3 downloads next to the builds, not inside them. Put a map's PK3 in your `base` or `nicjk` folder to use it.
 
-## Revenge of the Sith and The Old Republic: you need your own copies
+## Multiplayer content
 
-NicJK is complete without these two games. Two groups of options need parts of them, and **NicJK does not contain or offer these parts**: no model, animation, texture, effect, sound or icon of either game is in this repository or in the releases. You make the packages on your own computer, from your own copies.
+Install `japro-assets.pk3` in `GameData/nicjk` with the matching client and server modules. The standard build combines the base NicJK files, SWTOR visual effects and audio, and 14 ROTS movesets for the Jedi Academy skeleton. The [data release](https://github.com/jdmter1991/NicJK_Unlimited/releases/tag/nicjk-data-20261229) offers the combined archive and its two add-ons separately. Use the combined archive on its own. Back up older separate copies of `zz_swtorfx_all.pk3`, sound patches and `zz_nicjk_rots_humanoids.pk3` outside the game directory to prevent overrides.
 
-| You have | The pack builder makes | Which opens |
-| --- | --- | --- |
-| *Star Wars Episode III: Revenge of the Sith* for the **Xbox**, American version: the disc image (`.iso`) or the folder with its files | `zz_rots_anims.pk3`, `zz_rots_models.pk3`, `zz_rots_humanoids.pk3` | Options > Sabers > Episode III, the ROTS characters, and the ROTS moves for Jedi Academy's skeleton |
-| *Star Wars: The Old Republic*, installed (Steam or its own launcher) | `zz_swtorfx_all.pk3` | Options > Force: the expanded powers with their effects, sounds, icons and animations |
-| Both | All four | Everything |
+Choose movesets in [JA_AnimForge](https://github.com/jdmter1991/JA_AnimForge) or assign them in [per-model-anims-config.cfg](docs/NICJK_ANIMREMAP.md). These animations use JA combat. The original Episode III fighter mode uses different skeletons and needs its own local packages. Keep `zz_rots_anims.pk3`, `zz_rots_models.pk3` and `zz_rots_humanoids.pk3` if you use that mode. Keep any MD packages referenced by other models.
 
-**As long as a package is missing, its options are grey**, in the game and in [JA_ServerForge](https://github.com/jdmter1991/JA_ServerForge), and the page says what to do.
+### Making local packages
 
-### Making the packages
+The pack builder reads the American Xbox disc image or extracted game files for *Revenge of the Sith*. It can also rebuild the SWTOR bank from your own installation for a custom build. Skip that step when using the integrated archive.
 
 1. Install [Python](https://www.python.org/downloads/) 3.9 or newer, with "Add python.exe to PATH" ticked.
 2. Open `GameData/nicjk/tools` and double-click `NicJK_Pack_Builder.bat`. It needs a few free parts of Python (numpy, Pillow and, before Python 3.14, zstandard) and asks before it installs them.
@@ -63,7 +59,7 @@ NicJK is complete without these two games. Two groups of options need parts of t
 
 On a PC with 8 logical processors and 16 GB of memory it took 17 minutes for Revenge of the Sith and 6 more for The Old Republic. It needs about 6 GB of free space while it works, and the finished packages take about 670 MB. The games are only read, never changed. On Linux and macOS: `python3 nicjk_packs.py --rots PLACE --swtor FOLDER`.
 
-For a server with the Revenge of the Sith fighters, the server and its players need the same packages, and everybody makes them from a copy of their own. **Do not upload the packages or pass them on: they contain parts of the two games.** How NicJK reads the games is described in [docs/rots](docs/rots/README.md) and [docs/swtorfx.md](docs/swtorfx.md).
+Use matching native fighter packages on the server and all clients. Keep locally generated packages private. How NicJK reads the games is described in [docs/rots](docs/rots/README.md) and [docs/swtorfx.md](docs/swtorfx.md).
 
 ## Documentation
 
@@ -93,6 +89,8 @@ The project uses CMake, exactly as TaystJK does. On Windows with Visual Studio 2
 cmake -S . -B build -A x64 -DBuildPortableVersion=ON
 cmake --build build --config Release
 ```
+
+The default assets target needs Python 3.9 or newer. It downloads the two pinned add-ons once and checks their sizes and SHA-256 digests against [packs.json](tools/assets/packs.json). For an offline build, put both add-ons in one folder and pass `-DNICJK_CONTENT_DIR=/path/to/folder -DNICJK_DOWNLOAD_CONTENT=OFF` when configuring CMake. For a smaller development build with only the files in the source tree, pass `-DNICJK_FULL_ASSETS=OFF`.
 
 The TaystJK [compilation guide](https://taysta.github.io/TaystJK/development/compiling/) covers the other platforms and the build options.
 

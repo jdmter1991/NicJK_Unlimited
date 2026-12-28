@@ -415,10 +415,27 @@ def pictures(name, line):
     return max(int(round(seconds * FLOW)) + 1, 3)
 
 
+def default_moves(profile, choices):
+    """Select JA replacements without removing source clips from the picker."""
+    own_run = profile in ('yoda', 'yoda_k', 'yoda_people', 'serra', 'serra_people', 'grievous', 'grievous_k')
+    own_dual = profile in ('serra', 'serra_people', 'grievous', 'grievous_k')
+
+    def replace(slot):
+        if slot in ('BOTH_SABERDESANN_STANCE', 'BOTH_SABERTAVION_STANCE', 'BOTH_SABERSTAFF_STANCE'):
+            return False
+        if slot == 'BOTH_SABERDUAL_STANCE':
+            return own_dual
+        if slot.startswith('BOTH_RUN'):
+            return own_run
+        return True
+
+    return {slot: choice for slot, choice in choices.items() if replace(slot)}
+
+
 def build_set(fighter, write, progress=print):
     """Writes the skeleton set. Returns {name: (entry, clip, first, end)}, places of the clips and lines for the report."""
     text = fighter.base.text(HUMANOID + 'animation.cfg')
-    stock, moves = read_animations(text), fighter.moves()
+    stock, moves = read_animations(text), default_moves(fighter.name, fighter.moves())
     packed, places, at = [fighter.stock()], {}, len(fighter.humanoid.file.packed)
     if fighter.cape:
         progress('%s: the cape in the frames of Jedi Academy' % fighter.name)
@@ -536,9 +553,8 @@ def build_set(fighter, write, progress=print):
     pelvis = fighter.humanoid.number['pelvis']
     hips = np.concatenate([fighter.unpacked(some[i:i + 4000])[:, pelvis, :, :3] for some in packed for i in range(0, len(some), 4000)])
     looks = ja_root.looks(hips)
-    replaced = fighter.moves()
     spins = [name for name, (first, count, _, _) in read_animations('\n'.join(lines)).items()
-             if name in replaced and re.match(r'BOTH_[ASRT][1-7]_', name) and ja_root.spun(looks[first:first + max(count, 1)])]
+             if name in moves and re.match(r'BOTH_[ASRT][1-7]_', name) and ja_root.spun(looks[first:first + max(count, 1)])]
     write(folder + '/rootmotion.cfg', ja_root.table(ways, 'yoda' in fighter.name, spins).encode())
     write(folder + '/hips.cfg', ja_root.hips(hips).encode())
     write(folder + '/rootway.txt', ja_root.side_file([(name, c.kind, c.ground, c.air) for name, _, c in listed if not c.low]).encode())

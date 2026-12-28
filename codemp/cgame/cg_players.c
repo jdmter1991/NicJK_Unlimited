@@ -3627,21 +3627,22 @@ void CG_PlayerAnimEvents( int animFileIndex, int eventFileIndex, qboolean torso,
 // skeleton's frames, so its sounds and footsteps are that skeleton's animevents.cfg - keyed to its frames. Its
 // Ghoul2 instance names the standard humanoid (the skeleton is applied where it is drawn), so the events looked up
 // from the instance were the humanoid's, whose keyframes never came round: no footsteps, no swing sounds.
-// -1: none (the usual events). Cached per client by model name.
+// -1: none (the usual events). Cached per client by model and skin.
 static int CG_OwnSkeletonEvents( int clientNum )
 {
-	static char cachedModel[MAX_CLIENTS][MAX_QPATH];
+	static char cachedModel[MAX_CLIENTS][MAX_QPATH * 2];
 	static int cachedEvt[MAX_CLIENTS];
 	clientInfo_t *ci = &cgs.clientinfo[clientNum];
-	char gla[MAX_QPATH];
+	char gla[MAX_QPATH], modelSkin[MAX_QPATH * 2];
 
 	if ( !ci->infoValid || !ci->modelName[0] )
 		return -1;
-	if ( cachedModel[clientNum][0] && !Q_stricmp( cachedModel[clientNum], ci->modelName ) )
+	Com_sprintf( modelSkin, sizeof( modelSkin ), "%s/%s", ci->modelName, ci->skinName );
+	if ( cachedModel[clientNum][0] && !Q_stricmp( cachedModel[clientNum], modelSkin ) )
 		return cachedEvt[clientNum];
-	Q_strncpyz( cachedModel[clientNum], ci->modelName, sizeof( cachedModel[clientNum] ) );
+	Q_strncpyz( cachedModel[clientNum], modelSkin, sizeof( cachedModel[clientNum] ) );
 	cachedEvt[clientNum] = -1;
-	if ( BG_AnimRemap_ModelSkeletonGLA( ci->modelName, gla, sizeof( gla ) ) )
+	if ( BG_AnimRemap_ModelSkeletonGLA( modelSkin, gla, sizeof( gla ) ) )
 	{
 		const int slot = BG_AnimRemap_OwnSkeletonSlot( gla );
 		char *slash = Q_strrchr( gla, '/' );
@@ -3781,17 +3782,30 @@ static const bgRootSet_t *CG_RootSet( const centity_t *cent, const clientInfo_t 
 		: cent->currentState.number < MAX_CLIENTS ? BG_RootMotion_ClientSet( cent->currentState.number, ci->rotsModel ) : NULL;
 }
 
+static qboolean CG_AnimForgeStroke( int anim ) {
+	return CG_StrokeAnim( anim ) || ( anim >= BOTH_AF1_B_BR && anim <= BOTH_AF5_LOW_TO_REPEAT ) ||
+	       anim == BOTH_FORCELEAP2_T__B_;
+}
 static qboolean CG_FlowsOn( centity_t *cent, clientInfo_t *ci, const lerpFrame_t *lf, int newAnimation, qboolean torsoOnly ) {
 	const animation_t	*old = lf->animation;
 	const bgRootSet_t	*set;
 	float				at = 0.0f;
 
-	if ( !old || old->numFrames < 2 || lf->animationNumber == newAnimation || !cent->ghoul2
-		|| !CG_StrokeAnim( lf->animationNumber ) || !CG_StrokeAnim( newAnimation ) )
+	if ( !old || old->numFrames < 2 || lf->animationNumber == newAnimation || !cent->ghoul2 ||
+	     !CG_AnimForgeStroke( lf->animationNumber ) || !CG_AnimForgeStroke( newAnimation ) )
 		return qfalse;
 	set = CG_RootSet( cent, ci );
-	if ( !BG_RootMotion_Joined( set )
-		|| !trap->G2API_GetBoneFrame( cent->ghoul2, torsoOnly ? BG_TorsoBone( cent->localAnimIndex ) : "model_root", cg.time, &at, NULL, 0 ) )
+	if ( BG_AnimForgeSet( set ) && bgAllAnims[0].anims && lf->animationNumber >= 0 &&
+	     lf->animationNumber < MAX_ANIMATIONS &&
+	     old->firstFrame != bgAllAnims[0].anims[lf->animationNumber].firstFrame ) {
+		if ( !trap->G2API_GetBoneFrame( cent->ghoul2, torsoOnly ? BG_TorsoBone( cent->localAnimIndex ) : "model_root",
+		                                cg.time, &at, NULL, 0 ) )
+			return qfalse;
+		return at >= old->firstFrame + old->numFrames - 4 && at <= old->firstFrame + old->numFrames;
+	}
+	if ( !BG_RootMotion_Joined( set ) ||
+	     !trap->G2API_GetBoneFrame( cent->ghoul2, torsoOnly ? BG_TorsoBone( cent->localAnimIndex ) : "model_root",
+	                                cg.time, &at, NULL, 0 ) )
 		return qfalse;
 	return old->frameLerp > 0 && at >= old->firstFrame + old->numFrames - 3 && at <= old->firstFrame + old->numFrames;	// he was through with it
 }
@@ -3991,6 +4005,22 @@ static void CG_SetLerpFrameAnimation( centity_t *cent, clientInfo_t *ci, lerpFra
 			}
 		}
 
+		// The source clip already contains its entry. Do not mix
+		// a second, 200 ms frozen guard across its first active key.
+		if ( oldAnim >= 0 && BG_AnimForgeSet( CG_RootSet( cent, ci ) ) ) {
+			const qboolean low = newAnimation >= BOTH_AF2_LOW_START && newAnimation <= BOTH_AF5_LOW_TO_REPEAT;
+			const qboolean lowGuard = newAnimation >= BOTH_AF1_LOW_GUARD && newAnimation <= BOTH_AF7_LOW_GUARD;
+			if ( low && ( ( oldAnim >= BOTH_AF2_LOW_START && oldAnim <= BOTH_AF7_LOW_GUARD ) ) )
+				blendTime = 24;
+			else if ( lowGuard && oldAnim >= BOTH_AF2_LOW_START && oldAnim <= BOTH_AF5_LOW_TO_REPEAT )
+				blendTime = 36;
+			else if ( ( BG_InKataAnim( newAnimation ) || newAnimation == BOTH_SPINATTACK6 ||
+			            newAnimation == BOTH_SPINATTACK7 || newAnimation == BOTH_LUNGE2_B__T_ ||
+			            newAnimation == BOTH_FORCELEAP2_T__B_ || newAnimation == BOTH_JUMPATTACK6 ||
+			            newAnimation == BOTH_BUTTERFLY_FL1 || newAnimation == BOTH_BUTTERFLY_FR1 ) &&
+			          blendTime > 66 )
+				blendTime = 66;
+		}
 		if ( flowsOn && CG_SamePose( oldAnim, newAnimation ) )
 			flags &= ~BONE_ANIM_BLEND;	// the blend holds the old picture and fades it out: he would stand still for a moment
 		else if ( flowsOn && blendTime > JOINED_BLEND )
@@ -4433,6 +4463,11 @@ static float CG_NamedAnimPace( centity_t *cent, int anim )
 
 static void CG_RunLerpFrame( centity_t *cent, clientInfo_t *ci, lerpFrame_t *lf, qboolean flipState, int newAnimation, float speedScale, qboolean torsoOnly)
 {
+	if ( !torsoOnly && newAnimation == cent->currentState.legsAnim && newAnimation != cent->currentState.torsoAnim &&
+	     cent->currentState.weapon == WP_SABER && !( cent->currentState.eFlags & ( EF_ROTS_COMBAT | EF_DEAD ) ) &&
+	     !cent->currentState.m_iVehicleNum )
+		newAnimation = BG_AnimForgeLegsForPose( CG_RootSet( cent, ci ), newAnimation, cent->currentState.torsoAnim );
+
 	{	// NicJK: paced to its speed - and kept at the pace it plays while the new one is near it: each change sets the
 		// animation again (from the frame it is on), its speed wobbling round a step set it again and again - a stutter
 		float pace = CG_NamedAnimPace( cent, newAnimation );

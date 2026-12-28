@@ -482,6 +482,55 @@ QINLINE int PM_GetMovePhysics(void)
 	return MV_JKA;
 }
 
+/* Equipped pose during a regular jump. The jump and landing
+ * use the leg track. Attack selection and movement are unchanged. */
+static qboolean PM_AnimForgeJumpTrack( int anim ) {
+	switch ( anim ) {
+	case BOTH_FORCEJUMP1:
+	case BOTH_FORCEJUMPBACK1:
+	case BOTH_FORCEJUMPLEFT1:
+	case BOTH_FORCEJUMPRIGHT1:
+	case BOTH_FORCEINAIR1:
+	case BOTH_FORCEINAIRBACK1:
+	case BOTH_FORCEINAIRLEFT1:
+	case BOTH_FORCEINAIRRIGHT1:
+	case BOTH_JUMP1:
+	case BOTH_JUMPBACK1:
+	case BOTH_JUMPLEFT1:
+	case BOTH_JUMPRIGHT1:
+	case BOTH_INAIR1:
+	case BOTH_INAIRBACK1:
+	case BOTH_INAIRLEFT1:
+	case BOTH_INAIRRIGHT1:
+		return qtrue;
+	default:
+		return qfalse;
+	}
+}
+
+static int PM_AnimForgeAirGuard( void ) {
+	const playerState_t *ps = pm->ps;
+	int anim;
+
+	const qboolean inFlight = ps->groundEntityNum == ENTITYNUM_NONE && PM_AnimForgeJumpTrack( ps->legsAnim );
+	const qboolean settling =
+	    ps->groundEntityNum != ENTITYNUM_NONE &&
+	    ( ps->legsAnim == BOTH_FORCELAND1 || ps->legsAnim == BOTH_FORCELANDBACK1 ||
+	      ps->legsAnim == BOTH_FORCELANDLEFT1 || ps->legsAnim == BOTH_FORCELANDRIGHT1 || ps->legsAnim == BOTH_LAND1 ||
+	      ps->legsAnim == BOTH_LANDBACK1 || ps->legsAnim == BOTH_LANDLEFT1 || ps->legsAnim == BOTH_LANDRIGHT1 );
+	if ( ps->weapon != WP_SABER || ( !inFlight && !settling ) || !pm->animations ||
+	     !BG_AnimForgeSet( pm->rootMotion ) || JK2SWINGS( pm->ps ) || ps->saberInFlight || ps->saberHolstered ||
+	     ps->m_iVehicleNum || ( ps->eFlags & ( EF_ROTS_COMBAT | EF_DEAD ) ) || ps->stats[STAT_RACEMODE] )
+		return -1;
+	if ( ps->fd.saberAnimLevel == SS_DUAL )
+		anim = BOTH_AF6_AIR_GUARD;
+	else if ( ps->fd.saberAnimLevel == SS_STAFF )
+		anim = BOTH_AF7_AIR_GUARD;
+	else
+		return -1;
+	return pm->animations[anim].numFrames > 1 ? anim : -1;
+}
+
 int PM_GetSaberStance(void)
 {
 	int anim = BOTH_STAND2;
@@ -518,10 +567,22 @@ int PM_GetSaberStance(void)
 		return saber2->readyAnim;
 	}
 
-	if ( saber1
-		&& saber2
-		&& !pm->ps->saberHolstered )
-	{//dual sabers, both on
+	{
+		const int jumpGuard = PM_AnimForgeAirGuard();
+		if ( jumpGuard >= 0 )
+			return jumpGuard;
+	}
+
+	// The new guard is torso-only. JA still owns the crouch idle, walk and rise.
+	if ( pm->animations && BG_AnimForgeSet( pm->rootMotion ) && !JK2SWINGS( pm->ps ) &&
+	     ( pm->ps->pm_flags & PMF_DUCKED ) && pm->ps->groundEntityNum != ENTITYNUM_NONE &&
+	     !( pm->ps->eFlags & EF_ROTS_COMBAT ) && !pm->ps->m_iVehicleNum && pm->ps->fd.saberAnimLevel >= SS_FAST &&
+	     pm->ps->fd.saberAnimLevel <= SS_STAFF && !pm->ps->stats[STAT_RACEMODE] && !pm->ps->saberInFlight ) {
+		const int low = BOTH_AF1_LOW_GUARD + pm->ps->fd.saberAnimLevel - SS_FAST;
+		if ( pm->animations[low].numFrames > 1 )
+			return low;
+	}
+	if ( saber1 && saber2 && !pm->ps->saberHolstered ) { //dual sabers, both on
 		return BOTH_SABERDUAL_STANCE;
 	}
 
@@ -13747,16 +13808,95 @@ static float BG_G2LegsTurn( void *ghoul2, const entityState_t *cent, int time, f
 	float				legs = 0.0f, torso = 0.0f, speed;
 	int					start, end, flags;
 
+	// An ordinary saber start, cut or recovery can continue over a regular
+	// jump. Follow the authored hips without replacing the leg track.
+	// Keep launch specials, spins, wall moves and full-body moves separate.
+	const qboolean airborne = ( cent->groundEntityNum == ENTITYNUM_NONE );
+	if ( airborne &&
+	     ( !BG_AnimForgeSet( set ) || !PM_AnimForgeJumpTrack( cent->legsAnim ) || ( cent->eFlags & EF_ROTS_COMBAT ) ||
+	       cent->m_iVehicleNum || cent->weapon != WP_SABER || cent->torsoAnim < BOTH_A1_T__B_ ||
+	       cent->torsoAnim >= BOTH_A1_T__B_ + 7 * SABER_ANIM_GROUP_SIZE ||
+	       ( cent->torsoAnim - BOTH_A1_T__B_ ) % SABER_ANIM_GROUP_SIZE > BOTH_R1_TR_S1 - BOTH_A1_T__B_ ||
+	       BG_SpinningSaberAnim( cent->torsoAnim ) ) ) {
+		hipsSet = NULL;
+		return 0.0f;
+	}
 	hipsSet = NULL;
 	// The legs can finish a JA cartwheel after touchdown while the torso
 	// has already returned to guard. A locomotion turn here swings the
 	// saber again during recovery, outside the intended attack path.
-	if ( !set || cent->legsAnim == cent->torsoAnim || ( cent->eFlags & EF_DEAD ) || cent->groundEntityNum == ENTITYNUM_NONE
-		|| BG_InSpecialJump( cent->legsAnim ) || BG_InSpecialJump( cent->torsoAnim )
-		|| !trap->G2API_GetBoneAnim( ghoul2, "model_root", time, &legs, &start, &end, &flags, &speed, NULL, 0 )
-		|| !trap->G2API_GetBoneAnim( ghoul2, "lower_lumbar", time, &torso, &start, &end, &flags, &speed, NULL, 0 ) )
+	if ( !set || cent->legsAnim == cent->torsoAnim || ( cent->eFlags & EF_DEAD ) ||
+	     BG_InSpecialJump( cent->legsAnim ) || BG_InSpecialJump( cent->torsoAnim ) ||
+	     !trap->G2API_GetBoneAnim( ghoul2, "model_root", time, &legs, &start, &end, &flags, &speed, NULL, 0 ) ||
+	     !trap->G2API_GetBoneAnim( ghoul2, "lower_lumbar", time, &torso, &start, &end, &flags, &speed, NULL, 0 ) )
 		return 0.0f;
+	if ( airborne )
+		return BG_AnimForgeJumpTurn( set, legs, torso, turned );
+	// A real base JA ready pose over a JA crouch is already aligned.
+	// The retargeted clips use a different frame range, even on the
+	// same animation enum. Preserve their authored hip corrections.
+	if ( bgAllAnims[0].anims && BG_AnimForgeSet( set ) && cent->legsAnim == BOTH_CROUCH1IDLE &&
+	     ( cent->torsoAnim == BOTH_SABERDUAL_STANCE || cent->torsoAnim == BOTH_SABERSTAFF_STANCE ) &&
+	     cent->weapon == WP_SABER && !( cent->eFlags & EF_ROTS_COMBAT ) ) {
+		const animation_t *base = &bgAllAnims[0].anims[cent->torsoAnim];
+		if ( torso >= (float)base->firstFrame - 0.01f && torso < (float)( base->firstFrame + base->numFrames ) )
+			return 0.0f;
+	}
 	return BG_RootMotion_LegsTurn( set, legs, torso, turned );
+}
+
+// Extended skeletons only. Save the offset relative to the
+// view yaw, so fast mouse input is never delayed. The server used to start
+// with zero yaw offset each pass. Time samples are per physical model.
+typedef struct {
+	const void *g2;
+	const bgRootSet_t *set;
+	float offset;
+	int stamp, until, teleport;
+} flightYaw_t;
+
+static void BG_AnimForgeFlightHeading( const bgRootSet_t *set, const void *g2, const entityState_t *cent, int now,
+                                       float goal, float view, float *angle ) {
+	static flightYaw_t states[MAX_CLIENTS];
+	flightYaw_t *state;
+	int dt;
+	qboolean continuous;
+	if ( cent->number < 0 || cent->number >= MAX_CLIENTS )
+		return;
+	state = &states[cent->number];
+	if ( !BG_AnimForgeSet( set ) || !g2 || cent->weapon != WP_SABER || cent->eFlags & ( EF_ROTS_COMBAT | EF_DEAD ) ||
+	     cent->m_iVehicleNum || cent->saberInFlight || cent->saberHolstered || cent->heldByClient ||
+	     cent->forceFrame || BG_SaberInSpecial( cent->saberMove ) || BG_InSpecialJump( cent->legsAnim ) ||
+	     BG_InSpecialJump( cent->torsoAnim ) || BG_InRoll2( (entityState_t *)cent ) ||
+	     BG_SpinningSaberAnim( cent->torsoAnim ) ) {
+		state->g2 = NULL;
+		return;
+	}
+	dt = now - state->stamp;
+	continuous = state->g2 == g2 && set == state->set && state->teleport == ( cent->eFlags & EF_TELEPORT_BIT ) &&
+	             dt >= 0 && dt <= 160;
+	if ( !continuous )
+		state->until = 0;
+	if ( PM_AnimForgeJumpTrack( cent->legsAnim ) || cent->legsAnim == BOTH_LAND1 ||
+	     cent->legsAnim == BOTH_LANDBACK1 || cent->legsAnim == BOTH_LANDLEFT1 || cent->legsAnim == BOTH_LANDRIGHT1 )
+		state->until = now + 145;
+	if ( continuous && now <= state->until ) {
+		const float target = AngleNormalize180( goal - view );
+		float delta = AngleNormalize180( target - state->offset );
+		float limit = 0.56f * dt;
+		if ( fabsf( delta ) < 18.0f )
+			delta *= Com_Clamp( 0.0f, 1.0f, dt / 26.0f );
+		if ( fabsf( delta ) > 0.05f )
+			delta = Com_Clamp( -limit, limit, delta );
+		if ( !dt )
+			delta = 0.0f;
+		*angle = AngleMod( view + state->offset + delta );
+	}
+	state->g2 = g2;
+	state->set = set;
+	state->stamp = now;
+	state->teleport = cent->eFlags & EF_TELEPORT_BIT;
+	state->offset = AngleNormalize180( *angle - view );
 }
 
 void BG_G2PlayerAngles(void *ghoul2, int motionBolt, entityState_t *cent, int time, vec3_t cent_lerpOrigin,
@@ -13767,6 +13907,8 @@ void BG_G2PlayerAngles(void *ghoul2, int motionBolt, entityState_t *cent, int ti
 					   entityState_t *emplaced, int *crazySmoothFactor)
 {
 	float				turnLegs;
+	const bgRootSet_t *flightHips = hipsSet;
+	entityState_t       splitPose;
 	int					adddir = 0;
 	static int			dir;
 	static int			i;
@@ -13787,6 +13929,17 @@ void BG_G2PlayerAngles(void *ghoul2, int motionBolt, entityState_t *cent, int ti
 	static vec3_t		velPos, velAng;
 	static vec3_t		ulAngles, llAngles, viewAngles, angles, thoracicAngles = {0,0,0};
 	static vec3_t		headClampMinAngles = {-25,-55,-10}, headClampMaxAngles = {50,50,10};
+
+	// Match the legs actually posed by G_UpdateClientAnims and CG_RunLerpFrame.
+	if ( flightHips && cent->weapon == WP_SABER && !( cent->eFlags & ( EF_ROTS_COMBAT | EF_DEAD ) ) &&
+	     !cent->m_iVehicleNum && !cent->forceFrame ) {
+		const int posed = BG_AnimForgeLegsForPose( flightHips, cent->legsAnim, cent->torsoAnim );
+		if ( posed != cent->legsAnim ) {
+			splitPose = *cent;
+			splitPose.legsAnim = posed;
+			cent = &splitPose;
+		}
+	}
 
 	if ( cent->m_iVehicleNum || cent->forceFrame || BG_SaberLockBreakAnim(cent->legsAnim) || BG_SaberLockBreakAnim(cent->torsoAnim) )
 	{ //a vehicle or riding a vehicle - in either case we don't need to be in here
@@ -13986,6 +14139,7 @@ void BG_G2PlayerAngles(void *ghoul2, int motionBolt, entityState_t *cent, int ti
 	{
 		BG_SwingAngles( legsAngles[YAW], /*40*/0, 90, 0.65f, lYawAngle, lYawing, frametime );
 	}
+	BG_AnimForgeFlightHeading( flightHips, ghoul2, cent, time, legsAngles[YAW], headAngles[YAW], lYawAngle );
 	legsAngles[YAW] = *lYawAngle;
 
 	/*
@@ -14785,9 +14939,28 @@ extern qboolean BG_FighterUpdate(Vehicle_t *pVeh, const usercmd_t *pUcmd, vec3_t
 
 void PM_MoveForKata(usercmd_t *ucmd)
 {
-	if ( pm->ps->legsAnim == BOTH_A7_SOULCAL
-		&& pm->ps->saberMove == LS_STAFF_SOULCAL )
-	{//forward spinning staff attack
+	// A recorded chain has its own recovery. Ease the JA step through the
+	// middle of the stroke instead of firing stock fixed-time thrusts.
+	if ( pm->animations && BG_AnimForgeSet( pm->rootMotion ) && BG_InKataAnim( pm->ps->legsAnim ) &&
+	     BG_RootMotion_Whole( pm->rootMotion, pm->ps->legsAnim ) && pm->ps->torsoAnim == pm->ps->legsAnim &&
+	     !( pm->ps->eFlags & EF_ROTS_COMBAT ) ) {
+		const int id = pm->ps->legsAnim;
+		const animation_t *a = &pm->animations[id];
+		const float span = (float)a->numFrames * a->frameLerp;
+		const float phase = span > 0 ? Com_Clamp( 0, 1, 1 - pm->ps->legsTimer / span ) : 0;
+		const float v = Com_Clamp( 0, 1, ( phase - .1f ) / .72f );
+		const float bell = 4 * v * ( 1 - v );
+		if ( id != BOTH_A7_SOULCAL || !PM_CanRollFromSoulCal( pm->ps ) ) {
+			ucmd->upmove = ucmd->rightmove = 0;
+			ucmd->forwardmove = (signed char)( ( id == BOTH_A2_SPECIAL                            ? 64
+			                                     : id == BOTH_A3_SPECIAL || id == BOTH_A7_SOULCAL ? 45
+			                                                                                      : 0 ) *
+			                                   bell * bell );
+			return;
+		}
+	}
+	if ( pm->ps->legsAnim == BOTH_A7_SOULCAL &&
+	     pm->ps->saberMove == LS_STAFF_SOULCAL ) { //forward spinning staff attack
 		ucmd->upmove = 0;
 
 		if ( PM_CanRollFromSoulCal( pm->ps ) )
@@ -14826,9 +14999,7 @@ void PM_MoveForKata(usercmd_t *ucmd)
 				PM_AddEvent(EV_JUMP);
 			}
 		}
-	}
-	else if (pm->ps->legsAnim == BOTH_A2_SPECIAL)
-	{ //medium kata
+	} else if ( pm->ps->legsAnim == BOTH_A2_SPECIAL ) { //medium kata
 		pm->cmd.rightmove = 0;
 		pm->cmd.upmove = 0;
 		if (pm->ps->legsTimer < 2700 && pm->ps->legsTimer > 2300)
@@ -14843,9 +15014,7 @@ void PM_MoveForKata(usercmd_t *ucmd)
 		{
 			pm->cmd.forwardmove = 0;
 		}
-	}
-	else if (pm->ps->legsAnim == BOTH_A3_SPECIAL)
-	{ //strong kata
+	} else if ( pm->ps->legsAnim == BOTH_A3_SPECIAL ) { //strong kata
 		pm->cmd.rightmove = 0;
 		pm->cmd.upmove = 0;
 		if (pm->ps->legsTimer < 1700 && pm->ps->legsTimer > 1000)
@@ -14856,9 +15025,7 @@ void PM_MoveForKata(usercmd_t *ucmd)
 		{
 			pm->cmd.forwardmove = 0;
 		}
-	}
-	else
-	{
+	} else {
 		pm->cmd.forwardmove = 0;
 		pm->cmd.rightmove = 0;
 		pm->cmd.upmove = 0;
