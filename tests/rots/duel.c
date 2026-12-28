@@ -1528,6 +1528,61 @@ static void Check_Meets( rotsData_t *data, int cls ) {
 
 // Guard against speed jumps at a sparse/dense clip boundary and against
 // crossing into another clip on the last short interval of a 30 Hz export.
+// A copied idle direction is part of the predicted pose. An aim supplied
+// independently by the stick or by a scripted turn still has to be honored.
+static void Check_Heading( rotsData_t *data ) {
+	static const float cases[][2] = {
+		{3.98992f, -1.2854f}, {176.14413f, 175.19381f}, {-179.9f, 179.85f},
+		{179.85f, -179.9f}, {0.0f, -90.0f}, {-2.0f, 0.0f}
+	};
+	int		i, j, flags;
+	int		words[ROTS_WIRE_WORDS];
+
+	for ( i = 0; i < data->num[ROTSL_CLASSES]; i++ ) {
+		if ( !data->classes[i].playable ) {
+			continue;
+		}
+		Duel_Begin( data, &i, 1, 0.0f );
+		for ( j = 0; j < (int)ARRAY_LEN( cases ); j++ ) {
+			rotsSim_t	server = duel.bodies[0].fight.sim;
+
+			server.yaw = cases[j][1];
+			BG_RotsPack( data, &server, words );
+			for ( flags = 0; flags < 8; flags++ ) {
+				const float	was = cases[j][0];
+				rotsSim_t	local = server;
+
+				local.yaw = was;
+				local.stickYaw = flags & 1 ? 76.0f : was;
+				local.wantYaw = flags & 2 ? -25.0f : was;
+				local.yawBefore = flags & 4 ? -15.0f : was;
+				local.turnRate = 3.75f;
+				local.turnSide = (int8_t)( ( j % 3 ) - 1 );
+				if ( BG_RotsCompare( data, &local, words ) != ROTSCMP_CORRECT ) {
+					Fail( "yaw-only correction not recognized" );
+				}
+				BG_RotsCorrect( data, &local, words );
+				if ( BG_RotsCompare( data, &local, words ) != ROTSCMP_SAME ||
+					local.stickYaw != ( flags & 1 ? 76.0f : local.yaw ) ||
+					local.wantYaw != ( flags & 2 ? -25.0f : flags & 1 ? was : local.yaw ) ||
+					local.yawBefore != ( flags & 4 ? -15.0f : local.yaw ) ||
+					local.turnRate != 3.75f || local.turnSide != ( j % 3 ) - 1 ) {
+					Fail( "wrong direction after a heading correction, case %d, flags %d", j, flags );
+				}
+			}
+			// A correction with no change in transmitted yaw cannot replace
+			// the more precise local direction.
+			server.stickYaw = server.wantYaw = server.yawBefore = server.yaw;
+			BG_RotsCorrect( data, &server, words );
+			if ( server.yaw != cases[j][1] || server.wantYaw != server.yaw ||
+				server.stickYaw != server.yaw || server.yawBefore != server.yaw ) {
+				Fail( "heading changed on an equal network sample" );
+			}
+		}
+		break;
+	}
+}
+
 static void Check_RigClock( void ) {
 	rotsRig_t rig;
 	rotsRigClip_t clip;
@@ -2154,6 +2209,7 @@ int main( int argc, char **argv ) {
 
 		Check_Contact();
 		Check_RigClock();
+		Check_Heading( data );
 		Check_Parry();
 		if ( Run_Wild( data, seed, ticks, count ) != Run_Wild( data, seed, ticks, count ) ) {
 			Fail( "two equal runs end differently" );
