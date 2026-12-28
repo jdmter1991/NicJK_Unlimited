@@ -23,6 +23,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "g_local.h"
+#include "bg_quake.h"
 #include "bg_saga.h"
 
 #include "ui/menudef.h"			// for the voice chats
@@ -9419,6 +9420,8 @@ void ClientCommand( int clientNum ) {
 	}
 
 	trap->Argv( 0, cmd, sizeof( cmd ) );
+
+	if (GQ_Command(clientNum,cmd)) return;
 
 	//rww - redirect bot commands
 	if ( strstr( cmd, "bot_" ) && AcceptBotCommand( cmd, ent ) )

@@ -10177,8 +10177,10 @@ static const char *UI_FeederItemText(float feederID, int index, int column,
 							return hostname;
 						}
 					}
-				case SORT_MAP :
-					return Info_ValueForKey(info, "mapname");
+				case SORT_MAP : {
+					const char *name=Info_ValueForKey(info,"mapname");
+					return !Q_stricmpn(name,"q1_",3)?va("[Q1] %s",name+3):name;
+				}
 				case SORT_CLIENTS :
 				{
 					int clients = atoi(Info_ValueForKey(info, "clients"));
@@ -11979,6 +11981,8 @@ void UI_Init( qboolean inGameLoad ) {
 }
 
 #define	UI_FPS_FRAMES	4
+#include "ui_quake.inc"
+
 void UI_Refresh( int realtime )
 {
 	static int index;
@@ -12023,6 +12027,7 @@ void UI_Refresh( int realtime )
 		// refresh find player list
 		UI_BuildFindPlayerList(qfalse);
 	}
+	qDraw();
 	// draw cursor
 	UI_SetColor( NULL );
 	if (Menu_Count() > 0 && (trap->Key_GetCatcher() & KEYCATCH_UI)) {
@@ -12139,6 +12144,7 @@ UI_KeyEvent
 =================
 */
 void UI_KeyEvent( int key, qboolean down ) {
+	if (qKey(key,down)) return;
 	if (Menu_Count() > 0) {
 		menuDef_t *menu = Menu_GetFocused();
 		if (menu) {
@@ -12179,6 +12185,7 @@ void UI_MouseEvent( int dx, int dy )
 	else if (uiInfo.uiDC.cursory > SCREEN_HEIGHT)
 		uiInfo.uiDC.cursory = SCREEN_HEIGHT;
 
+	if (qMouse()) return;
 	if (Menu_Count() > 0) {
 		//menuDef_t *menu = Menu_GetFocused();
 		//Menu_HandleMouseMove(menu, uiInfo.uiDC.cursorx, uiInfo.uiDC.cursory);

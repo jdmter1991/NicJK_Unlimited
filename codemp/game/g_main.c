@@ -24,6 +24,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 
 #include "g_local.h"
+#include "bg_quake.h"
+#include "g_quake_ja.h"
 #include "g_ICARUScb.h"
 #include "g_nav.h"
 #include "bg_saga.h"
@@ -565,6 +567,7 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 			SP_info_jedimaster_start( ent );
 		}
 	}
+	GQ_Init(mapname.string);
 }
 
 void G_AddSimpleStatsToFile();
@@ -578,6 +581,7 @@ void G_ShutdownGame( int restart ) {
 	int i = 0;
 	gentity_t *ent;
 
+	GQ_Shutdown();
 	//This is for the previous map, so do this here, not in initgame so cl->pers stuff does not get cleared.
 	G_AddSimpleStatsToFile();//Add previous maps stats from memory to file.
 	G_AddSimpleStatsToDB();//Add previous maps stats from file to database.  (use file incase database cant be written to, so the stats wont be lost.. we can just add them later).
@@ -2276,6 +2280,7 @@ void CheckExitRules( void ) {
 	gclient_t	*cl;
 	char *sKillLimit;
 	qboolean printLimit = qtrue;
+	if ( GQ_Campaign() ) return;
 	// if at the intermission, wait for all non-bots to
 	// signal ready, then go to next level
 	if ( level.intermissiontime ) {
@@ -3839,6 +3844,10 @@ void G_RunFrame( int levelTime ) {
 	level.framenum++;
 	level.previousTime = level.time;
 	level.time = levelTime;
+	if (GQ_Active()) {
+		GQ_Frame();
+		if (GQ_Classic()) return;
+	}
 	G_CampaignUpdateScriptPlayer();	// NicJK campaign: who the map scripts' "player" is
 	GProf_FrameBegin();
 
@@ -4102,6 +4111,7 @@ void G_RunFrame( int levelTime ) {
 
 		if ( i < MAX_CLIENTS )
 		{
+			if ( GQ_Freeze(i) ) continue;
 			G_CheckClientTimeouts ( ent );
 
 			if (ent->client->inSpaceIndex && ent->client->inSpaceIndex != ENTITYNUM_NONE)
@@ -4585,7 +4595,7 @@ void G_RunFrame( int levelTime ) {
 	// perform final fixups on the players
 	ent = &g_entities[0];
 	for (i=0 ; i < level.maxclients ; i++, ent++ ) {
-		if ( ent->inuse ) {
+		if ( ent->inuse && !GQ_Freeze(i) ) {
 			GPZ_PUSH( GPZ_ENDFRAME );
 			ClientEndFrame( ent );
 			GPZ_POP();

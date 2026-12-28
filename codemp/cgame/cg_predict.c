@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // It also handles local physics interaction, like fragments bouncing off walls
 
 #include "cg_local.h"
+#include "../game/bg_quake.h"
 
 animation_t *CG_AnimRemapPmove( int entNum, int animIndex );
 const struct bgRootSet_s *CG_AnimRemapRootMotion( int entNum, int animIndex );
@@ -1082,6 +1083,8 @@ void CG_PredictPlayerState( void ) {
 	}
 
 	// NicJK: CG_TransitionSnapshot does not know this case, so the events come here, as after a prediction
+	if (CGQ_SourceMovement()) { CG_InterpolatePlayerState(qtrue); return; }
+
 	if ( rotsServer && !cg_noPredict.integer && !g_synchronousClients.integer && !CG_UsingEWeb() ) {
 		oldPlayerState = cg.predictedPlayerState;
 		CG_InterpolatePlayerState( qtrue );

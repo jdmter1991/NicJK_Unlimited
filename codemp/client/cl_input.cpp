@@ -1426,6 +1426,9 @@ void CL_FinishMove( usercmd_t *cmd ) {
 CL_CreateCmd
 =================
 */
+#ifdef NICJK_Q1_TEST_DRIVER
+#include "../../tests/quake/client.inc"
+#endif
 usercmd_t CL_CreateCmd( void ) {
 	usercmd_t	cmd;
 	vec3_t		oldAngles;
@@ -1474,6 +1477,9 @@ usercmd_t CL_CreateCmd( void ) {
 
 	// store out the final values
 	CL_FinishMove( &cmd );
+#ifdef NICJK_Q1_TEST_DRIVER
+	Q1_TestDrive(cmd);
+#endif
 
 	// draw debug graphs of turning for mouse testing
 	if ( cl_debugMove->integer ) {

@@ -40,7 +40,12 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #define MAX_WEAPON_CHARGE_TIME 5000
 
+#if defined(_GAME) || defined(_CGAME)
+extern float BG_Q1PlayerScale(void);
+#endif
+
 #ifdef _GAME
+	extern int GQ_Hybrid(void);
 	extern void G_CheapWeaponFire(int entNum, int ev);
 	extern qboolean TryGrapple(gentity_t *ent); //g_cmds.c
 #elif defined _CGAME
@@ -7716,6 +7721,18 @@ static void PM_CheckDuck (void)
 			}
 		}
 
+#if defined(_GAME) || defined(_CGAME)
+		if (pm->ps->clientNum < MAX_CLIENTS) {
+			float scale=BG_Q1PlayerScale();
+			if (scale>0.f) {
+				// The supplied walk hull is 32 units wide. A 30-unit JA
+				// hull penetrates buttons by one unit and blocks the pusher.
+				pm->mins[0]=pm->mins[1]=-16.f*scale;
+				pm->maxs[0]=pm->maxs[1]=16.f*scale;
+				pm->ps->standheight=Com_Clampi(32,DEFAULT_MAXS_2,(int)(56.f*scale-24.f));
+			}
+		}
+#endif
 		if ( PM_CheckDualForwardJumpDuck() )
 		{//special anim resizing us
 		}
@@ -7851,6 +7868,10 @@ static void PM_CheckDuck (void)
 	{
 		pm->maxs[2] = pm->ps->standheight;//DEFAULT_MAXS_2;
 		pm->ps->viewheight = PM_StandingEyes();
+#if defined(_GAME) || defined(_CGAME)
+		if (pm->ps->clientNum < MAX_CLIENTS && BG_Q1PlayerScale()>0.f)
+			pm->ps->viewheight=Com_Clampi(22,DEFAULT_VIEWHEIGHT,(int)(46.f*BG_Q1PlayerScale()-24.f));
+#endif
 	}
 }
 
@@ -16767,6 +16788,23 @@ void Pmove (pmove_t *pmove) {
 		}
 		pmove->cmd.serverTime = pmove->ps->commandTime + msec;
 
+#ifdef _GAME
+		// In the Hybrid profile the VM has already consumed the original
+		// movement input. Run the chosen saber system, animations and view
+		// without applying JA displacement or a second set of contacts.
+		if ( GQ_Hybrid() && pmove->ps->clientNum < MAX_CLIENTS ) {
+			vec3_t origin, velocity;
+			int ground = pmove->ps->groundEntityNum;
+			VectorCopy( pmove->ps->origin, origin );
+			VectorCopy( pmove->ps->velocity, velocity );
+			pmove->cmd.upmove = 0;
+			PmoveSingle( pmove );
+			VectorCopy( origin, pmove->ps->origin );
+			VectorCopy( velocity, pmove->ps->velocity );
+			pmove->ps->groundEntityNum = ground;
+			pmove->numtouch = 0;
+		} else
+#endif
 		PmoveSingle( pmove );
 
 		if ( pmove->ps->pm_flags & PMF_JUMP_HELD ) {
