@@ -60,7 +60,11 @@ internal sealed class ForgeWindow : Form
             browser.PermissionRequested += (_,args)=>args.State=CoreWebView2PermissionState.Deny;
             var host = review ? "review.animforge.local" : "animforge.local";
             var address = $"https://{host}/{entry}";
-            browser.SetVirtualHostNameToFolderMapping(host,root,CoreWebView2HostResourceAccessKind.DenyCors);
+            var library = Path.Combine(root,data);
+            if (!review && (File.GetAttributes(library) & FileAttributes.ReparsePoint)!=0)
+                MapLinkedPicker(browser,env,address,Path.Combine(root,entry),library);
+            else
+                browser.SetVirtualHostNameToFolderMapping(host,root,CoreWebView2HostResourceAccessKind.DenyCors);
             browser.NavigationStarting += (_,args)=>args.Cancel = args.Uri.Split('#')[0]!=address;
             if (review) {
                 // A report may load bundled captures, but never leave the review
@@ -86,6 +90,53 @@ internal sealed class ForgeWindow : Form
             MessageBox.Show(this,error.Message,Product,MessageBoxButtons.OK,MessageBoxIcon.Error);
             Close();
         }
+    }
+
+    // WebView2's virtual folder may reject a junction that resolves outside
+    // the installation. Keep the picker origin and settings, and expose
+    // only its entry point and the flat, generated motion script library.
+    static void MapLinkedPicker(CoreWebView2 browser, CoreWebView2Environment env,
+                                string address, string page, string library)
+    {
+        const string prefix = "https://animforge.local/ForgeData/";
+        var directory = new DirectoryInfo(library).ResolveLinkTarget(true);
+        if (directory is not DirectoryInfo || !directory.Exists ||
+            new Uri(directory.FullName).IsUnc)
+            throw new DirectoryNotFoundException("Connect the drive containing ForgeData and try again.");
+
+        browser.AddWebResourceRequestedFilter("https://animforge.local/*",
+                                              CoreWebView2WebResourceContext.All);
+        browser.WebResourceRequested += (_,args)=>{
+            var uri=args.Request.Uri;
+            string? path=null;
+            string mime="text/javascript";
+            if (args.Request.Method=="GET") {
+                if (uri==address && args.ResourceContext==CoreWebView2WebResourceContext.Document) {
+                    path=page;
+                    mime="text/html; charset=utf-8";
+                } else if (uri.StartsWith(prefix,StringComparison.Ordinal) &&
+                           args.ResourceContext==CoreWebView2WebResourceContext.Script) {
+                    var name=uri[prefix.Length..];
+                    if (name.Length is >3 and <=255 && name.EndsWith(".js",StringComparison.Ordinal) &&
+                        name[..^3].All(c=>char.IsAsciiLetterOrDigit(c) || c=='_' || c=='-'))
+                        path=Path.Combine(directory.FullName,name);
+                }
+            }
+            if (path!=null) {
+                try {
+                    var attr=File.GetAttributes(path);
+                    if ((attr & (FileAttributes.Directory | FileAttributes.ReparsePoint))==0) {
+                        var content=new MemoryStream(File.ReadAllBytes(path),false);
+                        args.Response=env.CreateWebResourceResponse(content,200,"OK",
+                            "Content-Type: "+mime+"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+                        return;
+                    }
+                } catch (IOException) {
+                    // A detached library should produce the picker's missing-clip message.
+                } catch (UnauthorizedAccessException) { }
+            }
+            args.Response=env.CreateWebResourceResponse(null,404,"Not found","");
+        };
     }
 
     void Save(object? sender, CoreWebView2DownloadStartingEventArgs args)

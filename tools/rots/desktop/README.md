@@ -10,6 +10,16 @@ A local review can use a separate copy of the same executable beside `Review.htm
 
 Use the review table to compare complete chains or individual parts and export choices to a CSV. Import that CSV on the review page to continue. Test launches and package generation remain separate, explicit operations. The desktop app does not execute a page’s scripts as native commands.
 
+## Storing motion previews on another drive
+
+The picker supports a local Windows directory junction named `ForgeData` beside
+the executable. Keep the connected drive available while picking moves.
+The WebView reads only the picker page and generated motion scripts from the
+linked library. Keep the scripts directly in that directory, with file names
+made of ASCII letters, digits, hyphens or underscores followed by `.js`.
+The profile and favorites use the same local origin as an ordinary installation.
+The in-game comparison window continues to use its separate review origin.
+
 ## Building
 
 Use Windows x64, PowerShell and the .NET 10 SDK or a compatible later SDK. From this directory run
