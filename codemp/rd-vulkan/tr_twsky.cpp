@@ -72,7 +72,7 @@ static cvar_t	*r_tworldWoWSky;
 
 static void TWSky_Register( void ) {
 	if ( !r_tworldWoWSky )
-		r_tworldWoWSky = ri.Cvar_Get( "r_tworldWoWSky", "0", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: 1 = WoW's live sky for maps with a .twsky (the sky dome with WoW's sky colours and the zone's animated skybox model, as WoW draws it), 0 = the pre-rendered sky box slices cross-faded by the time of day, 2 = the live sky drawn as the map viewer draws it (no colours, texture weights or transforms: to compare with the slices)" );
+		r_tworldWoWSky = ri.Cvar_Get( "r_tworldWoWSky", "1", CVAR_ARCHIVE_ND, "Cooked world, WoW lighting: 1 = WoW's live sky for maps with a .twsky (the sky dome with WoW's sky colours and the zone's animated skybox model, as WoW draws it), 0 = the pre-rendered sky box slices cross-faded by the time of day, 2 = the live sky drawn as the map viewer draws it (no colours, texture weights or transforms: to compare with the slices)" );
 }
 
 static void TWSky_Free( void ) {
