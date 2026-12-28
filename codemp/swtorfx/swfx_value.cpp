@@ -1,5 +1,6 @@
 // The value language of .prt and .fxspec files, and the .prt definitions themselves. See swfx.h.
 #include "swfx.h"
+#include "swfx_key.h"
 
 #include <algorithm>
 #include <cmath>
@@ -317,34 +318,8 @@ std::string TexturePath( const std::string &raw ) {
 	return p + ".dds";
 }
 
-static uint32_t Rot( uint32_t x, int k ) { return ( x << k ) | ( x >> ( 32 - k ) ); }
-
 static uint64_t Lookup3( const std::string &s ) {
-	uint32_t a = 0xDEADBEEFu + (uint32_t)s.size(), b = a, c = a, w[3];
-	size_t at = 0;
-	for ( ;; at += 12 ) {
-		const size_t left = s.size() - at;
-		memset( w, 0, sizeof( w ) );
-		for ( size_t i = 0; i < 12 && i < left; i++ ) w[i >> 2] |= (uint32_t)(unsigned char)s[at + i] << ( 8 * ( i & 3 ) );
-		a += w[0]; b += w[1]; c += w[2];
-		if ( left <= 12 ) break;
-		a -= c; a ^= Rot( c, 4 ); c += b;
-		b -= a; b ^= Rot( a, 6 ); a += c;
-		c -= b; c ^= Rot( b, 8 ); b += a;
-		a -= c; a ^= Rot( c, 16 ); c += b;
-		b -= a; b ^= Rot( a, 19 ); a += c;
-		c -= b; c ^= Rot( b, 4 ); b += a;
-	}
-	if ( !s.empty() ) {
-		c ^= b; c -= Rot( b, 14 );
-		a ^= c; a -= Rot( c, 11 );
-		b ^= a; b -= Rot( a, 25 );
-		c ^= b; c -= Rot( b, 16 );
-		a ^= c; a -= Rot( c, 4 );
-		b ^= a; b -= Rot( a, 14 );
-		c ^= b; c -= Rot( b, 24 );
-	}
-	return ( (uint64_t)b << 32 ) | c;
+	return SWFX_Lookup3( s.data(), s.size() );
 }
 
 uint64_t PathKey( const std::string &canonical ) {

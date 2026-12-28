@@ -3826,6 +3826,8 @@ static void CG_FX( centity_t *cent )
 
 	if (efxIndex)
 	{
+		if ( CG_MapFX_Debug() )
+			Com_Printf( "CG_FX: playing runner %d (effect %d)\n", s1->number, efxIndex );
 		if (s1->isPortalEnt)
 		{
 			trap->FX_PlayEffectID(efxIndex, cent->lerpOrigin, fxDir, -1, -1, qtrue );

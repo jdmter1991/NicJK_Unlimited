@@ -115,6 +115,8 @@ typedef struct swfxSlot_s {
 	qboolean		carried;					// the preview of a missile that has no way of its own
 	vec3_t			from, to;
 	int				start, arrive;
+	qboolean		mapPlacement;
+	matrix3_t		mapAxes;					// SWTOR basis in JA space, including signed local scale
 } swfxSlot_t;
 
 static swfxSlot_t	swfxSlots[SWFX_MAX_ACTIVE];
@@ -420,6 +422,10 @@ static void CG_SwtorFx_PlaceSide( swfxSlot_t *s, qboolean target ) {
 	matrix3_t	axis;
 	int			i;
 
+	if ( s->mapPlacement ) {
+		trap->ext.SWTORFX_Place( s->inst, target, -1, side->at.origin, s->mapAxes );
+		return;
+	}
 	CG_SwtorFx_Ground( &side->at, origin, axis );
 	trap->ext.SWTORFX_Place( s->inst, target, -1, origin, axis );
 	if ( !cent || !CG_SwtorFx_IsFigure( cent ) ) return;
@@ -478,6 +484,21 @@ int CG_SwtorFx_Play( int fx, const swfxAnchor_t *caster, const swfxAnchor_t *tar
 		s->side[1].at = *target;
 	}
 	return s->serial;
+}
+
+int CG_SwtorFx_PlayMap( int fx, const vec3_t origin, const matrix3_t axes, int seed ) {
+	swfxAnchor_t point = { 0 };
+	swfxSlot_t *slot;
+	int handle;
+	point.entity = -1;
+	VectorCopy( origin, point.origin );
+	handle = CG_SwtorFx_Play( fx, &point, NULL, cg.time, seed );
+	slot = CG_SwtorFx_Slot( handle );
+	if ( slot ) {
+		slot->mapPlacement = qtrue;
+		memcpy( slot->mapAxes, axes, sizeof( slot->mapAxes ) );
+	}
+	return handle;
 }
 
 int CG_SwtorFx_Free( void ) {

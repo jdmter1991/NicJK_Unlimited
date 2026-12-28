@@ -11,6 +11,7 @@ typedef struct swfxAnchor_s {
 qboolean	CG_SwtorFx_On( void );							// the engine has them, cg_swtorFX is on and cg_noFX is not 5
 int			CG_SwtorFx_Register( const char *name );		// a path as in the game's files, or an alias of ext_data/swtorfx.cfg; 0 = not available or switched off, so do not keep a 0
 int			CG_SwtorFx_Play( int fx, const swfxAnchor_t *caster, const swfxAnchor_t *target, int startTime, int seed );	// target may be NULL. A handle, 0 = none
+int CG_SwtorFx_PlayMap( int fx, const vec3_t origin, const matrix3_t axes, int seed );
 int			CG_SwtorFx_Free( void );						// how many more can play
 
 // What cg_swtorFXQuality leaves to the looks of the game's own powers, out of the room that all effects of a view have (cl_swtorfx.cpp)

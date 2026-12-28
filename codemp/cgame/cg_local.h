@@ -2779,6 +2779,7 @@ CosmeticUnlocks_t cosmeticUnlocks[MAX_COSMETIC_UNLOCKS];
 
 //
 // cg_mapfx.c
+qboolean CG_MapFX_Debug( void );
 void CG_MapFX_Load( void );
 
 // cg_m2fx.c - World of Warcraft particle emitters of models exported by wow.export
