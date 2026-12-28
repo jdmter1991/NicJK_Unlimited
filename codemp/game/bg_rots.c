@@ -3181,7 +3181,22 @@ static void Write_Wire( rotsRun_t *run, const rotsWire_t *wire ) {
 	sim->force = Exact_Force( sim, wire );
 	sim->rating = wire->rating * 1000.0f / ROTS_RATING_STEPS;
 	if ( BG_RotsPackYaw( sim->yaw ) != wire->yaw ) {
-		sim->yaw = BG_RotsAngle( wire->yaw * ( 360.0f / 65536.0f ) );
+		const float	was = sim->yaw;
+		const float	now = BG_RotsAngle( wire->yaw * ( 360.0f / 65536.0f ) );
+
+		// Want_Own_Dir copies the heading. If that copy survives a correction,
+		// an idle Turn_To can steer back to the mispredicted angle every tick.
+		// Keep any independently requested destination and turns in progress.
+		if ( sim->stickYaw == was ) {
+			sim->stickYaw = now;
+			if ( sim->wantYaw == was ) {
+				sim->wantYaw = now;
+			}
+		}
+		if ( sim->yawBefore == was ) {
+			sim->yawBefore = now;
+		}
+		sim->yaw = now;
 	}
 }
 
