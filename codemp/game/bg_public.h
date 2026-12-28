@@ -2028,6 +2028,7 @@ qboolean BG_InReboundHold( int anim );
 qboolean BG_InReboundRelease( int anim );
 qboolean BG_InBackFlip( int anim );
 qboolean BG_DirectFlippingAnim( int anim );
+qboolean BG_SabersOff( playerState_t *ps );
 qboolean BG_SaberInAttack( int move );
 qboolean BG_SaberInTransitionAny( int move );
 qboolean BG_InLedgeMove( int anim );		// NicJK: a ledge-grab animation (grab, hold, left, right, pull up)
