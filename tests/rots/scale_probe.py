@@ -103,8 +103,51 @@ def bolts(server, client):
                         for name in sorted({k[0] for k in delta})})
 
 
+def transition_bolts(server, client):
+    """Compare the final observed collision and display tags at each input pose.
+
+    Repeated calls in one command can include an early, pre-draw observation.
+    Match the last of each kind. Include a pose if either side is blending,
+    even if the other has already stopped. Never match different source frames.
+    """
+    def latest(rows, kind):
+        result = {}
+        for r in rows:
+            if int(r["kind"]) != kind:
+                continue
+            key = (int(r["t"]), r["clip"], float(r["gla"]), r["name"])
+            point = tuple(float(r[k]) for k in ("x", "y", "h"))
+            remaining = float(r["blend"])
+            size = float(r["sz"]) or 1.0
+            if not all(map(math.isfinite, point + (key[2], remaining, size))):
+                raise ValueError(f"Invalid transition measurement at {key}")
+            result[key] = point, remaining > 0, size
+        return result
+
+    host = latest(server, 2)
+    drawn = latest(client, 3)
+    distances = defaultdict(list)
+    one_sided = 0
+    for key in host.keys() & drawn.keys():
+        a, start, size = host[key]
+        b, shown, rendered_size = drawn[key]
+        if not (start or shown):
+            continue
+        if abs(size - rendered_size) > .00001:
+            raise ValueError(f"Model scales differ during transition at {key}")
+        one_sided += start != shown
+        error = math.dist(a, b)
+        distances[key[-1]].append(error)
+        distances["all"].append(error)
+    return dict(host_only=len(host.keys() - drawn.keys()), display_only=len(drawn.keys() - host.keys()),
+                one_sided=one_sided, errors={k: stats(distances[k]) for k in sorted(distances)})
+
+
 def analyse(folder):
-    result = bolts(load(folder / "server-bolts.csv"), load(folder / "client-bolts.csv"))
+    server = list(load(folder / "server-bolts.csv"))
+    client = list(load(folder / "client-bolts.csv"))
+    result = bolts(server, client)
+    result["transitions"] = transition_bolts(server, client)
     result["rays"] = rays(load(folder / "rays.csv"))
     if not result["lift_error"]["count"] or not result["rays"]["candidate"]["both"]:
         raise ValueError(f"{folder.name}: no aligned poses or positive cast controls")

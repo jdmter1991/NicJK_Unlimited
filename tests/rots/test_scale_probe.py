@@ -44,6 +44,31 @@ class Joined(unittest.TestCase):
         self.assertEqual(result["errors"]["all"]["candidate"]["maximum"], 0)
         self.assertEqual(result["display_samples"], 4)
 
+    def test_blends_match_by_pose_and_do_not_dilute_steady_statistics(self):
+        host = [bolt(1, h=-1), bolt(2), bolt(2, t=9, blend=1, x=9),
+                bolt(2, t=9, blend=.7, x=4), bolt(2, t=11, blend=1)]
+        client = [bolt(3), bolt(3, t=9, blend=.8), bolt(3, t=10, blend=2)]
+        steady = probe.bolts(host, client)
+        result = probe.transition_bolts(host, client)
+        self.assertEqual(steady["errors"]["all"]["candidate"]["count"], 1)
+        self.assertEqual(result["errors"]["all"]["count"], 1)
+        self.assertEqual(result["errors"]["toe"]["maximum"], 3)
+        self.assertEqual((result["host_only"], result["display_only"], result["one_sided"]), (1, 1, 0))
+
+    def test_blend_boundary_requires_matching_tag_and_source(self):
+        host = [bolt(2, blend=2), bolt(2, t=8), bolt(2, name="wrist", blend=1)]
+        client = [bolt(3), bolt(3, t=8, blend=1, y=4), bolt(3, name="wrist", blend=1, gla=9.01)]
+        result = probe.transition_bolts(host, client)
+        self.assertEqual(result["errors"]["all"]["count"], 2)
+        self.assertEqual(result["errors"]["all"]["maximum"], 2)
+        self.assertEqual(result["one_sided"], 2)
+        self.assertNotIn("wrist", result["errors"])
+
+    def test_invalid_transition_measurements(self):
+        for bad in [bolt(3, x="nan"), bolt(3, blend="inf"), bolt(3, sz=.85)]:
+            with self.assertRaises(ValueError):
+                probe.transition_bolts([bolt(2, blend=.01)], [bad])
+
     def test_differing_sizes(self):
         with self.assertRaises(ValueError):
             probe.bolts([bolt(1), bolt(2)], [bolt(3, sz=.85)])
