@@ -45,6 +45,21 @@ typedef struct rotsPoseHistory_s {
 	qboolean	blending;
 } rotsPoseHistory_t;
 
+// The listen server can sample the old command again just before reading
+// the next input. Keep the clock of an already accepted local pose on that
+// extra sample. Jumping to level.time here would make the next command run
+// backwards and discard its blend. Stale input still times out.
+static inline int BG_RotsHostPoseTime( const rotsPoseHistory_t *old, void *ghoul2,
+		int now, int command, qboolean local, int slot, float left )
+{
+	if ( local && command > 0 && old->time == command && old->ghoul2 == ghoul2 &&
+			old->slot == slot && old->blending == (qboolean)( left > 0.0f ) &&
+			(unsigned int)now - (unsigned int)command < 2u * ROTS_POSE_COMMAND_AGE ) {
+		return command;
+	}
+	return BG_RotsPoseTime( now, command, local );
+}
+
 typedef struct rotsPoseStep_s {
 	rotsPoseHistory_t	next;
 	qboolean			known, begins, plays;

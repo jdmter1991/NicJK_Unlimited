@@ -1648,6 +1648,35 @@ static void Check_PoseClock( void ) {
 		Fail( "local pose clock" );
 	}
 
+	// 10 FPS on a 40 Hz host. The last query for the dodge runs at
+	// the same server time as the first command for the next idle.
+	step = BG_RotsPoseStep( &empty, &body, 0, 102494, 705, 0.0f );
+	for ( i = 102600; i <= 102700; i += 25 ) {
+		int pose = BG_RotsHostPoseTime( &step.next, &body, i, 102494, qtrue, 705, 0.0f );
+		if ( pose != 102494 ) {
+			Fail( "duplicate pose advanced to %d", pose );
+		}
+		step = BG_RotsPoseStep( &step.next, &body, 0, pose, 705, 0.0f );
+	}
+	if ( BG_RotsHostPoseTime( &step.next, &body, 102700, 102494, qfalse, 705, 0.0f ) != 102700 ||
+		 BG_RotsHostPoseTime( &step.next, &other, 102700, 102494, qtrue, 705, 0.0f ) != 102700 ||
+		 BG_RotsHostPoseTime( &step.next, &body, 102700, 102494, qtrue, 215, 0.0f ) != 102700 ||
+		 BG_RotsHostPoseTime( &step.next, &body, 102700, 102494, qtrue, 705, 2.0f ) != 102700 ||
+		 BG_RotsHostPoseTime( &step.next, &body, 102894, 102494, qtrue, 705, 0.0f ) != 102894 ||
+		 BG_RotsHostPoseTime( &step.next, &body, 102480, 102494, qtrue, 705, 0.0f ) != 102480 ) {
+		Fail( "reused an unrelated or stale local command" );
+	}
+	step = BG_RotsPoseStep( &step.next, &body, 0,
+			BG_RotsHostPoseTime( &step.next, &body, 102700, 102595, qtrue, 215, 7.0f ), 215, 7.0f );
+	if ( !step.known || !step.plays || !step.begins || step.msec != 116 || step.next.start != 102595 ) {
+		Fail( "dodge recovery lost its pose history" );
+	}
+	step = BG_RotsPoseStep( &step.next, &body, 0,
+			BG_RotsHostPoseTime( &step.next, &body, 102800, 102595, qtrue, 215, 7.0f ), 215, 7.0f );
+	if ( step.plays || step.next.duration != 116 || step.next.start != 102595 ) {
+		Fail( "repeated idle expired the blend early" );
+	}
+
 	step = BG_RotsPoseStep( &empty, &body, 1, 200, 4, 3.0f );
 	if ( !step.plays || step.known || step.msec ) {
 		Fail( "first pose must have no previous body" );
