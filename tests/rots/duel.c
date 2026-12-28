@@ -71,6 +71,13 @@ typedef struct pose_s {
 	vec3_t		origin;
 } pose_t;
 
+// The other fighter may force a new action after this fighter has already
+// counted a frame. The recording samples all five clock fields together.
+typedef struct replayClock_s {
+	int			slot, ticks, starts, blendLeft;
+	float		frame;
+} replayClock_t;
+
 typedef struct body_s {
 	rotsFight_t	fight;
 	rotsEnv_t	env;
@@ -91,7 +98,7 @@ typedef struct body_s {
 	int			waiting;		// so many ticks of velocity are in it
 	qboolean	air;			// the last tick began in the air
 	qboolean	touches, stirred;	// stood in the other one after the last move; the other one has moved since
-	float		counted;		// frame as the recordings count it
+	replayClock_t counted;	// animation clock at this fighter's own update
 	pose_t		last, first;	// in the last tick, and in the first of the last picture
 	uint32_t	fresh[2];		// limbs, blades that have gone on since the last test
 	rotsSim_t	slide;			// with the slide that runs, slideTicks 0 = none
@@ -936,6 +943,14 @@ static int Slot_Named( const rotsData_t *data, int cls, const char *name ) {
 	return -1;
 }
 
+static void Replay_Clock( replayClock_t *clock, const rotsSim_t *sim, float frame ) {
+	clock->slot = sim->slot;
+	clock->ticks = sim->ticks;
+	clock->starts = sim->starts;
+	clock->blendLeft = sim->blendLeft;
+	clock->frame = frame;
+}
+
 static void Replay_Fighter( rotsData_t *data, const char *line, int number ) {
 	static int	classes[2];
 	static char	names[2][64], given[2][256];
@@ -972,7 +987,7 @@ static void Replay_Fighter( rotsData_t *data, const char *line, int number ) {
 		sim->health = n[5];
 		sim->force = n[6];
 		BG_RotsStart( data, sim, &body->env, &body->fight.ticks[sim->tick % ROTS_KEPT_TICKS], &link );
-		body->counted = sim->frame;
+		Replay_Clock( &body->counted, sim, sim->frame );
 	}
 	printf( "tick,who,seq,frame,blend,ticks,starts,x,y,z,yaw,hp,force,air,target,partner,held,blades,limbs,windows,flags0,flags1\n" );
 }
@@ -1012,10 +1027,12 @@ static void Replay_Count( body_t *body, const rotsSim_t *before ) {
 	const rotsSeq_t	*seq = BG_RotsSeq( duel.data, sim->cls, sim->slot );
 	const rotsStep_t	*step = seq ? &duel.data->steps[seq->firstStep + sim->step] : NULL;
 	const float		way = step && ( ( step->first == step->last && sim->step == seq->numSteps - 1 ) || ( step->first == ROTS_LAST && !step->last ) ) ? -1.0f : 1.0f;
+	float			frame = body->counted.frame;
 
 	if ( !sim->inPhase || !before->inPhase || sim->step != before->step || sim->starts != before->starts || sim->loops != before->loops ) {
-		body->counted = sim->inPhase && sim->frame == sim->cursor ? sim->cursor + way * sim->phase : sim->frame;
+		frame = sim->inPhase && sim->frame == sim->cursor ? sim->cursor + way * sim->phase : sim->frame;
 	}
+	Replay_Clock( &body->counted, sim, frame );
 }
 
 static void Replay_Rows( int tick, const rotsSim_t *shown ) {
@@ -1024,9 +1041,10 @@ static void Replay_Rows( int tick, const rotsSim_t *shown ) {
 	for ( i = 0; i < 2; i++ ) {
 		const body_t	*body = &duel.bodies[i];
 		const rotsSim_t	*sim = &shown[i];
+		const replayClock_t *clock = &body->counted;
 
-		printf( "%d,%d,%s,%.4f,%d,%d,%d,%.4f,%.4f,%.4f,%.3f,%.1f,%.3f,%d,%d,%d,%d,%X,%X,%X,%X,%X\n", tick, i + 1, Slot_Name( sim, sim->slot ), body->counted,
-			sim->blendLeft, sim->ticks, sim->starts, body->origin[0] / ROTS_UNIT, body->origin[1] / ROTS_UNIT, body->origin[2] / ROTS_UNIT, sim->yaw,
+		printf( "%d,%d,%s,%.4f,%d,%d,%d,%.4f,%.4f,%.4f,%.3f,%.1f,%.3f,%d,%d,%d,%d,%X,%X,%X,%X,%X\n", tick, i + 1, Slot_Name( sim, clock->slot ), clock->frame,
+			clock->blendLeft, clock->ticks, clock->starts, body->origin[0] / ROTS_UNIT, body->origin[1] / ROTS_UNIT, body->origin[2] / ROTS_UNIT, sim->yaw,
 			body->fight.sim.health, body->fight.sim.force, sim->airborne, sim->target, sim->partner, sim->heldBy, sim->bladesOn, sim->limbsOn, sim->windows,
 			sim->flags[0], sim->flags[1] );
 	}
@@ -1581,6 +1599,31 @@ static void Check_Heading( rotsData_t *data ) {
 			}
 		}
 		break;
+	}
+}
+
+static void Check_ReplayClock( void ) {
+	static rotsSim_t	sim;
+	replayClock_t	clock;
+
+	sim.slot = 3;
+	sim.ticks = 36;
+	sim.starts = 4;
+	sim.frame = 0.0f;
+	sim.blendLeft = 0;
+	Replay_Clock( &clock, &sim, 34.0f );
+
+	// A partner can switch the action before Replay_Rows emits this frame.
+	sim.slot = 8;
+	sim.ticks = 0;
+	sim.starts++;
+	sim.blendLeft = 2;
+	if ( clock.slot != 3 || clock.ticks != 36 || clock.starts != 4 || clock.blendLeft || clock.frame != 34.0f ) {
+		Fail( "partner changed a measured frame" );
+	}
+	Replay_Clock( &clock, &sim, 1.0f );
+	if ( clock.slot != 8 || clock.ticks != 0 || clock.starts != 5 || clock.blendLeft != 2 || clock.frame != 1.0f ) {
+		Fail( "next replay clock" );
 	}
 }
 
@@ -2265,7 +2308,8 @@ int main( int argc, char **argv ) {
 
 		Check_Contact();
 		Check_RigClock();
-	Check_PoseClock();
+		Check_ReplayClock();
+		Check_PoseClock();
 		Check_Heading( data );
 		Check_Parry();
 		if ( Run_Wild( data, seed, ticks, count ) != Run_Wild( data, seed, ticks, count ) ) {
