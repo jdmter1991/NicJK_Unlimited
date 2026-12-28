@@ -57,14 +57,12 @@ class Edges:
         return result
 
 
-def gather(model, names, joint, side, lod=0):
-    """Prepare weighted rest differences for every eligible edge of a visible surface."""
-    if side not in ("l", "r") or joint not in JOINTS or lod < 0:
-        raise ValueError("Invalid joint, side or LOD")
+def weighted_parts(model, names, lod=0):
+    """Visible surfaces with a checked weight for each distinct bone and vertex."""
+    if lod < 0:
+        raise ValueError("Invalid LOD")
     if model.bone_count != len(names) or len(set(names)) != len(names):
         raise ValueError("Model and skeleton bone tables differ")
-    focus = [names.index(side + child) for child in JOINTS[joint]]
-    chunks, labels = [], []
     for surface in model.surfaces:
         if surface.flags & (ghoul2.BOLT | ghoul2.OFF) or surface.name.startswith("*"):
             continue
@@ -84,12 +82,23 @@ def gather(model, names, joint, side, lod=0):
         if (not np.all(np.isfinite(part.places)) or not np.all(np.isfinite(part.weights)) or
                 np.any(part.weights < 0) or not np.allclose(weights.sum(1), 1., atol=.0002)):
             raise ValueError("Invalid vertex or weights")
+        tri = part.triangles
+        if np.any((tri < 0) | (tri >= len(weights))):
+            raise ValueError("Invalid skin triangle")
+        yield surface.name, part, weights
+
+
+def gather(model, names, joint, side, lod=0):
+    """Prepare weighted rest differences for every eligible edge of a visible surface."""
+    if side not in ("l", "r") or joint not in JOINTS or lod < 0:
+        raise ValueError("Invalid joint, side or LOD")
+    focus = [names.index(side + child) for child in JOINTS[joint]]
+    chunks, labels = [], []
+    for label, part, weights in weighted_parts(model, names, lod):
         mask = weights[:, focus].sum(axis=1)
         if mask.max() < .5:
             continue
         tri = part.triangles
-        if np.any((tri < 0) | (tri >= len(weights))):
-            raise ValueError("Invalid skin triangle")
         pairs = np.concatenate([tri[:, [i, (i+1) % 3]] for i in range(3)])
         a, b = np.unique(np.sort(pairs, axis=1), axis=0).T
         length = np.linalg.norm(part.places[a] - part.places[b], axis=1)
@@ -107,7 +116,7 @@ def gather(model, names, joint, side, lod=0):
         wa = weights[a, :, None] * coords[a, None, :]
         wb = weights[b, :, None] * coords[b, None, :]
         chunks.append((wa - wb) / length[good, None, None])
-        labels.extend((surface.name, int(u), int(v)) for u, v in zip(a, b))
+        labels.extend((label, int(u), int(v)) for u, v in zip(a, b))
     if not chunks:
         return None
     diff = np.concatenate(chunks)
