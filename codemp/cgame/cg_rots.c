@@ -735,6 +735,9 @@ void CG_RotsSetPrediction( pmove_t *move )
 	if ( own.spawn != ps->persistant[PERS_SPAWN_COUNT] )
 	{
 		Own_ForgetCommands();
+		// The snapshot can change lives without toggling EF_TELEPORT_BIT.
+		// Mark the discontinuity before prediction compares two positions.
+		cg.thisFrameTeleport = qtrue;
 	}
 	kept = &files.kept[ps->commandTime % KEPT];
 	if ( kept->time == ps->commandTime && kept->sim.cls == cls && own.spawn == ps->persistant[PERS_SPAWN_COUNT] )
@@ -759,6 +762,10 @@ void CG_RotsSetPrediction( pmove_t *move )
 	{	// G_RotsTeleported aligns these on the server. An old wanted
 		// direction would turn the prediction back on every following
 		// tick, including after a correction of the packed yaw.
+		// A frame with no pending command can skip the prediction comparison.
+		// Never carry the previous fighter's camera or body offset into it.
+		VectorClear( cg.predictedError );
+		cg.predictedErrorTime = 0;
 		own.sim.yawBefore = own.sim.stickYaw = own.sim.wantYaw = own.sim.yaw;
 		own.drawnTime = 0;
 		own.yawError = 0.0f;
@@ -1192,7 +1199,7 @@ those of the legs do. So they run meanwhile. baseSpeed: Ghoul2's speed of the le
 ==================
 */
 static void Layer_Set( const centity_t *cent, const rotsRig_t *rig, const rotsData_t *data, const rotsLayer_t *layer,
-	const rotsRigClip_t *base, float baseFrame, int baseBlend, qboolean basePlays, float baseSpeed )
+	const rotsRigClip_t *base, float baseFrame, int baseBlend, qboolean basePlays, float baseSpeed, int baseTime )
 {
 	static const char	*bones[2] = { "spine1_g", "neck_g" };
 	const int			number = cent->currentState.number;
@@ -1215,7 +1222,7 @@ static void Layer_Set( const centity_t *cent, const rotsRig_t *rig, const rotsDa
 	{	// Ghoul2 blends only from an animation of the bone's own
 		for ( i = 0; i < 2; i++ )
 		{
-			Bone_Play( cent, bones[i], base, baseFrame, 0, STANDS_STILL );
+			Bone_PlayAt( cent, bones[i], base, baseFrame, 0, STANDS_STILL, baseTime );
 		}
 	}
 	drawn[number].layered = qtrue;
@@ -1229,7 +1236,7 @@ static void Layer_Set( const centity_t *cent, const rotsRig_t *rig, const rotsDa
 			{
 				if ( basePlays )
 				{
-					Bone_Play( cent, bones[i], base, baseFrame, baseBlend, STANDS_STILL );
+					Bone_PlayAt( cent, bones[i], base, baseFrame, baseBlend, STANDS_STILL, baseTime );
 				}
 				continue;
 			}
@@ -1250,7 +1257,7 @@ static void Layer_Set( const centity_t *cent, const rotsRig_t *rig, const rotsDa
 		}
 		else if ( basePlays && ( clip || cg.time >= drawn[number].layerEnds || baseBlend ) )
 		{
-			Bone_Play( cent, bones[i], base, baseFrame, baseBlend, STANDS_STILL );
+			Bone_PlayAt( cent, bones[i], base, baseFrame, baseBlend, STANDS_STILL, baseTime );
 		}
 	}
 }
@@ -1265,7 +1272,7 @@ without one the bones rest and cloth takes over (cg_rots_cape.c).
 ==================
 */
 static void Cape_Set( centity_t *cent, const char *bone, const rotsRig_t *rig, const rotsData_t *data, const rotsSlot_t *slot,
-	const rotsRigClip_t *base, float tick, int msec, qboolean plays )
+	const rotsRigClip_t *base, float tick, int msec, qboolean plays, int baseTime )
 {
 	const int			number = cent->currentState.number;
 	const rotsRigClip_t	*clip = slot->cape != ROTS_NONE ? BG_RotsRigClip( rig, ROTS_STRING( data, data->clips[slot->cape].name ) ) : NULL;
@@ -1282,7 +1289,7 @@ static void Cape_Set( centity_t *cent, const char *bone, const rotsRig_t *rig, c
 	frame = BG_RotsRigFrame( rig, clip, tick );
 	if ( plays )
 	{
-		Bone_Play( cent, bone, clip, frame, msec, STANDS_STILL );
+		Bone_PlayAt( cent, bone, clip, frame, msec, STANDS_STILL, baseTime );
 	}
 	drawn[number].cape = bone;
 	drawn[number].capePose = (int)frame;
@@ -1306,7 +1313,7 @@ static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t 
 	const qboolean			ownBody = (qboolean)( number == cg.predictedPlayerState.clientNum );
 	const int				life = ownBody ? cg.predictedPlayerState.persistant[PERS_SPAWN_COUNT] : 0;
 	const int				poseTime = BG_RotsPoseTime( cg.time, cg.predictedPlayerState.commandTime,
-										(qboolean)( cgs.localServer && ownBody ), 19 );
+										(qboolean)( cgs.localServer && ownBody ) );
 	const rotsPoseStep_t	step = BG_RotsPoseStep( &drawn[number].root, cent->ghoul2, life,
 										poseTime, shown->slot, shown->blendLeft );
 	const int				msec = step.msec;
@@ -1321,11 +1328,20 @@ static int Pose_Set( centity_t *cent, const rotsRig_t *rig, const rotsRigClip_t 
 	{
 		Bone_PlayAt( cent, "model_root", clip, frame, msec, STANDS_STILL, poseTime );
 	}
-	Layer_Set( cent, rig, data, layer, clip, frame, msec, plays, shown->blendLeft > 0.0f ? STANDS_STILL : BG_RotsRigSpeed( rig, clip, speed ) );
+	// Ghoul2 keeps a spine and neck override even after the layer has
+	// finished. On a new life restore both bones immediately. Between
+	// layers their clock and the cape clock must follow model_root.
+	if ( !step.known && drawn[number].layered )
+	{
+		drawn[number].layer = -1;
+		drawn[number].layerEnds = cg.time;
+	}
+	Layer_Set( cent, rig, data, layer, clip, frame, msec, plays,
+			shown->blendLeft > 0.0f ? STANDS_STILL : BG_RotsRigSpeed( rig, clip, speed ), poseTime );
 	drawn[number].cape = NULL;
 	if ( body && body->cape[0] )
 	{
-		Cape_Set( cent, body->cape, rig, data, slot, clip, shown->frame, msec, plays );
+		Cape_Set( cent, body->cape, rig, data, slot, clip, shown->frame, msec, plays, poseTime );
 		CG_RotsCape( cent, body, (qboolean)( slot->cape != ROTS_NONE ), (qboolean)( !step.known || step.begins || drawn[number].root.slot != shown->slot ),
 			shown->blendLeft / ROTS_TICKS, (qboolean)( data->seqs[slot->seq].flags[0] >> ROTSQ_IDLE & 1 ) );
 	}

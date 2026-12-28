@@ -25,9 +25,11 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // A listen server can start the local fighter's pose before the next
 // render. Use the same command time on both sides when it is recent,
 // and retain the engine clock for remote bodies and stale commands.
-static inline int BG_RotsPoseTime( int now, int command, qboolean local, unsigned int window )
+#define ROTS_POSE_COMMAND_AGE 200u
+
+static inline int BG_RotsPoseTime( int now, int command, qboolean local )
 {
-	return local && command > 0 && (unsigned int)now - (unsigned int)command <= window ? command : now;
+	return local && command > 0 && (unsigned int)now - (unsigned int)command <= ROTS_POSE_COMMAND_AGE ? command : now;
 }
 
 // A frozen Ghoul2 pose with a blend must be started once, then left alone

@@ -2071,7 +2071,7 @@ qboolean G_RotsPose( gentity_t *self )
 		// fractional pose and stepping to sim->frame leads the moving body.
 		const int				command = self->client->ps.commandTime;
 		const qboolean			local = (qboolean)( !dedicated.integer && self->client->pers.localClient );
-		const int				poseTime = BG_RotsPoseTime( level.time, command, local, 100 );
+		const int				poseTime = BG_RotsPoseTime( level.time, command, local );
 		const float				part = BG_RotsTickPart( sim, command );
 		const rotsPoseStep_t	step = BG_RotsPoseStep( &fighter->pose, self->ghoul2, 0,
 										poseTime, sim->slot, (float)sim->blendLeft );

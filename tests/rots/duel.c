@@ -1633,13 +1633,18 @@ static void Check_PoseClock( void ) {
 	int body, other;
 	int i;
 
-	if ( BG_RotsPoseTime( 1100, 1000, qtrue, 100 ) != 1000 ||
-		 BG_RotsPoseTime( 1100, 999, qtrue, 100 ) != 1100 ||
-		 BG_RotsPoseTime( 1100, 1081, qtrue, 19 ) != 1081 ||
-		 BG_RotsPoseTime( 1100, 1080, qtrue, 19 ) != 1100 ||
-		 BG_RotsPoseTime( 1100, 1089, qfalse, 19 ) != 1100 ||
-		 BG_RotsPoseTime( 1100, 1101, qtrue, 19 ) != 1100 ||
-		 BG_RotsPoseTime( 12, 0, qtrue, 19 ) != 12 ) {
+	// Both peers must accept the same recent command. Simulate a full
+	// frame of client delay plus the extra server step on a listen game.
+	for ( i = 0; i <= 100; ++i ) {
+		if ( BG_RotsPoseTime( 1000 + i, 1000, qtrue ) != 1000 ||
+			 BG_RotsPoseTime( 1000 + i, 1000, qfalse ) != 1000 + i ) {
+			Fail( "local pose at %d ms", i );
+		}
+	}
+	if ( BG_RotsPoseTime( 1000 + ROTS_POSE_COMMAND_AGE, 1000, qtrue ) != 1000 ||
+		 BG_RotsPoseTime( 1000 + ROTS_POSE_COMMAND_AGE, 999, qtrue ) != 1000 + ROTS_POSE_COMMAND_AGE ||
+		 BG_RotsPoseTime( 1100, 1101, qtrue ) != 1100 ||
+		 BG_RotsPoseTime( 12, 0, qtrue ) != 12 ) {
 		Fail( "local pose clock" );
 	}
 
