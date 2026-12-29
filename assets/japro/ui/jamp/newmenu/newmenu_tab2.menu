@@ -78,12 +78,12 @@
         ROW_SLIDERFL(TAB2_PAGE1, 12, "Ahsoka", "Glow size of the Ahsoka blade (default 1.1).", "cg_SFXSabersGlowSizeAhsoka", 1.1, 0.3, 3, ACT_NONE)
 
         ROW_SECTION(TAB2_PAGE1, 14, "Core Size", "Size of the white core of the blade for each style")
-        ROW_SLIDERFL(TAB2_PAGE1, 15, "TPM", "Core size of the TPM and Theatrical TPM blades (default 0.9).", "cg_SFXSabersCoreSizeTPM", 0.9, 0.3, 3, ACT_NONE)
-        ROW_SLIDERFL(TAB2_PAGE1, 16, "AOTC", "Core size of the AOTC blade (default 0.9).", "cg_SFXSabersCoreSizeAOTC", 0.9, 0.3, 3, ACT_NONE)
-        ROW_SLIDERFL(TAB2_PAGE1, 17, "ROTS", "Core size of the ROTS blade (default 0.9).", "cg_SFXSabersCoreSizeROTS", 0.9, 0.3, 3, ACT_NONE)
-        ROW_SLIDERFL(TAB2_PAGE1, 18, "OT", "Core size of the OT blade (default 1.035).", "cg_SFXSabersCoreSizeOT", 1.035, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 15, "TPM", "Core size of the TPM and Theatrical TPM blades (default 0.79).", "cg_SFXSabersCoreSizeTPM", 0.79, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 16, "AOTC", "Core size of the AOTC blade (default 0.79).", "cg_SFXSabersCoreSizeAOTC", 0.79, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 17, "ROTS", "Core size of the ROTS blade (default 0.79).", "cg_SFXSabersCoreSizeROTS", 0.79, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 18, "OT", "Core size of the OT blade (default 1).", "cg_SFXSabersCoreSizeOT", 1, 0.3, 3, ACT_NONE)
         ROW_SLIDERFL(TAB2_PAGE1, 19, "McQuarrie", "Core size of the McQuarrie blade (default 2).", "cg_SFXSabersCoreSizeMcquarrie", 2, 0.3, 3, ACT_NONE)
-        ROW_SLIDERFL(TAB2_PAGE1, 20, "Ahsoka", "Core size of the Ahsoka blade (default 1).", "cg_SFXSabersCoreSizeAhsoka", 1, 0.3, 3, ACT_NONE)
+        ROW_SLIDERFL(TAB2_PAGE1, 20, "Ahsoka", "Core size of the Ahsoka blade (default 0.9).", "cg_SFXSabersCoreSizeAhsoka", 0.9, 0.3, 3, ACT_NONE)
 
         // Page 2 - other saber options
         ROW_SECTION(TAB2_PAGE2, 1, "Trails and Effects", "How sabers look in motion")
