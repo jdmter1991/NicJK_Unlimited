@@ -183,6 +183,27 @@ def shader_for(tex, cls, detail_rep=0):
 mat_pbr = {}            # engine material index -> (normal texture name or None, scale, roughness, metallic, flags)
 PBR_DEFAULT = (None, 1.0, 0.85, 0.0, 0)
 GLOSS_SQUARED = tuple(cfg.get("gloss_squared_materials", ["SS_NAB_PalaceInterio"]))
+# Polished stone. Materials whose
+# roughness comes from their base texture's alpha (smoothness) get a copy of that texture with the roughness scaled
+# by polish_roughness_scale (squared materials: their 1 - smoothness by its root)
+POLISHED = tuple(cfg.get("polished_materials", []))
+POLISH_SCALE = float(cfg.get("polish_roughness_scale", 1.0))
+polish_count = 0
+
+
+def polish_tex(name, tname, pb):
+    """the texture name a material uses, a polished copy where it is listed in polished_materials"""
+    global polish_count
+    if not POLISHED or POLISH_SCALE >= 1.0 or tname is None or not (pb[4] & 1) or not any(w_ in name for w_ in POLISHED):
+        return tname
+    src = tex_used.get(tname)
+    if src is None:
+        return tname
+    pn = san(tname)[:41] + "_pl"
+    if pn not in tex_used:
+        tex_used[pn] = "POLISH::" + src
+        polish_count += 1
+    return pn
 PBR_SURVEY = {}
 _ps = os.path.join(export_dir, "pbr_survey.json")
 if os.path.exists(_ps) and cfg.get("pbr", True):
@@ -583,10 +604,13 @@ for name, m in mats.items():
             tname = san(bk["mask"])[:44]; tex_used[tname] = bk["mask"] + ".png"
             cls_count["mask_on_second_uv"] = cls_count.get("mask_on_second_uv", 0) + 1
         ly = layer_of(name, LAYERED[name], pb) if name in LAYERED else None
+        tname = polish_tex(name, tname, pb)
         mat_of[name] = material_index(shader_for(tname, cls), (1.0, 1.0, 1.0), flags, pb, tl, ly)
         cls_count["baked"] = cls_count.get("baked", 0) + 1
         continue
-    mat_of[name] = material_index(shader_for(tname, cls), tint, flags, pbr_of(name, m, "cutout" if was_cutout else cls))
+    _pb = pbr_of(name, m, "cutout" if was_cutout else cls)
+    tname = polish_tex(name, tname, _pb)
+    mat_of[name] = material_index(shader_for(tname, cls), tint, flags, _pb)
     if was_cutout and b in SWAY_BUILDERS:
         FOLIAGE_MATS.add(mat_of[name])
     if solid_far:
@@ -1251,6 +1275,41 @@ def _floor_normals(g, F):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
+_SRC_GRID = None
+
+
+def _fill_uv_xy(p):
+    """where the texture of a fill floor point comes from: the point itself, or where it lies well over the source
+    ground (a ditch filled to the walkway), the nearest source ground at its height within 5 m (the walkway it
+    continues). The ground's colour is baked per position from the source's ground material; over a filled ditch
+    it drew the ditch floor's dark dirt as strips and blocks on the walkway (m011, m041)"""
+    global _SRC_GRID
+    import ground_repair as _gr
+    if _SRC_GRID is None:
+        _SRC_GRID = np.load(os.path.join(dump, "meshes", terr["file"]))["grid"].astype(np.float64)
+    gs = _SRC_GRID
+    x0_, y0_, x1_, y1_ = gs[0, 0, 0], gs[0, 0, 1], gs[-1, -1, 0] - 1e-3, gs[-1, -1, 1] - 1e-3
+    bil = lambda x, y: _gr.bilinear(gs, np.clip(x, x0_, x1_), np.clip(y, y0_, y1_))
+    q = p[:, :2].copy()
+    up = p[:, 2] - bil(p[:, 0], p[:, 1]) > 0.25
+    idx = np.flatnonzero(up)
+    if not len(idx):
+        return q
+    best = np.full(len(idx), np.inf); bq = q[idx].copy()
+    ang = np.linspace(0.0, 2.0 * np.pi, 24, endpoint=False)
+    for r_ in np.arange(0.5, 5.01, 0.5):
+        open_ = ~np.isfinite(best)
+        if not open_.any():
+            break
+        for a_ in ang:
+            cx = p[idx, 0] + r_ * np.cos(a_); cy = p[idx, 1] + r_ * np.sin(a_)
+            dz = np.abs(bil(cx, cy) - p[idx, 2])
+            ok = open_ & (dz < 0.15) & (dz < best)
+            best = np.where(ok, dz, best); bq[ok, 0] = cx[ok]; bq[ok, 1] = cy[ok]
+    q[idx] = bq
+    return q
+
+
 def cliff_part(g, cells, tmat, wall_mat, uv_for_tile, tx, ty, side, uv_g0, uv_g1):
     """vertices and triangles (engine units) of the repaired step cells of one tile: flat parts in the tile's material,
     vertical faces in the quay stone (tools/ground_repair.py)"""
@@ -1259,7 +1318,8 @@ def cliff_part(g, cells, tmat, wall_mat, uv_for_tile, tx, ty, side, uv_g0, uv_g1
     Ps, Ns, Ts, Ms = [], [], [], []
     if len(F):
         p = F.reshape(-1, 3)
-        uv = np.stack([(p[:, 0] - uv_g0[0]) / (uv_g1[0] - uv_g0[0]), (p[:, 1] - uv_g0[1]) / (uv_g1[1] - uv_g0[1])], -1)
+        q = _fill_uv_xy(p)
+        uv = np.stack([(q[:, 0] - uv_g0[0]) / (uv_g1[0] - uv_g0[0]), (q[:, 1] - uv_g0[1]) / (uv_g1[1] - uv_g0[1])], -1)
         Ps.append(p); Ns.append(_floor_normals(g, F)); Ts.append(uv_for_tile(uv, tx, ty, side)); Ms.append(np.full(len(F), tmat, np.int64))
     if len(W):
         n = np.cross(W[:, 1] - W[:, 0], W[:, 2] - W[:, 0]); n[:, 2] = 0.0
@@ -1563,6 +1623,24 @@ for tname, src in pbr_tex_used.items():           # normal maps: copied next to 
         shutil.copyfile(s_, d_)
 missing_tex = []
 for tname, src in tex_used.items():
+    if src.startswith("POLISH::"):
+        # a polished copy: alpha (smoothness) a -> 1 - (1 - a) * k; squared materials get k = sqrt(scale)
+        src0 = src[len("POLISH::"):]
+        s = next((q_ for q_ in (os.path.join(dump, "textures", src0), os.path.join(dump, "extras", os.path.basename(src0)),
+                                os.path.join(dump, "textures_all", os.path.basename(src0)), os.path.join(dump, src0)) if os.path.exists(q_)), None)
+        if s is None:
+            missing_tex.append(src0); continue
+        d = os.path.join(tex_dir, tname + ".png")
+        stamp = d + ".polish"
+        key_ = "%s|%r|%d|%d" % (s, POLISH_SCALE, os.path.getsize(s), os.stat(s).st_mtime_ns)
+        if not os.path.exists(d) or not os.path.exists(stamp) or open(stamp).read() != key_:
+            from PIL import Image as _Im
+            _a = np.asarray(_Im.open(s).convert("RGBA")).astype(np.float32) / 255.0
+            k_ = POLISH_SCALE ** 0.5
+            _a[..., 3] = 1.0 - (1.0 - _a[..., 3]) * k_
+            _Im.fromarray((np.clip(_a, 0, 1) * 255.0 + 0.5).astype(np.uint8), "RGBA").save(d)
+            open(stamp, "w").write(key_)
+        continue
     s = os.path.join(dump, "textures", src)
     if not os.path.exists(s):
         s = os.path.join(dump, "extras", os.path.basename(src))

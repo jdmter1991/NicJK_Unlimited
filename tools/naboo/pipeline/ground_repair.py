@@ -229,7 +229,7 @@ class FloorIndex:
         return out
 
 
-def support_props(g2, bases, max_gap=2.0, reach=0.8, floors=None):
+def support_props(g2, bases, max_gap=2.0, reach=0.8, floors=None, dry_z=None):
     """bases: list of (n, 3) arrays (metres), the lowest points of each standing object (a tree's root flare, a bench's
     feet, a lamp's foot). Where they float above the ground by up to `max_gap` the grid vertices within `reach` of
     them come up to the base (never down): no gap under trees, benches and lamps at quay edges."""
@@ -278,6 +278,10 @@ def support_props(g2, bases, max_gap=2.0, reach=0.8, floors=None):
                 want = base - np.maximum(d - reach, 0.0) * fall
                 # only ground close under the feet: never a mound built up from a canal bed or a ditch far below
                 sel = (z[jj, ii] < want) & (z[jj, ii] > base - max_gap)
+                if dry_z is not None:
+                    # the easing out past the feet only over dry ground: a canal bed beside a planter at its edge
+                    # stays a canal bed (it rose into lumps at the bridge feet, m006, m008)
+                    sel &= (d <= reach) | (z[jj, ii] > dry_z)
                 n_v += int(sel.sum())
                 np.maximum.at(z, (jj[sel], ii[sel]), want[sel])
     out = g2.copy(); out[:, :, 2] = z
@@ -429,6 +433,9 @@ class ObjectIndex:
         self.T = T
         n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); ln = np.linalg.norm(n, axis=1)
         self.steep = (ln > 1e-9) & (np.abs(n[:, 2]) < 0.5 * np.maximum(ln, 1e-12))
+        # sloped, not flat: a crate's or a tarp's side, a ramp (not paving, a tread or a ledge)
+        self.sloped = ~self.steep & (np.abs(n[:, 2]) < 0.97 * np.maximum(ln, 1e-12)) & (ln * 0.5 > 0.08)
+        # (big faces only: vines' and leaves' small faces hang over walkways and are no crate side)
         # points
         area = ln * 0.5
         k = np.clip(np.ceil(area / (spacing * spacing)).astype(np.int64), 1, 600)
@@ -498,7 +505,7 @@ class ObjectIndex:
                         out[i] = max(out[i], float(zz[-1]))
         return out
 
-    def surface_top(self, P, zlo, zhi, lowest=False):
+    def surface_top(self, P, zlo, zhi, lowest=False, sloped_only=False):
         """highest non-steep object surface (any facing: paving or a deck whose triangles face down counts) exactly over
         each point P (n, 2) between zlo and zhi: -inf where there is none"""
         out = np.full(len(P), -np.inf)
@@ -509,7 +516,7 @@ class ObjectIndex:
             ti = self.bk.get((int(ks[s, 0]), int(ks[s, 1])))
             if ti is None:
                 continue
-            ti = ti[~self.steep[ti]]
+            ti = ti[self.sloped[ti]] if sloped_only else ti[~self.steep[ti]]
             if not len(ti):
                 continue
             pi = order[s:e]; Q = self.T[ti]; p = P[pi]
@@ -764,7 +771,30 @@ def wall_feet(objects_m, g2, bounds, spacing=0.3):
     gz = np.full(len(P), np.nan); gz[ok] = bilinear(g2, P[ok, 0], P[ok, 1])
     zt = T[idx, :, 2].max(1)
     ok &= (T[idx, :, 2].min(1) < gz + 3.0) & (zt > gz - 1.0)
-    return P[ok, :2], P[ok, 2], zt[ok], nh[idx][ok]
+    P, zt, nh_, Lp = P[ok], zt[ok], nh[idx][ok], L[idx][ok]
+    zb = P[:, 2].copy()
+    if len(P):
+        # one wall built of stacked strips (a plinth band, mouldings, courses each under 0.6 m: the 1.3 m retaining
+        # wall at m011): the points of one stack (same 25 cm spot, same facing, the strips touching) all get the
+        # stack's foot and top, so the wall counts at its full height
+        kx = np.floor(P[:, 0] / 0.25).astype(np.int64); ky = np.floor(P[:, 1] / 0.25).astype(np.int64)
+        kd = np.rint(np.arctan2(nh_[:, 1], nh_[:, 0]) / (np.pi / 8)).astype(np.int64) % 16
+        o = np.lexsort((zb, kd, ky, kx))
+        key = np.stack([kx[o], ky[o], kd[o]], 1)
+        newk = np.ones(len(o), bool); newk[1:] = (key[1:] != key[:-1]).any(1)
+        gid = np.cumsum(newk) - 1
+        zbo, zto = zb[o], zt[o]
+        off = gid.astype(np.float64) * 1e4
+        cm = np.maximum.accumulate(zto + off)
+        brk = newk.copy(); brk[1:] |= (zbo[1:] + off[1:]) > cm[:-1] + 0.1
+        run = np.cumsum(brk) - 1
+        st_ = np.flatnonzero(brk)
+        rzb = np.minimum.reduceat(zbo, st_); rzt = np.maximum.reduceat(zto, st_)
+        # walls only: a strip at least a metre long (a lamp post's or a bollard's mouldings stay short objects;
+        # counted as walls they raised cones of ground around themselves)
+        lw = Lp[o] >= 1.0
+        zb[o] = np.where(lw, rzb[run], zbo); zt[o] = np.where(lw, rzt[run], zto)
+    return P[:, :2], zb, zt, nh_
 
 
 def wall_gap_fill(g2, feet, oidx, inb, keep_low, max_move=4.5):
@@ -948,6 +978,10 @@ def _repair_fill(g, g2, info, cfg_r, bounds, objects_m, bases, decks, inb, oidx,
     zc = _mm(_mm(zo, np.maximum), np.minimum)                  # then closing
     edge = np.zeros(z.shape, bool); edge[:2, :] = True; edge[-2:, :] = True; edge[:, :2] = True; edge[:, -2:] = True
     use = inb & ~edge & (np.minimum(z, zc) > wz) & (np.abs(zc - z) > 0.05)
+    # Limit the pass to wall gaps and explicit fill boxes when requested.
+    only_gaps = bool(cfg_r.get("only_wall_gaps", False))
+    if only_gaps:
+        use &= False
     n_sp = int(use.sum())
     g2 = g2.copy(); g2[:, :, 2] = np.where(use, zc, z)
     info["spikes_flattened"] = n_sp
@@ -974,15 +1008,29 @@ def _repair_fill(g, g2, info, cfg_r, bounds, objects_m, bases, decks, inb, oidx,
         bases_cap = np.where(capf < big_ / 2, capf, np.inf)
     else:
         bases_cap = None
-    g2 = fill_troughs(g2, inb & ~edge, wz, stairs, floors, info, walls=walls, covered=keep_low, bases_cap=bases_cap,
+    dips = inb
+    if only_gaps:
+        # dips only within designated areas (regions with "dips": true, the m060 length)
+        dips = np.zeros(z.shape, bool)
+        X_, Y_ = g2[:, :, 0], g2[:, :, 1]
+        rl = float(cfg_r.get("repair_region_view_m", 14.0)); rc = float(cfg_r.get("repair_region_camera_m", 6.0))
+        for r_ in cfg_r.get("repair_regions", []) or []:
+            if r_.get("dips"):
+                dips |= (np.hypot(X_ - r_["x"], Y_ - r_["y"]) <= max(rc, 14.0)) | (np.hypot(X_ - r_["lx"], Y_ - r_["ly"]) <= max(rl, 14.0))
+        dips &= inb
+    if dips.any():
+      g2 = fill_troughs(g2, dips & ~edge, wz, stairs, floors, info, walls=walls, covered=keep_low, bases_cap=bases_cap,
                       r=int(cfg_r.get("trough_radius_m", 22)), max_depth=float(cfg_r.get("trough_max_depth_m", 0.8)),
                       max_slope=float(cfg_r.get("trough_max_slope", 0.08)))
-    if bases:
+    if bases and not only_gaps:
         z0 = g2[:, :, 2].copy()
-        g2, si = support_props(g2, bases, float(cfg_r.get("prop_max_gap_m", 1.2)), float(cfg_r.get("prop_reach_m", 0.8)), floors)
+        g2, si = support_props(g2, bases, float(cfg_r.get("prop_max_gap_m", 1.2)), float(cfg_r.get("prop_reach_m", 0.8)), floors, dry_z=wz)
         g2[:, :, 2] = np.where(inb, g2[:, :, 2], z0)
         info["props"] = si
-    if decks:
+    if decks and not only_gaps:
+        # bridge ends on dry ground only: a pier's ledges and cutwaters just over a canal bed are no deck end to walk
+        # onto (the bed rose into lumps at the bridge feet, m006, m008)
+        decks = [B for B in decks if len(B) and float(bilinear(g2, B[:, 0], B[:, 1]).min()) > wz]
         z0 = g2[:, :, 2].copy()
         g2, di = support_props(g2, decks, float(cfg_r.get("deck_max_rise_m", 1.5)), 0.4, None)
         g2[:, :, 2] = np.where(inb, g2[:, :, 2], z0)
@@ -996,7 +1044,9 @@ def _repair_fill(g, g2, info, cfg_r, bounds, objects_m, bases, decks, inb, oidx,
                                           reach_dry=float(cfg_r.get("fill_reach_m", 3.0)),
                                           reach_wet=float(cfg_r.get("fill_reach_water_m", 12.0)),
                                           reach_float=float(cfg_r.get("fill_reach_balustrade_m", 6.0)),
-                                          wet_z=float(cfg_r.get("water_level_m", 433.0)))
+                                          wet_z=float(cfg_r.get("water_level_m", 433.0)),
+                                          boxes=cfg_r.get("fill_boxes"), covered=keep_low,
+                                          hollows=bool(cfg_r.get("fill_hollows", False)))
         info["fill"] = fi
     info["fill_mesh"] = fill
     return g2, info, cells, None
@@ -1014,6 +1064,21 @@ def repair_all(g, cfg_r, bounds, objects_m=None, bases=None, decks=None):
     inb = np.ones(g.shape[:2], bool)
     if bounds is not None:
         inb = (g[:, :, 0] >= bounds[0]) & (g[:, :, 0] <= bounds[2]) & (g[:, :, 1] >= bounds[1]) & (g[:, :, 1] <= bounds[3])
+    # Preserve the source terrain outside marked camera and look-at regions.
+    regs = cfg_r.get("repair_regions")
+    if regs:
+        X_, Y_ = g[:, :, 0], g[:, :, 1]
+        rm = np.zeros(g.shape[:2], bool)
+        rc = float(cfg_r.get("repair_region_camera_m", 6.0)); rl = float(cfg_r.get("repair_region_view_m", 14.0))
+        for r_ in regs:
+            rm |= np.hypot(X_ - r_["x"], Y_ - r_["y"]) <= rc
+            rm |= np.hypot(X_ - r_["lx"], Y_ - r_["ly"]) <= rl
+        for bx in cfg_r.get("fill_boxes", []) or []:
+            A_ = np.array(bx["a"], float); B_ = np.array(bx["b"], float); n_ = np.array(bx["inward"], float)
+            lo = np.minimum(A_, B_ + n_ * bx["depth"]) - 2.0; hi = np.maximum(A_, B_ + n_ * bx["depth"]) + 2.0
+            lo = np.minimum(lo, A_ + n_ * bx["depth"] - 2.0); hi = np.maximum(hi, B_ + 2.0)
+            rm |= (X_ >= lo[0]) & (X_ <= hi[0]) & (Y_ >= lo[1]) & (Y_ <= hi[1])
+        inb &= rm
     wall = np.zeros(g.shape[:2], bool)
     if objects_m is not None and len(objects_m):
         wall = wall_mask(g2, objects_m) & inb
