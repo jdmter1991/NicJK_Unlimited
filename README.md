@@ -44,7 +44,12 @@ Large showcase maps are published as separate, optional PK3 downloads next to th
 
 ## Multiplayer content
 
-Install `japro-assets.pk3` in `GameData/nicjk` with the matching client and server modules. The standard build combines the base NicJK files, SWTOR visual effects and audio, and 14 ROTS movesets for the Jedi Academy skeleton. The [data release](https://github.com/jdmter1991/NicJK_Unlimited/releases/tag/nicjk-data-20261229) offers the combined archive and its two add-ons separately. Use the combined archive on its own. Back up older separate copies of `zz_swtorfx_all.pk3`, sound patches and `zz_nicjk_rots_humanoids.pk3` outside the game directory to prevent overrides.
+For full content, install both files from the same build in `GameData/nicjk` on clients and servers. Replace the old combined archive.
+
+- `japro-assets.pk3` contains the core assets and original humanoids.
+- `optional-assets.pk3` contains SWTOR visual effects, sounds, casting extensions and 14 ROTS movesets. Keep the filenames so the extended rigs load after the core.
+
+Keep standalone copies of `zz_swtorfx_all.pk3`, sound patches and `zz_nicjk_rots_humanoids.pk3` outside the game directory. The [earlier data release](https://github.com/jdmter1991/NicJK_Unlimited/releases/tag/nicjk-data-20261229) supplies build inputs and a legacy combined archive.
 
 Choose movesets in [JA_AnimForge](https://github.com/jdmter1991/JA_AnimForge) or assign them in [per-model-anims-config.cfg](docs/NICJK_ANIMREMAP.md). These animations use JA combat. The original Episode III fighter mode uses different skeletons and needs its own local packages. Keep `zz_rots_anims.pk3`, `zz_rots_models.pk3` and `zz_rots_humanoids.pk3` if you use that mode. Keep any MD packages referenced by other models.
 

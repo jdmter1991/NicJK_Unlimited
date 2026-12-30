@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a flat NicJK resource archive from the checked-out assets and two pinned releases."""
+"""Build two flat NicJK resource archives from the checked-out assets and two pinned releases."""
 
 import argparse
 from binascii import crc32
@@ -114,36 +114,55 @@ def index(parts):
     return files
 
 
-def assemble(core, bank, motions, output):
+def write_pack(pending, files):
+    expected = {}
+    with ZipFile(pending, "x", ZIP_DEFLATED, allowZip64=False, compresslevel=4) as z:
+        for path, (role, handle, member) in sorted(files.items()):
+            record = ZipInfo(member.filename, (2000, 1, 1, 0, 0, 0))
+            record.create_system = 3
+            record.external_attr = 0o100644 << 16
+            data = handle.read(member)
+            if role == "core" and path.endswith(CORE_TEXT) and b"\0" not in data:
+                data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                expected[path] = (len(data), crc32(data))
+            else:
+                expected[path] = (member.file_size, member.CRC)
+            z.writestr(record, data, compress_type=ZIP_DEFLATED, compresslevel=4)
+    with ZipFile(pending) as test:
+        entries = {key(i.filename): (i.file_size, i.CRC) for i in test.infolist()}
+        if len(entries) != len(test.infolist()) or entries != expected or test.testzip():
+            raise ValueError("Asset archive failed verification")
+    print(f"Verified {pending.name}: {len(expected)} assets")
+
+
+def assemble(core, bank, motions, output, addon):
+    if len({p.resolve() for p in (core, bank, motions, output, addon)}) != 5:
+        raise ValueError("Choose separate input and output packs")
+    if output.parent.resolve() != addon.parent.resolve():
+        raise ValueError("Install both packs in the same folder")
     output.parent.mkdir(exist_ok=True, parents=True)
-    if output.resolve() in {p.resolve() for p in (core, bank, motions)}:
-        raise ValueError("Choose a separate output pack")
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
-        pending = Path(tmp) / "combined.pk3"
+        first, second = Path(tmp) / output.name, Path(tmp) / addon.name
         with ZipFile(core) as src, ZipFile(bank) as fx, ZipFile(motions) as anim:
             files = index([("core", src), (BANK, fx), (MOTIONS, anim)])
-            expected = {}
-            with ZipFile(pending, "x", ZIP_DEFLATED, allowZip64=False, compresslevel=4) as z:
-                for path, (role, handle, member) in sorted(files.items()):
-                    record = ZipInfo(member.filename, (2000, 1, 1, 0, 0, 0))
-                    record.create_system = 3
-                    record.external_attr = 0o100644 << 16
-                    data = handle.read(member)
-                    if role == "core" and path.endswith(CORE_TEXT) and b"\0" not in data:
-                        data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-                        expected[path] = (len(data), crc32(data))
-                    else:
-                        expected[path] = (member.file_size, member.CRC)
-                    z.writestr(record, data, compress_type=ZIP_DEFLATED, compresslevel=4)
-        with ZipFile(pending) as test:
-            entries = {key(i.filename): (i.file_size, i.CRC) for i in test.infolist()}
-            if len(entries) != len(test.infolist()) or entries != expected or test.testzip():
-                raise ValueError("Combined archive failed verification")
-        print(f"Verified {len(expected)} assets, including "
-              f"{sum(p.endswith('.swfx') for p in expected)} effects and "
-              f"{sum(p.startswith('models/players/rots_humanoid_') and p.endswith('.gla') for p in expected)} humanoids")
-        os.replace(pending, output)
-    return digest(output)
+            # Retain original rigs in the core. The later optional pack supplies
+            # the two validated cast extensions at runtime.
+            base = {key(i.filename): ("core", src, i) for i in src.infolist() if not i.is_dir()}
+            write_pack(first, base)
+            write_pack(second, {k: v for k, v in files.items() if v[0] != "core"})
+        backup = Path(tmp) / "previous"
+        if output.exists():
+            shutil.copyfile(output, backup)
+        os.replace(first, output)
+        try:
+            os.replace(second, addon)
+        except OSError:
+            if backup.exists():
+                os.replace(backup, output)
+            else:
+                output.unlink()
+            raise
+    return digest(output), digest(addon)
 
 
 def main():
@@ -152,11 +171,14 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--download", action="store_true")
+    parser.add_argument("--addon", type=Path, required=True)
     args = parser.parse_args()
     lock = json.loads((HERE / "packs.json").read_text(encoding="utf-8"))
     inputs = [package(args.cache, lock["tag"], n, lock["files"][n], args.download)
               for n in (BANK, MOTIONS)]
-    print(assemble(args.core, *inputs, args.output), args.output)
+    hashes = assemble(args.core, *inputs, args.output, args.addon)
+    for value, path in zip(hashes, (args.output, args.addon)):
+        print(value, path)
 
 
 if __name__ == "__main__":

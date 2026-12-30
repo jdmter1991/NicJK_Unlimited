@@ -15,6 +15,7 @@ class ContentPack(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.output = self.root / "japro-assets.pk3"
+        self.addon = self.root / "optional-assets.pk3"
         self.key = "models/players/_humanoid/_humanoid.gla"
         self.rig = "models/players/rots_humanoid_test/animation.cfg"
         self.inputs = [
@@ -35,14 +36,17 @@ class ContentPack(unittest.TestCase):
         return p
 
     def test_override_and_repeatable_digest(self):
-        one = a.assemble(*self.inputs, self.output)
+        one = a.assemble(*self.inputs, self.output, self.addon)
         with ZipFile(self.output) as z:
-            self.assertEqual(len(z.namelist()), 5)
+            self.assertEqual(set(z.namelist()), {self.key, "cfg/readme"})
+            self.assertEqual(z.read(self.key), b"core")
+        with ZipFile(self.addon) as z:
+            self.assertEqual(len(z.namelist()), 4)
             self.assertEqual(z.read(self.key), b"casts")
             self.assertEqual(z.read(self.rig), b"jump")
             self.assertEqual(z.read("sound/a.wav"), b"audio")
             self.assertEqual(z.read("items/a.swfx"), b"visual")
-        self.assertEqual(one, a.assemble(*self.inputs, self.output))
+        self.assertEqual(one, a.assemble(*self.inputs, self.output, self.addon))
 
     def test_same_checksums_for_windows_and_unix_checkouts(self):
         # The engine uses the ordered list of entry CRCs for pure servers.
@@ -57,13 +61,14 @@ class ContentPack(unittest.TestCase):
                             ("ui/a.menu", b"first\r\nsecond\nthird"),
                             ("sound/test.wav", b"\x00\n\xff"), ("data.bin", b"line\n"),
                             ("data.skin", b"\x00binary\n"))
-            builds.append(a.assemble(main, *self.inputs[1:], self.output))
+            builds.append(a.assemble(main, *self.inputs[1:], self.output, self.addon))
             with ZipFile(self.output) as z:
                 self.assertEqual(z.read("ext_data/p.ABILITY"), b"one\r\ntwo\r\n")
                 self.assertEqual(z.read("ui/a.menu"), b"first\r\nsecond\r\nthird")
                 self.assertEqual(z.read("sound/test.wav"), b"\x00\n\xff")
                 self.assertEqual(z.read("data.bin"), b"line\n")
                 self.assertEqual(z.read("data.skin"), b"\x00binary\n")
+            with ZipFile(self.addon) as z:
                 self.assertEqual(z.read("models/players/rots_humanoid_test/hips.cfg"), b"pack\nonly\n")
                 self.assertEqual(z.read("ext_data/swtorfx.cfg"), b"effects\n")
         self.assertEqual(*builds)
@@ -78,7 +83,18 @@ class ContentPack(unittest.TestCase):
         with ZipFile(self.inputs[1], "a") as z:
             z.writestr("CFG/README", b"collision")
         with self.assertRaises(ValueError):
-            a.assemble(*self.inputs, self.output)
+            a.assemble(*self.inputs, self.output, self.addon)
+        self.assertEqual(self.output.read_bytes(), b"old")
+
+    def test_distinct_outputs(self):
+        with self.assertRaises(ValueError):
+            a.assemble(*self.inputs, self.output, self.output)
+
+    def test_rollback_on_locked_addon(self):
+        self.output.write_bytes(b"old")
+        self.addon.mkdir()
+        with self.assertRaises(OSError):
+            a.assemble(*self.inputs, self.output, self.addon)
         self.assertEqual(self.output.read_bytes(), b"old")
 
     def test_bad_cast_or_base(self):
@@ -87,14 +103,14 @@ class ContentPack(unittest.TestCase):
                 saved = self.inputs[index].read_bytes()
                 self.pk3(self.inputs[index].name, (self.key, b"incompatible"))
                 with self.assertRaises(ValueError):
-                    a.assemble(*self.inputs, self.output)
+                    a.assemble(*self.inputs, self.output, self.addon)
                 self.inputs[index].write_bytes(saved)
 
     def test_unknown_humanoid_payload(self):
         with ZipFile(self.inputs[2], "a") as z:
             z.writestr("scripts/ignored.cfg", b"extra")
         with self.assertRaises(ValueError):
-            a.assemble(*self.inputs, self.output)
+            a.assemble(*self.inputs, self.output, self.addon)
 
     def test_symlink(self):
         with ZipFile(self.inputs[0], "a") as z:
@@ -102,7 +118,7 @@ class ContentPack(unittest.TestCase):
             link.external_attr = 0o120777 << 16
             z.writestr(link, b"target")
         with self.assertRaises(ValueError):
-            a.assemble(*self.inputs, self.output)
+            a.assemble(*self.inputs, self.output, self.addon)
 
     def test_check_pins_before_output(self):
         p = self.inputs[1]
@@ -113,7 +129,7 @@ class ContentPack(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             a.package(self.root / "missing", "fixture", a.BANK, spec, False)
         with self.assertRaises(ValueError):
-            a.assemble(*self.inputs, self.inputs[0])
+            a.assemble(*self.inputs, self.inputs[0], self.addon)
 
 
 if __name__ == "__main__":

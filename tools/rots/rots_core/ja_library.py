@@ -67,7 +67,10 @@ class Inputs:
             raise ValueError("The chosen NicJK prefix changes the stock animation library")
         if not all(valid(self.all[k], self.prefix) for k in set(self.all) - set(self.cfg)):
             raise ValueError("Invalid NicJK extension")
-        with zipfile.ZipFile(mod / "zz_swtorfx_all.pk3") as archive:
+        bank = mod / "optional-assets.pk3"
+        if not bank.is_file():
+            bank = mod / "zz_swtorfx_all.pk3"
+        with zipfile.ZipFile(bank) as archive:
             data = archive.read(NICJK + "_humanoid.gla")
             self.sources["swtor.gla"] = sha(data)
             extended = ghoul2.SkeletonFile.read(data)
