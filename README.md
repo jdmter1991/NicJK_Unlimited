@@ -44,22 +44,18 @@ Large showcase maps are published as separate, optional PK3 downloads next to th
 
 ## Multiplayer content
 
-Install `japro-assets.pk3` in `GameData/nicjk` with the matching client and server modules. The standard build combines the base NicJK files, SWTOR visual effects and audio, and 14 ROTS movesets for the Jedi Academy skeleton. The [data release](https://github.com/jdmter1991/NicJK_Unlimited/releases/tag/nicjk-data-20261229) offers the combined archive and its two add-ons separately. Use the combined archive on its own. Back up older separate copies of `zz_swtorfx_all.pk3`, sound patches and `zz_nicjk_rots_humanoids.pk3` outside the game directory to prevent overrides.
+Install japro-assets.pk3 in GameData/nicjk. The default build includes the JA and NicJK cast extensions, eight SWTOR body rigs and 14 ROTS movesets with two additional body variants. Use per-model-anims-config.cfg or JA_AnimForge to select them. You can play with these humanoids and fallback effects without generating any additional packs.
 
-Choose movesets in [JA_AnimForge](https://github.com/jdmter1991/JA_AnimForge) or assign them in [per-model-anims-config.cfg](docs/NICJK_ANIMREMAP.md). These animations use JA combat. The original Episode III fighter mode uses different skeletons and needs its own local packages. Keep `zz_rots_anims.pk3`, `zz_rots_models.pk3` and `zz_rots_humanoids.pk3` if you use that mode. Keep any MD packages referenced by other models.
+### Optional local content
 
-### Making local packages
+1. Close the game. Install Python 3.9 or later and run GameData/nicjk/tools/NicJK_Pack_Builder.bat. It asks before installing numpy, Pillow and (before Python 3.14) zstandard.
+2. The builder checks saved locations, Steam libraries, common installations and nearby game files. For each missing game, drag in the requested path or press Enter to skip that game.
+3. For SWTOR, select its installation or Assets folder containing swtor_*.tor. The builder writes swtorefx.pk3 with visual effects, icons and sounds.
+4. For Revenge of the Sith, select the US Xbox ISO or an extracted folder with default.xbe and pak. The builder writes rots-assets.pk3 with native fighter models, sabers, animations and rules. Use matching native content on clients and servers.
 
-The pack builder reads the American Xbox disc image or extracted game files for *Revenge of the Sith*. It can also rebuild the SWTOR bank from your own installation for a custom build. Skip that step when using the integrated archive.
+Keep generated content private. The source games are read only. Use only material you are authorized to use. Back up older packs outside GameData before upgrading. In particular, retire optional-assets.pk3 and earlier standalone effects or native fighter packs once you verify their replacements.
 
-1. Install [Python](https://www.python.org/downloads/) 3.9 or newer, with "Add python.exe to PATH" ticked.
-2. Open `GameData/nicjk/tools` and double-click `NicJK_Pack_Builder.bat`. It needs a few free parts of Python (numpy, Pillow and, before Python 3.14, zstandard) and asks before it installs them.
-3. It looks for both games. If it does not find one, drag the folder or the `.iso` into its window. Press Enter to go on without it.
-4. Wait until it says "Ready", then start NicJK. The packages are in `GameData/nicjk`.
-
-On a PC with 8 logical processors and 16 GB of memory it took 17 minutes for Revenge of the Sith and 6 more for The Old Republic. It needs about 6 GB of free space while it works, and the finished packages take about 670 MB. The games are only read, never changed. On Linux and macOS: `python3 nicjk_packs.py --rots PLACE --swtor FOLDER`.
-
-Use matching native fighter packages on the server and all clients. Keep locally generated packages private. How NicJK reads the games is described in [docs/rots](docs/rots/README.md) and [docs/swtorfx.md](docs/swtorfx.md).
+From the tools directory on any platform, use python nicjk_packs.py (python3 on Unix). Use --swtor no or --rots no to skip a source, --again to rebuild existing packs, --work PATH for temporary storage, and --yes for unattended detection without prompting. Allow at least 6 GB for temporary storage. The builder saves source paths in nicjk_packs.json locally.
 
 ## Documentation
 
@@ -90,7 +86,7 @@ cmake -S . -B build -A x64 -DBuildPortableVersion=ON
 cmake --build build --config Release
 ```
 
-The default assets target needs Python 3.9 or newer. It downloads the two pinned add-ons once and checks their sizes and SHA-256 digests against [packs.json](tools/assets/packs.json). For an offline build, put both add-ons in one folder and pass `-DNICJK_CONTENT_DIR=/path/to/folder -DNICJK_DOWNLOAD_CONTENT=OFF` when configuring CMake. For a smaller development build with only the files in the source tree, pass `-DNICJK_FULL_ASSETS=OFF`.
+The default assets target uses Python 3.9+ to verify a single humanoid input against [packs.json](tools/assets/packs.json). To build offline, put `nicjk-ja-rigs.pk3` in a cache and configure with `-DNICJK_CONTENT_DIR=/path/to/cache -DNICJK_DOWNLOAD_CONTENT=OFF`. Use `-DNICJK_FULL_ASSETS=OFF` for a development build without the additional humanoids.
 
 The TaystJK [compilation guide](https://taysta.github.io/TaystJK/development/compiling/) covers the other platforms and the build options.
 

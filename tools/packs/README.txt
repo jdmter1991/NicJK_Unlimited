@@ -1,34 +1,12 @@
-NicJK Pack Builder
-==================
+Install japro-assets.pk3 in GameData/nicjk. The default build includes the JA and NicJK cast extensions, eight SWTOR body rigs and 14 ROTS movesets with two additional body variants. Use per-model-anims-config.cfg or JA_AnimForge to select them. You can play with these humanoids and fallback effects without generating any additional packs.
 
-Some options of NicJK are grey: the fighters of Revenge of the Sith, and the Force powers with the effects of The Old Republic.
-They need parts of these two games. NicJK does not include them. If you have the games, this program makes the packages from
-your own copies, on your own computer:
+### Optional local content
 
-  You have                                                    You get, in GameData\nicjk
-  Star Wars Episode III: Revenge of the Sith for the Xbox,    zz_rots_anims.pk3, zz_rots_models.pk3,
-  American version: the disc image (.iso) or its files        zz_rots_humanoids.pk3
-  Star Wars: The Old Republic, installed                      zz_swtorfx_all.pk3
+1. Close the game. Install Python 3.9 or later and run GameData/nicjk/tools/NicJK_Pack_Builder.bat. It asks before installing numpy, Pillow and (before Python 3.14) zstandard.
+2. The builder checks saved locations, Steam libraries, common installations and nearby game files. For each missing game, drag in the requested path or press Enter to skip that game.
+3. For SWTOR, select its installation or Assets folder containing swtor_*.tor. The builder writes swtorefx.pk3 with visual effects, icons and sounds.
+4. For Revenge of the Sith, select the US Xbox ISO or an extracted folder with default.xbe and pak. The builder writes rots-assets.pk3 with native fighter models, sabers, animations and rules. Use matching native content on clients and servers.
 
-With one of the games you get its options. For everything you need both.
+Keep generated content private. The source games are read only. Use only material you are authorized to use. Back up older packs outside GameData before upgrading. In particular, retire optional-assets.pk3 and earlier standalone effects or native fighter packs once you verify their replacements.
 
-What to do (Windows)
-  1. Install Python 3.9 or newer from https://www.python.org/downloads/ and tick "Add python.exe to PATH" in its installer.
-  2. Double-click NicJK_Pack_Builder.bat. If numpy, Pillow or zstandard (free parts of Python) are missing, it asks before it installs them.
-  3. It looks for both games. If it does not find one, drag its folder or its .iso into the window and press Enter.
-  4. Wait. About 6 GB of free space are needed while it works.
-  5. Start NicJK. The options are open.
-
-Linux, macOS: python3 nicjk_packs.py --rots PLACE --swtor FOLDER    (numpy, Pillow and, before Python 3.14, zstandard must be installed)
-All choices:  python nicjk_packs.py --help
-
-Good to know
-  * The games are only read. Nothing in their folders is changed.
-  * An .iso is not unpacked as a whole; the files that are needed are taken out and removed again afterwards.
-  * It stops with a reason when something is wrong. Packages that you have already stay as they are until new ones are ready.
-  * A server and its players need the same packages of Revenge of the Sith.
-  * The fighters can hold finer hilts from a saber package that you have:  --hilts "...\package.pk3"
-  * Your own Jedi Academy models with the original fighting: rots\rots.py port --help
-
-The packages contain parts of the two games. They are for you alone. Do not upload them or give them to others.
-The program itself is free software (GNU GPL version 2), like NicJK. NicJK is not connected with the makers of these games.
+From the tools directory on any platform, use python nicjk_packs.py (python3 on Unix). Use --swtor no or --rots no to skip a source, --again to rebuild existing packs, --work PATH for temporary storage, and --yes for unattended detection without prompting. Allow at least 6 GB for temporary storage. The builder saves source paths in nicjk_packs.json locally.

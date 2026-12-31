@@ -12,6 +12,7 @@ on:
       - "codemp/game/ai_rots.c"
       - "tests/rots/**"
       - "tools/rots/**"
+      - "tools/assets/**"
       - ".github/workflows/rots.yml"
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - "codemp/game/ai_rots.c"
       - "tests/rots/**"
       - "tools/rots/**"
+      - "tools/assets/**"
       - ".github/workflows/rots.yml"
 
 permissions:
@@ -60,5 +62,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install numpy pillow
+      - name: Check multiplayer pack assembly and platform parity
+        run: python -m unittest discover -s tools/assets
       - run: python -m unittest discover tests
         working-directory: tools/rots

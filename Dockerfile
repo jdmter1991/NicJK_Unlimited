@@ -7,7 +7,7 @@ ARG NICJK_COMMIT=unknown
 # Install build tools and libraries
 RUN dpkg --add-architecture i386 &&\
 	apt-get -q update &&\
-	DEBIAN_FRONTEND="noninteractive" apt-get -q install -y -o Dpkg::Options::="--force-confnew" --no-install-recommends build-essential gcc-multilib g++-multilib cmake git zlib1g-dev zlib1g-dev:i386 &&\
+	DEBIAN_FRONTEND="noninteractive" apt-get -q install -y -o Dpkg::Options::="--force-confnew" --no-install-recommends build-essential gcc-multilib g++-multilib cmake git python3 ca-certificates zlib1g-dev zlib1g-dev:i386 &&\
 	rm -rf /var/lib/apt/lists/*
 
 # Copy sources
@@ -17,7 +17,7 @@ COPY . /usr/src/nicjk
 RUN mkdir /usr/src/nicjk/build.i386 &&\
 	cd /usr/src/nicjk/build.i386 &&\
 	cmake -DCMAKE_TOOLCHAIN_FILE=cmake/Toolchains/linux-i686.cmake \
-		-DCMAKE_INSTALL_PREFIX=/opt \
+		-DCMAKE_INSTALL_PREFIX=/opt -DNICJK_CONTENT_DIR=/usr/src/nicjk/nicjk-content \
 		-DBuildMPCGame=OFF -DBuildMPEngine=OFF -DBuildMPRdVanilla=OFF -DBuildMPUI=OFF -DBuildMPRend2=OFF -DBuildMPRdVulkan=OFF \
 		.. &&\
 	cmake --build . -j $(nproc) &&\
@@ -26,7 +26,7 @@ RUN mkdir /usr/src/nicjk/build.i386 &&\
 # Build x86_64 arch
 RUN mkdir /usr/src/nicjk/build.x86_64 &&\
 	cd /usr/src/nicjk/build.x86_64 &&\
-	cmake -DCMAKE_INSTALL_PREFIX=/opt \
+	cmake -DCMAKE_INSTALL_PREFIX=/opt -DNICJK_CONTENT_DIR=/usr/src/nicjk/nicjk-content \
 		-DBuildMPCGame=OFF -DBuildMPEngine=OFF -DBuildMPRdVanilla=OFF -DBuildMPUI=OFF -DBuildMPRend2=OFF -DBuildMPRdVulkan=OFF \
 		.. &&\
 	cmake --build . -j $(nproc) &&\
