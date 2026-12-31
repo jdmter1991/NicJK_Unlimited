@@ -78,10 +78,9 @@ endif(BuildMPRend2)
 
 #	Add the assets target when building modules
 if(BuildMPGame OR BuildMPCGame OR BuildMPUI)
-	option(NICJK_FULL_ASSETS "Include pinned SWTOR effects, sounds and ROTS humanoids in optional-assets.pk3" ON)
-	set(NICJK_CONTENT_DIR "${CMAKE_BINARY_DIR}/nicjk-content" CACHE PATH "Cache for the two pinned NicJK content packs")
+	option(NICJK_FULL_ASSETS "Include the NicJK JA humanoids in japro-assets.pk3" ON)
+	set(NICJK_CONTENT_DIR "${CMAKE_BINARY_DIR}/nicjk-content" CACHE PATH "Cache for the pinned humanoid pack")
 	if(NICJK_FULL_ASSETS)
-		set(_nicjk_addon "${CMAKE_CURRENT_BINARY_DIR}/optional-assets.pk3")
 		find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 		option(NICJK_DOWNLOAD_CONTENT "Fetch missing content packs from the release pinned by tools/assets/packs.json" ON)
 		set(_download_flag)
@@ -94,9 +93,9 @@ if(BuildMPGame OR BuildMPCGame OR BuildMPUI)
 				--core "${CMAKE_CURRENT_BINARY_DIR}/nicjk-core.pk3"
 				--cache "${NICJK_CONTENT_DIR}"
 				--output "${CMAKE_CURRENT_BINARY_DIR}/japro-assets.pk3"
-				--addon "${CMAKE_CURRENT_BINARY_DIR}/optional-assets.pk3" ${_download_flag}
+				${_download_flag}
 			WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/assets/japro"
-			COMMENT "Assembling and checking both NicJK asset packs"
+			COMMENT "Assembling and checking the NicJK core and humanoids"
 			VERBATIM)
 	else()
 		add_custom_target(Assets
@@ -944,7 +943,6 @@ endif(BuildMPDed)
 
 install(FILES
 		${CMAKE_CURRENT_BINARY_DIR}/japro-assets.pk3
-		${_nicjk_addon}
 		DESTINATION "${JKAInstallDir}/nicjk"
 		COMPONENT ${JKAMPCoreComponent})
 

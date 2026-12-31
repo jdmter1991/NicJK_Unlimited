@@ -33,18 +33,9 @@ a one, `audio_ability_general_dummy`. `@tools/swtorfx/power_sounds.txt` has thos
 With `--sounds` the package has the sounds of its effects. They are in Wwise's own form of Vorbis; `vorbis.py` decodes them. Without it the package
 is silent, and the packer says so.
 
-### The whole package in one step
+### Generate the local effects pack
 
-```
-cd tools
-python -m swtorfx.build "<SWTOR folder>" "<GameData>/nicjk/zz_swtorfx_all.pk3" --ja "<GameData>/base" --nicjk "<GameData>/nicjk/japro-assets.pk3"
-python -m swtorfx.build "<SWTOR folder>" --sets "<package with skeletons>" --out "<new.pk3>"
-```
-
-The first makes every effect, sound and icon of the Force powers and puts SWTOR's cast animations behind the frames of `_humanoid` and
-`_humanoid_nicjk`. The second adds the same animations to the skeletons `_humanoid_*` of another package. Nothing but the installation of SWTOR, Python 3.9
-or later, numpy, Pillow and, before Python 3.14, zstandard is needed. The package has to be loaded after `japro-assets.pk3`, which has these skeletons
-too: in the folder `nicjk` its name takes care of that.
+In GameData/nicjk/tools, run `python nicjk_packs.py --rots no`. The builder looks for SWTOR and prompts for its installation or Assets folder if needed. The resulting `swtorefx.pk3` contains the effects, sounds and icons. Keep it local. The core `japro-assets.pk3` already contains the cast tracks. Omitting the local effects pack leaves the built-in fallback available.
 
 `power_effects.txt`, `power_icons.txt` and `power_sounds.txt` list what the powers use, `cast_clips.txt` the animations. Each bone of the game turns with
 one bone of SWTOR's body `bms` and hangs on its neighbour; `cast_bones.txt` has the numbers, which were measured on finished animations. A cast goes the

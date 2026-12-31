@@ -41,7 +41,7 @@ def unchanged(prefix, combined, *, expected_flags=None):
 class Inputs:
     """Check stock first. Keep the nine NicJK slots and compatible SWTOR casts.
 
-    Read only three named input packs, regardless of what else is installed.
+    Read only the core and any required legacy cast pack, regardless of what else is installed.
     The extra saber style aliases and guard use their original NicJK frames.
     """
     def __init__(self, base, mod):
@@ -67,7 +67,11 @@ class Inputs:
             raise ValueError("The chosen NicJK prefix changes the stock animation library")
         if not all(valid(self.all[k], self.prefix) for k in set(self.all) - set(self.cfg)):
             raise ValueError("Invalid NicJK extension")
-        bank = mod / "optional-assets.pk3"
+        bank = mod / "japro-assets.pk3"
+        with zipfile.ZipFile(bank) as core:
+            bundled = NICJK + "swtor_casts.cfg" in core.namelist()
+        if not bundled:
+            bank = mod / "optional-assets.pk3"
         if not bank.is_file():
             bank = mod / "zz_swtorfx_all.pk3"
         with zipfile.ZipFile(bank) as archive:
@@ -77,6 +81,9 @@ class Inputs:
             casts = archive.read(NICJK + "swtor_casts.cfg")
             self.sources["swtor_casts.cfg"] = sha(casts)
             bindings = ja.read_animations(casts.decode("latin1"))
+            if bundled and bindings:
+                # The combined GLA already contains the tail. Split it once.
+                self.prefix.packed = self.prefix.packed[:min(row[0] for row in bindings.values())]
             # A few unreferenced helper frames differ between packs. Preserve
             # the entire NicJK file and append just the drawing-only tracks.
             if (not unchanged(self.original, extended) or not bindings or

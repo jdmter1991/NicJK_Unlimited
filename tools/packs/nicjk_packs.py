@@ -1,15 +1,6 @@
-"""NicJK Pack Builder: makes the packages for the fighters of Revenge of the Sith and for the effects of The Old Republic.
-
-NicJK brings no file of these games. Whoever has them makes the packages here, from his own copies, and keeps them for himself:
-
-  from Star Wars Episode III: Revenge of the Sith (Xbox, American version), the disc image (.iso) or the unpacked disc
-    zz_rots_anims.pk3        the original skeletons with their animations, and the rules of the fights (rots.dat)
-    zz_rots_models.pk3       the characters with their lightsabers
-    zz_rots_humanoids.pk3    the same moves on Jedi Academy's skeleton, for models of Jedi Academy
-  from an installation of Star Wars: The Old Republic
-    zz_swtorfx_all.pk3       effects, sounds, icons and animations of the expanded Force powers
-
-The games are only read. Without the packages NicJK works as always, and the options that need them are grey.
+"""Build local swtorefx.pk3 and rots-assets.pk3 from installed games.
+The JA humanoids already ship in japro-assets.pk3. Keep generated packs private.
+Use --swtor no or --rots no to skip a game.
 """
 import argparse
 import concurrent.futures
@@ -27,8 +18,7 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = HERE if os.path.isdir(os.path.join(HERE, 'rots')) else os.path.dirname(HERE)        # installed, or in the source code
-SETS = ('anakin', 'brute', 'chancellor', 'cin', 'dooku', 'knight', 'mace', 'obi', 'obiold', 'padawan', 'sentinel', 'serra_people', 'vader', 'yoda_people')
-ANIMS, MODELS, HUMANOIDS, SWTOR = 'zz_rots_anims.pk3', 'zz_rots_models.pk3', 'zz_rots_humanoids.pk3', 'zz_swtorfx_all.pk3'
+ROTS, SWTOR = 'rots-assets.pk3', 'swtorefx.pk3'
 PROGRAM = '6460ef37862de3af364a0563a0a18c4e'        # default.xbe of the American version, the only one that the tools know
 GIGABYTE = 1 << 30
 SEARCH_SECONDS, SEARCH_DEPTH = 30, 3
@@ -130,8 +120,13 @@ def right_program(path):
 
 
 def swtor_there(path):
-    assets = child(path, 'assets')
-    return bool(assets and any(name.lower().endswith('.tor') for name in os.listdir(assets)))
+    try:
+        for folder in (path, child(path, 'assets')):
+            if folder and os.path.isdir(folder) and any(n.lower().startswith('swtor_') and n.lower().endswith('.tor') for n in os.listdir(folder)):
+                return True
+    except OSError:
+        pass
+    return False
 
 
 def swtor_places():
@@ -175,7 +170,7 @@ def choose(title, given, kept, there, find, nicjk, ask):
         if not there(given):
             raise Stop('%s is not in\n  %s' % (title, given))
         return given
-    if kept and os.path.exists(kept) and there(kept):
+    if kept and os.path.exists(kept) and there(kept) and (there is not rots_there or right_program(kept)):
         found = kept
     else:
         say('Looking for %s ...' % title)
@@ -185,10 +180,11 @@ def choose(title, given, kept, there, find, nicjk, ask):
         return found
     say('%s was not found.' % title)
     while ask:
-        answer = input('Its place (drag it into this window, or only Enter to go on without it): ').strip().strip('"')
+        kind = 'ISO or extracted folder with default.xbe and pak' if there is rots_there else 'installation or Assets folder with swtor_*.tor'
+        answer = input(f'{title} - drag in the {kind}, or press Enter to skip: ').strip().strip('"')
         if not answer:
             return None
-        if there(answer):
+        if there(answer) and (there is not rots_there or right_program(answer)):
             return os.path.abspath(answer)
         say('It is not there.')
     return None
@@ -206,12 +202,6 @@ def pack(path, files):
 
 def below(folder):
     return {os.path.relpath(os.path.join(root, name), folder).replace('\\', '/'): os.path.join(root, name) for root, _, names in os.walk(folder) for name in names}
-
-
-def split_native(files):
-    """The skeletons with their rules, and the characters. The reports of the tool say from what a file was made and stay with it."""
-    anims = {k: v for k, v in files.items() if k.startswith(('models/players/rots_rig_', 'ext_data/rots/'))}
-    return anims, {k: v for k, v in files.items() if k not in anims}
 
 
 def run(arguments, log, cwd, env=None, show=False):
@@ -255,10 +245,7 @@ def build_rots(source, base, nicjk, work, options):
         run([tool, 'dat', game, '-o', os.path.join(work, 'dat')], os.path.join(work, 'dat.log'), TOOLS, env)
         return 'the rules of the fights'
 
-    def one_set(name):
-        run([tool, 'ja', game, base, '-o', os.path.join(work, 'sets', name), '--set', name, '--nicjk', os.path.join(nicjk, 'japro-assets.pk3')], os.path.join(work, 'set_%s.log' % name), TOOLS, env)
-        return 'moves on Jedi Academy\'s skeleton: ' + name
-    jobs = [(characters,), (rules,)] + [(one_set, name) for name in SETS]
+    jobs = [(characters,), (rules,)]
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         waiting = [pool.submit(*job) for job in jobs]
         try:
@@ -268,51 +255,35 @@ def build_rots(source, base, nicjk, work, options):
             for one in waiting:
                 one.cancel()
             raise
-    anims, models = split_native(below(native))
-    anims['ext_data/rots/rots.dat'] = os.path.join(work, 'dat', 'rots.dat')
+    files = below(native)
+    files['ext_data/rots/rots.dat'] = os.path.join(work, 'dat', 'rots.dat')
     if options.hilts:
         extra = os.path.join(work, 'hilts.pk3')
         run([tool, 'hilts', game, *map(os.path.abspath, options.hilts), '-o', extra], os.path.join(work, 'hilts.log'), TOOLS, env)
         with zipfile.ZipFile(extra) as finer:
             finer.extractall(os.path.join(work, 'hilts'))
-        models.update(below(os.path.join(work, 'hilts')))
-    humanoids = {}
-    for name in SETS:
-        humanoids.update({k: v for k, v in below(os.path.join(work, 'sets', name)).items() if k.startswith('models/players/_humanoid_rots_')})
-    say('  packing')
-    return {name: pack(os.path.join(nicjk, name), files) for name, files in ((ANIMS, anims), (MODELS, models), (HUMANOIDS, humanoids))}
+        files.update(below(os.path.join(work, 'hilts')))
+    return {ROTS: pack(os.path.join(nicjk, ROTS), files)}
 
 
-def swtor_tool(name, source, base, nicjk, work, log, *arguments):
-    """The tool wants a name that ends with .pk3, and a pk3 that is not finished must not lie in nicjk: so it is made in the work folder"""
-    made, part = os.path.join(work, 'made_' + name), os.path.join(nicjk, name) + '.part'
-    run(['-m', 'swtorfx.build', source, *arguments, '--out', made, '--ja', base, '--nicjk', os.path.join(nicjk, 'japro-assets.pk3')], os.path.join(work, log), TOOLS, show=True)
-    if not os.path.isfile(made):
-        raise Stop('A step did not work: %s was not made' % name)
+def build_swtor(source, nicjk, work):
+    # No --ja or --nicjk here. The core already supplies all cast tracks.
+    made = os.path.join(work, SWTOR)
+    source = child(source, 'assets') or source
+    run(['-m', 'swtorfx.build', source, '--out', made], os.path.join(work, 'swtor.log'), TOOLS, show=True)
+    part = os.path.join(nicjk, SWTOR) + '.part'
     shutil.copyfile(made, part)
-    os.remove(made)
-    return {name: part}
-
-
-def build_swtor(source, base, nicjk, work):
-    return swtor_tool(SWTOR, source, base, nicjk, work, 'swtor.log')
-
-
-def add_casts(source, base, nicjk, work):
-    """The animations of the Force powers of The Old Republic for the moves of Revenge of the Sith on Jedi Academy's skeleton"""
-    return swtor_tool(HUMANOIDS, source, base, nicjk, work, 'casts.log', '--sets', os.path.join(nicjk, HUMANOIDS))
-
-
-def has_casts(pack):
-    """Whether the moves of Revenge of the Sith have the animations of the Force powers already"""
-    with zipfile.ZipFile(pack) as there:
-        return any(name.lower().endswith('swtor_casts.cfg') for name in there.namelist())
+    return {SWTOR: part}
 
 
 def put(made, nicjk, base):
     """Tests the finished packages and gives them their names. What is done stays, whatever happens to the rest."""
     for name, part in list(made.items()):
         with zipfile.ZipFile(part) as test:
+            entries = set(test.namelist())
+            marker = {ROTS: 'ext_data/rots/rots.dat', SWTOR: 'ext_data/swtorfx.cfg'}[name]
+            if marker not in entries or any(n.lower().startswith(('models/players/rots_humanoid_', 'models/players/_humanoid')) for n in entries):
+                raise Stop('Invalid local pack or conflicting JA humanoid in ' + name)
             if test.testzip():
                 raise Stop('%s is damaged; is the disk all right?' % name)
         try:
@@ -343,6 +314,8 @@ def main(arguments=None):
     parser.add_argument('--other-version', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--yes', action='store_true', help='ask nothing')
     options = parser.parse_args(arguments)
+    if options.jobs < 1:
+        parser.error('--jobs must be positive')
     sys.path[:0] = [TOOLS, os.path.join(TOOLS, 'rots')]
     work = None
     made = {}
@@ -365,12 +338,11 @@ def main(arguments=None):
                 json.dump({'rots': rots, 'swtor': swtor}, handle, indent=1)
         except OSError:
             pass
-        there = [name for name in (ANIMS, MODELS, HUMANOIDS, SWTOR) if os.path.isfile(os.path.join(nicjk, name))]
-        want_rots = bool(rots) and (options.again or not {ANIMS, MODELS, HUMANOIDS} <= set(there))
+        there = [name for name in (ROTS, SWTOR) if os.path.isfile(os.path.join(nicjk, name))]
+        want_rots = bool(rots) and (options.again or ROTS not in there)
         can_swtor = os.path.isfile(os.path.join(TOOLS, 'swtorfx', 'build.py'))
         want_swtor = bool(swtor) and can_swtor and (options.again or SWTOR not in there)
-        casts = bool(swtor) and can_swtor and (want_rots or HUMANOIDS in there and not has_casts(os.path.join(nicjk, HUMANOIDS)))
-        if not want_rots and not want_swtor and not casts:
+        if not want_rots and not want_swtor:
             if swtor and not can_swtor:
                 say('\n' + NO_SWTOR)
             if not there:
@@ -389,17 +361,13 @@ def main(arguments=None):
             put(made, nicjk, base)
         if want_swtor:
             say('\nThe Old Republic')
-            made.update(build_swtor(swtor, base, nicjk, work))
-            put(made, nicjk, base)
-        if casts:
-            say('\nThe animations of the Force powers for the moves of Revenge of the Sith')
-            made.update(add_casts(swtor, base, nicjk, work))
+            made.update(build_swtor(swtor, nicjk, work))
             put(made, nicjk, base)
         if swtor and not can_swtor:
             say('\n' + NO_SWTOR)
         say('\nReady after %d minutes. The options are open now.\nThese packages contain parts of the two games. They are for you alone: do not pass them on.' % ((time.time() - began + 59) // 60))
         return 0
-    except Stop as reason:
+    except (Stop, OSError, zipfile.BadZipFile) as reason:
         say('\n%s' % reason)
         return 1
     except KeyboardInterrupt:

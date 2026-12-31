@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build two flat NicJK resource archives from the checked-out assets and two pinned releases."""
+"""Build one NicJK archive from the checked-out core and pinned humanoids."""
 
 import argparse
 from binascii import crc32
@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
+import re
 import stat
 import tempfile
 import urllib.request
@@ -15,14 +15,13 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
 BASE = "https://github.com/jdmter1991/NicJK_Unlimited/releases/download"
-BANK = "zz_swtorfx_all.pk3"
-MOTIONS = "zz_nicjk_rots_humanoids.pk3"
+RIGS = "nicjk-ja-rigs.pk3"
 # The Steam and standalone data releases use CRLF in these core text files.
 # Pure servers compare the CRC of each entry, independent of ZIP compression.
 CORE_TEXT = (".ability", ".cfg", ".def", ".efx", ".h", ".menu", ".qc",
              ".sab", ".shader", ".skin", ".str", ".txt", ".veh")
 
-# The bank keeps the full original animation index and appends the casts.
+# The rig pack keeps the full original animation index and appends the casts.
 # Both source GLAs and their replacements are independently pinned.
 OVERRIDES = {
     "models/players/_humanoid/_humanoid.gla": (
@@ -54,7 +53,7 @@ def key(name):
 
 
 def package(cache, tag, name, spec, download):
-    if name not in {BANK, MOTIONS}:
+    if name != RIGS:
         raise ValueError(f"Unknown input {name}")
     file = cache / name
 
@@ -97,11 +96,15 @@ def index(parts):
             if stat.S_ISLNK(info.external_attr >> 16):
                 raise ValueError(f"Symlink in {role}")
             path = key(info.filename)
-            if role == MOTIONS and not path.startswith("models/players/rots_humanoid_"):
+            if role == RIGS and not re.fullmatch(
+                    r"models/players/(?:rots_humanoid_\w+|_humanoid(?:_nicjk|_swtor_\w+)?)/"
+                    r"(?:swtor_animations\.txt|_humanoid\.gla|(?:animation|animevents|rootmotion|hips|swtor_casts)\.cfg)", path):
                 raise ValueError(f"Unexpected humanoid entry {path}")
+            if role == "core" and path.startswith(("swtorfx/", "ext_data/swtorfx.cfg", "ext_data/rots/", "models/players/rots_rig_")):
+                raise ValueError(f"Local-only asset in core: {path}")
             if path in files:
                 previous, handle, member = files[path]
-                if role != BANK or previous != "core" or path not in OVERRIDES:
+                if role != RIGS or previous != "core" or path not in OVERRIDES:
                     raise ValueError(f"Asset collision between {previous} and {role} at {path}")
                 before = hashlib.sha256(handle.read(member)).hexdigest()
                 after = hashlib.sha256(archive.read(info)).hexdigest()
@@ -135,34 +138,16 @@ def write_pack(pending, files):
     print(f"Verified {pending.name}: {len(expected)} assets")
 
 
-def assemble(core, bank, motions, output, addon):
-    if len({p.resolve() for p in (core, bank, motions, output, addon)}) != 5:
-        raise ValueError("Choose separate input and output packs")
-    if output.parent.resolve() != addon.parent.resolve():
-        raise ValueError("Install both packs in the same folder")
+def assemble(core, rigs, output):
+    if len({p.resolve() for p in (core, rigs, output)}) != 3:
+        raise ValueError("Choose separate inputs and output")
     output.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
-        first, second = Path(tmp) / output.name, Path(tmp) / addon.name
-        with ZipFile(core) as src, ZipFile(bank) as fx, ZipFile(motions) as anim:
-            files = index([("core", src), (BANK, fx), (MOTIONS, anim)])
-            # Retain original rigs in the core. The later optional pack supplies
-            # the two validated cast extensions at runtime.
-            base = {key(i.filename): ("core", src, i) for i in src.infolist() if not i.is_dir()}
-            write_pack(first, base)
-            write_pack(second, {k: v for k, v in files.items() if v[0] != "core"})
-        backup = Path(tmp) / "previous"
-        if output.exists():
-            shutil.copyfile(output, backup)
-        os.replace(first, output)
-        try:
-            os.replace(second, addon)
-        except OSError:
-            if backup.exists():
-                os.replace(backup, output)
-            else:
-                output.unlink()
-            raise
-    return digest(output), digest(addon)
+        pending = Path(tmp) / output.name
+        with ZipFile(core) as src, ZipFile(rigs) as anim:
+            write_pack(pending, index([("core", src), (RIGS, anim)]))
+        os.replace(pending, output)
+    return digest(output)
 
 
 def main():
@@ -171,14 +156,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--download", action="store_true")
-    parser.add_argument("--addon", type=Path, required=True)
     args = parser.parse_args()
     lock = json.loads((HERE / "packs.json").read_text(encoding="utf-8"))
-    inputs = [package(args.cache, lock["tag"], n, lock["files"][n], args.download)
-              for n in (BANK, MOTIONS)]
-    hashes = assemble(args.core, *inputs, args.output, args.addon)
-    for value, path in zip(hashes, (args.output, args.addon)):
-        print(value, path)
+    rigs = package(args.cache, lock["tag"], RIGS, lock["files"][RIGS], args.download)
+    print(assemble(args.core, rigs, args.output), args.output)
 
 
 if __name__ == "__main__":
