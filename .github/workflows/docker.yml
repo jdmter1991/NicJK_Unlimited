@@ -79,6 +79,9 @@ jobs:
           from zipfile import ZipFile
           with ZipFile("cdpath/nicjk/japro-assets.pk3") as pack:
               assert pack.testzip() is None
-              assert "ext_data/swtorfx.cfg" in pack.namelist()
+              assert "ext_data/swtorfx.cfg" not in pack.namelist()
+              assert "models/players/_humanoid/_humanoid.gla" in pack.namelist()
+              assert sum(n.endswith(".gla") for n in pack.namelist()) == 26
+              assert not any(n.startswith(("swtorfx/", "ext_data/rots/")) for n in pack.namelist())
               assert "models/players/rots_humanoid_sentinel/_humanoid.gla" in pack.namelist()
           PY

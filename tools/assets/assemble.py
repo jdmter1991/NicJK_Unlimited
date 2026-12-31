@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a flat NicJK resource archive from the checked-out assets and two pinned releases."""
+"""Build one NicJK archive from the checked-out core and pinned humanoids."""
 
 import argparse
 from binascii import crc32
@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
+import re
 import stat
 import tempfile
 import urllib.request
@@ -15,14 +15,13 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
 BASE = "https://github.com/jdmter1991/NicJK_Unlimited/releases/download"
-BANK = "zz_swtorfx_all.pk3"
-MOTIONS = "zz_nicjk_rots_humanoids.pk3"
+RIGS = "nicjk-ja-rigs.pk3"
 # The Steam and standalone data releases use CRLF in these core text files.
 # Pure servers compare the CRC of each entry, independent of ZIP compression.
 CORE_TEXT = (".ability", ".cfg", ".def", ".efx", ".h", ".menu", ".qc",
              ".sab", ".shader", ".skin", ".str", ".txt", ".veh")
 
-# The bank keeps the full original animation index and appends the casts.
+# The rig pack keeps the full original animation index and appends the casts.
 # Both source GLAs and their replacements are independently pinned.
 OVERRIDES = {
     "models/players/_humanoid/_humanoid.gla": (
@@ -54,7 +53,7 @@ def key(name):
 
 
 def package(cache, tag, name, spec, download):
-    if name not in {BANK, MOTIONS}:
+    if name != RIGS:
         raise ValueError(f"Unknown input {name}")
     file = cache / name
 
@@ -97,11 +96,15 @@ def index(parts):
             if stat.S_ISLNK(info.external_attr >> 16):
                 raise ValueError(f"Symlink in {role}")
             path = key(info.filename)
-            if role == MOTIONS and not path.startswith("models/players/rots_humanoid_"):
+            if role == RIGS and not re.fullmatch(
+                    r"models/players/(?:rots_humanoid_\w+|_humanoid(?:_nicjk|_swtor_\w+)?)/"
+                    r"(?:swtor_animations\.txt|_humanoid\.gla|(?:animation|animevents|rootmotion|hips|swtor_casts)\.cfg)", path):
                 raise ValueError(f"Unexpected humanoid entry {path}")
+            if role == "core" and path.startswith(("swtorfx/", "ext_data/swtorfx.cfg", "ext_data/rots/", "models/players/rots_rig_")):
+                raise ValueError(f"Local-only asset in core: {path}")
             if path in files:
                 previous, handle, member = files[path]
-                if role != BANK or previous != "core" or path not in OVERRIDES:
+                if role != RIGS or previous != "core" or path not in OVERRIDES:
                     raise ValueError(f"Asset collision between {previous} and {role} at {path}")
                 before = hashlib.sha256(handle.read(member)).hexdigest()
                 after = hashlib.sha256(archive.read(info)).hexdigest()
@@ -114,34 +117,35 @@ def index(parts):
     return files
 
 
-def assemble(core, bank, motions, output):
+def write_pack(pending, files):
+    expected = {}
+    with ZipFile(pending, "x", ZIP_DEFLATED, allowZip64=False, compresslevel=4) as z:
+        for path, (role, handle, member) in sorted(files.items()):
+            record = ZipInfo(member.filename, (2000, 1, 1, 0, 0, 0))
+            record.create_system = 3
+            record.external_attr = 0o100644 << 16
+            data = handle.read(member)
+            if role == "core" and path.endswith(CORE_TEXT) and b"\0" not in data:
+                data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                expected[path] = (len(data), crc32(data))
+            else:
+                expected[path] = (member.file_size, member.CRC)
+            z.writestr(record, data, compress_type=ZIP_DEFLATED, compresslevel=4)
+    with ZipFile(pending) as test:
+        entries = {key(i.filename): (i.file_size, i.CRC) for i in test.infolist()}
+        if len(entries) != len(test.infolist()) or entries != expected or test.testzip():
+            raise ValueError("Asset archive failed verification")
+    print(f"Verified {pending.name}: {len(expected)} assets")
+
+
+def assemble(core, rigs, output):
+    if len({p.resolve() for p in (core, rigs, output)}) != 3:
+        raise ValueError("Choose separate inputs and output")
     output.parent.mkdir(exist_ok=True, parents=True)
-    if output.resolve() in {p.resolve() for p in (core, bank, motions)}:
-        raise ValueError("Choose a separate output pack")
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
-        pending = Path(tmp) / "combined.pk3"
-        with ZipFile(core) as src, ZipFile(bank) as fx, ZipFile(motions) as anim:
-            files = index([("core", src), (BANK, fx), (MOTIONS, anim)])
-            expected = {}
-            with ZipFile(pending, "x", ZIP_DEFLATED, allowZip64=False, compresslevel=4) as z:
-                for path, (role, handle, member) in sorted(files.items()):
-                    record = ZipInfo(member.filename, (2000, 1, 1, 0, 0, 0))
-                    record.create_system = 3
-                    record.external_attr = 0o100644 << 16
-                    data = handle.read(member)
-                    if role == "core" and path.endswith(CORE_TEXT) and b"\0" not in data:
-                        data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-                        expected[path] = (len(data), crc32(data))
-                    else:
-                        expected[path] = (member.file_size, member.CRC)
-                    z.writestr(record, data, compress_type=ZIP_DEFLATED, compresslevel=4)
-        with ZipFile(pending) as test:
-            entries = {key(i.filename): (i.file_size, i.CRC) for i in test.infolist()}
-            if len(entries) != len(test.infolist()) or entries != expected or test.testzip():
-                raise ValueError("Combined archive failed verification")
-        print(f"Verified {len(expected)} assets, including "
-              f"{sum(p.endswith('.swfx') for p in expected)} effects and "
-              f"{sum(p.startswith('models/players/rots_humanoid_') and p.endswith('.gla') for p in expected)} humanoids")
+        pending = Path(tmp) / output.name
+        with ZipFile(core) as src, ZipFile(rigs) as anim:
+            write_pack(pending, index([("core", src), (RIGS, anim)]))
         os.replace(pending, output)
     return digest(output)
 
@@ -154,9 +158,8 @@ def main():
     parser.add_argument("--download", action="store_true")
     args = parser.parse_args()
     lock = json.loads((HERE / "packs.json").read_text(encoding="utf-8"))
-    inputs = [package(args.cache, lock["tag"], n, lock["files"][n], args.download)
-              for n in (BANK, MOTIONS)]
-    print(assemble(args.core, *inputs, args.output), args.output)
+    rigs = package(args.cache, lock["tag"], RIGS, lock["files"][RIGS], args.download)
+    print(assemble(args.core, rigs, args.output), args.output)
 
 
 if __name__ == "__main__":
