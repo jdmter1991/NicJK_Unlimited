@@ -97,8 +97,6 @@ cvar_t	*r_volumetricFogDefaultScale;
 cvar_t	*r_volumetricFogSamples;
 cvar_t	*r_volumetricFogScale;
 
-cvar_t	*r_allowExtensions;
-
 cvar_t	*r_ext_compressed_textures;
 cvar_t	*r_ext_multitexture;
 cvar_t	*r_ext_compiled_vertex_array;
@@ -111,8 +109,6 @@ cvar_t  *r_ext_multi_draw_arrays;
 cvar_t  *r_ext_texture_float;
 cvar_t  *r_arb_half_float_pixel;
 cvar_t  *r_ext_framebuffer_multisample;
-cvar_t  *r_arb_seamless_cube_map;
-cvar_t  *r_arb_vertex_type_2_10_10_10_rev;
 cvar_t	*r_arb_buffer_storage;
 
 cvar_t  *r_mergeMultidraws;
@@ -156,6 +152,7 @@ cvar_t  *r_baseParallax;
 cvar_t  *r_baseSpecular;
 cvar_t  *r_dlightMode;
 cvar_t  *r_pshadowDist;
+cvar_t	*r_pshadowSelfShadowing;
 cvar_t  *r_imageUpsample;
 cvar_t  *r_imageUpsampleMaxSize;
 cvar_t  *r_imageUpsampleType;
@@ -1487,7 +1484,6 @@ void R_Register( void )
 	//
 	// latched and archived variables
 	//
-	r_allowExtensions = ri.Cvar_Get( "r_allowExtensions", "1", CVAR_ARCHIVE | CVAR_LATCH, "Allow GL extensions" );
 	r_ext_compressed_textures = ri.Cvar_Get( "r_ext_compress_textures", "0", CVAR_ARCHIVE | CVAR_LATCH, "Disable/enable texture compression" );
 	r_ext_multitexture = ri.Cvar_Get( "r_ext_multitexture", "1", CVAR_ARCHIVE | CVAR_LATCH, "Unused" );
 	r_ext_compiled_vertex_array = ri.Cvar_Get( "r_ext_compiled_vertex_array", "1", CVAR_ARCHIVE | CVAR_LATCH, "Unused" );
@@ -1501,8 +1497,6 @@ void R_Register( void )
 	r_ext_framebuffer_multisample = ri.Cvar_Get( "r_ext_multisample", "0", CVAR_ARCHIVE | CVAR_LATCH, "Disable/enable framebuffer MSAA" );
 	// We do MSAA resolving manually in rend2, so don't bother with the default framebuffer
 	ri.Cvar_Set("r_ext_multisample_default_fb", "0");
-	r_arb_seamless_cube_map = ri.Cvar_Get( "r_arb_seamless_cube_map", "0", CVAR_ARCHIVE | CVAR_LATCH, "Disable/enable seamless cube map filtering GL extension" );
-	r_arb_vertex_type_2_10_10_10_rev = ri.Cvar_Get( "r_arb_vertex_type_2_10_10_10_rev", "1", CVAR_ARCHIVE | CVAR_LATCH, "Disable/enable 1010102 UI data type" );
 	r_arb_buffer_storage = ri.Cvar_Get( "r_arb_buffer_storage", "0", CVAR_ARCHIVE | CVAR_LATCH, "Disable/enable buffer storage GL extension" );
 	r_ext_texture_filter_anisotropic = ri.Cvar_Get( "r_ext_texture_filter_anisotropic", "16", CVAR_ARCHIVE, "Disable/enable anisotropic texture filtering" );
 
@@ -1578,6 +1572,7 @@ void R_Register( void )
 	// cubemap for every dynamic light (six extra scene views per light each frame, 145+ views with 31 saber bots)
 	r_dlightMode = ri.Cvar_Get( "r_rend2DlightMode", "1", CVAR_ARCHIVE | CVAR_LATCH, "Rend2 dynamic lights: 1 = lit, 2 = also a shadow cubemap per light (six extra views per light every frame)" );
 	r_pshadowDist = ri.Cvar_Get( "r_pshadowDist", "128", CVAR_ARCHIVE, "" );
+	r_pshadowSelfShadowing = ri.Cvar_Get( "r_pshadowSelfShadowing", "1", CVAR_ARCHIVE_ND, "Cast shadows onto playermodels" );
 	r_imageUpsample = ri.Cvar_Get( "r_imageUpsample", "0", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_imageUpsampleMaxSize = ri.Cvar_Get( "r_imageUpsampleMaxSize", "1024", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_imageUpsampleType = ri.Cvar_Get( "r_imageUpsampleType", "1", CVAR_ARCHIVE | CVAR_LATCH, "" );
