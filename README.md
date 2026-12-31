@@ -7,13 +7,15 @@ NicJK Unlimited is a Jedi Academy multiplayer client and dedicated server for ve
 
 **[Download the latest build](https://github.com/jdmter1991/NicJK_Unlimited/releases/latest)**
 
+**Optional game content** - Use the [NicJK Pack Builder](#nicjk-pack-builder) included in the download to create SWTOR effects and native Revenge of the Sith fighters from your own game files. The JA humanoids already come with NicJK.
+
 What this fork adds on top of TaystJK:
 
 - **Raised engine limits** for maps far larger than the stock game allows.
 - **Faster collision on huge maps**, with built-in server and bot profiling to find what costs time.
 - **A reworked bot AI** that fights with every saber move, uses the Force by the game's own rules, finds its way on maps without bot routes, and plays objectives.
-- **The fighters of Revenge of the Sith**: 22 characters with the original skeletons, animations and saber combat of the Xbox game, for players, bots and NPCs, beside Jedi Academy's own combat. *Needs your own copy of that game.*
-- **Expanded Force powers with SWTOR's own effects**: powers with a wheel, quick slots and keys of their own, for players, bots and NPCs, off by default. The standard build includes the effects and sounds.
+- **Revenge of the Sith combat** for players, bots and NPCs. To enable the 22 native fighters, build `rots-assets.pk3` from your own US Xbox copy.
+- **Expanded Force powers** with a selection wheel, quick slots and dedicated keys for players, bots and NPCs. The powers are off by default. NicJK includes fallback effects. Build `swtorefx.pk3` locally for SWTOR visuals, icons and sounds.
 
 See [docs/NICJK.md](docs/NICJK.md) for the details and measurements, and [docs/NICJK_BOTS.md](docs/NICJK_BOTS.md) for the bot settings.
 
@@ -44,18 +46,25 @@ Large showcase maps are published as separate, optional PK3 downloads next to th
 
 ## Multiplayer content
 
-Install japro-assets.pk3 in GameData/nicjk. The default build includes the JA and NicJK cast extensions, eight SWTOR body rigs and 14 ROTS movesets with two additional body variants. Use per-model-anims-config.cfg or JA_AnimForge to select them. You can play with these humanoids and fallback effects without generating any additional packs.
+Install `japro-assets.pk3` in `GameData/nicjk`. It includes the JA and NicJK cast extensions, eight SWTOR body rigs and 14 ROTS movesets with two additional body variants. Use `per-model-anims-config.cfg` or [JA_AnimForge](https://github.com/jdmter1991/JA_AnimForge) to select them. You can use these humanoids without either optional pack.
 
-### Optional local content
+### NicJK Pack Builder
 
-1. Close the game. Install Python 3.9 or later and run GameData/nicjk/tools/NicJK_Pack_Builder.bat. It asks before installing numpy, Pillow and (before Python 3.14) zstandard.
-2. The builder checks saved locations, Steam libraries, common installations and nearby game files. For each missing game, drag in the requested path or press Enter to skip that game.
-3. For SWTOR, select its installation or Assets folder containing swtor_*.tor. The builder writes swtorefx.pk3 with visual effects, icons and sounds.
-4. For Revenge of the Sith, select the US Xbox ISO or an extracted folder with default.xbe and pak. The builder writes rots-assets.pk3 with native fighter models, sabers, animations and rules. Use matching native content on clients and servers.
+Close the game and install Python 3.9 or newer. Allow at least 6 GB of temporary space.
 
-Keep generated content private. The source games are read only. Use only material you are authorized to use. Back up older packs outside GameData before upgrading. In particular, retire optional-assets.pk3 and earlier standalone effects or native fighter packs once you verify their replacements.
+- **Windows** - Double-click [`GameData/nicjk/tools/NicJK_Pack_Builder.bat`](tools/packs/NicJK_Pack_Builder.bat). It asks before installing missing Python dependencies.
+- **Linux and macOS** - Open a terminal in `GameData/nicjk/tools`, install NumPy and Pillow (plus `zstandard` on Python versions before 3.14), then run [`python3 nicjk_packs.py`](tools/packs/nicjk_packs.py).
 
-From the tools directory on any platform, use python nicjk_packs.py (python3 on Unix). Use --swtor no or --rots no to skip a source, --again to rebuild existing packs, --work PATH for temporary storage, and --yes for unattended detection without prompting. Allow at least 6 GB for temporary storage. The builder saves source paths in nicjk_packs.json locally.
+The builder searches for each game separately. If it cannot find one, enter the requested path or press Enter to skip that game. The builder reads the original games and writes the following files to `GameData/nicjk`.
+
+| Optional pack | Source to select | What it adds |
+| --- | --- | --- |
+| `swtorefx.pk3` | SWTOR installation or its `Assets` folder containing `swtor_*.tor` | Visual effects, icons and sounds for expanded Force powers |
+| `rots-assets.pk3` | US Xbox Revenge of the Sith ISO or extracted folder containing `default.xbe` and `pak` | Native fighter models, sabers, animations and combat rules |
+
+Keep generated packs private. Use only material you are authorized to use. For native ROTS combat, use matching content on clients and servers. When upgrading, back up `optional-assets.pk3` and any older standalone packs outside `GameData` to avoid loading duplicate content.
+
+The builder remembers source paths in `nicjk_packs.json`. Use `--swtor no` or `--rots no` to skip a game, `--again` to rebuild, `--work PATH` for temporary storage, or `--yes` for unattended detection. See the [Pack Builder guide](tools/packs/README.txt).
 
 ## Documentation
 
