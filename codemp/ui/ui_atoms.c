@@ -123,12 +123,14 @@ The string has been tokenized and can be retrieved with
 Cmd_Argc() / Cmd_Argv()
 =================
 */
+extern int UIQ_Command(const char *cmd);
 qboolean UI_ConsoleCommand( int realTime ) {
 	consoleCommand_t *command = NULL;
 
 	uiInfo.uiDC.frameTime = realTime - uiInfo.uiDC.realTime;
 	uiInfo.uiDC.realTime = realTime;
 
+	if (UIQ_Command(UI_Argv(0))) return qtrue;
 	command = (consoleCommand_t *)Q_LinearSearch( UI_Argv( 0 ), commands, numCommands, sizeof( commands[0] ), cmdcmp );
 
 	if ( !command )

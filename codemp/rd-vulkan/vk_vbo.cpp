@@ -1226,7 +1226,9 @@ void R_BuildMDXM( model_t *mod, mdxmHeader_t *mdxm )
 
 void R_BuildMD3( model_t *mod, mdvModel_t *mdvModel ) 
 {
-	if ( !vk.vboMdvActive )
+	// This buffer contains one pose. Multi-frame MD3s need the full
+	// vertex stream in RB_SurfaceMesh, including the final corpse pose.
+	if ( !vk.vboMdvActive || mdvModel->numFrames > 1 )
 		return;
 
 	mdvVertex_t    *v;

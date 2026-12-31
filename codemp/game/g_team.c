@@ -22,6 +22,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "g_local.h"
+#include "g_quake_ja.h"
 #include "bg_saga.h"
 
 typedef struct teamgame_s {
@@ -203,6 +204,7 @@ OnSameTeam
 ==============
 */
 qboolean OnSameTeam( gentity_t *ent1, gentity_t *ent2 ) {
+	if ( GQ_Ally(ent1->s.number,ent2->s.number) ) return qtrue;
 	if ( !ent1->client || !ent2->client ) {
 		return qfalse;
 	}

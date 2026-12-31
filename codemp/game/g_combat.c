@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // g_combat.c
 
 #include "b_local.h"
+#include "g_quake_ja.h"
 #include "bg_saga.h"
 
 extern int G_ShipSurfaceForSurfName( const char *surfaceName );
@@ -4772,6 +4773,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	int			take, asave, max, subamt = 0, knockback;
 	float		famt = 0, hamt = 0, shieldAbsorbed = 0;
 
+	if (targ && GQ_Damage(targ->s.number,attacker?attacker->s.number:-1,damage,mod,dir)) return;
 	if (!targ)
 		return;
 

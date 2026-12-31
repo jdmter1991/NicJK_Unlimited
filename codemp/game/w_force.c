@@ -21,6 +21,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "b_local.h"
+#include "g_quake_ja.h"
 #include "w_saber.h"
 #include "ai_main.h"
 #include "ghoul2/G2.h"
@@ -380,7 +381,8 @@ void WP_InitForcePowers( gentity_t *ent ) {
 		}
 	}
 
-	if ( ent->s.eType == ET_NPC )
+	// The local session assigns its own party or competitive seat on acknowledgement.
+	if ( ent->s.eType == ET_NPC || GQ_Active() )
 		ent->client->sess.setForce = qtrue;
 	else if ( level.gametype == GT_SIEGE ) {
 		if ( !ent->client->sess.setForce ) {
@@ -1906,6 +1908,7 @@ void ForceGrip( gentity_t *self )
 	tto[2] = tfrom[2] + fwd[2]*MAX_GRIP_DISTANCE;
 
 	JP_Trace(&tr, tfrom, NULL, NULL, tto, self->s.number, MASK_PLAYERSOLID, qfalse, 0, 0);
+	if (tr.fraction<1.f && GQ_GripBegin(self->s.number,tr.entityNum)) return;
 
 	if ( tr.fraction != 1.0 &&
 		tr.entityNum != ENTITYNUM_NONE &&
@@ -2225,6 +2228,7 @@ void ForceLightningDamage(gentity_t* self, gentity_t* traceEnt, vec3_t dir, vec3
 
 	if (traceEnt && traceEnt->takedamage)
 	{
+		if (!traceEnt->client && GQ_Lightning(self->s.number,traceEnt->s.number,dir,JK2O_FIXLIGHTNING>1)) return;
 		if (!traceEnt->client && traceEnt->s.eType == ET_NPC)
 		{ //g2animent
 			if (traceEnt->s.genericenemyindex < level.time)
@@ -3803,6 +3807,7 @@ void ForceThrow( gentity_t *self, qboolean pull )
 	else
 		WP_ForcePowerStart( self, powerUse, 0 );
 
+	GQ_Force(self->s.number,powerUse);
 	if ( !pull && G_JediTornadoStart( self ) )
 	{//Jedi Tornado (g_spForces 2): the push is a grab
 		G_Sound( self, CHAN_BODY, G_SoundIndex( "sound/weapons/force/push.wav" ) );
@@ -5257,7 +5262,11 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 			break;
 		}
 
-		DoGripAction(self, forcePower);
+		{
+			int importedGrip = GQ_GripTick(self->s.number);
+			if (importedGrip < 0) WP_ForcePowerStop(self, FP_GRIP);
+			else if (!importedGrip) DoGripAction(self, forcePower);
+		}
 		break;
 	case FP_LEVITATION:
 		if ( self->client->ps.groundEntityNum != ENTITYNUM_NONE && !self->client->ps.fd.forceJumpZStart )

@@ -36,6 +36,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 
 #include "g_local.h"
+#include "bg_quake.h"
 #include "qcommon/q_shared.h"
 #include "botlib/botlib.h"		//bot lib interface
 #include "botlib/be_aas.h"
@@ -23916,6 +23917,7 @@ static void BotMt_Report(double frames) {
 }
 
 int BotAIStartFrame(int time) {
+	if (GQ_Active()) return qtrue;
 	int i;
 	int mtOn = 0;
 	int profThinks = 0;

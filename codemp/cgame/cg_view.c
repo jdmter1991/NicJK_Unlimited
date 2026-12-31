@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // cg_view.c -- setup all the parameters (position, angle, etc)
 // for a 3D rendering
 #include "cg_local.h"
+#include "../game/bg_quake.h"
 #include "game/bg_saga.h"
 #include "cg_swtorfx.h"
 
@@ -3054,6 +3055,9 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 		cg.renderingThirdPerson = qtrue;
 	}
 
+	if (CGQ_Classic()) cg.renderingThirdPerson = qfalse;
+	if (CGQ_Active()) CGQ_Ack();
+
 	// build cg.refdef
 	inwater = CG_CalcViewValues();
 	CG_SetupFrustum();
@@ -3104,7 +3108,8 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 #endif
 	}
 
-	CG_AddViewWeapon( &cg.predictedPlayerState );
+	if (CGQ_Classic()) CGQ_Weapon();
+	else CG_AddViewWeapon( &cg.predictedPlayerState );
 
 	CG_SwtorFx_Frame();
 	if (!cg.hyperspace && cg_noFX.integer != 5)

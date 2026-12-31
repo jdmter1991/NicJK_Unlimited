@@ -33,6 +33,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "g_local.h"
 #include "bg_local.h"
+#include "g_quake_ja.h"
 #include "w_saber.h"
 
 // declared before use (GCC/Clang reject implicit declarations)
@@ -498,6 +499,7 @@ void ForceGrip_JK2( gentity_t *self )
 	tto[2] = tfrom[2] + fwd[2]*MAX_GRIP_DISTANCE;
 
 	JK2_TRACE(&tr, tfrom, NULL, NULL, tto, self->s.number, MASK_PLAYERSOLID);
+	if (tr.fraction<1.f && GQ_GripBegin(self->s.number,tr.entityNum)) return;
 
 	if ( tr.fraction != 1.0 &&
 		tr.entityNum != ENTITYNUM_NONE &&
@@ -566,6 +568,7 @@ static void ForceLightningDamage_JK2( gentity_t *self, gentity_t *traceEnt, vec3
 
 	if ( traceEnt && traceEnt->takedamage )
 	{
+		if (!traceEnt->client && GQ_Lightning(self->s.number,traceEnt->s.number,dir,0)) return;
 		if ( traceEnt->client )
 		{//an enemy or object
 			if (ForcePowerUsableOn(self, traceEnt, FP_LIGHTNING))
@@ -1366,6 +1369,7 @@ void ForceThrow_JK2( gentity_t *self, qboolean pull )
 	}
 
 	WP_ForcePowerStart( self, powerUse, 0 );
+	GQ_Force(self->s.number,powerUse);
 
 	//make sure this plays and that you cannot press fire for about 1 second after this
 	if ( pull )
