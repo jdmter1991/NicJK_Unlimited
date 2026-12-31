@@ -2731,7 +2731,11 @@ void RB_StageIteratorGeneric( void )
 				}
 			}
 
-			pipeline = vk_find_pipeline_ext( 0, &def, qfalse );
+#ifdef USE_PIPELINE_HASH
+			// Reuse the stage pipeline when the final draw definition matches.
+			if ( pipeline >= vk.pipelines_count || memcmp( &def, &vk.pipelines[pipeline].def, sizeof(def) ) != 0 )
+#endif
+				pipeline = vk_find_pipeline_ext( 0, &def, qfalse );
 		}
 	
 		
