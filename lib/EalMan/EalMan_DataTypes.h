@@ -187,6 +187,7 @@ constexpr uint32_t EMFLAG_IDDEFAULT      = static_cast<uint32_t>(-1);
 constexpr uint32_t EMFLAG_LOCKPOSITION   = 1;
 constexpr uint32_t EMFLAG_LOADFROMMEMORY = 2;
 constexpr uint32_t EMFLAG_NODIFFRACTION  = 4;
+constexpr uint32_t EMFLAG_NEAREDGE       = 8;
 
 constexpr uint32_t EMMATERIAL_OBSTRUCTS  = 1;
 constexpr uint32_t EMMATERIAL_OCCLUDES   = 3;
@@ -256,3 +257,12 @@ struct Zone
     int32_t notUsed;
     int32_t indexEnvID;
 };
+
+enum class NodeStatus
+{
+    Untested,
+    Validating,
+    Completed
+};
+
+constexpr uint32_t LeafMask = 0x80000000u;
