@@ -1872,6 +1872,8 @@ Ghoul2 Insert End
 
 	// register the inline models
 	breakPoint = cgs.numInlineModels = trap->CM_NumInlineModels();
+	if ( breakPoint < 0 || breakPoint > MAX_INLINE_MODELS )
+		trap->Error( ERR_DROP, "Invalid BSP model count %d", breakPoint );
 	for ( i = 1 ; i < cgs.numInlineModels ; i++ ) {
 		char	name[10];
 		vec3_t			mins, maxs;
@@ -1941,6 +1943,8 @@ Ghoul2 Insert Start
 			break;
 		}
 
+		if ( breakPoint >= MAX_INLINE_MODELS )
+			trap->Error( ERR_DROP, "Too many inline BSP models" );
 		trap->CM_LoadMap( bspName, qtrue );
 		cgs.inlineDrawModel[breakPoint] = trap->R_RegisterModel( bspName );
 		trap->R_ModelBounds( cgs.inlineDrawModel[breakPoint], mins, maxs );
@@ -1949,14 +1953,14 @@ Ghoul2 Insert Start
 			cgs.inlineModelMidpoints[breakPoint][j] = mins[j] + 0.5 * ( maxs[j] - mins[j] );
 		}
 		breakPoint++;
-		for(sub=1;sub<MAX_MODELS;sub++)
+		for(sub=1;sub<MAX_INLINE_MODELS;sub++)
 		{
 			Com_sprintf(temp, MAX_QPATH, "*%d-%d", i, sub);
-			cgs.inlineDrawModel[breakPoint] = trap->R_RegisterModel( temp );
-			if (!cgs.inlineDrawModel[breakPoint])
-			{
-				break;
-			}
+			qhandle_t model = trap->R_RegisterModel( temp );
+			if ( !model ) break;
+			if ( breakPoint >= MAX_INLINE_MODELS )
+				trap->Error( ERR_DROP, "Too many inline BSP models" );
+			cgs.inlineDrawModel[breakPoint] = model;
 			trap->R_ModelBounds( cgs.inlineDrawModel[breakPoint], mins, maxs );
 			for ( j = 0 ; j < 3 ; j++ )
 			{

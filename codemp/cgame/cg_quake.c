@@ -130,7 +130,7 @@ static void drawModel(int number,int key,int model,int frame,int skin,const vec3
     r.reType=RT_MODEL;
     if (model>=Q1_INLINE) {
         int inlineID=model-Q1_INLINE;
-        if (inlineID<=0 || inlineID>=cgs.numInlineModels || inlineID>=MAX_MODELS) return;
+        if (inlineID<=0 || inlineID>=cgs.numInlineModels || inlineID>=MAX_INLINE_MODELS) return;
         r.hModel=cgs.inlineDrawModel[inlineID];
         AnglesToAxis(a,r.axis);
     } else {

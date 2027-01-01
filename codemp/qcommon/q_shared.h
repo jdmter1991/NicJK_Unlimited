@@ -931,6 +931,8 @@ typedef enum {
 
 
 // these are also in be_aas_def.h - argh (rjr)
+// Local BSP model indices are independent of network model configstrings.
+#define MAX_INLINE_MODELS 1024
 #define	MAX_MODELS			512		// these are sent over the net as -12 bits
 #define	MAX_SOUNDS			256		// so they cannot be blindly increased
 #define MAX_ICONS			64		// max registered icons you can have per map

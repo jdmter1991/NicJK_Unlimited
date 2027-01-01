@@ -2435,8 +2435,8 @@ typedef struct cgs_s {
 	qhandle_t		gameIcons[MAX_ICONS];
 
 	int				numInlineModels;
-	qhandle_t		inlineDrawModel[MAX_MODELS];
-	vec3_t			inlineModelMidpoints[MAX_MODELS];
+	qhandle_t		inlineDrawModel[MAX_INLINE_MODELS];
+	vec3_t			inlineModelMidpoints[MAX_INLINE_MODELS];
 
 	clientInfo_t	clientinfo[MAX_CLIENTS];
 
