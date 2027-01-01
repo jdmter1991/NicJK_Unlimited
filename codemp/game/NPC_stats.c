@@ -259,7 +259,8 @@ extern qboolean BG_ParseLiteral( const char **data, const char *string );
 //
 // NPC parameters file : scripts/NPCs.cfg
 //
-#define MAX_NPC_DATA_SIZE 0x40000
+#define MAX_NPC_DATA_SIZE 0x800000	// every .npc file together: was 0x40000 (256 KB), about ten character packs
+#define MAX_NPC_FILE_SIZE 0x40000	// one .npc file
 char	NPCParms[MAX_NPC_DATA_SIZE];
 
 /*
@@ -3712,7 +3713,7 @@ Ghoul2 Insert End
 	return qtrue;
 }
 
-char npcParseBuffer[MAX_NPC_DATA_SIZE];
+char npcParseBuffer[MAX_NPC_FILE_SIZE];
 
 void NPC_LoadParms( void )
 {
@@ -3753,9 +3754,15 @@ void NPC_LoadParms( void )
 		}
 		else
 		{
-			if ( totallen + len >= MAX_NPC_DATA_SIZE ) {
+			if ( len >= MAX_NPC_FILE_SIZE ) {
 				trap->FS_Close( f );
-				trap->Error( ERR_DROP, "NPC extensions (*.npc) are too large" );
+				Com_Printf( S_COLOR_YELLOW "NPC_LoadParms: ext_data/NPCs/%s is too large (%d bytes, max %d) - not read\n", holdChar, len, MAX_NPC_FILE_SIZE - 1 );
+				continue;
+			}
+			if ( totallen + len + 1 >= MAX_NPC_DATA_SIZE ) {	// (+ 1: the line end added below)
+				trap->FS_Close( f );
+				Com_Printf( S_COLOR_YELLOW "NPC_LoadParms: the .npc files are too large together (max %d bytes) - %d of %d read\n", MAX_NPC_DATA_SIZE, i, fileCnt );
+				break;
 			}
 			trap->FS_Read(npcParseBuffer, len, f);
 			npcParseBuffer[len] = 0;

@@ -1272,7 +1272,7 @@ void BG_VehWeaponLoadParms( void )
 {
 	int			len, totallen, vehExtFNLen, fileCnt, i;
 	char		*holdChar, *marker;
-	char		vehWeaponExtensionListBuf[2048];			//	The list of file names read in
+	static char	vehWeaponExtensionListBuf[65536];			//	The list of file names read in
 	fileHandle_t	f;
 	char		*tempReadBuffer;
 
@@ -1308,6 +1308,12 @@ void BG_VehWeaponLoadParms( void )
 		}
 		else
 		{
+			// (checked before reading: the read buffer is no larger; + 1 for the space added below)
+			if ( totallen + len + 1 >= MAX_VEH_WEAPON_DATA_SIZE ) {
+				trap->FS_Close( f );
+				Com_Printf( S_COLOR_YELLOW "BG_VehWeaponLoadParms: the .vwp files are too large together (max %d bytes) - %d of %d read\n", MAX_VEH_WEAPON_DATA_SIZE, i, fileCnt );
+				break;
+			}
 			trap->FS_Read(tempReadBuffer, len, f);
 			tempReadBuffer[len] = 0;
 
@@ -1319,10 +1325,6 @@ void BG_VehWeaponLoadParms( void )
 				marker++;
 			}
 
-			if ( totallen + len >= MAX_VEH_WEAPON_DATA_SIZE ) {
-				trap->FS_Close( f );
-				Com_Error(ERR_DROP, "Vehicle Weapon extensions (*.vwp) are too large" );
-			}
 			strcat( marker, tempReadBuffer );
 			trap->FS_Close( f );
 
@@ -1366,7 +1368,7 @@ void BG_VehicleLoadParms( void )
 	int			len, totallen, vehExtFNLen, fileCnt, i;
 //	const char	*filename = "ext_data/vehicles.dat";
 	char		*holdChar, *marker;
-	char		vehExtensionListBuf[2048];			//	The list of file names read in
+	static char	vehExtensionListBuf[65536];			//	The list of file names read in
 	fileHandle_t	f;
 	char		*tempReadBuffer;
 
@@ -1402,6 +1404,12 @@ void BG_VehicleLoadParms( void )
 		}
 		else
 		{
+			// (checked before reading: the read buffer is no larger; + 1 for the space added below)
+			if ( totallen + len + 1 >= MAX_VEHICLE_DATA_SIZE ) {
+				trap->FS_Close( f );
+				Com_Printf( S_COLOR_YELLOW "BG_VehicleLoadParms: the .veh files are too large together (max %d bytes) - %d of %d read\n", MAX_VEHICLE_DATA_SIZE, i, fileCnt );
+				break;
+			}
 			trap->FS_Read(tempReadBuffer, len, f);
 			tempReadBuffer[len] = 0;
 
@@ -1413,10 +1421,6 @@ void BG_VehicleLoadParms( void )
 				marker++;
 			}
 
-			if ( totallen + len >= MAX_VEHICLE_DATA_SIZE ) {
-				trap->FS_Close( f );
-				Com_Error(ERR_DROP, "Vehicle extensions (*.veh) are too large" );
-			}
 			strcat( marker, tempReadBuffer );
 			trap->FS_Close( f );
 
