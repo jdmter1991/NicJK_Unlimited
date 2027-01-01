@@ -4,6 +4,10 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+// Only the file APIs are needed. Avoid the legacy XP SDK COM headers under /permissive-.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #include <io.h>
 #else
