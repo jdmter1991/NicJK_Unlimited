@@ -21,6 +21,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "b_local.h"
+#include "bg_quake.h"
 #include "g_quake_ja.h"
 #include "w_saber.h"
 #include "ai_main.h"
