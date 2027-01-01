@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // this file holds commands that can be executed by the server console, but not remote clients
 
 #include "g_local.h"
+#include "bg_quake.h"
 #include "bg_animremap.h"
 
 /*
@@ -1864,6 +1865,7 @@ qboolean	ConsoleCommand( void ) {
 	svcmd_t	*command = NULL;
 
 	trap->Argv( 0, cmd, sizeof( cmd ) );
+	if (GQ_Command(-1,cmd)) return qtrue;
 
 	command = (svcmd_t *)Q_LinearSearch( cmd, svcmds, numsvcmds, sizeof( svcmds[0] ), svcmdcmp );
 	if ( !command )

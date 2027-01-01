@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // be a valid snapshot this frame
 
 #include "cg_local.h"
+#include "../game/bg_quake.h"
 #include "game/bg_public.h"
 #include "ui/menudef.h"
 #include "ghoul2/G2.h"
@@ -1558,6 +1559,9 @@ static void CG_NewForceRank_f( void ) {
 	int setTeam = 0;
 	int newRank = 0;
 
+	// Local campaigns synchronize into a server-owned party. Opening
+	// the FFA join screen here hides play and takes over keyboard input.
+	if (CGQ_Active()) return;
 	if ( trap->Cmd_Argc() < 3 ) {
 #ifdef _DEBUG
 		trap->Print("WARNING: Invalid newForceRank string\n");
@@ -1932,6 +1936,8 @@ static void CG_ServerCommand( void ) {
 		// server claimed the command
 		return;
 	}
+
+	if (CGQ_Command(cmd)) return;
 
 	if ( !strcmp( cmd, "wdefs" ) ) {	// NicJK: the weapons of their own it has
 		CG_WeaponDefsOwnedCmd();

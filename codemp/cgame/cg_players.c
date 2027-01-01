@@ -15790,6 +15790,7 @@ static qboolean powerHiltsOff[MAX_GENTITIES];
 
 // The hilts leave the hands with the blades. Their models are taken off the player, as the game does it with the one saber of its own
 // throw: shrunk to nothing they would be seen, since the renderer smooths the bones of a player's models and gives them their size back
+#include "cg_quake_hilt.inc"
 static void CG_HiltsInHands( centity_t *cent, qboolean there )
 {
 	qboolean		*const isOff = &powerHiltsOff[cent->currentState.number];
@@ -18626,6 +18627,7 @@ stillDoSaber:
 		int s, b;
 		saberAway = ( !thrown && drawPlayerSaber && CG_ExpForce_WeaponAway( cent ) ) ? qtrue : qfalse;
 		CG_HiltsInHands( cent, thrown || saberAway ? qfalse : qtrue );
+		if ( !thrown && !saberAway ) CGQ_CheckHilt( cent, ci );
 		if ( saberAway )
 		{ // back in his hands they light up anew
 			BG_SI_SetLength( &ci->saber[0], 0 );

@@ -763,7 +763,7 @@ void SV_WriteDownloadToClient(client_t *cl, msg_t *msg)
 	{
 		qboolean allowDownload = FS_MV_VerifyDownloadPath( cl->downloadName ) ? qtrue : qfalse;
 
-		cl->download = 0;
+		cl->download = 0; // Private packages are blocked centrally in FS_MV_VerifyDownloadPath.
 
 		// We open the file here
 		if ( !sv_allowDownload->integer ||

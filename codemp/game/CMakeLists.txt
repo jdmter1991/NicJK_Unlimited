@@ -45,6 +45,9 @@ set(MPGameGameFiles
 	"${MPDir}/game/bg_rootmotion.c"
 	"${MPDir}/game/bg_g2_utils.c"
 	"${MPDir}/game/bg_misc.c"
+	"${MPDir}/game/bg_quake.c"
+	"${MPDir}/game/g_quake.c"
+	"${MPDir}/game/bg_quake.h"
 	"${MPDir}/game/bg_panimate.c"
 	"${MPDir}/game/bg_pmove.c"
 	"${MPDir}/game/bg_rots.c"
@@ -245,6 +248,8 @@ source_group("ui" FILES ${MPGameUiFiles})
 set(MPGameFiles ${MPGameFiles} ${MPGameUiFiles})
 
 add_library(${MPGame} SHARED ${MPGameFiles})
+add_subdirectory("${MPDir}/quake" "${CMAKE_CURRENT_BINARY_DIR}/q1")
+target_link_libraries(${MPGame} nicjk_q1)
 
 if(NOT MSVC)
 	# remove "lib" prefix for .so/.dylib files

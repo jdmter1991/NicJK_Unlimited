@@ -5074,6 +5074,10 @@ const char *FS_MV_VerifyDownloadPath(const char *pk3file) {
 	char path[MAX_OSPATH];
 	searchpath_t	*search;
 
+	// Shared by UDP and HTTP. Local imports have to be rebuilt by each owner.
+	if (!pk3file || Q_stristr(pk3file, "q1priv_"))
+		return NULL;
+
 	for (search = fs_searchpaths; search; search = search->next) {
 		if (!search->pack)
 			continue;
