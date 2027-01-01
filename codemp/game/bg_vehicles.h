@@ -82,7 +82,7 @@ typedef struct vehWeaponInfo_s {
 
 #define	VWFOFS(x) offsetof(vehWeaponInfo_t, x)
 
-#define MAX_VEH_WEAPONS	64	//NicJK: was 16 - every .vwp is loaded at start (creatures fire them too)
+#define MAX_VEH_WEAPONS	256	//NicJK: was 16, then 64 - every .vwp is loaded at start (creatures fire them too)
 #define VEH_WEAPON_BASE	0
 #define VEH_WEAPON_NONE	-1
 
@@ -372,7 +372,7 @@ typedef struct vehicleInfo_s {
 
 #define	VFOFS(x) offsetof(vehicleInfo_t, x)
 
-#define MAX_VEHICLES	32	//sigh... no more than 64 individual vehicles
+#define MAX_VEHICLES	256	// different vehicles loaded in one map; was 32
 #define VEHICLE_BASE	0
 #define VEHICLE_NONE	-1
 

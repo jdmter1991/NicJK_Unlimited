@@ -50,6 +50,12 @@ static visBrushNode_t *trigger_head = NULL;
 static visBrushNode_t *clip_head = NULL;
 static visBrushNode_t *slick_head = NULL;
 
+// The outlines are made the first time they are drawn on a map, not at every map load: a big map has millions of
+// clip brush sides (an exported one: 29 million, 43 GB of outlines nobody had switched on - out of memory).
+static qboolean triggers_made = qfalse;
+static qboolean clips_made = qfalse;
+static qboolean slicks_made = qfalse;
+
 /* needed for winding_cmp */
 static vec3_t w_center, w_normal, w_ref_vec;
 static float w_ref_vec_len;
@@ -77,6 +83,7 @@ void tc_vis_init(void) {
 	trigger_head = NULL;
 	clip_head = NULL;
 	slick_head = NULL;
+	triggers_made = clips_made = slicks_made = qfalse;
 
 	triggers_draw = Cvar_Get("r_renderTriggerBrushes", "0", CVAR_ARCHIVE_ND);
 	clips_draw = Cvar_Get("r_renderClipBrushes", "0", CVAR_ARCHIVE_ND);
@@ -98,10 +105,6 @@ void tc_vis_init(void) {
 	if (slick_shader == 0) {
 		slick_shader = re->RegisterShader("white");
 	}
-
-	add_triggers();
-	add_clips();
-	add_slicks();
 }
 
 /*
@@ -135,12 +138,24 @@ static qboolean InPVS(const vec3_t p)
 void tc_vis_render(void) {
 	//SetPVSLocation(theFxHelper.refdef->vieworg);
 	if (triggers_draw->integer) {
+		if (!triggers_made) {
+			triggers_made = qtrue;
+			add_triggers();
+		}
 		draw(trigger_head, trigger_shader, TRIGGER_BRUSH);
 	}
 	if (clips_draw->integer) {
+		if (!clips_made) {
+			clips_made = qtrue;
+			add_clips();
+		}
 		draw(clip_head, clip_shader, CLIP_BRUSH);
 	}
 	if (slicks_draw->integer) {
+		if (!slicks_made) {
+			slicks_made = qtrue;
+			add_slicks();
+		}
 		draw(slick_head, slick_shader, SLICK_BRUSH);
 	}
 }
@@ -287,6 +302,10 @@ static void gen_visible_brush(int brushnum, vec3_t origin, visBrushType_t type, 
 		VectorSubtract(face->verts[0].xyz, w_center, w_ref_vec);
 		w_ref_vec_len = VectorLength(w_ref_vec);
 		qsort(face->verts, face->numVerts, sizeof(face->verts[0]), winding_cmp);
+		// (most faces have 3 or 4 of the MAX_FACE_VERTS points; draw() reads the first one of a face in any case)
+		polyVert_t *fit = (polyVert_t*)realloc(face->verts, Q_max(face->numVerts, 1) * sizeof(polyVert_t));
+		if (fit)
+			face->verts = fit;
 	}
 
 	visBrushNode_t **head = NULL;
