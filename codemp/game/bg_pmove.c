@@ -7382,8 +7382,11 @@ static void PM_GroundTrace( void ) {
 	}
 
 	// check if getting thrown off the ground
-	//Don't do this for vehicles
-	if ( (!pm_entSelf || pm_entSelf->s.NPC_class != CLASS_VEHICLE) && (pm->ps->velocity[2] > 0 && DotProduct( pm->ps->velocity, trace.plane.normal ) > 10 )) {
+	//Don't do this for vehicles that stay on the ground - but a fighter has to leave it: with the ground plane kept,
+	//PM_SlideMove takes away its upward speed every frame and it can never take off
+	if ( (!pm_entSelf || pm_entSelf->s.NPC_class != CLASS_VEHICLE ||
+			(pm_entSelf->m_pVehicle && pm_entSelf->m_pVehicle->m_pVehicleInfo && pm_entSelf->m_pVehicle->m_pVehicleInfo->type == VH_FIGHTER)) &&
+		(pm->ps->velocity[2] > 0 && DotProduct( pm->ps->velocity, trace.plane.normal ) > 10 )) {
 		if ( pm->debugLevel ) {
 			Com_Printf("%i:kickoff\n", c_pmove);
 		}
